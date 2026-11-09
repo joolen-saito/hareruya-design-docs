@@ -196,8 +196,9 @@ export class デッキ編集画面 {
       const out: { イベントID: string; 名: string; 開催日: string[] }[] = [];
       for (const tr of trs) {
         const tds = Array.from(tr.querySelectorAll("td"));
-        const date = (tds.find((td) => !td.hasAttribute("rowspan") && !td.querySelector("button"))?.textContent ?? "").replace(/\s+/g, " ").trim();
-        if (tds[0]?.hasAttribute("rowspan")) out.push({ イベントID: (tds[0].textContent ?? "").trim(), 名: (tds[1]?.textContent ?? "").replace(/\s+/g, " ").trim(), 開催日: [] });
+        // 開催日の欄は「日付<br><small>時刻</small>」。改行を空白にして「2026/04/01 10:00」の形で読む
+        const date = ((tds.find((td) => !td.hasAttribute("rowspan") && !td.querySelector("button")) as HTMLElement | undefined)?.innerText ?? "").replace(/\s+/g, " ").trim();
+        if (tds[0]?.hasAttribute("rowspan")) out.push({ イベントID: (tds[0].textContent ?? "").trim(), 名: ((tds[1] as HTMLElement | undefined)?.innerText ?? "").replace(/\s+/g, " ").trim(), 開催日: [] });
         if (out.length) out[out.length - 1].開催日.push(date);
       }
       return out;

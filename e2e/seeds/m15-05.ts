@@ -10,7 +10,7 @@
  * - デッキ名（ケース専用）: 検索語に使える前半に実行の印を付ける（「M1505-005-デッキ」→「M1505-005-印-デッキ」）。
  *   ただし、ケースが文字数を確かめる値（047〜053・083・084）は正本の値のまま。
  */
-import { Browser, Page } from "@playwright/test";
+import { Browser, Page, expect } from "@playwright/test";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { rc } from "../lib/run_marker";
@@ -20,6 +20,9 @@ import {
   アーキタイプを用意する, カードを用意する, デッキを登録する, デッキ内容, デッキ名で消す, デッキ名で検索する, デッキ編集画面, フォーマットを用意する,
 } from "../pages/admin/m15_05_deck_edit";
 import { adminUrl } from "../lib/session";
+import { expectSaved } from "../pages/admin/common";
+import { registerEvent } from "../pages/admin/event";
+import { registerSchedule } from "../pages/admin/schedule";
 
 export const M1505_ADMIN: Account = { loginId: "m1505_admin", password: "Passw0rd!M1505" };
 
@@ -297,3 +300,92 @@ defineArchetypeSeed("S-M15-05-CBARC-160", "160", 統率なし, ALPHA);
 defineArchetypeSeed("S-M15-05-CBARC-161", "161", 上限, ALPHA);
 defineArchetypeSeed("S-M15-05-CBARC-162", "162", 下限, ALPHA);
 defineArchetypeSeed("S-M15-05-CBARC-166", "166", 標準, undefined);
+
+// ---- イベント（ケース専用） ----
+/**
+ * イベントの開催店舗: 正本の「デッキ試験店舗」「登録済みの任意の店舗」のうち「デッキ試験店舗」は新しい店舗の登録（会社名・住所・
+ * メールアドレスなど多数の必須項目）が要る。これらのケースは店舗の中身を確かめないので、試験管理者がイベント登録で選べる店舗の先頭で代える。
+ * フォーマット・ルール適用度は選択肢の先頭（正本は任意の値と定める）。
+ */
+async function イベントの選択肢(page: Page): Promise<{ 店舗: string; フォーマット: string; ルール適用度: string }> {
+  await page.goto(adminUrl("/event/create"));
+  await page.waitForLoadState("load");
+  const first = async (n: string) => {
+    const labels = (await page.locator(`[name="admin_event[${n}]"] option, [name="admin_event[${n}][]"] option`).allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+    if (!labels.length) throw new Error(`イベント登録の選択肢（${n}）が無い`);
+    return labels[0];
+  };
+  return { 店舗: await first("baseInfo"), フォーマット: await first("formats"), ルール適用度: await first("rel") };
+}
+
+/** イベントを登録し、日程（開始時間ごと）を足す。イベントIDと日程IDを返す */
+async function イベントを作る(page: Page, seedId: string, v: { 名日: string; 名英: string; 開始時間: string[] }): Promise<{ イベントID: string; 日程ID: string[] }> {
+  const 選 = await イベントの選択肢(page);
+  reportSeedIssue(seedId, `イベント「${v.名日}」の開催店舗は「${選.店舗}」で代えた（正本の店舗を用意するには新しい店舗の登録が要り、このケースは店舗の中身を確かめない）。フォーマット「${選.フォーマット}」・ルール適用度「${選.ルール適用度}」は選択肢の先頭`);
+  const イベントID = await registerEvent(page, { イベント名日: v.名日, イベント名英: v.名英, 店舗: 選.店舗, フォーマット: [選.フォーマット], ルール適用度: 選.ルール適用度, 公開状態: "非公開", 定員: "8", 参加費: "0" });
+  const 日程ID: string[] = [];
+  for (const t of v.開始時間) 日程ID.push(await registerSchedule(page, イベントID, { 開始時間: t, 受付あり: false, デッキ登録あり: false }));
+  return { イベントID, 日程ID };
+}
+
+function defineEventPairSeed(seedId: string, no: string): void {
+  defineSeed(seedId, { needs: 共通 }, async ({ browser }) => {
+    await 管理画面(browser, async (page) => {
+      await イベントを作る(page, seedId, { 名日: 名(`M1505-${no}-甲大会`), 名英: 名(`M1505-${no}-AlphaCup`), 開始時間: ["2026-03-10 10:00"] });
+      await イベントを作る(page, seedId, { 名日: 名(`M1505-${no}-乙大会`), 名英: 名(`M1505-${no}-BetaCup`), 開始時間: ["2026-06-20 10:00"] });
+    });
+  });
+}
+defineEventPairSeed("S-M15-05-EVT-027", "027");
+defineEventPairSeed("S-M15-05-EVT-028", "028");
+defineEventPairSeed("S-M15-05-EVT-030", "030");
+defineEventPairSeed("S-M15-05-EVT-031", "031");
+
+defineSeed("S-M15-05-EVT-029", { needs: 共通 }, async ({ browser }) => {
+  await 管理画面(browser, async (page) => {
+    await イベントを作る(page, "S-M15-05-EVT-029", { 名日: 名("M1505-029-複数大会"), 名英: 名("M1505-029-MultiCup"), 開始時間: ["2026-04-01 10:00", "2026-04-02 10:00"] });
+  });
+});
+
+defineSeed("S-M15-05-EVT-126", { needs: 共通 }, async ({ browser, notes }) => {
+  await 管理画面(browser, async (page) => {
+    const ev = await イベントを作る(page, "S-M15-05-EVT-126", { 名日: 名("M1505-126-甲大会"), 名英: 名("M1505-126-AlphaCup"), 開始時間: ["2026-03-10 10:00"] });
+    notes.set("〔イベントID-M1505-126〕", ev.イベントID);
+  });
+});
+
+defineSeed("S-M15-05-EVT-010", { needs: マスタ }, async ({ browser, notes }) => {
+  const seedId = "S-M15-05-EVT-010";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await 管理画面(browser, async (page) => {
+    const ev = await イベントを作る(page, seedId, { 名日: 名("M1505-010-大会"), 名英: 名("M1505-010-Event"), 開始時間: ["2026-07-20 18:00"] });
+    const デッキ名 = 名("M1505-010-デッキ");
+    await デッキ名で消す(page, デッキ名, issue);
+    await page.goto(adminUrl("/deck/new"));
+    const e = new デッキ編集画面(page);
+    await e.読み込みを待つ();
+    await e.入力する({ ...基本, デッキ名 });
+    await e.イベントを検索する({ イベント名: 名("M1505-010-大会") });
+    await e.イベントを決定する(ev.日程ID[0]);
+    await expect(e.イベント検索画面, "「決定」を押すとイベント検索の画面が閉じる").toBeHidden();
+    // 選択で入ったイベント名(日)・(英)・開催日を消して空にする（日程の紐付けは残る）
+    await e.入力する({ イベント名日: "", イベント名英: "", 開催日: "" });
+    await e.送信する(e.新規登録ボタン);
+    for (const w of await expectSaved(page, `デッキ「${デッキ名}」の登録`)) issue(`デッキの登録時の警告「${w}」`);
+    notes.set("〔デッキID-M1505-010〕", e.デッキID());
+  });
+});
+
+// ---- 代表カード検索用のカード（ケース専用） ----
+defineSeed("S-M15-05-CARDS-037", { needs: 共通 }, async ({ browser }) => {
+  const seedId = "S-M15-05-CARDS-037";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await 管理画面(browser, async (page) => {
+    const imgs = await カードを用意する(page, [
+      { 名英: 名("M1505-037-Bolt"), 名日: 名("M1505-037-稲妻"), テキスト日: "M1505-037-赤い光", テキスト英: "M1505-037-RedLight" },
+      { 名英: 名("M1505-037-Storm"), 名日: 名("M1505-037-稲妻の嵐"), テキスト日: "M1505-037-青い光", テキスト英: "M1505-037-BlueLight" },
+    ], "M15-05 カードX・Y", issue);
+    for (const [k, v] of imgs) カード画像.set(k, v);
+  });
+  issue("カード詳細の画面には画像を足す欄が無いため、カードX・YはカードCSVアップロードで作った（画像URL・カードセット・レアリティ・レイアウトは既存のカードの値）");
+});

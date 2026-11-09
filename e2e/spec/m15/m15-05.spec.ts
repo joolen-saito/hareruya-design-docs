@@ -1127,6 +1127,134 @@ caseTest("IT-M15-05-196", async ({ page, step, expected }) => {
   });
 });
 
+// ---------------------------------------------------------------- イベント検索・代表カード検索のポップアップ
+// イベントの開催店舗は、試験管理者が選べる店舗の先頭で代えている（シード作成時の問題に残る）。これらのケースは店舗を確かめない。
+
+caseTest("IT-M15-05-010", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 検索して開く(page, step, "M1505-010-デッキ");
+  const v = { 日: "", 英: "", 日時: "" };
+  await step(3, async () => { v.日 = await e.イベント名日.inputValue(); v.英 = await e.イベント名英.inputValue(); v.日時 = 日時の表記(await e.開催日.inputValue()); });
+  await expected(async () => {
+    expect.soft(v.日, "イベント名(日)").toBe(名("M1505-010-大会"));
+    expect.soft(v.英, "イベント名(英)").toBe(名("M1505-010-Event"));
+    expect.soft(v.日時, "イベント開催日").toBe("2026/07/20 18:00");
+  });
+});
+
+caseTest("IT-M15-05-027", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 新規を開く(page, step);
+  await step(3, async () => { await e.イベント検索ボタン.click(); await expect(e.イベント検索画面, "イベント検索の画面").toBeVisible(); });
+  await step(4, async () => { note("ポップアップの検索ボタンの表示名は「検索」"); await e.イベントを検索する({ イベント名: 名("M1505-027-甲大会") }); });
+  await expected(async () => {
+    const rows = await e.イベント検索の結果();
+    const A = rows.filter((r) => r.名日 === 名("M1505-027-甲大会"));
+    expect.soft(A.map((r) => r.開催日), "イベントAの開催日").toEqual(["2026/03/10 10:00"]);
+    expect(rows.some((r) => r.名日 === 名("M1505-027-乙大会")), "イベントBが表示されている").toBe(false);
+  });
+});
+
+caseTest("IT-M15-05-028", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 新規を開く(page, step);
+  await step(3, async () => { await e.イベント検索ボタン.click(); await expect(e.イベント検索画面, "イベント検索の画面").toBeVisible(); });
+  await step(4, async () => { await e.イベントを検索する({ イベント名: 名("M1505-028"), 開催日From: "2026/06/01", 開催日To: "2026/06/30" }); });
+  await expected(async () => {
+    const rows = await e.イベント検索の結果();
+    expect(rows.map((r) => r.名日), "検索結果のイベント").toEqual([名("M1505-028-乙大会")]);
+  });
+});
+
+caseTest("IT-M15-05-029", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 新規を開く(page, step);
+  await step(3, async () => { await e.イベント検索ボタン.click(); await expect(e.イベント検索画面, "イベント検索の画面").toBeVisible(); });
+  await step(4, async () => { await e.イベントを検索する({ イベント名: 名("M1505-029-複数大会") }); });
+  await expected(async () => {
+    const groups = await e.イベント検索のまとまり();
+    const 該当 = groups.filter((g) => g.名.includes(名("M1505-029-複数大会")));
+    expect(該当.length, "「M1505-029-複数大会」のまとまりの数（1つのイベントにまとめて表示）").toBe(1);
+    expect.soft(該当[0]?.開催日.map((d) => d.replace(/\s+/g, " ")).sort(), "そのイベントの中の開催日").toEqual(["2026/04/01 10:00", "2026/04/02 10:00"]);
+  });
+});
+
+caseTest("IT-M15-05-030", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 新規を開く(page, step);
+  await step(3, async () => { await e.イベントを検索する({ イベント名: 名("M1505-030-甲大会") }); });
+  await step(4, async () => {
+    const A = (await e.イベント検索の結果()).filter((r) => r.名日 === 名("M1505-030-甲大会"));
+    if (A.length !== 1) throw new Error(`検索結果のイベントAの行が1つに決まらない（${A.length}行）`);
+    await e.イベントを決定する(A[0].日程ID);
+  });
+  await expected(async () => {
+    await expect.soft(e.イベント検索画面, "ポップアップが閉じる").toBeHidden();
+    expect.soft(await e.イベント名日.inputValue(), "イベント名(日)").toBe(名("M1505-030-甲大会"));
+    expect.soft(await e.イベント名英.inputValue(), "イベント名(英)").toBe(名("M1505-030-AlphaCup"));
+    expect.soft(日時の表記(await e.開催日.inputValue()), "イベント開催日").toBe("2026/03/10 10:00");
+  });
+});
+
+caseTest("IT-M15-05-031", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 新規を開く(page, step);
+  await step(3, async () => {
+    await e.イベントを検索する({ イベント名: 名("M1505-031-甲大会") });
+    const A = (await e.イベント検索の結果()).filter((r) => r.名日 === 名("M1505-031-甲大会"));
+    if (A.length !== 1) throw new Error(`検索結果のイベントAの行が1つに決まらない（${A.length}行）`);
+    await e.イベントを決定する(A[0].日程ID);
+    await expect(e.イベント検索画面, "ポップアップが閉じる").toBeHidden();
+    note(`決定後: イベント名(日)「${await e.イベント名日.inputValue()}」・開催日「${await e.開催日.inputValue()}」`);
+  });
+  await step(4, async () => { await e.イベントクリアボタン.click(); });
+  await expected(async () => {
+    expect.soft(await e.イベント名日.inputValue(), "イベント名(日)（空）").toBe("");
+    expect.soft(await e.イベント名英.inputValue(), "イベント名(英)（空）").toBe("");
+    expect.soft(await e.開催日.inputValue(), "イベント開催日（空）").toBe("");
+  });
+});
+
+caseTest("IT-M15-05-126", async ({ page, step, expected, notes }) => {
+  await login(page);
+  const e = await 新規を開く(page, step);
+  await step(3, async () => { await e.イベント検索ボタン.click(); await expect(e.イベント検索画面, "イベント検索の画面").toBeVisible(); });
+  await step(4, async () => { await e.イベントを検索する({ イベント名: 名("M1505-126-甲大会") }); });
+  await expected(async () => {
+    const rows = (await e.イベント検索の結果()).filter((r) => r.名日 === 名("M1505-126-甲大会"));
+    expect(rows.length, "「M1505-126-甲大会」の行の数").toBe(1);
+    expect.soft(rows[0]?.イベントID, "イベントの情報のイベントID").toBe(notes.get("〔イベントID-M1505-126〕"));
+    expect.soft(rows[0]?.開催日, "開催日").toBe("2026/03/10 10:00");
+    const groups = await e.イベント検索のまとまり();
+    expect.soft(groups.find((g) => g.イベントID === notes.get("〔イベントID-M1505-126〕"))?.名, "イベントの情報に表示されたイベント名").toContain(名("M1505-126-甲大会"));
+  });
+});
+
+caseTest("IT-M15-05-037", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 新規を開く(page, step);
+  const X日 = 名("M1505-037-稲妻"), X英 = 名("M1505-037-Bolt");
+  await step(3, async () => { note("「代表カード検索」は画面では「代表カード選択」"); await e.代表カード選択ボタン.click(); await expect(e.代表カード検索画面, "代表カード検索の画面").toBeVisible(); });
+  await step(4, async () => {
+    note("検索の画面のボタンの表示名は「検索」");
+    await e.代表カード検索画面.locator("#card_image_search_word").fill(X英);
+    await e.代表カード検索画面.locator("#btn_search_card_image").click();
+    await expect(e.代表カード検索画面.locator("#card_image_search_results table, #card_image_search_results p").first(), "代表カード検索の結果").toBeVisible();
+  });
+  await step(5, async () => {
+    const X = e.代表カード検索画面.locator(`button.select-card-image[data-name="${X日}"]`);
+    await expect(X, "検索結果のカードXの行").toHaveCount(1);
+    await X.click();
+  });
+  await expected(async () => {
+    await expect.soft(e.代表カード検索画面, "ポップアップが閉じる").toBeHidden();
+    const r = await e.代表カード();
+    expect.soft(r.名前, "代表カードの名前の欄（カードX）").toContain(X日);
+    const url = カード画像.get(X英);
+    expect(r.画像, "代表カードの画像（カードXの画像）").toContain((url ?? "（カードXの画像URLを読めていない）").replace(/^\//, ""));
+  });
+});
+
 // ---------------------------------------------------------------- 代表カードと現行フォーマットの警告（新規登録）
 
 type 新規の代表カード = { no: string; フォーマット: string; アーキタイプ: string; 代表カード?: string; ボード: { メイン?: string; 統率?: string; サイド?: string };
