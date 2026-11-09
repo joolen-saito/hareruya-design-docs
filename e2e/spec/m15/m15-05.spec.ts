@@ -12,11 +12,11 @@ import { adminUrl, loginAdmin, withAdminSession, Account } from "../../lib/sessi
 import { chooseByLabel } from "../../pages/admin/common";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import {
-  デッキ編集画面, デッキ名で検索する, デッキ情報を開く, デッキ情報のリンク, 新規登録画面を開く, 日時の表記,
+  デッキ編集画面, デッキ名で検索する, デッキ情報を開く, デッキ情報のリンク, 新規登録画面を開く, 日時の表記, アーキタイプを検索する,
 } from "../../pages/admin/m15_05_deck_edit";
 import { デッキカード } from "../../db/m15_05_deck";
 import {
-  M1505_ADMIN, M1505_U, 名, カード画像, 標準, 単一, 上限, 下限, 統率なし, 型甲, 型乙, 型丙, タグ一, タグ二, ALPHA, BETA,
+  M1505_ADMIN, M1505_U, M1505_RJ, RJ名, 名, カード画像, 標準, 単一, 上限, 下限, 統率なし, 型甲, 型乙, 型丙, タグ一, タグ二, ALPHA, BETA,
 } from "../../seeds/m15-05";
 
 async function login(page: Page, a: Account = M1505_ADMIN): Promise<void> {
@@ -1254,6 +1254,73 @@ caseTest("IT-M15-05-037", async ({ page, step, expected }) => {
     expect(r.画像, "代表カードの画像（カードXの画像）").toContain((url ?? "（カードXの画像URLを読めていない）").replace(/^\//, ""));
   });
 });
+
+// ---------------------------------------------------------------- 連鎖: アーキタイプ管理の登録デッキ数（152〜155）
+// 正本の「検索する >」は、アーキタイプ管理の画面では「検索する」。フォーマット・アーキタイプ・デッキの名前は前半「RJ1505-00n」に実行の印を付けている。
+
+/** アーキタイプ管理（検索入力）でアーキタイプ名を検索し、名前が一致する行の登録デッキ数を返す（無ければ null） */
+async function 登録デッキ数(page: Page, 語: string, 型s: string[]): Promise<Record<string, string | null>> {
+  const rows = await アーキタイプを検索する(page, 語);
+  const out: Record<string, string | null> = {};
+  for (const t of 型s) out[t] = rows.find((r) => r.名日 === t)?.登録デッキ数 ?? null;
+  return out;
+}
+
+caseTest("IT-M15-05-152", async ({ page, step, expected }) => {
+  page.setDefaultTimeout(60_000);
+  const 型 = RJ名("RJ1505-001-型");
+  await step(1, async () => { await login(page, M1505_RJ); });
+  let 前: Record<string, string | null> = {};
+  await step(2, async () => { note("「検索する >」は画面では「検索する」"); 前 = await 登録デッキ数(page, 型, [型]); });
+  await step(3, async () => { note(`登録前の登録デッキ数: ${前[型]}`); expect.soft(前[型], `登録前の「${型}」の登録デッキ数`).toBe("0"); });
+  let e!: デッキ編集画面;
+  await step(4, async () => {
+    const l = new デッキ一覧(page); await l.開く();
+    e = await 新規登録画面を開く(page, l);
+    await e.入力する({ デッキ名: RJ名("RJ1505-001-デッキ"), デッキ種別: "event", フォーマット: RJ名("RJ1505-001-フォーマット"), アーキタイプ: 型, 公開状態: "非公開" });
+  });
+  await step(5, async () => { await e.送信する(e.新規登録ボタン); note(`登録後の表示: ${(await e.成功の帯()).join(" / ")}`); });
+  let 後: Record<string, string | null> = {};
+  await step(6, async () => { 後 = await 登録デッキ数(page, 型, [型]); });
+  await expected(async () => { expect(後[型], `「${型}」の登録デッキ数`).toBe("1"); });
+});
+
+function 連鎖の更新(no: string, label: string, 型s: string[], 前の数: string[], 操作: (e: デッキ編集画面) => Promise<void>, 後の数: string[]): CaseBody {
+  return async ({ page, step, expected, notes }) => {
+    page.setDefaultTimeout(60_000);
+    const 語 = RJ名(`RJ1505-${no}-型`);
+    const 名s = 型s.map(RJ名);
+    await step(1, async () => { await login(page, M1505_RJ); });
+    let 前: Record<string, string | null> = {};
+    await step(2, async () => { note("「検索する >」は画面では「検索する」"); 前 = await 登録デッキ数(page, 語, 名s); });
+    await step(3, async () => {
+      note(`操作前の登録デッキ数: ${名s.map((n) => `${n}=${前[n]}`).join("、")}`);
+      名s.forEach((n, i) => expect.soft(前[n], `操作前の「${n}」の登録デッキ数`).toBe(前の数[i]));
+    });
+    await step(4, async () => {
+      const l = new デッキ一覧(page); await l.開く();
+      await l.日付クリア.click();
+      await l.f("deck_id").fill(notes.get(label));
+      await l.検索する();
+    });
+    let e!: デッキ編集画面;
+    await step(5, async () => {
+      const link = new デッキ一覧(page).行(notes.get(label)).locator("td").nth(1).locator("a").first();
+      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+      e = new デッキ編集画面(page); await e.読み込みを待つ();
+    });
+    await step(6, async () => { await 操作(e); note(`操作後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`); });
+    let 後: Record<string, string | null> = {};
+    await step(7, async () => { 後 = await 登録デッキ数(page, 語, 名s); });
+    await expected(async () => {
+      名s.forEach((n, i) => expect.soft(後[n], `「${n}」の登録デッキ数`).toBe(後の数[i]));
+      expect(名s.map((n) => 後[n]), "登録デッキ数（まとめ）").toEqual(後の数);
+    });
+  };
+}
+caseTest("IT-M15-05-153", 連鎖の更新("002", "〔デッキID-M1505-RJ002〕", ["RJ1505-002-型"], ["0"], async (e) => { await chooseByLabel(e.デッキ種別, "event"); await e.送信する(e.更新ボタン); }, ["1"]));
+caseTest("IT-M15-05-154", 連鎖の更新("003", "〔デッキID-M1505-RJ003〕", ["RJ1505-003-型"], ["1"], async (e) => { await e.削除する(true); }, ["0"]));
+caseTest("IT-M15-05-155", 連鎖の更新("004", "〔デッキID-M1505-RJ004〕", ["RJ1505-004-型甲", "RJ1505-004-型乙"], ["1", "0"], async (e) => { await e.アーキタイプを選ぶ(RJ名("RJ1505-004-型乙")); await e.送信する(e.更新ボタン); }, ["0", "1"]));
 
 // ---------------------------------------------------------------- 代表カードと現行フォーマットの警告（新規登録）
 

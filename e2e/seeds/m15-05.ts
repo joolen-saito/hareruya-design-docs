@@ -376,6 +376,43 @@ defineSeed("S-M15-05-EVT-010", { needs: マスタ }, async ({ browser, notes }) 
   });
 });
 
+// ---- デッキ連鎖試験（アーキタイプ管理の登録デッキ数）。名前は検索語に使える前半「RJ1505-00n」に実行の印を付ける ----
+export const M1505_RJ: Account = { loginId: "m1505rj-adm", password: "Passw0rd-M1505RJ" };
+export const RJ名 = (正本: string) => { const m = /^(RJ1505-\d+)(.*)$/.exec(正本); if (!m) throw new Error(`名前「${正本}」の形が想定と違う`); return `${rc(m[1])}${m[2]}`; };
+
+defineSeed("S-M15-05-RJ-ADM", async ({ browser }) => {
+  await ensureM05Admin(browser, { 名前: "M15-05連鎖試験管理者", account: M1505_RJ, メール: "m1505rj-adm@example.test" });
+});
+
+/** フォーマット（ランキング表示あり・メタ分布簡易化なし・メタゲーム分析日数 14）と、代表カードの無い公開のアーキタイプを作る */
+async function RJのマスタ(page: Page, seedId: string, no: string, 並び順: string, 型: [string, string][]): Promise<string> {
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const fmt = RJ名(`RJ1505-${no}-フォーマット`);
+  await フォーマットを用意する(page, { 名: fmt, 名英: RJ名(`RJ1505-${no}-Format`), 並び順, メタ日数: "14", ランキング表示: true, メタ分布簡易化: false, 統率を使う: false, ハイランダー: false }, issue);
+  for (const [日, 英] of 型) await アーキタイプを用意する(page, { 名日: RJ名(日), 名英: RJ名(英), フォーマット: fmt, タグ: [] }, issue);
+  return fmt;
+}
+
+defineSeed("S-M15-05-RJ-ARC-152", { needs: ["S-M15-05-RJ-ADM"] }, async ({ browser }) => {
+  await 管理画面(browser, async (page) => {
+    await RJのマスタ(page, "S-M15-05-RJ-ARC-152", "001", "9751", [["RJ1505-001-型", "RJ1505-001-Type"]]);
+  }, M1505_RJ);
+});
+
+function defineRjDeckSeed(seedId: string, no: string, 並び順: string, 型: [string, string][], デッキ種別: string, label: string): void {
+  defineSeed(seedId, { needs: ["S-M15-05-RJ-ADM"] }, async ({ browser, notes }) => {
+    await 管理画面(browser, async (page) => {
+      const fmt = await RJのマスタ(page, seedId, no, 並び順, 型);
+      notes.set(label, await デッキを登録する(page, {
+        デッキ名: RJ名(`RJ1505-${no}-デッキ`), デッキ種別, フォーマット: fmt, アーキタイプ: RJ名(型[0][0]), 公開状態: "非公開",
+      }, (m) => reportSeedIssue(seedId, m)));
+    }, M1505_RJ);
+  });
+}
+defineRjDeckSeed("S-M15-05-RJ-DECK-153", "002", "9752", [["RJ1505-002-型", "RJ1505-002-Type"]], "user", "〔デッキID-M1505-RJ002〕");
+defineRjDeckSeed("S-M15-05-RJ-DECK-154", "003", "9753", [["RJ1505-003-型", "RJ1505-003-Type"]], "event", "〔デッキID-M1505-RJ003〕");
+defineRjDeckSeed("S-M15-05-RJ-DECK-155", "004", "9754", [["RJ1505-004-型甲", "RJ1505-004-TypeA"], ["RJ1505-004-型乙", "RJ1505-004-TypeB"]], "event", "〔デッキID-M1505-RJ004〕");
+
 // ---- 代表カード検索用のカード（ケース専用） ----
 defineSeed("S-M15-05-CARDS-037", { needs: 共通 }, async ({ browser }) => {
   const seedId = "S-M15-05-CARDS-037";

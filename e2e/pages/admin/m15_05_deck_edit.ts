@@ -353,6 +353,12 @@ export type フォーマット設定 = {
   名: string; 並び順: string;
   メイン上限?: string; メイン下限?: string;
   統率を使う: boolean; ハイランダー: boolean;
+  /** 省略はフォーマット名(日)と同じ */
+  名英?: string;
+  /** 省略は、空なら 30 */
+  メタ日数?: string;
+  /** 省略は変えない */
+  ランキング表示?: boolean; メタ分布簡易化?: boolean;
 };
 
 /**
@@ -365,9 +371,12 @@ export async function フォーマットを用意する(page: Page, v: フォー
   await page.waitForLoadState("load");
   const f = (n: string) => page.locator(`[name="admin_format[${n}]"]`);
   await f("nameJp").fill(v.名);
-  await f("nameEn").fill(v.名);
+  await f("nameEn").fill(v.名英 ?? v.名);
   if (!found) await f("rank").fill(v.並び順);
-  if ((await f("MetaRange").inputValue()) === "") { await f("MetaRange").fill("30"); issue(`フォーマット「${v.名}」: メタゲーム分析日数は必須の欄のため 30 を入れた（正本は値を定めない）`); }
+  if (v.メタ日数 !== undefined) await f("MetaRange").fill(v.メタ日数);
+  else if ((await f("MetaRange").inputValue()) === "") { await f("MetaRange").fill("30"); issue(`フォーマット「${v.名}」: メタゲーム分析日数は必須の欄のため 30 を入れた（正本は値を定めない）`); }
+  if (v.ランキング表示 !== undefined) await f("rankingFlg").setChecked(v.ランキング表示);
+  if (v.メタ分布簡易化 !== undefined) await f("OtherMetaFlg").setChecked(v.メタ分布簡易化);
   await f("mainMaxCardCount").fill(v.メイン上限 ?? "");
   await f("mainMinCardCount").fill(v.メイン下限 ?? "");
   await f("sideMaxCardCount").fill("");
