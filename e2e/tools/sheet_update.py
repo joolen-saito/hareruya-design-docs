@@ -10,6 +10,8 @@ E2E の判定（integration_test/casegen/all_test_cases.tsv の 実施者・実�
   貼り付け用_I-K.tsv … シートの I2:K<最終行> にそのまま貼る3列（実施者・実施日・実施結果）。
                        人の記入は残し、E2E の行だけ新しい値にしたもの。ヘッダなし、シートと同じ行順
   人の記入あり.tsv   … 人（E2E 以外）が記入済みで、E2E にも結果がある行。上書きしない。確認用
+  反映済み.xlsx      … 元の Excel の写しに更新分を書き込み、書き込んだセルの背景をオレンジにしたもの
+                       （--xlsx-out で置き場所を変えられる。元の Excel は書き換えない）
 
 区分:
   新規     シートの3列が空で、E2E の判定がある
@@ -25,6 +27,7 @@ import sys
 from pathlib import Path
 
 import openpyxl
+from openpyxl.styles import PatternFill
 
 ROOT = Path(__file__).resolve().parents[2]
 LIST = ROOT / "integration_test/casegen/all_test_cases.tsv"
@@ -42,6 +45,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("xlsx")
     ap.add_argument("--out")
+    ap.add_argument("--xlsx-out", help="更新分を書き込んだ Excel の写しの置き場所（既定は出力フォルダの 反映済み.xlsx）")
+    ap.add_argument("--no-xlsx", action="store_true", help="Excel の写しを作らない")
     a = ap.parse_args()
 
     wb = openpyxl.load_workbook(a.xlsx, read_only=True, data_only=True)
@@ -116,13 +121,45 @@ def main() -> int:
             for r in range(s, e + 1):
                 f.write("\t".join(byrow[r]) + "\n")
 
+    xlsx_out = None
+    if not a.no_xlsx:
+        xlsx_out = Path(a.xlsx_out) if a.xlsx_out else out / "反映済み.xlsx"
+        write_xlsx(a.xlsx, xlsx_out, updates)
+
     from collections import Counter
     c = Counter(u[2] for u in updates)
     last = sheet[-1][0]
     print(f"出力: {out}")
     print(f"書き込む行 {len(updates)}（新規 {c['新規']}・結果が変わる {c['結果']}・日付だけ {c['日付']}）。人の記入があって上書きしない行 {len(people)}")
     print(f"貼り付け: シートの I2:K{last} を選び、貼り付け用_I-K.tsv の中身を貼る（{len(paste)} 行）")
+    if xlsx_out:
+        print(f"Excel の写し（書き込んだセルはオレンジ）: {xlsx_out}")
     return 0
+
+
+ORANGE = PatternFill(fill_type="solid", start_color="FFFFC000", end_color="FFFFC000")
+
+
+def write_xlsx(src: str, dst: Path, updates) -> None:
+    """元の Excel を開き直し、テストケースのシートの I〜K 列へ更新分を書き、書いたセルをオレンジにして別名で保存する"""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = openpyxl.load_workbook(src)
+    ws = wb["テストケース"]
+    for i, _tid, _kind, who, day, res, *_now in updates:
+        vals = (who, datetime.datetime.strptime(day, "%Y-%m-%d") if day else None, res)
+        for c, v in zip((9, 10, 11), vals):
+            cell = ws.cell(row=i, column=c)
+            if cell.value != v:
+                cell.value = v
+                if c == 10 and v is not None:
+                    cell.number_format = "yyyy-mm-dd"
+            cell.fill = ORANGE
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.stem + ".tmp.xlsx")
+    wb.save(tmp)
+    os.replace(tmp, dst)
 
 
 if __name__ == "__main__":
