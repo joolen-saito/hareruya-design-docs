@@ -6,9 +6,10 @@
  * ランキングの各件のカード名は文字では出ず、カード画像の代替の文に出る（日本語表示は日本語名）。カード名はこの代替の文で読む。
  * 枚数は枚数の欄の文（「4枚」）で比べる。
  *
+ * カード画像の選び方（026〜031・047・048・055〜060）のシードは、カード詳細の決め打ちの番号の代わりに、未使用の番号を同じ大小の順で
+ * 振る（PM の決定 2026-11-10。判定は条件付き）。画像は件の画像の参照先の最後のファイル名で比べる。
+ *
  * 書いていないケースと理由:
- * 026〜031・047・048・055〜060（カード画像の選び方。カード詳細を決め打ちの番号で作るカードCSV登録・カードセット登録・画像の言語の変更が要る。
- * 後で書く）、038（カードに紐づく商品・規格・在庫と、別の管理者による在庫の承認の準備が要る。後で書く）、
  * 040〜044（DBでデッキ・カード詳細・フォーマットの設定を書き換える手順と、3601秒・601秒待つ手順）、045（フォーマット名(英)をDBへ直接設定する準備）。
  */
 import { Page, test } from "@playwright/test";
@@ -359,3 +360,144 @@ caseTest("IT-F09-04-051", 並び("CB051", "〔フォーマットID-F0904-051〕"
 caseTest("IT-F09-04-052", 並び("CB052", "〔フォーマットID-F0904-052〕", ["土地"], { 土地: [["カードNL", 5]] }));
 caseTest("IT-F09-04-053", 並び("CB053", "〔フォーマットID-F0904-053〕", ["土地"], { 土地: [["カードOL", 3]] }));
 caseTest("IT-F09-04-054", 並び("CB054", "〔フォーマットID-F0904-054〕", ["スペル"], { スペル: [["カードBC", 4]] }));
+
+// ---------------------------------------------------------------------------
+// カード画像の選び方（026〜031・047・048・055〜060）
+// ---------------------------------------------------------------------------
+
+const 番号の置き換えの注記 = "シードのカード詳細IDは、シード表の決め打ちの番号の代わりに、未使用の番号を同じ大小の順で振ったもの（判定は条件付き）";
+
+/** 026〜031: 日本語表示で開き、スペルのランキングのカードXの件の画像のファイル名を確かめる */
+function 画像(ケース: string, 控え: string, 期待: string): CaseBody {
+  return async ({ page, notes, step, expected }) => {
+    let r!: UsageRankingPage;
+    let rows: ランキングの件[] = [];
+    await step(1, async () => { r = await 開く(page, notes.get(控え)); });
+    await step(2, async () => { await r.切替を押す("スペル"); });
+    await step(3, async () => { rows = await r.件を読む("スペル"); });
+    await expected(async () => {
+      note(番号の置き換えの注記);
+      const x = rows.filter((v) => v.名前 === N(ケース, "カードX"));
+      expect.soft(x.length, `スペルのランキングに ${前印(ケース, "カードX")} の件が1件`).toBe(1);
+      expect.soft(x[0]?.画像のファイル名, `${前印(ケース, "カードX")} の件の画像のファイル名（参照先: ${x[0]?.画像 ?? "なし"}）`).toBe(期待);
+    });
+  };
+}
+caseTest("IT-F09-04-026", 画像("026", "〔フォーマットID-F0904-026〕", "F0904-026-IMG-2.jpg"));
+caseTest("IT-F09-04-027", 画像("027", "〔フォーマットID-F0904-027〕", "F0904-027-IMG-2.jpg"));
+caseTest("IT-F09-04-028", 画像("028", "〔フォーマットID-F0904-028〕", "F0904-028-IMG-2.jpg"));
+caseTest("IT-F09-04-029", 画像("029", "〔フォーマットID-F0904-029〕", "F0904-029-IMG-2.jpg"));
+caseTest("IT-F09-04-030", 画像("030", "〔フォーマットID-F0904-030〕", "F0904-030-IMG-2.jpg"));
+caseTest("IT-F09-04-031", 画像("031", "〔フォーマットID-F0904-031〕", "F0904-031-IMG-2.jpg"));
+
+/** 055〜060: 英語表示に切り替えて開き、スペルのランキングのカードXの件の画像のファイル名を確かめる */
+function 英語の画像(ケース: string, 控え: string, 期待: string): CaseBody {
+  return async ({ page, notes, step, expected }) => {
+    let r!: UsageRankingPage;
+    let rows: ランキングの件[] = [];
+    let 切替の名前 = "";
+    await step(1, async () => {
+      note("表示言語は、公開側のトップを日本語表示で開き、画面上部の言語切替（EN）を押して英語に切り替えた");
+      await トップを開く(page);
+      await 言語を切り替える(page);
+      expect(表示言語(page), "英語表示に切り替わった（アドレスの言語）").toBe("en");
+    });
+    await step(2, async () => {
+      note("英語表示のメタゲーム一覧では、採用枚数ランキングへの入口は「Top Cards Ranking」と出る。これを押した");
+      r = await 開く(page, notes.get(控え), "en");
+    });
+    await step(3, async () => {
+      切替の名前 = await r.切替を押す("スペル");
+      expect(切替の名前, "押した切替の見出し（Spell Top Cards Ranking）").toBe("Spell Top Cards Ranking");
+    });
+    await step(4, async () => { rows = await r.件を読む("スペル"); });
+    await expected(async () => {
+      note(番号の置き換えの注記);
+      note("英語表示では、件の画像の代替の文はカードの英語名（このカードは日本語名と同じ値）");
+      const x = rows.filter((v) => v.名前 === N(ケース, "カードX"));
+      expect.soft(x.length, `スペルのランキングに ${前印(ケース, "カードX")} の件が1件`).toBe(1);
+      expect.soft(x[0]?.画像のファイル名, `英語表示での ${前印(ケース, "カードX")} の件の画像のファイル名（参照先: ${x[0]?.画像 ?? "なし"}）`).toBe(期待);
+    });
+  };
+}
+caseTest("IT-F09-04-055", 英語の画像("CB055", "〔フォーマットID-F0904-055〕", "F0904-CB055-IMG-1.jpg"));
+caseTest("IT-F09-04-056", 英語の画像("CB056", "〔フォーマットID-F0904-056〕", "F0904-CB056-IMG-1.jpg"));
+caseTest("IT-F09-04-057", 英語の画像("CB057", "〔フォーマットID-F0904-057〕", "F0904-CB057-IMG-1.jpg"));
+caseTest("IT-F09-04-058", 英語の画像("CB058", "〔フォーマットID-F0904-058〕", "F0904-CB058-IMG-1.jpg"));
+caseTest("IT-F09-04-059", 英語の画像("CB059", "〔フォーマットID-F0904-059〕", "F0904-CB059-IMG-1.jpg"));
+caseTest("IT-F09-04-060", 英語の画像("CB060", "〔フォーマットID-F0904-060〕", "F0904-CB060-IMG-2.jpg"));
+
+const 画像の名 = (rows: ランキングの件[], ケース: string, 名: string) => rows.find((v) => v.名前 === N(ケース, 名))?.画像のファイル名;
+
+caseTest("IT-F09-04-047", async ({ page, notes, step, expected }) => {
+  let r!: UsageRankingPage;
+  let A: ランキングの件[] = [];
+  let B: ランキングの件[] = [];
+  await step(1, async () => { r = await 開く(page, notes.get("〔フォーマットID-F0904-047A〕")); });
+  await step(2, async () => { await r.切替を押す("スペル"); });
+  await step(3, async () => { A = await r.件を読む("スペル"); });
+  await step(4, async () => { r = await 開く(page, notes.get("〔フォーマットID-F0904-047B〕")); });
+  await step(5, async () => { await r.切替を押す("スペル"); });
+  await step(6, async () => { B = await r.件を読む("スペル"); });
+  await expected(async () => {
+    note(番号の置き換えの注記);
+    expect.soft(画像の名(A, "047", "カードX"), "手順3の F0904-047-カードX の件の画像（F0904-047-IMG-X.jpg）").toBe("F0904-047-IMG-X.jpg");
+    expect.soft(画像の名(A, "047", "カードY"), "手順3の F0904-047-カードY の件の画像（F0904-047-IMG-Y.jpg）").toBe("F0904-047-IMG-Y.jpg");
+    expect.soft(画像の名(B, "047", "カードZ"), "手順6の F0904-047-カードZ の件の画像（F0904-047-IMG-Z.jpg）").toBe("F0904-047-IMG-Z.jpg");
+    expect.soft(画像の名(B, "047", "カードW"), "手順6の F0904-047-カードW の件の画像（F0904-047-IMG-W.jpg）").toBe("F0904-047-IMG-W.jpg");
+    const 手順6の画像 = B.map((v) => v.画像のファイル名);
+    expect.soft(手順6の画像, "手順6にカードXの画像（F0904-047-IMG-X.jpg）が出ていない").not.toContain("F0904-047-IMG-X.jpg");
+    expect.soft(手順6の画像, "手順6にカードYの画像（F0904-047-IMG-Y.jpg）が出ていない").not.toContain("F0904-047-IMG-Y.jpg");
+  });
+});
+
+caseTest("IT-F09-04-048", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔フォーマットID-F0904-048〕");
+  let r!: UsageRankingPage;
+  let 控え = "";
+  let 表示した時刻 = 0;
+  let 英語の画像 = "";
+  await step(1, async () => { r = await 開く(page, id); });
+  await step(2, async () => { await r.切替を押す("スペル"); 表示した時刻 = Date.now(); });
+  await step(3, async () => { 控え = 画像の名(await r.件を読む("スペル"), "048", "カードX") ?? ""; });
+  await step(4, async () => {
+    note("表示言語は、いまの画面の上部の言語切替（EN）を押して英語に切り替えた");
+    await 言語を切り替える(page);
+    expect(表示言語(page), "英語表示に切り替わった（アドレスの言語）").toBe("en");
+    expect(Date.now() - 表示した時刻, "手順2の表示から5分以内に切り替えた").toBeLessThan(5 * 60_000);
+  });
+  await step(5, async () => { r = await 開く(page, id, "en"); });
+  await step(6, async () => { expect(await r.切替を押す("スペル"), "押した切替の見出し（Spell Top Cards Ranking）").toBe("Spell Top Cards Ranking"); });
+  await step(7, async () => { 英語の画像 = 画像の名(await r.件を読む("スペル"), "048", "カードX") ?? ""; });
+  await expected(async () => {
+    note(番号の置き換えの注記);
+    expect.soft(控え, "手順3で控えた画像（F0904-048-IMG-JA.jpg）").toBe("F0904-048-IMG-JA.jpg");
+    expect.soft(英語の画像, "手順7の F0904-048-カードX の件の画像（手順3と同じ F0904-048-IMG-JA.jpg のまま）").toBe("F0904-048-IMG-JA.jpg");
+    expect.soft(英語の画像, "手順7の画像が F0904-048-IMG-EN.jpg になっていない").not.toBe("F0904-048-IMG-EN.jpg");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 商品ポップアップからカートへ（038）
+// ---------------------------------------------------------------------------
+
+caseTest("IT-F09-04-038", async ({ page, notes, step, expected }) => {
+  let r!: UsageRankingPage;
+  let かご: Page | null = null;
+  await step(1, async () => { r = await 開く(page, notes.get("〔フォーマットID-F0904-038〕")); });
+  await step(2, async () => { await r.切替を押す("スペル"); });
+  await step(3, async () => {
+    note("「件に操作して」は、画面幅の広い表示で件のカード画像にマウスを乗せること（乗せると商品ポップアップが出る作り）として行った");
+    await r.ポップアップを開く("スペル", N("038", "カードA"));
+  });
+  await step(4, async () => { await r.カートに追加を押す(); });
+  await step(5, async () => {
+    note("「買い物かごを見る」は画像のリンクで、押すと別のタブで開く。開いたタブを買い物かごの画面として見た");
+    かご = await r.買い物かごを見るを押す();
+  });
+  await expected(async () => {
+    const p = かご as Page | null;
+    expect.soft(p ? new URL(p.url()).pathname : "", "開いた画面（買い物かご）").toMatch(/\/cart\/?$/);
+    if (p) await expect.soft(p.getByText(N("038", "商品"), { exact: false }).first(), "買い物かごに商品 F0904-038-商品 が入っている").toBeVisible();
+  });
+});
