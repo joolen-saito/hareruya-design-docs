@@ -30,7 +30,7 @@ export const 表示日付 = (iso: string) => iso.replace(/-/g, "/");
 // ---------------------------------------------------------------------------
 
 export type フォーマット定義 = {
-  /** フォーマット名(日)・(英)・フォーマットコードに同じ値を入れる（実行の印つきの値） */
+  /** フォーマット名(日)・(英)に入れる値（実行の印つき）。フォーマットコードはこの値から作る（フォーマットコード()） */
   名: string;
   表示順: string;
   ランキング: boolean;
@@ -39,6 +39,18 @@ export type フォーマット定義 = {
   検索対象: boolean;
 };
 
+/**
+ * フォーマットコード。画面の入力規則（10文字以内）に合わせ、印つきのフォーマット名から重ならない10文字の英数字を作る
+ * （名前をそのまま入れると長すぎて登録できなかった。2026-11-09）。公開側のタブはこのコードで区別される。
+ */
+export function フォーマットコード(名: string): string {
+  let h = 2166136261;
+  for (const ch of 名) { h ^= ch.codePointAt(0)!; h = Math.imul(h, 16777619) >>> 0; }
+  let h2 = 5381;
+  for (const ch of 名) { h2 = (Math.imul(h2, 33) + ch.codePointAt(0)!) >>> 0; }
+  return ("F" + h.toString(36) + h2.toString(36)).slice(0, 10).toUpperCase();
+}
+
 /** フォーマット管理の新規登録で登録し、フォーマットの番号（編集画面のアドレスの番号）を返す */
 export async function フォーマットを登録する(page: Page, v: フォーマット定義, issue: Issue): Promise<string> {
   await page.goto(adminUrl("/format/new"));
@@ -46,7 +58,7 @@ export async function フォーマットを登録する(page: Page, v: フォー
   const f = (n: string) => page.locator(`[name="admin_format[${n}]"]`);
   await f("nameJp").fill(v.名);
   await f("nameEn").fill(v.名);
-  await f("code").fill(v.名);
+  await f("code").fill(フォーマットコード(v.名));
   await f("rank").fill(v.表示順);
   await f("MetaRange").fill(v.メタ日数);
   await setChecked(f("searchFlg"), v.検索対象);

@@ -4,6 +4,7 @@
  */
 import { expect, Locator, Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { フォーマットコード } from "../admin/f09_01_setup";
 
 const 正規 = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const 文 = async (l: Locator): Promise<string[]> => (await l.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
@@ -221,9 +222,9 @@ export class DeckSearchModal {
     await tab.click();
   }
 
-  /** 選択画面で、フォーマット（コード）のタブが選ばれているか。この機能のフォーマットはコードにフォーマット名と同じ値を入れている */
-  async タブが選ばれている(フォーマットコード: string): Promise<boolean> {
-    const tab = this.選択画面.locator(`input.tab-checkbox[id="${フォーマットコード}"]`);
+  /** 選択画面で、フォーマットのタブが選ばれているか。タブはフォーマットコード（f09_01_setup の フォーマットコード()）で区別される */
+  async タブが選ばれている(フォーマット名: string): Promise<boolean> {
+    const tab = this.選択画面.locator(`input.tab-checkbox[id="${フォーマットコード(フォーマット名)}"]`);
     return (await tab.count()) === 1 && (await tab.isChecked());
   }
 
