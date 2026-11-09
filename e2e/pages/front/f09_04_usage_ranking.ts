@@ -148,6 +148,34 @@ export class UsageRankingPage {
     return p;
   }
 
+  /** 商品ポップアップ */
+  get ポップアップ(): Locator { return this.page.locator("#popupProduct"); }
+  /** 件のカード画像にマウスを乗せ、商品ポップアップが出るのを待つ（画面幅が広いときは、乗せると出る作り） */
+  async ポップアップを開く(k: 区分, 名前: string): Promise<void> {
+    const a = this.件のリンク(k, 名前);
+    await expect(a, `${k}のランキングの「${名前}」の件`).toBeVisible();
+    await a.scrollIntoViewIfNeeded();
+    await a.hover();
+    await expect(this.ポップアップ, "商品ポップアップが出る").toBeVisible({ timeout: 30_000 });
+    await expect(this.ポップアップ.locator(".popupName"), "商品ポップアップの商品名").not.toHaveText("", { timeout: 30_000 });
+  }
+  /** 商品ポップアップの「カートに追加」 */
+  get カートに追加(): Locator { return this.ポップアップ.locator("button.btn_cart_"); }
+  /** 「カートに追加」を押し、「商品をカートに入れました」が出るのを待つ */
+  async カートに追加を押す(): Promise<void> {
+    await expect(this.カートに追加, "商品ポップアップの「カートに追加」").toBeVisible();
+    await this.カートに追加.click();
+    await expect(this.ポップアップ.locator(".cartSuccess"), "「商品をカートに入れました」").toBeVisible({ timeout: 30_000 });
+  }
+  /** 「買い物かごを見る」（画像のリンク。別のタブで開く）を押し、開いたタブを返す */
+  async 買い物かごを見るを押す(): Promise<Page> {
+    const a = this.ポップアップ.locator(".cart_to_order_ a").filter({ has: this.page.locator('img[alt="買い物かごを見る"]') });
+    await expect(a, "「買い物かごを見る」").toBeVisible();
+    const [p] = await Promise.all([this.page.context().waitForEvent("page", { timeout: 30_000 }), a.click()]);
+    await p.waitForLoadState("load", { timeout: 90_000 });
+    return p;
+  }
+
   /** 画面上部の「デッキ検索ページ」 */
   get デッキ検索ページ(): Locator {
     return this.page.locator("a.deckSearch-cardAmount__toDeckTopButton").filter({ hasText: /^\s*デッキ検索ページ\s*$/ });

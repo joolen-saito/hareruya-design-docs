@@ -140,6 +140,21 @@ export async function カードを登録する(page: Page, v: F0904カード, wh
 }
 
 // ---------------------------------------------------------------------------
+// カテゴリ登録/編集（最上位の一覧の「サプライ・グッズ」の行のID）
+// ---------------------------------------------------------------------------
+
+/** カテゴリ登録/編集画面の最上位の一覧で、「サプライ・グッズ」の行のID欄（「ID:12 サプライ・グッズ (3)」）の番号を読む */
+export async function サプライ・グッズのカテゴリID(page: Page): Promise<string> {
+  await page.goto(adminUrl("/product/category"));
+  await page.waitForLoadState("load");
+  const link = page.locator("#ex-secondaryCol .c-directoryTree > ul > li > span > a").filter({ hasText: /^ID:\d+\s+サプライ・グッズ\s+\(\d+\)$/ });
+  await expect(link, "最上位の一覧に「サプライ・グッズ」の行が1件").toHaveCount(1);
+  const m = /^ID:(\d+)/.exec(((await link.textContent()) ?? "").trim());
+  if (!m) throw new Error("「サプライ・グッズ」の行からIDを読めない");
+  return m[1];
+}
+
+// ---------------------------------------------------------------------------
 // デッキ一覧（デッキ登録CSVアップロード）
 // ---------------------------------------------------------------------------
 
