@@ -45,6 +45,27 @@ export class DeckShowPage {
     return r;
   }
 
+  /** 英語表示のデッキリスト詳細を開く（表示言語を英語に切り替えたあとの開き直し） */
+  async 英語版を開く(デッキID: string): Promise<Response | null> {
+    return this.page.goto(`${BASE_URL}/en/deck/${デッキID}/show/`, { waitUntil: "load", timeout: 60_000 });
+  }
+
+  /** 旧URLからの入口（/deck/<旧デッキID>/old/）を開き、最初の応答（転送の応答）と、最後に開いた画面の応答を返す */
+  async 旧URLで開く(旧デッキID: string): Promise<{ 最初: { 状態: number; 転送先: string }; 最後: Response | null }> {
+    const box: { v: { 状態: number; 転送先: string } | null } = { v: null };
+    const on = (r: Response) => {
+      if (box.v || r.request().frame() !== this.page.mainFrame() || !r.request().isNavigationRequest()) return;
+      if (!/\/old\/?$/.test(new URL(r.url()).pathname)) return;
+      box.v = { 状態: r.status(), 転送先: r.headers()["location"] ?? "" };
+    };
+    this.page.on("response", on);
+    try {
+      const 最後 = await this.page.goto(`${BASE_URL}/ja/deck/${encodeURIComponent(旧デッキID)}/old/`, { waitUntil: "load", timeout: 60_000 });
+      if (!box.v) throw new Error(`旧URLからの入口の応答を受け取れない（${this.page.url()}）`);
+      return { 最初: box.v, 最後 };
+    } finally { this.page.off("response", on); }
+  }
+
   /** 画面上部の言語切替を押す（日本語表示なら英語へ） */
   async 言語を切り替える(): Promise<void> { await new FrontRecommend(this.page).言語を切り替える(); }
 
