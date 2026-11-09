@@ -413,6 +413,42 @@ defineRjDeckSeed("S-M15-05-RJ-DECK-153", "002", "9752", [["RJ1505-002-型", "RJ1
 defineRjDeckSeed("S-M15-05-RJ-DECK-154", "003", "9753", [["RJ1505-003-型", "RJ1505-003-Type"]], "event", "〔デッキID-M1505-RJ003〕");
 defineRjDeckSeed("S-M15-05-RJ-DECK-155", "004", "9754", [["RJ1505-004-型甲", "RJ1505-004-TypeA"], ["RJ1505-004-型乙", "RJ1505-004-TypeB"]], "event", "〔デッキID-M1505-RJ004〕");
 
+// ---- 連携試験（店頭のデッキリスト詳細）。名前は前半（「M15-05」「QM1505-00n」）に実行の印を付けて毎回作る（「前回の残りを消す」の代わり） ----
+export const M1505_QM: Account = { loginId: "m1505qm-adm", password: "Passw0rd-M1505QM" };
+export const QM名 = (正本: string) => { const m = /^(QM1505-\d+|M15-05)(.*)$/.exec(正本); if (!m) throw new Error(`名前「${正本}」の形が想定と違う`); return `${rc(m[1])}${m[2]}`; };
+
+defineSeed("S-M15-05-QM-ADM", async ({ browser }) => {
+  await ensureM05Admin(browser, { 名前: "M15-05連携試験の管理者", account: M1505_QM, メール: "m1505qm-adm@example.test" });
+});
+
+defineSeed("S-M15-05-QM-MASTER", { needs: ["S-M15-05-QM-ADM"] }, async ({ browser }) => {
+  const issue = (m: string) => reportSeedIssue("S-M15-05-QM-MASTER", m);
+  await 管理画面(browser, async (page) => {
+    const fmt = QM名("M15-05-フォーマット");
+    await フォーマットを用意する(page, { 名: fmt, 名英: rc("QM1505-Format"), 並び順: "9501", メタ日数: "14", ランキング表示: true, メタ分布簡易化: false, 統率を使う: false, ハイランダー: false }, issue);
+    await アーキタイプを用意する(page, { 名日: QM名("M15-05-型"), 名英: rc("QM1505-Type"), フォーマット: fmt, タグ: [] }, issue);
+  }, M1505_QM);
+  issue("前回の残りは消さず、フォーマット・アーキタイプの名前に実行の印を付けて毎回作った（このフォーマットのデッキは1件も無い状態になる）。統率・ハイランダーのチェックは付けない（正本に記載なし・新規登録の初期値）");
+});
+
+function defineQmDeckSeed(seedId: string, no: string, label: string, 内容: デッキ内容): void {
+  defineSeed(seedId, { needs: ["S-M15-05-QM-ADM", "S-M15-05-QM-MASTER"] }, async ({ browser, notes }) => {
+    await 管理画面(browser, async (page) => {
+      notes.set(label, await デッキを登録する(page, {
+        デッキ種別: "event", フォーマット: QM名("M15-05-フォーマット"), アーキタイプ: QM名("M15-05-型"), 公開状態: "公開", デッキリスト非公開: false,
+        プレイヤー名: QM名(`QM1505-${no}-選手`), 開催日: "2025/03/10 10:00", 順位: "1", ...内容,
+      }, (m) => reportSeedIssue(seedId, m)));
+    }, M1505_QM);
+  });
+}
+defineQmDeckSeed("S-M15-05-QM-DECK-137", "002", "〔デッキID-M1505-002〕", {
+  イベント名日: QM名("QM1505-002-大会旧"), イベント名英: QM名("QM1505-002-EventOld"), 成績: QM名("QM1505-002-成績旧"), 参加人数: "24",
+  デッキ名: QM名("QM1505-002-デッキ旧"), 引用元URL: "https://example.com/qm1505-002-old",
+});
+defineQmDeckSeed("S-M15-05-QM-DECK-139", "004", "〔デッキID-M1505-004〕", {
+  イベント名日: QM名("QM1505-004-大会"), イベント名英: QM名("QM1505-004-Event"), 成績: QM名("QM1505-004-成績"), 参加人数: "20", デッキ名: QM名("QM1505-004-デッキ"),
+});
+
 // ---- 代表カード検索用のカード（ケース専用） ----
 defineSeed("S-M15-05-CARDS-037", { needs: 共通 }, async ({ browser }) => {
   const seedId = "S-M15-05-CARDS-037";

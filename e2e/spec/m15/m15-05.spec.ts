@@ -15,8 +15,9 @@ import {
   デッキ編集画面, デッキ名で検索する, デッキ情報を開く, デッキ情報のリンク, 新規登録画面を開く, 日時の表記, アーキタイプを検索する,
 } from "../../pages/admin/m15_05_deck_edit";
 import { デッキカード } from "../../db/m15_05_deck";
+import { デッキリスト詳細を開く, 情報欄 } from "../../pages/front/m15_05_deck_show";
 import {
-  M1505_ADMIN, M1505_U, M1505_RJ, RJ名, 名, カード画像, 標準, 単一, 上限, 下限, 統率なし, 型甲, 型乙, 型丙, タグ一, タグ二, ALPHA, BETA,
+  M1505_ADMIN, M1505_U, M1505_RJ, RJ名, M1505_QM, QM名, 名, カード画像, 標準, 単一, 上限, 下限, 統率なし, 型甲, 型乙, 型丙, タグ一, タグ二, ALPHA, BETA,
 } from "../../seeds/m15-05";
 
 async function login(page: Page, a: Account = M1505_ADMIN): Promise<void> {
@@ -1321,6 +1322,71 @@ function 連鎖の更新(no: string, label: string, 型s: string[], 前の数: s
 caseTest("IT-M15-05-153", 連鎖の更新("002", "〔デッキID-M1505-RJ002〕", ["RJ1505-002-型"], ["0"], async (e) => { await chooseByLabel(e.デッキ種別, "event"); await e.送信する(e.更新ボタン); }, ["1"]));
 caseTest("IT-M15-05-154", 連鎖の更新("003", "〔デッキID-M1505-RJ003〕", ["RJ1505-003-型"], ["1"], async (e) => { await e.削除する(true); }, ["0"]));
 caseTest("IT-M15-05-155", 連鎖の更新("004", "〔デッキID-M1505-RJ004〕", ["RJ1505-004-型甲", "RJ1505-004-型乙"], ["1", "0"], async (e) => { await e.アーキタイプを選ぶ(RJ名("RJ1505-004-型乙")); await e.送信する(e.更新ボタン); }, ["0", "1"]));
+
+// ---------------------------------------------------------------- 連携: 店頭のデッキリスト詳細（137・139）
+// 名前は前半（「QM1505-00n」）に実行の印を付けている。
+
+/** デッキ一覧で「日付クリア」を押し、デッキIDで検索して、検索結果のデッキ情報を押す（手順の2つ分） */
+async function デッキIDで開く(page: Page, step: (n: number, b: () => Promise<void>) => Promise<void>, デッキID: string, n1: number): Promise<デッキ編集画面> {
+  await step(n1, async () => {
+    const l = new デッキ一覧(page); await l.開く();
+    await l.日付クリア.click();
+    await l.f("deck_id").fill(デッキID);
+    await l.検索する();
+  });
+  let e!: デッキ編集画面;
+  await step(n1 + 1, async () => {
+    const link = new デッキ一覧(page).行(デッキID).locator("td").nth(1).locator("a").first();
+    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+    e = new デッキ編集画面(page); await e.読み込みを待つ();
+  });
+  return e;
+}
+
+caseTest("IT-M15-05-137", async ({ page, step, expected, notes }) => {
+  page.setDefaultTimeout(60_000);
+  const id = notes.get("〔デッキID-M1505-002〕");
+  await step(1, async () => {
+    const st = await デッキリスト詳細を開く(page, id);
+    const info = await 情報欄(page);
+    note(`更新前のデッキリスト詳細（HTTP ${st}）: デッキ名「${info["デッキ名"]}」・大会名「${info["大会名"]}」・成績「${info["成績"]}」`);
+    expect.soft(info["デッキ名"], "更新前の情報欄のデッキ名").toBe(QM名("QM1505-002-デッキ旧"));
+  });
+  await step(2, async () => { await login(page, M1505_QM); });
+  const e = await デッキIDで開く(page, step, id, 3);
+  await step(5, async () => {
+    await e.入力する({ デッキ名: QM名("QM1505-002-デッキ新"), イベント名日: QM名("QM1505-002-大会新"), 成績: QM名("QM1505-002-成績新"), 引用元URL: "https://example.com/qm1505-002-new" });
+    await e.送信する(e.更新ボタン);
+    note(`更新後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`);
+  });
+  let info: Record<string, string> = {};
+  await step(6, async () => { await デッキリスト詳細を開く(page, id); info = await 情報欄(page); });
+  await expected(async () => {
+    expect.soft(info["デッキ名"], "情報欄のデッキ名").toBe(QM名("QM1505-002-デッキ新"));
+    expect.soft(info["大会名"], "情報欄の大会名").toBe(QM名("QM1505-002-大会新"));
+    expect.soft(info["成績"], "情報欄の成績").toContain(QM名("QM1505-002-成績新"));
+    expect(info["引用元URL"], "情報欄の引用元URL").toBe("https://example.com/qm1505-002-new");
+  });
+});
+
+caseTest("IT-M15-05-139", async ({ page, step, expected, notes }) => {
+  page.setDefaultTimeout(60_000);
+  const id = notes.get("〔デッキID-M1505-004〕");
+  await step(1, async () => {
+    await デッキリスト詳細を開く(page, id);
+    const info = await 情報欄(page);
+    expect.soft(info["デッキ名"], "削除前の情報欄のデッキ名").toBe(QM名("QM1505-004-デッキ"));
+  });
+  await step(2, async () => { await login(page, M1505_QM); });
+  const e = await デッキIDで開く(page, step, id, 3);
+  await step(5, async () => { await e.削除する(true); note(`削除後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`); });
+  let status = 0, info: Record<string, string> = {};
+  await step(6, async () => { status = await デッキリスト詳細を開く(page, id); info = await 情報欄(page); });
+  await expected(async () => {
+    expect.soft(status, "開き直したデッキリスト詳細の応答（HTTPステータス）").toBe(404);
+    expect(info["デッキ名"] === QM名("QM1505-004-デッキ"), "デッキ名「QM1505-004-デッキ」の情報欄が表示されている").toBe(false);
+  });
+});
 
 // ---------------------------------------------------------------- 代表カードと現行フォーマットの警告（新規登録）
 
