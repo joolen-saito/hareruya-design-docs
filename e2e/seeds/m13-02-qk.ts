@@ -6,6 +6,9 @@
  * - 選択肢: フォーマット・ルール適用度・公開状態は初期データとして登録済みなので新しく登録せず、イベント登録画面の選択肢に出ることを確かめる。
  * - 管理者: 権限は「店舗オーナー」で代える（所属店舗＝QK連携店舗）。この権限で見えるのは所属店舗の店舗だけで、
  *   このシードの管理者が扱うのはQK連携店舗だけなので足りる（M13-11 の記録 2026-11-09 の「E2E 側で直したこと」）。
+ * - 管理者のパスワード: シード表の「Passw0rd-QK」（11文字）は管理画面が拒む（12文字以上でなければならない）ので
+ *   「Passw0rd-QK-M1302」に代えた（F07-04 の前例。e2e/review/F07-04_progress_2026-11-03.md）。
+ *   このシードを使うケース（M13-12・M13-13・M13-15）はログインするだけで、パスワードの値そのものは確かめない。
  */
 import { SETUP_ADMIN } from "../config/env";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
@@ -14,7 +17,7 @@ import { openEventCreate } from "../pages/admin/event";
 import { ensureMember } from "../pages/admin/member";
 import { ensureTenant } from "../pages/admin/tenant";
 
-export const QK1302_ADMIN: Account = { loginId: "qk1302admin", password: "Passw0rd-QK" };
+export const QK1302_ADMIN: Account = { loginId: "qk1302admin", password: "Passw0rd-QK-M1302" };
 export const QK連携店舗 = "QK連携店舗";
 
 defineSeed("S-M13-02-QK-MASTERS", async ({ browser, notes, seed }) => {

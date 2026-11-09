@@ -80,7 +80,10 @@ caseTest("IT-M13-13-039", async ({ page, step, expected }) => {
     手順1の結果なしの文 = await 結果なしの文(page);
     手順1のカード = (await 検索結果のカード(page)).length;
   });
-  await step(2, async () => { await loginAdmin(page, QK1302_ADMIN); });
+  await step(2, async () => {
+    note(`パスワードはシード表の「Passw0rd-QK」を管理画面が拒む（12文字以上）ので、シードで代えた「${QK1302_ADMIN.password}」でログインした（ケースはパスワードの値を確かめない）`);
+    await loginAdmin(page, QK1302_ADMIN);
+  });
   await step(3, async () => { await bulk.開く(); });
   await step(4, async () => {
     // ファイルを選ぶ窓は CSV のファイルを既定で絞るが、正本のファイルは拡張子 tsv。窓でファイルを選ぶ操作で選んだ

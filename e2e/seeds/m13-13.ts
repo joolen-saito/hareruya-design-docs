@@ -15,6 +15,8 @@
  *   落とした値は、シード作成時の問題として残す。フリー入力エリア（002〜005）は、シード表が「識別可能な値」とだけ書くので、
  *   エリアの番号とケースの番号を含む値にし、アコーディオン表示はエリア1・3を1、エリア2を0にした。
  * - S-M13-13-QK-FILE-039・S-M13-13-RI-CSV-043・S-M13-13-RI-ADM・S-M13-13-RI-MASTER: 前回のとおり。
+ *   S-M13-13-RI-ADM の店舗の英語表記はシード表が決めない必須項目。店舗登録画面は半角英字とスペースだけを受け付けるので、
+ *   数字を含まない、他の店舗と重ならない値「Link Shop RI Thirteen」にした。
  *
  * 取込ファイルは e2e/.state/m13-13/ に毎回書き出す（文字コードは UTF-8、改行は LF。031 だけ CRLF）。
  * イベント名(日)は決め打ちの識別の値なので、実行の印を付けた値で作る（依頼者決定 2026-10-28）。名前の頭で数えるケース（020・030・032）は、
@@ -156,7 +158,7 @@ defineSeed("S-M13-13-QK-FILE-039", { needs: ["S-M13-02-QK-ADM"] }, async ({ brow
 defineSeed("S-M13-13-RI-ADM", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     notes.set("〔店舗ID-M1313-RI共有〕", await ensureTenant(page, {
-      店名: 連携店舗, 店名カナ: "レンケイテンポエムイチサンイチサン", 店名英語: "Link Shop M1313", 支店URL: "m1313ri", 店名略称3文字: "R13", ショップ名略称: 連携店舗,
+      店名: 連携店舗, 店名カナ: "レンケイテンポエムイチサンイチサン", 店名英語: "Link Shop RI Thirteen", 支店URL: "m1313ri", 店名略称3文字: "R13", ショップ名略称: 連携店舗,
     }, (m) => reportSeedIssue(seed.シードID, m)));
     await ensureMember(page, {
       名前: "M13-13連携試験管理者", 所属店舗: 連携店舗, ログインID: M1313_RI_ADMIN.loginId, メールアドレス: "m1313_ri_admin@example.test",

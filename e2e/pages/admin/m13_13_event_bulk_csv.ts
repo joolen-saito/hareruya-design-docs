@@ -53,7 +53,16 @@ export class EventBulkCsvPage {
 
   /** 「雛形ファイルダウンロード」を押して、ダウンロードを受け取る */
   async 雛形をダウンロードする(): Promise<Download> {
-    const [download] = await Promise.all([this.page.waitForEvent("download", { timeout: 60_000 }), this.雛形ダウンロードボタン.click()]);
+    // ダウンロードの代わりに画面（システムエラーなど）が出たときは、60秒待たずにその画面の見出しを添えて止める
+    const 画面が出た = this.page
+      .waitForResponse((r) => r.url().includes("/event/entry/bulk_csv_template") && (r.headers()["content-type"] || "").includes("text/html"), { timeout: 60_000 })
+      .then(async (r) => {
+        await this.page.waitForLoadState("load").catch(() => {});
+        const 見出し = ((await this.page.locator("h1, h2, h3").first().innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
+        throw new Error(`雛形ファイルダウンロードを押すとダウンロードでなく画面が出た（応答 ${r.status()}、見出し「${見出し || "（読めない）"}」）`);
+      });
+    画面が出た.catch(() => {});
+    const [download] = await Promise.all([Promise.race([this.page.waitForEvent("download", { timeout: 60_000 }), 画面が出た]), this.雛形ダウンロードボタン.click()]);
     return download;
   }
 

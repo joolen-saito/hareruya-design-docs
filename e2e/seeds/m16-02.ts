@@ -72,7 +72,7 @@ defineSeed("S-M16-02-STORES", async ({ browser, notes, seed }) => {
     }
     // 結合試験店舗
     const zz = await ensureTenant(page, {
-      店名: 結合試験店舗, 店名カナ: "ケツゴウシケンテンポ", 店名英語: "m1602 Integration Store", 支店URL: "m1602zz", 店名略称3文字: "zz", ショップ名略称: 結合試験店舗,
+      店名: 結合試験店舗, 店名カナ: "ケツゴウシケンテンポ", 店名英語: "Top Banner Integration Store", 支店URL: "m1602zz", 店名略称3文字: "zz", ショップ名略称: 結合試験店舗,
     }, (m) => reportSeedIssue(id, m));
     const v = await 店舗の店名と略称(page, zz);
     if (v.略称 !== "zz") throw new Error(`${id}: 店名「${結合試験店舗}」の店舗（店舗ID ${zz}）の店名略称が「${v.略称}」で、シード表の「zz」と違う`);

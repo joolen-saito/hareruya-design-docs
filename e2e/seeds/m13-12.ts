@@ -311,7 +311,7 @@ export const RIイベント名 = () => rc("RI申込大会-001");
 defineSeed("S-M13-12-RI-ADM", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     notes.set("〔店舗ID-M1312-RI共有〕", await ensureTenant(page, {
-      店名: "連携店舗M1312", 店名カナ: "レンケイテンポエムイチサンイチニ", 店名英語: "Link Shop M1312", 支店URL: "m1312ri", 店名略称3文字: "R12", ショップ名略称: "連携店舗M1312",
+      店名: "連携店舗M1312", 店名カナ: "レンケイテンポエムイチサンイチニ", 店名英語: "Link Shop RI Twelve", 支店URL: "m1312ri", 店名略称3文字: "R12", ショップ名略称: "連携店舗M1312",
     }, (m) => reportSeedIssue(seed.シードID, m)));
     await ensureMember(page, {
       名前: "M13-12連携試験管理者", 所属店舗: "連携店舗M1312", ログインID: M1312_RI_ADMIN.loginId, メールアドレス: "m1312_ri_admin@example.test",
