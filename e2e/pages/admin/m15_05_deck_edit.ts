@@ -133,7 +133,15 @@ export class デッキ編集画面 {
   }
 
   async フォーマットを選ぶ(名: string): Promise<void> { await chooseByLabel(this.フォーマット, 名); }
-  async アーキタイプを選ぶ(名: string): Promise<void> { await chooseByLabel(this.アーキタイプ, 名); }
+  /**
+   * アーキタイプを選ぶ。代表カードが未設定なら、画面はアーキタイプの代表カードを読みに行く。その応答を待ってから戻る
+   * （待たずに代表カードを選ぶと、遅れて返った応答が選んだ代表カードを上書きしうる）。代表カードが設定済みなら要求は出ない（5秒で諦める）。
+   */
+  async アーキタイプを選ぶ(名: string): Promise<void> {
+    const res = this.page.waitForResponse((r) => r.url().includes("/deck/archetype_card_image/"), { timeout: 5_000 }).catch(() => null);
+    await chooseByLabel(this.アーキタイプ, 名);
+    await res;
+  }
 
   /** 選択欄（select2）に語を入力し、表示された候補から選ぶ。候補の表示を返す */
   async 候補から選ぶ(sel: Locator, 語: string): Promise<string[]> {
