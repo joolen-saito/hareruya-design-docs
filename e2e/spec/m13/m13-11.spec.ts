@@ -70,7 +70,7 @@ caseTest("IT-M13-11-011", async ({ page, notes, step, expected }) => {
   let 検索前 = "";
   await step(2, async () => {
     検索前 = before();
-    await s.店舗を選ぶ(["店舗A"]); await s.検索イベント名.fill(rc("結合対象大会"));
+    await s.店舗を選ぶ(["店舗A"]); await s.検索イベント名.fill(rc("結合対象"));
     await s.日付を入れる(s.開催日From, "2099/08/15"); await s.日付を入れる(s.開催日To, "2099/08/15");
   });
   await step(3, async () => { await s.検索する(); });
@@ -91,7 +91,7 @@ caseTest("IT-M13-11-014", async ({ page, notes, step, expected }) => {
     const ds = await s.新規登録ボタンの日程ID();
     expect.soft(ds, "オンライン受付ありの日程が表示される").toContain(notes.get("〔日程ID-M1311-014A〕"));
     expect.soft(ds, "オンライン受付なしの日程は表示されない").not.toContain(notes.get("〔日程ID-M1311-014B〕"));
-    expect.soft(ds.length, "表示された日程の数").toBe(1);
+    expect.soft(await s.日程の行数(), "表示された日程の行数").toBe(1);
   });
 });
 
@@ -109,10 +109,10 @@ caseTest("IT-M13-11-015", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await s.開く(); });
   await step(2, async () => { await s.店舗を選ぶ(["店舗A"]); await s.日付を入れる(s.開催日From, ""); await s.日付を入れる(s.開催日To, ""); });
   await step(3, async () => { await s.検索イベント名.fill(rc("ページング大会")); await s.検索する(); });
-  let ds: string[] = [];
-  await step(4, async () => { ds = await s.新規登録ボタンの日程ID(); });
+  let ds: string[] = []; let 行数 = 0;
+  await step(4, async () => { ds = await s.新規登録ボタンの日程ID(); 行数 = await s.日程の行数(); });
   await expected(async () => {
-    expect.soft(ds.length, "1ページ目の日程件数").toBe(10);
+    expect.soft(行数, "1ページ目の日程件数（行数）").toBe(10);
     expect.soft(ds, "11件目の日程は1ページ目に表示されない").not.toContain(notes.get("〔日程ID-M1311-共有ページ01〕"));
   });
 });
@@ -174,16 +174,20 @@ caseTest("IT-M13-11-020", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await s.開く(); });
   await step(2, async () => { await s.店舗を選ぶ(["店舗A"]); await s.日付を入れる(s.開催日From, ""); await s.日付を入れる(s.開催日To, ""); });
   await step(3, async () => { await s.検索イベント名.fill(rc("並び順大会")); await s.検索する(); });
-  let ds: string[] = []; let span = "";
+  let ds: string[] = []; let span = ""; let 名span = "";
   await step(4, async () => {
     ds = await s.新規登録ボタンの日程ID();
-    span = (await s.結果の行.locator("td[rowspan]", { hasText: new RegExp(`^\\s*${a}\\s*$`) }).first().getAttribute("rowspan")) ?? "";
+    const idCell = s.結果の行.locator("td[rowspan]", { hasText: new RegExp(`^\\s*${a}\\s*$`) }).first();
+    span = (await idCell.getAttribute("rowspan")) ?? "";
+    // イベント名の欄は、イベントIDの欄のすぐ右の結合セル
+    名span = (await idCell.locator("xpath=following-sibling::td[1]").getAttribute("rowspan")) ?? "";
   });
   await expected(async () => {
     const want = [notes.get("〔日程ID-M1311-共有並びA3〕"), notes.get("〔日程ID-M1311-共有並びA2〕"), notes.get("〔日程ID-M1311-共有並びA1〕")];
     const at = ds.indexOf(want[0]);
     expect.soft(ds.slice(at, at + 3), "イベントAの3日程が日程A3・A2・A1の順に並ぶ").toEqual(want);
-    expect.soft(span, "イベントIDとイベント名が3日程をまたぐ1行にまとまる（行の結合数）").toBe("3");
+    expect.soft(span, "イベントIDが3日程をまたぐ1行にまとまる（行の結合数）").toBe("3");
+    expect.soft(名span, "イベント名が3日程をまたぐ1行にまとまる（行の結合数）").toBe("3");
     expect.soft(ds.indexOf(want[0]), "イベントAがイベントBより前（イベントIDの大きい順）").toBeLessThan(ds.indexOf(notes.get("〔日程ID-M1311-共有並びB1〕")));
   });
 });
@@ -230,7 +234,8 @@ caseTest("IT-M13-11-023", async ({ page, notes, step, expected }) => {
   await step(1, async () => {
     await page.goto(adminUrl("/event/entry"));
     await page.waitForLoadState("load");
-    await page.getByRole("button", { name: "イベント情報を検索", exact: true }).click();
+    // ボタンの表示名は「イベント情報を検索＞」（末尾に全角の＞）。重ねて表示する一覧を開くボタンで特定する
+    await page.locator('button[data-bs-target="#searchEventModal"]').click({ timeout: 30_000 });
     await expect(modal, "重ねて表示されたイベント検索").toBeVisible();
   });
   await step(2, async () => {
@@ -246,8 +251,12 @@ caseTest("IT-M13-11-023", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     await expect.soft(modal, "重ねて表示した一覧が閉じる").toBeHidden();
     expect.soft(await page.locator("#admin_search_event_event_name").inputValue(), "検索条件のイベント名").toBe(rc("遷移確認大会"));
-    expect.soft((await page.locator("#admin_search_event_start_date_from").inputValue()).replace(/-/g, "/"), "検索条件の開催日(From)").toBe("2099/12/01");
-    expect.soft((await page.locator("#admin_search_event_start_date_to").inputValue()).replace(/-/g, "/"), "検索条件の開催日(To)").toBe("2099/12/01");
+    // 呼び出し元の開催日の欄は日時の入力欄（画面の表示名は「開始時間」）で、その日の 00:00〜23:59 が入る。日付の部分を開催日として比べる
+    const from = await page.locator("#admin_search_event_start_date_from").inputValue();
+    const to = await page.locator("#admin_search_event_start_date_to").inputValue();
+    test.info().annotations.push({ type: "手順の注記", description: `呼び出し元の開催日の欄は日時の入力欄で、From に「${from}」、To に「${to}」が入った。日付の部分を日程の開催日と比べた。` });
+    expect.soft(from.slice(0, 10).replace(/-/g, "/"), "検索条件の開催日(From)の日付").toBe("2099/12/01");
+    expect.soft(to.slice(0, 10).replace(/-/g, "/"), "検索条件の開催日(To)の日付").toBe("2099/12/01");
     const shops = await page.locator("#admin_search_event_base_info").evaluate((el) => [...(el as HTMLSelectElement).selectedOptions].map((o) => (o.textContent ?? "").trim()));
     expect.soft(shops, "検索条件の店舗").toEqual(["店舗A"]);
   });
@@ -263,7 +272,8 @@ caseTest("IT-M13-11-024", async ({ page, notes, step, expected }) => {
   let 画面 = ""; let 金額 = "";
   await step(5, async () => {
     画面 = (await page.locator("form").first().innerText()).replace(/\s+/g, " ");
-    金額 = await page.locator('[name$="[price]"]').first().inputValue();
+    // 画面は桁区切りのカンマつきで表示する（例「2,500」）。金額として比べるためカンマを除く
+    金額 = (await page.locator('[name$="[price]"]').first().inputValue()).replace(/,/g, "");
   });
   await expected(async () => {
     expect.soft(画面, "選択した日程のイベント名と開催日時").toContain(`${rc("連携確認大会001")}（Link Check 001） 2099-12-02 14:30`);
@@ -278,12 +288,17 @@ caseTest("IT-M13-11-025", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await s.開く(); });
   await step(2, async () => { await s.店舗を選ぶ(["店舗A"]); await s.日付を入れる(s.開催日From, ""); await s.日付を入れる(s.開催日To, ""); });
   await step(3, async () => { await s.検索イベント名.fill(rc("決定非表示確認大会")); await s.検索する(); });
-  let 行 = ""; let 表示 = 0;
-  await step(4, async () => { const r = s.日程の行(d); 表示 = await r.count(); 行 = (await r.innerText()).replace(/\s+/g, " "); });
+  let 表示 = 0; let 決定 = -1;
+  await step(4, async () => {
+    const r = s.日程の行(d); 表示 = await r.count();
+    // イベント名に「決定」が入るので、行の文字ではなく「決定」という名前のボタン・リンクを数える
+    決定 = await r.locator('button, a, input[type="button"], input[type="submit"]').filter({ hasText: /^\s*決定\s*$/ }).count()
+      + await r.locator('input[value="決定"]').count();
+  });
   await expected(async () => {
     expect.soft(表示, "日程の一覧行が表示される").toBe(1);
     expect.soft(await s.表示されたイベントID(), "イベントIDの行が表示される").toContain(notes.get("〔イベントID-M1311-025〕"));
-    expect.soft(行, "その行に「決定」ボタンが表示されない").not.toContain("決定");
+    expect.soft(決定, "その行に「決定」ボタンが表示されない（「決定」という名前のボタンの数）").toBe(0);
   });
 });
 
