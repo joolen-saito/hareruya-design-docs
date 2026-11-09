@@ -83,6 +83,16 @@ export class EventBulkCsvPage {
   }
 }
 
+/** メンバー登録画面（メンバー管理の「新規登録」）の「所属店舗」の選択肢。登録済みの店舗の名前を、画面に出る数だけ返す（同名があれば重ねて返す） */
+export async function 所属店舗の選択肢(page: Page): Promise<string[]> {
+  await page.goto(adminUrl("/setting/system/member"));
+  await page.getByRole("link", { name: "新規登録" }).click();
+  await page.waitForLoadState("load");
+  const sel = page.locator('[name="admin_member[baseInfo]"]');
+  await expect(sel, "メンバー登録画面の所属店舗の欄").toBeVisible();
+  return (await sel.locator("option").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+}
+
 /** ダウンロードしたファイルの中身（文字）。UTF-8 で読めなければ Shift_JIS として読む */
 export async function ダウンロードした文字(download: Download): Promise<string> {
   const p = await download.path();
