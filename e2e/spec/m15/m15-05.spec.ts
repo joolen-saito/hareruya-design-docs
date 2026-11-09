@@ -843,6 +843,17 @@ caseTest("IT-M15-05-084", async ({ page, step, expected }) => {
   await expected(async () => { expect(await e2.デッキ名.inputValue(), "デッキ名（元のまま）").toBe(名("M1505-084-デッキ")); });
 });
 
+caseTest("IT-M15-05-076", async ({ page, step, expected }) => {
+  await login(page);
+  const e = await 検索して開く(page, step, "M1505-076-デッキ");
+  let 警告: string[] = [];
+  await step(3, async () => { await e.メイン.fill("1 DeckTestBanned"); await e.送信する(e.更新ボタン); 警告 = await e.警告(); note(`更新後の表示: ${[...await e.成功の帯(), ...警告].join(" / ")}`); });
+  await expected(async () => {
+    expect.soft(パス(page), "更新後の画面（デッキ編集画面）").toMatch(/\/deck\/\d+\/edit$/);
+    expect(警告.some((t) => t.includes(規格外の警告)), `「${規格外の警告}」の警告が表示されている`).toBe(false);
+  });
+});
+
 caseTest("IT-M15-05-150", async ({ page, step, expected, notes, db }) => {
   await login(page);
   const e = await 検索して開く(page, step, "M1505-150-デッキ");

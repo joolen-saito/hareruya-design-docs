@@ -183,6 +183,8 @@ defineDeckSeed("S-M15-05-DECK-079", "079", { 成績: "M1505-079-成績", 順位:
 defineDeckSeed("S-M15-05-DECK-089", "089", { 成績: "M1505-089-成績", 順位: "3", メイン: `4 ${ALPHA}`, サイド: `3 ${BETA}`, 統率: `1 ${ALPHA}` });
 defineDeckSeed("S-M15-05-DECK-091", "091", { 成績: "M1505-091-成績", 順位: "3", メイン: `4 ${ALPHA}` });
 defineDeckSeed("S-M15-05-DECK-144", "144", {});
+// 現行フォーマット=偽は、管理画面で登録したデッキの初期値（入力欄が無い）
+defineDeckSeed("S-M15-05-DECKW-076", "076", {});
 
 defineSeed("S-M15-05-NOEXIST-011", { needs: マスタ }, async ({ browser, notes }) => {
   const seedId = "S-M15-05-NOEXIST-011";
