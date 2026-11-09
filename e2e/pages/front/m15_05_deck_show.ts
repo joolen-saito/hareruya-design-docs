@@ -2,9 +2,12 @@
 import { Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 
-/** デッキIDを指定してデッキリスト詳細を開く。応答のHTTPステータスを返す */
+/**
+ * デッキIDを指定して、日本語表示のデッキリスト詳細を開く。応答のHTTPステータスを返す。
+ * 店頭の画面のアドレスは表示言語（/ja/）から始まる。言語の無いアドレスは、デッキの有無に関わらずページが見つからない扱いになる。
+ */
 export async function デッキリスト詳細を開く(page: Page, デッキID: string): Promise<number> {
-  const res = await page.goto(`${BASE_URL}/deck/${デッキID}/show/`);
+  const res = await page.goto(`${BASE_URL}/ja/deck/${デッキID}/show/`);
   await page.waitForLoadState("load");
   return res?.status() ?? 0;
 }
