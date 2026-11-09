@@ -17,6 +17,8 @@ type Issue = (m: string) => void;
 
 export type カード入力 = {
   カード名日?: string; カード名英: string;
+  /** アリーナカード名(日)・(英)。省略すると入れない（空のまま） */
+  アリーナ名日?: string; アリーナ名英?: string;
   ルールテキスト日?: string; ルールテキスト英?: string;
   /** 点数で見たマナ・コスト */
   点数で見たマナ: string;
@@ -78,6 +80,8 @@ export async function カードを登録する(page: Page, v: カード入力, w
   const t = (id: string, value?: string) => value === undefined ? Promise.resolve() : form.locator(`#admin_card_${id}`).fill(value);
   await t("nameJp", v.カード名日);
   await t("nameEn", v.カード名英);
+  await t("arenaFormatNameJp", v.アリーナ名日);
+  await t("arenaFormatNameEn", v.アリーナ名英);
   await t("textJp", v.ルールテキスト日);
   await t("textEn", v.ルールテキスト英);
   await t("cmc", v.点数で見たマナ);
