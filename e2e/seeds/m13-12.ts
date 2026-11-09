@@ -25,7 +25,7 @@
  *   S-M13-12-ABSENT-021（固定の日程ID 1399998・1400000 の登録と 1399999 の削除が DB シード）。
  * - S-M13-02-QK-ADM・QK-MASTERS は seeds/m13-02-qk.ts（M13-13 の担当が書いたものをそのまま使う）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 申込の申込選手ID } from "../db/f07_04";
 import { RUN_MARK, rc } from "../lib/run_marker";
@@ -81,7 +81,7 @@ defineSeed("S-M13-12-ADM", { needs: ["S-M13-12-STORE-A", "S-M13-12-STORE-B"] }, 
     });
   });
   // ログインでき（稼働中）、イベント管理の画面を開けること
-  await withAdminSession(browser, M1312_ADMIN, async (page) => { await openEventCreate(page); });
+  await withAdminSession(browser, M1312_ADMIN, async (page) => { 待ちを区切る(page); await openEventCreate(page); });
 });
 
 async function 店舗B管理者を用意する(browser: Browser): Promise<void> {
@@ -95,12 +95,21 @@ async function 店舗B管理者を用意する(browser: Browser): Promise<void> 
 
 // ---- イベントと日程 ----
 
+/**
+ * シードの画面操作の待ちを2分で区切る。画面がシステムエラーを返して「新規作成」などが出ないと、
+ * 区切りが無ければケースの時間切れ（30分）まで待ち続ける（2026-11-09 の 002・016・020）
+ */
+function 待ちを区切る(page: Page): void {
+  page.setDefaultTimeout(120_000);
+}
+
 type 大会 = { 名日: string; 名英: string; 店舗?: string; 参加費?: string; 開始?: string };
 
 /** イベント登録画面で登録し、「日程追加」から日程を1件登録する。[イベントID, 日程ID] */
 async function イベントと日程を登録する(browser: Browser, account: Account, v: 大会): Promise<[string, string]> {
   const 参加費 = v.参加費 ?? "2500";
   return withAdminSession(browser, account, async (page) => {
+    待ちを区切る(page);
     const id = await registerEvent(page, {
       イベント名日: v.名日, イベント名英: v.名英, 店舗: v.店舗 ?? "店舗A", フォーマット: ["スタンダード"], 支払方法: ["クレジットカード決済"],
       参加費, ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16",
