@@ -502,7 +502,10 @@ function 組合せ(n: string, e: 組合せの期待): CaseBody {
         expect.soft(対象.map((d) => d.カードNo), "カードNo").toEqual(e.詳細.ID.map(() => "7"));
         expect.soft(対象.map((d) => フレームの名(d.フレーム)), "フレーム").toEqual(e.詳細.ID.map(() => "Special"));
       } else {
-        expect.soft(対象.length, "取込でできたカード詳細の数").toBe(1);
+        // 期待結果はカード詳細の数を定めていない（カード詳細IDを書かない行が2行あると、行ごとにカード詳細ができる）。
+        // レイアウトを読む前提として、取込でできたカード詳細があることだけを見る
+        note(`取込でできたカード詳細の数: ${対象.length}`);
+        expect.soft(対象.length, "取込でできたカード詳細がある（レイアウトを読む前提）").toBeGreaterThan(0);
       }
       expect.soft(対象.map((d) => d.レイアウト), "レイアウト").toEqual(対象.length ? 対象.map(() => e.レイアウト) : [e.レイアウト]);
     });
