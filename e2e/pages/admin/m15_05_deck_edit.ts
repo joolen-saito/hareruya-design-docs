@@ -14,6 +14,7 @@ import { chooseByLabel, expectSaved } from "./common";
 import { デッキ一覧 } from "./m15_deck";
 import { buildCardCsv, CardListPage, downloadCardCsvTemplate, uploadCardCsv } from "./card_csv";
 import { findFormatId } from "./m12_09_used_card";
+import { フォーマットコード } from "./f09_01_setup";
 
 type Issue = (m: string) => void;
 
@@ -381,6 +382,13 @@ export async function フォーマットを用意する(page: Page, v: フォー
   await f("nameJp").fill(v.名);
   await f("nameEn").fill(v.名英 ?? v.名);
   if (!found) await f("rank").fill(v.並び順);
+  // フォーマットコードは画面の入力規則（10文字以内・半角英数字と _ - 空白）があり、正本のフォーマット名（日本語）は入らない。
+  // 正本はコードを定めないので、名から決まる規則に合う値を入れる（F09-01 と同じ作り）
+  const code = f("code");
+  if (await code.count()) {
+    const now = await code.inputValue();
+    if (!/^[A-Za-z0-9_\- ]{1,10}$/.test(now)) await code.fill(フォーマットコード(v.名));
+  }
   if (v.メタ日数 !== undefined) await f("MetaRange").fill(v.メタ日数);
   else if ((await f("MetaRange").inputValue()) === "") { await f("MetaRange").fill("30"); issue(`フォーマット「${v.名}」: メタゲーム分析日数は必須の欄のため 30 を入れた（正本は値を定めない）`); }
   if (v.ランキング表示 !== undefined) await f("rankingFlg").setChecked(v.ランキング表示);

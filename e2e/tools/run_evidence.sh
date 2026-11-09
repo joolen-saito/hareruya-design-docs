@@ -22,6 +22,8 @@
 # - 終了コード: 0＝流し終えた（合否は問わない）／1＝エビデンスの検査で誤り／3＝環境・ロックで止めた／4＝エビデンスが書かれなかったケースがある
 # - 手元のマシンが重くなりやすいので、低い優先度で流す（nice）。
 set -u
+# ファイルの更新時刻（秒）。GNU と macOS の stat の違いを吸う
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 1
 fid=""; nums=(); todo=0; failed=0; dry=0
@@ -118,14 +120,14 @@ run_group() {
     # 流し終えたケースに、この呼び出しで書かれたエビデンスがあること（テストが選ばれなかった・記録を書けなかった を見逃さない）
     for n in $(echo "$out" | sed -n 's/^DONE: \([^ ]*\) .*/\1/p'); do
       r="$EVID/$fid/IT-$fid-$n/result.json"
-      if [ ! -f "$r" ] || [ "$(stat -c %Y "$r")" -lt "$t0" ]; then missing+=("$n"); echo "エビデンスが書かれていない: IT-$fid-$n（.runs のログを見る）" >&2; fi
+      if [ ! -f "$r" ] || [ "$(mtime "$r")" -lt "$t0" ]; then missing+=("$n"); echo "エビデンスが書かれていない: IT-$fid-$n（.runs のログを見る）" >&2; fi
     done
     # 並べて流しているときは、合格でなかったケースをまとまりごとに書き留める（機能の終わりまで待つと、途中で止めたときに漏れる。2026-10-27）
     if [ "$solo" != 1 ] && [ -n "$DEFER" ]; then
       local ng=()
       for n in $(echo "$out" | sed -n 's/^DONE: \([^ ]*\) .*/\1/p'); do
         r="$EVID/$fid/IT-$fid-$n/result.json"
-        [ -f "$r" ] && [ "$(stat -c %Y "$r")" -ge "$t0" ] || continue
+        [ -f "$r" ] && [ "$(mtime "$r")" -ge "$t0" ] || continue
         [ "$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf-8")).結果)' "$r")" = "合格" ] || ng+=("$n")
       done
       [ ${#ng[@]} -gt 0 ] && defer "並べて合格でなかった" "${ng[@]}"
@@ -164,7 +166,7 @@ if [ -z "$stopped" ] && [ "$SLOTS" -gt 1 ] && [ -z "$DEFER" ]; then
     again=()
     for n in $(nums_of "$spec" 0); do
       r="$EVID/$fid/IT-$fid-$n/result.json"
-      [ -f "$r" ] && [ "$(stat -c %Y "$r")" -ge "$run_t0" ] || continue
+      [ -f "$r" ] && [ "$(mtime "$r")" -ge "$run_t0" ] || continue
       [ "$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf-8")).結果)' "$r")" = "合格" ] || again+=("$n")
     done
     [ ${#again[@]} -gt 0 ] || continue
