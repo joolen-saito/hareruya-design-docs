@@ -17,6 +17,17 @@ import { FrontCategoryList } from "./f03_04_category_list";
 export const ネット買取トップのパス = "/ja/purchase";
 export type カテゴリの枠 = "latest-set" | "formats" | "others";
 
+/** 商品カード1枚から読んだ表示内容（目玉買取商品・買取特集コーナー） */
+export type カードの内容 = {
+  商品名: string; 商品ID: string; 規格ID: string | null; 言語ラベル: string | null;
+  /** 買取価格（円）。「—」のときは null */
+  買取価格: number | null;
+  同名商品検索あり: boolean;
+  数量の操作: { 入力: boolean; マイナス: boolean; プラス: boolean; カートに入れる: boolean };
+  /** 商品画像が画像なしの代替画像か */
+  画像なし: boolean;
+};
+
 /** ツリーの1項目（第一階層）の、比べる表示項目 */
 export type ツリーの項目 = { 名称: string; 画像あり: boolean; 子: { 名称: string; 画像あり: boolean }[] | null };
 
@@ -132,6 +143,111 @@ export class PurchaseTopPage {
       out[枠] = list;
     }
     return out;
+  }
+  // ---- 目玉買取商品・買取特集コーナー（タグ別の商品。外部の検索サービスの結果を、画面のスクリプトが後から描く） ----
+
+  /** 目玉買取商品の区画（見出し「目玉買取商品」） */
+  get 目玉の区画(): Locator { return this.page.locator("section.p-hareruya-purchase-top__highlight"); }
+  /** 目玉買取商品の「もっと見る」 */
+  get 目玉のもっと見る(): Locator { return this.目玉の区画.locator("a.p-hareruya-heading--more-link"); }
+  /** 買取特集コーナーの、タグごとの枠（見出し・商品カード・「もっと見る」） */
+  get 特集の枠すべて(): Locator { return this.page.locator(".p-hareruya-feature-grid__item"); }
+  /** 買取特集コーナーの、タグIDの枠（「もっと見る」のリンク先で見分ける） */
+  特集の枠(タグID: string): Locator {
+    return this.特集の枠すべて.filter({ has: this.page.locator(`a[href$="/purchase/search/tag/${タグID}"]`) });
+  }
+  特集のもっと見る(タグID: string): Locator { return this.特集の枠(タグID).locator(`a[href$="/purchase/search/tag/${タグID}"]`); }
+  /** 区画の中の商品カード */
+  カード(区画: Locator): Locator { return 区画.locator(".p-hareruya-product-card"); }
+
+  /** 区画の商品の描画（カードか「商品が見つかりません」の案内）が出るのを待つ。区画が画面に無ければ false */
+  async 区画の描画を待つ(区画: Locator): Promise<boolean> {
+    if ((await 区画.count()) === 0) return false;
+    await 区画.first().locator(".p-hareruya-product-card, .ec-tagged-products-unisearch__empty").first().waitFor({ state: "attached", timeout: 60_000 });
+    return true;
+  }
+  /** 買取特集コーナーのすべての枠の描画を待つ */
+  async 特集の描画を待つ(): Promise<void> {
+    await this.特集の枠すべて.first().waitFor({ state: "attached", timeout: 30_000 });
+    for (const 枠 of await this.特集の枠すべて.all()) await 枠.locator(".p-hareruya-product-card, .ec-tagged-products-unisearch__empty").first().waitFor({ state: "attached", timeout: 60_000 });
+  }
+  /** 買取特集コーナーの枠のタグID（画面の並び順）と見出し */
+  async 特集の枠の一覧(): Promise<{ タグID: string; 見出し: string }[]> {
+    return this.特集の枠すべて.evaluateAll((els) => els.map((el) => {
+      const a = el.querySelector('a[href*="/purchase/search/tag/"]') as HTMLAnchorElement | null;
+      return { タグID: a?.getAttribute("href")?.match(/\/tag\/(\d+)/)?.[1] ?? "", 見出し: (el.querySelector("h3")?.textContent ?? "").replace(/\s+/g, " ").trim() };
+    }));
+  }
+
+  /** 商品カードの表示内容（上から順） */
+  async カードを読む(カード: Locator): Promise<カードの内容[]> {
+    return カード.evaluateAll((els) => els.map((el) => {
+      const visible = (e: Element | null) => !!e && (e as HTMLElement).offsetParent !== null;
+      const a = el.querySelector("a.p-hareruya-product-card__name") as HTMLAnchorElement | null;
+      const u = a ? new URL(a.href) : null;
+      const price = (el.querySelector(".p-hareruya-product-card__price")?.textContent ?? "").replace(/\s+/g, " ").trim();
+      const q = (sel: string) => visible(el.querySelector(sel));
+      return {
+        商品名: (el.querySelector(".p-hareruya-product-card__name-text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+        商品ID: u?.pathname.match(/\/purchase\/detail\/(\d+)/)?.[1] ?? "",
+        規格ID: u?.searchParams.get("class") ?? null,
+        言語ラベル: (el.querySelector(".p-hareruya-product-card__language-label")?.textContent ?? "").trim() || null,
+        買取価格: /\d/.test(price) ? parseInt(price.replace(/[^\d]/g, ""), 10) : null,
+        同名商品検索あり: q('a[href*="cardId="]'),
+        数量の操作: { 入力: q(".purchase-detail-qty .qty-input"), マイナス: q(".purchase-detail-qty .btn-minus"), プラス: q(".purchase-detail-qty .btn-plus"), カートに入れる: q("button.addCart") },
+        画像なし: /noimg/.test(el.querySelector("img.p-hareruya-product-card__img")?.getAttribute("src") ?? ""),
+      };
+    }));
+  }
+
+  /** 商品IDの商品のカード（区画の中の先頭） */
+  商品のカード(区画: Locator, 商品ID: string): Locator {
+    return this.カード(区画).filter({ has: this.page.locator(`a.p-hareruya-product-card__name[href*="/purchase/detail/${商品ID}?"]`) }).first();
+  }
+  数量の欄(カード: Locator): Locator { return カード.locator(".purchase-detail-qty .qty-input"); }
+  マイナス(カード: Locator): Locator { return カード.locator(".purchase-detail-qty .btn-minus"); }
+  プラス(カード: Locator): Locator { return カード.locator(".purchase-detail-qty .btn-plus"); }
+  カートに入れるボタン(カード: Locator): Locator { return カード.locator("button.addCart"); }
+  画像ボタン(カード: Locator): Locator { return カード.locator('[data-js-target="product-img-zoom"]'); }
+
+  /** 数量のボタンを押す。上限・下限で画面が無効にしているボタンは、利用者と同じく、その位置を押す（押しても何も起きない） */
+  async 数量のボタンを押す(ボタン: Locator, 回数: number): Promise<number> {
+    let 無効だった = 0;
+    for (let i = 0; i < 回数; i++) {
+      if (await ボタン.isDisabled()) { 無効だった++; await ボタン.click({ force: true }); }
+      else await ボタン.click();
+    }
+    return 無効だった;
+  }
+
+  /** 「カートに入れる」を押し、追加の要求の応答の状態と、画面に出た知らせの文を返す */
+  async カートに入れる(カード: Locator): Promise<{ 応答: number; 知らせ: string }> {
+    const res = this.page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/purchase/add") && r.request().method() === "POST", { timeout: 30_000 });
+    await this.カートに入れるボタン(カード).click();
+    const r = await res;
+    const popup = this.page.locator("#hareruya-app-cart-popup.is-visible");
+    await popup.waitFor({ state: "visible", timeout: 10_000 });
+    return { 応答: r.status(), 知らせ: ((await popup.locator(".p-hareruya-cart-popup__message").innerText()) ?? "").trim() };
+  }
+
+  /** 画像の拡大表示（開いているもの）と、その拡大画像 */
+  get 拡大表示(): Locator { return this.page.locator("#product-image-zoomer.is-active"); }
+  get 拡大画像(): Locator { return this.page.locator("#product-image-zoomer .p-imageZoomer__img"); }
+
+  /** 画面の見出し（h1〜h6）の文（見えているもの。上から順） */
+  async 見出しの文(): Promise<string[]> {
+    return this.page.locator("h1, h2, h3, h4, h5, h6").evaluateAll((els) => els
+      .filter((e) => (e as HTMLElement).offsetParent !== null)
+      .map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()).filter((t) => t !== ""));
+  }
+
+  // ---- ネット買取商品一覧（「もっと見る」の遷移先） ----
+  /** 一覧の商品カードの商品ID（遷移先。描画を待つ） */
+  async 一覧の商品IDs(): Promise<string[]> {
+    const shelf = this.page.locator("#purchase-list-unisearch-shelf");
+    await shelf.locator(".p-hareruya-product-card").first().waitFor({ state: "attached", timeout: 60_000 }).catch(() => undefined);
+    return shelf.locator("a.p-hareruya-product-card__name").evaluateAll((as) =>
+      as.map((a) => (a as HTMLAnchorElement).href.match(/\/purchase\/detail\/(\d+)/)?.[1] ?? "").filter((x) => x !== ""));
   }
 }
 

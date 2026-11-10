@@ -29,3 +29,12 @@ export async function まとめて買取商品IDを設定する(page: Page, 商�
   expect(await page.locator(BULK_FIELD).inputValue(), "登録後のまとめて買取商品ID").toBe(商品ID);
   return warnings;
 }
+
+/** 店舗基本設定（設定 > 店舗設定 > 基本設定）を開き、いまの店名（ショップ名）を読む。読むだけで、書き換えない */
+export async function 店名を読む(page: Page): Promise<string> {
+  await page.goto(adminUrl("/setting/shop"));
+  await page.waitForLoadState("load");
+  const input = page.locator('[name="shop_master[shop_name]"]');
+  await expect(input, "基本設定の店名の欄").toBeVisible();
+  return (await input.inputValue()).trim();
+}
