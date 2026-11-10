@@ -39,6 +39,11 @@ export function サーバーの時刻(): number {
   return Number(execFileSync("docker", ["exec", APP_CONTAINER, "date", "+%s"], { encoding: "utf-8" }).trim());
 }
 
+/** CSV出力文字コード設定（デッキCSV出力などの応答の文字コードの表記に使われる。例「UTF-8」「SJIS-win」） */
+export function CSV出力文字コード(): string {
+  return String(appParameter("eccube_csv_export_encoding"));
+}
+
 /** 設定値の名前は、このファイルの中にだけ書く（物理名をシード・ケースのコードに出さない） */
 function appParameter(name: string): unknown {
   if (ENV_NAME !== "local" || SHARED_ENV) {
