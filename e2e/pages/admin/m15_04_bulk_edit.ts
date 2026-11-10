@@ -88,8 +88,32 @@ export class デッキ一括編集 {
     await expect(radio, `公開状態「${名}」が選ばれる`).toBeChecked();
   }
 
-  /** 文字の入力欄に値を入れる（入力欄が表示されている前提） */
-  async 入れる(項目: "eventNameJp" | "eventNameEn" | "result" | "playerName" | "sourceUrl", 値: string): Promise<void> {
+  /** フォーマットの選択欄で名前(日)の選択肢を選ぶ（入力欄が表示されている前提） */
+  async フォーマットを選ぶ(名: string): Promise<void> {
+    await chooseByLabel(this.欄("format"), 名);
+    await expect(this.欄("format").locator("option:checked"), "フォーマットの選択").toHaveText(new RegExp(`^\\s*${正規(名)}\\s*$`));
+  }
+
+  /** デッキタグの選択欄で、タグを選ぶ（入力欄が表示されている前提。複数なら全部を選ぶ） */
+  async タグを選ぶ(名s: string[]): Promise<void> {
+    const sel = this.区画.locator('[name="admin_deck_bulk_update[deckTags][]"]');
+    await chooseByLabel(sel, 名s);
+    const have = (await sel.locator("option:checked").allInnerTexts()).map((t) => t.trim());
+    expect(have.sort(), "デッキタグの選択").toEqual([...名s].sort());
+  }
+
+  /** デッキリスト公開状態の選択肢のボタンを選ぶ。公開=リストを公開（値は偽）、非公開=リストを公開しない（値は真） */
+  async デッキリスト公開状態を選ぶ(名: "公開" | "非公開"): Promise<void> {
+    const label = this.区画.locator('label[for^="admin_deck_bulk_update_privateFlg_"]').filter({ hasText: new RegExp(`^\\s*${正規(名)}\\s*$`) });
+    await expect(label, `デッキリスト公開状態の選択肢「${名}」`).toHaveCount(1);
+    const id = (await label.getAttribute("for")) ?? "";
+    const radio = this.区画.locator(`input[type="radio"][id="${id}"]`);
+    await radio.check();
+    await expect(radio, `デッキリスト公開状態「${名}」が選ばれる`).toBeChecked();
+  }
+
+  /** 文字・数・日時の入力欄に値を入れる（入力欄が表示されている前提。日時は「2025-12-01T09:30」の形） */
+  async 入れる(項目: "eventNameJp" | "eventNameEn" | "result" | "playerName" | "sourceUrl" | "ranking" | "eventDate", 値: string): Promise<void> {
     const f = this.欄(項目);
     await f.fill(値);
     await expect(f, `入力欄（${項目}）の値`).toHaveValue(値);
