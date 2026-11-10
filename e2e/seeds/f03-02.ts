@@ -10,12 +10,18 @@
  * - 専用ブラウザ: ケースごとの新しいブラウザの状態（閲覧履歴・カートが空・ログアウト）で成り立つ。作るものは無い。
  *
  * 作らないシード（使うケースも実装しない。PMへの報告に書く）:
- * - DBでの準備を含む: BASE-CARD（掲載記事の紐付け）・WEEKLY-043（注文の確定日時）・OTHER-VERSIONS・DECKS（デッキの登録日）・OLD-CODE・OLD-BROKEN・
- *   NOTIFY-020・MEMBER-NOPLAYER-027・IMAGE-084・IMAGE-085。
- * - 外部の試験環境: FAVVER-096・097・BULKVER-098・NOTIFYVER-099（ユニサーチ）、SNS（X・LINEの試験アカウント）。
- * - 外部連携（スマレジ）が要る: PRICE-NOJP・PRICE-JPZERO・STOCKMAX-113・STOCKMIX-114・CBLANG-141・142（NM以外の状態のカード規格に基準価格300円以上を入れると、
- *   アプリがスマレジ連携を自動で有効にし、保存のたびにスマレジの商品APIを呼ぶ）。
- * - 状態EXが要る: STATEPRICE-088・089（手元の環境の状態はNM・SP・MP・HP・OTで、EXは共通の試験環境（DBシード）でしか用意できない）。
+ * - 外部の検索索引（ユニサーチ）から出る「他のバージョン」の欄が要る: OTHER-VERSIONS・FAVVER-096・097・BULKVER-098・NOTIFYVER-099。
+ * - 共有のマスタ（旧商品コード対応表）への書き込みが要る: OLD-CODE・OLD-BROKEN。
+ * - 画面の外の集計（週間販売数の集計表）・画像ファイルの配置・選手情報なしの会員が要る: WEEKLY-043・IMAGE-084・IMAGE-085・MEMBER-NOPLAYER-027。
+ * - 外部サービスのログイン（SNS の試験アカウント）が要るケースは実装しない。SNS のシードは、共有の宛先のアドレスを読むだけのケース用に作る（作るものは無い）。
+ * - 外部連携（スマレジ）: PRICE-NOJP・PRICE-JPZERO は、代表価格・総在庫が画面のどこにも出ないので作らない。
+ *
+ * 2026-11-10 の方針（読み替え）で作るようにしたもの:
+ * - 状態EXは手元の環境に無い（状態はNM・SP・MP・HP・OT）。「EX」は2番目の状態「SP」に読み替える。NM以外の状態の基準価格が300円以上だとスマレジ連携の対象になるので、
+ *   NM以外の状態の価格は200円以下にする。NMの価格は正本どおり。「入荷通知/通知待ち」「まとめて入荷通知」は在庫0の状態があるときだけ出るので、
+ *   BASE-CARD の日本語・英語に、在庫0の状態「MP」（価格200円）を1つずつ足す（正本に無い補い）。
+ * - BASE-CARD: カードセット「テストセット」・イラストレーター・色などカード詳細の細かい項目と裏面カード・掲載記事の紐付けは作らない（使うケースを実装しない）。
+ *   商品カテゴリ「テストセット」は最上位のカテゴリを新しく作る。
  *
  * 決め打ちの識別の値（商品名・カード名・商品コード・カテゴリ名・デッキ名・会員のメールアドレス）には、実行ごとの印を付ける（rc。依頼者決定 2026-10-28）。
  * ケースが値そのものを確かめる高額商品コード（F0302-087-HC・F0302-CB124-HC・H-F0302-118）とパスワードには付けない。
@@ -51,7 +57,9 @@ import { readExistingGoodsChildCategoryId, readExistingSellGroupName } from "../
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
 import { デッキを登録する, 公開用 } from "../pages/admin/m15_deck";
+import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { FrontRestock } from "../pages/front/f03_07_restock_notify";
+import { お気に入り件数 } from "../db/f03_08";
 import { registerFrontMember } from "../pages/front/member_entry";
 
 const ENV_SEED = "S-F03-02-ENV";
@@ -86,6 +94,7 @@ export function memberOf(正本のメールの前半: string): 会員 {
 function noteLabels(seedId: string, notes: Notes, made: { products?: 作った商品[]; member?: 会員 }): void {
   const seed = getSeed(seedId);
   for (const label of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
+    if (notes.has(label)) continue; // 他のシード（共有）が控えた呼び名（会員のシードが商品を指すときなど）
     const m = /^〔(商品ID|カードID|会員ID)-F0302-(.+)〕$/.exec(label);
     if (!m) throw new Error(`${seedId}: 呼び名 ${label} の形が読めない`);
     const [, kind, suffix] = m;
@@ -199,6 +208,12 @@ const コレクターNo = () => `${RUN_MARK}${String(++cardSeq).padStart(2, "0")
 type カード商品の定義 = {
   /** 正本の商品名（カード名も同じ） */
   name: string;
+  /** 商品名に実行の印を付けず、この値のままにするとき（文字数を確かめるケース用。値は実行ごとに重ならないようにしておく） */
+  nameExact?: string;
+  /** カード名が商品名と違うとき（rc を付ける前の値） */
+  cardName?: string;
+  /** 正本と違う値に読み替えたこと（シードの注記に残す） */
+  読み替え?: string[];
   card?: { ルールテキスト?: string; パワー?: string; タフネス?: string; 忠誠度?: string; フォーマット?: string[] };
   csv: {
     言語: "JP" | "EN" | "FR"; 公開?: "公開" | "非公開"; 支店?: "公開" | "非公開";
@@ -220,12 +235,14 @@ type カード商品の定義 = {
 
 async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定義, before?: (page: Page) => Promise<{ カテゴリID?: string }>): Promise<作った商品> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
-  const name = rc(d.name);
+  const name = d.nameExact ?? rc(d.name);
+  const cardName = d.cardName ? rc(d.cardName) : name;
+  for (const m of d.読み替え ?? []) issue(m);
   const made = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const extra = before ? await before(page) : {};
     const env = await 共通の値を読む(page, issue);
-    const card = await カードを登録する(page, { カード名: name, コレクターNo: コレクターNo(), ...d.card }, `${seedId}: カード`, issue);
+    const card = await カードを登録する(page, { カード名: cardName, コレクターNo: コレクターNo(), ...d.card }, `${seedId}: カード`, issue);
     const langId = env.言語.get(LANG_LABEL[d.csv.言語]);
     if (!langId) throw new Error(`${seedId}: 言語「${LANG_LABEL[d.csv.言語]}」のIDを画面から読めない`);
     if (d.csv.正本の価格) issue(`カード商品CSVの基準価格・販売価格は、正本の ${d.csv.正本の価格} でなく ${d.csv.価格} で取り込んだ（300円以上はNM以外の状態の規格がスマレジ連携の対象になり外部へ送られるため）`);
@@ -265,7 +282,7 @@ async function カード商品を作る(browser: Browser, seedId: string, d: カ
       for (const deck of d.デッキ!) {
         await デッキを登録する(page, {
           デッキ名: rc(deck), デッキタイプ: "event", フォーマット: "スタンダード", アーキタイプ: archetype, ...公開用(`F0302-${deck}`),
-          メイン: `4 ${name}`,
+          メイン: `4 ${cardName}`,
         }, issue);
       }
       issue(`デッキ ${d.デッキ!.join("・")} をこの順に登録した（デッキ種別 event・アーキタイプ「${archetype}」・イベント名と開催日は試験用の値）`);
@@ -451,3 +468,134 @@ defineMemberSeed("S-F03-02-MEMBER-110", "f0302-member-110", "Passw0rd-F0302-110!
     }
   },
 });
+
+// ---- 2026-11-10 の方針（読み替え）で足したシード ----
+
+const EX読み替え = "状態EXは手元の環境に無いので、2番目の状態「SP」に読み替えた（NM以外の状態の価格は、スマレジ連携の対象にならない200円以下にした）";
+
+/** 商品カテゴリ「テストセット」: 最上位のカテゴリを新しく作る（正本はカードセットのカテゴリ。共有のマスタは書き換えない） */
+async function テストセット(page: Page): Promise<{ カテゴリID: string }> {
+  const issue = (m: string) => reportSeedIssue("S-F03-02-BASE-CARD", m);
+  const id = await 最上位のカテゴリを登録する(page, rc("テストセット"), "S-F03-02-BASE-CARD", issue);
+  issue(`商品カテゴリ「テストセット」は、最上位のカテゴリ（カテゴリID ${id}）を新しく作って選んだ`);
+  return { カテゴリID: id };
+}
+
+// BASE-CARD: 正本は JP の NM 1,500（在庫2・買取100）・EX 900（在庫3）、EN の NM 1,200（在庫4）・EX 800（在庫1）。
+// EX→SP、SP の価格 900・800 → 200（NM以外は300円未満）。在庫0の MP（200円）を日本語・英語に1つずつ足す（入荷通知・まとめて入荷通知のボタンが出る条件）。
+defineCardSeed("S-F03-02-BASE-CARD", {
+  name: "結合試験カード", card: { フォーマット: ["スタンダード", "モダン"] },
+  csv: { 言語: "JP", 支店: "公開", 価格: "200", 正本の価格: "1,500", 買取: "100" },
+  規格: { NM: { 基準価格: "1500", 販売価格: "1500", 買取価格: "100" } }, 残す: ["NM", "SP", "MP"],
+  足す: [
+    { 言語: "EN", 状態: "NM", 商品コード: rc("F0302-BASE-EN-NM"), 基準価格: "1200", 買取価格: "100" },
+    { 言語: "EN", 状態: "SP", 商品コード: rc("F0302-BASE-EN-SP"), 基準価格: "200", 買取価格: "100" },
+    { 言語: "EN", 状態: "MP", 商品コード: rc("F0302-BASE-EN-MP"), 基準価格: "200", 買取価格: "100" },
+  ],
+  入庫: [{ 状態: "NM", 数: 2 }, { 状態: "SP", 数: 3 }, { 言語: "EN", 状態: "NM", 数: 4 }, { 言語: "EN", 状態: "SP", 数: 1 }],
+  デッキ: ["デッキ F0302-BASE-1"],
+  読み替え: [
+    EX読み替え,
+    "SP の価格は、日本語・英語とも 200（正本は日本語900・英語800）",
+    "日本語・英語に在庫0の状態「MP」（価格200）を足した（正本に無い補い。入荷通知・まとめて入荷通知のボタンは在庫0の状態があるときだけ出るため）",
+    "カードセット「テストセット」・イラストレーター・色・コスト・裏面カードなどカード詳細の細かい項目と掲載記事の紐付けは入れていない（使うケースを実装しない）",
+    "スタンダードのデッキ1件は、デッキ編集の新規登録で作った",
+  ],
+}, { before: テストセット });
+
+// 状態の価格・在庫の組み合わせ（EX→SP）
+function 価格在庫の定義(name: string, nm: { 価格: string; 在庫: number }, sp: { 価格: string; 在庫: number }, 正本: string): カード商品の定義 {
+  return {
+    name, csv: { 言語: "JP", 価格: "200", 買取: "0" },
+    規格: { NM: { 基準価格: nm.価格, 販売価格: nm.価格 }, SP: { 基準価格: sp.価格, 販売価格: sp.価格 } }, 残す: ["NM", "SP"],
+    入庫: [...(nm.在庫 ? [{ 状態: "NM", 数: nm.在庫 }] : []), ...(sp.在庫 ? [{ 状態: "SP", 数: sp.在庫 }] : [])],
+    読み替え: [EX読み替え, `正本: ${正本}。NM は ${nm.価格}円・在庫${nm.在庫}、SP は ${sp.価格}円・在庫${sp.在庫}`],
+  };
+}
+defineCardSeed("S-F03-02-STATEPRICE-088", 価格在庫の定義("状態価格カード F0302-088-A", { 価格: "99", 在庫: 2 }, { 価格: "99", 在庫: 3 }, "NM価格99円・在庫2／EX価格99円・在庫3"));
+defineCardSeed("S-F03-02-STATEPRICE-089", 価格在庫の定義("状態価格カード F0302-089-A", { 価格: "99", 在庫: 2 }, { 価格: "100", 在庫: 3 }, "NM価格99円・在庫2／EX価格100円・在庫3"));
+defineCardSeed("S-F03-02-STOCKMAX-113", 価格在庫の定義("最大価格在庫なしカード F0302-113-A", { 価格: "1500", 在庫: 0 }, { 価格: "200", 在庫: 3 }, "NM価格1,500円・在庫0／EX価格900円・在庫3"));
+defineCardSeed("S-F03-02-STOCKMIX-114", 価格在庫の定義("在庫混在カード F0302-114-A", { 価格: "1500", 在庫: 2 }, { 価格: "200", 在庫: 0 }, "NM価格1,500円・在庫2／EX価格900円・在庫0"));
+
+// 先頭の言語（登録言語順 EN、FR・JP/DE は未登録）。ENはCSVで取り込み、FRは規格を足す。在庫は正本に無い（先頭規格NMが初期表示になる）
+function 先頭言語の定義(name: string, n: string): カード商品の定義 {
+  return {
+    name, csv: { 言語: "EN", 価格: "200", 買取: "0" }, 残す: ["NM", "SP"],
+    足す: [{ 言語: "FR", 状態: "NM", 商品コード: rc(`F0302-CB${n}-FR-NM`), 基準価格: "200", 買取価格: "0" }],
+    読み替え: [EX読み替え, "ENの規格はNM・SP（正本はNM・EX）。FRは NM を1件足した（正本はNM・EX。先頭の言語がENであることを見るのに足りる）。在庫・価格は正本に無く、取込の値（200）のまま"],
+  };
+}
+defineCardSeed("S-F03-02-CBLANG-141", 先頭言語の定義("先頭言語カード F0302-CB141-A", "141"));
+defineCardSeed("S-F03-02-CBLANG-142", 先頭言語の定義("先頭言語カード F0302-CB142-A", "142"));
+
+// DECKS: スタンダードのデッキ5件。デッキは新しい登録の順（デッキID の大きい順）に並ぶので、試験デッキ5〜1の順に登録して、1が最も新しいものにする
+defineCardSeed("S-F03-02-DECKS", {
+  name: "デッキ使用カード", card: { フォーマット: ["スタンダード"] }, csv: { 言語: "JP", 価格: "200", 買取: "0" },
+  デッキ: ["試験デッキ5", "試験デッキ4", "試験デッキ3", "試験デッキ2", "試験デッキ1"],
+  読み替え: ["デッキの登録日は画面で指定できずDBで設定する、と正本にあるが、アプリは使われているデッキを登録の新しい順（デッキIDの大きい順）に出すので、試験デッキ5〜1の順に登録して、登録日をDBで書き換えなかった"],
+});
+
+// SNS の共有: 長い商品名（全角90文字）
+const 長い商品名の長さ = 90;
+export const 長い商品名 = (): string => RUN_MARK + "あ".repeat(長い商品名の長さ - RUN_MARK.length);
+defineCardSeed("S-F03-02-SHARE-LONG", {
+  name: "SNS共有境界カード", nameExact: 長い商品名(), cardName: "SNS共有境界カード", csv: { 言語: "JP", 価格: "200", 買取: "0" },
+  読み替え: [`商品名は全角「あ」90文字でなく、先頭に実行の印（${RUN_MARK}）を付けて合計90文字にした（同じ名前が前の実行の商品と重ならないように）。名前の「あ」の数が90−印の長さになる`],
+});
+
+// SNS の試験アカウント: X・LINE にはログインしない。共有ボタンが開く宛先のアドレスだけを読むケース用（作るものは無い）
+defineSeed("S-F03-02-SNS", { needs: [ENV_SEED] }, async () => {
+  reportSeedIssue("S-F03-02-SNS", "X・LINE の試験用アカウントは使わない。共有のボタンを押して開く宛先のアドレス（渡される内容）を読む。外部サービスへは接続せず、ブラウザの要求を空の応答に差し替える");
+});
+
+// ---- 会員（BASE-CARD への操作を画面で作る） ----
+
+async function 会員で操作する(browser: Browser, m: 会員, run: (page: Page) => Promise<void>): Promise<void> {
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(context);
+    const page = await context.newPage();
+    page.on("dialog", (d) => { d.accept().catch(() => {}); });
+    await run(page);
+  } finally {
+    await context.close();
+  }
+}
+
+/** 会員でログインし、商品詳細（JP）のお気に入りボタンを押してお気に入りを1件作る */
+async function JPをお気に入りにする(browser: Browser, seedId: string, m: 会員): Promise<void> {
+  const productId = productsOf("S-F03-02-BASE-CARD")[0].productId;
+  await 会員で操作する(browser, m, async (page) => {
+    const front = new FrontFavorite(page);
+    await front.login(m.mail, m.password);
+    await front.openDetail(productId, "JP");
+    const r = await front.押す();
+    if (!r.通知が出た) throw new Error(`${seedId}: お気に入りのボタンを押しても、登録の通知が出ない（${JSON.stringify(r)}）`);
+  });
+  const n = お気に入り件数(m.id, productId, "JP");
+  if (n !== 1) throw new Error(`${seedId}: 会員 ${m.mail} の商品 ${productId} のJPのお気に入りが ${n} 件（1件のはず）`);
+  reportSeedIssue(seedId, `会員でログインし、商品ID ${productId} のJP商品詳細のお気に入りボタンを押してJPのお気に入りを1件作った（正本は選手情報つきの会員をDBで準備）`);
+}
+
+/** 会員でログインし、商品詳細（JP）の「まとめて入荷通知」を押して、日本語の入荷通知依頼を1件作る */
+async function JPをまとめて入荷通知にする(browser: Browser, seedId: string, m: 会員): Promise<void> {
+  const productId = productsOf("S-F03-02-BASE-CARD")[0].productId;
+  await 会員で操作する(browser, m, async (page) => {
+    const front = new FrontRestock(page);
+    await front.login(m.mail, m.password);
+    await front.openDetail(productId);
+    const r = await front.press(front.bulkButton);
+    if (!r.通知が出た) throw new Error(`${seedId}: まとめて入荷通知のボタンを押しても、完了の通知が出ない（${JSON.stringify(r)}）`);
+  });
+  reportSeedIssue(seedId, `会員でログインし、商品ID ${productId} のJP商品詳細の「まとめて入荷通知」を押して、日本語の入荷通知依頼を1件作った（正本は、JPのNM規格の依頼1件をDBで準備。NMは在庫があり規格ごとの通知ボタンが出ないので、まとめての依頼に読み替えた）`);
+}
+
+const BASE = ["S-F03-02-BASE-CARD"];
+defineMemberSeed("S-F03-02-MEMBER-007", "f0302-member-007", "Passw0rd-F0302-007!", { needs: BASE });
+defineMemberSeed("S-F03-02-MEMBER-008", "f0302-member-008", "Passw0rd-F0302-008!", { needs: BASE });
+defineMemberSeed("S-F03-02-MEMBER-020", "f0302-member-020", "Passw0rd-F0302-020!", { needs: BASE, after: (b, m) => JPをまとめて入荷通知にする(b, "S-F03-02-MEMBER-020", m) });
+defineMemberSeed("S-F03-02-MEMBER-024", "f0302-member-024", "Passw0rd-F0302-024!", { needs: BASE, after: (b, m) => JPをお気に入りにする(b, "S-F03-02-MEMBER-024", m) });
+defineMemberSeed("S-F03-02-MEMBER-025", "f0302-member-025", "Passw0rd-F0302-025!", { needs: BASE });
+defineMemberSeed("S-F03-02-MEMBER-026", "f0302-member-026", "Passw0rd-F0302-026!", { needs: BASE, after: (b, m) => JPをお気に入りにする(b, "S-F03-02-MEMBER-026", m) });
+defineMemberSeed("S-F03-02-MEMBER-119", "dpf0302-119", "Passw0rd-F0302119", { needs: BASE, after: (b, m) => JPをお気に入りにする(b, "S-F03-02-MEMBER-119", m) });
+defineMemberSeed("S-F03-02-MEMBER-120", "dpf0302-120", "Passw0rd-F0302120", { needs: BASE, after: (b, m) => JPをまとめて入荷通知にする(b, "S-F03-02-MEMBER-120", m) });
