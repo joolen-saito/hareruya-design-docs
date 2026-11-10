@@ -370,3 +370,20 @@ export class OrderItemsEdit {
     if (v.値引き !== undefined) await this.page.locator("#order_discount").fill(v.値引き, { timeout: 20_000 });
   }
 }
+
+/** 受注情報の日付の「クリア」を押す（押すと画面が再読込される）。ピック中は注文確定日 */
+export type 日付欄 = "ピック中" | "入金日" | "出荷指示日" | "出荷日" | "キャンセル日" | "店頭予約";
+const 日付の対象: Record<日付欄, string> = { ピック中: "confirm_date", 入金日: "payment_date", 出荷指示日: "commit_date", 出荷日: "shipping_date", キャンセル日: "cancel_date", 店頭予約: "otc_rsv_date" };
+export async function 日付をクリアする(page: Page, 欄: 日付欄): Promise<void> {
+  const btn = page.locator(`button.clear-date[data-target="${日付の対象[欄]}"]`);
+  await expect(btn, `${欄}の「クリア」ボタン`).toBeVisible();
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), btn.click({ timeout: 20_000 })]);
+  await page.waitForLoadState("load");
+}
+/** 折りたたみのブロック（タイトルのリンクと中身） */
+export const ブロック: Record<"注文者情報" | "お支払情報" | "お届け先情報" | "ポイント連携エラー", { 見出し: string; 中身: string }> = {
+  注文者情報: { 見出し: 'a[href="#ordererInfo"]', 中身: "#ordererInfo" },
+  お支払情報: { 見出し: 'a[href="#paymentInfo"]', 中身: "#paymentInfo" },
+  お届け先情報: { 見出し: 'a[href="#shippingInfo"]', 中身: "#shippingInfo" },
+  ポイント連携エラー: { 見出し: 'a[href="#pointErrorMessage"]', 中身: "#pointErrorMessage" },
+};
