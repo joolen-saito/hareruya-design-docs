@@ -27,10 +27,13 @@ import { defineSeed, reportSeedIssue, SeedBuilder } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { customerStateByEmail } from "../pages/admin/customer";
+import { 採用カードを他の配置にする } from "../db/f09_07";
 import { アーキタイプを登録する, 日付, 表示日付 } from "../pages/admin/f09_01_setup";
 import { デッキIDで検索する, デッキを削除する, フォーマットを用意する } from "../pages/admin/f09_07_setup";
+import { findFormatId } from "../pages/admin/m12_09_used_card";
 import { カードを登録する } from "../pages/admin/m14_card";
 import { デッキを登録する } from "../pages/admin/m15_05_deck_edit";
+import { 一時保存の札, 一時保存を作る } from "../pages/front/f09_07_deck_builder_api";
 import { registerFrontMember } from "../pages/front/member_entry";
 
 /** 正本の値「F0907-<ケース>-<名>」を、実行の印つきの値にする（印はケースの前半に付ける） */
@@ -48,13 +51,16 @@ export const 会員のメール = (前半: string) => `${rc(前半)}@example.tes
 const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>) =>
   withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
 
-type 区画 = "統率" | "メイン" | "サイド";
+/** "他" は、メイン・サイド・統率者以外の配置（画面では指定できないので、メインで登録してからDBで配置を変える） */
+type 区画 = "統率" | "メイン" | "サイド" | "他";
 type 札 = {
   区画: 区画; 枚数: number;
   /** カード名(英)の後半（例: ALPHA） */
   英: string;
   /** カード名(日)（印つきの値）。省略は「<ケースの前半>-<英>JP」 */
   日?: string;
+  /** カード名(英)の全体（印つきの値）。省略は「<ケースの前半>-<英>」。名前に「/」を含むカードなど */
+  英名?: string;
   /** アリーナカード名(英)の後半（例: ALPHA-ARENA）。省略は空のまま */
   アリーナ英?: string;
 };
@@ -69,12 +75,14 @@ type 計画 = {
   札: 札[];
   /** 会員（ログインIDの前半・お名前の姓） */
   会員?: { 前半: string; 姓: string };
+  /** デッキの持ち主にするプレイヤーを、プレイヤー検索でこの語（会員の姓）で探して選ぶ */
+  プレイヤー検索?: string;
 };
 
 /** カード詳細(登録)画面でカードを登録する */
-async function カードを作る(page: Page, seedId: string, ケース: string, c: 札): Promise<void> {
-  await カードを登録する(page, {
-    カード名英: N(ケース, c.英), カード名日: c.日 ?? N(ケース, `${c.英}JP`), アリーナ名英: c.アリーナ英 ? N(ケース, c.アリーナ英) : undefined,
+async function カードを作る(page: Page, seedId: string, ケース: string, c: 札): Promise<string> {
+  return カードを登録する(page, {
+    カード名英: c.英名 ?? N(ケース, c.英), カード名日: c.日 ?? N(ケース, `${c.英}JP`), アリーナ名英: c.アリーナ英 ? N(ケース, c.アリーナ英) : undefined,
     点数で見たマナ: "0", 詳細: false,
   }, `${seedId} のカード「${N(ケース, c.英)}」`, (m) => reportSeedIssue(seedId, m));
 }
@@ -82,12 +90,13 @@ async function カードを作る(page: Page, seedId: string, ケース: string,
 /** デッキ新規登録で登録し、デッキIDを返す */
 async function デッキを作る(page: Page, seedId: string, p: Omit<計画, "札"> & { 札: 札[]; アーキタイプ: string }): Promise<string> {
   const 大会 = (p.種別 ?? "event") === "event";
-  const 欄 = (k: 区画) => p.札.filter((c) => c.区画 === k).map((c) => `${c.枚数} ${N(p.ケース, c.英)}`).join("\n");
+  const 欄 = (k: 区画) => p.札.filter((c) => (k === "メイン" ? c.区画 === "メイン" || c.区画 === "他" : c.区画 === k)).map((c) => `${c.枚数} ${N(p.ケース, c.英)}`).join("\n");
   return デッキを登録する(page, {
     デッキ種別: p.種別 ?? "event", 公開状態: p.公開状態 ?? "公開", デッキリスト非公開: p.リスト非公開 ?? false,
     フォーマット: 形式名(p.形式 ?? "ARENA"), アーキタイプ: p.アーキタイプ,
     ...(大会 ? { イベント名日: N(p.ケース, "大会"), イベント名英: N(p.ケース, "Event"), 開催日: `${表示日付(日付(0))} 12:00` } : {}),
     統率: 欄("統率"), メイン: 欄("メイン"), サイド: 欄("サイド"),
+    ...(p.プレイヤー検索 ? { プレイヤー検索: p.プレイヤー検索 } : {}),
   }, (m) => reportSeedIssue(seedId, m));
 }
 
@@ -116,7 +125,40 @@ function definePlanSeed(seedId: string, p: 計画, needs: string[] = ["S-F09-07-
       return デッキを作る(page, seedId, { ...p, アーキタイプ });
     });
     notes.set(`〔デッキID-F0907-${p.ケース}〕`, id);
+    for (const c of p.札.filter((x) => x.区画 === "他")) {
+      採用カードを他の配置にする(id, c.英名 ?? N(p.ケース, c.英));
+      issue(`DBで、デッキ（ID ${id}）の採用カード「${c.英名 ?? N(p.ケース, c.英)}」の配置を、メインボード・サイドボード・統率者以外の配置に設定した（画面から指定できない配置のため。実行の印つきのカードだけ）`);
+    }
     if (p.会員) await 会員を作る(browser, seedId, p.会員);
+  });
+}
+
+/**
+ * デッキビルダーの一時保存（デッキIDを鍵にしたキャッシュ）に、デッキのデッキリストが保存済みのデッキ。
+ * 会員（フロントの新規会員登録）→ 採用カードとキャッシュのカード（カード詳細(登録)）→ アーキタイプ → デッキ（持ち主を会員のプレイヤーにして登録）
+ * の順に画面で作り、会員のメールアドレスとパスワードでデッキビルダーのAPIにログインして、デッキ情報更新のAPIで一時保存を作る
+ * （画面の外からのAPI呼び出しは、実行の印つきの会員・デッキに限る）。一時保存の保持時間は30分なので、作ったらすぐ書き出しを確かめる。
+ */
+function defineCacheSeed(seedId: string, ケース: string, 採用: 札[], キャッシュ: 札[]): void {
+  defineSeed(seedId, { needs: ["S-F09-07-FMT-ARENA", "S-F09-07-COMMON"] }, async ({ browser, notes }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    const 会員 = { 前半: `f0907-c${ケース}`, 姓: rc(`F0907-C${ケース}`) };
+    await 会員を作る(browser, seedId, 会員);
+    const アーキタイプ = N(ケース, "ARC");
+    const r = await 管理画面(browser, async (page) => {
+      for (const c of 採用) await カードを作る(page, seedId, ケース, c);
+      const カードID: string[] = [];
+      for (const c of キャッシュ) カードID.push(await カードを作る(page, seedId, ケース, c));
+      const フォーマットID = await findFormatId(page, 形式名("ARENA"));
+      if (!フォーマットID) throw new Error(`${seedId}: フォーマット「${形式名("ARENA")}」が見つからない`);
+      const アーキタイプID = await アーキタイプを登録する(page, { 名: アーキタイプ, フォーマット: 形式名("ARENA") }, issue);
+      const デッキID = await デッキを作る(page, seedId, { ケース, 札: 採用, アーキタイプ, プレイヤー検索: 会員.姓 });
+      return { カードID, フォーマットID, アーキタイプID, デッキID };
+    });
+    const 札一覧: 一時保存の札[] = キャッシュ.map((c, i) => ({ カードID: r.カードID[i], ボード: c.区画 as "統率" | "メイン" | "サイド", 枚数: c.枚数 }));
+    await 一時保存を作る({ メール: 会員のメール(会員.前半), パスワード: 会員のパスワード, デッキID: r.デッキID, フォーマットID: r.フォーマットID, アーキタイプID: r.アーキタイプID, 札: 札一覧 });
+    notes.set(`〔デッキID-F0907-${ケース}〕`, r.デッキID);
+    issue(`デッキ（ID ${r.デッキID}）の持ち主を会員 ${会員のメール(会員.前半)} のプレイヤーにして登録し、その会員でデッキビルダーのAPIにログインして、デッキ情報の更新（即時保存にしない）で一時保存（デッキIDを鍵にしたキャッシュ）を作った。キャッシュの保持時間は30分`);
   });
 }
 
@@ -236,3 +278,37 @@ definePlanSeed("S-F09-07-CBTHDPBK-058", {
   ケース: "058",
   札: [札("統率", 1, "CMD", { アリーナ英: "CMD-ARENA" }), 札("メイン", 4, "ALPHA", { アリーナ英: "ALPHA-ARENA" }), 札("サイド", 2, "BETA", { アリーナ英: "BETA-ARENA" })],
 });
+
+// ---------------------------------------------------------------------------
+// 追加の実装（2026-11-11）: DBで配置を設定するもの・DBで確かめるもの・デッキビルダーの一時保存があるもの
+// ---------------------------------------------------------------------------
+
+// 018・034: メイン・サイド・統率者以外の配置の採用カード（画面で登録したあと、DBで配置を変える）
+definePlanSeed("S-F09-07-FOTHERBOARD-018", { ケース: "018", 札: [札("メイン", 4, "ALPHA"), 札("他", 3, "OTHER")] });
+definePlanSeed("S-F09-07-TOTHERBOARD-034", { ケース: "034", 札: [札("メイン", 4, "ALPHA"), 札("他", 3, "OTHER")] });
+
+// 021・038: 書き出しの要求でデータが変わらないことをDBで確かめる（登録後、デッキビルダーで編集しない）
+definePlanSeed("S-F09-07-FNOUPDATE-021", { ケース: "021", 札: [札("メイン", 4, "ALPHA"), 札("サイド", 2, "BETA")] });
+definePlanSeed("S-F09-07-TNOUPDATE-038", { ケース: "038", 札: [札("メイン", 4, "ALPHA"), 札("サイド", 2, "BETA")] });
+
+// 一時保存（デッキIDを鍵にしたキャッシュ）があるデッキ。採用カードとキャッシュのカードは別のカード
+defineCacheSeed("S-F09-07-TCACHE-039", "039", [札("メイン", 2, "ADOPTED")], [札("メイン", 3, "CACHED")]);
+defineCacheSeed("S-F09-07-CBFHCPBQ-049", "049", [札("メイン", 2, "ADOPTED")], [
+  札("メイン", 3, "CACHED", { アリーナ英: "CACHED-ARENA" }), 札("サイド", 2, "CSIDE", { アリーナ英: "CSIDE-ARENA" }),
+]);
+defineCacheSeed("S-F09-07-CBFNCPOQ-051", "051", [札("メイン", 2, "ADOPTED")], [札("メイン", 3, "CACHED")]);
+defineCacheSeed("S-F09-07-CBTHCPOK-053", "053", [札("メイン", 2, "ADOPTED")], [
+  札("統率", 1, "CCMD", { アリーナ英: "CCMD-ARENA" }), 札("メイン", 3, "CACHED", { アリーナ英: "CACHED-ARENA" }),
+]);
+defineCacheSeed("S-F09-07-CBTNCSBK-055", "055", [札("メイン", 2, "ADOPTED")], [
+  札("統率", 1, "CCMD"),
+  札("メイン", 3, "CACHED", { 英名: `${N("055", "CACHED")}/${N("055", "CACHEDX")}` }),
+  札("サイド", 2, "CSIDE"),
+]);
+defineCacheSeed("S-F09-07-CBTHCPBQ-057", "057", [札("メイン", 2, "ADOPTED")], [
+  札("メイン", 3, "CACHED", { アリーナ英: "CACHED-ARENA" }), 札("サイド", 2, "CSIDE", { アリーナ英: "CSIDE-ARENA" }),
+]);
+defineCacheSeed("S-F09-07-CBTHCSOK-059", "059", [札("メイン", 2, "ADOPTED")], [
+  札("統率", 1, "CCMD", { アリーナ英: "CCMD-ARENA" }),
+  札("メイン", 3, "CACHED", { 日: `${N("059", "CACHEDJP")}/${N("059", "CACHEDXJP")}`, アリーナ英: "CACHED-ARENA" }),
+]);

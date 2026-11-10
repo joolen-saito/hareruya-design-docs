@@ -3,6 +3,7 @@ import { Page, Request, test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { DeckResultView, DeckSearchModal, DeckTopPage, MetagameView } from "../../pages/front/f09_01_deck_top";
 import { 日付, 表示日付 } from "../../pages/admin/f09_01_setup";
+import { プレイヤー名のデッキの更新日時 } from "../../db/f09_01";
 import { N, アーキタイプの番号, タグの番号, フォーマットの番号 } from "../../seeds/f09-01";
 import "../../seeds/f09-01";
 
@@ -141,6 +142,9 @@ function 期間の境目(ケース: string): CaseBody {
 }
 caseTest("IT-F09-01-012", 期間の境目("012"));
 caseTest("IT-F09-01-013", 期間の境目("013"));
+
+// 015: 登録日（DBで設定）が古くても、開催日が期間内なら数える。期間の境目と同じ確かめ
+caseTest("IT-F09-01-015", 期間の境目("015"));
 
 caseTest("IT-F09-01-014", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
@@ -793,3 +797,63 @@ caseTest("IT-F09-01-084", async ({ page, step, expected }) => {
     await expect.soft(modal.カード名の入力補助, "カード名の入力補助").toContainText(N("084", "カードA"), { timeout: 10_000 });
   });
 });
+
+// ---------------------------------------------------------------------------
+// DBで日時を設定したデッキ・検索条件の既定値・日時と人数の境目・成績と公開/非公開（2026-11-11 追加）
+// ---------------------------------------------------------------------------
+
+caseTest("IT-F09-01-020", async ({ page, step, expected }) => {
+  const top = new DeckTopPage(page);
+  const 名前 = ["P1", "P2", "P3"].map((p) => N("020", p));
+  let 状態 = { 件数: [] as number[], 更新日時: [] as string[] };
+  await step(1, async () => { await top.開く(); });
+  await step(2, async () => {
+    状態 = プレイヤー名のデッキの更新日時(名前);
+    note("DBの確認は参照だけ。更新日時は日本時間の「yyyy/mm/dd hh:mm:ss」で読んだ。シードでDBに設定した更新日時（2026/01/01 10:00:00）と比べる");
+  });
+  await expected(async () => {
+    expect.soft(状態.件数, "プレイヤー名P1・P2・P3のデッキの件数（それぞれ1件）").toEqual([1, 1, 1]);
+    expect.soft(状態.更新日時, "3件のデッキの更新日時").toEqual(["2026/01/01 10:00:00", "2026/01/01 10:00:00", "2026/01/01 10:00:00"]);
+  });
+});
+
+/** 検索結果の全ページ（100件ずつ）に並ぶプレイヤー名を読む。共有のデータ（ほかのデッキ）を消さないので、全ページを読んで印つきの名前の有無で確かめる */
+async function 全ページを読む(page: Page, capture: (l: string) => Promise<void>): Promise<string[]> {
+  await capture("デッキ検索結果（1ページ目）");
+  const r = await new DeckResultView(page).全ページのプレイヤー名();
+  note(`検索結果は ${r.件数} 件（100件ずつ ${r.ページ数} ページ）。共有のデータを消さないので、全ページを読んで、実行の印つきのプレイヤー名のデッキの有無で確かめた`);
+  return r.名前;
+}
+
+/** 手順1 TOPを開く／2 検索条件を入れる／3 「検索」を押す、の形で、結果に並ぶ・並ばないデッキを確かめる */
+function 条件の検索(入れる: ((m: DeckSearchModal) => Promise<void>) | null, 並ぶ: [string, string[]], 並ばない: [string, string[]]): CaseBody {
+  return async ({ page, step, expected, capture }) => {
+    const top = new DeckTopPage(page);
+    const modal = new DeckSearchModal(page);
+    await step(1, async () => { await top.開く(); });
+    if (入れる) await step(2, async () => { await modal.開く(); note(モーダルの注記); await 入れる(modal); });
+    await step(入れる ? 3 : 2, async () => {
+      if (!入れる) { await modal.開く(); note(モーダルの注記); }
+      await modal.検索する();
+    });
+    await expected(async () => {
+      expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
+      const 名前 = await 全ページを読む(page, capture);
+      for (const p of 並ぶ[1]) expect.soft(名前, `デッキ検索結果にプレイヤー名「${N(並ぶ[0], p)}」のデッキが並ぶ`).toContain(N(並ぶ[0], p));
+      for (const p of 並ばない[1]) expect.soft(名前, `デッキ検索結果にプレイヤー名「${N(並ばない[0], p)}」のデッキが並ばない`).not.toContain(N(並ばない[0], p));
+    });
+  };
+}
+
+caseTest("IT-F09-01-041", 条件の検索(null, ["041", ["P1"]], ["041", ["P2"]]));
+caseTest("IT-F09-01-042", 条件の検索(null, ["042", ["P1", "P2"]], ["042", []]));
+
+caseTest("IT-F09-01-049", 条件の検索(async (m) => { await m.入れる("dateFrom", "2026/03/10"); await m.入れる("dateTo", "2026/03/31"); }, ["049", ["P1"]], ["049", ["P2"]]));
+caseTest("IT-F09-01-050", 条件の検索(async (m) => { await m.入れる("dateFrom", "2026/03/01"); await m.入れる("dateTo", "2026/03/10"); }, ["050", ["P1"]], ["050", ["P2"]]));
+caseTest("IT-F09-01-051", 条件の検索((m) => m.入れる("capacityFrom", "32"), ["051", ["P1"]], ["051", ["P2"]]));
+caseTest("IT-F09-01-052", 条件の検索((m) => m.入れる("capacityTo", "32"), ["052", ["P1"]], ["052", ["P2"]]));
+caseTest("IT-F09-01-070", 条件の検索((m) => m.選ぶ("優勝デッキのみ"), ["070", ["P1"]], ["070", ["P2", "P3"]]));
+caseTest("IT-F09-01-071", 条件の検索((m) => m.選ぶ("TOP8以上のみ"), ["071", ["P1", "P2"]], ["071", ["P3"]]));
+caseTest("IT-F09-01-072", 条件の検索((m) => m.選ぶ("掲載デッキすべて"), ["072", ["P1", "P2"]], ["072", []]));
+caseTest("IT-F09-01-073", 条件の検索((m) => m.選ぶ("公開リストのみ"), ["073", ["P1"]], ["073", ["P2"]]));
+caseTest("IT-F09-01-074", 条件の検索((m) => m.選ぶ("非公開リストを含む"), ["074", ["P1", "P2"]], ["074", []]));
