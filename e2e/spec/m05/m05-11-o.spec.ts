@@ -3,7 +3,7 @@ import { Browser, Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
-import { 会員ポイント, 受注の全項目, 受注明細, 受注明細ID, 商品の在庫 } from "../../db/m05_11";
+import { 会員ポイント, 受注, 受注の全項目, 受注明細, 受注明細ID, 商品の在庫 } from "../../db/m05_11";
 import { 会員の累計注文金額, 受注のポイント, 受注のポイント履歴, 受注の日付, 商品の在庫値, 在庫変動履歴の詳細, 週間販売数 } from "../../db/m05_11_write";
 import { OrderEditPage, OrderItemsEdit, 明細行 } from "../../pages/admin/m05_11_order_edit";
 import "../../seeds/m05-11-n";
@@ -211,6 +211,34 @@ caseTest("IT-M05-11-252", async ({ page, browser, notes, step, expected }) => {
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
   await step(4, async () => { 入金 = 受注の日付(no, "入金日"); });
   await expected(async () => { expect.soft(入金, "受注の入金日（登録された）").not.toBeNull(); });
+});
+
+function ステータスで日付が入る(n: string, 変更後: string, 欄: "入金日" | "店頭予約日") {
+  return async ({ page, browser, notes, step, expected }: import("../../lib/case").CaseCtx) => {
+    await loginAdmin(page, M0511_ADMIN_A);
+    const no = notes.get(key(n));
+    let p!: OrderEditPage;
+    let 日: string | null = null;
+    await step(1, async () => { p = await 開く(browser, page, no); });
+    await step(2, async () => { await p.ステータスを選ぶ(変更後); });
+    await step(3, async () => { await p.ステータスを変更する(onDialog); });
+    await step(4, async () => { 日 = 受注の日付(no, 欄); });
+    await expected(async () => { expect.soft(日, `受注の${欄}（登録された）`).not.toBeNull(); });
+  };
+}
+caseTest("IT-M05-11-245", ステータスで日付が入る("245", "入金済み", "入金日"));
+caseTest("IT-M05-11-251", ステータスで日付が入る("251", "店頭予約", "店頭予約日"));
+
+caseTest("IT-M05-11-212", async ({ page, browser, notes, step, expected }) => {
+  await loginAdmin(page, M0511_ADMIN_A);
+  const no = notes.get(key("212"));
+  let p!: OrderEditPage;
+  let メモ: string | null = null;
+  await step(1, async () => { p = await 開く(browser, page, no); });
+  await step(2, async () => { await p.note.fill("ゲスト保存確認"); });
+  await step(3, async () => { await p.受注情報を登録する(onDialog); });
+  await step(4, async () => { メモ = 受注(no).ショップ用メモ; });
+  await expected(async () => { expect.soft(メモ, "ショップ用メモ欄（エラーなく保存された）").toBe("ゲスト保存確認"); });
 });
 
 // ---- キャンセル（255〜272）。DBの確認の期待は、受注日からの経過日数に応じて期間別の販売数が減る列（当日・翌日・3日以内・7日以内・28日以内・90日以内・180日以内・365日以内） ----

@@ -139,6 +139,15 @@ export function ゲスト購入にする(受注ID: string): void {
   });
 }
 
+/** 受注のポイント付帯情報（ポイント発生・使用・還元率）と送り状No.・ポイント連携エラーを未設定（空）にする */
+export function ポイント付帯情報を空にする(受注ID: string): void {
+  writeTestData({
+    理由: "ポイント発生・使用・還元率と送り状No.・ポイント連携エラーを未設定にする（画面では数値の入力が必須で空に戻せないため）",
+    sql: `update dtb_order set gained_points = null, spended_points = null, point_percentage = null, invoice_number = null, point_error_message = null where id = $1::int`,
+    params: [受注ID], ...受注の確かめ(受注ID), 最大行数: 1,
+  });
+}
+
 // ---------------------------------------------------------------- 照会（参照だけ）
 
 /** 受注のポイント使用・ポイント発生 */
