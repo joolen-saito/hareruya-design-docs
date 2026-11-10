@@ -213,6 +213,47 @@ export class デッキ編集画面 {
       return out;
     });
   }
+  /** イベント検索の画面の「店舗」の欄 */
+  get イベント検索の店舗() { return this.イベント検索画面.locator("#event_search_shop"); }
+  /** イベント検索の画面の「店舗」の選択肢（未選択の「単一選択」を除く表示名） */
+  async 店舗の選択肢(): Promise<string[]> {
+    return this.イベント検索の店舗.locator("option").evaluateAll((os) => os.filter((o) => (o as HTMLOptionElement).value !== "").map((o) => (o.textContent ?? "").trim()));
+  }
+  /** イベント検索の画面の「店舗」で選ばれている表示名 */
+  async 選ばれた店舗(): Promise<string> {
+    return ((await this.イベント検索の店舗.locator("option:checked").textContent()) ?? "").trim();
+  }
+  /** 入力補助（select2）の欄が「店舗」に付いているか */
+  async 店舗に入力補助がある(): Promise<boolean> {
+    return (await this.イベント検索の店舗.locator("xpath=following-sibling::span[contains(@class,'select2-container')][1]").count()) > 0;
+  }
+  /**
+   * 「店舗」の欄に語を打つ。入力補助（select2）があれば、その入力欄に打って出た候補の表示を返す。
+   * 入力補助が無い（ふつうの選択欄）なら、欄に手を置いてキーボードで打つ（候補の一覧は出ないので空を返す）。
+   */
+  async 店舗に打つ(語: string): Promise<{ 入力補助: boolean; 候補: string[] }> {
+    if (await this.店舗に入力補助がある()) {
+      const box = this.イベント検索の店舗.locator("xpath=following-sibling::span[contains(@class,'select2-container')][1]");
+      await box.locator(".select2-selection").click();
+      const search = this.page.locator(".select2-container--open .select2-search__field");
+      if (await search.count()) await search.last().fill(語);
+      else await this.page.keyboard.type(語);
+      const options = this.page.locator(".select2-container--open .select2-results__option");
+      await options.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+      return { 入力補助: true, 候補: (await options.allInnerTexts()).map((t) => t.trim()) };
+    }
+    await this.イベント検索の店舗.focus();
+    await this.page.keyboard.type(語);
+    return { 入力補助: false, 候補: [] };
+  }
+  /** 打ったあとに表示された候補（select2）の中から、表示が語と一致するものを押す。押せたかを返す */
+  async 店舗の候補を押す(語: string): Promise<boolean> {
+    const hit = this.page.locator(".select2-container--open .select2-results__option").filter({ hasText: new RegExp(`^\\s*${語.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
+    if ((await hit.count()) === 0) return false;
+    await hit.first().click();
+    return true;
+  }
+
   /** イベント検索の結果の、指定の日程の「決定」を押す */
   async イベントを決定する(日程ID: string): Promise<void> {
     await this.イベント検索画面.locator(`button.select-event[data-id="${日程ID}"]`).click();

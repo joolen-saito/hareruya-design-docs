@@ -23,6 +23,10 @@ import { adminUrl } from "../lib/session";
 import { expectSaved } from "../pages/admin/common";
 import { registerEvent } from "../pages/admin/event";
 import { registerSchedule } from "../pages/admin/schedule";
+import { デッキIDで検索する, デッキ一括編集 } from "../pages/admin/m15_04_bulk_edit";
+import { 日付, 表示日付, プレイヤー名でデッキを探す } from "../pages/admin/f09_01_setup";
+import { カードを登録する } from "../pages/admin/f09_04_setup";
+import { その他デッキの対象のフォーマット } from "../pages/admin/f09_05_setup";
 
 export const M1505_ADMIN: Account = { loginId: "m1505_admin", password: "Passw0rd!M1505" };
 
@@ -309,22 +313,25 @@ defineArchetypeSeed("S-M15-05-CBARC-166", "166", 標準, undefined);
  * メールアドレスなど多数の必須項目）が要る。これらのケースは店舗の中身を確かめないので、試験管理者がイベント登録で選べる店舗の先頭で代える。
  * フォーマット・ルール適用度は選択肢の先頭（正本は任意の値と定める）。
  */
-async function イベントの選択肢(page: Page): Promise<{ 店舗: string; フォーマット: string; ルール適用度: string }> {
+async function イベントの選択肢(page: Page): Promise<{ 店舗: string; 店舗の全部: string[]; フォーマット: string; ルール適用度: string }> {
   await page.goto(adminUrl("/event/create"));
   await page.waitForLoadState("load");
-  const first = async (n: string) => {
+  const all = async (n: string) => {
     const labels = (await page.locator(`[name="admin_event[${n}]"] option, [name="admin_event[${n}][]"] option`).allInnerTexts()).map((t) => t.trim()).filter(Boolean);
     if (!labels.length) throw new Error(`イベント登録の選択肢（${n}）が無い`);
-    return labels[0];
+    return labels;
   };
-  return { 店舗: await first("baseInfo"), フォーマット: await first("formats"), ルール適用度: await first("rel") };
+  const 店舗の全部 = await all("baseInfo");
+  return { 店舗: 店舗の全部[0], 店舗の全部, フォーマット: (await all("formats"))[0], ルール適用度: (await all("rel"))[0] };
 }
 
-/** イベントを登録し、日程（開始時間ごと）を足す。イベントIDと日程IDを返す */
-async function イベントを作る(page: Page, seedId: string, v: { 名日: string; 名英: string; 開始時間: string[] }): Promise<{ イベントID: string; 日程ID: string[] }> {
+/** イベントを登録し、日程（開始時間ごと）を足す。イベントIDと日程IDを返す。店舗を指定しなければ選択肢の先頭で代える */
+async function イベントを作る(page: Page, seedId: string, v: { 名日: string; 名英: string; 開始時間: string[]; 店舗?: string }): Promise<{ イベントID: string; 日程ID: string[] }> {
   const 選 = await イベントの選択肢(page);
-  reportSeedIssue(seedId, `イベント「${v.名日}」の開催店舗は「${選.店舗}」で代えた（正本の店舗を用意するには新しい店舗の登録が要り、このケースは店舗の中身を確かめない）。フォーマット「${選.フォーマット}」・ルール適用度「${選.ルール適用度}」は選択肢の先頭`);
-  const イベントID = await registerEvent(page, { イベント名日: v.名日, イベント名英: v.名英, 店舗: 選.店舗, フォーマット: [選.フォーマット], ルール適用度: 選.ルール適用度, 公開状態: "非公開", 定員: "8", 参加費: "0" });
+  const 店舗 = v.店舗 ?? 選.店舗;
+  if (v.店舗 === undefined) reportSeedIssue(seedId, `イベント「${v.名日}」の開催店舗は「${選.店舗}」で代えた（正本の店舗を用意するには新しい店舗の登録が要り、このケースは店舗の中身を確かめない）。フォーマット「${選.フォーマット}」・ルール適用度「${選.ルール適用度}」は選択肢の先頭`);
+  else reportSeedIssue(seedId, `イベント「${v.名日}」の開催店舗は「${店舗}」。フォーマット「${選.フォーマット}」・ルール適用度「${選.ルール適用度}」は選択肢の先頭`);
+  const イベントID = await registerEvent(page, { イベント名日: v.名日, イベント名英: v.名英, 店舗, フォーマット: [選.フォーマット], ルール適用度: 選.ルール適用度, 公開状態: "非公開", 定員: "8", 参加費: "0" });
   const 日程ID: string[] = [];
   for (const t of v.開始時間) 日程ID.push(await registerSchedule(page, イベントID, { 開始時間: t, 受付あり: false, デッキ登録あり: false }));
   return { イベントID, 日程ID };
@@ -463,4 +470,177 @@ defineSeed("S-M15-05-CARDS-037", { needs: 共通 }, async ({ browser }) => {
     for (const [k, v] of imgs) カード画像.set(k, v);
   });
   issue("カード詳細の画面には画像を足す欄が無いため、カードX・YはカードCSVアップロードで作った（画像URL・カードセット・レアリティ・レイアウトは既存のカードの値）");
+});
+
+// ---- 2026-11-10 に足したもの（シード表の DB での準備・店舗の登録を、画面の操作か既存のデータに読み替えたもの） ----
+
+/** 既存の店舗で代えたときの店舗名（シードID→店舗名の並び）。ケース専用のシードがケースの直前に入れ、ケースが読む（同じ実行の中だけ） */
+export const 代えた店舗 = new Map<string, string[]>();
+
+/** デッキ新規登録画面のイベント検索の画面を開き、「店舗」の選択肢を読む */
+async function イベント検索の店舗の選択肢(page: Page): Promise<string[]> {
+  await page.goto(adminUrl("/deck/new"));
+  const e = new デッキ編集画面(page);
+  await e.読み込みを待つ();
+  await e.イベント検索ボタン.click();
+  await expect(e.イベント検索画面, "イベント検索の画面").toBeVisible();
+  return e.店舗の選択肢();
+}
+
+defineSeed("S-M15-05-EVT-107", { needs: 共通 }, async ({ browser }) => {
+  const seedId = "S-M15-05-EVT-107";
+  await 管理画面(browser, async (page) => {
+    const 選 = await イベントの選択肢(page);
+    const ポップアップ = await イベント検索の店舗の選択肢(page);
+    const 使える = 選.店舗の全部.filter((s) => ポップアップ.filter((p) => p === s).length === 1);
+    if (使える.length < 2) throw new Error(`イベント登録とイベント検索の両方で選べる店舗が2件ない（${使える.join("、")}）`);
+    const [甲, 乙] = 使える;
+    代えた店舗.set(seedId, [甲, 乙]);
+    reportSeedIssue(seedId, `シード作成時の問題: 店舗甲「M1505-107-店舗甲」・店舗乙「M1505-107-店舗乙」は新しい店舗の登録（共有のマスタへの追加）になるため、既存の店舗「${甲}」「${乙}」に読み替えた（試験管理者がイベント登録で選べる店舗の先頭の2件）。イベント名には実行の印を付けた`);
+    await イベントを作る(page, seedId, { 名日: 名("M1505-107-甲大会"), 名英: 名("M1505-107-AlphaCup"), 開始時間: ["2026-03-10 10:00"], 店舗: 甲 });
+    await イベントを作る(page, seedId, { 名日: 名("M1505-107-乙大会"), 名英: 名("M1505-107-BetaCup"), 開始時間: ["2026-03-12 10:00"], 店舗: 乙 });
+  });
+});
+
+defineSeed("S-M15-05-STORE-123", { needs: 共通 }, async ({ browser }) => {
+  const seedId = "S-M15-05-STORE-123";
+  await 管理画面(browser, async (page) => {
+    const 店舗 = await イベント検索の店舗の選択肢(page);
+    // 名前がほかの店舗の名前に含まれない（「M1505-123」を含む他の店舗はない、に当たる）店舗を選ぶ
+    const 使える = 店舗.find((s) => 店舗.filter((o) => o.includes(s)).length === 1);
+    if (!使える) throw new Error(`イベント検索の「店舗」に、名前がほかの店舗と重ならない店舗が無い（${店舗.join("、")}）`);
+    代えた店舗.set(seedId, [使える]);
+    reportSeedIssue(seedId, `シード作成時の問題: 店舗「M1505-123-店舗」は新しい店舗の登録（共有のマスタへの追加）になるため、既存の店舗「${使える}」に読み替えた（イベント検索の「店舗」の選択肢のうち、名前がほかの店舗の名前に含まれない先頭の店舗）`);
+  });
+});
+
+defineSeed("S-M15-05-DECKV-113", { needs: ["S-M15-05-ADM", "S-M15-05-FMT", "S-M15-05-ARC"] }, async ({ browser, notes }) => {
+  const seedId = "S-M15-05-DECKV-113";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await 管理画面(browser, async (page) => {
+    const id = await 一件登録(page, seedId, "M1505-113-デッキ", { イベント名日: "", イベント名英: "", 開催日: "" });
+    notes.set("〔デッキID-M1505-113〕", id);
+    // 公開状態=公開は、デッキ編集画面ではイベント名・開催日が要る。デッキ一覧の一括編集で公開状態だけを変える
+    const l = await デッキIDで検索する(page, id);
+    const b = new デッキ一括編集(page);
+    await b.デッキを選ぶ(l, id);
+    await b.開く();
+    await b.チェック("disp", true);
+    await b.公開状態を選ぶ("公開");
+    const r = await b.実行する();
+    if (!r.成功.length) throw new Error(`一括編集で公開状態を公開にできない（${[...r.エラー, ...r.入力の不足].join(" / ")}）`);
+    await page.goto(adminUrl(`/deck/${id}/edit`));
+    const e = new デッキ編集画面(page);
+    await e.読み込みを待つ();
+    const disp = await e.選択中(e.公開状態);
+    if (disp.join() !== "公開") throw new Error(`一括編集のあとの公開状態が公開でない（${disp.join("、")}）`);
+    if ((await e.イベント名日.inputValue()) || (await e.イベント名英.inputValue()) || (await e.開催日.inputValue())) throw new Error("イベント名(日)・(英)・開催日が空でない");
+  });
+  issue("シード作成時の問題: 公開状態=公開を「DBへ直接設定」から、デッキ一覧の一括編集（公開状態(デッキ全体の公開設定)だけを「公開」に変える）に読み替えた。イベント名(日)・(英)・開催日は空のまま");
+});
+
+// セッションの有効期限切れの試験（127〜130）のデッキ。期限切れは、ケースの手順で待つ
+const 型だけ = ["S-M15-05-ADM", "S-M15-05-FMT", "S-M15-05-ARC"];
+defineDeckSeed("S-M15-05-DECK-127", "127", {}, 型だけ);
+defineDeckSeed("S-M15-05-DECK-128", "128", {}, 型だけ);
+defineDeckSeed("S-M15-05-DECK-129", "129", {}, 型だけ);
+defineDeckSeed("S-M15-05-DECK-130", "130", {}, 型だけ);
+
+// ---- 連携試験（店頭のデッキ検索）136・138・140〜143 ----
+
+/** 開催日に入れる「実行日の5日前の10:00」（日本時間。「2026/05/10 13:30」の形） */
+export const 五日前の10時 = () => `${表示日付(日付(-5))} 10:00`;
+
+defineSeed("S-M15-05-QM-NODECK-136", { needs: ["S-M15-05-QM-ADM"] }, async ({ browser }) => {
+  const seedId = "S-M15-05-QM-NODECK-136";
+  await 管理画面(browser, async (page) => {
+    const ids = await プレイヤー名でデッキを探す(page, QM名("QM1505-001-選手"));
+    if (ids.length) throw new Error(`プレイヤー名「${QM名("QM1505-001-選手")}」のデッキがある（${ids.join("、")}）`);
+  }, M1505_QM);
+  reportSeedIssue(seedId, "プレイヤー名に実行の印を付けたので、前回の残りは消さずに、デッキ一覧のプレイヤー名の検索で0件であることを確かめた");
+});
+
+defineQmDeckSeed("S-M15-05-QM-DECK-138", "003", "〔デッキID-M1505-003〕", {
+  イベント名日: QM名("QM1505-003-大会"), イベント名英: QM名("QM1505-003-Event"), 成績: QM名("QM1505-003-成績"), 参加人数: "20",
+});
+
+/** プレイヤー名が語を含むデッキを、デッキ編集画面の「削除」で1件ずつ消す。消した件数を返す */
+async function プレイヤー名で消す(page: Page, 語: string): Promise<number> {
+  let n = 0;
+  for (let i = 0; i < 50; i++) {
+    const ids = await プレイヤー名でデッキを探す(page, 語);
+    if (!ids.length) return n;
+    await page.goto(adminUrl(`/deck/${ids[0]}/edit`));
+    const e = new デッキ編集画面(page);
+    await e.読み込みを待つ();
+    await e.削除する(true);
+    const 帯 = await e.エラーの帯();
+    if (帯.length) throw new Error(`デッキ（ID ${ids[0]}）を削除できない: ${帯.join(" / ")}`);
+    n++;
+  }
+  throw new Error(`プレイヤー名「${語}」のデッキを50件消しても0件にならない`);
+}
+
+defineSeed("S-M15-05-QM-FMT-140", { needs: ["S-M15-05-QM-ADM"] }, async ({ browser }) => {
+  const seedId = "S-M15-05-QM-FMT-140";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await 管理画面(browser, async (page) => {
+    // 前提（ほかに対象のフォーマットが無い）は、名前に実行の印を付けると流すたびに崩れる。正本の名前のまま作り、前回のデッキを消す
+    const n = await プレイヤー名で消す(page, "QM1505-005-");
+    if (n) issue(`前回の実行の残りのデッキ ${n} 件（プレイヤー名「QM1505-005-」）を、デッキ編集画面の「削除」で消した`);
+    const fmt = "QM1505-005-フォーマット";
+    await フォーマットを用意する(page, { 名: fmt, 名英: "QM1505-005-Format", 並び順: "9505", メタ日数: "14", ランキング表示: false, メタ分布簡易化: false, 統率を使う: false, ハイランダー: false }, issue);
+    await アーキタイプを用意する(page, { 名日: "QM1505-005-型", 名英: "QM1505-005-Type", フォーマット: fmt, タグ: [] }, issue);
+    const ほか = (await その他デッキの対象のフォーマット(page)).filter((f) => f !== fmt);
+    if (ほか.length) {
+      throw new Error(`ランキング表示もメタ分布簡易化もオフのフォーマットが、ほかに ${ほか.length} 件ある（${ほか.slice(0, 10).join("、")}${ほか.length > 10 ? "、…" : ""}）。`
+        + "共有のフォーマットの設定は書き換えない・消さないので止めた（シード表は、ほかのフォーマットのデッキを消して、フォーマットを消すか「ランキング表示」をオンにすると定める）");
+    }
+  }, M1505_QM);
+  issue("フォーマット・アーキタイプ・プレイヤー名は正本の名前のまま（実行の印を付けない）。統率・ハイランダーのチェックは付けない（正本に記載なし・新規登録の初期値）");
+});
+
+/** メタゲームの試験のフォーマット（メタゲーム分析日数30・メタ分布簡易化なし）と、アーキタイプを作る。フォーマットIDを返す */
+async function QMのメタのマスタ(page: Page, issue: (m: string) => void, no: string, 並び順: string, ランキング表示: boolean, 型: [string, string][]): Promise<string> {
+  const fmt = QM名(`QM1505-${no}-フォーマット`);
+  const id = await フォーマットを用意する(page, { 名: fmt, 名英: QM名(`QM1505-${no}-Format`), 並び順, メタ日数: "30", ランキング表示, メタ分布簡易化: false, 統率を使う: false, ハイランダー: false }, issue);
+  if (!id) throw new Error(`フォーマット「${fmt}」のフォーマットIDを読めない`);
+  for (const [日, 英] of 型) await アーキタイプを用意する(page, { 名日: QM名(日), 名英: QM名(英), フォーマット: fmt, タグ: [] }, issue);
+  return id;
+}
+
+/** メタゲームの試験のデッキ（大会デッキ・公開・デッキリスト公開・開催日は実行日の5日前の10:00・参加人数20） */
+async function QMのメタのデッキ(page: Page, issue: (m: string) => void, no: string, 型: string, 選手: string, 順位: string, 成績: string, メイン?: string): Promise<string> {
+  return デッキを登録する(page, {
+    デッキ種別: "event", フォーマット: QM名(`QM1505-${no}-フォーマット`), アーキタイプ: QM名(型), 公開状態: "公開", デッキリスト非公開: false,
+    プレイヤー名: QM名(選手), イベント名日: QM名(`QM1505-${no}-大会`), イベント名英: QM名(`QM1505-${no}-Event`), 開催日: 五日前の10時(),
+    順位, 成績: QM名(成績), 参加人数: "20", ...(メイン !== undefined ? { メイン } : {}),
+  }, issue);
+}
+
+function defineQmMetaSeed(seedId: string, no: string, 並び順: string, label: string): void {
+  defineSeed(seedId, { needs: ["S-M15-05-QM-ADM"] }, async ({ browser, notes }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    await 管理画面(browser, async (page) => {
+      notes.set(label, await QMのメタのマスタ(page, issue, no, 並び順, true, [[`QM1505-${no}-型甲`, `QM1505-${no}-TypeA`], [`QM1505-${no}-型乙`, `QM1505-${no}-TypeB`]]));
+      await QMのメタのデッキ(page, issue, no, `QM1505-${no}-型甲`, `QM1505-${no}-選手甲`, "1", `QM1505-${no}-成績甲`);
+      await QMのメタのデッキ(page, issue, no, `QM1505-${no}-型乙`, `QM1505-${no}-選手乙`, "2", `QM1505-${no}-成績乙`);
+    }, M1505_QM);
+    issue("前回の残りは消さず、フォーマット・アーキタイプ・プレイヤー名などの名前に実行の印を付けて毎回作った（このフォーマットのデッキはこの2件だけになり、このフォーマットの店頭の画面は開いていない）");
+  });
+}
+defineQmMetaSeed("S-M15-05-QM-META-141", "006", "9506", "〔フォーマットID-M1505-006〕");
+defineQmMetaSeed("S-M15-05-QM-META-143", "008", "9508", "〔フォーマットID-M1505-008〕");
+
+defineSeed("S-M15-05-QM-RANK-142", { needs: ["S-M15-05-QM-ADM"] }, async ({ browser, notes }) => {
+  const seedId = "S-M15-05-QM-RANK-142";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await 管理画面(browser, async (page) => {
+    notes.set("〔フォーマットID-M1505-007〕", await QMのメタのマスタ(page, issue, "007", "9507", false, [["QM1505-007-型", "QM1505-007-Type"]]));
+    // カードタイプ「クリーチャー」が無いときは共有のマスタへの追加になるので、足さずに止める（カードの登録が選択肢の無さで止まる）
+    const カード = QM名("QM1505-007-カード");
+    await カードを登録する(page, { 名日: カード, 名英: カード, カードタイプ: ["クリーチャー"] }, "M15-05 採用枚数ランキングのカード", issue);
+    await QMのメタのデッキ(page, issue, "007", "QM1505-007-型", "QM1505-007-選手甲", "1", "QM1505-007-成績甲", `4 ${カード}`);
+  }, M1505_QM);
+  issue("前回の残りは消さず、フォーマット・アーキタイプ・カード・プレイヤー名などの名前に実行の印を付けて毎回作った。カードタイプ「クリーチャー」は既存のものを使った（無ければ止まる）");
 });
