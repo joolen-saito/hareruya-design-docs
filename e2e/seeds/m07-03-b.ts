@@ -36,7 +36,7 @@ import { 試験管理者を用意する } from "./m07-common";
 
 export const M0703B_ADMIN: Account = { loginId: "m0703_admin", password: "Passw0rd!M0703" };
 export const M0703B_ADMIN_NAME = "M07-03試験管理者";
-const 会員のパスワード = "Passw0rd-M0703Mem";
+export const 会員のパスワード = "Passw0rd-M0703Mem";
 
 /** 正本の商品コード（印なし）から、作った商品の商品コード・商品名（印つき） */
 export const 品 = (正本のコード: string): string => rc(正本のコード);
@@ -115,8 +115,8 @@ export async function 商品IDを画面で引く(page: import("@playwright/test"
   return rows[0].商品ID;
 }
 
-type 明細の入力 = { コード: string; 査定価格?: string; 数量?: string; 売却?: "する" | "しない" };
-type 保存の内容 = {
+export type 明細の入力 = { コード: string; 査定価格?: string; 数量?: string; 売却?: "する" | "しない" | "未定" };
+export type 保存の内容 = {
   査定?: 明細の入力[]; 送料?: string; メモ?: string; 身分証明書?: string; 振込依頼可能?: boolean; 状況?: string;
 };
 export type 買取の作り方 = {
@@ -170,7 +170,7 @@ async function 在庫を入れる(browser: Browser, seedId: string, コード: s
 }
 
 /** 会員を作る（フロントの会員登録 → 管理画面の会員登録編集で本会員・職業・本人確認ステータス）。会員IDを返す */
-async function 会員を用意する(browser: Browser, seedId: string, v: { 姓: string; 名: string; セイ: string; メイ: string; メール: string; 電話: [string, string, string]; 住所3?: string; 本人確認?: string }): Promise<string> {
+export async function 会員を用意する(browser: Browser, seedId: string, v: { 姓: string; 名: string; セイ: string; メイ: string; メール: string; 電話: [string, string, string]; 住所3?: string; 本人確認?: string }): Promise<string> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   let 状態: "仮会員" | "本会員";
@@ -203,7 +203,7 @@ async function 会員を用意する(browser: Browser, seedId: string, v: { 姓:
 }
 
 /** 買取情報編集で、査定・依頼者情報・振込状況・買取状況を入れて「保存」する */
-async function 保存まで行う(browser: Browser, 番号: string, 内容: 保存の内容): Promise<void> {
+export async function 保存まで行う(browser: Browser, 番号: string, 内容: 保存の内容): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const e = await 一覧から編集を開く(page, 番号);
