@@ -125,7 +125,7 @@ export type 買取の作り方 = {
   名?: string; メイ?: string; 名義?: string;
   /** メールアドレスの前半（正本の値。印を付ける） */
   メール?: string;
-  電話?: [string, string, string]; 住所3?: string; 口座番号?: string;
+  電話?: [string, string, string]; 住所2?: string; 住所3?: string; 口座番号?: string;
   本人確認?: string;
   承諾方法?: "査定結果を確認してから承諾する" | "自動承諾";
   登録番号?: string;
@@ -137,13 +137,21 @@ export type 買取の作り方 = {
   保存?: 保存の内容[];
   /** シード表から一意に決まらず、こう決めたこと（シードの報告に出す） */
   読み替え?: string[];
-  /** 買取を作ったあとにシード表が定める、ほかの準備 */
-  後で?: (browser: Browser, issue: (m: string) => void) => Promise<void>;
+  /** 申込みには使わないが、シード表が作る商品（正本の商品コード。まとめて買取の明細・実在庫の行に使う。グッズ商品CSV登録で印つきで作る） */
+  別の商品?: string[];
+  /** 同じ会員で先に行う申込み（前回の買取）。その買取番号は呼び名で控える */
+  前の買取?: { 品: { コード: string; 数量: string; カード?: boolean }[]; 呼び名: string };
+  /** 買取を作ったあとにシード表が定める、ほかの準備（DBで整える部分など） */
+  後で?: (browser: Browser, issue: (m: string) => void, 作った: 作った買取) => Promise<void>;
 };
+
+export type 作った買取 = { 番号: string; メール: string; 会員ID: string; 前の番号?: string };
+/** シードIDごとの、作った買取（呼び名を控えないシード＝正本が買取IDを決め打ちにしているもの が使う） */
+export const 作った買取一覧 = new Map<string, 作った買取>();
 
 let 本店: string | null = null;
 
-async function 在庫を入れる(browser: Browser, seedId: string, コード: string[], 仕入単価 = "1000"): Promise<void> {
+export async function 在庫を入れる(browser: Browser, seedId: string, コード: string[], 仕入単価 = "1000"): Promise<void> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   if (!本店) 本店 = await 本店の店名(browser);
   const shop = 本店;
@@ -170,7 +178,7 @@ async function 在庫を入れる(browser: Browser, seedId: string, コード: s
 }
 
 /** 会員を作る（フロントの会員登録 → 管理画面の会員登録編集で本会員・職業・本人確認ステータス）。会員IDを返す */
-export async function 会員を用意する(browser: Browser, seedId: string, v: { 姓: string; 名: string; セイ: string; メイ: string; メール: string; 電話: [string, string, string]; 住所3?: string; 本人確認?: string }): Promise<string> {
+export async function 会員を用意する(browser: Browser, seedId: string, v: { 姓: string; 名: string; セイ: string; メイ: string; メール: string; 電話: [string, string, string]; 住所2?: string; 住所3?: string; 本人確認?: string }): Promise<string> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   let 状態: "仮会員" | "本会員";
@@ -180,7 +188,7 @@ export async function 会員を用意する(browser: Browser, seedId: string, v:
     page.setDefaultTimeout(60_000);
     状態 = await 会員登録する(page, {
       姓: v.姓, 名: v.名, セイ: v.セイ, メイ: v.メイ, メール: v.メール, パスワード: 会員のパスワード,
-      郵便番号: ["101", "0001"], 都道府県: "東京都", 住所1: "千代田区", 住所2: "神田", 電話: v.電話, 生年月日: ["1990", "1", "1"], 住所3: v.住所3,
+      郵便番号: ["101", "0001"], 都道府県: "東京都", 住所1: "千代田区", 住所2: v.住所2 ?? "神田", 電話: v.電話, 生年月日: ["1990", "1", "1"], 住所3: v.住所3,
     });
   } finally { await ctx.close(); }
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
@@ -231,12 +239,14 @@ export function defineBuySeed(seedId: string, v: 買取の作り方, needs: stri
     const 姓 = "晴屋", 名 = v.名 ?? `買取${v.n}`, セイ = "ハレヤ", メイ = v.メイ ?? "カイトリ";
     const メール = `${rc(v.メール ?? `buyer-m0703-${v.n}`)}@example.test`.toLowerCase();
     const items = v.品 ?? [{ コード: `M0703-${v.n}-FB`, 数量: "1" }];
+    const 前 = v.前の買取?.品 ?? [];
+    const 申込む品 = [...items, ...前.filter((p) => !items.some((i) => i.コード === p.コード))];
     // 商品（グッズ商品CSV登録）→ カードにするものはカード指定
     const ids = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
-      await サプライ品を登録する(page, items.map((p) => ({ コード: 品(p.コード), 名前: 品(p.コード), 基準価格: "1000", 買取価格: "500" })), issue);
+      await サプライ品を登録する(page, [...申込む品.map((p) => p.コード), ...(v.別の商品 ?? [])].map((c) => ({ コード: 品(c), 名前: 品(c), 基準価格: "1000", 買取価格: "500" })), issue);
       const out: string[] = [];
-      for (const p of items) {
+      for (const p of 申込む品) {
         const id = await 商品IDを画面で引く(page, 品(p.コード));
         if (p.カード) await カード商品にする(page, id, 品(p.コード), issue);
         out.push(id);
@@ -245,18 +255,25 @@ export function defineBuySeed(seedId: string, v: 買取の作り方, needs: stri
     });
     issue("シード作成時の問題: 買取に使う商品は毎回グッズ商品CSV登録で作った（商品コード・商品名は実行の印つき）。買取価格はシード表の100では買取商品詳細に「カートに追加」が出ない（下限500円）ので500にした");
     if (v.入庫?.length) await 在庫を入れる(browser, seedId, v.入庫.map(品), v.仕入単価);
-    const 会員ID = await 会員を用意する(browser, seedId, { 姓, 名, セイ, メイ, メール, 電話: v.電話 ?? ["090", "1234", "5678"], 住所3: v.住所3, 本人確認: v.本人確認 });
+    const 会員ID = await 会員を用意する(browser, seedId, { 姓, 名, セイ, メイ, メール, 電話: v.電話 ?? ["090", "1234", "5678"], 住所2: v.住所2, 住所3: v.住所3, 本人確認: v.本人確認 });
     issue(`シード作成時の問題: 会員は管理画面に新規登録の画面が無いので、フロントの会員登録＋管理画面の会員登録編集（本会員・職業・本人確認ステータス）で作った。メールアドレスは実行の印つき（${メール}）`);
     買取の会員.set(seedId, { メール, 会員ID });
     // 申込
     const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
     let 番号 = "";
+    let 前の番号: string | undefined;
+    const 申込みの条件 = {
+      承諾方法: v.承諾方法 ?? "査定結果を確認してから承諾する" as const, 登録番号: v.登録番号 ?? null,
+      口座名義: v.名義 ?? `ハレヤ${メイ}`, 口座番号: v.口座番号,
+    };
+    const idOf = (コード: string) => ids[申込む品.findIndex((p) => p.コード === コード)];
     try {
       await hideDebugToolbar(ctx);
       const fp = await ctx.newPage();
       fp.setDefaultTimeout(60_000);
       await ログインする(fp, { メール, パスワード: 会員のパスワード });
-      番号 = await 条件つきで申込む(fp, items.map((p, i) => ({ 商品ID: ids[i], 数量: p.数量 })), {
+      if (前.length) 前の番号 = await 条件つきで申込む(fp, 前.map((p) => ({ 商品ID: idOf(p.コード), 数量: p.数量 })), 申込みの条件);
+      番号 = await 条件つきで申込む(fp, items.map((p) => ({ 商品ID: idOf(p.コード), 数量: p.数量 })), {
         承諾方法: v.承諾方法 ?? "査定結果を確認してから承諾する", 登録番号: v.登録番号 ?? null,
         口座名義: v.名義 ?? `ハレヤ${メイ}`, 口座番号: v.口座番号,
       });
@@ -273,10 +290,12 @@ export function defineBuySeed(seedId: string, v: 買取の作り方, needs: stri
       if (!rows[0].氏名.replace(/\s/g, "").includes(`${姓}${名}`)) throw new Error(`買取番号 ${番号} の行の買取依頼者氏名が「${rows[0].氏名}」（${姓} ${名} のはず）`);
     });
     for (const s of v.保存 ?? []) await 保存まで行う(browser, 番号, s);
-    if (v.後で) await v.後で(browser, issue);
+    const 作った: 作った買取 = { 番号, メール, 会員ID, 前の番号 };
+    作った買取一覧.set(seedId, 作った);
+    if (v.後で) await v.後で(browser, issue, 作った);
     for (const m of v.読み替え ?? []) issue(`シード作成時の問題: ${m}`);
     const text = seed["状態・属性"] + seed.投入方法;
-    for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, 番号);
+    for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
     for (const l of new Set(text.match(/〔会員番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
   });
 }
