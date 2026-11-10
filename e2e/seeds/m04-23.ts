@@ -190,10 +190,10 @@ defineSeed("S-M04-23-MASTER", async ({ browser, seed, notes }) => {
 
 // ================================================================ ケース専用のシードの作り方
 
-type Zone = "EC-CUBE" | "スマレジ";
-type Actor = { account: Account; 名前: string };
-const REGISTRANT: Actor = { account: M0423_APR2, 名前: 承認次郎 };
-const APPROVER: Actor = { account: M0423_APR1, 名前: 承認一郎 };
+export type Zone = "EC-CUBE" | "スマレジ";
+export type Actor = { account: Account; 名前: string };
+export const REGISTRANT: Actor = { account: M0423_APR2, 名前: 承認次郎 };
+export const APPROVER: Actor = { account: M0423_APR1, 名前: 承認一郎 };
 
 /**
  * 在庫検索一覧（店舗・在庫区分・商品コード）から在庫編集を開き、入庫/その他・増減数・仕入単価・承認通知先で登録し、
@@ -201,7 +201,7 @@ const APPROVER: Actor = { account: M0423_APR1, 名前: 承認一郎 };
  * 承認一覧は、店舗・登録者で絞り、在庫区分と増減数の合う未承認の在庫編集の行を承認する（同じ登録者の別のシードの行が並んでいても、
  * 承認されるのは同じ増減数の入庫の行で、どちらのシードも承認のあとの在庫数で確かめる）。
  */
-async function stockIn(browser: Browser, issue: (m: string) => void, v: {
+export async function stockIn(browser: Browser, issue: (m: string) => void, v: {
   店名: string; code: string; zone: Zone; qty: number; unit: number; reason?: string; reg?: Actor; app?: Actor;
 }): Promise<void> {
   const reg = v.reg ?? REGISTRANT;
