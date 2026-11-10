@@ -6,7 +6,9 @@
  * 画面の部品は M04-19・F01-02 のものを使う。
  */
 import { Browser, expect, Page } from "@playwright/test";
-import { BASE_URL, ENV_NAME, SETUP_ADMIN } from "../../config/env";
+import { BASE_URL, SETUP_ADMIN } from "../../config/env";
+import { reportCurrentSeedIssue } from "../../lib/seeds";
+import { 管理画面で本会員にした注記, 管理画面で本会員にする, 本登録のメールを読める } from "./member_activate";
 import { customerStateByEmail } from "./customer";
 import { FrontMember, registerFrontMember } from "../front/member_entry";
 import { 在庫承認の最大ID } from "../../db/f03_08";
@@ -230,8 +232,14 @@ async function 本会員になるまで待つ(browser: Browser, メール: strin
 export async function 会員を登録して待つ(browser: Browser, m: FrontMember): Promise<void> {
   const state = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, m.メール));
   if (state === "本会員") return;
-  if (state === "仮会員") throw new Error(`試験用の会員 ${m.メール} が仮会員のまま`);
-  if (ENV_NAME !== "local") throw new Error(`E2E_ENV=${ENV_NAME} では試験用の会員を登録できない`);
+  if (state === "仮会員") {
+    if (本登録のメールを読める()) throw new Error(`試験用の会員 ${m.メール} が仮会員のまま`);
+    // 本登録のメールを読めない環境。管理画面で本会員にする
+    await 管理画面で本会員にする(browser, m.メール);
+    reportCurrentSeedIssue(`${管理画面で本会員にした注記}。会員 ${m.メール}（仮会員のまま残っていた）`);
+    return;
+  }
+  // 本登録のメールを読めない環境では、registerFrontMember が仮会員を管理画面で本会員にする（シードの注記に残る）
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);

@@ -47,7 +47,8 @@ export const SETUP_ADMIN = {
 /**
  * 会員登録済みの会員の名前（イベント申込を画面から登録するときにプレイヤー検索で選ぶ）。2人以上をカンマ区切りで与える。
  * 与えないときは、シード表の「該当する会員が無ければ、フロントの新規会員登録画面で会員を登録しておく」に従い、
- * E2E が試験用の会員をフロントの会員登録画面で登録して使う（本登録のメールを読むので local だけ。seeds/members.ts）。
+ * E2E が試験用の会員をフロントの会員登録画面で登録して使う（seeds/members.ts）。本登録のメールを読めない環境（MAIL_URL が空）では、
+ * 実行の印を付けた試験会員を登録し、管理画面で本会員にする（pages/admin/member_activate.ts）。
  */
 export const MEMBER_NAMES = env("E2E_MEMBER_NAMES", "").split(",").map((v) => v.trim()).filter(Boolean);
 

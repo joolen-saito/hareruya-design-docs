@@ -3,17 +3,15 @@
  * 既存の部品（会員登録画面・会員一覧・会員登録/編集・グッズ商品CSV登録・在庫編集・在庫編集承認一覧・お気に入り・カートに入れる）を組み合わせる。
  *
  * 共有の開発環境で流せるように、DB の参照もメールの受け口も使わない。
- * - 会員: フロントの会員登録画面で登録し（仮会員になっても本登録のメールは読まない）、管理画面の会員登録/編集で会員ステータスを本会員にする（シード表の投入方法のとおり）。
+ * - 会員: フロントの会員登録画面で登録し（仮会員になっても本登録のメールは読まない）、管理画面の会員登録/編集で会員ステータスを本会員にする（シード表の投入方法のとおり。
+ *   作り方は共通の pages/admin/member_activate.ts）。
  * - 在庫の承認: 登録の前に在庫編集承認一覧に出ている行の番号を控え、登録のあとに増えた未承認の行だけを承認する。
  */
 import { Browser, BrowserContext, Cookie, expect, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
 import { hideDebugToolbar, withAdminSession } from "../../lib/session";
-import { EntryPage } from "../front/f06_01_entry";
 import { FrontFavorite } from "../front/f03_08_favorite";
 import { カートに入れる } from "../front/f04_shopping";
-import { openEditFromResult, resultCustomerId, searchCustomer } from "./f06_customer";
-import { M08CustomerEditPage } from "./m08_customer_edit";
 import { ポイントを付与する } from "./m05_11_order_edit";
 import { registerGoodsCsv } from "./m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId } from "./m03_23_seed_products";
@@ -32,44 +30,9 @@ async function frontContext(browser: Browser): Promise<BrowserContext> {
 
 // ---- 会員 ----
 
-export type 登録する会員 = { 姓: string; 名: string; セイ: string; メイ: string; メール: string; パスワード: string };
-
-let telSeq = 0;
-/** 会員ごとに違う電話番号（携帯の形の11桁） */
-const 試験の電話番号 = (): string => `090${String((Date.now() + telSeq++) % 100_000_000).padStart(8, "0")}`;
-
-/**
- * 本店の新規会員登録画面で登録し、管理画面の会員一覧でメールアドレスを検索して会員IDを読み、会員登録/編集で会員ステータスを本会員にして「会員情報を登録」を押す。
- * 会員IDを返す。
- */
-export async function 会員を登録して本会員にする(browser: Browser, m: 登録する会員, issue: Issue): Promise<string> {
-  const context = await frontContext(browser);
-  try {
-    const e = new EntryPage(await context.newPage());
-    await e.open();
-    await e.fill({
-      姓: m.姓, 名: m.名, セイ: m.セイ, メイ: m.メイ, 生年月日: ["1990", "1", "1"], メール: m.メール, パスワード: m.パスワード,
-      国: "Japan", 郵便番号: "1000001", 都道府県: "東京都", 住所1: "千代田区千代田", 住所2: "1-1", 電話番号: 試験の電話番号(),
-    });
-    if (!(await e.同意する()).sent) throw new Error(`会員 ${m.メール} の登録: 「同意する」を押しても確認画面へ進めない`);
-    await e.登録する();
-    if (e.登録エラー画面か) throw new Error(`会員 ${m.メール} の登録が登録エラーの画面になった（${e.path}）`);
-  } finally { await context.close(); }
-  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    page.setDefaultTimeout(60_000);
-    await searchCustomer(page, m.メール);
-    const id = await resultCustomerId(page, m.メール);
-    if (!id) throw new Error(`会員 ${m.メール} が管理画面の会員一覧で1件に定まらない`);
-    await openEditFromResult(page, m.メール);
-    const ed = new M08CustomerEditPage(page);
-    const before = await ed.選択中("status");
-    await ed.選ぶ("status", "本会員");
-    await ed.登録する();
-    if (!(await ed.成功メッセージ())) throw new Error(`会員 ${m.メール} を本会員にする保存が成功の表示にならない（${(await ed.エラー文()).join(" / ")}）`);
-    issue(`会員 ${m.メール} を登録した（会員ID ${id}。登録直後の会員ステータス「${before}」を本会員にして保存した）`);
-    return id;
-  });
-}
+// 会員を登録して本会員にする作り方は、メールを読めない環境の共通の作り方として pages/admin/member_activate.ts へ移した
+export { 会員を登録して本会員にする } from "./member_activate";
+export type { 登録する会員 } from "./member_activate";
 
 /** 会員登録編集画面の「ポイント管理・履歴一覧」から、キャンペーン・特別対応によるポイント付与で増減量を入れて保存する */
 export async function ポイントを付ける(browser: Browser, 会員ID: string, 増減量: number): Promise<void> {

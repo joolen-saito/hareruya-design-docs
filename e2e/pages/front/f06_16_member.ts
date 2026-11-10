@@ -1,9 +1,11 @@
 /**
  * F06-16 のシードが使う、住所地が海外の会員のフロントの新規会員登録（会員情報登録画面 → 確認画面 → 登録 → 本登録のメールのURL）。
  * 入力欄の操作は F06-01 の部品（EntryPage）を使う。国内の会員は front/member_entry.ts の registerFrontMember を使う。
+ * 本登録のメールを読めない環境では、仮会員になった会員を管理画面で本会員にする（pages/admin/member_activate.ts）。
  */
 import { expect, Page } from "@playwright/test";
 import { mailIds, waitForMailTo } from "../../lib/mail";
+import { メールの代わりに管理画面で本会員にする, 本登録のメールを読める } from "../admin/member_activate";
 import { EntryPage } from "./f06_01_entry";
 
 export type 海外会員 = { 姓: string; 名: string; セイ: string; メイ: string; メール: string; パスワード: string; MTG姓?: string; MTG名?: string };
@@ -20,8 +22,14 @@ export async function 海外の会員を登録する(page: Page, v: 海外会員
   if (!(await e.同意する()).sent) throw new Error(`会員 ${v.メール} の登録: 「同意して確認画面へ」を押しても確認画面へ進めない`);
   const errors = await e.エラー文();
   if (errors.length && !(await e.確認画面である())) throw new Error(`会員 ${v.メール} の会員情報登録で入力エラー: ${errors.join(" / ")}`);
-  const before = await mailIds();
+  const mailReadable = 本登録のメールを読める();
+  const before = mailReadable ? await mailIds() : new Set<number>();
   await e.登録する();
+  if (e.完了画面か && !mailReadable) {
+    // 仮会員になったが、本登録のメールを読めない環境。管理画面で本会員にする
+    await メールの代わりに管理画面で本会員にする(page, v.メール);
+    return;
+  }
   if (e.完了画面か) {
     const mail = await waitForMailTo(v.メール, before);
     const url = /https?:\/\/[^\s"'<>]+\/entry\/activate\/[^\s"'<>]+/.exec(mail.text)?.[0];

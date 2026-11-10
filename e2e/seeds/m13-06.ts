@@ -13,7 +13,7 @@
  * - DB での準備が要るシード（005・006・023・026・030・031・032・056・062・067・074）は作らない（依頼者の指示待ち）。
  */
 import { Browser, Page } from "@playwright/test";
-import { BASE_URL, ENV_NAME, SETUP_ADMIN } from "../config/env";
+import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
@@ -88,7 +88,7 @@ type 会員 = { 姓: string; 名: string; セイ: string; メイ: string };
 
 /** フロントの会員情報登録画面で会員を登録する（プレイヤーは会員と同時に作られる）。メールアドレスは実行ごとに別の値 */
 async function 会員を登録する(browser: Browser, m: 会員, 識別: string): Promise<void> {
-  if (ENV_NAME !== "local") throw new Error(`E2E_ENV=${ENV_NAME} では会員を登録できない（本登録のメールを読めない）`);
+  // 本登録のメールを読めない環境では、registerFrontMember が仮会員を管理画面で本会員にする（シードの注記に残る）
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);
