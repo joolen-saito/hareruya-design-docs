@@ -67,6 +67,8 @@ export type 申込の条件 = {
   登録番号: string | null;
   口座名義: string;
   銀行名?: string; 支店名?: string; 口座番号?: string; 箱数?: string;
+  /** 口座種別の表示名（例「当座」）。省略は選択肢の先頭（「普通」） */
+  口座種別?: string;
 };
 
 /** 買取商品詳細で数量を入れて「カートに追加」を押す */
@@ -101,7 +103,15 @@ export async function 条件つきで申込む(page: Page, 商品: { 商品ID: s
   await f("bankCode").fill(c.銀行名 ?? "晴屋銀行", { timeout: OPEN });
   await f("branchCode").fill(c.支店名 ?? "本店", { timeout: OPEN });
   // 口座種別の選択肢の先頭は「普通」（買取手続きのフォームの既定値）
-  await page.locator('input[name="purchase_confirm[accountTypeId]"]').first().check({ timeout: OPEN });
+  const types = page.locator('input[name="purchase_confirm[accountTypeId]"]');
+  if (c.口座種別) {
+    const names = await types.evaluateAll((os) => os.map((o) => ((o as HTMLInputElement).labels?.[0]?.textContent ?? "").trim()));
+    const idx = names.indexOf(c.口座種別);
+    if (idx < 0) throw new Error(`買取手続き画面の口座種別に「${c.口座種別}」が無い（ある選択肢: ${names.join("、")}）`);
+    await types.nth(idx).check({ timeout: OPEN });
+  } else {
+    await types.first().check({ timeout: OPEN });
+  }
   await f("accountNo").fill(c.口座番号 ?? "1234567", { timeout: OPEN });
   await f("accountHolder").fill(c.口座名義, { timeout: OPEN });
   if ((await f("packageCount").count()) > 0) {
