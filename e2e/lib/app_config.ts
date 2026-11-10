@@ -44,6 +44,11 @@ export function CSV出力文字コード(): string {
   return String(appParameter("eccube_csv_export_encoding"));
 }
 
+/** ポイント失効日数（ポイント履歴の有効期限は、発行日にこの日数を足した日。読むだけ） */
+export function ポイント失効日数(): number {
+  return Number(appParameter("eccube_customer_point_expire"));
+}
+
 /** 設定値の名前は、このファイルの中にだけ書く（物理名をシード・ケースのコードに出さない） */
 function appParameter(name: string): unknown {
   if (ENV_NAME !== "local" || SHARED_ENV) {
