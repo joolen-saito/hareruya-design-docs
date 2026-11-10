@@ -1,5 +1,6 @@
 /** 分析・集計管理の画面（フォーマット売上分析 M12-07・M12-08、入荷通知依頼 一覧表示 M12-05）の操作。セレクタはここだけに書く。 */
 import { expect, Locator, Page } from "@playwright/test";
+import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { adminUrl } from "../../lib/session";
 
 /** フォーマット売上分析 集計一覧表示 */
@@ -9,8 +10,12 @@ export class FormatSalesPage {
   readonly 集計結果: Locator;
   readonly CSVリンク: Locator;
   readonly エラー: Locator;
+  readonly 集計月: Locator;
+  readonly 検索ボタン: Locator;
 
   constructor(readonly page: Page) {
+    this.集計月 = page.locator('input[name$="[month]"]');
+    this.検索ボタン = page.locator('form[action$="/analysis/format-sales/search"] button[type="submit"]');
     this.通販 = page.locator('input[name$="[mail_order_enabled]"]');
     this.店舗 = page.locator('input[name$="[store_enabled]"]');
     this.集計結果 = page.locator("#result_list");
@@ -22,6 +27,40 @@ export class FormatSalesPage {
     const res = await this.page.goto(adminUrl("/analysis/format-sales"));
     expect(res?.status() ?? 0, "フォーマット売上分析 集計一覧表示画面の応答").toBeLessThan(400);
     await expect(this.通販, "集計対象(通販)のチェック欄").toBeVisible({ timeout: 30_000 });
+  }
+
+  /** 集計月（YYYY-MM）を入れる（日付の選択枠は開いたままにしない） */
+  async 月を入れる(月: string): Promise<void> {
+    await this.集計月.fill(月, { timeout: 20_000 });
+    await this.集計月.press("Escape");
+    await this.集計月.evaluate((n) => (n as HTMLInputElement).blur());
+    expect(await this.集計月.inputValue(), "集計月の入力欄の値").toBe(月);
+  }
+
+  /** 検索ボタンを押し、日別の売上表（集計結果）が出るのを待つ */
+  async 検索する(): Promise<void> {
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click({ timeout: 20_000 })]);
+    await expect(this.集計結果, "集計結果（日別の売上表）").toBeVisible({ timeout: 30_000 });
+  }
+
+  /** 日別の売上表（画面）。見出しの行と、日ごとの行（数字だけに直した値）。「¥1,000」の「¥」と桁区切りは外す */
+  async 日別の売上表(): Promise<{ 見出し: string[]; 行: string[][] }> {
+    const table = this.集計結果.locator("table").first();
+    const 見出し = (await table.locator("thead th").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    const 行 = await Promise.all((await table.locator("tbody tr").all()).map(async (tr) =>
+      (await tr.locator("td").allInnerTexts()).map((t) => t.replace(/[¥￥,\s]/g, ""))));
+    return { 見出し, 行 };
+  }
+
+  /** CSVダウンロードの操作（画面のリンク）を押し、ダウンロードされたCSVを行と列にして返す。ダウンロードされなければ null */
+  async CSVを取得する(): Promise<{ rows: string[][]; fileName: string } | null> {
+    const download = this.page.waitForEvent("download", { timeout: 60_000 }).catch(() => null);
+    await this.CSVリンク.first().click({ timeout: 20_000 });
+    const d = await download;
+    if (!d) return null;
+    const chunks: Buffer[] = [];
+    for await (const chunk of await d.createReadStream()) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    return { rows: parseCsv(decodeCsvBytes(Buffer.concat(chunks))), fileName: d.suggestedFilename() };
   }
 
   /** CSVダウンロードのアドレスを直接開く */
