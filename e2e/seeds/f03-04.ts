@@ -147,6 +147,8 @@ defineSeed("S-F03-04-CBFLAG-030", ({ browser, notes }) => flagSeed(browser, note
 // ==== 既存のカテゴリ・商品に読み替えるシード（依頼者の方針 2026-11-10） ====
 
 /** 子・孫のカテゴリの定義（キーはシード表の呼び名の末尾の英字。親は既存のカテゴリの名称か、作ったカテゴリのキー） */
+/** 固定の試験用の名称（実行の印は付けない。無いときだけ作り、あれば使い回す） */
+export const 試験名 = (name: string): string => `${name}(E2E試験-F0304)`;
 const 作るカテゴリ: { key: string; 親: { 既存: string } | { 作った: string } | "最上位"; name: string; en: string; sp?: string }[] = [
   { key: "A", 親: { 既存: "最新セット" }, name: "タルキール：龍嵐録", en: "Tarkir: Dragonstorm" },
   { key: "F", 親: { 既存: "最新セット" }, name: "【予約販売】FF", en: "Pre-order FF" },
@@ -182,20 +184,37 @@ defineSeed("S-F03-04-CATEGORIES", async ({ browser, notes }) => {
     const 既存ID: Record<string, string> = {};
     for (const n of ["最新セット", "スタンダード", "パイオニア", "モダン", "レガシー"]) 既存ID[n] = 既存(n);
     issue(`シード作成時の問題（読み替え）: ID 100・200・300・400・500・600 は画面で指定できない。最新セット（ID ${既存ID["最新セット"]}）・スタンダード（${既存ID["スタンダード"]}）・パイオニア（${既存ID["パイオニア"]}）・モダン（${既存ID["モダン"]}）・レガシー（${既存ID["レガシー"]}）は既存のカテゴリを読むだけで使った。統率者は既存のカテゴリ「コマンダー」に当たる（名称は書き換えていない）`);
+    let 作った = false;
     for (const lv of [1, 2, 3]) {
       const defs = 作るカテゴリ.filter((d) => 段(d) === lv);
       const parentOf = (d: (typeof defs)[number]): string => d.親 === "最上位" ? "0" : "既存" in d.親 ? 既存ID[d.親.既存] : byKey[d.親.作った];
-      await uploadCategoryRowsOf(page, defs.map((d) => ({
-        nameJp: rc(d.name), nameEn: d.en, parentId: parentOf(d), frontHide: "0", branchHide: "0", searchParameters: d.sp,
+      const parents = [...new Set(defs.map(parentOf))];
+      const open = (parent: string) => parent === "0" ? category.openTop() : category.openChildrenOf(parent);
+      // 固定の試験用の名称。親の下に同じ名称が1件あれば使い回し、無いものだけ作る（何度流しても増えない）
+      const todo: (typeof defs) = [];
+      for (const parent of parents) {
+        await open(parent);
+        const rows = await category.rowValues();
+        for (const d of defs.filter((x) => parentOf(x) === parent)) {
+          const hit = rows.filter((r) => r.nameJp === 試験名(d.name));
+          if (hit.length > 1) throw new Error(`${seedId}: 親 ${parent} の下に「${試験名(d.name)}」が ${hit.length} 件ある（1件のはず）`);
+          if (hit.length === 1) byKey[d.key] = hit[0].id; else todo.push(d);
+        }
+      }
+      if (todo.length === 0) continue;
+      作った = true;
+      await uploadCategoryRowsOf(page, todo.map((d) => ({
+        nameJp: 試験名(d.name), nameEn: d.en, parentId: parentOf(d), frontHide: "0", branchHide: "0", searchParameters: d.sp,
       })), `${seedId}-${lv}.csv`, `${seedId} のカテゴリ登録CSV（${lv}段目）`, issue);
-      for (const parent of [...new Set(defs.map(parentOf))]) {
-        if (parent === "0") await category.openTop(); else await category.openChildrenOf(parent);
-        for (const d of defs.filter((x) => parentOf(x) === parent)) byKey[d.key] = await category.idOf(rc(d.name));
+      for (const parent of parents) {
+        await open(parent);
+        for (const d of todo.filter((x) => parentOf(x) === parent)) byKey[d.key] = await category.idOf(試験名(d.name));
       }
     }
-    await キャッシュを削除する(page, seedId, issue);
+    if (作った) await キャッシュを削除する(page, seedId, issue);
+    issue(作った ? "シード作成時の問題（読み替え）: 試験用のカテゴリを新しく作り、キャッシュを削除した" : "シード作成時の問題（読み替え）: 試験用のカテゴリは前から有るので使い回した（作らず、キャッシュも削除していない）");
   });
-  issue("シード作成時の問題（読み替え）: 作ったカテゴリ（サプライ・ヴィンテージ・タルキール：龍嵐録 など）の名称は実行の印つき。表示順の設定はしていない（ケースは並びを見ない）。サプライ・ヴィンテージは最上位の「その他」の枠に、タルキール：龍嵐録・【予約販売】FF は既存の最新セットの下に、印つきで増える");
+  issue("シード作成時の問題（読み替え）: 作ったカテゴリ（サプライ・ヴィンテージ・タルキール：龍嵐録 など）の名称は固定の試験用の名称「〇〇(E2E試験-F0304)」で、無いときだけ作り、あれば使い回す（流すたびには増えない）。表示順の設定はしていない（ケースは並びを見ない）");
   noteLabels(seedId, notes, byKey);
 });
 
