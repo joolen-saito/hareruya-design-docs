@@ -113,3 +113,34 @@ export function スマレジIDを設定する(会員ID: string, スマレジID: 
     確かめのparams: [会員ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
   });
 }
+
+/** 印つきの会員に、入金済みの受注を101件足す（受注番号 910001〜910101、注文日時は2026-08-01 00:01から1分間隔）。購入履歴の件数上限の確認用 */
+export function 受注を101件足す(会員ID: string): void {
+  writeTestData({
+    理由: "印つきの会員に受注を101件足す（購入履歴の100件上限の確認。generate_series の1文）",
+    sql: `insert into dtb_order (customer_id, base_info_id, name01, name02, order_status_id, order_number, total, payment_total, payment_method, create_date, update_date, order_date)
+          select c.id, (select min(id) from dtb_base_info), c.name01, c.name02, $2::smallint, (910000 + g.n)::text, 1200, 1200, $3::text, now(), now(),
+                 $4::timestamptz + (g.n * interval '1 minute')
+            from dtb_customer c cross join generate_series(1, 101) as g(n) where c.id = $1::int order by g.n`,
+    params: [会員ID, 対応状況のID(["入金済み"]), "試験支払A", 日本時間("2026-08-01 00:00")],
+    ...会員の確かめ(会員ID), 最大行数: 101,
+  });
+}
+
+/** 印つきの会員に、買取を101件足す（依頼日時は2026-08-03 00:01から1分間隔）。買取IDの（最古, 最新）を返す */
+export function 買取を101件足す(会員ID: string): { 最古: string; 最新: string } {
+  const 状況 = query(`select id from mtb_buy_order_status where name = $1 order by id limit 1`, ["査定済み"]);
+  if (状況.length === 0) throw new Error("買取状況「査定済み」が買取状況マスタに無い");
+  writeTestData({
+    理由: "印つきの会員に買取を101件足す（買取履歴の100件上限の確認。generate_series の1文）",
+    sql: `insert into dtb_buy_order (customer_id, buy_order_status_id, last_name, first_name, last_name_kana, first_name_kana, email, addr01, addr02, zipcode,
+                                     delivery_fee, auto_approval_flg, order_date, update_date, can_transfer_request_flg, transfer_failed_flg, qualified_invoice_issuer_flg, restocked_flg, total_price)
+          select c.id, $2::int, c.name01, c.name02, c.kana01, c.kana02, c.email, coalesce(c.addr01, '旧住所1'), coalesce(c.addr02, '旧住所2'), '1000001',
+                 0, false, $3::timestamptz + (g.n * interval '1 minute'), now(), false, false, false, false, 0
+            from dtb_customer c cross join generate_series(1, 101) as g(n) where c.id = $1::int order by g.n`,
+    params: [会員ID, String(状況[0].id), 日本時間("2026-08-03 00:00")],
+    ...会員の確かめ(会員ID), 最大行数: 101,
+  });
+  const r = query(`select min(b.id) as a, max(b.id) as z from dtb_buy_order b where b.customer_id = $1::int`, [会員ID])[0];
+  return { 最古: String(r.a), 最新: String(r.z) };
+}

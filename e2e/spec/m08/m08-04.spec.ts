@@ -856,3 +856,45 @@ caseTest("IT-M08-04-091", async ({ page, notes, step, expected }) => {
     expect.soft(後, "更新前の「オンライン本人確認済み」は表示されない").not.toContain("オンライン本人確認済み");
   });
 });
+
+// ---- 101件の履歴（100件上限・新しい順） ----
+function 購入101(k: "040" | "041") {
+  return async ({ page, notes, step, expected }: CaseCtx): Promise<void> => {
+    const id = notes.get("〔会員ID-M0804-共有購入101〕");
+    let 番号: string[] = [];
+    await step(1, async () => { await 開く(page, id); });
+    await step(2, async () => { 番号 = (await new M08CustomerEditPage(page).購入履歴()).map((x) => x.受注番号); });
+    await expected(async () => {
+      if (k === "040") {
+        expect.soft(番号.length, "購入履歴の表示件数").toBe(100);
+        expect.soft(番号, "最も古い受注番号910001が表示されない").not.toContain("910001");
+      } else {
+        const want = Array.from({ length: 100 }, (_, i) => String(910101 - i));
+        expect.soft(番号, "購入履歴の受注番号の並び（910101から910002まで新しい順）").toEqual(want);
+      }
+    });
+  };
+}
+caseTest("IT-M08-04-040", 購入101("040"));
+caseTest("IT-M08-04-041", 購入101("041"));
+function 買取101(k: "047" | "048") {
+  return async ({ page, notes, step, expected }: CaseCtx): Promise<void> => {
+    const id = notes.get("〔会員ID-M0804-共有買取101〕");
+    const 最古 = Number(notes.get("〔買取ID-M0804-共有買取101-最古〕")); const 最新 = Number(notes.get("〔買取ID-M0804-共有買取101-最新〕"));
+    let 番号: string[] = [];
+    await step(1, async () => { await 開く(page, id); });
+    await step(2, async () => { 番号 = (await new M08CustomerEditPage(page).買取履歴()).map((x) => x.買取番号); note(`買取IDは振られた番号（最古 ${最古}・最新 ${最新}）を使った（正本の1〜101ではない）`); });
+    await expected(async () => {
+      if (k === "047") {
+        expect.soft(番号.length, "買取履歴の表示件数").toBe(100);
+        expect.soft(番号, "最も古い買取IDの履歴が表示されない").not.toContain(買取番号の表示(String(最古)));
+      } else {
+        const want = 番号.slice().sort().reverse();
+        expect.soft(番号[0], "先頭は最新の買取番号").toBe(買取番号の表示(String(最新)));
+        expect.soft(番号, "買取番号が新しい順（降順）に並ぶ").toEqual(want);
+      }
+    });
+  };
+}
+caseTest("IT-M08-04-047", 買取101("047"));
+caseTest("IT-M08-04-048", 買取101("048"));
