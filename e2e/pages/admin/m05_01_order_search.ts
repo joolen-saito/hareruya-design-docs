@@ -270,6 +270,11 @@ export class OrderSearchPage {
       文字の色: await cell.locator("a.action-edit").evaluate((a) => getComputedStyle(a).color),
     };
   }
+  /** 注文番号の行の、注文番号の欄の行（注文番号と、その下の警告文言の行。空の行は除く） */
+  async numberCellLines(注文番号: string): Promise<string[]> {
+    const cell = this.row(注文番号).locator("td:nth-child(3)");
+    return ((await cell.innerText()) ?? "").split("\n").map((t) => t.trim()).filter(Boolean);
+  }
   /** 注文番号の行の、注文番号のリンク（別のタブで受注情報編集画面を開く） */
   numberLink(注文番号: string): Locator { return this.row(注文番号).locator("td:nth-child(3) a.action-edit"); }
   /** 注文番号の行の、削除のメニュー項目（偽造防止トークンを属性に持つリンク） */
@@ -360,6 +365,159 @@ export class OrderSearchPage {
     await this.tenants.selectOption(labels.map((label) => ({ label })));
     const chosen = await this.tenants.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => (o.textContent ?? "").trim()));
     expect(chosen.sort(), "店舗の選択").toEqual([...labels].sort());
+  }
+
+  // ---- 2026-11-10 追加（DB で整えた受注を検索・確認するための操作） ----
+
+  /** 注文者会社名・受注備考の欄（注文者会社名・注文備考・ショップ用メモ・商品コードを横断して検索する欄） */
+  get multi(): Locator { return this.page.locator("#admin_search_order_multi"); }
+  /** 配送先氏名・住所・送り状No の欄（配送先の検索条件の中） */
+  get shippingMulti(): Locator { return this.page.locator("#admin_search_order_shipping_multi"); }
+  /** 購入金額（To） */
+  get paymentTotalEnd(): Locator { return this.page.locator("#admin_search_order_payment_total_end"); }
+
+  /** 配送先の検索条件が表示されていなければ、開閉ボタン2を押して表示する。押したかを返す */
+  async showDelivery(): Promise<boolean> {
+    if (await this.deliveryDetail.isVisible()) return false;
+    await this.toggle2.click();
+    await expect(this.shippingMulti, "配送先の検索条件の配送先氏名・住所・送り状Noの欄").toBeVisible();
+    return true;
+  }
+
+  /** 日付・日時の欄（項目: order・payment・update・confirm・commit・shipping・cancel・receipt・otc_rsv。種類: start・end・since_before・until_before） */
+  dateInput(項目: string, 種類: "start" | "end" | "since_before" | "until_before"): Locator {
+    return this.page.locator(`#admin_search_order_${項目}_datetime_${種類}`);
+  }
+
+  /** 日時の欄に「2026/09/10 00:00」を入れる（日時の入力欄は書式が違うので、欄の種類に合わせて入れる） */
+  async fillDateTime(input: Locator, 年月日時分: string): Promise<void> {
+    const m = /^(\d{4})[/-](\d{2})[/-](\d{2}) (\d{2}):(\d{2})$/.exec(年月日時分);
+    if (!m) throw new Error(`日時の形が違う: ${年月日時分}`);
+    await expect(input, "日時の入力欄").toHaveCount(1);
+    const type = (await input.getAttribute("type")) ?? "text";
+    if (type === "datetime-local") await input.fill(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`);
+    else await input.fill(`${m[1]}/${m[2]}/${m[3]} ${m[4]}:${m[5]}`);
+  }
+
+  /** 入力状態（未入力・入力）のチェックを、指定した値だけにする（値: 0=未入力・1=入力） */
+  async checkEnter(項目: string, 値: ("0" | "1")[]): Promise<void> {
+    const boxes = this.page.locator(`input[name="admin_search_order[${項目}_datetime_enter][]"]`);
+    await expect(boxes, `${項目}の入力状態のチェック`).toHaveCount(2);
+    for (const v of ["0", "1"] as const) {
+      const box = boxes.and(this.page.locator(`[value="${v}"]`));
+      if (値.includes(v)) await box.check(); else await box.uncheck();
+    }
+  }
+
+  /** チェック項目の欄（対応状況・支払方法・配送方法・顧客グループ・性別・注文備考）を、表示名が一致するものだけにする */
+  async checkGroup(欄: "対応状況" | "支払方法" | "配送方法" | "顧客グループ" | "性別" | "注文備考", labels: string[]): Promise<void> {
+    const id = { "対応状況": "status", "支払方法": "payment", "配送方法": "delivery", "顧客グループ": "customer_group", "性別": "sex", "注文備考": "message_flg" }[欄];
+    const box = this.page.locator(`#admin_search_order_${id}`);
+    await expect(box, `詳細検索条件の${欄}の欄`).toBeVisible();
+    const inputs = box.locator('input[type="checkbox"]');
+    const n = await inputs.count();
+    const seen: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const input = inputs.nth(i);
+      const inputId = await input.getAttribute("id");
+      const label = ((await box.locator(`label[for="${inputId}"]`).innerText()) ?? "").replace(/\s+/g, " ").trim();
+      seen.push(label);
+      if (labels.includes(label)) await input.check(); else await input.uncheck();
+    }
+    const missing = labels.filter((l) => !seen.includes(l));
+    if (missing.length) throw new Error(`${欄}に ${missing.join("・")} の選択肢が無い（${seen.join("、")}）`);
+  }
+
+  /** 件数の選択欄で件数（例「10件」）を選ぶ。選ぶと一覧が開き直る */
+  async selectPageCount(label: string): Promise<void> {
+    await expect(this.pageCountSelect, "件数の選択欄").toBeVisible();
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.pageCountSelect.selectOption({ label })]);
+    await expect(this.totalCount, "検索結果の件数の表示").toBeVisible();
+  }
+
+  /** 件数の選択欄の選択肢の送信値の一部を書き換える（開発者ツールでの書き換えと同じ。例: 10 → 11） */
+  async rewritePageCountOption(label: string, from: string, to: string): Promise<void> {
+    const opt = this.pageCountSelect.locator("option", { hasText: new RegExp(`^\\s*${escapeRe(label)}\\s*$`) });
+    await expect(opt, `件数の選択肢「${label}」`).toHaveCount(1);
+    await opt.evaluate((el, [a, b]) => { (el as HTMLOptionElement).value = (el as HTMLOptionElement).value.replace(a, b); }, [from, to]);
+  }
+
+  /** ページングのリンク（ページ番号） */
+  pageLink(n: number): Locator {
+    return this.page.locator("ul.pagination a.page-link").filter({ hasText: new RegExp(`^\\s*${n}\\s*$`) });
+  }
+
+  /** ページングで n ページ目を選ぶ */
+  async goToPage(n: number): Promise<void> {
+    const link = this.pageLink(n);
+    await expect(link, `ページングの${n}ページ目のリンク`).toHaveCount(1);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+    await expect(this.totalCount, "検索結果の件数の表示").toBeVisible();
+  }
+
+  /** いま表示しているページの番号（ページングが無ければ 1） */
+  async currentPage(): Promise<number> {
+    const active = this.page.locator("ul.pagination li.page-item.active");
+    if ((await active.count()) === 0) return 1;
+    return Number((await active.first().innerText()).replace(/\D/g, "")) || 1;
+  }
+
+  /** 注文番号の行の配送IDの値（行のチェックが持つ値。手動メール通知・送り状CSVに渡る） */
+  async rowShippingId(注文番号: string): Promise<string> {
+    const box = this.row(注文番号).locator('input[id^="check_"]');
+    await expect(box, `注文番号「${注文番号}」の行のチェック`).toHaveCount(1);
+    return (await box.getAttribute("value")) ?? "";
+  }
+
+  /** 検索結果の表の見出しの文字（表示の順） */
+  async headerTexts(): Promise<string[]> {
+    return (await this.page.locator("#search_result thead th").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  }
+
+  /** 注文番号の行の各列の文字（表示の順。先頭はチェックの列） */
+  async rowCells(注文番号: string): Promise<string[]> {
+    return (await this.row(注文番号).locator("td").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  }
+
+  /** 注文番号の行の、受注日の列のリンクの行き先（受注情報編集の受注ID） */
+  async rowEditOrderId(注文番号: string): Promise<string> {
+    const href = (await this.row(注文番号).locator("td:nth-child(2) a.action-edit").getAttribute("href")) ?? "";
+    return /\/order\/(\d+)\/edit/.exec(href)?.[1] ?? "";
+  }
+
+  /** 注文番号の行の「当日」のアイコン */
+  pickupBadge(注文番号: string): Locator { return this.row(注文番号).locator(".pickup-today-badge"); }
+
+  /** 検索パターンの該当件数欄が「*」でなくなるのを待って、文字を返す */
+  async countTextAfterReload(name: string, timeoutMs = 30_000): Promise<string> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const t = await this.countText(name);
+      if (t !== "*" && t !== "") return t;
+      if (Date.now() > deadline) return t;
+      await this.page.waitForTimeout(300);
+    }
+  }
+
+  /** 検索パターンの該当件数欄の文字が変わる（または時間切れ）まで待って返す */
+  async countTextChanged(name: string, before: string, timeoutMs = 15_000): Promise<string> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const t = await this.countText(name);
+      if (t !== before && t !== "") return t;
+      if (Date.now() > deadline) return t;
+      await this.page.waitForTimeout(300);
+    }
+  }
+
+  /** 検索パターンのリンクの行き先に、アドレスの一部を足す（開発者ツールでの書き換えと同じ） */
+  async appendToPatternLink(name: string, 足す: string): Promise<void> {
+    const link = this.patternLink(name);
+    await expect(link, `検索パターンのリンク「${name}」は1件`).toHaveCount(1);
+    await link.evaluate((el, add) => {
+      const a = el as HTMLAnchorElement;
+      a.setAttribute("href", a.getAttribute("href") + (a.getAttribute("href")!.includes("?") ? "&" : "?") + add);
+    }, 足す);
   }
 
   /** 管理画面のメニュー「受注管理」の「受注一覧」を押して、受注情報検索 一覧(検索入力)画面を開く */

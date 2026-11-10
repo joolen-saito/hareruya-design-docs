@@ -91,6 +91,9 @@ export type 作った受注 = { 注文番号: string; 受注ID: string };
 
 /** 正本の決め打ちの注文番号 → 作った受注に振られた注文番号（spec が手順・期待結果の注文番号を読み替えるのに使う） */
 const 読み替え = new Map<string, string>();
+export function 注文番号の読み替えを登録(正本の値: string, 値: string): void {
+  読み替え.set(正本の値, 値);
+}
 export function 注文番号の読み替え(正本の値: string): string {
   const v = 読み替え.get(正本の値);
   if (!v) throw new Error(`注文番号「${正本の値}」の読み替えが無い（シードが作っていない）`);
@@ -98,7 +101,7 @@ export function 注文番号の読み替え(正本の値: string): string {
 }
 
 /** 本店の画面で試験用の会員が注文し、受注IDを読み、対応状況をそろえる */
-async function 受注を作る(browser: Browser, seedId: string, 状態: string, issue: (m: string) => void): Promise<作った受注> {
+export async function 受注を作る(browser: Browser, seedId: string, 状態: string, issue: (m: string) => void): Promise<作った受注> {
   const item = await 試験商品を用意する(browser, APPROVER, rc("M0501-ITEM"), rc("M0501試験商品"), issue);
   const r = await 会員が商品を注文する(browser, M0501_BUYER, item.商品ID, `${seedId} の注文`);
   return withAdminSession(browser, M0501_ADMIN, async (page) => {
@@ -180,7 +183,7 @@ orderSeed("S-M05-01-STACK-030", [one("030")], {
 });
 
 /** 検索パターンを（同じ名前があれば消して）保存する */
-async function savePatterns(browser: Browser, list: { 名前: string; 注文番号: string }[]): Promise<void> {
+export async function savePatterns(browser: Browser, list: { 名前: string; 注文番号: string }[]): Promise<void> {
   await withAdminSession(browser, M0501_ADMIN, async (page) => {
     const p = new OrderSearchPage(page);
     for (const v of list) {
@@ -228,7 +231,7 @@ orderSeed("S-M05-01-TOGGLE2-086", [one("086")]);
 orderSeed("S-M05-01-STATUSOPT-087", [one("087")]);
 
 // 支払方法（支払方法設定画面で登録する。表示順の値は画面で指定できないので、登録の順で決まる表示順に読み替える）
-async function 支払方法を登録する(browser: Browser, names: string[], 削除: string[]): Promise<void> {
+export async function 支払方法を登録する(browser: Browser, names: string[], 削除: string[]): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const pay = new PaymentPage(page);
     for (const name of names) {
