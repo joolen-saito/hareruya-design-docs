@@ -10,7 +10,7 @@ const 環境の帯 = "デバッグモードが有効になっています";
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const 空白なし = (s: string) => s.replace(/\s+/g, "");
 
-export type ダウンロードの結果 = { ダウンロードした: boolean; エラー: string[]; 警告: string[]; url: string };
+export type ダウンロードの結果 = { ダウンロードした: boolean; エラー: string[]; 警告: string[]; url: string; ダウンロード?: Download };
 
 export class CardsetListPage {
   constructor(readonly page: Page) {}
@@ -155,7 +155,7 @@ export class CardsetListPage {
       .waitFor({ state: "visible", timeout: 120_000 }).then(() => "エラー" as const, () => "なし" as const);
     await button.click({ timeout: 20_000, noWaitAfter: true });
     const first = await Promise.race([dl.then((d) => (d ? ("ダウンロード" as const) : ("なし" as const))), err]);
-    if (first === "ダウンロード") return { ダウンロードした: true, エラー: [], 警告: [], url: this.page.url() };
+    if (first === "ダウンロード") return { ダウンロードした: true, エラー: [], 警告: [], url: this.page.url(), ダウンロード: (await dl) ?? undefined };
     await this.page.waitForLoadState("load");
     return { ダウンロードした: false, エラー: await this.メッセージ("danger"), 警告: await this.メッセージ("warning"), url: this.page.url() };
   }

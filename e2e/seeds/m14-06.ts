@@ -30,7 +30,7 @@ defineSeed("S-M14-07-SESSION", async () => { /* 新しいブラウザセッシ�
 type 設定 = { リリース日?: string; 特殊セット?: boolean; シンボル?: boolean };
 
 /** カードセットを画面で登録する（名称は印つき。リリース日の既定は今日。opts があれば、登録したあと編集画面で設定する） */
-async function セットを作る(browser: Browser, seedId: string, 日: string, 英: string, 略称: string, opts?: 設定): Promise<string> {
+export async function セットを作る(browser: Browser, seedId: string, 日: string, 英: string, 略称: string, opts?: 設定): Promise<string> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const id = await ensureCardset(page, rc(日), rc(英), 略称, (m) => reportSeedIssue(seedId, m));
@@ -46,14 +46,14 @@ async function セットを作る(browser: Browser, seedId: string, 日: string,
  * 一覧が複数ページになるよう、カードセットの総数を n 件以上にする（足りない分だけ、印つきの補充用セットを画面で登録する）。
  * 正本は「12001件を登録」「本シードの11件」だが、一覧は共有で、ほかの試験のカードセットが並ぶ。複数ページの確認に要るのは件数だけなので、この読み替えをする。
  */
-async function 総数を満たす(browser: Browser, seedId: string, n: number): Promise<void> {
+export async function 総数を満たす(browser: Browser, seedId: string, n: number): Promise<void> {
   const 足りない = n - カードセット総数();
   for (let i = 1; i <= 足りない; i++) await セットを作る(browser, seedId, `M1406補充${i}`, `Filler${i}`, `FILL-M1406-${i}`);
   if (足りない > 0) reportSeedIssue(seedId, `カードセットの総数を ${n} 件以上にするため、補充用のカードセットを ${足りない} 件、画面で登録した（正本の件数は、共有の一覧では用意できないので読み替えた）`);
 }
 
 /** 収録カードを画面（カードCSVの取り込み）で入れる。画像URLの先に画像の実体は無い（取得できない画像） */
-async function カードを入れる(browser: Browser, seedId: string, 行: { 名: string; セット英名: string }[]): Promise<void> {
+export async function カードを入れる(browser: Browser, seedId: string, 行: { 名: string; セット英名: string }[]): Promise<void> {
   const need = (v: string | null, n: string) => { if (!v) throw new Error(`${seedId}: ${n}の英語名を引けない（マスターのシードが未作成）`); return v; };
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
