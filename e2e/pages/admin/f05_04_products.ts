@@ -38,6 +38,12 @@ export type F0504カードの入力 = {
   任意の説明?: { カード名日: string; ルールテキスト日: string };
   /** 詳細情報（1件ずつ）。カードセットはこのシード専用のカードセット、カード番号は重ならない番号 */
   詳細: { カードセットID: string; カード番号: string; Foil?: string }[];
+  /**
+   * 基本土地の組合せシード（060・061・063）の入力。カードタイプ（選択肢の表示名。「英語名 / 日本語名」の末尾一致も許す）、
+   * パワー・タフネス（登録ありのとき。カードと詳細情報の両方の欄に入れる）、忠誠度（登録ありのとき）。
+   * これを与えたとき、詳細情報のレアリティは「基本土地」を選ぶ（与えないときは基本土地以外）。
+   */
+  基本土地?: { カード名日: string; ルールテキスト日: string; カードタイプ: string; パワー?: string; タフネス?: string; 忠誠度?: string };
 };
 
 /** 選択欄の、値が空でない選択肢（表示名つき） */
@@ -73,6 +79,20 @@ export async function F0504カードを登録する(page: Page, v: F0504カー�
     await page.locator(`#${colorFor}`).check();
     issue(`${what}: カード名(日)「${v.任意の説明.カード名日}」・ルールテキスト(日)「${v.任意の説明.ルールテキスト日}」を入れ、カードタイプは選択肢の先頭「${type.label}」、カラーは先頭「${colorName}」を選んだ（シード表は値を定めない）`);
   }
+  if (v.基本土地) {
+    const b = v.基本土地;
+    await form.locator("#admin_card_nameJp").fill(b.カード名日);
+    await form.locator("#admin_card_textJp").fill(b.ルールテキスト日);
+    const types = form.locator('select[name="admin_card[cardtypes][]"]');
+    const all = await options(types);
+    const hit = all.find((o) => o.label === b.カードタイプ) ?? all.find((o) => o.label.endsWith(` / ${b.カードタイプ}`));
+    if (!hit) throw new Error(`${what}: カードタイプに「${b.カードタイプ}」の選択肢が無い`);
+    await types.selectOption([hit.value]);
+    if (b.パワー !== undefined && (await form.locator("#admin_card_power").count()) > 0) await form.locator("#admin_card_power").fill(b.パワー);
+    if (b.タフネス !== undefined && (await form.locator("#admin_card_toughness").count()) > 0) await form.locator("#admin_card_toughness").fill(b.タフネス);
+    if (b.忠誠度 !== undefined) await form.locator("#admin_card_loyalty").fill(b.忠誠度);
+    issue(`${what}: カード名(日)「${b.カード名日}」・ルールテキスト(日)「${b.ルールテキスト日}」・カードタイプ「${hit.label}」${b.パワー !== undefined ? `・パワー${b.パワー}・タフネス${b.タフネス}` : ""}${b.忠誠度 !== undefined ? `・忠誠度${b.忠誠度}` : ""}を入れた`);
+  }
   const chosen: string[] = [];
   for (const d of v.詳細) {
     const details = page.locator("#card-details-container .detail-card");
@@ -83,9 +103,13 @@ export async function F0504カードを登録する(page: Page, v: F0504カー�
     const sel = (f: string) => det.locator(`select[name$="[${f}]"]`);
     await sel("cardset").selectOption(d.カードセットID);
     await det.locator('input[name$="[cardNo]"]').fill(d.カード番号);
-    // 基本土地は同名カード（他のバージョン）を出さない作りなので、レアリティは基本土地以外を選ぶ
-    const rarity = (await options(sel("rarity"))).find((o) => !/基本土地|Basic Land/i.test(o.label));
-    if (!rarity) throw new Error(`${what}: レアリティに基本土地以外の選択肢が無い`);
+    // 基本土地は同名カード（他のバージョン）を出さない作りなので、基本土地の組合せシード以外は、レアリティを基本土地以外にする
+    const rarity = (await options(sel("rarity"))).find((o) => v.基本土地 ? /基本土地|Basic Land/i.test(o.label) : !/基本土地|Basic Land/i.test(o.label));
+    if (!rarity) throw new Error(`${what}: レアリティに${v.基本土地 ? "基本土地" : "基本土地以外"}の選択肢が無い`);
+    if (v.基本土地?.パワー !== undefined) {
+      await det.locator('input[name$="[power]"]').fill(v.基本土地.パワー);
+      await det.locator('input[name$="[toughness]"]').fill(v.基本土地.タフネス ?? "");
+    }
     await sel("rarity").selectOption(rarity.value);
     const layout = (await options(sel("cardLayout")))[0];
     const promo = (await options(sel("promotion")))[0];
