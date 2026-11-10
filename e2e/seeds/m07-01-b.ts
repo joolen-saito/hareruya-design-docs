@@ -29,17 +29,17 @@ import { 会員のパスワード, 会員を用意する, 保存まで行う, �
 import "./m07-01";
 
 const ADM = ["S-M07-01-ADM"];
-type Issue = (m: string) => void;
+export type Issue = (m: string) => void;
 
 /** 正本の注文者名（姓）に実行の印を付けた値。ケースもこの値で検索する */
 export const 注文者名 = (正本の姓: string): string => rc(正本の姓);
 
 // ---- 作り方の部品 ----
 
-type 商品 = { コード: string; 基準価格?: string; 買取価格?: string; カード?: boolean };
+export type 商品 = { コード: string; 基準価格?: string; 買取価格?: string; カード?: boolean };
 
 /** グッズ商品CSV登録で商品を作り（カードにするものはカード指定）、正本のコード → 商品ID を返す */
-async function 商品を用意する(browser: Browser, items: 商品[], issue: Issue): Promise<Map<string, string>> {
+export async function 商品を用意する(browser: Browser, items: 商品[], issue: Issue): Promise<Map<string, string>> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     await サプライ品を登録する(page, items.map((p) => ({ コード: 品(p.コード), 名前: 品(p.コード), 基準価格: p.基準価格 ?? "1000", 買取価格: p.買取価格 ?? "500" })), issue);
@@ -54,7 +54,7 @@ async function 商品を用意する(browser: Browser, items: 商品[], issue: I
 }
 
 type 口座 = { 銀行名: string; 支店名: string; 口座種別: string; 口座番号: string; 名義: string };
-type 一件 = {
+export type 一件 = {
   /** 申し込む商品（正本のコード）と数量 */
   品: { コード: string; 数量: string }[];
   口座?: 口座;
@@ -63,7 +63,7 @@ type 一件 = {
   /** 保存のあとに管理画面で行う操作（全権限の管理者のページ） */
   後で?: (page: Page, 番号: string) => Promise<void>;
 };
-type 会員の作り方 = { 姓: string; 名?: string; メール: string; 本人確認?: string };
+export type 会員の作り方 = { 姓: string; 名?: string; メール: string; 本人確認?: string };
 
 let 名の連番 = 0;
 
@@ -71,7 +71,7 @@ let 名の連番 = 0;
  * 会員を1人作り、その会員で 件 の数だけ申し込み、それぞれ管理画面の操作を行う。買取番号（数字）を申込の順に返す。
  * 商品の ID は ids（正本のコード → 商品ID）から引く。
  */
-async function 申し込む(browser: Browser, seedId: string, 会員: 会員の作り方, ids: Map<string, string>, 件: 一件[]): Promise<string[]> {
+export async function 申し込む(browser: Browser, seedId: string, 会員: 会員の作り方, ids: Map<string, string>, 件: 一件[]): Promise<string[]> {
   const issue: Issue = (m) => reportSeedIssue(seedId, m);
   const 名 = 会員.名 ?? `シード${++名の連番}`;
   const メール = `${rc(会員.メール)}@example.test`.toLowerCase();
@@ -140,13 +140,13 @@ async function 戻しリストCSVを出す(page: Page, 番号: string): Promise<
   if (!r.file) throw new Error(`買取番号 ${番号} の戻しリストCSVが出力されない（応答 ${r.応答}、警告 ${r.ダイアログ.join(" / ")}）`);
 }
 
-const 状況 = (s: string): 保存の内容 => ({ 状況: s });
-const 身分証 = "自動車運転免許証";
+export const 状況 = (s: string): 保存の内容 => ({ 状況: s });
+export const 身分証 = "自動車運転免許証";
 const 削除しない = "シード作成時の問題: シード表の「上で作った買取以外の行を削除する」（DBでの削除を含む）は、共有の環境の買取を消すので行っていない。ケースはほかの買取も一覧に出る前提で確かめる（ケースの注記）";
-const 印つきの姓 = (姓: string, 正本: string) => `シード作成時の問題: 注文者名（姓）は正本の「${正本}」に実行の印を付けた「${姓}」にした（前の実行の残りと混ざらないため。ケースもこの値で検索する）`;
+export const 印つきの姓 = (姓: string, 正本: string) => `シード作成時の問題: 注文者名（姓）は正本の「${正本}」に実行の印を付けた「${姓}」にした（前の実行の残りと混ざらないため。ケースもこの値で検索する）`;
 
 /** 申込みだけの共通の商品（買取明細にする商品）。シード表は「買取価格500円以上の公開中の商品」。既存の商品は使わず、毎回作る */
-const 申込品 = (n: string) => `M0701-${n}-FB`;
+export const 申込品 = (n: string) => `M0701-${n}-FB`;
 
 /** 同じ会員で n 件申し込み、各件に買取状況などを保存する（ラベルは件の順） */
 function 状況の組(seedId: string, n: string, 姓の正本: string, ラベル: string[], 保存: 保存の内容[][], 読み替え: string[] = []): void {

@@ -15,7 +15,7 @@ import { BuyListPage } from "./m07_buy";
 const OPEN = 30_000;
 const norm = (s: string) => s.replace(/ /g, " ").replace(/\s+/g, " ").trim();
 
-export type 日付の状況 = "request" | "arrival" | "assessing" | "transfer_request" | "cancellation";
+export type 日付の状況 = "request" | "arrival" | "assessing" | "transfer_request" | "cancellation" | "appraisal" | "communicated" | "acceptance" | "transfer_complete" | "stocking_complete";
 
 export class M0701ListPage extends BuyListPage {
   constructor(page: Page) { super(page); }
@@ -31,6 +31,45 @@ export class M0701ListPage extends BuyListPage {
 
   async 日付の値(状況: 日付の状況, 端: "from" | "to"): Promise<string> {
     return this.日付欄(状況, 端).inputValue({ timeout: OPEN });
+  }
+
+  /** 利用回数の検索欄に入れる */
+  async 利用回数を入れる(端: "from" | "to", 値: string): Promise<void> {
+    const f = this.page.locator(`#admin_purchase_list_orderCount${端 === "from" ? "From" : "To"}`);
+    await expect(f, `利用回数(${端 === "from" ? "From" : "To"})の検索欄`).toHaveCount(1, { timeout: OPEN });
+    await f.fill(値, { timeout: OPEN });
+  }
+
+  /** 本人確認のチェックを、表示名で複数選ぶ */
+  async 本人確認をまとめて選ぶ(名前: string[]): Promise<void> {
+    for (const n of 名前) await this.本人確認を選ぶ(n);
+  }
+
+  /** 行の「申込時買取金額合計」の表示（例「¥800」） */
+  async 申込時買取金額合計(番号: string): Promise<string> {
+    return norm(await this.page.locator(`#result_list_main__purchase_total_price--${Number(番号)}`).innerText({ timeout: OPEN }));
+  }
+
+  /** 行の買取詳細の欄の文（商品名と数量が並ぶ） */
+  async 買取詳細の文(番号: string): Promise<string> {
+    return norm(await this.page.locator(`#result_list_main__purchase_purchase_detail--${Number(番号)}`).innerText({ timeout: OPEN }));
+  }
+
+  /** 行の買取詳細の欄の、商品名の並び（上から。「申込時買取金額合計」の行は含まない） */
+  async 買取詳細の商品名(番号: string): Promise<string[]> {
+    return this.page.locator(`#result_list_main__purchase_purchase_detail--${Number(番号)} .row .col-md-8`).evaluateAll((es) =>
+      es.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()).filter((t) => t && !t.startsWith("申込時買取金額合計")));
+  }
+
+  /** 結果の行すべてにチェックを付ける（全選択のチェック） */
+  async すべて対象にする(): Promise<void> {
+    await this.全選択のチェック().check({ timeout: OPEN });
+  }
+
+  /** 行の買取番号の欄にある「キャンセルあり」の注記の文（無ければ空） */
+  async キャンセルの注記(番号: string): Promise<string> {
+    const e = this.page.locator(`#result_list_main__purchase_number--${Number(番号)} div.small`);
+    return (await e.count()) ? norm(await e.first().innerText({ timeout: OPEN })) : "";
   }
 
   /** 買取状況の選択肢の表示名（並び順のまま。空の選択肢は除く） */
