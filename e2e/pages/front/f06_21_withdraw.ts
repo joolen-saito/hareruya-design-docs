@@ -1,5 +1,5 @@
 /** F06-21 退会（退会前・退会確認・退会完了）の操作。セレクタ・アドレスはここだけに書く。正本: cases/F06-21_test_cases.tsv */
-import { Locator, Page, test } from "@playwright/test";
+import { expect, Locator, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 
 const T = 30_000;
@@ -40,6 +40,21 @@ export class WithdrawPage {
   get パスワード欄(): Locator { return this.page.locator('input[type="password"]').first(); }
   get 退会する(): Locator { return this.退会確認の枠; }
   get ホームへ戻る(): Locator { return this.page.locator(".p-hareruya-entry-complete__actions a, .p-hareruya-mypage a.c-hareruya-btn").filter({ hasText: /ホーム/ }).first(); }
+  /** なりすまし対策の照合値を持つ入力要素（開発者ツールで触る対象） */
+  get 照合値の入力要素(): Locator { return this.page.locator('input[name="withdraw[_token]"]'); }
+  async 照合値の入力要素を削除する(): Promise<void> {
+    await expect(this.照合値の入力要素, "照合値を持つ入力要素").toHaveCount(1);
+    await this.照合値の入力要素.evaluate((el) => el.remove());
+  }
+  async 照合値を変更する(値: string): Promise<void> {
+    await expect(this.照合値の入力要素, "照合値を持つ入力要素").toHaveCount(1);
+    await this.照合値の入力要素.evaluate((el, v) => { (el as HTMLInputElement).value = v; }, 値);
+  }
+  /** 退会確認画面でパスワードを入れて「退会する」を押す（退会前画面から続けて使う） */
+  async 退会を確定する(パスワード: string): Promise<void> {
+    await this.パスワード欄.fill(パスワード, { timeout: T });
+    await this.押して遷移する(this.退会する);
+  }
   async パスワードの下のエラー(): Promise<string> {
     const e = this.page.locator(".c-hareruya-form-input__field-error--server");
     return (await e.count()) === 0 ? "" : ((await e.first().innerText()) ?? "").replace(/\s+/g, " ").trim();
