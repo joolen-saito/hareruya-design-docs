@@ -9,7 +9,7 @@ import { BASE_URL } from "../config/env";
 import { available } from "../lib/db";
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
-import { 番号札の値を書き換える, 店舗の番号札を全件消す } from "../db/m05_27_write";
+import { 番号札の値を書き換える, 店舗の番号札を全件消す } from "../db/f06_25_write";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
@@ -17,7 +17,7 @@ import { Account, withAdminSession } from "../lib/session";
 import { createMember, findMemberId } from "../pages/admin/member";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { setMemberStores, WaitingTagPage } from "../pages/admin/m05_27_waiting_tag";
-import { ensureStores, 支店, 本店, 店の値, 店舗ID } from "./m05-27";
+import { ensureTenant } from "../pages/admin/tenant";
 
 defineSeed("S-F06-25-SHOPS", async () => {
   if (available) {
@@ -33,7 +33,7 @@ defineSeed("S-F06-25-SHOPS", async () => {
 // ---------------------------------------------------------------- 番号札を使う定期取得のシード（試験店舗で作る）
 //
 // 読み替え（依頼者方針 2026-11-10。共有の店舗ID 1・5の番号札は消さない・書き換えない）:
-//  - シード表の「店舗ID 1（TC東京・本店）」「店舗ID 5（大阪）」の番号札の状態は、M05-27 専用の試験店舗（試験本店-M0527P1・試験支店-M0527P2。店名に固定の印「-M0527P」）に作る。
+//  - シード表の「店舗ID 1（TC東京・本店）」「店舗ID 5（大阪）」の番号札の状態は、M05-27 専用の試験店舗（試験本店-F0625P1・試験支店-F0625P2。店名に固定の印「-F0625P」）に作る。
 //    店頭モニターの番号札の取得・音を鳴らす判定は店舗ごとに同じ作りなので、ケースは試験店舗の店頭モニター（/ja/<支店URL>/waiting_number）で確かめる。
 //  - 番号札は半角英字しか画面で登録できないので、ハイフン・数字つきの値（KEEP-009 など）は、画面で英字だけの値（TMP＋英字）で登録してから、DBで値を設定する（印つきの試験店舗の番号札だけ）。
 //  - 英字札ID・管理者IDは画面が振る値（シード表の固定の番号 627009001 などは画面で指定できないので使わない）。
@@ -41,7 +41,33 @@ defineSeed("S-F06-25-SHOPS", async () => {
 //  - 受注・数字札（ピック完了の受注）を投入するシード（BASE-*・MAX25・GAP-*）は、DBで受注を作る作りになるので書かない。
 
 /** 試験店舗の店頭モニターのアドレス（店名 → 支店URL） */
+/** F06-25 専用の試験店舗（M05-27 の試験店舗とは別。流れを並べても番号札を互いに消さない）。固定の店名・略称・支店URL */
+export const 本店 = "試験本店-F0625P1";
+export const 支店 = "試験支店-F0625P2";
+const 店の値: Record<string, { 略称: string; URL: string }> = {
+  [本店]: { 略称: "F61", URL: "f0625p1" },
+  [支店]: { 略称: "F62", URL: "f0625p2" },
+};
 export const モニターのパス = (店名: string): string => `/ja/${店の値[店名].URL}/waiting_number`;
+
+const storeIds = new Map<string, string>();
+function 店舗ID(店名: string): string {
+  const id = storeIds.get(店名);
+  if (!id) throw new Error(`店舗「${店名}」はまだ用意していない`);
+  return id;
+}
+/** 試験店舗を、あれば使い、無ければ作る */
+async function ensureStores(browser: Browser, seedId: string, names: string[]): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    for (const name of names) {
+      const v = 店の値[name];
+      const id = await ensureTenant(page, {
+        店名: name, 店名カナ: "シケンテンポ", 店名英語: "Test Shop", 支店URL: v.URL, 店名略称3文字: v.略称, ショップ名略称: name.slice(0, 20),
+      }, (m) => reportSeedIssue(seedId, m));
+      storeIds.set(name, id);
+    }
+  });
+}
 
 export const F0625_ADMIN: Account = { loginId: "f06-25-admin@example.test", password: "F0625AdminPass01" };
 const F0625_ADMIN_NAME = "F06-25試験管理者";
@@ -70,7 +96,7 @@ defineSeed("S-F06-25-ADM", async ({ browser, notes }) => {
     if (label === "〔管理者ID-F0625-共有〕") notes.set(label, id);
     else throw new Error(`S-F06-25-ADM: 呼び名 ${label} の種類が未対応`);
   }
-  reportSeedIssue("S-F06-25-ADM", "権限は「システム管理者」にした（正本に権限の名前が無い）。編集可能店舗は、シード表の店舗ID 1・5（共有の店舗）でなく、試験店舗（試験本店-M0527P1・試験支店-M0527P2）にした");
+  reportSeedIssue("S-F06-25-ADM", "権限は「システム管理者」にした（正本に権限の名前が無い）。編集可能店舗は、シード表の店舗ID 1・5（共有の店舗）でなく、試験店舗（試験本店-F0625P1・試験支店-F0625P2）にした");
 });
 
 const 英字だけ = (v: string) => /^[A-Za-z]+$/.test(v);
@@ -88,7 +114,7 @@ function defineTagSeed(sfx: string, spec: 札のシード): void {
     await ensureStores(browser, seedId, [本店, 支店]);
     let 消した = 0;
     for (const 店 of [本店, 支店]) 消した += 店舗の番号札を全件消す(店舗ID(店));
-    if (消した > 0) reportSeedIssue(seedId, `試験店舗に前の実行の番号札が${消した}件残っていたので、DBで消した（M05-27・F06-25専用の試験店舗の番号札だけ）`);
+    if (消した > 0) reportSeedIssue(seedId, `試験店舗に前の実行の番号札が${消した}件残っていたので、DBで消した（F06-25専用の試験店舗の番号札だけ）`);
     const 登録値 = spec.札.map((v, i) => (英字だけ(v) ? v : `TMP${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`));
     const ids: string[] = [];
     if (登録値.length > 0) {
@@ -108,7 +134,7 @@ function defineTagSeed(sfx: string, spec: 札のシード): void {
     let 書き換えた = 0;
     spec.札.forEach((v, i) => { if (!英字だけ(v)) { 番号札の値を書き換える(ids[i], v); 書き換えた += 1; } });
     if (書き換えた > 0) reportSeedIssue(seedId, `番号札は半角英字だけしか画面で登録できないので、画面で英字だけの値（TMP＋英字）で登録し、DBで番号札の値をシード表の値（ハイフン・数字つき）に設定した（${書き換えた}件。試験店舗の番号札だけ）`);
-    reportSeedIssue(seedId, "店舗ID 1（TC東京）・5（大阪）は共有の店舗なので番号札を消さず、試験店舗（試験本店-M0527P1・試験支店-M0527P2）に作った。受注・数字札は作っていない（数字札0件の状態）");
+    reportSeedIssue(seedId, "店舗ID 1（TC東京）・5（大阪）は共有の店舗なので番号札を消さず、試験店舗（試験本店-F0625P1・試験支店-F0625P2）に作った。受注・数字札は作っていない（数字札0件の状態）");
     for (const label of Notes.labelsIn(getSeed(seedId)["状態・属性"] + getSeed(seedId).投入方法)) {
       const m = /^〔英字札ID-F0625-(\d{3}[A-Z]?)〕$/.exec(label);
       const value = m ? spec.控える?.[m[1]] : undefined;

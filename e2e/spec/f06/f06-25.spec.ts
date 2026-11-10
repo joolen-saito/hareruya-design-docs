@@ -1,7 +1,7 @@
 /**
  * F06-25 店頭モニター。正本: cases/F06-25_test_cases.tsv
  * 実装するのは、番号札を使わない 003〜006。正本のアドレスは本番の「https://www.hareruyamtg.com/ja/…」で書かれているため、手元の接続先の同じ「/ja/…」で開いた（正本の外の補い）。
- * 008〜013・017・020 は、店舗ID 1・5（共有の店舗）の番号札を消せないので、試験店舗（試験本店-M0527P1＝本店の役、試験支店-M0527P2＝大阪の役）の店頭モニターで確かめる（seeds/f06-25.ts の注記）。
+ * 008〜013・017・020 は、店舗ID 1・5（共有の店舗）の番号札を消せないので、試験店舗（試験本店-F0625P1＝本店の役、試験支店-F0625P2＝大阪の役）の店頭モニターで確かめる（seeds/f06-25.ts の注記）。
  * 001・002・007・014〜016・019 は、ピック完了の受注・数字札の投入が要るので実装しない。記録 review/F06-25_progress_2026-11-04.md
  */
 import { Browser, test } from "@playwright/test";
@@ -10,8 +10,7 @@ import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { WaitingTagPage } from "../../pages/admin/m05_27_waiting_tag";
 import { WaitingPage } from "../../pages/front/f06_25_waiting";
-import { F0625_ADMIN, モニターのパス } from "../../seeds/f06-25";
-import { 支店, 本店 } from "../../seeds/m05-27";
+import { F0625_ADMIN, モニターのパス, 支店, 本店 } from "../../seeds/f06-25";
 
 const supplement = () => test.info().annotations.push({ type: "正本の外の補い", description: "正本のアドレスは本番(https://www.hareruyamtg.com)で書かれているため、手元の接続先の同じ「/ja/…」を開いた。店名は書き換えず、店舗ID 1 が本店・店舗ID 5 が支店(osaka)であることを確かめて使った" });
 
@@ -54,7 +53,7 @@ caseTest("IT-F06-25-006", async ({ page, step, expected }) => {
 
 const readingNote = () => test.info().annotations.push({
   type: "正本の外の補い",
-  description: "シード表の「店舗ID 1（TC東京・本店）」「店舗ID 5（大阪）」は共有の店舗なので番号札を消せない。試験店舗（試験本店-M0527P1を本店の役、試験支店-M0527P2を大阪の役）の店頭モニターと店頭注文番号札管理で確かめた。"
+  description: "シード表の「店舗ID 1（TC東京・本店）」「店舗ID 5（大阪）」は共有の店舗なので番号札を消せない。試験店舗（試験本店-F0625P1を本店の役、試験支店-F0625P2を大阪の役）の店頭モニターと店頭注文番号札管理で確かめた。"
     + "音は聞けないので、画面が音声を鳴らす呼び出しの回数を数えた。番号札の取得は10秒ごとなので、次の取得を待って確かめた",
 });
 

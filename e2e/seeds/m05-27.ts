@@ -35,7 +35,7 @@ export const M0527_LIMIT_NAME = "M05-27制限管理者";
 export const 本店 = "試験本店-M0527P1";
 export const 支店 = "試験支店-M0527P2";
 export const 権限外 = "試験権限外店舗-M0527P3";
-export const 店の値: Record<string, { 略称: string; URL: string }> = {
+const 店の値: Record<string, { 略称: string; URL: string }> = {
   [本店]: { 略称: "M51", URL: "m0527p1" },
   [支店]: { 略称: "M52", URL: "m0527p2" },
   [権限外]: { 略称: "M53", URL: "m0527p3" },
@@ -50,7 +50,7 @@ export function 店舗ID(店名: string): string {
 }
 
 /** 試験用店舗を、あれば使い、無ければ作る */
-export async function ensureStores(browser: Browser, seedId: string, names: string[]): Promise<void> {
+async function ensureStores(browser: Browser, seedId: string, names: string[]): Promise<void> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     for (const name of names) {
