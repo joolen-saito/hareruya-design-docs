@@ -49,11 +49,11 @@ export const ALPHA = "DeckTestAlpha", BETA = "DeckTestBeta", BANNED = "DeckTestB
 /** 共有のカードの画像URL（カード名(英)→画像URL）。カードのシードが読む。同じ実行の中だけで持ち回す */
 export const カード画像 = new Map<string, string>();
 
-const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, 管理者: Account = M1505_ADMIN) =>
+export const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, 管理者: Account = M1505_ADMIN) =>
   withAdminSession(browser, 管理者, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
 
-const 共通 = ["S-M15-05-ADM"];
-const マスタ = ["S-M15-05-ADM", "S-M15-05-FMT", "S-M15-05-CARD", "S-M15-05-ARC"];
+export const 共通 = ["S-M15-05-ADM"];
+export const マスタ = ["S-M15-05-ADM", "S-M15-05-FMT", "S-M15-05-CARD", "S-M15-05-ARC"];
 
 // ---- 管理者 ----
 defineSeed("S-M15-05-ADM", async ({ browser }) => {
@@ -130,7 +130,7 @@ defineSessionSeed("S-M15-05-SESS-122");
 const 基本: デッキ内容 = { デッキ種別: "event", フォーマット: 標準, アーキタイプ: 型甲, 公開状態: "非公開" };
 
 /** 同じ名前のデッキが残っていないことを確かめて（残っていれば消して）から、デッキを登録して控える */
-async function 一件登録(page: Page, seedId: string, 正本名: string, 内容: デッキ内容, 実際の名 = 名(正本名)): Promise<string> {
+export async function 一件登録(page: Page, seedId: string, 正本名: string, 内容: デッキ内容, 実際の名 = 名(正本名)): Promise<string> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   await デッキ名で消す(page, 実際の名, issue);
   return デッキを登録する(page, { ...基本, デッキ名: 実際の名, ...内容 }, issue);
@@ -293,7 +293,7 @@ defineSeed("S-M15-05-CBNEW-196", { needs: 共通 }, async ({ browser }) => {
 });
 
 // ---- 代表カードの検査用アーキタイプ（ケース専用） ----
-function defineArchetypeSeed(seedId: string, no: string, フォーマット: string, 代表カード: string | undefined): void {
+export function defineArchetypeSeed(seedId: string, no: string, フォーマット: string, 代表カード: string | undefined): void {
   defineSeed(seedId, { needs: ["S-M15-05-ADM", "S-M15-05-FMT", "S-M15-05-CARD"] }, async ({ browser }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     await 管理画面(browser, async (page) => {
