@@ -26,7 +26,7 @@ import { registerFrontMember } from "../pages/front/member_entry";
 
 export const M1306_ADMIN: Account = { loginId: "m1306_admin", password: "Passw0rd!M1306" };
 /** 池袋店に編集権限を持つ別の管理者（シード表の投入方法が「池袋店に編集権限を持つ別の管理者」と定める。行は無い） */
-const M1306_IKEBUKURO_ADMIN: Account = { loginId: "m1306_admin_ikebukuro", password: "Passw0rd!M1306I" };
+export const M1306_IKEBUKURO_ADMIN: Account = { loginId: "m1306_admin_ikebukuro", password: "Passw0rd!M1306I" };
 
 /** 試験管理者の権限。「店舗オーナー」は所属店舗の店舗しか見えない（DBの行の制限）ので、全店舗が見える「モールオペレーター」で代える */
 const 試験管理者の権限 = "モールオペレーター";
@@ -58,7 +58,7 @@ defineSeed("S-M13-06-ADM", { needs: ["S-M13-06-MASTER"] }, async ({ browser }) =
   });
 });
 
-async function 池袋店の管理者を用意する(browser: Browser): Promise<void> {
+export async function 池袋店の管理者を用意する(browser: Browser): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await ensureMember(page, {
       名前: "M13-06池袋店管理者", 所属店舗: "池袋店", ログインID: M1306_IKEBUKURO_ADMIN.loginId, メールアドレス: "m1306_admin_ikebukuro@example.test",
@@ -87,7 +87,7 @@ defineSessionSeed("S-M13-06-SESSION-065");
 type 会員 = { 姓: string; 名: string; セイ: string; メイ: string };
 
 /** フロントの会員情報登録画面で会員を登録する（プレイヤーは会員と同時に作られる）。メールアドレスは実行ごとに別の値 */
-async function 会員を登録する(browser: Browser, m: 会員, 識別: string): Promise<void> {
+export async function 会員を登録する(browser: Browser, m: 会員, 識別: string): Promise<void> {
   // 本登録のメールを読めない環境では、registerFrontMember が仮会員を管理画面で本会員にする（シードの注記に残る）
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
@@ -99,11 +99,11 @@ async function 会員を登録する(browser: Browser, m: 会員, 識別: string
     await context.close();
   }
 }
-const 検証会員 = (姓: string): 会員 => ({ 姓, 名: "一郎", セイ: "ケンショウ", メイ: "イチロウ" });
+export const 検証会員 = (姓: string, 名 = "一郎"): 会員 => ({ 姓, 名, セイ: "ケンショウ", メイ: "イチロウ" });
 
 /** イベント(英)には、ほかのケースの検索語を含めない */
-const 英名 = (n: string) => `Seed ${n} ${RUN_MARK}`;
-const イベント = (名日: string, 名英: string, 店舗: string, over: EventInput = {}): EventInput => ({
+export const 英名 = (n: string) => `Seed ${n} ${RUN_MARK}`;
+export const イベント = (名日: string, 名英: string, 店舗: string, over: EventInput = {}): EventInput => ({
   イベント名日: 名日, イベント名英: 名英, 店舗, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0", ...over,
 });
 /**
@@ -124,13 +124,13 @@ export function 開催日の年のずれ(開始時間: string): number {
 const 年をずらす = (日時: string, n: number) => `${Number(日時.slice(0, 4)) + n}${日時.slice(4)}`;
 /** シード表の開催日を、実行した日以後へ読み替えた値（年だけを変える）。読み替えなければそのまま */
 export const 読み替えた開催日 = (開始時間: string) => 年をずらす(開始時間, 開催日の年のずれ(開始時間));
-function 開催日の読み替えを残す(seedId: string, 開始時間: string): void {
+export function 開催日の読み替えを残す(seedId: string, 開始時間: string): void {
   const n = 開催日の年のずれ(開始時間);
   if (n > 0) reportSeedIssue(seedId, `シード表の日程の開始時間「${開始時間}」は実行した日より前で、開始時間(From)の初期値（画面を開いた日）で検索すると出ないため、年だけを${n}年後ろへずらした「${年をずらす(開始時間, n)}」で作った（オンライン受付の期間も同じだけずらした）`);
 }
 
 /** 受付時間 09:00〜09:30、デッキ登録なし。オンライン受付ありなら 2026-08-01 00:00〜2026-08-31 00:00。年は開始時間の読み替えと同じだけずらす */
-const 日程 = (開始時間: string, オンライン = true): ScheduleInput => {
+export const 日程 = (開始時間: string, オンライン = true): ScheduleInput => {
   const n = 開催日の年のずれ(開始時間);
   return {
     開始時間: 年をずらす(開始時間, n), 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false,
@@ -149,7 +149,7 @@ async function 申込一覧で検索する(page: Page, イベント名: string, 
   await list.検索する();
   return { ids: await list.表示された申込ID(), rows: await list.行を読む() };
 }
-async function 申込だけが出ることを確かめる(page: Page, イベント名: string, ids: string[]): Promise<void> {
+export async function 申込だけが出ることを確かめる(page: Page, イベント名: string, ids: string[]): Promise<void> {
   const got = (await 申込一覧で検索する(page, イベント名, "イベント申込を検索")).ids;
   // 結果は1ページに表示件数（初期値10件）までしか出ないので、11件以上は「該当件数」と、出た行が作った申込だけであることで確かめる
   const 件数 = (await new EntryListPage(page).該当件数()) ?? got.length;
@@ -159,19 +159,19 @@ async function 申込だけが出ることを確かめる(page: Page, イベン�
   }
 }
 
-type 申込の定め = { label?: string; 姓: string; 状況?: string; デッキ?: { label?: string } };
-type 申込シード = { 名日: string; 名英?: string; 店舗?: "新宿店" | "池袋店"; 開始?: string; 申込: 申込の定め[] };
+export type 申込の定め = { label?: string; 姓: string; 名?: string; 状況?: string; デッキ?: { label?: string } };
+export type 申込シード = { 名日: string; 名英?: string; 店舗?: "新宿店" | "池袋店"; 開始?: string; 申込: 申込の定め[]; 後処理?: (申込ID: string[]) => Promise<void> | void };
 
 /**
  * イベントと日程（オンライン受付あり）を登録し、会員を登録して申込を登録し（必要なら申込状況を変え）、デッキを登録して、申込IDとデッキIDを控える。
  * 最後にイベント申込一覧で、作った申込だけが出ることを確かめる。
  */
-function defineEntrySeed(seedId: string, n: string, v: 申込シード): void {
+export function defineEntrySeed(seedId: string, n: string, v: 申込シード): void {
   defineSeed(seedId, { needs: ["S-M13-06-ADM"] }, async ({ browser, notes }) => {
     const 店舗 = v.店舗 ?? "新宿店";
     const 開始 = v.開始 ?? "2026-09-10 10:00";
     開催日の読み替えを残す(seedId, 開始);
-    for (const [i, a] of v.申込.entries()) await 会員を登録する(browser, 検証会員(a.姓), `${n}-${i}`);
+    for (const [i, a] of v.申込.entries()) await 会員を登録する(browser, 検証会員(a.姓, a.名), `${n}-${i}`);
     if (店舗 === "池袋店") await 池袋店の管理者を用意する(browser);
     await withAdminSession(browser, 店舗 === "池袋店" ? M1306_IKEBUKURO_ADMIN : M1306_ADMIN, async (page) => {
       const id = await registerEvent(page, イベント(v.名日, v.名英 ?? 英名(n), 店舗));
@@ -188,12 +188,13 @@ function defineEntrySeed(seedId: string, n: string, v: 申込シード): void {
         const deck = await プレイヤーのデッキを登録する(page, { デッキ名: `M1306-${n}-DECK`, プレイヤー名: a.姓, イベント名: v.名日, 店舗, 日程ID: d, 開催日: 読み替えた開催日(開始).slice(0, 10).replace(/-/g, "/") });
         if (a.デッキ.label) notes.set(a.デッキ.label, deck);
       }
+      await v.後処理?.(ids);
       await 申込だけが出ることを確かめる(page, v.名日, ids);
     });
   });
 }
 
-const 申込 = (n: string, x: string, over: Partial<申込の定め> = {}): 申込の定め => ({ label: `〔申込ID-M1306-${n}${x}〕`, 姓: rc(`検証M1306-${n}${x}`), ...over });
+export const 申込 = (n: string, x: string, over: Partial<申込の定め> = {}): 申込の定め => ({ label: `〔申込ID-M1306-${n}${x}〕`, 姓: rc(`検証M1306-${n}${x}`), ...over });
 
 // 029: イベント名 M1306CSVAPP-029・M1306CSVDECK-029 の2イベントに申込各1件（デッキあり）
 defineSeed("S-M13-06-CSV-029", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes, seed }) => {
