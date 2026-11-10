@@ -304,6 +304,25 @@ export class DeckResultView {
     await this.読み込みを待つ();
     return 文(this.page.locator(".deckSearch-searchResult__item__playerName__td"));
   }
+  /**
+   * 検索結果の全ページ（100件ずつ）に並ぶプレイヤー名と、結果の総件数。いまの検索条件のまま、表示件数とページだけを変えて読む。
+   * 共有のデータ（ほかのデッキ）を消さずに、実行の印つきのデッキの有無だけを確かめるために使う。
+   */
+  async 全ページのプレイヤー名(): Promise<{ 名前: string[]; 件数: number; ページ数: number }> {
+    await this.読み込みを待つ();
+    const 件数 = Number((((await this.page.locator(".eventSearchResult__count__text span").first().textContent()) ?? "").replace(/[^\d]/g, "")) || "0");
+    const ページ数 = Math.max(1, Math.ceil(件数 / 100));
+    const base = new URL(this.page.url());
+    const 名前: string[] = [];
+    for (let p = 1; p <= ページ数; p++) {
+      const u = new URL(base);
+      u.searchParams.set("page", String(p));
+      u.searchParams.set("pageSize", "100");
+      await this.page.goto(u.toString(), { waitUntil: "load", timeout: 60_000 });
+      名前.push(...(await this.プレイヤー名()));
+    }
+    return { 名前, 件数, ページ数 };
+  }
   get 該当なしの案内(): Locator { return this.page.locator(".deckSearch-searchResult__item--empty"); }
   get 一覧の項目(): Locator { return this.page.locator(".deckSearch-searchResult__item:not(.deckSearch-searchResult__item--empty)"); }
 }

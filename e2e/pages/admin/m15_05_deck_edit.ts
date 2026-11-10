@@ -36,6 +36,8 @@ export type デッキ内容 = {
   /** 代表カードの検索で選ぶカード名（完全一致で検索して、そのカードの行の「決定」を押す） */
   代表カード?: string;
   プレイヤー名?: string;
+  /** プレイヤー検索の画面でこの語を検索して、ID が最大の行（いま作った会員のプレイヤー）を選ぶ。デッキの持ち主にするとき */
+  プレイヤー検索?: string;
   イベント名日?: string; イベント名英?: string;
   /** 「2026/05/10 13:30」の形 */
   開催日?: string;
@@ -157,6 +159,24 @@ export class デッキ編集画面 {
     const hit = options.filter({ hasText: new RegExp(`^\\s*${語.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
     if (await hit.count()) await hit.first().click();
     return 候補;
+  }
+
+  /**
+   * プレイヤー検索の画面を開き、語で検索して、語を名前に含む行のうち ID が最大のものの「決定」を押す（画面が閉じるまで待つ）。
+   * 選んだプレイヤーの ID を返す。決定すると、プレイヤー名の欄にプレイヤーの英語表記が入る。
+   */
+  async プレイヤーを選ぶ(語: string): Promise<string> {
+    await this.プレイヤー検索ボタン.click();
+    await expect(this.プレイヤー検索画面, "プレイヤー検索の画面").toBeVisible();
+    await this.プレイヤー検索画面.locator("#player_search_word").fill(語);
+    await this.プレイヤー検索画面.locator("#btn_search_player").click();
+    const 行 = this.プレイヤー検索画面.locator("#player_search_results tbody tr").filter({ hasText: 語 });
+    await expect(行.first(), `プレイヤー検索の結果に「${語}」の行`).toBeVisible({ timeout: 30_000 });
+    const ids = await 行.evaluateAll((trs) => trs.map((tr) => Number(tr.querySelector("td")?.textContent?.trim() ?? "0")));
+    const i = ids.indexOf(Math.max(...ids));
+    await 行.nth(i).locator("button.select-player").click();
+    await expect(this.プレイヤー検索画面, "「決定」を押すとプレイヤー検索の画面が閉じる").toBeHidden();
+    return String(ids[i]);
   }
 
   /** 代表カード検索の画面を開き、カード名で検索して、そのカードの行の「決定」を押す（画面が閉じるまで待つ） */
@@ -296,6 +316,7 @@ export class デッキ編集画面 {
     if (v.公開状態 !== undefined) await chooseByLabel(this.公開状態, v.公開状態);
     if (v.代表カード !== undefined) await this.代表カードを選ぶ(v.代表カード, { 完全一致: true });
     if (v.プレイヤー名 !== undefined) await this.プレイヤー名.fill(v.プレイヤー名);
+    if (v.プレイヤー検索 !== undefined) await this.プレイヤーを選ぶ(v.プレイヤー検索);
     if (v.イベント名日 !== undefined) await this.イベント名日.fill(v.イベント名日);
     if (v.イベント名英 !== undefined) await this.イベント名英.fill(v.イベント名英);
     if (v.開催日 !== undefined) await this.開催日.fill(v.開催日 === "" ? "" : 日時欄の値(v.開催日));
