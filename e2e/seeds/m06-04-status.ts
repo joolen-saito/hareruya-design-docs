@@ -209,6 +209,11 @@ export type 作った買取 = { 査定ID: string; 受注ID: string; 査定番号
 /** 決め打ちの店頭買取受注ID・査定ID（正本の 600404014 など）→ 画面が振った番号（1回の実行の中で持ち回す） */
 const 固定IDの読み替え = new Map<string, 作った買取>();
 
+/** 画面が振った番号の買取を、正本の決め打ちの査定ID（または呼び名）に結び付ける（DBで整える別のシードファイルから使う） */
+export function 読み替えを登録する(固定: string, 買取: 作った買取): void {
+  固定IDの読み替え.set(固定, 買取);
+}
+
 /** 正本の決め打ちの査定ID（600404014 など）を、シードが作った買取に読み替える */
 export function 読み替えた買取(固定: string): 作った買取 {
   const r = 固定IDの読み替え.get(固定);
@@ -217,7 +222,7 @@ export function 読み替えた買取(固定: string): 作った買取 {
 }
 
 /** フロントで買取店舗Aへ申込み（会員登録なし）、管理画面の買取一覧で申込者名から査定ID、買取詳細のアドレスから店頭買取受注IDを読む */
-async function 店舗Aで申込む(browser: Browser, seedId: string, 姓: string, 名: string): Promise<作った買取> {
+export async function 店舗Aで申込む(browser: Browser, seedId: string, 姓: string, 名: string): Promise<作った買取> {
   const [完了の番号] = await 申込を行う(browser, STORE_A.支店URL, [申込者の(姓, 名, "エムゼロロクゼロヨン", "シケン")]);
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);

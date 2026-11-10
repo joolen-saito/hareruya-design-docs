@@ -15,7 +15,8 @@ import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../p
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
 import { storeNameById } from "../pages/admin/m04_19_masters";
-import { タグを付けて商品を登録する, タグを用意する, 支店トップページにタイルを設定する, 支店の管理者を用意する, 管理者, 規格の高額商品コードを設定する, 規格のセールを設定する, 規格を追加する, 規格を削除する, 追加する規格, 規格の公開状態を設定する, 既存のカードを指定する } from "../pages/admin/f01_02_setup";
+import { 支店在庫のピックアップを指定する, 週間販売数を設定する } from "../db/f01_02_prep";
+import { タグを付けて商品を登録する, タグを用意する, 支店トップページにタイルを設定する, 支店トップページを設定する, 支店の管理者を用意する, 管理者, 規格の高額商品コードを設定する, 規格のセールを設定する, 規格を追加する, 規格を削除する, 追加する規格, 規格の公開状態を設定する, 既存のカードを指定する } from "../pages/admin/f01_02_setup";
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
@@ -63,12 +64,16 @@ export type タイル商品 = {
   取込規格を削除?: boolean;
   /** 在庫の承認のあとで、商品の公開状態を変える（本店の公開状態） */
   承認後の状態?: "非公開" | "廃止";
+  /** 支店在庫のピックアップ指定を「あり」にする（画面で指定できないので、在庫の承認のあとにDBで設定する） */
+  ピックアップ指定?: boolean;
+  /** 本店の過去1週間の販売数（期間別販売数集計データ。バッチが作るデータで画面で指定できないので、在庫の承認のあとにDBで設定する）。取込の規格（NM）の分 */
+  週間販売数?: number;
 };
 export const タイル商品コード = (n: string, suffix: string): string => rc(`F0102-${n}${suffix}`);
 export const タイルのタグ名 = (正本の名称: string): string => rc(正本の名称);
 
 const SALE_TAG_ID = "8"; // 「固定のセールタグ」: 手元のDBでは名称「sale1(未使用)」のタグ（アプリがセールに使うタグ）
-async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void }, 投入方法: string): Promise<void> {
+async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void }, 投入方法: string, ピックアップのみ = false): Promise<void> {
   const 定め = new Set([...投入方法.matchAll(/〔[^〕]+〕/g)].map((m) => m[0]));
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const url = 支店URL(n);
@@ -160,6 +165,18 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
     for (const d of defs.filter((x) => x.承認後の状態)) {
       await タグを付けて商品を登録する(page, ids.get(タイル商品コード(n, d.suffix))!.productId, null, d.承認後の状態!, `${seedId}: ${タイル商品コード(n, d.suffix)} を${d.承認後の状態}に`, issue);
     }
+    // 画面で作れない値をDBで設定する（印つきの商品コードの規格だけ）
+    for (const d of defs) {
+      const code = タイル商品コード(n, d.suffix);
+      if (d.ピックアップ指定) {
+        const k = 支店在庫のピックアップを指定する(code, 支店ID);
+        issue(`商品 ${code} の規格の支店在庫（${k} 行）のピックアップ指定「あり」は、指定する画面が無いので、DBで設定した`);
+      }
+      if (d.週間販売数 !== undefined) {
+        週間販売数を設定する(code, d.週間販売数);
+        issue(`商品 ${code} の規格の本店の過去1週間の販売数 ${d.週間販売数} は、期間別販売数集計バッチが作るデータで画面から作れないので、DBで設定した（集計バッチが走ると書き換わる）`);
+      }
+    }
     // シード表が「控える」と定めた呼び名だけを控える（番号が画面に出ないタイル・トップページ設定は、設定した場所を文で控える）
     const 数字 = n.replace(/^CB/, "");
     for (const label of 定め) {
@@ -181,7 +198,11 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
       if (/^〔(タイルID|トップページ設定ID)-/.test(label)) notes.set(label, `支店ID ${支店ID} の支店トップページ管理で登録したタイル（番号は画面に出ない）`);
     }
   });
-  if (タグ正本名) await withAdminSession(browser, SETUP_ADMIN, (page) => 支店トップページにタイルを設定する(page, 支店名(n), タグ名, seedId, issue));
+  if (ピックアップのみ) {
+    await withAdminSession(browser, SETUP_ADMIN, (page) => 支店トップページを設定する(page, 支店名(n), { タイル: [{ 属性: "ピックアップ商品" }, { 属性: "ピックアップ商品" }, { 属性: "ピックアップ商品" }, { 属性: "ピックアップ商品" }] }, seedId, issue));
+  } else if (タグ正本名) {
+    await withAdminSession(browser, SETUP_ADMIN, (page) => 支店トップページにタイルを設定する(page, 支店名(n), タグ名, seedId, issue));
+  }
 }
 
 const 商品 = (suffix: string, name: string, 他: Partial<タイル商品> = {}): タイル商品 => ({ suffix, name, ...他 });
@@ -197,9 +218,16 @@ const 画像 = (名前: string, 必須: boolean): { name: string; buffer: Buffer
 const SP = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "日本語", 状態: "SP", 価格, 在庫 });
 const MP = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "日本語", 状態: "MP", 価格, 在庫 });
 const 英NM = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "英語", 状態: "NM", 価格, 在庫 });
+const 英SP = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "英語", 状態: "SP", 価格, 在庫 });
+const HP = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "日本語", 状態: "HP", 価格, 在庫 });
+/** 売れ筋・ピックアップの商品は、タイルのタグを付けない。売れ筋の抽出は商品にカード（カード詳細）が紐づいていることを求めるので、既存のカードを指定する */
+const 売れ筋 = (suffix: string, name: string, 他: Partial<タイル商品> = {}): タイル商品 => 商品(suffix, name, { タグ付け: false, カード: "通常", ...他 });
+/** 週間販売数 31〜1 の連番の商品（01 が 31 個 … 31 が 1 個） */
+const 週間連番 = (n: string): タイル商品[] => Array.from({ length: 31 }, (_, i) => String(i + 1).padStart(2, "0")).map((nn, i) =>
+  売れ筋(`-${nn}`, `週間商品${nn}-${n}`, { 価格: "500", 在庫: 1, 週間販売数: 31 - i }));
 
 /** n＝支店・商品コードの組み立てに使う番号（シードIDの末尾とは別）。タグが null のものは「SALE中の商品」の用（アプリがセールに使うタグ） */
-export const タイルの定め: Record<string, { シードID: string; タグ: string | null; 商品: タイル商品[] }> = {
+export const タイルの定め: Record<string, { シードID: string; タグ: string | null; 商品: タイル商品[]; ピックアップのみ?: boolean }> = {
   "035": { シードID: "S-F01-02-CASE-035", タグ: "テストタイルA", 商品: [商品("", "テストタイル商品-035")] },
   "036": { シードID: "S-F01-02-CASE-036", タグ: "テストタイルA-036", 商品: [商品("A", "タイル公開商品", { 価格: "1" }), 商品("B", "タイル非公開商品", { 価格: "1", 支店公開: false })] },
   "037": { シードID: "S-F01-02-CASE-037", タグ: "テストタイルA-037", 商品: [商品("A", "タイル在庫1商品", { 価格: "1" }), 商品("B", "タイル在庫0商品", { 価格: "1", 在庫: 0 })] },
@@ -239,6 +267,18 @@ export const タイルの定め: Record<string, { シードID: string; タグ: s
   "077": { シードID: "S-F01-02-TILELANG-077", タグ: "テストタイルF0102-077", 商品: [商品("", "タイル言語商品F0102-077", { 価格: "500", 在庫: 3, カード: "通常" })] },
   "092": { シードID: "S-F01-02-TILEFOIL-092", タグ: "テストタイルF0102-092", 商品: [商品("", "タイルFoil商品F0102-092", { 価格: "500", 在庫: 3, カード: "Foil" })] },
   "CB108": { シードID: "S-F01-02-CBTILEL-108", タグ: "タイルF0102-CB108", 商品: [商品("-A", "タイル本店公開商品F0102-CB108", { 価格: "800", 在庫: 3 }), 商品("-B", "タイル本店廃止商品F0102-CB108", { 価格: "800", 在庫: 3, 先の状態: "廃止" })] },
+  // ---- 2026-11-10 追加（DBで整える: ピックアップ指定・週間販売数） ----
+  "046": { シードID: "S-F01-02-CASE-046", タグ: "ピックアップタイル-046", ピックアップのみ: true, 商品: [商品("A", "ピックアップ指定商品-046", { タグ付け: false, ピックアップ指定: true }), 商品("B", "ピックアップ未指定商品-046")] },
+  "CB098": { シードID: "S-F01-02-CBTILEB-098", タグ: null, ピックアップのみ: true, 商品: [商品("-A", "タイル商品F0102-CB098", { タグ付け: false, ピックアップ指定: true, 価格: "500", 在庫: 0, 足す規格: [SP("-B", "300"), 英NM("-C", "700", 0), 英SP("-D", "300")] })] },
+  "CB099": { シードID: "S-F01-02-CBTILEC-099", タグ: null, ピックアップのみ: true, 商品: [商品("-A", "タイル商品F0102-CB099", { タグ付け: false, ピックアップ指定: true, 価格: "500", 在庫: 0, 足す規格: [SP("-B", "99"), MP("-C", "200"), HP("-D", "150")] })] },
+  "CB103": { シードID: "S-F01-02-CBTILEG-103", タグ: null, ピックアップのみ: true, 商品: [商品("-A", "タイル商品F0102-CB103", { タグ付け: false, ピックアップ指定: true, 価格: "800", 在庫: 3 })] },
+  "053": { シードID: "S-F01-02-CASE-053", タグ: "テストタイルA-053", 商品: [商品("", "テストタイル商品-053", { 週間販売数: 7 })] },
+  "007": { シードID: "S-F01-02-CASE-007", タグ: null, 商品: 週間連番("007") },
+  "008": { シードID: "S-F01-02-CASE-008", タグ: null, 商品: 週間連番("008") },
+  "010": { シードID: "S-F01-02-CASE-010", タグ: null, 商品: [売れ筋("A", "週間公開商品-010", { 価格: "500", 在庫: 1, 週間販売数: 2 }), 売れ筋("B", "週間非公開商品-010", { 価格: "500", 在庫: 1, 週間販売数: 1, 支店公開: false })] },
+  "027": { シードID: "S-F01-02-CASE-027", タグ: null, 商品: [売れ筋("", "週間在庫なし商品-027", { 価格: "500", 在庫: 0, 週間販売数: 1 })] },
+  "CB093": { シードID: "S-F01-02-CBCBWEEK-093", タグ: null, 商品: [売れ筋("-A", "売れ筋公開F0102-CB093", { 価格: "500", 在庫: 3, 週間販売数: 3 })] },
+  "CB094": { シードID: "S-F01-02-CBCBWEEKHQ-094", タグ: null, 商品: [売れ筋("-A", "売れ筋公開F0102-CB094", { 価格: "500", 在庫: 3, 週間販売数: 3 }), 売れ筋("-B", "売れ筋本店非公開F0102-CB094", { 価格: "500", 在庫: 3, 週間販売数: 4, 承認後の状態: "非公開" })] },
   // SALE中の商品のラベル（029）: セールフラグ1の商品はSALE中の商品に、セールフラグ0の商品はタイルに出す（週間販売数の代わり）
   "029": { シードID: "S-F01-02-CASE-029", タグ: "SALEラベル確認タイル-029", 商品: [商品("A", "セール基準商品-029", { 価格: "500", 在庫: 5, セール: true, タグ付け: "セール" }), 商品("B", "セールフラグOFF商品-029", { 価格: "500", 在庫: 5 })] },
   // SALE中の商品（固定のセールタグ）
@@ -253,7 +293,7 @@ export const タイルの定め: Record<string, { シードID: string; タグ: s
   "091": { シードID: "S-F01-02-FOILSALE-091", タグ: null, 商品: [商品("", "セールFoil商品-091", { 価格: "500", 在庫: 5, セール: true, カード: "Foil" })] },
 };
 for (const [n, d] of Object.entries(タイルの定め)) {
-  defineSeed(d.シードID, async ({ browser, notes, seed }) => { await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`); });
+  defineSeed(d.シードID, async ({ browser, notes, seed }) => { await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`, d.ピックアップのみ); });
 }
 
 // ---- カテゴリの支店表示フラグ（064） ----

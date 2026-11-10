@@ -38,3 +38,26 @@ export function ステータス変更履歴(受注ID: string): ステータス�
     ステータス: r.status ?? "", 変更者: r.member, 変更日時: Number(r.created),
   }));
 }
+
+export type 集計の行 = { 店舗ID: string; 部門ID: string; 買取金額: number; 販売金額: number };
+
+/** 買取店舗（店舗ID）の、買取成立日（日本時間の日。YYYY-MM-DD）の買取集計データ。店舗ID・部門IDの順 */
+export function 買取集計(日: string, 店舗ID: string[]): 集計の行[] {
+  return query(
+    `select s.base_info_id as shop, s.section_id as section, s.buy_price as buy, s.sell_price as sell
+       from dtb_otc_buy_order_summary s
+      where (s.summary_date at time zone 'Asia/Tokyo')::date = $1::date and s.base_info_id = any (string_to_array($2, ',')::int[])
+      order by s.base_info_id, s.section_id`, [日, 店舗ID.join(",")]).map((r) => ({
+    店舗ID: r.shop ?? "", 部門ID: r.section ?? "", 買取金額: Number(r.buy), 販売金額: Number(r.sell),
+  }));
+}
+
+/** 店頭買取受注の、買取成立日・買取キャンセル日・入庫日時（日本時間の日付 YYYY-MM-DD。空なら null）と、買取成立日の日時 */
+export function 買取の日付(受注ID: string): { 成立日: string | null; キャンセル日: string | null; 入庫日: string | null; 成立日時: string | null } {
+  const r = query(
+    `select to_char(complete_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD') as c, to_char(cancel_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD') as x,
+            to_char(restocked_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD') as r, to_char(complete_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as ct
+       from dtb_otc_buy_order where id = $1::int`, [受注ID]);
+  if (r.length !== 1) throw new Error(`店頭買取受注ID ${受注ID} の買取が ${r.length} 件`);
+  return { 成立日: r[0].c, キャンセル日: r[0].x, 入庫日: r[0].r, 成立日時: r[0].ct };
+}
