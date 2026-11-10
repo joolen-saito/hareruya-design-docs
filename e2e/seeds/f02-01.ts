@@ -32,6 +32,11 @@ import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { カードセットを登録する, グッズ商品を登録する, グッズ商品, 作ったグッズ, 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 import { ensureBranch, 支店の入力 } from "../pages/admin/f02_03_store";
+import { カート用商品を作る } from "../pages/admin/f02_03_cart_setup";
+import { ShopBasicPage } from "../pages/admin/m10_01_shop";
+import { CategoryPage, CategoryCsvRow } from "../pages/admin/category";
+import { キャッシュを削除する, 最上位に取り込む } from "../pages/admin/f03_04_category";
+import { writeTestData } from "../lib/db_write";
 import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
 import { addToCart, clearCart, frontLogin } from "../pages/admin/m04_19_order_shortage";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
@@ -65,7 +70,7 @@ export const 会員: Record<string, () => 試験会員> = {
 };
 /** シード表がメールとパスワードを「このケース専用の値」とするカートの会員 */
 const カード会員 = (n: string): 試験会員 => ({ メール: markedMail(`f0201-cart-${n}`), パスワード: `Pw-F0201-C${n}` });
-for (const n of ["026", "032", "033", "034", "036", "037", "038", "058"]) 会員[n] = () => カード会員(n);
+for (const n of ["024", "025", "026", "027", "028", "032", "033", "034", "036", "037", "038", "058", "072", "073"]) 会員[n] = () => カード会員(n);
 
 /** カートに入れた商品（シードIDの番号ごと）。商品名は実行の印つき */
 const カートの商品 = new Map<string, 作ったグッズ[]>();
@@ -125,7 +130,8 @@ defineSeed("S-F02-01-ENV", async ({ browser }) => {
 });
 
 for (const n of ["001", "002", "003", "004", "005", "006", "008", "009", "011", "012", "014", "016", "017", "018", "019", "020", "021", "022",
-  "026", "032", "033", "034", "036", "037", "038", "043", "044", "058", "061", "062", "063", "064", "065", "066", "067", "068", "069", "070", "071", "074"]) {
+  "026", "032", "033", "034", "036", "037", "038", "043", "044", "058", "061", "062", "063", "064", "065", "066", "067", "068", "069", "070", "071", "074",
+  "007", "024", "025", "027", "028", "039", "040", "041", "042", "072", "073"]) {
   defineSeed(`S-F02-01-BROWSER-${n}`, async () => { /* ケースは新しいブラウザで始まる。ログインはケースの事前準備で行う */ });
 }
 for (const n of ["076", "077", "078", "079", "080"]) {
@@ -284,4 +290,149 @@ defineSeed("S-F02-01-CBBRANCH-078", async ({ browser, seed }) => {
     const res = await page.goto(`${BASE_URL}/ja/${支店CB078.支店URL}/`);
     if ((res?.status() ?? 0) >= 400) throw new Error(`支店ECTOP（/ja/${支店CB078.支店URL}/）が開けない（${res?.status()}）`);
   });
+});
+
+// ---------------------------------------------------------------------------
+// 2026-11-11 追加（依頼者の方針 2026-11-10: 画面で作る・既存データで読み替える・共有のデータは書き換えない）
+// ---------------------------------------------------------------------------
+
+// ---- カート（024・025・027・028）。商品はグッズ商品（シード表の024・025の「カード・Foil」は、ケースが商品の種類を見ないのでグッズで代えた） ----
+// 追加日時（シード表: DBへ直接設定）: カートの明細に追加日時の項目がアプリに無く、ヘッダのカートの並びは明細の番号順（入れた順）。
+// 画面でカート商品A→Bの順に入れる作りにして、追加日時の設定は行わない（F02-03 と同じ）。
+const 追加日時の注記 = "追加日時（カート商品Aは10:00、Bは11:00）は、カートの明細に追加日時の項目がアプリに無いため設定できない。カートへ入れた順（A→B）で代えた（ヘッダのカートの並びは明細の番号順）";
+defineSeed("S-F02-01-CART-024", async (c) => {
+  await カートを作る(c, "024", "販売カート確認会員", 二品("024"));
+  reportSeedIssue(c.seed.シードID, `シード作成時の問題（読み替え）: ${追加日時の注記}。カート商品Aはカード（EN・NM・Foilあり）でなくグッズ商品`);
+});
+defineSeed("S-F02-01-CART-025", async (c) => {
+  await カートを作る(c, "025", "販売カート確認会員", 二品("025"));
+  reportSeedIssue(c.seed.シードID, `シード作成時の問題（読み替え）: ${追加日時の注記}`);
+});
+defineSeed("S-F02-01-CART-027", async (c) => {
+  await カートを作る(c, "027", "販売カート確認会員", 二品("027", { 在庫: 2 }, { 在庫: 1 }));
+});
+defineSeed("S-F02-01-CART-028", async (c) => {
+  await カートを作る(c, "028", "送料無料確認会員", [{ 商品名: "送料無料商品-028", 商品コード: "CART-F0201-028-A", 価格: "10000", 在庫: 5, 数量: 1 }]);
+});
+
+// ---- 送料無料条件（共有の設定）。書き換えず、いまの値を読んで、シード表の前提（10,000円）と違えば止める ----
+defineSeed("S-F02-01-SHOP-CONFIG", async ({ browser, seed }) => {
+  const 値 = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const shop = new ShopBasicPage(page);
+    await shop.open();
+    return shop.値("送料無料条件(金額)");
+  });
+  const 数 = Number(値.replace(/[,，\s]/g, ""));
+  if (数 !== 10000) {
+    throw new Error(`${seed.シードID}: 本店の送料無料条件（金額）がいま「${値}」で、シード表の前提の10,000円と違う。共有の設定は書き換えないので止める`);
+  }
+  reportSeedIssue(seed.シードID, "シード作成時の問題（読み替え）: 送料無料条件（金額）は共有の設定なので書き換えず、いまの値が10,000円であることを管理画面で確かめた（違えば止める）。戻す操作も行わない");
+});
+
+// ---- カード商品のカート（072・073）。カード指定のある商品をグッズ商品CSV＋カード指定で作る（F02-03 の部品） ----
+type カードの品 = { 商品名: string; 商品コード: string; 価格: string; Foil?: string; 言語?: string; 在庫: number; 数量: number };
+async function カード商品のカートを作る(c: SeedCtx, n: string, 姓: string, items: カードの品[]): Promise<void> {
+  await 会員を作る(c.browser, n, 姓);
+  const issue = (m: string) => reportSeedIssue(c.seed.シードID, m);
+  const made = await カート用商品を作る(c.browser, c.seed.シードID, items.map((i) => ({
+    商品コード: rc(i.商品コード), 商品名: rc(i.商品名), 価格: i.価格, カード: i.Foil ? { Foil: i.Foil } : undefined, 言語: i.言語, 在庫: i.在庫,
+  })), issue);
+  const m = 会員[n]();
+  await フロントで(c.browser, async (page) => {
+    await frontLogin(page, { メール: m.メール, パスワード: m.パスワード });
+    await clearCart(page, (d) => issue(`カートを空にするときの確認「${d}」`));
+    for (const [k, i] of items.entries()) await addToCart(page, made[k].商品ID, i.数量, `${c.seed.シードID}: ${i.商品名} をカートに入れる`);
+  });
+  カートの商品.set(n, made.map((x) => ({ 商品ID: x.商品ID, 商品コード: x.商品コード, 商品名: x.商品名 })));
+  issue("シード作成時の問題（読み替え）: カード商品は、カード詳細(登録)でカードを作り、グッズ商品CSV登録で取り込んで商品登録編集の「カード指定」でカードを指定する作り方（F02-03 と同じ）。カード商品CSV登録は使っていない");
+}
+defineSeed("S-F02-01-CART-072", (c) => カード商品のカートを作る(c, "072", "販売カート確認会員", [
+  { 商品名: "カート商品A-072", 商品コード: "CART-F0201-072-A", 価格: "1000", Foil: "なし", 在庫: 5, 数量: 2 },
+]));
+defineSeed("S-F02-01-CART-073", (c) => カード商品のカートを作る(c, "073", "混在カート確認会員", [
+  { 商品名: "カード商品-073", 商品コード: "CART-F0201-073-A", 価格: "1000", Foil: "通常", 言語: "英語", 在庫: 5, 数量: 2 },
+  { 商品名: "グッズ商品-073", 商品コード: "CART-F0201-073-B", 価格: "500", 在庫: 5, 数量: 1 },
+]));
+
+// ---- 検索用の商品（SEARCH）。外部の検索索引（ユニサーチ）への反映は行わない ----
+defineSeed("S-F02-01-SEARCH", { needs: ["S-F02-01-CARDSETS"] }, async (c) => {
+  const A = c.notes.get("〔カードセットID-F0201-共有A〕"), B = c.notes.get("〔カードセットID-F0201-共有B〕");
+  await グッズを作る(c, [
+    { 商品コード: rc("SEARCH-A"), 商品名: rc("検索商品"), カードセットID: A },
+    { 商品コード: rc("SEARCH-B"), 商品名: rc("検索商品"), カードセットID: B },
+    { 商品コード: rc("SEARCH-C"), 商品名: rc("別商品"), カードセットID: A },
+  ]);
+  reportSeedIssue(c.seed.シードID, "シード作成時の問題（読み替え）: 商品3件（SEARCH-A・B・C。商品名・商品コードに実行の印）は画面で作ったが、商品管理のユニサーチフィード作成（外部の試験用索引への反映）は行っていない");
+});
+
+// ---- カテゴリ（039・040）。試験用の固定の名称で、無いときだけ作って使い回す（共有のナビへ実行ごとに増やさない） ----
+export const 試験カテゴリ = {
+  第一階層: "試験カテゴリ第一階層(E2E試験-F0201)", 第一階層の子: ["試験カテゴリ子A(E2E試験-F0201)", "試験カテゴリ子B(E2E試験-F0201)"],
+  最新セットA: "最新セットA(E2E試験-F0201)", 最新セットAの子: ["最新セット子A(E2E試験-F0201)", "最新セット子B(E2E試験-F0201)"],
+} as const;
+
+defineSeed("S-F02-01-CATEGORIES", async ({ browser, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  let 作った = false;
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const category = new CategoryPage(page);
+    await category.openTop();
+    const 最上位 = await category.rowValues();
+    const 最新セット = 最上位.filter((r) => r.nameJp === "最新セット");
+    if (最新セット.length !== 1) throw new Error(`${seed.シードID}: 最上位に既存のカテゴリ「最新セット」が ${最新セット.length} 件ある（1件のはず）。既存のカテゴリは書き換えない・作らないので止める`);
+    const csv = (r: Pick<CategoryCsvRow, "nameJp" | "nameEn" | "parentId">): CategoryCsvRow => ({ ...r, frontHide: "0", branchHide: "0" });
+    /** 親の下に名称の行が無ければ作り、IDを返す */
+    const ensure = async (親ID: string, 名: string, 英: string): Promise<string> => {
+      if (親ID === "0") await category.openTop(); else await category.openChildrenOf(親ID);
+      const hit = (await category.rowValues()).filter((r) => r.nameJp === 名);
+      if (hit.length > 1) throw new Error(`${seed.シードID}: 親 ${親ID} の下に「${名}」が ${hit.length} 件ある（1件のはず）`);
+      if (hit.length === 1) return hit[0].id;
+      await 最上位に取り込む(page, [csv({ nameJp: 名, nameEn: 英, parentId: 親ID })], `${seed.シードID}-${Date.now()}.csv`, `${seed.シードID} のカテゴリ登録CSV（「${名}」）`, issue);
+      作った = true;
+      if (親ID === "0") await category.openTop(); else await category.openChildrenOf(親ID);
+      return category.idOf(名);
+    };
+    const 第一 = await ensure("0", 試験カテゴリ.第一階層, "F0201 Test Category Top");
+    for (const [i, 名] of 試験カテゴリ.第一階層の子.entries()) await ensure(第一, 名, `F0201 Test Category Child ${i + 1}`);
+    const 最新A = await ensure(最新セット[0].id, 試験カテゴリ.最新セットA, "F0201 Latest Set A");
+    for (const [i, 名] of 試験カテゴリ.最新セットAの子.entries()) await ensure(最新A, 名, `F0201 Latest Set Child ${i + 1}`);
+    if (作った) await キャッシュを削除する(page, seed.シードID, issue);
+  });
+  issue(作った
+    ? "シード作成時の問題（読み替え）: カテゴリID 820201301 などは画面で指定できないので、固定の試験用の名称（〇〇(E2E試験-F0201)）で、無かったものを新しく作った（最上位1件・その子2件・最新セットの子1件とその子2件）。キャッシュを削除した。次からは使い回す"
+    : "シード作成時の問題（読み替え）: 試験用のカテゴリは前から有るので使い回した（作らず、キャッシュも削除していない）");
+  issue("シード作成時の問題（読み替え）: フォーマット（スタンダードなど）の子カテゴリと、その他配下のカテゴリは作っていない（既存のナビを読んで確かめる。041・042）");
+});
+
+// ---- カードセットの表示用HTML（060）。画面で指定できないので、この実行で作ったカードセットだけ DB へ書く ----
+export const 連携セット = () => rc("連携試験セット001");
+export const 連携商品 = () => rc("連携商品001");
+export const 連携バナー = "LINK-BANNER-001F0201n060";
+defineSeed("S-F02-01-L-ENV", async () => { /* 本店の日本語版PC画面は基盤の既定。ユニサーチ試験環境への接続は行わない（060は検索結果を確かめない） */ });
+let 連携セットID = "";
+defineSeed("S-F02-01-L-CARDSET-060", async ({ browser, seed }) => {
+  const d = new Date(Date.now() - 86_400_000);
+  const 前日 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const id = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return カードセットを登録する(page, { 名日: 連携セット(), 名英: `F0201 Link Set ${RUN_MARK}`, 略称: `F0201L${RUN_MARK}`, リリース日: 前日 }, issue);
+  });
+  連携セットID = id;
+  const n = writeTestData({
+    理由: `${seed.シードID}: カードセットの表示用HTMLは画面で指定できないので、この実行で作ったカードセットだけに設定する`,
+    sql: "update mtb_cardset set free_area_jp = $1 where id = $2",
+    params: [連携バナー, id],
+    対象の確かめ: "select id, name_jp from mtb_cardset where id = $1",
+    確かめのparams: [id],
+    印: RUN_MARK,
+    最大行数: 1,
+  });
+  issue(`シード作成時の問題（読み替え）: DBで、この実行で作ったカードセット「${連携セット()}」（ID ${id}）の表示用HTML（フリーエリア(日)）を「${連携バナー}」に設定した（${n}行。画面で指定できないため）`);
+});
+defineSeed("S-F02-01-L-PRODUCT-060", { needs: ["S-F02-01-L-CARDSET-060"] }, async (c) => {
+  await グッズを作る(c, [{ 商品コード: rc("LINK-001"), 商品名: 連携商品(), カードセットID: 連携セットID }]);
+  reportSeedIssue(c.seed.シードID, "シード作成時の問題（読み替え）: 商品は画面で作ったが、商品管理のユニサーチフィード作成（外部の試験用索引への反映）は行っていない");
 });

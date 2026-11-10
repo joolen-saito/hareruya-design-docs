@@ -16,7 +16,7 @@ import { writeTestData } from "../../lib/db_write";
 import { RUN_MARK } from "../../lib/run_marker";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { savePublishedClass } from "./f03_07_restock";
-import { カードを登録する } from "./f03_02_seed_ops";
+import { カードを登録する, 言語IDの一覧 } from "./f03_02_seed_ops";
 import { downloadGoodsCsvTemplate } from "./m03_01_goods_csv";
 import { registerGoodsCsv } from "./m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId } from "./m03_23_seed_products";
@@ -32,11 +32,13 @@ export type カート商品の定義 = {
   商品名: string;
   価格: string;
   /** カード商品のとき。Foil は「通常」（シード表の「Foilで通常を選ぶ」）か「なし」 */
-  カード?: { Foil: "通常" | "なし" };
+  カード?: { Foil: string };
+  /** 商品の言語の表示名（「日本語」「英語」。省略すると取込の既定の言語） */
+  言語?: string;
   /** 本店の在庫数（省略すると0＝入庫しない） */
   在庫?: number;
 };
-export type 作った商品 = { 商品ID: string; 規格ID: string; 商品コード: string; 商品名: string };
+export type 作った商品 = { 商品ID: string; 規格ID: string; 商品コード: string; 商品名: string; カードID?: string };
 
 let cardSeq = 0;
 /** 実行ごとに重ならないコレクターNo（16文字まで） */
@@ -47,14 +49,15 @@ export async function カート用商品を作る(browser: Browser, seedId: stri
   const made: 作った商品[] = [];
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    const cards = new Map<number, { 名: string; 詳細ID: string }>();
+    const cards = new Map<number, { 名: string; 詳細ID: string; カードID: string }>();
     for (const [i, d] of defs.entries()) {
       if (!d.カード) continue;
       const 名 = `F0203カード-${d.商品コード}`;
       const c = await カードを登録する(page, { カード名: 名, コレクターNo: コレクターNo(), Foil: d.カード.Foil }, `${seedId}: ${d.商品名} のカード`, issue);
-      cards.set(i, { 名, 詳細ID: c.カード詳細ID });
+      cards.set(i, { 名, 詳細ID: c.カード詳細ID, カードID: c.カードID });
     }
     const categoryId = await readGoodsRootCategoryId(page);
+    const 言語ID = defs.some((d) => d.言語) ? await 言語IDの一覧(page) : new Map<string, string>();
     const template = await downloadGoodsCsvTemplate(page);
     const region = Object.fromEntries(template.headers.filter((h) => h.includes("地域")).map((h) => [h, "0"]));
     await registerGoodsCsv(page, {
@@ -62,7 +65,7 @@ export async function カート用商品を作る(browser: Browser, seedId: stri
       common: { ...region, "スマレジ連携フラグ": "0", "原価単価": "10" },
       lines: defs.map((d) => ({
         code: d.商品コード, nameJp: d.商品名, nameEn: d.商品名,
-        values: { "基準価格": d.価格, "販売価格": d.価格, "買取価格": "100" },
+        values: { "基準価格": d.価格, "販売価格": d.価格, "買取価格": "100", ...(d.言語 ? { "言語(ID)": 言語ID.get(d.言語) ?? (() => { throw new Error(`言語「${d.言語}」のIDを画面から読めない`); })() } : {}) },
       })),
       onWarning: (w) => issue(`${seedId}: グッズ商品CSV登録の警告「${w}」`),
       uploadWaitMs: 120_000,
@@ -78,7 +81,7 @@ export async function カート用商品を作る(browser: Browser, seedId: stri
       const rows = await classRowsFromProductEdit(page, 商品ID);
       if (rows.length !== 1 || rows[0].商品コード !== d.商品コード) throw new Error(`${what}: 取込直後の商品規格が1件でない: ${JSON.stringify(rows)}`);
       await savePublishedClass(page, { productId: 商品ID, classId: rows[0].商品規格ID }, what, issue);
-      made.push({ 商品ID, 規格ID: rows[0].商品規格ID, 商品コード: d.商品コード, 商品名: d.商品名 });
+      made.push({ 商品ID, 規格ID: rows[0].商品規格ID, 商品コード: d.商品コード, 商品名: d.商品名, カードID: card?.カードID });
     }
   });
   // 在庫: 数ごとにまとめて入庫する

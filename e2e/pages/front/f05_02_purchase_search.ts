@@ -181,6 +181,41 @@ export class PurchaseSearchPage {
     return 失敗;
   }
 
+  /** チェックボックスの選択肢（マナ・コスト・カードタイプ・言語・レアリティ・Foil・フレーム・フォーマット）を表示名で選ぶ */
+  async チェックを選ぶ(cls: "mana-cost" | "card-type" | "language" | "rarity" | "foil" | "frame" | "format", 表示名: string): Promise<void> {
+    await this.押して選ぶ(this.チェックの入力(cls, 表示名), `${cls} ${表示名}`);
+  }
+
+  /** 「検索」を押し、画面が移るのを待つ。押す前のアドレスと、移った先の画面の応答のHTTPステータス（リダイレクトのあとの最後のもの）を返す */
+  async 検索する(): Promise<{ 前: string; 応答: number }> {
+    const 前 = this.page.url();
+    let 応答 = 0;
+    const on = (r: import("@playwright/test").Response) => {
+      const q = r.request();
+      if (q.isNavigationRequest() && q.frame() === this.page.mainFrame()) 応答 = r.status();
+    };
+    this.page.on("response", on);
+    try {
+      await Promise.all([
+        this.page.waitForURL((u) => u.toString() !== 前, { waitUntil: "domcontentloaded", timeout: 30_000 }),
+        this.フォーム.locator("[data-search-submit]").click(),
+      ]);
+      await this.page.waitForLoadState("load");
+    } finally {
+      this.page.off("response", on);
+    }
+    return { 前, 応答 };
+  }
+
+  /** いまのアドレス（パスは符号化のまま・ロケールの接頭辞 /ja を除いたもの、引数の名前と値の組。値は復号したもの） */
+  アドレス(): { パス: string; 引数: [string, string][] } {
+    const u = new URL(this.page.url());
+    return { パス: u.pathname.replace(/^\/ja(?=\/)/, ""), 引数: [...u.searchParams.entries()] };
+  }
+
+  /** 一覧の上の説明の欄（タグ・カテゴリに登録した説明文） */
+  get 説明の欄(): Locator { return this.page.locator(".p-hareruya-product-list__free-content"); }
+
   /** 選択欄で選ばれている選択肢の値（空なら未選択） */
   async 選択欄の値(select: Locator): Promise<string> {
     if ((await select.count()) === 0) return "";
