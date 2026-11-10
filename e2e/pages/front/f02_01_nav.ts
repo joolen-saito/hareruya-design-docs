@@ -54,6 +54,28 @@ export class MainNavPage {
   readonly 商品検索テキストボックス = () => this.page.locator("#frmSearch input[name=product]").first();
   readonly 詳細検索ボタン = () => this.page.locator('.p-hareruya-header__search-detail button[data-modal-open="search"]').first();
   readonly 詳細検索モーダル = () => this.page.locator("#product-detailed-search-modal");
+  /** 商品検索の「検索」ボタン（虫眼鏡） */
+  readonly 検索ボタン = () => this.page.locator('#frmSearch button[name="search-submit"]').first();
+
+  // ---- カテゴリバー（ECTOP のヘッダの下。カテゴリ・最新セット・各フォーマット・その他のボタン。マウスオーバーで木が開く） ----
+  /** カテゴリバーのボタンの数（名前の完全一致） */
+  カテゴリバーのボタン(名前: string): Locator {
+    return this.page.locator("button.p-hareruya-header__category-btn").filter({ has: this.page.locator(".p-hareruya-header__category-btn-text", { hasText: new RegExp(`^\\s*${esc(名前)}\\s*$`) }) });
+  }
+  /** カテゴリバーのボタンの下に開く木の枠 */
+  カテゴリの木(名前: string): Locator {
+    return this.カテゴリバーのボタン(名前).first().locator("xpath=ancestor::li[1]").locator("[data-category-dropdown]");
+  }
+  /** 木の第 列 列（1始まり）に並ぶ項目の名前（上から順） */
+  async カテゴリの列の項目名(名前: string, 列: number): Promise<string[]> {
+    const t = await this.カテゴリの木(名前).locator(`[data-column="${列}"] .p-hareruya-header__category-dropdown-item-text`).allInnerTexts();
+    return t.map((x) => x.replace(/\s+/g, " ").trim());
+  }
+  /** 木の 列 列にある、名前に一致する項目 */
+  カテゴリの項目(木の名前: string, 列: number, 項目名: string): Locator {
+    return this.カテゴリの木(木の名前).locator(`[data-column="${列}"] a.p-hareruya-header__category-dropdown-item`)
+      .filter({ has: this.page.locator(".p-hareruya-header__category-dropdown-item-text", { hasText: new RegExp(`^\\s*${esc(項目名)}\\s*$`) }) });
+  }
 
   // ---- ポイント・ログイン・マイページ・お気に入り ----
   /** ヘッダのポイント欄の数字（上段の小さな表示と、検索欄の右の大きな表示） */

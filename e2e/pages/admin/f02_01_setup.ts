@@ -51,7 +51,13 @@ export async function カードセットを登録する(page: Page, v: { 名日:
 // 商品（グッズ商品CSV登録）
 // ---------------------------------------------------------------------------
 
-export type グッズ商品 = { 商品コード: string; 商品名: string; 価格?: string; 地域別販売制限?: "0" | "1" };
+export type グッズ商品 = { 商品コード: string; 商品名: string; 価格?: string; 地域別販売制限?: "0" | "1"; カードセットID?: string };
+/** グッズ商品CSVの雛形の、カードセットの列の見出し（無ければ止める） */
+function カードセットの列(headers: string[]): string {
+  const h = headers.includes("カードセット(ID)") ? ["カードセット(ID)"] : headers.filter((x) => x.startsWith("カードセット"));
+  if (h.length !== 1) throw new Error(`グッズ商品CSVの雛形に、カードセットの列が1つ無い（${h.join("・")}）`);
+  return h[0];
+}
 export type 作ったグッズ = { 商品ID: string; 商品コード: string; 商品名: string };
 
 /**
@@ -71,6 +77,7 @@ export async function グッズ商品を登録する(page: Page, seedId: string,
       values: {
         ...Object.fromEntries(地域の列.map((h) => [h, d.地域別販売制限 ?? "0"])),
         ...(d.価格 ? { "基準価格": d.価格, "販売価格": d.価格 } : {}),
+        ...(d.カードセットID ? { [カードセットの列(headers)]: d.カードセットID } : {}),
       },
     })),
     onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 180_000,
