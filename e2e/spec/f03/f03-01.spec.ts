@@ -889,3 +889,208 @@ function 入荷通知を押す(seedId: string, n: string, 期待の件数: numbe
 }
 caseTest("IT-F03-01-046", 入荷通知を押す("S-F03-01-NOTIFY-046", "046", 1));
 caseTest("IT-F03-01-047", 入荷通知を押す("S-F03-01-NOTIFY-047", "047", 0));
+
+// ==================== 2026-11-10（続き）: 未着手だった11件 ====================
+
+caseTest("IT-F03-01-002", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 見つけた("S-F03-01-BREADCRUMB-002");
+  const 階層 = f.階層.split("|");
+  const 項目: Record<string, string[]> = {};
+  await step(1, async () => {
+    await list.openCategory(本店, f.カテゴリID);
+    const レア = await list.絞り込みの欄(list.絞り込みボタン("rarity", "レア"));
+    const 神話 = await list.絞り込みの欄(list.絞り込みボタン("rarity", "神話レア"));
+    const q = new URLSearchParams();
+    q.append("product", f.検索語);
+    q.append(レア.name, レア.value);
+    q.append(神話.name, 神話.value);
+    await list.openCategory(本店, f.カテゴリID, q.toString());
+    項目["商品名あり"] = await list.パンくずの項目();
+    note(`条件はアドレスで指定した（カテゴリ「${階層.join("＞")}」・商品名「${f.検索語}」・レアリティ レア・神話レア）。パンくず: ${項目["商品名あり"].join(" / ")}`);
+  });
+  await step(2, async () => {
+    await list.open(本店, `/products/search/tags/${f.タグID}`);
+    await list.結果を待つ();
+    項目["タグだけ"] = await list.パンくずの項目();
+    note(`タグ「デッキセット」（タグID ${f.タグID}）をアドレスで指定した。パンくず: ${項目["タグだけ"].join(" / ")}`);
+  });
+  await expected(async () => {
+    const a = 項目["商品名あり"];
+    expect.soft(a[0], "商品名パラメータありのパンくずの1番目（🏠）").toBe("🏠");
+    expect.soft(a[1], "商品名パラメータありのパンくずの2番目（詳細検索）").toBe("詳細検索");
+    expect.soft(a.slice(2, 2 + 階層.length).join(" > "), "商品名パラメータありのパンくずの3番目からのカテゴリ階層").toBe(階層.join(" > "));
+    const rest = a.slice(2 + 階層.length).join(" ");
+    expect.soft(rest, "カテゴリ階層のあとのレアリティ・言語等（レア）").toContain("レア");
+    expect.soft(rest, "カテゴリ階層のあとのレアリティ・言語等（神話レア）").toContain("神話レア");
+    expect.soft(項目["タグだけ"].join(" / "), "商品名パラメータなし・タグ指定のパンくず").toBe("🏠 / デッキセット");
+  });
+});
+
+/** 検索条件をアドレスの引数に書いて直接開く（画面に条件を指定する入口が無いため。依頼者の了承 2026-11-10） */
+async function 引数で開く(list: FrontProductList, 引数: [string, string][]): Promise<void> {
+  await list.open(本店);
+  const q = new URLSearchParams();
+  for (const [k, v] of 引数) q.append(k === "category" || k === "format" ? await list.検索の欄の名前(k) : k, v);
+  const p = `/products/search?${q.toString()}`;
+  await list.open(本店, p);
+  await list.結果を待つ();
+  note(`検索条件は、商品一覧の検索の欄の名前でアドレスの引数に書いて直接開いた（${p}）。画面に条件を指定する入口が無いため（依頼者の了承 2026-11-10）`);
+}
+caseTest("IT-F03-01-010", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  let u!: URL;
+  await step(1, async () => { await 引数で開く(list, [["tags[]", "1"], ["category", "2"], ["format", "3"]]); });
+  await step(2, async () => { u = new URL(page.url()); note(`アドレス欄: ${u.href}`); });
+  await expected(async () => {
+    expect.soft(u.pathname, "アドレスのパスにタグID 1").toMatch(/\/tags\/1(\/|$)/);
+    expect.soft(u.pathname, "アドレスのパスにカテゴリID 2").toMatch(/\/cate\/2(\/|$)/);
+    expect.soft([...u.searchParams.entries()].some(([k, v]) => /format/.test(k) && v === "3"), "GETパラメータにフォーマットID 3").toBe(true);
+  });
+});
+caseTest("IT-F03-01-011", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  let u!: URL;
+  await step(1, async () => { await 引数で開く(list, [["tags[]", "1"], ["tags[]", "2"], ["tags[]", "3"]]); });
+  await step(2, async () => { u = new URL(page.url()); note(`アドレス欄: ${u.href}`); });
+  await expected(async () => {
+    expect.soft(u.pathname, "アドレスのパスに tags/1-2-3").toMatch(/\/tags\/1-2-3(\/|$)/);
+  });
+});
+
+caseTest("IT-F03-01-024", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const N = Number(見つけた("S-F03-01-PAGING-024").件数);
+  let 件数: number | null = null; let 総ページ = 0;
+  const ページ: string[][] = [];
+  await step(1, async () => {
+    await list.openCategory(本店, notes.get("〔カテゴリレコードID-F0301-024〕"));
+    件数 = await list.商品数の値();
+    総ページ = Math.max(1, ...(await list.ページ送りの並び("上部")).filter((t) => /^\d+$/.test(t)).map(Number));
+    note(`121件は既存のカテゴリの商品数（シードの時点 ${N}点・いま ${件数}点）に読み替えた。1ページ最大件数は設計の60件`);
+  });
+  await step(2, async () => {
+    for (let p = 1; p <= Math.max(総ページ, 1) && p <= 10; p++) {
+      if (p > 1) await list.ページ送りを押す(list.ページ番号の項目("上部", p));
+      ページ.push((await list.カードを読む()).map((c) => `${c.商品ID}|${c.言語}|${c.表示名}`));
+    }
+    note(`各ページの表示件数: ${ページ.map((x) => x.length).join("・")}`);
+  });
+  await expected(async () => {
+    const n = 件数 ?? N;
+    const all = ページ.flat();
+    expect.soft(総ページ, `総ページ数（商品数 ${n}点）`).toBe(Math.ceil(n / 一ページの件数));
+    expect.soft(ページ.map((x) => x.length).join(","), "各ページの表示件数").toBe([60, 60, n - 120].join(","));
+    expect.soft(all.length - new Set(all).size, "ページをまたいで重複した商品の数").toBe(0);
+    expect.soft(new Set(all).size, "表示された商品の数（欠落なし）").toBe(n);
+  });
+});
+
+caseTest("IT-F03-01-033", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 見つけた("S-F03-01-VIEW-033");
+  const H = 分ける(f.高額), G = 分ける(f.グッズ);
+  let high: カード情報 | undefined, goods: カード情報 | undefined;
+  await step(1, async () => { await list.openCategory(本店, notes.get("〔カテゴリレコードID-F0301-033〕")); });
+  await step(2, async () => {
+    high = (await カードを引く(list, H.id, H.lang)).info;
+    await list.openCategory(本店, f.グッズのカテゴリID);
+    goods = (await カードを引く(list, G.id, G.lang)).info;
+    note(`VIEW-HIGH-033 は「${high.表示名}」、VIEW-GOODS-033 は別のカテゴリ（カテゴリID ${f.グッズのカテゴリID}）のグッズ商品「${goods.表示名}」に読み替えた（同じカテゴリに無いため、グッズ商品のカテゴリも開いた）`);
+  });
+  await expected(async () => {
+    expect.soft(high?.言語ラベル, "カード商品に表示された言語コード（登録は日本語）").toBe("JP");
+    expect.soft(high?.表示名 ?? "", `カード商品の商品名の末尾の高額商品コード（登録は ${f.高額商品コード}）`).toMatch(new RegExp(`#\\s*${f.高額商品コード.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+    expect.soft(goods?.言語ラベル, "グッズ商品のカード言語の表示").toBe("");
+  });
+});
+
+caseTest("IT-F03-01-084", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 見つけた("S-F03-01-NOSALE-084");
+  let info: カード情報 | undefined;
+  await step(1, async () => { await list.openCategory(本店, notes.get("〔カテゴリレコードID-F0301-084〕")); });
+  await step(2, async () => { info = (await カードを引く(list, notes.get("〔商品レコードID-F0301-084〕"), f.言語)).info; note(`F0301-084-A は既存の「${info.表示名}」（セールフラグなしを管理画面で確かめた）に読み替えた`); });
+  await expected(async () => {
+    expect.soft(info?.セール, "Sale の表示").toBe(false);
+  });
+});
+
+function 状態一つ(seedId: string, n: string, NMだけ: boolean) {
+  return async ({ page, notes, step, expected }: Parameters<Parameters<typeof caseTest>[1]>[0]) => {
+    const list = new FrontProductList(page);
+    const f = 見つけた(seedId);
+    let info: カード情報 | undefined;
+    await step(1, async () => { await list.openCategory(本店, notes.get(`〔カテゴリレコードID-F0301-${n}〕`)); });
+    await step(2, async () => {
+      info = (await カードを引く(list, notes.get(`〔商品レコードID-F0301-${n}〕`), f.言語)).info;
+      note(`F0301-${n}-A は、商品規格が状態「${f.状態}」の1件だけの既存の「${info.表示名}」に読み替えた（価格・在庫は正本と違う）`);
+    });
+    await expected(async () => {
+      if (NMだけ) expect.soft(info?.他の状態ボタン, "他の状態の表示").toBe(false);
+      expect.soft(info?.他の状態があります, "他の状態がありますの表示").toBe(false);
+    });
+  };
+}
+caseTest("IT-F03-01-073", 状態一つ("S-F03-01-ONESTATE-073", "073", true));
+caseTest("IT-F03-01-078", 状態一つ("S-F03-01-ONESTATE-078", "078", false));
+
+caseTest("IT-F03-01-048", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 見つけた("S-F03-01-NOTIFY-048");
+  const A = 分ける(f.A), B = 分ける(f.B);
+  let a: カード情報 | undefined, b: カード情報 | undefined;
+  await step(1, async () => {
+    await list.openCategory(本店, f.本店のカテゴリID);
+    a = (await カードを引く(list, A.id, A.lang)).info;
+    note(`NOTIFY-HIGH-048 は本店のカテゴリID ${f.本店のカテゴリID} の在庫0・高額商品コード付きの「${a.表示名}」に読み替えた（ログアウトのまま）`);
+  });
+  await step(2, async () => {
+    await list.openCategory(支店, f.支店のカテゴリID);
+    b = (await カードを引く(list, B.id, B.lang)).info;
+    note(`NOTIFY-001-048 はTC大阪支店のカテゴリID ${f.支店のカテゴリID} の在庫0・高額商品コードなしの「${b.表示名}」に読み替えた`);
+  });
+  await expected(async () => {
+    expect.soft(a?.通知ボタン.length, "本店の高額商品コード付きの商品の、入荷時に通知/通知待ちのボタンの数").toBe(0);
+    expect.soft(b?.通知ボタン.length, "TC大阪支店の商品の、入荷時に通知/通知待ちのボタンの数").toBe(0);
+  });
+});
+
+caseTest("IT-F03-01-085", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 見つけた("S-F03-01-NOTIFYMIX-085");
+  const A = 分ける(f.A), B = 分ける(f.B), C = 分ける(f.C);
+  const 読んだ: Record<string, カード情報 | undefined> = {};
+  await step(1, async () => { await ログイン(page, f.メール); });
+  await step(2, async () => { await list.openCategory(本店, notes.get("〔カテゴリレコードID-F0301-085〕")); });
+  await step(3, async () => {
+    for (const [k, v] of [["A", A], ["B", B], ["C", C]] as const) 読んだ[k] = (await カードを引く(list, v.id, v.lang)).info;
+    note(`F0301-085-A=「${読んだ.A?.表示名}」・B=「${読んだ.B?.表示名}」・C=「${読んだ.C?.表示名}」に読み替えた`);
+  });
+  await expected(async () => {
+    expect.soft(読んだ.A?.通知ボタン.some((x) => x.依頼済み), "依頼済みの商品（F0301-085-A に読み替え）に通知待ちの表示").toBe(true);
+    expect.soft((読んだ.B?.通知ボタン.length ?? 0) > 0 && 読んだ.B!.通知ボタン.every((x) => !x.依頼済み), "依頼なしの商品（F0301-085-B に読み替え）に入荷時に通知の表示").toBe(true);
+    expect.soft(読んだ.C?.通知ボタン.length, "高額商品コード付きの商品（F0301-085-C に読み替え）の入荷通知のボタンの数").toBe(0);
+  });
+});
+
+caseTest("IT-F03-01-088", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 見つけた("S-F03-01-CATSORT-088");
+  let 並び順 = ""; let 価格: number[] = [];
+  await step(1, async () => {
+    await list.open(本店);
+    const 開いた = await list.左メニューのカテゴリを名前で押す(f.カテゴリ名);
+    note(`カテゴリ「ソート順設定カテゴリ-088」は、印を付けて作った「${f.カテゴリ名}」を押した${開いた.length ? `（左メニューの「${開いた.join("」「")}」を開いてから押した）` : ""}`);
+  });
+  await step(2, async () => {
+    並び順 = await list.選ばれている並び順();
+    価格 = (await list.カードを読む()).map((c) => c.行[0]?.価格).filter((p): p is number => typeof p === "number");
+    note(`F0301-088-LOW・MID・HIGH は、親カテゴリの既存の商品に読み替え、表示価格の並びで確かめる: ${価格.join(",")}`);
+  });
+  await expected(async () => {
+    expect.soft(並び順, "選ばれている並び順（カテゴリの検索パラメータの価格(低い順)）").toBe("価格(低い順)");
+    expect.soft(価格.length, "表示された商品の数").toBeGreaterThan(1);
+    expect.soft(価格.join(","), "商品の表示価格の並び（安い順にそろう）").toBe([...価格].sort((x, y) => x - y).join(","));
+  });
+});

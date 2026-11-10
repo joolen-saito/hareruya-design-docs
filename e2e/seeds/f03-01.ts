@@ -20,6 +20,7 @@ import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { CategoryPage, purgeCategories } from "../pages/admin/category";
+import { NMか, 商品規格の一覧を読む, 商品規格の属性を読む } from "../pages/admin/f03_01_product_attrs";
 import { customerIdByEmail } from "../pages/admin/f03_07_restock";
 import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -646,6 +647,245 @@ defineSeed("S-F03-01-NOBANNER-087", async ({ browser, notes }) => {
   notes.set("〔商品レコードID-F0301-087〕", made.商品ID);
   found.set(id, { カテゴリID: made.カテゴリID });
   読み替え(id, `カテゴリ「バナー無しカテゴリ-087」は印を付けた名前でカテゴリ登録画面から作り（埋め込みHTML(日)は空）、商品F0301-087-A は印を付けた商品コードでこのカテゴリに取り込んだ。索引への反映は、バナーが出ないことに関わらないため行わない（このカテゴリの商品一覧に商品は出ない）`);
+});
+
+// ==================== 2026-11-10（続き）: 未着手だった11件の読み替え ====================
+
+/** 公開側で候補のカードを集める（左メニューのカテゴリの1ページ目から、最大 上限 件） */
+async function 候補を集める(list: FrontProductList, 判定: (c: カード情報, r: 読んだカテゴリ) => boolean,
+  opt: { 店?: string; 上限?: number; 使い回す?: boolean } = {}): Promise<{ r: 読んだカテゴリ; c: カード情報 }[]> {
+  const out: { r: 読んだカテゴリ; c: カード情報 }[] = [];
+  for (const cat of (await 左メニューを読む(list)).slice(0, 40)) {
+    const r = await カテゴリを読む(list, opt.店 ?? 店舗の入口.本店, cat.id, opt.使い回す ?? true);
+    for (const c of r.cards) if (判定(c, r)) out.push({ r, c });
+    if (out.length >= (opt.上限 ?? 12)) break;
+  }
+  return out;
+}
+/** 候補を管理画面で1件ずつ確かめ、合う最初のものを返す（見つからなければ落とす） */
+async function 管理画面で選ぶ<C, T>(browser: Browser, seedId: string, 説明: string, 候補: C[], 確かめる: (page: Page, c: C) => Promise<T | null>): Promise<{ c: C; v: T }> {
+  return withAdminSession(browser, SETUP_ADMIN as Account, async (page) => {
+    page.setDefaultTimeout(60_000);
+    for (const c of 候補) {
+      const v = await 確かめる(page, c);
+      if (v !== null) return { c, v };
+    }
+    throw new Error(`${seedId}: 公開側で見つけた候補 ${候補.length} 件に、管理画面で確かめて${説明}ものが無い`);
+  });
+}
+const 高額商品コードの表示 = (c: カード情報) => /#\s*(\S+)\s*$/.exec(c.表示名)?.[1] ?? "";
+
+defineSeed("S-F03-01-BREADCRUMB-002", async ({ browser, notes }) => {
+  const id = "S-F03-01-BREADCRUMB-002";
+  // カテゴリCSVで「スタンダード＞タルキール：龍嵐録＞タルキール：龍嵐録」を探す。無ければ3階層目のカテゴリで代える
+  const rows = await withAdminSession(browser, SETUP_ADMIN as Account, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const cat = new CategoryPage(page);
+    await cat.openTop();
+    return cat.downloadCsv();
+  });
+  const byId = new Map(rows.map((r) => [r["カテゴリID"], r]));
+  const chain = (r: Record<string, string>): string[] => {
+    const names: string[] = [];
+    for (let x: Record<string, string> | undefined = r; x; x = byId.get(x["親カテゴリID"] ?? "")) {
+      names.unshift(x["カテゴリ名(日)"]);
+      if (names.length > 6) break;
+    }
+    return names;
+  };
+  const 正本 = ["スタンダード", "タルキール：龍嵐録", "タルキール：龍嵐録"];
+  let leaf = rows.find((r) => chain(r).join(">") === 正本.join(">"));
+  const 正本どおり = !!leaf;
+  if (!leaf) leaf = rows.find((r) => chain(r).length === 3 && r["フロント非表示フラグ"] !== "1");
+  if (!leaf) throw new Error(`${id}: カテゴリCSVに3階層のカテゴリが無い`);
+  const 葉 = leaf;
+  const 階層 = chain(葉);
+  const got = await 公開側で(browser, async (list) => {
+    await list.open(店舗の入口.本店);
+    const tag = (await list.おすすめタグのリンク()).find((t) => t.name === "デッキセット");
+    if (!tag) throw new Error(`${id}: 「おすすめ商品から探す」にデッキセットのタグが無い`);
+    const r = await カテゴリを読む(list, 店舗の入口.本店, 葉["カテゴリID"]);
+    let c = r.cards[0];
+    if (!c) { await list.open(店舗の入口.本店, `/products/search/tags/${tag.id}`); await list.結果を待つ(); c = (await list.カードを読む())[0]; }
+    if (!c) throw new Error(`${id}: カテゴリ・デッキセットのタグの商品一覧に商品が無い`);
+    return { tag, c };
+  });
+  notes.set("〔商品レコードID-F0301-002〕", got.c.商品ID);
+  found.set(id, { カテゴリID: 葉["カテゴリID"], 階層: 階層.join("|"), タグID: got.tag.id, 検索語: got.c.商品名 });
+  読み替え(id, `BREAD-001-002 を作って索引へ反映する前提は画面で作れないため、既存の${正本どおり ? "" : "（正本の階層が無いので3階層目の）"}カテゴリ「${階層.join("＞")}」（カテゴリID ${葉["カテゴリID"]}）・既存のタグ「デッキセット」（タグID ${got.tag.id}）と、既存の商品「${got.c.商品名}」（商品ID ${got.c.商品ID}。商品名パラメータに使う）で代えた`);
+});
+
+defineSeed("S-F03-01-HTML-010", async ({ browser, notes }) => {
+  const id = "S-F03-01-HTML-010";
+  const got = await 公開側で(browser, async (list) => {
+    await list.open(店舗の入口.本店);
+    const ok = { カテゴリ2: await list.選択肢があるか("category", "2"), フォーマット3: await list.選択肢があるか("format", "3") };
+    if (!ok.カテゴリ2 || !ok.フォーマット3) throw new Error(`${id}: 商品一覧の検索の欄にカテゴリID 2・フォーマットID 3の選択肢が無い（${JSON.stringify(ok)}）`);
+    await list.open(店舗の入口.本店, "/products/search/tags/1/cate/2?format=3");
+    await list.結果を待つ();
+    let c = (await list.カードを読む())[0];
+    if (!c) { await list.open(店舗の入口.本店, "/products/search/tags/1"); await list.結果を待つ(); c = (await list.カードを読む())[0]; }
+    if (!c) throw new Error(`${id}: タグID 1の商品一覧に商品が無い`);
+    return c;
+  });
+  notes.set("〔商品レコードID-F0301-010〕", got.商品ID);
+  found.set(id, { 商品ID: got.商品ID });
+  読み替え(id, `SEO-010 を作って索引へ反映する前提は画面で作れないため、既存のタグID 1・カテゴリID 2・フォーマットID 3（商品一覧の検索の欄に選択肢があることを確かめた）と、その検索で出る既存の商品「${got.表示名}」（商品ID ${got.商品ID}）で代えた`);
+});
+
+defineSeed("S-F03-01-HTML-011", async ({ browser, notes }) => {
+  const id = "S-F03-01-HTML-011";
+  await withAdminSession(browser, SETUP_ADMIN as Account, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const rows = await allTagRows(page);
+    const missing = ["1", "2", "3"].filter((t) => !rows.some((r) => r.ID === t));
+    if (missing.length) throw new Error(`${id}: 管理画面のタグ一覧にタグID ${missing.join("・")} が無い`);
+  });
+  const got = await 公開側で(browser, async (list) => {
+    for (const p of ["/products/search/tags/1-2-3", "/products/search/tags/1"]) {
+      await list.open(店舗の入口.本店, p);
+      await list.結果を待つ();
+      const c = (await list.カードを読む())[0];
+      if (c) return c;
+    }
+    throw new Error(`${id}: タグID 1の商品一覧に商品が無い`);
+  });
+  notes.set("〔商品レコードID-F0301-011〕", got.商品ID);
+  found.set(id, { 商品ID: got.商品ID });
+  読み替え(id, `SEO-011 を作って索引へ反映する前提は画面で作れないため、既存のタグID 1・2・3（管理画面のタグ一覧にあることを確かめた）と、既存の商品「${got.表示名}」（商品ID ${got.商品ID}）で代えた`);
+});
+
+defineSeed("S-F03-01-PAGING-024", async ({ browser, notes }) => {
+  const id = "S-F03-01-PAGING-024";
+  const { r } = await 公開側で(browser, (list) => カテゴリを探す(list, id, "商品数が121〜180件（設計の60件で3ページ）のカテゴリ", (x) => (x.件数 !== null && x.件数 >= 121 && x.件数 <= 180 ? true : null)));
+  notes.set("〔カテゴリレコードID-F0301-024〕", r.id);
+  found.set(id, { カテゴリID: r.id, 件数: String(r.件数) });
+  既存カテゴリの読み替え(id, "ページング確認カテゴリ-024（PAGE-001-024〜PAGE-121-024 の121件だけ）", r, `121件は、このカテゴリの商品数 ${r.件数}点に読み替え（3ページ目は ${(r.件数 ?? 0) - 120}点）`);
+});
+
+defineSeed("S-F03-01-VIEW-033", async ({ browser, notes }) => {
+  const id = "S-F03-01-VIEW-033";
+  const 候補 = await 公開側で(browser, (list) => 候補を集める(list, (c) => c.カード商品 && c.言語 === "JP" && 高額商品コードの表示(c) !== "" && !!c.行[0]?.規格ID));
+  const high = await 管理画面で選ぶ(browser, id, "言語が日本語で高額商品コードが入った", 候補, async (page, x) => {
+    const a = await 商品規格の属性を読む(page, x.c.商品ID, x.c.行[0].規格ID);
+    if (a.高額商品コード === "") return null;
+    const row = (await 商品規格の一覧を読む(page, x.c.商品ID)).find((y) => y.規格ID === x.c.行[0].規格ID);
+    return row && /日本語|JP/.test(row.言語) ? { 高額商品コード: a.高額商品コード, 言語: row.言語 } : null;
+  });
+  const goods = await 公開側で(browser, (list) => カテゴリを探す(list, id, "グッズ商品", (x) => x.cards.find((c) => !c.カード商品 && c.商品ID) ?? null));
+  notes.set("〔カテゴリレコードID-F0301-033〕", high.c.r.id);
+  notes.set("〔商品レコードID-F0301-033A〕", high.c.c.商品ID);
+  notes.set("〔商品レコードID-F0301-033B〕", goods.v.商品ID);
+  found.set(id, { カテゴリID: high.c.r.id, 高額: `${high.c.c.商品ID}|${high.c.c.言語}`, 高額商品コード: high.v.高額商品コード, グッズのカテゴリID: goods.r.id, グッズ: `${goods.v.商品ID}|${goods.v.言語}` });
+  読み替え(id, `表示属性確認カテゴリの VIEW-HIGH-033（言語JP・高額商品コード#9250）は、既存のカテゴリID ${high.c.r.id} の「${high.c.c.商品名}」（商品ID ${high.c.c.商品ID}。管理画面の商品規格で言語「${high.v.言語}」・高額商品コード「${high.v.高額商品コード}」を確かめた）、VIEW-GOODS-033 は既存のカテゴリID ${goods.r.id} のグッズ商品「${goods.v.表示名}」（商品ID ${goods.v.商品ID}）で代えた。2件は同じカテゴリに無いため、ケースはグッズ商品のカテゴリも開く`);
+});
+
+defineSeed("S-F03-01-NOSALE-084", async ({ browser, notes }) => {
+  const id = "S-F03-01-NOSALE-084";
+  const 候補 = await 公開側で(browser, (list) => 候補を集める(list, (c) => !!c.行[0]?.規格ID));
+  const got = await 管理画面で選ぶ(browser, id, "セールフラグが入っていない", 候補, async (page, x) => ((await 商品規格の属性を読む(page, x.c.商品ID, x.c.行[0].規格ID)).セール ? null : true));
+  notes.set("〔カテゴリレコードID-F0301-084〕", got.c.r.id);
+  notes.set("〔商品レコードID-F0301-084〕", got.c.c.商品ID);
+  found.set(id, { 商品ID: got.c.c.商品ID, 言語: got.c.c.言語 });
+  既存カテゴリの読み替え(id, "セール確認カテゴリ-084（F0301-084-A の1件だけ）", got.c.r, `F0301-084-A は既存の「${got.c.c.表示名}」（商品ID ${got.c.c.商品ID}。表示中の状態の商品規格 ${got.c.c.行[0].規格ID} のセールフラグが入っていないことを管理画面で確かめた）で代えた。カテゴリにはほかの商品もある`);
+});
+
+/** 状態が1種類だけ（商品規格が1件だけ）の既存のカード商品。NM の要否で選ぶ */
+function defineOneStateSeed(seedId: string, n: string, NMだけ: boolean, 正本: string): void {
+  defineSeed(seedId, async ({ browser, notes }) => {
+    const 候補 = await 公開側で(browser, (list) => 候補を集める(list, (c) => c.カード商品 && c.行.length === 1 && NMか(c.行[0].状態) === NMだけ));
+    const got = await 管理画面で選ぶ(browser, seedId, NMだけ ? "商品規格がNMの1件だけの" : "商品規格がNM以外の1件だけ（NMの規格が無い）の", 候補, async (page, x) => {
+      const rows = await 商品規格の一覧を読む(page, x.c.商品ID);
+      return rows.length === 1 && NMか(rows[0].状態) === NMだけ ? rows[0] : null;
+    });
+    notes.set(`〔カテゴリレコードID-F0301-${n}〕`, got.c.r.id);
+    notes.set(`〔商品レコードID-F0301-${n}〕`, got.c.c.商品ID);
+    found.set(seedId, { 商品ID: got.c.c.商品ID, 言語: got.c.c.言語, 状態: got.v.状態 });
+    既存カテゴリの読み替え(seedId, 正本, got.c.r, `カード商品は既存の「${got.c.c.表示名}」（商品ID ${got.c.c.商品ID}。管理画面の商品規格一覧で、商品規格が状態「${got.v.状態}」の1件だけであることを確かめた。価格・在庫は正本の値と違う）で代えた。カテゴリにはほかの商品もある`);
+  });
+}
+defineOneStateSeed("S-F03-01-ONESTATE-073", "073", true, "商品一覧確認カテゴリ-073（F0301-073-A: NMだけ 300円在庫3 の1件だけ）");
+defineOneStateSeed("S-F03-01-ONESTATE-078", "078", false, "商品一覧確認カテゴリ-078（F0301-078-A: EXだけ 400円在庫3 の1件だけ）");
+
+const 在庫なしで高額 = (c: カード情報) => c.行.length > 0 && c.行.every((x) => x.在庫 === 0) && 高額商品コードの表示(c) !== "" && !!c.行[0].規格ID;
+const 在庫なしで普通 = (c: カード情報) => c.行.length > 0 && c.行.every((x) => x.在庫 === 0) && 高額商品コードの表示(c) === "";
+
+defineSeed("S-F03-01-NOTIFY-048", async ({ browser, notes }) => {
+  const id = "S-F03-01-NOTIFY-048";
+  const 候補 = await 公開側で(browser, (list) => 候補を集める(list, (c) => 在庫なしで高額(c)));
+  const a = await 管理画面で選ぶ(browser, id, "高額商品コードが入った", 候補, async (page, x) => {
+    const v = await 商品規格の属性を読む(page, x.c.商品ID, x.c.行[0].規格ID);
+    return v.高額商品コード ? v.高額商品コード : null;
+  });
+  const b = await 公開側で(browser, (list) => カテゴリを探す(list, id, "TC大阪支店の一覧に出る在庫0で高額商品コードの無い商品", (x) => x.cards.find(在庫なしで普通) ?? null, { 店: 店舗の入口.TC大阪支店 }));
+  notes.set("〔商品レコードID-F0301-048A〕", a.c.c.商品ID);
+  notes.set("〔商品レコードID-F0301-048B〕", b.v.商品ID);
+  found.set(id, { 本店のカテゴリID: a.c.r.id, A: `${a.c.c.商品ID}|${a.c.c.言語}`, 支店のカテゴリID: b.r.id, B: `${b.v.商品ID}|${b.v.言語}` });
+  読み替え(id, `NOTIFY-HIGH-048（高額商品コード948048）は、本店のカテゴリID ${a.c.r.id} に出る在庫0の既存の「${a.c.c.表示名}」（商品ID ${a.c.c.商品ID}。管理画面で高額商品コード「${a.v}」を確かめた）、NOTIFY-001-048 は TC大阪支店のカテゴリID ${b.r.id} に出る在庫0・高額商品コードなしの既存の「${b.v.表示名}」（商品ID ${b.v.商品ID}）で代えた`);
+});
+
+defineSeed("S-F03-01-NOTIFYMIX-085", async ({ browser, notes }) => {
+  const id = "S-F03-01-NOTIFYMIX-085";
+  const m = await 会員を作る(browser, id, "dpf0301-085");
+  // 会員でログインして、同じカテゴリの1ページ目に、在庫0で通知ボタンのある普通の商品2件と、在庫0の高額商品コード付きの商品が並ぶものを探す
+  const 候補 = await 会員で(browser, m.メール, async (list) => {
+    const out: { r: 読んだカテゴリ; a: カード情報; b: カード情報; cs: カード情報[] }[] = [];
+    for (const cat of (await 左メニューを読む(list)).slice(0, 40)) {
+      const r = await カテゴリを読む(list, 店舗の入口.本店, cat.id, false);
+      const normal = r.cards.filter((c) => 在庫なしで普通(c) && c.通知ボタン.some((b) => !b.依頼済み && b.規格ID));
+      const highs = r.cards.filter(在庫なしで高額);
+      if (normal.length >= 2 && highs.length >= 1) out.push({ r, a: normal[0], b: normal[1], cs: highs });
+      if (out.length >= 3) break;
+    }
+    return out;
+  });
+  const got = await 管理画面で選ぶ(browser, id, "高額商品コードが入った商品がある", 候補, async (page, x) => {
+    for (const c of x.cs) if ((await 商品規格の属性を読む(page, c.商品ID, c.行[0].規格ID)).高額商品コード) return c;
+    return null;
+  });
+  const 規格ID = got.c.a.通知ボタン.find((b) => !b.依頼済み && b.規格ID)!.規格ID;
+  await 会員で(browser, m.メール, async (list) => {
+    await list.openCategory(店舗の入口.本店, got.c.r.id);
+    await 押して印を待つ(list.カードの通知ボタン(list.カード(got.c.a.商品ID, got.c.a.言語), 規格ID), true, `${id}: 商品一覧で入荷通知を押して通知待ちの表示になる`);
+  });
+  notes.set("〔カテゴリレコードID-F0301-085〕", got.c.r.id);
+  notes.set("〔会員レコードID-F0301-085〕", m.会員ID);
+  found.set(id, { メール: m.メール, A: `${got.c.a.商品ID}|${got.c.a.言語}`, B: `${got.c.b.商品ID}|${got.c.b.言語}`, C: `${got.v.商品ID}|${got.v.言語}` });
+  既存カテゴリの読み替え(id, "入荷通知混在カテゴリ-085（F0301-085-A・B・C の3件だけ）", got.c.r,
+    `F0301-085-A は在庫0の「${got.c.a.表示名}」（会員でログインして商品一覧の入荷通知を押して依頼1件を作った）、F0301-085-B は在庫0の「${got.c.b.表示名}」（依頼なし）、F0301-085-C は在庫0で高額商品コード付きの「${got.v.表示名}」（管理画面で高額商品コードを確かめた）で代えた。カテゴリにはほかの商品もある`);
+});
+
+defineSeed("S-F03-01-CATSORT-088", async ({ browser, notes }) => {
+  const id = "S-F03-01-CATSORT-088";
+  // 左メニューに見えている既存のカテゴリのうち、検索パラメータが空で、価格の違う商品が3件以上出るものを親にする
+  const front = await 公開側で(browser, async (list) => {
+    await list.open(店舗の入口.本店);
+    const visible = await list.左メニューのカテゴリ();
+    const 価格低い順 = await list.並び順のID("価格(低い順)");
+    const 欄 = await list.並び順の欄の名前();
+    const cands: { id: string; name: string }[] = [];
+    for (const c of visible.slice(0, 15)) {
+      const r = await カテゴリを読む(list, 店舗の入口.本店, c.id);
+      if (new Set(r.cards.map((x) => x.行[0]?.価格).filter((p) => typeof p === "number")).size >= 3) cands.push(c);
+    }
+    return { cands, 価格低い順, 欄 };
+  });
+  if (!front.価格低い順) throw new Error(`${id}: 並び順「価格(低い順)」の番号を画面から読めない`);
+  const 名前 = rc("ソート順設定カテゴリ-088");
+  const made = await withAdminSession(browser, SETUP_ADMIN as Account, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const cat = new CategoryPage(page);
+    for (const c of front.cands) {
+      await cat.openEdit(c.id);
+      if ((await cat.searchParameters.inputValue()).trim() !== "") continue;
+      const newId = await cat.createChild(c.id, { nameJp: 名前, nameEn: "Sort Check", searchParameters: `${front.欄}=${front.価格低い順}` }, issue(id));
+      return { 親: c, newId };
+    }
+    throw new Error(`${id}: 左メニューに見えているカテゴリに、検索パラメータが空で価格の違う商品が3件以上出るものが無い`);
+  });
+  notes.set("〔カテゴリレコードID-F0301-088〕", made.newId);
+  found.set(id, { カテゴリ名: 名前, 親カテゴリID: made.親.id });
+  読み替え(id, `カテゴリ「ソート順設定カテゴリ-088」は、既存のカテゴリ「${made.親.name}」（カテゴリID ${made.親.id}）の下に、印を付けた名前「${名前}」・検索パラメータ「${front.欄}=${front.価格低い順}」（価格(低い順)）でカテゴリ登録画面から作った（カテゴリID ${made.newId}）。商品F0301-088-HIGH/LOW/MID を作って索引へ反映する前提は画面で作れないため、検索パラメータのあるカテゴリが検索に使う親カテゴリの既存の商品で代えた`);
 });
 
 

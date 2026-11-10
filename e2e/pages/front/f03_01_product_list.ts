@@ -244,6 +244,62 @@ export class FrontProductList {
       })
       .filter((x) => x.id !== ""), 見えるものだけ);
   }
+  /**
+   * 左メニューのカテゴリを名前で押す。閉じた階層の中にあれば、外側の階層から順に開閉のボタンを押して開く。
+   * 開いた階層の名前（開閉のボタンの文）を返す。
+   */
+  async 左メニューのカテゴリを名前で押す(名前: string): Promise<string[]> {
+    await this.page.waitForFunction(() => document.querySelectorAll('.p-hareruya-category-sidebar a[href*="/products/search/cate/"]').length > 0, null, { timeout: 30_000 }).catch(() => {});
+    const link = this.カテゴリ一覧.locator("a").filter({ hasText: new RegExp(`^\\s*${esc(名前)}\\s*$`) }).first();
+    await link.waitFor({ state: "attached", timeout: 30_000 });
+    const ids = await link.evaluate((a) => {
+      const out: string[] = [];
+      for (let e = a.parentElement; e; e = e.parentElement) {
+        if (e.id && e.classList.contains("p-hareruya-category-accordion")) out.unshift(e.id);
+        if (e.classList.contains("p-hareruya-category-sidebar")) break;
+      }
+      return out;
+    });
+    const 開いた: string[] = [];
+    for (const id of ids) {
+      const toggle = this.カテゴリ一覧.locator(`[data-category-toggle][aria-controls="${id}"]`).first();
+      if ((await toggle.count()) === 0) continue;
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+        await toggle.scrollIntoViewIfNeeded();
+        await toggle.click();
+        await this.page.waitForTimeout(600);
+        開いた.push(((await toggle.innerText().catch(() => "")) ?? "").replace(/\s+/g, " ").trim());
+      }
+    }
+    await link.scrollIntoViewIfNeeded();
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click()]);
+    await this.結果を待つ();
+    return 開いた;
+  }
+  /** 並び順のタブの番号（並び順のID） */
+  async 並び順のID(名前: string): Promise<string> {
+    return (await this.page.locator(".js-product-list-orderby-btn").filter({ hasText: new RegExp(`^\\s*${esc(名前)}\\s*$`) }).first().getAttribute("data-orderby-id")) ?? "";
+  }
+  /** 並び順を送る欄の名前（アドレスの引数名） */
+  async 並び順の欄の名前(): Promise<string> {
+    return (await this.page.locator("#product-list-orderby-input").getAttribute("name")) ?? "orderby";
+  }
+  /** パンくずの項目の文（ホームは🏠と読む） */
+  async パンくずの項目(): Promise<string[]> {
+    return this.パンくずの欄.locator(".p-hareruya-breadcrumb__item").evaluateAll((lis) => lis.map((li) => {
+      if (li.querySelector(".icon-hareruya-home")) return "🏠";
+      return (li.textContent ?? "").replace(/\s+/g, " ").trim();
+    }));
+  }
+  /** 一覧の隠れた検索の欄（form の中）の名前。key は欄の名前の末尾（format・category など） */
+  async 検索の欄の名前(key: string): Promise<string> {
+    return (await this.page.locator(`[data-product-list-search-preserve] [name="${key}"], [data-product-list-search-preserve] [name$="[${key}]"]`).first().getAttribute("name").catch(() => null)) ?? key;
+  }
+  /** 検索の欄（選ぶ欄）に、その値の選択肢があるか */
+  async 選択肢があるか(key: string, value: string): Promise<boolean> {
+    const name = await this.検索の欄の名前(key);
+    return (await this.page.locator(`[name="${name}"] option[value="${value}"], [name="${name}"][value="${value}"]`).count()) > 0;
+  }
   async 左メニューのカテゴリを押す(href: string): Promise<void> {
     const a = this.カテゴリ一覧.locator(`a[href="${href}"]`).first();
     await a.scrollIntoViewIfNeeded();
@@ -303,6 +359,8 @@ export class FrontProductList {
         言語: /[?&]lang=([A-Z]+)/.exec(href)?.[1] ?? "",
         商品名: (card.querySelector("img.p-hareruya-product-card__img") as HTMLImageElement | null)?.alt ?? "",
         表示名: (card.querySelector(".p-hareruya-product-card__name-text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+        言語ラベル: vis(card.querySelector(".p-hareruya-product-card__language-label")) ? (card.querySelector(".p-hareruya-product-card__language-label")?.textContent ?? "").trim() : "",
+        セール: vis(card.querySelector(".p-hareruya-product-card__sale-label")),
         カード商品: card.querySelector(".p-hareruya-product-card__condition") !== null,
         売切: card.classList.contains("is-soldout"),
         行: rows,
@@ -396,6 +454,10 @@ export type カード情報 = {
   行: 状態の行[]; 同名商品: boolean; 他の状態ボタン: boolean; 他の状態があります: boolean;
   お気に入りボタン: boolean; お気に入り済み: boolean; 通知ボタン: { 規格ID: string; 依頼済み: boolean }[];
   カートボタン: boolean; 増減の部品: number; 画像: string;
+  /** 商品名の前のカード言語の表示（無ければ空） */
+  言語ラベル: string;
+  /** 画像の上の Sale の表示が見えているか */
+  セール: boolean;
 };
 
 function esc(s: string): string { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
