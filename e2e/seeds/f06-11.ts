@@ -1,17 +1,391 @@
 /**
  * F06-11 買取履歴一覧の画面シード。正本: cases/F06-11_seed_data.tsv
- * 会員（CASE-003・004・018・019・022。ネット買取・店頭買取の申込みなし）: フロントの会員情報登録で登録し本会員にする。管理画面の会員一覧で会員IDを控える。
- * メールアドレスの前半に実行の印を付ける（依頼者決定 2026-10-28）。
- * 表示件数のマスタ（PAGE-MASTER）: 初期データが正本の9行のままなら変更は要らない、と定めるので、作り方は無い（参照のみ）。
- * ネット買取を11件作るシード（PAGELINK・ITEM・CBORD など）は、ネット買取の申込みを繰り返す作り方のため、このセッションでは実装しない。
+ *
+ * 依頼者の方針（2026-11-10）: テストデータは「既存データ または 画面から作ったデータ」に読み替えてよい。DB へは書き込まない。
+ * 読み替えたことは、シードの報告（reportSeedIssue。エビデンスの「シード作成時の問題」）に残す。
+ *
+ * 作り方（シード表の手順を画面で行う。読み替えた点）:
+ * - 会員: フロントの会員情報登録で登録し本会員にする（seeds/f06-member.ts の 本会員を作る。本登録のメールを読めない環境では管理画面で本会員にする）。
+ *   管理画面の会員一覧で会員IDを控える。メールアドレスの前半に実行の印を付ける（依頼者決定 2026-10-28）。パスワードはシード表の値。
+ * - 表示件数のマスタ（PAGE-MASTER）: 共有の設定なので書き換えない。マスタデータ管理で行を読み、シード表の9行と同じことを確かめるだけ（違えば止める）。
+ * - ネット買取に使う「任意の商品」: グッズ商品CSV登録で F06-11 用の商品を2件（買取価格1000円・公開）作り、この実行の中で使い回す（あれば使う）。
+ *   商品コード・商品名は実行の印つき。商品名をシード表の〔商品名-…〕として控える。CB のシードはシード表の商品コード・商品名（＋実行の印）で作る。
+ *   販売価格は買取価格より大きい値しか登録できないので、基準価格・販売価格は買取価格＋1（M07 の部品と同じ）。
+ * - ネット買取: 会員でフロントにログインし、商品をカートに入れて申し込む。マイページの買取履歴一覧に出た買取番号（7桁の表示）を控える。
+ *   買取状況は管理画面の買取情報編集で選んで保存する（全権限の管理者）。
+ * - 店頭買取: シード表の店舗「晴れる屋テスト店」（支店URL f0611owners）・「F0611-024-テスト店」は店舗登録で作る定めだが、共有のマスタに店舗を足さないため、
+ *   M06-01 の試験店舗「買取店舗A」（S-M06-01-SHOPS。あれば使い、無ければ作る）に読み替える（F06-15 と同じ）。〔店舗ID-…〕は買取店舗Aの店舗IDを控える。
+ *   ステータスは M06-01 の全店管理者（買取店舗A・B を編集可能店舗に持つ）でステータス変更画面から変える。申込者名は「晴屋」＋実行の印つきの名。
+ * - 依頼日（2026-06-10 など）は DB でしか入らないので入れない（申込みの日時のまま）。依頼日の値・順を確かめるケース（005・026・050・054）は実装しない。
+ * - 振込完了（ネット）・買取成立（店頭）は、画面で選んで保存すると次の状況へ自動で進む（シード表の注記）。選んで保存し、進んだ状況（処理状態は同じ「買取完了」）のまま使う。
  */
-import { defineSeed } from "../lib/seeds";
+import { Browser, Page } from "@playwright/test";
+import { BASE_URL, SETUP_ADMIN } from "../config/env";
+import { getSeed } from "../lib/catalog";
+import { Notes } from "../lib/notes";
+import { rc } from "../lib/run_marker";
+import { defineSeed, reportSeedIssue } from "../lib/seeds";
+import { hideDebugToolbar, withAdminSession } from "../lib/session";
+import { 店頭買取のステータスを読む, 表示件数のマスタを読む } from "../pages/admin/f06_11_setup";
+import { findProductsByCode } from "../pages/admin/m03_13_product";
+import { 一覧から詳細を開く, 申込者名で査定IDを探す } from "../pages/admin/m06_04_status";
+import { OtcDetailPage } from "../pages/admin/m06_otc_list";
+import { 一覧から編集を開く } from "../pages/admin/m07_03_edit";
+import { サプライ品を登録する } from "../pages/admin/m07_supply";
+import { PurchaseHistoryListPage } from "../pages/front/f06_11_purchase_history";
+import { applyAsMember } from "../pages/front/m06_otc_buy";
+import { 条件つきで申込む } from "../pages/front/m07_03_apply";
+import { ログインする } from "../pages/front/m07_net_buy";
 import { 本会員を作る, markedMail } from "./f06-member";
+import { M0601_ADMIN_ALL, STORE_A } from "./m06-01";
 
 export const mailOf = (前半: string): string => markedMail(前半);
+/** 正本の商品コード・商品名に実行の印を付けた値 */
+export const 品 = (正本: string): string => rc(正本);
+/** 読み替えた買取店舗（シード表の「晴れる屋テスト店」「F0611-024-テスト店」） */
+export const 読み替えた店舗名 = STORE_A.店名;
 
-for (const [n, 前半] of [["003", "f0611-a-003"], ["004", "f0611-a-004"], ["018", "none-f0611-018"], ["019", "none-f0611-019"], ["022", "f0611-a-022"]] as const) {
-  defineSeed(`S-F06-11-CASE-${n}`, async ({ browser, notes }) => {
+// ---------------------------------------------------------------- 001〜022 の会員だけのシード（申込みなし）
+
+function defineMemberOnlySeed(seedId: string, n: string, 前半: string): void {
+  defineSeed(seedId, async ({ browser, notes }) => {
     notes.set(`〔会員ID-F0611-${n}〕`, await 本会員を作る(browser, { 姓: "F06-11", 名: `会員${n}`, セイ: "シケン", メイ: "カイイン", 前半, パスワード: `F0611PwdCase${n}` }));
   });
 }
+defineMemberOnlySeed("S-F06-11-CASE-003", "003", "f0611-a-003");
+defineMemberOnlySeed("S-F06-11-CASE-004", "004", "f0611-a-004");
+defineMemberOnlySeed("S-F06-11-CASE-018", "018", "none-f0611-018");
+defineMemberOnlySeed("S-F06-11-CASE-019", "019", "none-f0611-019");
+defineMemberOnlySeed("S-F06-11-CASE-022", "022", "f0611-a-022");
+
+// ---------------------------------------------------------------- 部品
+
+/** シード表が呼び名に挙げているときだけ控える（範囲「〔…A〕〜〔…K〕」の中間は控えない） */
+function 控える(notes: Notes, seedId: string, 呼び名: string, 値: string): void {
+  const s = getSeed(seedId);
+  if (Notes.labelsIn(s["状態・属性"] + s.投入方法).includes(呼び名)) notes.set(呼び名, 値);
+}
+
+async function 会員を用意する(browser: Browser, 前半: string, パスワード: string, 名: string): Promise<string> {
+  return 本会員を作る(browser, { 姓: "F06-11", 名, セイ: "シケン", メイ: "カイイン", 前半, パスワード });
+}
+
+type 商品の定め = { コード: string; 名前: string; 買取価格: string };
+
+/** グッズ商品CSV登録で商品を作り（同じ商品コードの公開の商品があれば使い）、商品IDを返す（品の順） */
+async function 商品を用意する(browser: Browser, seedId: string, 品々: 商品の定め[]): Promise<string[]> {
+  const issue = (s: string) => reportSeedIssue(seedId, s);
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const 既存 = new Map<string, string>();
+    for (const p of 品々) {
+      const rows = await findProductsByCode(page, 品(p.コード), ["公開"]);
+      if (rows.length === 1) 既存.set(p.コード, rows[0].商品ID);
+    }
+    const 作る = 品々.filter((p) => !既存.has(p.コード));
+    if (作る.length) {
+      await サプライ品を登録する(page, 作る.map((p) => ({ コード: 品(p.コード), 名前: 品(p.名前), 基準価格: p.買取価格, 買取価格: p.買取価格 })), issue);
+      issue(`シード作成時の問題: 商品はグッズ商品CSV登録で作った（商品コード・商品名は実行の印つき: ${作る.map((p) => `${品(p.コード)}／${品(p.名前)}`).join("、")}）。`
+        + "基準価格・販売価格は買取価格＋1（販売価格は買取価格より大きい値しか登録できない）");
+    }
+    const out: string[] = [];
+    for (const p of 品々) {
+      if (既存.has(p.コード)) { out.push(既存.get(p.コード)!); continue; }
+      const rows = await findProductsByCode(page, 品(p.コード), ["公開"]);
+      if (rows.length !== 1) throw new Error(`商品マスターに商品コード ${品(p.コード)} の公開の商品が ${rows.length} 件（1件のはず）`);
+      out.push(rows[0].商品ID);
+    }
+    return out;
+  });
+}
+
+/** シード表の「買取価格が500円以上の任意の商品」に使う、F06-11 用の商品（1・2） */
+const 任意の商品の定め: 商品の定め[] = [
+  { コード: "F0611-ANY-1", 名前: "F0611-任意商品1", 買取価格: "1000" },
+  { コード: "F0611-ANY-2", 名前: "F0611-任意商品2", 買取価格: "1000" },
+];
+let 任意の商品の約束: Promise<string[]> | null = null;
+async function 任意の商品(browser: Browser, seedId: string): Promise<{ 商品ID: string; 名前: string }[]> {
+  任意の商品の約束 ??= 商品を用意する(browser, seedId, 任意の商品の定め);
+  let ids: string[];
+  try { ids = await 任意の商品の約束; } catch (e) { 任意の商品の約束 = null; throw e; }
+  reportSeedIssue(seedId, `シード作成時の問題: 「買取価格が500円以上の任意の商品」は、グッズ商品CSV登録で作った F06-11 用の商品（${任意の商品の定め.map((p) => 品(p.名前)).join("・")}。買取価格1000円・公開）を使った`);
+  return ids.map((id, i) => ({ 商品ID: id, 名前: 品(任意の商品の定め[i].名前) }));
+}
+
+async function 会員のページ<T>(browser: Browser, fn: (page: Page) => Promise<T>): Promise<T> {
+  const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(ctx);
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(60_000);
+    return await fn(page);
+  } finally { await ctx.close(); }
+}
+
+/** 一覧の番号が会員の買取履歴一覧に出ていて、宛先の種類が合うことを確かめ、詳細のアドレスの番号を返す */
+async function 一覧に出ている(page: Page, 番号: string, 種類: "net" | "otc"): Promise<string> {
+  const h = new PurchaseHistoryListPage(page);
+  await h.指定して開く({ pageSize: 50 });
+  if ((await h.番号リンク(番号).count()) === 0) throw new Error(`申込みの完了画面の番号 ${番号} が、マイページの買取履歴一覧に出ない（一覧: ${(await h.番号の並び()).join("、")}）`);
+  const to = await h.リンクの宛先(番号);
+  if (to.種類 !== 種類) throw new Error(`買取番号 ${番号} のリンクが${種類 === "net" ? "ネット買取" : "店頭買取"}の詳細でない`);
+  return to.番号;
+}
+
+/** 会員でログインし、同じ商品でネット買取を回数分申し込む。作った順の買取番号（7桁の表示）と詳細の番号を返す */
+async function ネット買取を申し込む(browser: Browser, メール: string, パスワード: string, 品々: { 商品ID: string; 数量: string }[], 回数 = 1): Promise<{ 表示: string; 番号: string }[]> {
+  return 会員のページ(browser, async (page) => {
+    await ログインする(page, { メール, パスワード });
+    const 表示: string[] = [];
+    for (let i = 0; i < 回数; i++) {
+      const done = await 条件つきで申込む(page, 品々, { 承諾方法: "査定結果を確認してから承諾する", 登録番号: null, 口座名義: "シケン カイイン", 箱数: "1" });
+      表示.push(String(Number(done)).padStart(7, "0"));
+    }
+    const out: { 表示: string; 番号: string }[] = [];
+    for (const t of 表示) out.push({ 表示: t, 番号: await 一覧に出ている(page, t, "net") });
+    return out;
+  });
+}
+
+/** 管理画面の買取情報編集で、査定（査定価格・売却）と買取状況を入れて保存する。保存後の買取状況を返す */
+async function 管理画面で保存する(browser: Browser, 番号: string, v: { 査定?: { 名前: string; 査定価格: string; 売却: "売却する" | "売却しない" }[]; 状況: string }): Promise<string> {
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const e = await 一覧から編集を開く(page, 番号);
+    if (v.査定?.length) {
+      await e.査定編集を始める();
+      for (const m of v.査定) await e.明細を名前で入れる(m.名前, { 査定価格: m.査定価格, 売却: m.売却 });
+      await e.査定確定する();
+    }
+    await e.買取状況を選ぶ(v.状況);
+    await e.保存する(`買取番号 ${番号} の保存（${JSON.stringify(v)}）`);
+    const e2 = await 一覧から編集を開く(page, 番号);
+    return (await e2.基本情報()).買取状況;
+  });
+}
+
+/** 振込完了を選んで保存したあとに進む状況（処理状態はどれも「買取完了」） */
+const 振込完了の先 = ["振込完了", "未登録在庫あり", "入庫待ち", "入庫済み（仕入れ完了）", "入庫済み"];
+
+async function ネット買取の状況を変える(browser: Browser, seedId: string, 表示: string, 番号: string, 状況: string, 査定?: { 名前: string; 査定価格: string; 売却: "売却する" | "売却しない" }[]): Promise<void> {
+  const after = await 管理画面で保存する(browser, 番号, { 査定, 状況 });
+  if (状況 === "振込完了") {
+    if (!振込完了の先.includes(after)) throw new Error(`買取番号 ${表示} の買取状況を「振込完了」にして保存したが、保存後は「${after}」（処理状態が買取完了の状況でない）`);
+    reportSeedIssue(seedId, `シード作成時の問題: 買取状況の振込完了はDBで入れる定め。管理画面で「振込完了」を選んで保存した（買取番号 ${表示} の保存後の買取状況は「${after}」。処理状態は振込完了と同じ「買取完了」）`);
+  } else if (after !== 状況) {
+    throw new Error(`買取番号 ${表示} の買取状況を「${状況}」にして保存したが、保存後は「${after}」`);
+  }
+}
+
+/** 会員でログインして買取店舗Aに店頭買取査定申込を行い、査定番号（一覧の買取番号）を返す */
+async function 店頭買取を申し込む(browser: Browser, メール: string, パスワード: string, 名: string): Promise<string> {
+  return 会員のページ(browser, async (page) => {
+    const 番号 = await applyAsMember(page, STORE_A.支店URL, { メール, パスワード }, { 姓: "晴屋", 名, セイ: "シケン", メイ: "カイイン" });
+    await 一覧に出ている(page, 番号, "otc");
+    return 番号;
+  });
+}
+
+/** 全店管理者で、申込者名の店頭買取のステータスを変える。変えたあとの買取一覧のステータスを返す */
+async function 店頭買取のステータスを変える(browser: Browser, 名: string, 変更後: string): Promise<string> {
+  return withAdminSession(browser, M0601_ADMIN_ALL, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const 査定ID = await 申込者名で査定IDを探す(page, `晴屋 ${名}`, STORE_A.店名);
+    await 一覧から詳細を開く(page, 査定ID);
+    await new OtcDetailPage(page).ステータスを変える(変更後);
+    return 店頭買取のステータスを読む(page, `晴屋 ${名}`, STORE_A.店名).catch((e: Error) => `（読めない: ${e.message.slice(0, 120)}）`);
+  });
+}
+
+/** 買取成立を選んで保存したあとに進むステータス（処理状態はどれも「買取完了」） */
+const 買取成立の先 = ["買取成立", "入庫済み", "未登録在庫あり", "入庫待ち"];
+
+const 店舗の読み替え =(seedId: string, 正本の店名: string) => reportSeedIssue(seedId,
+  `シード作成時の問題: 店舗「${正本の店名}」は店舗登録で作る定め。共有のマスタに店舗を足さないため、M06-01 の試験店舗「${STORE_A.店名}」（あれば使い、無ければ作る）に読み替えた。`
+  + "店頭買取の買取店舗の表示も、この店名で確かめる。ステータスは M06-01 の全店管理者（編集可能店舗に買取店舗A・Bを持つ）で変えた。申込者名は「晴屋」＋実行の印つきの名");
+const 依頼日の読み替え = (seedId: string) => reportSeedIssue(seedId,
+  "シード作成時の問題: 依頼日（2026-06-10 など）はDBで入れる定め。画面では指定できないので申込みの日時のまま（このシードを使うケースは依頼日の値を確かめない）");
+
+const OTC_NEEDS = ["S-M06-01-SHOPS", "S-M06-01-ADM-ALL"];
+
+// ---------------------------------------------------------------- 表示件数のマスタ（参照だけ）
+
+const 表示件数の正本 = ["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000"];
+
+defineSeed("S-F06-11-PAGE-MASTER", async ({ browser, seed }) => {
+  const rows = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); return 表示件数のマスタを読む(page); });
+  const got = rows.map((r) => `${r.ID}・${r.名称}`);
+  const want = 表示件数の正本.map((v) => `${v}・${v}`);
+  if (JSON.stringify(got) !== JSON.stringify(want)) {
+    throw new Error(`表示件数のマスタがシード表の9行と違う（いま: ${got.join("、")}）。共有の設定なので書き換えずに止めた`);
+  }
+  reportSeedIssue(seed.シードID, `表示件数のマスタはシード表の9行（${want.join("、")}）のままだったので、書き換えずに使った（共有の設定のため確かめるだけ）`);
+});
+
+// ---------------------------------------------------------------- OWNERS（002・007・020・021。共有可）
+
+defineSeed("S-F06-11-OWNERS", { needs: ["S-M06-01-SHOPS"] }, async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const a = { 前半: "f0611-a", パスワード: "F0611PwdOwnersA" };
+  const b = { 前半: "f0611-b", パスワード: "F0611PwdOwnersB" };
+  notes.set("〔会員ID-F0611-共有A〕", await 会員を用意する(browser, a.前半, a.パスワード, "会員A"));
+  notes.set("〔会員ID-F0611-共有B〕", await 会員を用意する(browser, b.前半, b.パスワード, "会員B"));
+  notes.set("〔店舗ID-F0611-共有〕", notes.get("〔店舗ID-M0601-共有A〕"));
+  const [p] = await 任意の商品(browser, id);
+  const [na] = await ネット買取を申し込む(browser, mailOf(a.前半), a.パスワード, [{ 商品ID: p.商品ID, 数量: "1" }]);
+  notes.set("〔買取番号-F0611-共有A〕", na.表示);
+  notes.set("〔買取番号-F0611-共有B〕", await 店頭買取を申し込む(browser, mailOf(a.前半), a.パスワード, rc("F0611OWN")));
+  const [nc] = await ネット買取を申し込む(browser, mailOf(b.前半), b.パスワード, [{ 商品ID: p.商品ID, 数量: "1" }]);
+  notes.set("〔買取番号-F0611-共有C〕", nc.表示);
+  店舗の読み替え(id, "晴れる屋テスト店（支店URL f0611owners）");
+  依頼日の読み替え(id);
+});
+
+// ---------------------------------------------------------------- 024（管理者取消）
+
+defineSeed("S-F06-11-ADMINCANCEL-024", { needs: OTC_NEEDS }, async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const m = { 前半: "f0611-024", パスワード: "F0611PwdCase024" };
+  notes.set("〔会員ID-F0611-024〕", await 会員を用意する(browser, m.前半, m.パスワード, "会員024"));
+  notes.set("〔店舗ID-F0611-024〕", notes.get("〔店舗ID-M0601-共有A〕"));
+  const 名A = rc("F0611CA"); const 名B = rc("F0611CB");
+  notes.set("〔買取番号-F0611-024A〕", await 店頭買取を申し込む(browser, mailOf(m.前半), m.パスワード, 名A));
+  notes.set("〔買取番号-F0611-024B〕", await 店頭買取を申し込む(browser, mailOf(m.前半), m.パスワード, 名B));
+  const after = await 店頭買取のステータスを変える(browser, 名B, "管理者取消");
+  if (after !== "管理者取消") reportSeedIssue(id, `〔買取番号-F0611-024B〕のステータスを「管理者取消」にして保存した（保存は成功の表示）。変えたあとの買取一覧のステータスは「${after}」`);
+  店舗の読み替え(id, "F0611-024-テスト店（支店URL f0611case024）");
+  依頼日の読み替え(id);
+});
+
+// ---------------------------------------------------------------- ページ送り（028〜031・037）
+
+function definePageLinkSeed(seedId: string, n: string, 回数: number, 最後の字: string): void {
+  defineSeed(seedId, async ({ browser, notes, seed }) => {
+    const id = seed.シードID;
+    const m = { 前半: `f0611-${n}`, パスワード: `F0611PwdCase${n}` };
+    控える(notes, id, `〔会員ID-F0611-${n}〕`, await 会員を用意する(browser, m.前半, m.パスワード, `会員${n}`));
+    const [p] = await 任意の商品(browser, id);
+    const made = await ネット買取を申し込む(browser, mailOf(m.前半), m.パスワード, [{ 商品ID: p.商品ID, 数量: "1" }], 回数);
+    const nums = made.map((x) => Number(x.表示));
+    if (nums.some((v, i) => i > 0 && v <= nums[i - 1])) throw new Error(`作った順に買取番号が大きくならない（${made.map((x) => x.表示).join("、")}）`);
+    控える(notes, id, `〔買取番号-F0611-${n}A〕`, made[0].表示);
+    控える(notes, id, `〔買取番号-F0611-${n}${最後の字}〕`, made[made.length - 1].表示);
+    reportSeedIssue(id, `作ったネット買取（作った順）: ${made.map((x) => x.表示).join("、")}`);
+  });
+}
+definePageLinkSeed("S-F06-11-PAGELINK-028", "028", 11, "K");
+definePageLinkSeed("S-F06-11-PAGELINK-029", "029", 11, "K");
+definePageLinkSeed("S-F06-11-PAGELINK-030", "030", 11, "K");
+definePageLinkSeed("S-F06-11-PAGELINK-031", "031", 11, "K");
+definePageLinkSeed("S-F06-11-PAGELINK-037", "037", 5, "E");
+
+// ---------------------------------------------------------------- 032（店頭買取だけ）
+
+defineSeed("S-F06-11-STORE-032", { needs: ["S-M06-01-SHOPS"] }, async ({ browser, notes, seed }) => {
+  const m = { 前半: "f0611-032", パスワード: "F0611PwdCase032" };
+  notes.set("〔会員ID-F0611-032〕", await 会員を用意する(browser, m.前半, m.パスワード, "会員032"));
+  notes.set("〔買取番号-F0611-032〕", await 店頭買取を申し込む(browser, mailOf(m.前半), m.パスワード, rc("F0611ST")));
+  店舗の読み替え(seed.シードID, "晴れる屋テスト店（支店URL f0611owners）");
+});
+
+// ---------------------------------------------------------------- 033・034（えらんで買取の商品）
+
+defineSeed("S-F06-11-ITEM1-033", async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const m = { 前半: "f0611-033", パスワード: "F0611PwdCase033" };
+  notes.set("〔会員ID-F0611-033〕", await 会員を用意する(browser, m.前半, m.パスワード, "会員033"));
+  const [p] = await 任意の商品(browser, id);
+  const [r] = await ネット買取を申し込む(browser, mailOf(m.前半), m.パスワード, [{ 商品ID: p.商品ID, 数量: "1" }]);
+  notes.set("〔商品名-F0611-033〕", p.名前);
+  notes.set("〔買取番号-F0611-033〕", r.表示);
+});
+
+defineSeed("S-F06-11-ITEM2-034", async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const m = { 前半: "f0611-034", パスワード: "F0611PwdCase034" };
+  notes.set("〔会員ID-F0611-034〕", await 会員を用意する(browser, m.前半, m.パスワード, "会員034"));
+  const [p1, p2] = await 任意の商品(browser, id);
+  const [r] = await ネット買取を申し込む(browser, mailOf(m.前半), m.パスワード, [{ 商品ID: p1.商品ID, 数量: "1" }, { 商品ID: p2.商品ID, 数量: "1" }]);
+  notes.set("〔商品名-F0611-034A〕", p1.名前);
+  notes.set("〔商品名-F0611-034B〕", p2.名前);
+  notes.set("〔買取番号-F0611-034〕", r.表示);
+});
+
+// ---------------------------------------------------------------- CB（038・042・048・049・051・052・053・055）
+
+const CBのパスワード = (n: string): string => `Passw0rd-CBF0611${n}`;
+const CB会員 = (n: string) => ({ 前半: `cbf0611-${n}`, パスワード: CBのパスワード(n) });
+const CB一品 = (n: string): 商品の定め => ({ コード: `F0611-CB${n}-P1`, 名前: `F0611-CB${n}-Prod`, 買取価格: "1000" });
+
+defineSeed("S-F06-11-CBAMT-038", async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const m = CB会員("038");
+  notes.set("〔会員ID-F0611-038〕", await 会員を用意する(browser, m.前半, m.パスワード, "会員038"));
+  const [pid] = await 商品を用意する(browser, id, [CB一品("038")]);
+  const [r] = await ネット買取を申し込む(browser, mailOf(m.前半), m.パスワード, [{ 商品ID: pid, 数量: "1" }]);
+  notes.set("〔買取番号-F0611-038〕", r.表示);
+  await ネット買取の状況を変える(browser, id, r.表示, r.番号, "査定内容承諾", [{ 名前: 品(CB一品("038").名前), 査定価格: "51038", 売却: "売却する" }]);
+  reportSeedIssue(id, "シード作成時の問題: 査定承諾金額合計51038円はDBで入れる定め。画面では、明細1件（数量1）の査定価格を51038円・売却するにして査定を確定し、買取状況を査定内容承諾にして保存した（査定承諾金額合計は売却する明細の査定価格×数量の合計で決まる）");
+});
+
+defineSeed("S-F06-11-CBREP-042", async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const m = CB会員("042");
+  notes.set("〔会員ID-F0611-042〕", await 会員を用意する(browser, m.前半, m.パスワード, "会員042"));
+  const 品々: 商品の定め[] = [
+    { コード: "F0611-CB042-C1", 名前: "F0611-CB042-ProdA", 買取価格: "1000" },
+    { コード: "F0611-CB042-C2", 名前: "F0611-CB042-ProdB", 買取価格: "1500" },
+    { コード: "F0611-CB042-C3", 名前: "F0611-CB042-ProdC", 買取価格: "2000" },
+  ];
+  const ids = await 商品を用意する(browser, id, 品々);
+  const [r] = await ネット買取を申し込む(browser, mailOf(m.前半), m.パスワード, ids.map((x) => ({ 商品ID: x, 数量: "1" })));
+  notes.set("〔買取番号-F0611-042〕", r.表示);
+  reportSeedIssue(id, "シード作成時の問題: 各商品の規格の状態を定義順3・2・1の状態にするのはDBで入れる定め。画面では入れられないので、3商品ともグッズ商品CSV登録で作られるニアミントのまま。"
+    + "3商品の買取価格（1000・1500・2000円）が違うので、代表商品は買取価格の高い順で決まり、状態の定義順は代表の選び方に関わらない");
+});
+
+/** ネット買取2件（同じ商品）。A を先に、B を後に作り、それぞれの買取状況を変える（undefined は注文のまま） */
+function defineNetOrderSeed(seedId: string, n: string, 状況A?: string, 状況B?: string): void {
+  defineSeed(seedId, async ({ browser, notes, seed }) => {
+    const id = seed.シードID;
+    const m = CB会員(n);
+    notes.set(`〔会員ID-F0611-${n}〕`, await 会員を用意する(browser, m.前半, m.パスワード, `会員${n}`));
+    const [pid] = await 商品を用意する(browser, id, [CB一品(n)]);
+    const [a, b] = await ネット買取を申し込む(browser, mailOf(m.前半), m.パスワード, [{ 商品ID: pid, 数量: "1" }], 2);
+    if (Number(a.表示) >= Number(b.表示)) throw new Error(`先に作った買取番号 ${a.表示} が後の ${b.表示} より小さくない`);
+    notes.set(`〔買取番号-F0611-${n}A〕`, a.表示);
+    notes.set(`〔買取番号-F0611-${n}B〕`, b.表示);
+    if (状況A) await ネット買取の状況を変える(browser, id, a.表示, a.番号, 状況A);
+    if (状況B) await ネット買取の状況を変える(browser, id, b.表示, b.番号, 状況B);
+  });
+}
+defineNetOrderSeed("S-F06-11-CBORD-048", "048", undefined, "査定内容承諾");
+defineNetOrderSeed("S-F06-11-CBORD-049", "049");
+defineNetOrderSeed("S-F06-11-CBORD-051", "051", "振込完了", "キャンセル済み");
+
+/** 店頭買取2件。A を先に、B を後に申し込み、それぞれのステータスを変える（undefined は査定前のまま） */
+function defineOtcOrderSeed(seedId: string, n: string, 変更A?: string, 変更B?: string): void {
+  defineSeed(seedId, { needs: OTC_NEEDS }, async ({ browser, notes, seed }) => {
+    const id = seed.シードID;
+    const m = CB会員(n);
+    notes.set(`〔会員ID-F0611-${n}〕`, await 会員を用意する(browser, m.前半, m.パスワード, `会員${n}`));
+    const 名A = rc(`F0611O${n}A`); const 名B = rc(`F0611O${n}B`);
+    notes.set(`〔買取番号-F0611-${n}A〕`, await 店頭買取を申し込む(browser, mailOf(m.前半), m.パスワード, 名A));
+    notes.set(`〔買取番号-F0611-${n}B〕`, await 店頭買取を申し込む(browser, mailOf(m.前半), m.パスワード, 名B));
+    for (const [名, 変更, 字] of [[名A, 変更A, "A"], [名B, 変更B, "B"]] as const) {
+      if (!変更) continue;
+      const after = await 店頭買取のステータスを変える(browser, 名, 変更);
+      if (変更 === "買取成立") {
+        if (!買取成立の先.includes(after)) throw new Error(`〔買取番号-F0611-${n}${字}〕のステータスを「買取成立」にして保存したが、買取一覧のステータスは「${after}」（処理状態が買取完了のステータスでない）`);
+        reportSeedIssue(id, `シード作成時の問題: ステータスの買取成立はDBで入れる定め。ステータス変更画面で「買取成立」を選んで保存した（〔買取番号-F0611-${n}${字}〕の保存後のステータスは「${after}」。処理状態は買取成立と同じ「買取完了」）`);
+      } else if (after !== 変更) {
+        throw new Error(`〔買取番号-F0611-${n}${字}〕のステータスを「${変更}」にして保存したが、買取一覧のステータスは「${after}」`);
+      }
+    }
+    店舗の読み替え(id, "晴れる屋テスト店（S-F06-11-OWNERS の店舗）");
+  });
+}
+defineOtcOrderSeed("S-F06-11-CBORD-052", "052", undefined, "査定中");
+defineOtcOrderSeed("S-F06-11-CBORD-053", "053");
+defineOtcOrderSeed("S-F06-11-CBORD-055", "055", "買取成立", "買取キャンセル");

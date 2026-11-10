@@ -1,11 +1,16 @@
 /**
  * F06-11 買取履歴一覧。正本: cases/F06-11_test_cases.tsv
- * 実装するのは 001・003・004・018・019・022（ネット買取の申込みを使わない）。ほかはネット買取を複数件作るシードを使うため実装しない。
- * 記録 review/F06-11_progress_2026-11-04.md
+ * 実装するのは、前提を画面で作れるケース（会員・ネット買取の申込みと買取状況・店頭買取の申込みとステータス）。
+ * 001・003・004・018・019・022（2026-11-04）、002・007・020・021・024・028〜034・037・038・042・048・049・051〜053・055（2026-11-10）。
+ * 依頼日・金額・状態の定義順・まとめて買取・個別入力・売却対象外・数量0・論理削除・101件のデータを DB でしか作れないケースは実装しない
+ * （記録 review/F06-11_progress_*.md）。シードの読み替え（店舗・商品・状況）は seeds/f06-11.ts の冒頭とシードの報告にある。
  */
-import { caseTest, expect } from "../../lib/case";
-import { PurchaseHistoryPage } from "../../pages/front/f06_11_purchase_history";
-import { mailOf } from "../../seeds/f06-11";
+import { test } from "@playwright/test";
+import { CaseCtx, caseTest, expect } from "../../lib/case";
+import { PurchaseHistoryListPage, PurchaseHistoryPage, ページ送り, ページ送りの位置, 一覧の行 } from "../../pages/front/f06_11_purchase_history";
+import { mailOf, 品, 読み替えた店舗名 } from "../../seeds/f06-11";
+
+const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
 caseTest("IT-F06-11-001", async ({ page, step, expected }) => {
   const h = new PurchaseHistoryPage(page);
@@ -66,3 +71,216 @@ caseTest("IT-F06-11-022", async ({ page, step, expected }) => {
   await step(3, async () => { await h.押して遷移する(h.マイページへ戻る); });
   await expected(async () => { expect.soft(h.path, "遷移した画面（マイページ）").toMatch(/^\/ja\/mypage\/?$/); });
 });
+
+// ---------------------------------------------------------------- 2026-11-10 追加
+
+const 会員A = { 前半: "f0611-a", パスワード: "F0611PwdOwnersA" };
+const CB = (n: string) => ({ 前半: `cbf0611-${n}`, パスワード: `Passw0rd-CBF0611${n}` });
+const 数字 = (s: string) => s.replace(/[^\d]/g, "");
+const 無し: ページ送り = { ある: false, 現在: "", 番号リンク: [], 最初: false, 最後: false };
+
+/** 手順1 ログイン・手順2 一覧を開く（ページ番号・表示件数の指定なし） */
+async function ログインして開く(h: PurchaseHistoryListPage, step: CaseCtx["step"], m: { 前半: string; パスワード: string }): Promise<void> {
+  await step(1, async () => { await h.ログインする(mailOf(m.前半), m.パスワード); });
+  await step(2, async () => { await h.履歴一覧を開く(); });
+}
+
+// ---- 002・007・020・021（S-F06-11-OWNERS）
+
+caseTest("IT-F06-11-002", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, 会員A);
+  await expected(async () => {
+    expect.soft(await h.履歴一覧画面である(), "買取履歴一覧画面が表示される").toBe(true);
+    expect.soft(await h.番号リンク(notes.get("〔買取番号-F0611-共有A〕")).count(), "会員Aのネット買取の買取番号の表示").toBe(1);
+    expect.soft(await h.番号リンク(notes.get("〔買取番号-F0611-共有B〕")).count(), "会員Aの店頭買取の買取番号の表示").toBe(1);
+    expect.soft(await h.番号リンク(notes.get("〔買取番号-F0611-共有C〕")).count(), "会員Bのネット買取の買取番号の表示").toBe(0);
+  });
+});
+
+caseTest("IT-F06-11-007", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, 会員A);
+  let net = "", otc = "";
+  await step(3, async () => {
+    net = (await h.行を読む(notes.get("〔買取番号-F0611-共有A〕"))).店舗;
+    otc = (await h.行を読む(notes.get("〔買取番号-F0611-共有B〕"))).店舗;
+  });
+  await expected(async () => {
+    note(`店舗「晴れる屋テスト店」は試験店舗「${読み替えた店舗名}」に読み替えた（シードの報告）。店頭買取の買取店舗はこの店名で確かめた`);
+    expect.soft(net, "ネット買取の行の買取店舗").toBe("オンラインショップ");
+    expect.soft(otc, `店頭買取の行の買取店舗（読み替えた店舗「${読み替えた店舗名}」）`).toBe(読み替えた店舗名);
+  });
+});
+
+caseTest("IT-F06-11-020", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, 会員A);
+  const 番号 = notes.get("〔買取番号-F0611-共有A〕");
+  await step(3, async () => { await h.押して遷移する(h.番号リンク(番号).first()); });
+  await expected(async () => {
+    expect.soft(h.path, "遷移した画面（ネット買取の買取履歴詳細）").toMatch(/^\/ja\/mypage\/purchase_history\/net\/\d+$/);
+    expect.soft(await h.詳細画面である(), "買取履歴詳細画面が表示される").toBe(true);
+    expect.soft(await h.詳細の買取番号(), "詳細の買取番号").toBe(番号);
+  });
+});
+
+caseTest("IT-F06-11-021", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, 会員A);
+  const 番号 = notes.get("〔買取番号-F0611-共有B〕");
+  await step(3, async () => { await h.押して遷移する(h.詳細を見る(番号).first()); });
+  await expected(async () => {
+    expect.soft(h.path, "遷移した画面（店頭買取の買取履歴詳細）").toMatch(/^\/ja\/mypage\/purchase_history\/otc\/\d+$/);
+    expect.soft(await h.詳細画面である(), "買取履歴詳細画面が表示される").toBe(true);
+    expect.soft(await h.詳細の買取番号(), "詳細の買取番号").toBe(番号);
+  });
+});
+
+// ---- 024（管理者取消）
+
+caseTest("IT-F06-11-024", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, { 前半: "f0611-024", パスワード: "F0611PwdCase024" });
+  let 並び: string[] = [];
+  await step(3, async () => { 並び = await h.番号の並び(); });
+  await expected(async () => {
+    note(`一覧の買取番号（上から）: ${並び.join("、")}`);
+    expect.soft(並び.filter((x) => x === notes.get("〔買取番号-F0611-024A〕")).length, "査定前の店頭買取の買取番号の表示").toBe(1);
+    expect.soft(並び.filter((x) => x === notes.get("〔買取番号-F0611-024B〕")).length, "管理者取消の店頭買取の買取番号の表示").toBe(0);
+  });
+});
+
+// ---- 028〜031・037（ページ送りの最初・最後）
+
+function 先頭ページの最初(n: string, 位置: ページ送りの位置) {
+  return async ({ page, step, expected }: CaseCtx): Promise<void> => {
+    const h = new PurchaseHistoryListPage(page);
+    await ログインして開く(h, step, { 前半: `f0611-${n}`, パスワード: `F0611PwdCase${n}` });
+    let p: ページ送り = 無し;
+    await step(3, async () => { p = await h.ページ送りを読む(位置); });
+    await expected(async () => {
+      expect.soft(p.ある, `画面${位置}のページ送りが表示されている`).toBe(true);
+      expect.soft(p.現在, "いまのページ").toBe("1");
+      expect.soft(await h.ページ送りのリンク(位置, "最初").count(), `画面${位置}のページ送りの「最初」のリンクの数`).toBe(0);
+    });
+  };
+}
+function 最終ページの最後(n: string, 位置: ページ送りの位置) {
+  return async ({ page, step, expected }: CaseCtx): Promise<void> => {
+    const h = new PurchaseHistoryListPage(page);
+    await ログインして開く(h, step, { 前半: `f0611-${n}`, パスワード: `F0611PwdCase${n}` });
+    await step(3, async () => { await h.ページ番号を押す(位置, 2); });
+    let p: ページ送り = 無し;
+    await step(4, async () => { p = await h.ページ送りを読む(位置); });
+    await expected(async () => {
+      expect.soft(p.ある, `画面${位置}のページ送りが表示されている`).toBe(true);
+      expect.soft(p.現在, "いまのページ（最終ページの2ページ目）").toBe("2");
+      expect.soft(await h.ページ送りのリンク(位置, "最後").count(), `画面${位置}のページ送りの「最後」のリンクの数`).toBe(0);
+    });
+  };
+}
+caseTest("IT-F06-11-028", 先頭ページの最初("028", "上部"));
+caseTest("IT-F06-11-029", 最終ページの最後("029", "上部"));
+caseTest("IT-F06-11-030", 先頭ページの最初("030", "下部"));
+caseTest("IT-F06-11-031", 最終ページの最後("031", "下部"));
+
+caseTest("IT-F06-11-037", async ({ page, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, { 前半: "f0611-037", パスワード: "F0611PwdCase037" });
+  let 行数 = 0;
+  await step(3, async () => { 行数 = await h.履歴の行.count(); await h.ページ送りを読む("上部"); });
+  await expected(async () => {
+    expect.soft(行数, "一覧の行の数（5件が1ページに表示されている）").toBe(5);
+    expect.soft(await h.ページ送りのリンク("上部", "最初").count(), "画面上部のページ送りの「最初」のリンクの数").toBe(0);
+    expect.soft(await h.ページ送りのリンク("上部", "最後").count(), "画面上部のページ送りの「最後」のリンクの数").toBe(0);
+  });
+});
+
+// ---- 032〜034・042（依頼内容）
+
+caseTest("IT-F06-11-032", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, { 前半: "f0611-032", パスワード: "F0611PwdCase032" });
+  let 文 = "";
+  await step(3, async () => { 文 = (await h.行を読む(notes.get("〔買取番号-F0611-032〕"))).依頼内容の文; });
+  await expected(async () => {
+    note(`店頭買取の行の依頼内容: 「${文}」`);
+    expect.soft(文, "依頼内容に「えらんで買取」の文言").not.toContain("えらんで買取");
+    expect.soft(文, "依頼内容に「まとめて買取」の文言").not.toContain("まとめて買取");
+  });
+});
+
+caseTest("IT-F06-11-033", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, { 前半: "f0611-033", パスワード: "F0611PwdCase033" });
+  let r: 一覧の行 | null = null;
+  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-033〕")); });
+  await expected(async () => {
+    note(`依頼内容: 「${r?.依頼内容の文 ?? ""}」（区分の表示: ${r?.依頼内容.map((l) => l.区分).join("、")}）`);
+    const sel = r?.依頼内容.filter((l) => /^えらんで買取：?$/.test(l.区分)) ?? [];
+    expect.soft(sel.length, "えらんで買取の行の数").toBe(1);
+    expect.soft(sel[0]?.商品名 ?? "", "えらんで買取の代表商品").toBe(notes.get("〔商品名-F0611-033〕"));
+    expect.soft(r?.依頼内容の文 ?? "", "依頼内容の「ほか」の表示").not.toContain("ほか");
+  });
+});
+
+caseTest("IT-F06-11-034", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, { 前半: "f0611-034", パスワード: "F0611PwdCase034" });
+  let 文 = "";
+  await step(3, async () => { 文 = (await h.行を読む(notes.get("〔買取番号-F0611-034〕"))).依頼内容の文; });
+  await expected(async () => {
+    note(`依頼内容: 「${文}」`);
+    expect.soft(文, "依頼内容に「まとめて買取：」の文言").not.toContain("まとめて買取");
+  });
+});
+
+caseTest("IT-F06-11-042", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, CB("042"));
+  let r: 一覧の行 | null = null;
+  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-042〕")); });
+  await expected(async () => {
+    note(`依頼内容: 「${r?.依頼内容の文 ?? ""}」（区分の表示: ${r?.依頼内容.map((l) => l.区分).join("、")}）。区分の表示は「えらんで買取」の後ろの「：」の有無を問わずに区分として読んだ`);
+    const sel = r?.依頼内容.filter((l) => /^えらんで買取：?$/.test(l.区分)) ?? [];
+    expect.soft(sel.length, "えらんで買取の行の数").toBe(1);
+    expect.soft(sel[0]?.商品名 ?? "", "えらんで買取の代表商品").toBe(品("F0611-CB042-ProdC"));
+    expect.soft(sel[0]?.ほか ?? "", "えらんで買取のほかの件数").toBe("ほか2件");
+    expect.soft(r?.依頼内容の文 ?? "", "依頼内容に「まとめて買取：」の文言").not.toContain("まとめて買取");
+  });
+});
+
+// ---- 038（買取店舗と買取金額合計）
+
+caseTest("IT-F06-11-038", async ({ page, notes, step, expected }) => {
+  const h = new PurchaseHistoryListPage(page);
+  await ログインして開く(h, step, CB("038"));
+  let r: 一覧の行 | null = null;
+  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-038〕")); });
+  await expected(async () => {
+    note(`買取金額合計の表示は「${r?.買取金額合計 ?? ""}」。金額は桁区切り・通貨記号を除いた数字で比べた`);
+    expect.soft(r?.店舗 ?? "", "買取店舗").toBe("オンラインショップ");
+    expect.soft(数字(r?.買取金額合計 ?? ""), "買取金額合計（円）").toBe("51038");
+  });
+});
+
+// ---- 048〜055（並び順）
+
+function 並び順(会員: { 前半: string; パスワード: string }, 上から: string[]) {
+  return async ({ page, notes, step, expected }: CaseCtx): Promise<void> => {
+    const h = new PurchaseHistoryListPage(page);
+    await ログインして開く(h, step, 会員);
+    let 並び: string[] = [];
+    await step(3, async () => { 並び = await h.番号の並び(); });
+    await expected(async () => {
+      expect.soft(並び, "一覧の買取番号の並び（上から）").toEqual(上から.map((l) => notes.get(l)));
+    });
+  };
+}
+caseTest("IT-F06-11-048", 並び順(CB("048"), ["〔買取番号-F0611-048A〕", "〔買取番号-F0611-048B〕"]));
+caseTest("IT-F06-11-049", 並び順(CB("049"), ["〔買取番号-F0611-049B〕", "〔買取番号-F0611-049A〕"]));
+caseTest("IT-F06-11-051", 並び順(CB("051"), ["〔買取番号-F0611-051B〕", "〔買取番号-F0611-051A〕"]));
+caseTest("IT-F06-11-052", 並び順(CB("052"), ["〔買取番号-F0611-052A〕", "〔買取番号-F0611-052B〕"]));
+caseTest("IT-F06-11-053", 並び順(CB("053"), ["〔買取番号-F0611-053B〕", "〔買取番号-F0611-053A〕"]));
+caseTest("IT-F06-11-055", 並び順(CB("055"), ["〔買取番号-F0611-055B〕", "〔買取番号-F0611-055A〕"]));
