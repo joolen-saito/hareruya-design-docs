@@ -15,10 +15,16 @@ import {
   デッキ編集画面, デッキ名で検索する, デッキ情報を開く, デッキ情報のリンク, 新規登録画面を開く, 日時の表記, アーキタイプを検索する,
 } from "../../pages/admin/m15_05_deck_edit";
 import { デッキカード } from "../../db/m15_05_deck";
-import { デッキリスト詳細を開く, 情報欄 } from "../../pages/front/m15_05_deck_show";
+import { デッキリスト詳細を開く, 情報欄, 一覧を読む, 採用枚数ランキングを開く } from "../../pages/front/m15_05_deck_show";
+import { DeckTopPage, DeckSearchModal } from "../../pages/front/f09_01_deck_top";
+import { MetagamePage } from "../../pages/front/f09_03_metagame";
+import { UsageRankingPage } from "../../pages/front/f09_04_usage_ranking";
+import { OthersListPage } from "../../pages/front/f09_05_others";
 import {
   M1505_ADMIN, M1505_U, M1505_RJ, RJ名, M1505_QM, QM名, 名, カード画像, 標準, 単一, 上限, 下限, 統率なし, 型甲, 型乙, 型丙, タグ一, タグ二, ALPHA, BETA,
+  代えた店舗, 五日前の10時,
 } from "../../seeds/m15-05";
+import { rc } from "../../lib/run_marker";
 
 async function login(page: Page, a: Account = M1505_ADMIN): Promise<void> {
   page.setDefaultTimeout(60_000);
@@ -1438,4 +1444,323 @@ caseTest("IT-M15-05-162", 新規で代表カード({ no: "162", フォーマッ�
 caseTest("IT-M15-05-166", 新規で代表カード({ no: "166", フォーマット: 標準, アーキタイプ: 名("M1505-CB166-型"), 代表カード: BETA, ボード: { メイン: `2 ${ALPHA}\n1 M1505-CB166-Nothing` }, 期待の代表カード: BETA, 期待のボード: { メイン: [`2 ${ALPHA}`] } }));
 caseTest("IT-M15-05-167", 新規で代表カード({ no: "167", フォーマット: 標準, アーキタイプ: 型乙, ボード: {}, 期待の代表カード: BETA, 期待のボード: {} }));
 caseTest("IT-M15-05-168", 新規で代表カード({ no: "168", フォーマット: 標準, アーキタイプ: 型乙, ボード: { メイン: `2 ${ALPHA}\n3 ${BETA}\n2 ${ALPHA}` }, 期待の代表カード: BETA, 期待のボード: { メイン: [`4 ${ALPHA}`, `3 ${BETA}`] } }));
+
+// ---------------------------------------------------------------- 2026-11-10 に足したケース
+
+// 複製（公開状態=公開でイベント名・開催日が空のデッキ。公開状態は一括編集で公開にした。シード作成時の問題に残る）
+caseTest("IT-M15-05-113", 複製して数える("113", "1", 2));
+
+// イベント検索のポップアップの「店舗」（店舗は既存の店舗に読み替えた。シード作成時の問題に残る）
+caseTest("IT-M15-05-107", async ({ page, step, expected }) => {
+  await login(page);
+  const 店舗 = 代えた店舗.get("S-M15-05-EVT-107");
+  if (!店舗) throw new Error("店舗甲・乙を読み替えた店舗が控えられていない");
+  const [甲] = 店舗;
+  const e = await 新規を開く(page, step);
+  await step(3, async () => { await e.イベント検索ボタン.click(); await expect(e.イベント検索画面, "イベント検索の画面").toBeVisible(); });
+  await step(4, async () => {
+    note(`店舗甲は既存の店舗「${甲}」で代えた。ポップアップの検索ボタンの表示名は「検索」`);
+    await e.イベントを検索する({ イベント名: "", 店舗: 甲 });
+  });
+  await expected(async () => {
+    const rows = await e.イベント検索の結果();
+    note(`検索結果の1ページ目のイベント: ${rows.map((r) => r.名日).join("、")}`);
+    expect.soft(rows.filter((r) => r.名日 === 名("M1505-107-甲大会")).length, "イベントA「M1505-107-甲大会」の行の数").toBe(1);
+    expect(rows.some((r) => r.名日 === 名("M1505-107-乙大会")), "イベントB「M1505-107-乙大会」が表示されている").toBe(false);
+  });
+});
+
+caseTest("IT-M15-05-123", async ({ page, step, expected }) => {
+  await login(page);
+  const 店舗 = 代えた店舗.get("S-M15-05-STORE-123")?.[0];
+  if (!店舗) throw new Error("店舗「M1505-123-店舗」を読み替えた店舗が控えられていない");
+  const e = await 新規を開く(page, step);
+  await step(3, async () => { await e.イベント検索ボタン.click(); await expect(e.イベント検索画面, "イベント検索の画面").toBeVisible(); });
+  let 打った: { 入力補助: boolean; 候補: string[] } = { 入力補助: false, 候補: [] };
+  await step(4, async () => {
+    note(`店舗「M1505-123-店舗」は既存の店舗「${店舗}」で代えた`);
+    打った = await e.店舗に打つ(店舗);
+    if (!打った.入力補助) note("「店舗」の欄は入力補助（候補の一覧）の無い、ふつうの選択欄だった。欄に手を置いてキーボードで店舗名を打った");
+    else note(`打ったあとの候補: ${打った.候補.join("、")}`);
+  });
+  await step(5, async () => {
+    const 押せた = 打った.入力補助 ? await e.店舗の候補を押す(店舗) : false;
+    if (!押せた) {
+      note("表示された候補から選べなかった（候補の一覧が無い・一致する候補が無い）ため、選択欄の選択肢から店舗名を選んだ");
+      await chooseByLabel(e.イベント検索の店舗, 店舗);
+    }
+  });
+  await expected(async () => {
+    expect.soft(打った.候補, "入力に対する候補（入力補助の一覧）").toContain(店舗);
+    expect(await e.選ばれた店舗(), "ポップアップの「店舗」で選ばれている店舗").toBe(店舗);
+  });
+});
+
+// ---------------------------------------------------------------- セッションの有効期限切れ（127〜130）
+// 管理画面のセッションの有効期間は、設定を変えていなければ1440秒（シード表）。それを超える1500秒、画面を開いたまま何も操作せずに待つ。
+
+const セッションが切れるまで待つ秒 = 1500;
+async function セッションが切れるまで待つ(page: Page): Promise<void> {
+  note(`管理画面のセッションの有効期間（設定を変えていなければ1440秒）を超える${セッションが切れるまで待つ秒}秒、画面を開いたまま、ほかのタブでも管理画面を操作せずに待った`);
+  await page.waitForTimeout(セッションが切れるまで待つ秒 * 1000);
+}
+
+function 期限切れで削除(no: string, 見るもの: "メッセージ" | "遷移"): CaseBody {
+  return async ({ page, step, expected }) => {
+    test.setTimeout(50 * 60_000);
+    await login(page);
+    const e = await 検索して開く(page, step, `M1505-${no}-デッキ`);
+    await step(3, async () => { await セッションが切れるまで待つ(page); });
+    await step(4, async () => { await e.削除する(true); note(`削除を押したあとの表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}（${パス(page)}）`); });
+    await expected(async () => {
+      if (見るもの === "メッセージ") await expect(page.getByText("セッションがタイムアウトしました。もう一度やり直してください。").first(), "「セッションがタイムアウトしました。もう一度やり直してください。」の表示").toBeVisible();
+      else expect(パス(page), "遷移した画面（デッキ検索・一覧画面）").toBe(一覧のパス);
+    });
+  };
+}
+caseTest("IT-M15-05-127", 期限切れで削除("127", "メッセージ"));
+caseTest("IT-M15-05-128", 期限切れで削除("128", "遷移"));
+
+function 期限切れで複製(no: string, 見るもの: "メッセージ" | "遷移"): CaseBody {
+  return async ({ page, step, expected, notes }) => {
+    test.setTimeout(50 * 60_000);
+    await login(page);
+    const e = await 検索して開く(page, step, `M1505-${no}-デッキ`);
+    await step(3, async () => { await e.複製の画面を開く(); await e.複製回数.fill("1"); });
+    await step(4, async () => { await セッションが切れるまで待つ(page); });
+    await step(5, async () => { await e.送信する(e.複製保存ボタン); note(`「複製保存」を押したあとの表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}（${パス(page)}）`); });
+    await expected(async () => {
+      if (見るもの === "メッセージ") await expect(page.getByText("セッションがタイムアウトしました。もう一度やり直してください。").first(), "「セッションがタイムアウトしました。もう一度やり直してください。」の表示").toBeVisible();
+      else {
+        expect.soft(パス(page), "遷移した画面（このデッキのデッキ編集画面）").toBe(new URL(adminUrl(`/deck/${notes.get(`〔デッキID-M1505-${no}〕`)}/edit`)).pathname);
+        await e.読み込みを待つ();
+        expect(await e.デッキ名.inputValue(), "デッキ編集画面のデッキ名").toBe(名(`M1505-${no}-デッキ`));
+      }
+    });
+  };
+}
+caseTest("IT-M15-05-129", 期限切れで複製("129", "メッセージ"));
+caseTest("IT-M15-05-130", 期限切れで複製("130", "遷移"));
+
+// ---------------------------------------------------------------- 連携: 店頭のデッキ検索（136・138・140〜143）
+// 名前は前半（「QM1505-00n」「M15-05」）に実行の印を付けている（140 だけは正本の名前のまま。シード作成時の問題に残る）。
+
+const 該当なしの文 = "ご指定の条件に一致するデッキが見つかりませんでした。";
+
+/** デッキ検索TOPを開き、「詳細検索」のモーダルで「クリア」を押してプレイヤー名を入れ、「検索」を押す */
+async function 店頭でプレイヤー名を検索する(page: Page, プレイヤー名: string): Promise<void> {
+  note("「クリア」「検索」は、デッキ検索TOPの「詳細検索」で開くデッキ詳細検索のモーダルにある。モーダルを開いて操作した");
+  await new DeckTopPage(page).開く();
+  const m = new DeckSearchModal(page);
+  await m.開く();
+  await m.クリアする();
+  await m.入れる("player", プレイヤー名);
+  await m.検索する();
+}
+
+/** 管理画面のデッキ一覧で「新規登録」を押し、入力して「新規登録」を押す */
+async function 管理画面で新規登録する(page: Page, v: Parameters<デッキ編集画面["入力する"]>[0]): Promise<void> {
+  const l = new デッキ一覧(page);
+  await l.開く();
+  const e = await 新規登録画面を開く(page, l);
+  await e.入力する(v);
+  await e.送信する(e.新規登録ボタン);
+  note(`登録後の表示: ${[...await e.成功の帯(), ...await e.警告(), ...await e.エラーの帯()].join(" / ")}（${パス(page)}）`);
+}
+
+caseTest("IT-M15-05-136", async ({ page, step, expected }) => {
+  page.setDefaultTimeout(60_000);
+  const 選手 = QM名("QM1505-001-選手");
+  await step(1, async () => { await 店頭でプレイヤー名を検索する(page, 選手); });
+  await step(2, async () => {
+    const r = await 一覧を読む(page);
+    expect.soft(r.該当なし, "登録前の一覧の領域の案内").toBe(該当なしの文);
+    expect.soft(r.行.map((x) => x.プレイヤー), "登録前の一覧の行").toEqual([]);
+  });
+  await step(3, async () => { await login(page, M1505_QM); });
+  await step(4, async () => {
+    await 管理画面で新規登録する(page, {
+      デッキ種別: "event", フォーマット: QM名("M15-05-フォーマット"), アーキタイプ: QM名("M15-05-型"), 公開状態: "公開", プレイヤー名: 選手,
+      イベント名日: QM名("QM1505-001-大会"), イベント名英: QM名("QM1505-001-Event"), 開催日: "2025/03/10 10:00", 順位: "1", 成績: QM名("QM1505-001-成績"), 参加人数: "24",
+    });
+  });
+  let r: Awaited<ReturnType<typeof 一覧を読む>> = { 行: [], 該当なし: "" };
+  await step(5, async () => { await 店頭でプレイヤー名を検索する(page, 選手); r = await 一覧を読む(page); });
+  await expected(async () => {
+    const hit = r.行.filter((x) => x.プレイヤー === 選手);
+    expect(hit.length, `一覧のプレイヤー「${選手}」の行の数`).toBe(1);
+    expect.soft(hit[0]?.アーキタイプ, "アーキタイプ").toBe(`${QM名("M15-05-型")}/${rc("QM1505-Type")}`);
+    expect.soft(hit[0]?.大会名, "大会名").toBe(QM名("QM1505-001-大会"));
+    expect.soft(hit[0]?.成績, "成績").toBe(QM名("QM1505-001-成績"));
+    expect.soft(hit[0]?.参加人数, "参加人数").toBe("24");
+    expect.soft(hit[0]?.開催日, "開催日").toBe("2025/03/10");
+  });
+});
+
+caseTest("IT-M15-05-138", async ({ page, step, expected, notes }) => {
+  page.setDefaultTimeout(60_000);
+  const 選手 = QM名("QM1505-003-選手");
+  const id = notes.get("〔デッキID-M1505-003〕");
+  await step(1, async () => { await 店頭でプレイヤー名を検索する(page, 選手); });
+  await step(2, async () => {
+    const r = await 一覧を読む(page);
+    expect.soft(r.行.filter((x) => x.プレイヤー === 選手).length, `変更前の一覧のプレイヤー「${選手}」の行の数`).toBe(1);
+  });
+  await step(3, async () => { await login(page, M1505_QM); });
+  const e = await デッキIDで開く(page, step, id, 4);
+  await step(6, async () => {
+    await chooseByLabel(e.公開状態, "非公開");
+    await e.送信する(e.更新ボタン);
+    note(`更新後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`);
+  });
+  let r: Awaited<ReturnType<typeof 一覧を読む>> = { 行: [], 該当なし: "" };
+  await step(7, async () => { await 店頭でプレイヤー名を検索する(page, 選手); r = await 一覧を読む(page); });
+  await expected(async () => {
+    expect.soft(r.該当なし, "一覧の領域の案内").toBe(該当なしの文);
+    expect(r.行.some((x) => x.プレイヤー === 選手), `一覧にプレイヤー「${選手}」の行が表示されている`).toBe(false);
+  });
+});
+
+caseTest("IT-M15-05-140", async ({ page, step, expected }) => {
+  page.setDefaultTimeout(60_000);
+  const 選手 = "QM1505-005-選手";
+  const 開く = async () => {
+    const top = new DeckTopPage(page);
+    await top.開く();
+    const st = await new OthersListPage(page).開く(top);
+    note(`その他デッキ一覧の応答: HTTP ${st}`);
+  };
+  await step(1, async () => { await 開く(); });
+  await step(2, async () => {
+    const r = await 一覧を読む(page);
+    expect.soft(r.該当なし, "登録前の一覧の領域の案内").toBe(該当なしの文);
+    expect.soft(r.行.length, "登録前の一覧の行の数").toBe(0);
+  });
+  await step(3, async () => { await login(page, M1505_QM); });
+  await step(4, async () => {
+    await 管理画面で新規登録する(page, {
+      デッキ種別: "event", フォーマット: "QM1505-005-フォーマット", アーキタイプ: "QM1505-005-型", 公開状態: "公開", プレイヤー名: 選手,
+      イベント名日: "QM1505-005-大会", イベント名英: "QM1505-005-Event", 開催日: "2025/03/10 10:00", 順位: "1", 成績: "QM1505-005-成績", 参加人数: "30",
+    });
+  });
+  let r: Awaited<ReturnType<typeof 一覧を読む>> = { 行: [], 該当なし: "" };
+  await step(5, async () => { await 開く(); r = await 一覧を読む(page); });
+  await expected(async () => {
+    const hit = r.行.filter((x) => x.プレイヤー === 選手);
+    expect(hit.length, `その他デッキ一覧のプレイヤー「${選手}」の行の数`).toBe(1);
+    expect.soft(hit[0]?.アーキタイプ, "アーキタイプ").toBe("QM1505-005-型/QM1505-005-Type");
+    expect.soft(hit[0]?.大会名, "大会名").toBe("QM1505-005-大会");
+    expect.soft(hit[0]?.成績, "成績").toBe("QM1505-005-成績");
+    expect.soft(hit[0]?.参加人数, "参加人数").toBe("30");
+    expect.soft(hit[0]?.開催日, "開催日").toBe("2025/03/10");
+  });
+});
+
+/** 指定の時刻から秒数が過ぎるまで待つ（キャッシュの保持時間が過ぎるのを待つ） */
+async function 時刻から待つ(page: Page, 起点: number, 秒: number, 何から: string): Promise<void> {
+  const rest = 起点 + 秒 * 1000 - Date.now();
+  note(`${何から}（${new Date(起点).toISOString()}）から${秒}秒が過ぎるまで、さらに${Math.max(0, Math.ceil(rest / 1000))}秒待った`);
+  if (rest > 0) await page.waitForTimeout(rest);
+}
+
+/** メタゲーム一覧の行から、アーキタイプ名ごとのデッキ数・使用率を引く */
+const 行の値 = (rows: { 名前: string; デッキ数: string; 使用率: string }[], 名前: string) => rows.find((x) => x.名前 === 名前);
+
+caseTest("IT-M15-05-141", async ({ page, step, expected, notes }) => {
+  test.setTimeout(100 * 60_000);
+  page.setDefaultTimeout(60_000);
+  const fid = notes.get("〔フォーマットID-M1505-006〕");
+  const 甲 = QM名("QM1505-006-型甲"), 乙 = QM名("QM1505-006-型乙");
+  const m = new MetagamePage(page);
+  let 起点 = 0;
+  await step(1, async () => { await m.開く(fid); await m.読み込みを待つ(); 起点 = Date.now(); });
+  await step(2, async () => {
+    const rows = await m.行();
+    expect.soft(`${行の値(rows, 甲)?.デッキ数}・${行の値(rows, 甲)?.使用率}`, `登録前の「${甲}」のデッキ数・使用率`).toBe("1・50.00%");
+    expect.soft(`${行の値(rows, 乙)?.デッキ数}・${行の値(rows, 乙)?.使用率}`, `登録前の「${乙}」のデッキ数・使用率`).toBe("1・50.00%");
+  });
+  await step(3, async () => { await login(page, M1505_QM); });
+  await step(4, async () => {
+    await 管理画面で新規登録する(page, {
+      デッキ種別: "event", フォーマット: QM名("QM1505-006-フォーマット"), アーキタイプ: 甲, 公開状態: "公開", プレイヤー名: QM名("QM1505-006-選手丙"),
+      イベント名日: QM名("QM1505-006-大会"), イベント名英: QM名("QM1505-006-Event"), 開催日: 五日前の10時(), 順位: "3", 成績: QM名("QM1505-006-成績丙"), 参加人数: "20",
+    });
+  });
+  await step(5, async () => { await 時刻から待つ(page, 起点, 3601, "手順1でメタゲーム一覧を表示した時刻"); });
+  let rows: Awaited<ReturnType<MetagamePage["行"]>> = [];
+  await step(6, async () => { await m.開く(fid); await m.読み込みを待つ(); rows = await m.行(); });
+  await expected(async () => {
+    expect.soft(行の値(rows, 甲)?.デッキ数, `「${甲}」のデッキ数`).toBe("2");
+    expect.soft(行の値(rows, 甲)?.使用率, `「${甲}」の使用率`).toBe("66.67%");
+    expect.soft(行の値(rows, 乙)?.デッキ数, `「${乙}」のデッキ数`).toBe("1");
+    expect(行の値(rows, 乙)?.使用率, `「${乙}」の使用率`).toBe("33.33%");
+  });
+});
+
+caseTest("IT-M15-05-142", async ({ page, step, expected, notes }) => {
+  test.setTimeout(100 * 60_000);
+  page.setDefaultTimeout(60_000);
+  const fid = notes.get("〔フォーマットID-M1505-007〕");
+  const カード = QM名("QM1505-007-カード");
+  const rk = new UsageRankingPage(page);
+  let 起点 = 0;
+  await step(1, async () => { await new MetagamePage(page).開く(fid); await rk.入口を押す(); });
+  await step(2, async () => {
+    await rk.切替を押す("スペル");
+    起点 = Date.now();
+    const rows = await rk.件を読む("スペル");
+    expect.soft(`${rows[0]?.名前}・${rows[0]?.枚数}`, "登録前のスペルのランキングの1位（カード名・枚数）").toBe(`${カード}・4`);
+  });
+  await step(3, async () => { await login(page, M1505_QM); });
+  await step(4, async () => {
+    await 管理画面で新規登録する(page, {
+      デッキ種別: "event", フォーマット: QM名("QM1505-007-フォーマット"), アーキタイプ: QM名("QM1505-007-型"), 公開状態: "公開", プレイヤー名: QM名("QM1505-007-選手乙"),
+      イベント名日: QM名("QM1505-007-大会"), イベント名英: QM名("QM1505-007-Event"), 開催日: 五日前の10時(), 順位: "2", 成績: QM名("QM1505-007-成績乙"), 参加人数: "20",
+      メイン: `3 ${カード}`,
+    });
+  });
+  await step(5, async () => { await 時刻から待つ(page, 起点, 3601, "手順2でスペルのランキングを表示した時刻"); });
+  let rows: Awaited<ReturnType<UsageRankingPage["件を読む"]>> = [];
+  await step(6, async () => {
+    await 採用枚数ランキングを開く(page, fid);
+    await rk.読み込みを待つ();
+    await rk.切替を押す("スペル");
+    rows = await rk.件を読む("スペル");
+  });
+  await expected(async () => {
+    expect.soft(rows[0]?.名前, "スペルのランキングの1位のカード").toBe(カード);
+    expect(rows[0]?.枚数, `1位（${カード}）の枚数`).toBe(7);
+  });
+});
+
+caseTest("IT-M15-05-143", async ({ page, step, expected }) => {
+  test.setTimeout(100 * 60_000);
+  page.setDefaultTimeout(60_000);
+  const fmt = QM名("QM1505-008-フォーマット");
+  const 甲 = QM名("QM1505-008-型甲"), 乙 = QM名("QM1505-008-型乙");
+  const top = new DeckTopPage(page);
+  const 数 = (a: { 名前: string; デッキ数: string }[], 名前: string) => a.find((x) => x.名前 === 名前)?.デッキ数;
+  let 起点 = 0;
+  await step(1, async () => {
+    await top.開く();
+    起点 = Date.now();
+    const a = await top.アーキタイプ(fmt);
+    expect.soft(数(a, 甲), `登録前の「${甲}」のデッキ数`).toBe("デッキ数：1");
+    expect.soft(数(a, 乙), `登録前の「${乙}」のデッキ数`).toBe("デッキ数：1");
+  });
+  await step(2, async () => { await login(page, M1505_QM); });
+  await step(3, async () => {
+    await 管理画面で新規登録する(page, {
+      デッキ種別: "event", フォーマット: fmt, アーキタイプ: 甲, 公開状態: "公開", プレイヤー名: QM名("QM1505-008-選手丙"),
+      イベント名日: QM名("QM1505-008-大会"), イベント名英: QM名("QM1505-008-Event"), 開催日: 五日前の10時(), 順位: "3", 成績: QM名("QM1505-008-成績丙"), 参加人数: "20",
+    });
+  });
+  await step(4, async () => { await 時刻から待つ(page, 起点, 3601, "手順1でデッキ検索TOPを表示した時刻"); });
+  let a: { 名前: string; デッキ数: string }[] = [];
+  await step(5, async () => { await top.開く(); a = await top.アーキタイプ(fmt); });
+  await expected(async () => {
+    expect.soft(数(a, 甲), `「${fmt}」のメタゲームの区画の「${甲}」のデッキ数`).toBe("デッキ数：2");
+    expect(数(a, 乙), `「${fmt}」のメタゲームの区画の「${乙}」のデッキ数`).toBe("デッキ数：1");
+  });
+});
 
