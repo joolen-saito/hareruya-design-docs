@@ -252,7 +252,7 @@ const 仮会員設定の戻し: 戻し[] = [];
  * 仮会員設定を前提の値にする。いまの値が同じなら書き換えない。共有の環境では書き換えずに止める。
  * 書き換えたら、範囲（ケースの終わり／実行の最後）で元の値へ戻す（仮会員設定を戻す）。
  */
-async function 仮会員設定を(browser: Browser, 有効: boolean, 範囲: 戻し["範囲"], issue: (m: string) => void): Promise<void> {
+export async function 仮会員設定を(browser: Browser, 有効: boolean, 範囲: 戻し["範囲"], issue: (m: string) => void): Promise<void> {
   const 名 = (v: boolean) => (v ? "有効" : "無効");
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
