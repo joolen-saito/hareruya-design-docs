@@ -4,6 +4,7 @@
  * 「店舗で、商品コードが分割元・結合先・分割先・結合元のどれかに出てくる在庫分割結合」を探す照会だけを足す。
  */
 import { query } from "../lib/db";
+import { writeTestData } from "../lib/db_write";
 import { 在庫分割結合, 明細 } from "./m04_13_split_join";
 
 export type 在庫分割結合と明細 = 在庫分割結合 & { 明細: 明細[] };
@@ -41,4 +42,24 @@ export function 店舗の在庫数(code: string, storeId: string, location: numb
      where pc.product_code = $1 and ps.base_info_id = $2::int and ps.stock_location_id = $3::int`, [code, storeId, location]);
   if (rows.length > 1) throw new Error(`商品コード ${code}・店舗ID ${storeId}・在庫区分 ${location} の在庫が ${rows.length} 件ある`);
   return rows.length ? Number(rows[0].stock) : null;
+}
+
+/**
+ * シードの準備（依頼者の承認 2026-11-10「印つきデータは何でも」）: E2E が作った実行の印つきの商品の、店舗ID の店舗・在庫区分の
+ * 在庫数を書き換える（画面の在庫編集では指定できない値のため）。対象の行は、商品コードが印を含む1行だけ。
+ */
+export function 印つき商品の在庫数を書き換える(code: string, storeId: string, location: number, stock: number, mark: string, reason: string): number {
+  return writeTestData({
+    理由: reason,
+    sql: `update dtb_product_stock ps set stock = $1::int
+            from dtb_product_class pc
+           where pc.id = ps.product_class_id and pc.product_code = $2 and ps.base_info_id = $3::int and ps.stock_location_id = $4::int`,
+    params: [stock, code, storeId, location],
+    対象の確かめ: `select pc.product_code as code
+                     from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id
+                    where pc.product_code = $1 and ps.base_info_id = $2::int and ps.stock_location_id = $3::int`,
+    確かめのparams: [code, storeId, location],
+    印: mark,
+    最大行数: 1,
+  });
 }

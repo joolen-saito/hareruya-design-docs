@@ -18,7 +18,7 @@
  * - 承認権限なしの権限: 権限管理の表で「承認権限」のチェックが外れている既存の権限を使う（権限のマスターに行を足さない）。
  * - 在庫の入庫: 正本の「在庫変更CSV登録」の代わりに、在庫検索一覧から開く在庫編集で、同じ入庫/その他・試験データ準備・増減数・
  *   仕入単価で登録し、別の承認者が在庫編集承認一覧で承認する（M04-02・M04-21 のシードと同じ部品）。
- * - 受信箱: 開発環境に試験用の受信箱が無い。受信メールを確かめないケース（013〜015・041・045・075・078・081）は、受信箱の用意を省く。
+ * - 受信箱: 開発環境に試験用の受信箱が無い。受信メールを確かめないケース（013〜015・041・045・046・075・078・081）は、受信箱の用意を省く。
  * - パスワード: 画面の入力規則（半角の英字と数字を含む半角の記号・英数字）に合わない正本のパスワードは、規則に合う代わりの値で登録する。
  */
 import fs from "node:fs";
@@ -36,6 +36,7 @@ import { countProductsByCode } from "../pages/admin/m04_13_setup";
 import { SplitJoinListPage } from "../pages/admin/m04_13_split_join";
 import { approveRows, readSupplyGoodsCategoryId, uploadGoodsLines } from "../pages/admin/m04_17_seed_ops";
 import { approvalRows, fillStockEdit, searchApprovals, searchStockByCode, stockInRow, submitStockEdit } from "../pages/admin/m04_02_rc_stock";
+import { 印つき商品の在庫数を書き換える } from "../db/m04_23_split_join_csv";
 import { authoritiesWithoutApproval, readDepartmentNames, stockChangeCsvZoneLabels, tenantIdExists } from "../pages/admin/m04_23_split_join_csv";
 
 // ================================================================ 共有のシード
@@ -233,6 +234,8 @@ type Prod = {
   /** 正本の商品名（無ければ「M0423商品」＋商品コード） */
   name?: string;
   ec?: number; sm?: number;
+  /** 画面で指定できない在庫数を、DBで書き換えて設定する（在庫区分と在庫数） */
+  db?: [Zone, number];
   /** 買取価格（無ければ10） */
   buy?: string;
 };
@@ -343,9 +346,20 @@ function defineCase(seedId: string, spec: CaseSpec): void {
       if (p.ec) await stockIn(browser, issue, { 店名: store.店名, code, zone: "EC-CUBE", qty: p.ec, unit: spec.unit ?? 0, reason: spec.reason, reg: spec.reg, app: spec.app });
       if (p.sm) await stockIn(browser, issue, { 店名: store.店名, code, zone: "スマレジ", qty: p.sm, unit: spec.unit ?? 0, reason: spec.reason, reg: spec.reg, app: spec.app });
     }
+    for (const p of spec.products.filter((x) => x.db)) {
+      const [zone, qty] = p.db!;
+      const code = codes.get(p.code)!;
+      const n = 印つき商品の在庫数を書き換える(code, store.id, zone === "EC-CUBE" ? 1 : 2, qty, RUN_MARK, `${seedId}: ${code} の${zone}在庫数を ${qty} にする（画面で指定できない値）`);
+      if (n !== 1) throw new Error(`${code} の${zone}在庫の書き換えが ${n} 行`);
+      issue(`DBで在庫数を${qty}に設定した（${code}・${store.店名}・${zone}。正本の「画面で指定できないためDBへ直接設定する」。実行の印つきの商品の在庫の行だけを書き換えた）`);
+      await withAdminSession(browser, (spec.reg ?? REGISTRANT).account, async (page) => {
+        const list = await searchStockByCode(page, { 商品コード: code, 店舗: store.店名, 在庫区分: zone });
+        expect(await stockInRow(list.row(code, store.店名, zone)), `${code} の ${store.店名}・${zone} の在庫は ${qty}`).toBe(qty);
+      });
+    }
     await withAdminSession(browser, (spec.reg ?? REGISTRANT).account, async (page) => {
       // 入庫しない商品の在庫が0であること
-      for (const p of spec.products.filter((x) => !x.ec)) {
+      for (const p of spec.products.filter((x) => !x.ec && !(x.db && x.db[0] === "EC-CUBE"))) {
         const code = codes.get(p.code)!;
         const list = await searchStockByCode(page, { 商品コード: code, 店舗: store.店名, 在庫区分: "EC-CUBE" });
         expect(await stockInRow(list.row(code, store.店名, "EC-CUBE")), `${code} の ${store.店名}・EC-CUBE の在庫は0`).toBe(0);
@@ -422,6 +436,16 @@ defineCase("S-M04-23-CASE-043", {
   csv: join("join_code_255-043.csv", [L043D, "1", L043S, "2", "1"]),
 });
 defineCase("S-M04-23-CASE-045", { caseNo: "045", storeLabel: "〔店舗ID-M0423-045〕", store: "A", products: sp(), approver: apr1("045"), csv: split("split_quantity_min-045.csv", r("410001,0,410002,0")) });
+defineCase("S-M04-23-CASE-046", {
+  caseNo: "046", storeLabel: "〔店舗ID-M0423-046〕", store: "A", approver: apr1("046"),
+  products: [{ code: "410010", db: ["EC-CUBE", 999999999] }, { code: "410011" }],
+  csv: split("split_quantity_max-046.csv", r("410010,999999999,410011,999999999")),
+});
+defineCase("S-M04-23-CASE-051", {
+  caseNo: "051", storeLabel: "〔店舗ID-M0423-051〕", store: "A",
+  products: [{ code: "420010" }, { code: "420011", db: ["スマレジ", 999999999] }],
+  csv: join("join_quantity_max-051.csv", r("420010,999999999,420011,2,999999999")),
+});
 defineCase("S-M04-23-CASE-050", { caseNo: "050", storeLabel: "〔店舗ID-M0423-050〕", store: "A", products: jp(), csv: join("join_quantity_min-050.csv", r("420001,1,420002,2,1")) });
 
 // ---- ログアウトしたセッションでの送信 ----
