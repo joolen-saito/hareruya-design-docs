@@ -5,7 +5,8 @@
  *   画面に出ない番号をDBの参照で読んで控える（書き込みはしない。F03-07 と同じ扱い）。メールアドレスの前半に実行の印を付ける（依頼者決定 2026-10-28）。
  * - 商品（NAME・BREADCRUMB・HOME・SINGLE）: グッズ商品CSV登録で1行取り込み、商品規格を公開にする（F03-07 の部品）。商品コード・商品名に実行の印を付ける。
  *   入荷通知: 会員でログインして商品詳細の規格の「入荷通知」を押す。通知IDは画面に出ないので、DBの参照で読んで控える。
- * - 実装しないシード: カード商品（カード管理の登録・カードの指定）や、まとめて入荷通知（カード商品の詳細にだけある）、入荷通知登録上限数（共有の設定）を要するもの。
+ * - カード商品・まとめて入荷通知・複数商品を使うシードは seeds/f06-08-card.ts（定義は seeds/f06-08-defs.ts）。
+ * - 入荷通知登録上限数（共有の設定）は書き換えず、S-F06-08-LIMIT がいまの値が20であることを読んで確かめる。
  */
 import { プレイヤーID, 規格の依頼ID } from "../db/f03_07";
 import { available } from "../lib/db";
@@ -17,7 +18,7 @@ export const mailOf = (前半: string): string => markedMail(前半);
 export const passwordOf = (n: string): string => `F0608-Passw0rd-${n}!`;
 
 /** 会員を作り、会員ID・プレイヤーIDを控える。ログイン用のメール・パスワードを返す */
-async function 会員(browser: import("@playwright/test").Browser, notes: import("../lib/notes").Notes, n: string, 前半: string, 名: string, パスワード: string): Promise<{ mail: string; password: string; id: string }> {
+export async function 会員(browser: import("@playwright/test").Browser, notes: import("../lib/notes").Notes, n: string, 前半: string, 名: string, パスワード: string): Promise<{ mail: string; password: string; id: string }> {
   const id = await 本会員を作る(browser, { 姓: "晴屋", 名, セイ: "ハレヤ", メイ: "シケン", 前半, パスワード });
   notes.set(`〔会員ID-F0608-${n}〕`, id);
   const pid = available ? プレイヤーID(id) : "（DB確認なし）";
@@ -56,10 +57,9 @@ function 通知1件(seedId: string, n: string, 前半: string, 名: string, 商�
 通知1件("S-F06-08-SINGLE-032", "032", "f0608_single-032", "単品-032", "SINGLE-F0608-032", "テスト単品通知-032", "Passw0rd-F0608032");
 
 // ---- 共有の設定・管理者・マスタ（ケースの使用シードに並ぶもの） ----
-import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { withAdminSession } from "../lib/session";
-import { readArrivalMax, setArrivalMax } from "../pages/admin/f03_07_restock";
+import { readArrivalMax } from "../pages/admin/f03_07_restock";
 import { ensureMemberAdmin } from "../pages/admin/f06_masters";
 
 export const ADM = { loginId: "f0608_admin", password: "Passw0rd!F0608ADM" };
@@ -71,19 +71,9 @@ defineSeed("S-F06-08-MASTER", async () => {
   reportSeedIssue("S-F06-08-MASTER", "言語JP・EN とカード状態NM・SP のマスタは、手元の環境に既にある値を参照するだけで、確認の操作はしていない（シード表は無ければ登録すると定める）");
 });
 
-// 入荷通知登録上限数（共有の設定）。ケースの開始時に20にし、終わったら控えた値へ戻す
-let 前の上限: string | null = null;
-defineSeed("S-F06-08-LIMIT", async () => { /* 値の設定と戻しは、ケースの開始時と終了時に 上限を20にする()・上限を戻す() で行う */ });
-export async function 上限を20にする(browser: Browser): Promise<void> {
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    if (前の上限 === null) 前の上限 = await readArrivalMax(page);
-    await setArrivalMax(page, "20");
-  });
-}
-export async function 上限を戻す(browser: Browser): Promise<string> {
-  if (前の上限 === null) return "";
-  const v = 前の上限;
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => { await setArrivalMax(page, v); });
-  const now = await withAdminSession(browser, SETUP_ADMIN, (page) => readArrivalMax(page));
-  return now === v ? "" : `入荷通知登録上限数を ${v} に戻したが、画面の値は ${now}`;
-}
+// 入荷通知登録上限数（共有の設定）。書き換えない。いまの値を読み、20でなければシードを止める（依頼者方針 2026-11-10: 共有の設定は書き換えて戻さない）
+defineSeed("S-F06-08-LIMIT", async ({ browser }) => {
+  const v = await withAdminSession(browser, SETUP_ADMIN, (page) => readArrivalMax(page));
+  if (v !== "20") throw new Error(`入荷通知登録上限数（共有の設定）がいま ${v}。このシードの前提は20（書き換えない。管理画面の追加システム設定で値を20にしてから流す）`);
+  reportSeedIssue("S-F06-08-LIMIT", "入荷通知登録上限数は共有の設定なので書き換えず、いまの値が20であることを画面で読んで確かめた");
+});
