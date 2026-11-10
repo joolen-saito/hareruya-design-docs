@@ -31,9 +31,16 @@ export const 管理画面で本会員にした注記 = "本登録のメールを
 export async function 管理画面で本会員にする(browser: Browser, メール: string): Promise<{ 会員ID: string; 前の状態: string }> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    await searchCustomer(page, メール);
-    const id = await resultCustomerId(page, メール);
-    if (!id) throw new Error(`会員 ${メール} が管理画面の会員一覧で1件に定まらない`);
+    // 共有の開発環境では、フロントで登録した直後の会員が会員一覧の検索にすぐ出ないことがある（2026-11-10 の開発環境の実行）。
+    // 見つからないときは間をおいて検索し直す（最大で約1分）
+    let id: string | null = null;
+    for (let i = 0; ; i++) {
+      await searchCustomer(page, メール);
+      id = await resultCustomerId(page, メール);
+      if (id || i >= 5) break;
+      await page.waitForTimeout(10_000);
+    }
+    if (!id) throw new Error(`会員 ${メール} が管理画面の会員一覧で1件に定まらない（約1分おいて検索し直しても同じ）`);
     await openEditFromResult(page, メール);
     const ed = new M08CustomerEditPage(page);
     const before = await ed.選択中("status");

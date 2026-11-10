@@ -9,7 +9,7 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { EntryListPage, 結果の行, プレイヤーを決定する, プレイヤーを検索する } from "../../pages/admin/m13_06_entry_list";
-import { M1306_ADMIN, イベント057, イベント名064, デッキだけの会員, 新規参加者, 支払方法の並び, 申込状況の並び } from "../../seeds/m13-06";
+import { M1306_ADMIN, イベント057, イベント名064, デッキだけの会員, 新規参加者, 支払方法の並び, 申込状況の並び, 読み替えた開催日 } from "../../seeds/m13-06";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -23,7 +23,7 @@ async function ログインして開く(page: CaseCtx["page"]): Promise<EntryLis
   return new EntryListPage(page);
 }
 async function 開始時間の注記(list: EntryListPage): Promise<void> {
-  note(`開始時間(From)は初期表示の「${await list.開始時間From.inputValue()}」のまま検索した（手順に変える指示が無い）。シードの日程の開催日は 2026-09-10 前後`);
+  note(`開始時間(From)は初期表示の「${await list.開始時間From.inputValue()}」のまま検索した（手順に変える指示が無い）。シードの日程の開催日はシード表の 2026-09-10 前後を、実行した日以後になるよう年だけ読み替えた（${読み替えた開催日("2026-09-10 10:00").slice(0, 10)} 前後）`);
 }
 /** イベント名を入れ、検索種別を選んで検索する（店舗・開始時間は初期表示のまま） */
 async function 名前で検索する(list: EntryListPage, 語: string, 種別: "イベント申込を検索" | "デッキ登録を検索"): Promise<void> {
@@ -400,7 +400,10 @@ caseTest("IT-M13-06-064", async ({ page, step, expected }) => {
     expect.soft(rows[0]?.プレイヤー欄のリンク数, "プレイヤー名・デッキ登録状況の欄のリンクの数（リンクではないラベル）").toBe(0);
     expect.soft(rows[0]?.イベント欄 ?? "", "イベント名").toContain(イベント名064);
     expect.soft(rows[0]?.イベント欄 ?? "", "店舗").toContain("新宿店");
-    expect.soft(rows[0]?.イベント欄 ?? "", "開催日").toContain("2026/09/10");
+    // 開催日はシードで読み替えた日（シード表の 2026-09-10 の年だけを実行した日以後へずらした日）
+    const 開催日 = 読み替えた開催日("2026-09-10 10:00").slice(0, 10).replace(/-/g, "/");
+    if (開催日 !== "2026/09/10") note(`期待結果の開催日「2026年9月10日」は、シードで読み替えた開催日「${開催日}」として確かめた`);
+    expect.soft(rows[0]?.イベント欄 ?? "", "開催日").toContain(開催日);
   });
 });
 

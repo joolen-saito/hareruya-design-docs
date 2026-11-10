@@ -425,12 +425,19 @@ caseTest("IT-M13-12-035", async ({ page, browser, step, expected, capture }) => 
     const f = new EntryNewPage(B.page);
     await step(3, async () => {
       const s = new EntrySearchPage(B.page);
-      await s.開く();
       note("開催日(From)の初期値（実行日）はそのまま、店舗は初期表示（QK連携店舗）のままで検索した");
-      await s.検索イベント名.fill(QKイベント名());
-      await s.検索する();
       const link = B.page.locator("table.table tbody tr").filter({ hasText: QKイベント名() }).getByRole("link", { name: "新規登録" });
-      const n = await link.count();
+      // 共有の開発環境では、登録した直後のイベントが検索結果にすぐ出ないことがある。0件のときは間をおいて検索し直す（最大で約1分）
+      let n = 0;
+      for (let i = 0; ; i++) {
+        await s.開く();
+        await s.検索イベント名.fill(QKイベント名());
+        await s.検索する();
+        n = await link.count();
+        if (n === 1 || i >= 5) break;
+        await B.page.waitForTimeout(10_000);
+      }
+      if (n !== 1) note(`検索結果に新規登録が ${n} 件だった（約1分おいて検索し直しても同じ）`);
       if (n !== 1) throw new Error(`イベント申込登録の検索結果に、イベント「${QKイベント名()}」の日程の新規登録が ${n} 件（1件のはず）。結果: ${整える(await B.page.locator("table.table, .c-contentsArea").first().innerText()).slice(0, 200)}`);
       await Promise.all([B.page.waitForURL(/\/entry_registration\/new\/\d+$/, { waitUntil: "load" }), link.click()]);
       await f.読み込みを待つ();

@@ -6,6 +6,7 @@
  *   「店舗オーナー」は所属店舗の店舗しか見えず（DBの行の制限）、013 の「大阪店は見えるが編集できない」状態を作れないため。
  * - S-M13-13-MASTER: 投入方法はDBシード。依頼者の方針（2026-11-09。既にある店舗・マスタ・支払方法を用意するだけのDBシードは、
  *   画面でその存在を確かめる形で代えてよい）により、店舗・選択肢・支払方法が画面に出ることを確かめる。代えたことはシード作成時の問題として残す。
+ *   店舗「トーナメントセンター 東京」が無い環境（共有の開発環境）では、店舗登録画面で同じ名前の店舗を作って読み替える（2026-11-10。注記に残す）。
  *   会場（TC 東京）は設計書（0214 sheet-20 L0047「2026/6/11 会場は不要のため削除」）で項目が無くなり、画面にも無いので確かめない。
  * - S-M13-13-CSV-SETTING・S-M13-13-RI-CSVSET: CSV取込の区切り文字は管理画面に設定項目が無いアプリの設定。書き換えず、カンマであることを確かめる（違えば止める）。
  *   セミコロンに設定する 027 は、設定ファイルの書き換えが要るので実装しない。
@@ -25,7 +26,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { SETUP_ADMIN, STATE_DIR } from "../config/env";
+import { SETUP_ADMIN, SHARED_ENV, STATE_DIR } from "../config/env";
 import { CSV入出力設定 } from "../lib/app_config";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
@@ -97,8 +98,22 @@ const 設計書の44項目 = [
 
 const M1313_ADMIN_権限 = "モールオペレーター";
 
+/**
+ * 店舗「トーナメントセンター 東京」が無い環境（共有の開発環境）では、店舗登録画面で同じ名前の店舗を作って読み替える
+ * （テストデータは自作のデータへ読み替えてよい。チームの手順）。手元の環境のように、すでにあればそれを使う。
+ * 作ったことはシードの注記に残す（項目表の備考に書く）。
+ */
+async function TC東京を用意する(page: import("@playwright/test").Page, issue: (m: string) => void): Promise<void> {
+  if ((await 所属店舗の選択肢(page)).includes(TC東京)) return;
+  const id = await ensureTenant(page, {
+    店名: TC東京, 店名カナ: "トーナメントセンタートウキョウ", 店名英語: "Tournament Center Tokyo", 支店URL: "m1313tctokyo", 店名略称3文字: "TC東", ショップ名略称: TC東京,
+  }, issue);
+  issue(`店舗「${TC東京}」が無い環境なので（シード表の投入方法はDBシード）、店舗登録画面で同じ名前の店舗を登録して読み替えた（店舗ID ${id}）`);
+}
+
 defineSeed("S-M13-13-ADM", async ({ browser, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    await TC東京を用意する(page, (m) => reportSeedIssue(seed.シードID, m));
     try {
       const 名前 = "M13-13試験管理者";
       // 前に「店舗オーナー」で登録したメンバーが残っていれば、権限だけ画面で変える
@@ -124,6 +139,12 @@ defineSeed("S-M13-13-ADM", async ({ browser, seed }) => {
 function defineCommaSettingSeed(seedId: string): void {
   defineSeed(seedId, async () => {
     // 管理画面に設定項目が無い。設定を書き換えず、取込の区切り文字がカンマであることだけを確かめる（違えば止める）
+    if (SHARED_ENV) {
+      // 共有の環境ではアプリの設定値を読む手段が無い。止めずに、確かめられなかったことを注記に残す（取込はカンマ区切りのファイルで行うので、
+      // 区切り文字が違えば取込そのものが失敗し、ケースは期待結果で落ちる）
+      reportSeedIssue(seedId, "共有の環境ではアプリの設定値を読めないため、CSV取込の区切り文字が既定（カンマ）であることは確かめていない。取込はカンマ区切りのファイルで行った");
+      return;
+    }
     const got = CSV入出力設定().取込区切り文字;
     if (got !== ",") throw new Error(`${seedId}: CSV取込の区切り文字が「${got}」（シード表はカンマ）。設定ファイルは書き換えない決まりなので止める`);
   });
@@ -202,6 +223,7 @@ export const クレジットカード支払 = "クレジットカード決済";
 defineSeed("S-M13-13-MASTER", async ({ browser, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    await TC東京を用意する(page, issue);
     const missing: string[] = [];
     const 店舗 = await 所属店舗の選択肢(page);
     for (const n of [TC東京, "大阪店"]) {

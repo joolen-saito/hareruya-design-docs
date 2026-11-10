@@ -106,11 +106,37 @@ const 英名 = (n: string) => `Seed ${n} ${RUN_MARK}`;
 const イベント = (名日: string, 名英: string, 店舗: string, over: EventInput = {}): EventInput => ({
   イベント名日: 名日, イベント名英: 名英, 店舗, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0", ...over,
 });
-/** 受付時間 09:00〜09:30、デッキ登録なし。オンライン受付ありなら 2026-08-01 00:00〜2026-08-31 00:00 */
-const 日程 = (開始時間: string, オンライン = true): ScheduleInput => ({
-  開始時間, 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false,
-  ...(オンライン ? { オンライン受付: { 開始: "2026-08-01 00:00", 終了: "2026-08-31 00:00" } } : {}),
-});
+/**
+ * シード表の開催日（2026-09-10 前後）の読み替え。
+ * イベント申込一覧の開始時間(From)の初期値は画面を開いた日なので、実行した日より前の開催日の申込は、
+ * 開始時間(From)を初期表示のまま検索するケースで出ない（シード表を作った時点では先の日付だった）。
+ * テストデータは自作のデータへ読み替えてよい（チームの手順）ので、実行した日より前なら、月日・時刻はそのままに、
+ * 実行した日以後になるまで年を1年ずつ後ろへずらす。ずらした年数は、オンライン受付の期間にも同じだけ足す。
+ * 読み替えたことはシードの注記に残す（項目表の備考に書く）。
+ */
+const 今日の0時 = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); })();
+export function 開催日の年のずれ(開始時間: string): number {
+  const [y, mo, d] = 開始時間.slice(0, 10).split("-").map(Number);
+  let n = 0;
+  while (new Date(y + n, mo - 1, d) < 今日の0時) n++;
+  return n;
+}
+const 年をずらす = (日時: string, n: number) => `${Number(日時.slice(0, 4)) + n}${日時.slice(4)}`;
+/** シード表の開催日を、実行した日以後へ読み替えた値（年だけを変える）。読み替えなければそのまま */
+export const 読み替えた開催日 = (開始時間: string) => 年をずらす(開始時間, 開催日の年のずれ(開始時間));
+function 開催日の読み替えを残す(seedId: string, 開始時間: string): void {
+  const n = 開催日の年のずれ(開始時間);
+  if (n > 0) reportSeedIssue(seedId, `シード表の日程の開始時間「${開始時間}」は実行した日より前で、開始時間(From)の初期値（画面を開いた日）で検索すると出ないため、年だけを${n}年後ろへずらした「${年をずらす(開始時間, n)}」で作った（オンライン受付の期間も同じだけずらした）`);
+}
+
+/** 受付時間 09:00〜09:30、デッキ登録なし。オンライン受付ありなら 2026-08-01 00:00〜2026-08-31 00:00。年は開始時間の読み替えと同じだけずらす */
+const 日程 = (開始時間: string, オンライン = true): ScheduleInput => {
+  const n = 開催日の年のずれ(開始時間);
+  return {
+    開始時間: 年をずらす(開始時間, n), 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false,
+    ...(オンライン ? { オンライン受付: { 開始: 年をずらす("2026-08-01 00:00", n), 終了: 年をずらす("2026-08-31 00:00", n) } } : {}),
+  };
+};
 
 /** イベント申込一覧でイベント名を入れ、店舗と開始時間の条件を空にして検索し、表示された申込ID・行を返す */
 async function 申込一覧で検索する(page: Page, イベント名: string, 種別: "イベント申込を検索" | "デッキ登録を検索") {
@@ -125,8 +151,11 @@ async function 申込一覧で検索する(page: Page, イベント名: string, 
 }
 async function 申込だけが出ることを確かめる(page: Page, イベント名: string, ids: string[]): Promise<void> {
   const got = (await 申込一覧で検索する(page, イベント名, "イベント申込を検索")).ids;
-  if (JSON.stringify([...got].sort()) !== JSON.stringify([...ids].sort())) {
-    throw new Error(`イベント申込一覧で「${イベント名}」を検索すると、申込ID ${got.join("、") || "なし"} が出る（作った申込 ${ids.join("、")} だけのはず）`);
+  // 結果は1ページに表示件数（初期値10件）までしか出ないので、11件以上は「該当件数」と、出た行が作った申込だけであることで確かめる
+  const 件数 = (await new EntryListPage(page).該当件数()) ?? got.length;
+  const よその申込 = got.filter((x) => !ids.includes(x));
+  if (件数 !== ids.length || よその申込.length > 0 || got.length === 0) {
+    throw new Error(`イベント申込一覧で「${イベント名}」を検索すると、${件数}件で申込ID ${got.join("、") || "なし"} が出る（作った申込 ${ids.join("、")} だけのはず）`);
   }
 }
 
@@ -141,6 +170,7 @@ function defineEntrySeed(seedId: string, n: string, v: 申込シード): void {
   defineSeed(seedId, { needs: ["S-M13-06-ADM"] }, async ({ browser, notes }) => {
     const 店舗 = v.店舗 ?? "新宿店";
     const 開始 = v.開始 ?? "2026-09-10 10:00";
+    開催日の読み替えを残す(seedId, 開始);
     for (const [i, a] of v.申込.entries()) await 会員を登録する(browser, 検証会員(a.姓), `${n}-${i}`);
     if (店舗 === "池袋店") await 池袋店の管理者を用意する(browser);
     await withAdminSession(browser, 店舗 === "池袋店" ? M1306_IKEBUKURO_ADMIN : M1306_ADMIN, async (page) => {
@@ -155,7 +185,7 @@ function defineEntrySeed(seedId: string, n: string, v: 申込シード): void {
       }
       for (const a of v.申込) {
         if (!a.デッキ) continue;
-        const deck = await プレイヤーのデッキを登録する(page, { デッキ名: `M1306-${n}-DECK`, プレイヤー名: a.姓, イベント名: v.名日, 店舗, 日程ID: d, 開催日: 開始.slice(0, 10).replace(/-/g, "/") });
+        const deck = await プレイヤーのデッキを登録する(page, { デッキ名: `M1306-${n}-DECK`, プレイヤー名: a.姓, イベント名: v.名日, 店舗, 日程ID: d, 開催日: 読み替えた開催日(開始).slice(0, 10).replace(/-/g, "/") });
         if (a.デッキ.label) notes.set(a.デッキ.label, deck);
       }
       await 申込だけが出ることを確かめる(page, v.名日, ids);
@@ -166,17 +196,18 @@ function defineEntrySeed(seedId: string, n: string, v: 申込シード): void {
 const 申込 = (n: string, x: string, over: Partial<申込の定め> = {}): 申込の定め => ({ label: `〔申込ID-M1306-${n}${x}〕`, 姓: rc(`検証M1306-${n}${x}`), ...over });
 
 // 029: イベント名 M1306CSVAPP-029・M1306CSVDECK-029 の2イベントに申込各1件（デッキあり）
-defineSeed("S-M13-06-CSV-029", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes }) => {
+defineSeed("S-M13-06-CSV-029", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes, seed }) => {
   const 姓 = [rc("検証M1306-029A"), rc("検証M1306-029B")];
   for (const [i, s] of 姓.entries()) await 会員を登録する(browser, 検証会員(s), `029-${i}`);
   await withAdminSession(browser, M1306_ADMIN, async (page) => {
     const items: [string, string, string, string][] = [[rc("M1306CSVAPP-029"), "2026-09-10 10:00", 姓[0], "〔申込ID-M1306-029A〕"], [rc("M1306CSVDECK-029"), "2026-09-11 10:00", 姓[1], "〔申込ID-M1306-029B〕"]];
     for (const [名日, 開始, s, label] of items) {
+      開催日の読み替えを残す(seed.シードID, 開始);
       const id = await registerEvent(page, イベント(名日, 英名(`029${label.slice(-2, -1)}`), "新宿店"));
       const d = await registerSchedule(page, id, 日程(開始));
       const e = await 申込を登録する(page, 名日, d, s);
       notes.set(label, e);
-      await プレイヤーのデッキを登録する(page, { デッキ名: "M1306-029-DECK", プレイヤー名: s, イベント名: 名日, 店舗: "新宿店", 日程ID: d, 開催日: 開始.slice(0, 10).replace(/-/g, "/") });
+      await プレイヤーのデッキを登録する(page, { デッキ名: "M1306-029-DECK", プレイヤー名: s, イベント名: 名日, 店舗: "新宿店", 日程ID: d, 開催日: 読み替えた開催日(開始).slice(0, 10).replace(/-/g, "/") });
     }
   });
 });
@@ -193,8 +224,9 @@ definePagingSeed("S-M13-06-PAGING-036", "036", "M1306PAGE-036", true);
 definePagingSeed("S-M13-06-PAGING-039", "039", "M1306PAGE-039", false);
 
 // 044: イベントID・日程ID・申込IDを控える
-defineSeed("S-M13-06-FILTER-044", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes }) => {
+defineSeed("S-M13-06-FILTER-044", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes, seed }) => {
   const 姓 = rc("検証M1306-044");
+  開催日の読み替えを残す(seed.シードID, "2026-09-10 10:00");
   await 会員を登録する(browser, 検証会員(姓), "044");
   await withAdminSession(browser, M1306_ADMIN, async (page) => {
     const 名日 = rc("M1306FILTER-044");
@@ -254,12 +286,13 @@ export const イベント名064 = `${rc("M1306-064")}-晴大会`;
 function defineDeckOnlySeed(seedId: string, n: "060" | "063" | "064", 名日: string, 検索語: string, 日程label?: string): void {
   defineSeed(seedId, { needs: ["S-M13-06-ADM"] }, async ({ browser, notes }) => {
     const m = デッキだけの会員[n];
+    開催日の読み替えを残す(seedId, "2026-09-10 10:00");
     await 会員を登録する(browser, { ...m }, n);
     await withAdminSession(browser, M1306_ADMIN, async (page) => {
       const id = await registerEvent(page, イベント(名日, 英名(n), "新宿店"));
       const d = await registerSchedule(page, id, 日程("2026-09-10 10:00", false));
       if (日程label) notes.set(日程label, d);
-      notes.set(`〔デッキID-M1306-${n}〕`, await プレイヤーのデッキを登録する(page, { デッキ名: `M1306-${n}-DECK`, プレイヤー名: m.姓, イベント名: 検索語, 店舗: "新宿店", 日程ID: d, 開催日: "2026/09/10" }));
+      notes.set(`〔デッキID-M1306-${n}〕`, await プレイヤーのデッキを登録する(page, { デッキ名: `M1306-${n}-DECK`, プレイヤー名: m.姓, イベント名: 検索語, 店舗: "新宿店", 日程ID: d, 開催日: 読み替えた開催日("2026-09-10 10:00").slice(0, 10).replace(/-/g, "/") }));
       // 確認: イベント申込を検索は0件、デッキ登録を検索は上のデッキ1行だけ
       const e = await 申込一覧で検索する(page, 検索語, "イベント申込を検索");
       if (e.rows.length !== 0) throw new Error(`イベント申込一覧で「${検索語}」のイベント申込を検索すると ${e.rows.length} 行出る（0件のはず）`);
@@ -279,7 +312,8 @@ defineSeed("S-M13-06-MODAL-057", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
     await フォーマットを用意する(page, { 名前日: イベント057.フォーマット, 名前英: "M1306-057-FMT", コード: "M1306057", 並び順: "9000" });
     const id = await registerEvent(page, イベント(イベント057.名日, イベント057.名英, "新宿店", { フォーマット: [イベント057.フォーマット] }));
     notes.set("〔イベントID-M1306-057〕", id);
-    notes.set("〔日程ID-M1306-057〕", await registerSchedule(page, id, 日程("2026-09-10 10:00")));
+    // 057 はモーダルの開催日 2026/09/01〜2026/09/30 で探すので、開催日は読み替えない（シード表のまま）
+    notes.set("〔日程ID-M1306-057〕", await registerSchedule(page, id, { 開始時間: "2026-09-10 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, オンライン受付: { 開始: "2026-08-01 00:00", 終了: "2026-08-31 00:00" } }));
     // 確認: イベント一覧で検索語のイベントは上の1件だけ
     const ids = await searchEventIds(page, イベント057.名日);
     if (JSON.stringify(ids) !== JSON.stringify([id])) throw new Error(`イベント一覧で「${イベント057.名日}」のイベントが ${ids.join("、") || "なし"}（${id} の1件だけのはず）`);

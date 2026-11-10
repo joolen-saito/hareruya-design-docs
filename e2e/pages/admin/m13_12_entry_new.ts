@@ -45,10 +45,16 @@ export class EntryNewPage {
   /** イベント申込登録（検索結果）でイベント名を検索し、日程の行の「新規登録」から開く（店舗・開催日は指定しない） */
   async 検索結果から開く(イベント名: string, 日程ID: string): Promise<void> {
     const s = new EntrySearchPage(this.page);
-    await s.開く();
-    await s.条件を入れて検索する([], イベント名);
     const row = s.日程の行(日程ID);
-    if ((await row.count()) !== 1) throw new Error(`イベント申込登録の検索結果に、「${イベント名}」の日程（日程ID ${日程ID}）の新規登録の行が ${await row.count()} 件ある（1件のはず）`);
+    // 共有の開発環境では、登録した直後の日程が検索結果にすぐ出ないことがある（同じ作りのシードが、続けて流した中で通ったり通らなかったりした。
+    // 2026-11-10 の開発環境の実行）。0件のときは間をおいて検索し直す（最大で約1分）
+    for (let i = 0; ; i++) {
+      await s.開く();
+      await s.条件を入れて検索する([], イベント名);
+      if ((await row.count()) === 1 || i >= 5) break;
+      await this.page.waitForTimeout(10_000);
+    }
+    if ((await row.count()) !== 1) throw new Error(`イベント申込登録の検索結果に、「${イベント名}」の日程（日程ID ${日程ID}）の新規登録の行が ${await row.count()} 件ある（1件のはず。約1分おいて検索し直しても同じ）`);
     await Promise.all([this.page.waitForURL(new RegExp(`/entry_registration/new/${日程ID}$`), { waitUntil: "load" }), row.getByRole("link", { name: "新規登録" }).click()]);
     await this.読み込みを待つ();
   }

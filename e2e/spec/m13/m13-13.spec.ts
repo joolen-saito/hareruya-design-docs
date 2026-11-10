@@ -12,6 +12,7 @@ import { イベント名で探す, 保存されているイベント, 保存イ�
 import { アプリの時刻帯 } from "../../lib/app_config";
 import { CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { SHARED_ENV } from "../../config/env";
 import { EventBulkCsvPage, ダウンロードした文字, 雛形の見出し } from "../../pages/admin/m13_13_event_bulk_csv";
 import { EntrySearchPage } from "../../pages/admin/m13_11_entry_search";
 import { EventSearchPage } from "../../pages/front/f07_02_event_search";
@@ -162,9 +163,19 @@ async function 取り込む({ page, step }: CaseCtx, file: string): Promise<Even
 }
 
 type 保存 = { イベント: 保存イベント[]; 日程: 保存日程[][] };
+/**
+ * 保存された日時を読む時刻帯。手元の環境ではアプリの時刻帯を読む。共有の環境ではアプリの設定を読む手段が無いので日本時間とみなし、注記に残す
+ * （画面で入れた時刻と画面に出る時刻が同じことは、ほかの機能の開発環境の実行で見ている）
+ */
+function 時刻帯(): string {
+  if (!SHARED_ENV) return アプリの時刻帯();
+  const m = "共有の環境ではアプリの時刻帯を読めないため、保存された日時は日本時間（Asia/Tokyo）として読んだ";
+  if (!test.info().annotations.some((a) => a.description === m)) note(m);
+  return "Asia/Tokyo";
+}
 /** イベント名(日)が一致するイベントと、それぞれの日程（DB） */
 function 読む(名前: string): 保存 {
-  const tz = アプリの時刻帯();
+  const tz = 時刻帯();
   const イベント = イベント名で探す(名前);
   return { イベント, 日程: イベント.map((e) => イベントの日程(e.イベントID, tz)) };
 }
