@@ -70,6 +70,50 @@ export class ProductRequestPage {
     await this.page.waitForLoadState("load");
   }
 
+  get 検索ボタン(): Locator { return this.page.locator('form#search_form button[type="submit"]'); }
+  get 結果の一覧(): Locator { return this.page.locator("#result_list_main__list"); }
+  get CSVリンク(): Locator { return this.page.locator('a[href*="/analysis/product-request/export"]'); }
+  get 該当なしの表示(): Locator { return this.page.locator("#result_list_main .box-title").filter({ hasText: "検索条件に該当するデータがありませんでした" }); }
+
+  /** 検索ボタンを押し、結果の画面（同じ画面）が出るのを待つ */
+  async 検索する(): Promise<void> {
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click({ timeout: 20_000 })]);
+  }
+
+  /** 依頼日(From)・(To)を空にし、キーワード検索を入れる（検索ボタンは押さない） */
+  async 日付を空にしてキーワードを入れる(キーワード: string): Promise<void> {
+    await this.依頼日From.fill("", { timeout: 20_000 });
+    await this.依頼日To.fill("", { timeout: 20_000 });
+    await this.キーワード.fill(キーワード, { timeout: 20_000 });
+  }
+
+  /** 言語の選択肢（日本語・英語・その他言語）のうち、指定の表示名だけを選んだ状態にする。空配列なら全部外す */
+  async 言語を選ぶ(表示名: string[]): Promise<void> {
+    await this.言語.evaluateAll((ns) => ns.forEach((n) => { (n as HTMLInputElement).checked = false; }));
+    for (const n of 表示名) await this.page.getByLabel(n, { exact: true }).check({ timeout: 20_000 });
+  }
+
+  /** 販売金額・言語・並び替え(項目)・売上分析タグを未指定（空・選ばない）にする */
+  async 金額と言語と並び替えとタグを未指定にする(): Promise<void> {
+    await this.金額From.fill("", { timeout: 20_000 });
+    await this.金額To.fill("", { timeout: 20_000 });
+    await this.言語を選ぶ([]);
+    if ((await this.並び替え項目.locator('option[value=""]').count()) > 0) await this.並び替え項目.selectOption("", { timeout: 20_000 });
+    await this.売上分析タグ.evaluateAll((ns) => ns.forEach((n) => {
+      if (n instanceof HTMLSelectElement) Array.from(n.options).forEach((o) => { o.selected = false; });
+      else (n as HTMLInputElement).checked = false;
+    }));
+  }
+
+  /** 検索結果の表の行（商品ID・言語・商品名・通知待ち・削除） */
+  async 結果の行(): Promise<{ 商品ID: string; 言語: string; 商品名: string; 通知待ち: string; 削除: string }[]> {
+    const rows = await this.page.locator("#result_list_main__list tbody tr").all();
+    return Promise.all(rows.map(async (tr) => {
+      const c = async (i: number) => ((await tr.locator(`td:nth-child(${i})`).textContent()) ?? "").replace(/\s+/g, " ").trim();
+      return { 商品ID: await c(1), 言語: await c(2), 商品名: await c(3), 通知待ち: await c(4), 削除: await c(5) };
+    }));
+  }
+
   /** 識別ID 1〜12 のうち、クリアで戻る項目の現在の値を読む（2は検索枠のボタンなので含めない） */
   async 値を読む(): Promise<Record<string, string>> {
     const checked = async (l: Locator) => (await l.evaluateAll((ns) => ns.filter((n) => (n as HTMLInputElement).checked).map((n) => (n as HTMLInputElement).value))).join(",");
