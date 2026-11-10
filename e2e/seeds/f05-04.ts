@@ -32,9 +32,11 @@ import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
+import { CategoryPage } from "../pages/admin/category";
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
+import "./f05-01"; // CATEGORY が使う共有シード S-F05-01-CATEGORY-ROOTS（最新セットの第一階層）を登録する
 import {
-  F0504カードを登録する, カード商品CSVの見出し, カード商品CSVを登録する, 商品IDで公開状態すべてを検索した件数, 商品名で商品IDを読む,
+  F0504カードの入力, F0504カードを登録する, カード商品CSVの見出し, カード商品CSVを登録する, 商品IDで公開状態すべてを検索した件数, 商品名で商品IDを読む,
   商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, 登録済みの割引率ID, 査定例ページの行数, 規格IDを選ぶ,
 } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
@@ -104,11 +106,13 @@ type カード商品の定義 = {
   残す状態?: string[];
   /** 画像が無いとケースが成り立たない（画像を追加できなければ止める） */
   画像が要る?: boolean;
+  /** 商品カテゴリ(ID)。省略すると、管理画面の最上位カテゴリ「シングルカード」配下の先頭のカテゴリ */
+  カテゴリID?: string;
 };
 
 async function カード商品を作る(
   browser: Browser, seedId: string, notes: Notes,
-  card: { 名英: string; 任意の説明?: boolean }, def: カード商品の定義,
+  card: { 名英: string; 任意の説明?: boolean; 基本土地?: F0504カードの入力["基本土地"] }, def: カード商品の定義,
 ): Promise<F0504の商品> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   let out: F0504の商品 | null = null;
@@ -122,6 +126,7 @@ async function カード商品を作る(
       カード名英: cardName,
       任意の説明: card.任意の説明 ? { カード名日: cardName, ルールテキスト日: "F0504試験用のカード説明" } : undefined,
       詳細: [{ カードセットID: c.カードセット, カード番号: nextCardNo() }],
+      基本土地: card.基本土地,
     }, `${seedId}: カード ${card.名英}`, issue);
     cardId = reg.カードID;
     // 2. カード商品CSV
@@ -129,7 +134,7 @@ async function カード商品を作る(
     const price = String(def.買取);
     const row = (言語ID: string, 商品ID: string): Record<string, string> => ({
       "商品ID": 商品ID, "言語(ID)": 言語ID, "商品公開ステータス": "2", "支店の商品公開ステータス": "1",
-      "商品名(日)": name, "商品名(英)": name, "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": c.カテゴリ,
+      "商品名(日)": name, "商品名(英)": name, "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": def.カテゴリID ?? c.カテゴリ,
       "購入グループ名称": c.購入グループ, "割引率(ID)": c.割引率, "基準価格": price, "販売価格": price, "買取価格": price,
       "カード詳細(ID)": reg.カード詳細IDs[0],
     });
@@ -181,12 +186,12 @@ async function カード商品を作る(
 }
 
 /** グッズ商品CSV登録で、サプライ・グッズのカテゴリのサプライ商品を作る。商品IDを返す */
-async function サプライ商品を作る(browser: Browser, seedId: string, 名: string, 買取: number): Promise<string> {
+async function サプライ商品を作る(browser: Browser, seedId: string, 名: string, 買取: number, カテゴリID?: string): Promise<string> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   let id = "";
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    const categoryId = await readGoodsRootCategoryId(page);
+    const categoryId = カテゴリID ?? await readGoodsRootCategoryId(page);
     const p = String(買取);
     await registerGoodsCsv(page, {
       what: `${seedId}: グッズ商品CSV登録`, fileName: `${seedId}-goods.csv`, categoryId,
@@ -198,7 +203,7 @@ async function サプライ商品を作る(browser: Browser, seedId: string, 名
     if (ids.length !== 1) throw new Error(`${seedId}: 商品コード ${rc(名)} の商品が ${ids.length} 件ある（1件のはず）`);
     id = ids[0];
   });
-  issue(`${seedId}: サプライ商品は、管理画面の最上位カテゴリ「サプライ・グッズ」のIDで作った。基準価格・販売価格・原価単価は買取価格と同じ ${買取} 円`);
+  issue(`${seedId}: サプライ商品は、${カテゴリID ? `カテゴリID ${カテゴリID} のカテゴリ` : "管理画面の最上位カテゴリ「サプライ・グッズ」のID"}で作った。基準価格・販売価格・原価単価は買取価格と同じ ${買取} 円`);
   built.set(名, { 商品ID: id, 規格: {}, 画像: {} });
   return id;
 }
@@ -415,3 +420,117 @@ defineSeed("S-F05-04-MIXPRICE-059", async ({ browser, notes }) => {
     規格: { "JP-NM": { 商品コード: "F0504-MIXPRICE-059", 買取: 600 }, "JP-EX": { 買取: 400 } },
   });
 });
+
+// ==== 読み替えで作るシード（依頼者の方針 2026-11-10。002・003・005・006・055・060・061・063） ====
+//
+// - CATEGORY（共有可）: シード表は「タルキール：龍嵐録」などのカテゴリを共有のカテゴリとして作り、販売側の販促バナーを DB へ直接設定する。
+//   共有のカテゴリツリーは書き換えず、実行の印つきのカテゴリを画面（カテゴリ登録）で作って代える（F05-01 と同じ作り方）。
+//   単体カード配下（シングルカード）に1件、最新セットの下に親子1組。販促バナーの設定は行わない（バナーを使うケース 056 は作らない）。
+// - SEARCH-ENV（共有可）: 外部の商品検索サービスの接続先・商品フィード連携先（共有の設定）は書き換えない。
+//   このシードを使うケースのうち、検索サービスから出る一覧を確かめる手順は実装していない。ここでは何も設定しない。
+// - SUPPLY-003: サプライ・グッズ＞スリーブ＞KMC の階層を、実行の印つきの名前で作る（スリーブ・KMC は印つき）。
+// - CBLAND*（060・061・063）: 基本土地は「同名カードの一覧」を出さない作りなので、比較商品（B）と検索サービスへの反映は使わない。
+//   商品Aだけを作る（カード詳細は1件）。
+
+/** CATEGORY が作ったカテゴリ（正本の値）。画面の名前は rc() を付けた値 */
+export const F0504カテゴリ = { 単体: "タルキール：龍嵐録-F0504", 最新セットの親: "セットF0504-A", 最新セットの子: "タルキール：龍嵐録-F0504-B" } as const;
+export const F0504サプライの階層 = { スリーブ: "スリーブ-F0504-003", KMC: "KMC-F0504-003" } as const;
+const categoryIds = new Map<string, string>();
+export function f0504カテゴリID(正本の名: string): string {
+  const id = categoryIds.get(正本の名);
+  if (!id) throw new Error(`カテゴリ ${正本の名} はまだ作っていない`);
+  return id;
+}
+
+defineSeed("S-F05-04-SEARCH-ENV", async () => {
+  reportSeedIssue("S-F05-04-SEARCH-ENV", "ネット買取の商品検索サービス接続先・商品フィード連携先（共有の設定）は書き換えず、何も設定していない。検索サービスの索引から出る一覧（他のバージョン商品・カテゴリ検索の一覧）は、画面で作った商品がすぐには出ないので、確かめる手順は実装していない");
+});
+
+defineSeed("S-F05-04-CATEGORY", { needs: ["S-F05-01-CATEGORY-ROOTS"] }, async ({ browser, notes }) => {
+  const seedId = "S-F05-04-CATEGORY";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const category = new CategoryPage(page);
+    await category.openTop();
+    const single = await category.idOf("シングルカード");
+    const make = async (親: string, 名: string, 英名: string): Promise<string> => category.createChild(親, { nameJp: rc(名), nameEn: 英名, frontHide: false }, issue);
+    categoryIds.set(F0504カテゴリ.単体, await make(single, F0504カテゴリ.単体, "Tarkir Dragonstorm F0504 single"));
+    const latest = notes.get("〔カテゴリID-F0501-共有A〕");
+    const parent = await make(latest, F0504カテゴリ.最新セットの親, "Set F0504 A");
+    categoryIds.set(F0504カテゴリ.最新セットの親, parent);
+    categoryIds.set(F0504カテゴリ.最新セットの子, await make(parent, F0504カテゴリ.最新セットの子, "Tarkir Dragonstorm F0504 B"));
+  });
+  issue(`シード表の共有カテゴリ「タルキール：龍嵐録」（DBでの販促バナーの設定を含む）は、共有のカテゴリを書き換えないため、実行の印つきのカテゴリを画面で作って代えた: シングルカード配下に「${rc(F0504カテゴリ.単体)}」、最新セットの下に「${rc(F0504カテゴリ.最新セットの親)}」とその子「${rc(F0504カテゴリ.最新セットの子)}」。販促バナーはDBで設定していない`);
+});
+
+defineSeed("S-F05-04-CARD-002", { needs: ["S-F05-04-CATEGORY"] }, async ({ browser, notes }) => {
+  await カード商品を作る(browser, "S-F05-04-CARD-002", notes, { 名英: "F0504-CARD-A-002" }, {
+    名: "F0504-CARD-001-002", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CARD-001-002" } },
+    カテゴリID: f0504カテゴリID(F0504カテゴリ.単体),
+  });
+});
+
+defineSeed("S-F05-04-SUPPLY-003", { needs: ["S-F05-04-CATEGORY"] }, async ({ browser, notes }) => {
+  const seedId = "S-F05-04-SUPPLY-003";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  let kmc = "";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const root = await readGoodsRootCategoryId(page);
+    const category = new CategoryPage(page);
+    const sleeve = await category.createChild(root, { nameJp: rc(F0504サプライの階層.スリーブ), nameEn: "Sleeve F0504 003", frontHide: false }, issue);
+    kmc = await category.createChild(sleeve, { nameJp: rc(F0504サプライの階層.KMC), nameEn: "KMC F0504 003", frontHide: false }, issue);
+  });
+  issue(`カテゴリ階層「サプライ・グッズ＞スリーブ＞KMC」は、共有のカテゴリを書き換えないため、サプライ・グッズの下に実行の印つきの「${rc(F0504サプライの階層.スリーブ)}」とその子「${rc(F0504サプライの階層.KMC)}」を画面で作って代えた`);
+  notes.set("〔商品ID-F0504-003〕", await サプライ商品を作る(browser, seedId, "F0504-SUPPLY-003", 800, kmc));
+});
+
+defineSimpleCardSeed("S-F05-04-CARD-005", "F0504-CARD-A-005", "F0504-CARD-001-005", 100, false);
+defineSimpleCardSeed("S-F05-04-CARD-006", "F0504-CARD-A-006", "F0504-CARD-001-006", 100, false);
+defineSeed("S-F05-04-CATLINK-055", { needs: ["S-F05-04-CATEGORY"] }, async ({ browser, notes }) => {
+  await カード商品を作る(browser, "S-F05-04-CATLINK-055", notes, { 名英: "F0504-CATLINK-CARD-055" }, {
+    名: "F0504-CATLINK-055-A", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CATLINK-055-A" } },
+    カテゴリID: f0504カテゴリID(F0504カテゴリ.最新セットの子),
+  });
+  reportSeedIssue("S-F05-04-CATLINK-055", "商品Bは作らない（ケースは遷移先のアドレスだけを確かめ、検索サービスから出る一覧は確かめない）");
+});
+
+// ---- 060・061・063（基本土地の組合せ） ----
+
+type 基本土地の定義 = {
+  番号: string; 買取: number; パワー?: string; タフネス?: string; 忠誠度?: string; 種別: string;
+  /** 買取価格の500円の境界を、実際の画面で確かめるクラス（出る＝「カートに追加」が出る） */
+  境界の確かめ?: { 言語: 言語; 状態: string; 出る: boolean };
+};
+
+function define基本土地シード(seedId: string, d: 基本土地の定義): void {
+  defineSeed(seedId, async ({ browser, notes }) => {
+    const p = await カード商品を作る(browser, seedId, notes, {
+      名英: `F0504-CB${d.番号}-CARD`,
+      基本土地: { カード名日: rc(`結合試験カード-${d.番号}`), ルールテキスト日: "結合試験", カードタイプ: d.種別, パワー: d.パワー, タフネス: d.タフネス, 忠誠度: d.忠誠度 },
+    }, { 名: `F0504-CB${d.番号}-A`, 言語: ["JP", "EN"], 買取: d.買取, 残す状態: ["NM", "EX"], 規格: {} });
+    reportSeedIssue(seedId, `シード表の「商品種別=基本土地」は、カードの詳細情報のレアリティ「基本土地」で作った。各クラスの買取価格は、カード商品CSVの買取価格 ${d.買取} 円から画面が決める（基準価格が300円以上のとき、NM以外の規格はスマレジ連携の対象になり、保存すると外部へ送られるので、規格は編集していない）`);
+    const check = d.境界の確かめ;
+    if (check) {
+      // 買取価格の500円の境界を、実際の画面で確かめる（前提が成り立たなければ、ケースの合否が決まらないのでここで止める）
+      const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+      try {
+        await hideDebugToolbar(context);
+        const page = await context.newPage();
+        const det = new NetBuyDetailPage(page);
+        const status = await det.開く(p.商品ID, { 言語: check.言語, 商品クラス: p.規格[`${check.言語}-${check.状態}`] });
+        if (status >= 400) throw new Error(`${seedId}: ネット買取商品詳細が開けない（応答 ${status}）`);
+        await det.見えている価格の表.first().waitFor({ state: "visible" });
+        const n = await det.カートに追加ボタン.count();
+        if ((n > 0) !== check.出る) throw new Error(`${seedId}: ${check.言語}-${check.状態} の買取価格が、${d.買取} 円からの境界の前提を満たさない（「カートに追加」が ${n} 件。${check.出る ? "出る" : "出ない"}はず）。クラスごとの買取価格は画面が決める`);
+      } finally {
+        await context.close();
+      }
+    }
+  });
+}
+
+define基本土地シード("S-F05-04-CBLANDEN-060", { 番号: "060", 買取: 499, パワー: "3", タフネス: "4", 種別: "クリーチャー", 境界の確かめ: { 言語: "EN", 状態: "EX", 出る: false } });
+define基本土地シード("S-F05-04-CBLANDJP-061", { 番号: "061", 買取: 600, 忠誠度: "5", 種別: "プレインズウォーカー", 境界の確かめ: { 言語: "JP", 状態: "EX", 出る: true } });
+define基本土地シード("S-F05-04-CBLANDZZ-063", { 番号: "063", 買取: 600, パワー: "3", タフネス: "4", 種別: "クリーチャー" });

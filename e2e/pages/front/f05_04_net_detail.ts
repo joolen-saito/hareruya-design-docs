@@ -127,6 +127,45 @@ export class NetBuyDetailPage {
     return (await this.page.locator(".p-hareruya-product-detail__specs-list dt").allInnerTexts()).map((t) => t.trim());
   }
 
+  /** カード説明の項目名→値（項目名の dt と、同じ行の dd の文） */
+  async カード説明の値(): Promise<Record<string, string>> {
+    return this.page.locator(".p-hareruya-product-detail__specs-row").evaluateAll((rows) => Object.fromEntries(rows.map((r) => [
+      (r.querySelector("dt")?.textContent ?? "").trim(), (r.querySelector("dd")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    ])));
+  }
+
+  /** 他のバージョンの一覧の区画（基本土地のときは画面に作られない） */
+  get 同名カードの一覧(): Locator { return this.page.locator("#purchase-other-versions, #purchaseSameNameProducts"); }
+
+  /** パンくずリスト（画面幅によって、見えるときと隠れるときがある） */
+  get パンくず(): Locator { return this.page.locator(".p-hareruya-product-detail__breadcrumb-wrap nav.p-hareruya-breadcrumb"); }
+  /** パンくずの項目（並び順）。ホームはアイコンだけなので、ホームかどうかの印で持つ。現在のページの項目も印を付ける */
+  async パンくずの項目(): Promise<{ ホーム: boolean; 現在: boolean; 名称: string; href: string | null }[]> {
+    return this.パンくず.locator("li.p-hareruya-breadcrumb__item").evaluateAll((lis) => lis.map((li) => ({
+      ホーム: li.querySelector(".icon-hareruya-home") !== null,
+      現在: li.classList.contains("p-hareruya-breadcrumb__item--current"),
+      名称: (li.querySelector('[itemprop="name"]')?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      href: li.querySelector("a")?.getAttribute("href") ?? null,
+    })));
+  }
+  /** カテゴリ一覧（サイドバー）。第一階層の項目は、画面のスクリプトが描く */
+  get カテゴリ一覧(): Locator { return this.page.locator(".p-hareruya-category-sidebar"); }
+  /** カテゴリ一覧の第一階層の項目（3つの枠すべて） */
+  get カテゴリ一覧の第一階層(): Locator { return this.カテゴリ一覧.locator("[data-category-level1-container] > .p-hareruya-category-item"); }
+
+  /** サイドバーで、名称が一致する第一階層の項目を展開し、その下の名称が一致する子カテゴリのリンクを押して、移った先の読み込みを待つ */
+  async サイドバーの子カテゴリを押す(親: string, 子: string): Promise<void> {
+    const exact = (s: string) => new RegExp(`^\\s*${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
+    const item = this.カテゴリ一覧.locator("[data-category-level1-container] > .p-hareruya-category-item")
+      .filter({ has: this.page.locator(".p-hareruya-category-button__text", { hasText: exact(親) }) });
+    await item.locator(":scope > button[data-category-toggle]").click({ timeout: 30_000 });
+    const root = item.locator(":scope > .p-hareruya-category-accordion");
+    await root.locator(".p-hareruya-category-accordion__item").first().waitFor({ state: "attached", timeout: 30_000 });
+    const link = root.locator(":scope > ul > .p-hareruya-category-accordion__item > a")
+      .filter({ has: this.page.locator("[class$='__text']", { hasText: exact(子) }) });
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), link.click({ timeout: 20_000 })]);
+  }
+
   get シェアの領域(): Locator { return this.page.locator(".p-hareruya-product-detail__share"); }
   get Xのアイコン(): Locator { return this.シェアの領域.locator('a[aria-label="Xリンク"]'); }
   get LINEのアイコン(): Locator { return this.シェアの領域.locator('a[aria-label="LINEリンク"]'); }
@@ -172,4 +211,51 @@ export class NetBuyCartPage {
     for (const row of await this.行(商品ID).all()) out.push(await row.locator(".qty-input").inputValue());
     return out;
   }
+}
+
+/** サイドバーのカテゴリ一覧（ネット買取商品詳細・販売側の商品一覧の両方にある）を、構成として読む */
+export type カテゴリ一覧の構成 = { 枠: string; 第一階層: string[]; 展開した項目: string | null; 子: string[] }[];
+
+const 枠の名前 = ["latest-set", "formats", "others"] as const;
+
+export async function カテゴリ一覧の描画を待つ(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const cs = Array.from(document.querySelectorAll(".p-hareruya-category-sidebar [data-category-level1-container]"));
+    return cs.length > 0 && cs.every((c) => c.getAttribute("aria-busy") === "false");
+  }, undefined, { timeout: 60_000 });
+}
+
+/**
+ * 3つの枠（最新セット・フォーマット別・その他）の第一階層の名称（表示順）と、各枠の先頭の「子のある項目」を展開したときの子の名称（表示順）を読む。
+ * 販売側とネット買取側で同じ操作をして比べる。
+ */
+export async function カテゴリ一覧の構成を読む(page: Page): Promise<カテゴリ一覧の構成> {
+  await カテゴリ一覧の描画を待つ(page);
+  const out: カテゴリ一覧の構成 = [];
+  for (const 枠 of 枠の名前) {
+    const container = page.locator(`.p-hareruya-category-sidebar [data-category-level1-container="${枠}"]`).first();
+    const items = container.locator(":scope > .p-hareruya-category-item");
+    const 第一階層 = await items.locator(":scope > .p-hareruya-category-button .p-hareruya-category-button__text").evaluateAll(
+      (ns) => ns.map((n) => (n.textContent ?? "").replace(/\s+/g, " ").trim()));
+    let 展開した項目: string | null = null;
+    let 子: string[] = [];
+    const withChildren = items.filter({ has: page.locator("button[data-category-toggle]") }).first();
+    if (await withChildren.count() > 0) {
+      展開した項目 = ((await withChildren.locator(":scope > .p-hareruya-category-button .p-hareruya-category-button__text").first().innerText()) ?? "").replace(/\s+/g, " ").trim();
+      await withChildren.locator(":scope > button[data-category-toggle]").click({ timeout: 30_000 });
+      const root = withChildren.locator(":scope > .p-hareruya-category-accordion");
+      await root.locator(".p-hareruya-category-accordion__item").first().waitFor({ state: "attached", timeout: 30_000 });
+      await page.waitForFunction((el) => el?.getAttribute("data-rendered") === "true", await root.elementHandle(), { timeout: 30_000 });
+      子 = await root.locator(":scope > ul > .p-hareruya-category-accordion__item > :first-child [class$='__text']").evaluateAll(
+        (ns) => ns.map((n) => (n.textContent ?? "").replace(/\s+/g, " ").trim()));
+    }
+    out.push({ 枠, 第一階層, 展開した項目, 子 });
+  }
+  return out;
+}
+
+/** 販売側の商品一覧（検索条件なし）を開く。応答の状態を返す */
+export async function 販売側の商品一覧を開く(page: Page): Promise<number> {
+  const res = await page.goto(front("/products/list"), { timeout: 60_000, waitUntil: "load" });
+  return res?.status() ?? 0;
 }

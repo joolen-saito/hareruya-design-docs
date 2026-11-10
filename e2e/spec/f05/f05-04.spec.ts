@@ -2,9 +2,11 @@
  * F05-04 ネット買取商品詳細（フロント）。正本: cases/F05-04_test_cases.tsv
  *
  * 実装しなかったケース（理由は PM への報告に書く）:
- * - 外部の商品検索サービスの試験環境（S-F05-04-SEARCH-ENV。≪共有の設定≫）を使う 004・021・022・024〜030・042・050・051・054・055・060〜063・065
- * - 販売側の販促バナーを DB へ直接設定するカテゴリのシード（S-F05-04-CATEGORY）を使う 002・003・005・006・019・056
- * - DB での準備が要る 017（販売数量）・044〜046（旧商品コード対応）
+ * - 外部の商品検索サービスの索引から出る一覧を確かめる 004・021・022・024〜030・042・050・051・054・062・065（055・060・061・063 は、索引を使わない部分だけを確かめるので実装した）
+ * - 販売側の販促バナーを DB へ直接設定する 056
+ * - 共有のマスタ（カードセット・ブロック・イラストレーター）の値を使う 019
+ * - DB での準備が要る 017（販売数量）・044〜046（旧商品コード対応。アプリに旧商品コードから転送する入口が無い）
+ * 002・003（SP版のパンくずリスト）は f05-04-sp.spec.ts。
  *
  * 画面の作り（アプリの Purchase/detail.twig で確かめた）:
  * - 言語・商品クラスはアドレスの lang（言語のコード JP・EN）・class（商品規格ID）で指定する。正本の「言語EN」「商品クラスEN-EX」はそれに当てた。
@@ -15,8 +17,8 @@
 import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
-import { NetBuyCartPage, NetBuyDetailPage } from "../../pages/front/f05_04_net_detail";
-import { f0504カートのCookie, f0504商品 } from "../../seeds/f05-04";
+import { NetBuyCartPage, NetBuyDetailPage, カテゴリ一覧の構成, カテゴリ一覧の構成を読む, カテゴリ一覧の描画を待つ, 販売側の商品一覧を開く } from "../../pages/front/f05_04_net_detail";
+import { F0504カテゴリ, f0504カートのCookie, f0504商品 } from "../../seeds/f05-04";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ファイル名 = (src: string) => src.split("?")[0].split("/").pop() ?? "";
@@ -479,5 +481,139 @@ caseTest("IT-F05-04-059", async ({ page, notes, step, expected }) => {
     expect.soft(ex.マイナス, "JP-EXのマイナスボタンの数").toBe(0);
     expect.soft(ex.プラス, "JP-EXのプラスボタンの数").toBe(0);
     expect.soft(ex.カート, "JP-EXのカートに入れるボタンの数").toBe(0);
+  });
+});
+
+// ==== 読み替えで実装したケース（005・006・055・060・061・063。依頼者の方針 2026-11-10） ====
+
+// ---- 005（PC版） ----
+caseTest("IT-F05-04-005", async ({ page, notes, step, expected }) => {
+  let d!: NetBuyDetailPage;
+  await step(1, async () => {
+    d = await 詳細を開く(page, notes.get("〔商品ID-F0504-005〕"));
+    await カテゴリ一覧の描画を待つ(page);
+    note("カテゴリ「タルキール：龍嵐録」・販促バナーは、共有のカテゴリを書き換えないため、シード表どおりには用意していない。このケースが確かめる『PC版ではカテゴリ一覧が出て、パンくずリストが出ない』は、商品のカテゴリに依らない画面の作りで確かめた");
+  });
+  await expected(async () => {
+    await expect.soft(d.カテゴリ一覧, "カテゴリ一覧").toBeVisible();
+    expect.soft(await d.カテゴリ一覧の第一階層.count(), "カテゴリ一覧の第一階層の項目の数").toBeGreaterThan(0);
+    await expect.soft(d.パンくず, "パンくずリスト（PC版では表示されない）").toBeHidden();
+  });
+});
+
+// ---- 006（販売側のカテゴリ一覧との比較） ----
+caseTest("IT-F05-04-006", async ({ page, notes, step, expected }) => {
+  let 販売側!: カテゴリ一覧の構成;
+  let 買取側!: カテゴリ一覧の構成;
+  await step(1, async () => {
+    expect(await 販売側の商品一覧を開く(page), "販売側の商品一覧の応答").toBeLessThan(400);
+    販売側 = await カテゴリ一覧の構成を読む(page);
+    note(`販売側のカテゴリ一覧の構成（枠ごとの第一階層と、先頭の子を持つ項目を展開したときの子）: ${JSON.stringify(販売側)}`);
+  });
+  await step(2, async () => {
+    await 詳細を開く(page, notes.get("〔商品ID-F0504-006〕"));
+    買取側 = await カテゴリ一覧の構成を読む(page);
+    note(`ネット買取商品詳細のカテゴリ一覧の構成: ${JSON.stringify(買取側)}`);
+  });
+  await expected(async () => {
+    note("ツリーの構成と表示項目は、3つの枠（最新セット・フォーマット別・その他）の第一階層の名称の並びと、各枠の先頭の『子を持つ項目』を展開したときの子の名称の並びで比べた。販促バナーは比べる対象に含めていない（カテゴリの名称だけを読んだ）");
+    const latest = 買取側.find((g) => g.枠 === "latest-set");
+    const others = 買取側.find((g) => g.枠 === "others");
+    expect.soft(latest?.第一階層.length ?? 0, "最新セットの枠の第一階層の数（最新セットのカテゴリが1件以上）").toBeGreaterThan(0);
+    expect.soft(others?.第一階層.length ?? 0, "その他の枠の第一階層の数（最新セット以外のカテゴリが1件以上）").toBeGreaterThan(0);
+    expect.soft(買取側, "ネット買取商品詳細のカテゴリ一覧の構成が、販売側と同じ").toEqual(販売側);
+  });
+});
+
+// ---- 055（PC版。カテゴリ一覧のカテゴリを押す） ----
+caseTest("IT-F05-04-055", async ({ page, notes, step, expected }) => {
+  let d!: NetBuyDetailPage;
+  let 移った先!: URL;
+  await step(1, async () => {
+    d = await 詳細を開く(page, notes.get("〔商品ID-F0504-055A〕"));
+    await カテゴリ一覧の描画を待つ(page);
+  });
+  await step(2, async () => {
+    note("カテゴリ「タルキール：龍嵐録」は、実行の印つきのカテゴリ（最新セットの下の親と子）に代えた。子のカテゴリを押した");
+    await d.サイドバーの子カテゴリを押す(rc(F0504カテゴリ.最新セットの親), rc(F0504カテゴリ.最新セットの子));
+  });
+  await step(3, async () => { 移った先 = new URL(page.url()); note(`遷移後の画面のURL: ${移った先.href}`); });
+  await expected(async () => {
+    note("並び順の指定は、アドレスの中の並び順を指定する項目と読んだ。商品A・Bが一覧に出ることは、検索サービスの索引を使うので確かめていない");
+    await expect.soft(page.locator("body.purchase_search"), "ネット買取商品一覧の画面").toHaveCount(1);
+    expect.soft(移った先.pathname, "遷移先のアドレス").toMatch(/\/purchase\/search\/cate\/\d+/);
+    expect.soft([...移った先.searchParams.keys()].filter((k) => /orderby|sort/i.test(k)), "遷移先のアドレスにある並び順の指定").toEqual([]);
+  });
+});
+
+// ---- 060・061・063（基本土地の組合せ） ----
+/** パワー・タフネスの文「3 / 4」を、スラッシュの前後の空白を除いて比べる */
+const 詰める = (s: string | undefined) => (s ?? "").replace(/\s+/g, "");
+
+caseTest("IT-F05-04-060", async ({ page, notes, step, expected }) => {
+  const p = f0504商品("F0504-CB060-A");
+  let d!: NetBuyDetailPage;
+  await step(1, async () => {
+    d = await 詳細を開く(page, notes.get("〔商品ID-F0504-060A〕"), { 言語: "EN", 商品クラス: p.規格["EN-EX"] });
+    await expect(d.カード説明, "カード説明").toBeVisible();
+    note("共通の検索結果が2件の比較商品Bは作っていない（基本土地は同名カードの一覧を出さない作りなので、期待結果の確かめに使わない）");
+  });
+  await expected(async () => {
+    const 説明 = await d.カード説明の値();
+    expect.soft(await d.言語ボタンは選択状態("EN"), "言語ENが選択状態").toBe(true);
+    expect.soft(await d.選ばれている商品クラス(), "選択状態の商品クラス（EN-EXの商品規格ID）").toBe(p.規格["EN-EX"]);
+    expect.soft(詰める(説明["パワー・タフネス"]), "カード説明のパワー・タフネス").toBe("3/4");
+    expect.soft(Object.keys(説明), "カード説明の項目名").not.toContain("忠誠度");
+    expect.soft(await d.数量.count(), "商品数の欄の数").toBe(0);
+    expect.soft(await d.マイナス.count(), "マイナスボタンの数").toBe(0);
+    expect.soft(await d.プラス.count(), "プラスボタンの数").toBe(0);
+    expect.soft(await d.カートに追加ボタン.count(), "カートに入れるボタンの数").toBe(0);
+    expect.soft(await d.同名カードの一覧.count(), "同名カードの一覧の区画の数").toBe(0);
+  });
+});
+
+caseTest("IT-F05-04-061", async ({ page, notes, step, expected }) => {
+  const p = f0504商品("F0504-CB061-A");
+  let d!: NetBuyDetailPage;
+  await step(1, async () => {
+    d = await 詳細を開く(page, notes.get("〔商品ID-F0504-061A〕"), { 言語: "JP", 商品クラス: p.規格["JP-EX"] });
+    await expect(d.カード説明, "カード説明").toBeVisible();
+    note("共通の検索結果が2件の比較商品Bは作っていない（基本土地は同名カードの一覧を出さない作りなので、期待結果の確かめに使わない）");
+  });
+  await expected(async () => {
+    const 説明 = await d.カード説明の値();
+    expect.soft(await d.言語ボタンは選択状態("JP"), "言語JPが選択状態").toBe(true);
+    expect.soft(await d.選ばれている商品クラス(), "選択状態の商品クラス（JP-EXの商品規格ID）").toBe(p.規格["JP-EX"]);
+    expect.soft(説明["忠誠度"], "カード説明の忠誠度").toBe("5");
+    expect.soft(Object.keys(説明), "カード説明の項目名").not.toContain("パワー・タフネス");
+    await expect.soft(d.数量, "商品数の欄").toBeVisible();
+    await expect.soft(d.数量, "商品数の初期値").toHaveValue("1");
+    await expect.soft(d.マイナス, "マイナスボタン").toBeVisible();
+    await expect.soft(d.プラス, "プラスボタン").toBeVisible();
+    await expect.soft(d.カートに追加ボタン, "カートに入れるボタン").toBeVisible();
+    expect.soft(await d.同名カードの一覧.count(), "同名カードの一覧の区画の数").toBe(0);
+  });
+});
+
+caseTest("IT-F05-04-063", async ({ page, notes, step, expected }) => {
+  const p = f0504商品("F0504-CB063-A");
+  let d!: NetBuyDetailPage;
+  await step(1, async () => {
+    d = await 詳細を開く(page, notes.get("〔商品ID-F0504-063A〕"), { 言語: "ZZ", 商品クラス: "UNKNOWN-CLASS" });
+    await expect(d.カード説明, "カード説明").toBeVisible();
+    note("共通の検索結果が2件の比較商品Bは作っていない（基本土地は同名カードの一覧を出さない作りなので、期待結果の確かめに使わない）");
+  });
+  await expected(async () => {
+    const 説明 = await d.カード説明の値();
+    expect.soft(await d.言語ボタンは選択状態("JP"), "先頭言語JPが選択状態").toBe(true);
+    expect.soft(await d.選ばれている商品クラス(), "選択状態の商品クラス（JPの先頭の商品クラスJP-NMの商品規格ID）").toBe(p.規格["JP-NM"]);
+    expect.soft(詰める(説明["パワー・タフネス"]), "カード説明のパワー・タフネス").toBe("3/4");
+    expect.soft(Object.keys(説明), "カード説明の項目名").not.toContain("忠誠度");
+    await expect.soft(d.数量, "商品数の欄").toBeVisible();
+    await expect.soft(d.数量, "商品数の初期値").toHaveValue("1");
+    await expect.soft(d.マイナス, "マイナスボタン").toBeVisible();
+    await expect.soft(d.プラス, "プラスボタン").toBeVisible();
+    await expect.soft(d.カートに追加ボタン, "カートに入れるボタン").toBeVisible();
+    expect.soft(await d.同名カードの一覧.count(), "同名カードの一覧の区画の数").toBe(0);
   });
 });
