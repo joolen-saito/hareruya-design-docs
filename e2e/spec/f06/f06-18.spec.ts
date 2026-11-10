@@ -1,6 +1,5 @@
 /**
  * F06-18 会員情報変更。正本: cases/F06-18_test_cases.tsv
- * 実装しないケース: 047（ブラックリストの共有のマスタに3行を足すシード。判断待ち）。
  * テストデータの読み替え（依頼者の方針 2026-11-10）は seeds/f06-18.ts の先頭と、各シードの注記（シード作成時の問題）に残す。
  * 記録 review/F06-18_progress_2026-11-10.md
  */
@@ -14,7 +13,7 @@ import { オンライン本人確認のポップアップを読む } from "../..
 import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { ChangePage, 会員としてログインする, 完了画面のパス, 変更画面のパス, 自動ログイン用Cookieだけを入れる } from "../../pages/front/f06_18_change";
-import { PC_ADMIN, 会員, 印つきメール, 既定でない配送先, 自動ログインのCookie } from "../../seeds/f06-18";
+import { PC_ADMIN, ブラックリストの値, 会員, 印つきメール, 既定でない配送先, 自動ログインのCookie } from "../../seeds/f06-18";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 送信の注記 = (sent: boolean) => { if (!sent) note("「変更する」を押したが、ブラウザ側の入力チェックが送信を止めた（画面は送り直されていない）"); };
@@ -475,6 +474,21 @@ function トークン(会社名: string, 操作: (c: ChangePage) => Promise<numb
 }
 caseTest("IT-F06-18-045", トークン("トークン欠落更新会社", (c) => c.トークン欄を消す(), "なりすまし対策トークンの入力要素を削除した"));
 caseTest("IT-F06-18-046", トークン("トークン改ざん更新会社", (c) => c.トークンを書き換える("invalid-token"), "なりすまし対策トークンの値を「invalid-token」に書き換えた"));
+
+caseTest("IT-F06-18-047", async ({ page, step, expected }) => {
+  const b = ブラックリストの値;
+  const c = await ログインする(page, "S-F06-18-BLACKLIST");
+  await step(1, async () => { await c.開いて待つ(); });
+  await step(2, async () => {
+    note(`ブラックリストの氏名・住所のキーワードは実行の印つき（「${b.氏名キーワード()}」「${b.住所キーワード()}」）なので、お名前(名)を「${b.名()}」、住所2を「${b.住所2()}」として入れた（つなげるとキーワードと同じ値になる）`);
+    await c.お名前を入れる(b.姓, b.名());
+    await c.入れる("address][addr01", b.住所1);
+    await c.入れる("address][addr02", b.住所2());
+    await c.電話番号を入れる(b.電話番号);
+  });
+  await step(3, async () => { 送信の注記((await c.変更するを押す()).sent); });
+  await expected(async () => { expect.soft(c.path, "遷移した画面のアドレス（会員情報更新エラー画面）").toBe("/ja/entry/regist_error"); });
+});
 
 // ---------------------------------------------------------------------------
 // 画面遷移
