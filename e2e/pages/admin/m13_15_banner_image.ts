@@ -257,6 +257,67 @@ export class BannerImagePage {
     await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), btn.click()]);
     await expectSaved(this.page, what);
   }
+
+  // ---- バナー設定の読み取り・アップロード欄の改ざん（開発者ツールにあたる操作） ----
+
+  /** 画面上部のバナー設定の全欄の、いまの内容（欄の名前→値。なりすまし対策トークンは除く）。書き換えない確かめ用 */
+  async バナー設定の内容(): Promise<string> {
+    return this.page.evaluate(() => {
+      const out: Record<string, string> = {};
+      for (const e of Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('[name^="event_banner["]'))) {
+        if (e.name.includes("_token")) continue;
+        let v = "";
+        if (e instanceof HTMLSelectElement) v = Array.from(e.selectedOptions).map((o) => o.value).join(",");
+        else if (e instanceof HTMLInputElement && (e.type === "checkbox" || e.type === "radio")) { if (!e.checked) continue; v = e.value; }
+        else v = e.value;
+        out[e.name] = out[e.name] === undefined ? v : `${out[e.name]}|${v}`;
+      }
+      return JSON.stringify(out, Object.keys(out).sort());
+    });
+  }
+
+  /**
+   * アップロード欄の店舗（必須）を、選択値が空の状態にして送信できる状態にする（開発者ツールで選択値を空にするのにあたる）。
+   * 空の選択肢を足して選び、ブラウザの必須の検査の印を外す。
+   */
+  async アップロード欄の店舗を空にする(): Promise<void> {
+    await this.アップロード欄の店舗.evaluate((e) => {
+      const sel = e as HTMLSelectElement;
+      let empty = Array.from(sel.options).find((o) => o.value === "");
+      if (!empty) { empty = document.createElement("option"); empty.value = ""; empty.textContent = ""; sel.insertBefore(empty, sel.firstChild); }
+      sel.value = "";
+      sel.required = false;
+      sel.removeAttribute("required");
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  /** 画像の行の下段のURLから見た、保管先の店舗の識別子（/banner/event/<識別子>/…）。読めなければ空 */
+  static 店舗の識別子(url: string): string {
+    const m = /\/banner\/event\/([^/]+)\//.exec(decodeURIComponent(new URL(url, "http://x").pathname));
+    return m ? m[1] : "";
+  }
+}
+
+/**
+ * 事前準備: 選択店舗を 店名 にして一覧を読み、アップロード欄の店舗を 店名 にして file を送り、増えた画像のURLを返す。
+ * シード表の「保管先へ名前を決めた画像を置く」（画面の外の操作）は、画面のアップロード（ファイル名は画面が採番する）に読み替える。
+ * 増えた画像がちょうど1件でなければ止める。
+ */
+export async function 準備のアップロード(p: BannerImagePage, 店名: string, file: string): Promise<string> {
+  await p.開く();
+  await p.選択店舗を選ぶ(店名);
+  const 前 = await p.画像のURL();
+  const r = await p.アップロードする(店名, file);
+  if (!r.送った) throw new Error(`準備のアップロードで要求が送られない（店舗「${店名}」）`);
+  await p.読み込みを待つ();
+  const now = await p.選択店舗の表示();
+  if (now !== 店名) await p.選択店舗を選ぶ(店名);
+  const 追加 = (await p.画像のURL()).filter((u) => !前.includes(u));
+  if (追加.length !== 1) {
+    throw new Error(`準備のアップロードで「${店名}」の一覧に増えた画像が${追加.length}件（1件のはず。成功の表示=${r.成功.join(" / ") || "なし"}／エラーの表示=${r.エラー.join(" / ") || "なし"}／移った先=${r.行き先}）`);
+  }
+  return 追加[0];
 }
 
 /** 画像のURLの最後の区切り（保管されたファイル名） */
