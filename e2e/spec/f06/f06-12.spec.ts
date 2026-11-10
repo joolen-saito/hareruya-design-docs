@@ -25,3 +25,15 @@ function ステータス404(番号: string, path: string) {
 }
 caseTest("IT-F06-12-006", ステータス404("006", "/mypage/purchase_history/net/bulk"));
 caseTest("IT-F06-12-007", ステータス404("007", "/mypage/purchase_history/net/999999/bulk"));
+
+// 未ログインでまとめて買取査定結果のアドレスを開くと、会員ログイン画面へ誘導される
+caseTest("IT-F06-12-009", async ({ page, step, expected }) => {
+  test.info().annotations.push({ type: "手順の注記", description: "ネット買取依頼 ID 61220009 は作っていない（まとめて買取の依頼は画面で作れない）。未ログインで同じ番号のアドレスを開いた。誘導は依頼の有無より前の認証の動きで、依頼の存在は確かめていない" });
+  const l = new LoginPage(page);
+  const n = new NetBulkPage(page);
+  await step(1, async () => { await n.開く("/mypage/purchase_history/net/61220009/bulk"); });
+  await expected(async () => {
+    expect.soft(new URL(page.url()).pathname, "表示された画面のアドレス（会員ログイン画面）").toMatch(/\/mypage\/login$/);
+    expect.soft(await l.ログイン画面である(), "会員ログイン画面のログインフォームが表示される").toBe(true);
+  });
+});

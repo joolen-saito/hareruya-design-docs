@@ -233,7 +233,7 @@ async function 買取の商品(browser: Browser, issue: (m: string) => void): Pr
  * 会員を作る: フロントの会員情報登録画面で登録し、管理画面の会員一覧で会員IDを読み、会員登録（編集）画面で住所3を入れて本会員にする。
  * 登録番号があれば、ネット買取の申込み（適格請求書発行事業者「はい」）で残す。会員IDを返す。
  */
-async function 会員を作る(browser: Browser, m: F0802会員, issue: (m: string) => void): Promise<string> {
+export async function 会員を作る(browser: Browser, m: F0802会員, issue: (m: string) => void): Promise<string> {
   const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(ctx);
