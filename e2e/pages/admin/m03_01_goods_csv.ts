@@ -2,6 +2,7 @@
 import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { goodsRootCategoryLink } from "./product_masters";
+import { goodsCsvCategoryForApp, needsGoodsCategoryRelink, rememberGoodsCategoryRelink, relinkGoodsCategories } from "./goods_csv_category";
 
 type CsvColumn = { label: string; description: string; required: boolean };
 export type GoodsCsvTemplate = { headers: string[]; columns: CsvColumn[] };
@@ -162,7 +163,10 @@ export function buildGoodsCsv(
   if (rows.length === 0) throw new Error("グッズ商品 CSV のデータ行が無い");
   const labels = new Set(template.headers);
   const csvRows: string[] = [];
-  for (const values of rows) {
+  // 開発環境では、アプリが受け付けない「サプライ・グッズ」のカテゴリを受け付けるIDに読み替え、取込後に付け替える（goods_csv_category.ts）
+  const pending: Parameters<typeof goodsCsvCategoryForApp>[2] = [];
+  for (const original of rows) {
+    const values = { ...original };
     for (const key of Object.keys(values)) if (!labels.has(key)) throw new Error(`雛形に正本指定列「${key}」が無い`);
     for (const column of template.columns) {
       if (column.required && !values[column.label]) throw new Error(`正本に値がない必須列「${column.label}」を推測できない`);
@@ -174,23 +178,29 @@ export function buildGoodsCsv(
       throw new Error("更新行の商品IDは画面で控えた数値IDでなければならない");
     if (values["部門ID"] !== "" && !/^\d+$/.test(values["部門ID"] ?? ""))
       throw new Error("部門IDは正本指定の空欄か画面で控えた数値 ID でなければならない");
+    values["商品カテゴリ(ID)"] = goodsCsvCategoryForApp(values["商品カテゴリ(ID)"], values["商品コード"] ?? "", pending);
     csvRows.push(csvLine(template.headers.map((header) => values[header] ?? "")));
   }
-  return Buffer.from(`${csvLine(template.headers)}\n${csvRows.join("\n")}\n`, "utf8");
+  const csv = Buffer.from(`${csvLine(template.headers)}\n${csvRows.join("\n")}\n`, "utf8");
+  rememberGoodsCategoryRelink(csv, pending);
+  return csv;
 }
 
 /**
  * waitMs を渡すと、取込の結果の画面へ移るまで最大その時間待つ（数千行の取込は保存の結果の既定の待ち時間を超えるため）。
+ * 開発環境でカテゴリを読み替えたCSV（buildGoodsCsv が控える）は、結果の画面へ移るまで待ち、商品カテゴリをDBで付け替えてから返す。
  */
 export async function uploadGoodsCsv(page: Page, csv: Buffer, name: string, waitMs?: number): Promise<void> {
   await page.goto(adminUrl("/product/product_goods_csv_upload"));
   await page.locator("#upload-form input[type=file]").setInputFiles({ name, mimeType: "text/csv", buffer: csv });
-  if (waitMs === undefined) {
+  const relink = needsGoodsCategoryRelink(csv);
+  if (waitMs === undefined && !relink) {
     await page.locator("#upload-button").click();
     return;
   }
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: waitMs }),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: waitMs ?? 180_000 }),
     page.locator("#upload-button").click(),
   ]);
+  if (relink) relinkGoodsCategories(csv, `グッズ商品CSV登録（${name}）`);
 }

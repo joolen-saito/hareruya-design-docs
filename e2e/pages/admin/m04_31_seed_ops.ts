@@ -16,6 +16,7 @@ import { readGoodsProductId } from "./m03_01_goods_list_seed";
 import { openClassListFromProductEdit } from "./m03_01_product_class";
 import { publishImportedClass } from "./m04_02_rc_stock";
 import { readSupplyGoodsCategoryId } from "./m04_17_seed_ops";
+import { relinkGoodsCategories } from "./goods_csv_category";
 
 type Issue = (message: string) => void;
 
@@ -61,6 +62,7 @@ export async function createGoodsProduct(page: Page, p: GoodsProduct, what: stri
     onIssue(`${what}: グッズ商品CSVのアップロードで確認モーダルは出なかった（いまの実装には無い）。モーダルでの確定をせずに進めた`);
   }
   for (const w of await expectSaved(page, `${what}（グッズ商品CSV登録）`)) onIssue(`${what}: ${w}`);
+  relinkGoodsCategories(csv, what);
   const productId = await readGoodsProductId(page, p.商品コード, p.商品名);
   await page.goto(adminUrl(`/product/product/${productId}/edit`));
   await openClassListFromProductEdit(page, productId);

@@ -13,6 +13,7 @@ import { adminUrl } from "../../lib/session";
 import { expectSaved } from "./common";
 import { buildGoodsCsv, downloadGoodsCsvTemplate, publishedValue, readExistingSellGroupName } from "./m03_01_goods_csv";
 import { StockListPage } from "./stock_edit";
+import { relinkGoodsCategories } from "./goods_csv_category";
 
 type Issue = (message: string) => void;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -157,4 +158,5 @@ export async function uploadGoods(page: Page, args: { what: string; fileName: st
   }
   await page.waitForLoadState("load");
   for (const warning of await expectSaved(page, args.what)) args.onIssue(`${args.what}: ${warning}`);
+  relinkGoodsCategories(csv, args.what);
 }

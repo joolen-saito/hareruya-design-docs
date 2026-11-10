@@ -9,6 +9,7 @@ import { expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { expectSaved } from "./common";
 import { goodsRootCategoryLink } from "./product_masters";
+import { goodsCategoryRelinkAvailable } from "./goods_csv_category";
 
 /** カテゴリ管理画面の最上位の「サプライ・グッズ」のカテゴリID（画面の表示「ID:… サプライ・グッズ (…)」から読む） */
 export async function goodsRootCategoryId(page: Page): Promise<string> {
@@ -45,7 +46,8 @@ export async function goodsCsvCategoryId(page: Page, onIssue: (m: string) => voi
     onIssue(`グッズ商品CSV登録画面の商品カテゴリ(ID)の説明から「サプライ・グッズ」のIDを読めない（説明「${description}」）。カテゴリ管理画面のID ${onScreen} で進めた`);
     return onScreen;
   }
-  if (m[1] !== onScreen) {
+  // 開発環境（DBの書き込みが許された環境）では、グッズ商品CSVの部品が受け付けるIDで送り、取込後にDBでこのIDへ付け替える（goods_csv_category.ts）
+  if (m[1] !== onScreen && !goodsCategoryRelinkAvailable()) {
     throw new Error(`グッズ商品CSV登録画面の商品カテゴリ(ID)の説明は「サプライ・グッズ」を ID ${m[1]} とする（説明「${description}」）が、`
       + `カテゴリ管理画面の「サプライ・グッズ」は ID ${onScreen}。グッズ商品CSVはサプライ・グッズ（ID ${onScreen}）を受け付けないので、`
       + "データを作る前に止めた（手元のDBのカテゴリの初期データがアプリの固定のIDと合わない。HANDOFF 4章の16）");

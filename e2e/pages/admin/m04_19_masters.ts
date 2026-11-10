@@ -12,6 +12,7 @@ import { openClassListFromProductEdit } from "./m03_01_product_class";
 import { openProductEdit } from "./product_edit";
 import { goodsRootCategoryLink } from "./product_masters";
 import { ProductSearchPage } from "./product_search";
+import { goodsCategoryRelinkAvailable } from "./goods_csv_category";
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -57,7 +58,8 @@ export async function goodsCategoryIdForCsv(page: Page, onIssue: (m: string) => 
     onIssue(`グッズ商品CSV登録画面の商品カテゴリ(ID)の説明から「サプライ・グッズ」のIDを読めない（説明「${description}」）。カテゴリ管理画面のID ${onScreen} で進めた`);
     return onScreen;
   }
-  if (m[1] !== onScreen) {
+  // 開発環境（DBの書き込みが許された環境）では、グッズ商品CSVの部品が受け付けるIDで送り、取込後にDBでこのIDへ付け替える（goods_csv_category.ts）
+  if (m[1] !== onScreen && !goodsCategoryRelinkAvailable()) {
     throw new Error(`グッズ商品CSV登録画面の説明は「サプライ・グッズ」を ID ${m[1]} とするが、カテゴリ管理画面の「サプライ・グッズ」は ID ${onScreen}。` +
       "グッズ商品CSVで商品を作れないので、データを作る前に止めた（手元のDBのカテゴリの初期データがアプリの固定のIDと合わない）");
   }

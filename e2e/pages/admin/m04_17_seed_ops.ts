@@ -11,6 +11,7 @@ import { readGoodsProductId } from "./m03_01_goods_list_seed";
 import { openClassListFromProductEdit } from "./m03_01_product_class";
 import { goodsRootCategoryLink } from "./product_masters";
 import { StockApprovalListPage, StockListPage, registerStockEdit } from "./stock_edit";
+import { relinkGoodsCategories } from "./goods_csv_category";
 
 type Issue = (message: string) => void;
 
@@ -77,6 +78,7 @@ export async function uploadGoodsLines(page: Page, args: {
     args.onIssue("グッズ商品CSVのアップロードで確認モーダルは出なかった（設計書 M03-27 L0092 にはあるが、いまの実装には無い。依頼者の判断待ち）。モーダルでの確定をせずに進めた");
   }
   for (const warning of await expectSaved(page, args.what)) args.onIssue(`${args.what}: ${warning}`);
+  relinkGoodsCategories(csv, args.what);
 }
 
 /**
