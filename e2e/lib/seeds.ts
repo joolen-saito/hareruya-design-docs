@@ -25,6 +25,17 @@ export const seedIssues = new Map<string, string[]>();
 export function reportSeedIssue(seedId: string, message: string): void {
   seedIssues.set(seedId, [...(seedIssues.get(seedId) ?? []), message]);
 }
+/** いま作り方を実行しているシード（共通の部品が、シードIDを受け取らずに注記を残すため） */
+let currentSeedId: string | null = null;
+/**
+ * いま作っているシードの注記に残す（同じ文は1回だけ）。シードの作り方の外で呼ばれたときは何もしない。
+ * 共通の部品（例: 会員の作り方）が、環境によって作り方を切り替えたことを残すのに使う。
+ */
+export function reportCurrentSeedIssue(message: string): void {
+  if (currentSeedId === null) return;
+  if ((seedIssues.get(currentSeedId) ?? []).includes(message)) return;
+  reportSeedIssue(currentSeedId, message);
+}
 
 export type SeedBuilder = (ctx: SeedCtx) => Promise<void>;
 /** needs: 先に出来ていなければならないシード（例: 管理者の編集権限を付ける店舗）。ケースの使用シードの並び順に頼らない */
@@ -74,7 +85,13 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
       continue;
     }
     const before = new Set(notes.entries().map(([k]) => k));
-    await registry.get(id)!.build({ browser, seed, notes });
+    const outer = currentSeedId;
+    currentSeedId = id;
+    try {
+      await registry.get(id)!.build({ browser, seed, notes });
+    } finally {
+      currentSeedId = outer;
+    }
     const added = notes.entries().filter(([k]) => !before.has(k));
     // シード表が「控える」と書いた呼び名を、作り方が実際に控えたか／シード表に無い呼び名を勝手に控えていないか
     // 〔カードID-M1209-…〕のように「…」を含む呼び名は、呼び名の書き方を説明する例示で、控える番号ではない

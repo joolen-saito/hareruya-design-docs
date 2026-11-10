@@ -25,9 +25,10 @@
  *   イベント名(日)には実行の印を付ける（前の実行の残りで「この会員だけの名前」「この1件だけ」が崩れないため）。
  */
 import { Browser } from "@playwright/test";
-import { BASE_URL, ENV_NAME, MEMBER_NAMES, SETUP_ADMIN } from "../config/env";
+import { BASE_URL, MEMBER_NAMES, SETUP_ADMIN } from "../config/env";
 import { RUN_MARK, rc } from "../lib/run_marker";
-import { defineSeed, reportSeedIssue } from "../lib/seeds";
+import { defineSeed, reportCurrentSeedIssue, reportSeedIssue } from "../lib/seeds";
+import { 管理画面で本会員にした注記, 管理画面で本会員にする, 本登録のメールを読める } from "../pages/admin/member_activate";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { customerStateByEmail } from "../pages/admin/customer";
 import { registerEntries } from "../pages/admin/entry";
@@ -78,9 +79,14 @@ async function 申込の会員(browser: Browser, n: number): Promise<string[]> {
   if (n > 3) throw new Error(`申込を登録するのに会員が ${n} 人要る（このファイルで用意するのは3人まで）`);
   const names = await entryMemberNames(browser, 2);
   const state = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, 三人目.メール));
-  if (state === "仮会員") throw new Error(`試験用の会員 ${三人目.メール} が仮会員のまま。本登録のメールのURLを開いて本会員にしてから流す`);
+  if (state === "仮会員") {
+    if (本登録のメールを読める()) throw new Error(`試験用の会員 ${三人目.メール} が仮会員のまま。本登録のメールのURLを開いて本会員にしてから流す`);
+    // 本登録のメールを読めない環境。管理画面で本会員にする
+    await 管理画面で本会員にする(browser, 三人目.メール);
+    reportCurrentSeedIssue(`${管理画面で本会員にした注記}。会員 ${三人目.メール}（仮会員のまま残っていた）`);
+  }
   if (state === null) {
-    if (ENV_NAME !== "local") throw new Error(`E2E_ENV=${ENV_NAME} では試験用の会員を登録できない（本登録のメールを読めない）。会員登録済みの会員の名前を E2E_MEMBER_NAMES で3人以上与える`);
+    // 本登録のメールを読めない環境では、registerFrontMember が仮会員を管理画面で本会員にする（シードの注記に残る）
     await フロントで会員を登録する(browser, 三人目);
     const after = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, 三人目.メール));
     if (after !== "本会員") throw new Error(`試験用の会員 ${三人目.メール} を登録したが、会員一覧で本会員にならない（${after ?? "見つからない"}）`);
@@ -89,7 +95,6 @@ async function 申込の会員(browser: Browser, n: number): Promise<string[]> {
 }
 
 async function フロントで会員を登録する(browser: Browser, m: FrontMember): Promise<void> {
-  if (ENV_NAME !== "local") throw new Error(`E2E_ENV=${ENV_NAME} では会員を登録できない（本登録のメールを読めない）`);
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);

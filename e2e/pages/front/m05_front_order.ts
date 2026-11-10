@@ -9,10 +9,12 @@
  * 支払方法は「代金引換」（銀行振込以外で、外部の決済画面へ移らない方法）。配送方法は、必要なら出荷指示リストから除外されないものを選ぶ。
  */
 import { Browser, expect, Page } from "@playwright/test";
-import { BASE_URL, ENV_NAME, SETUP_ADMIN } from "../../config/env";
+import { BASE_URL, SETUP_ADMIN } from "../../config/env";
 import { 販売中の商品ID } from "../../db/m05_front_order";
+import { reportCurrentSeedIssue } from "../../lib/seeds";
 import { hideDebugToolbar, withAdminSession } from "../../lib/session";
 import { customerStateByEmail } from "../admin/customer";
+import { 管理画面で本会員にした注記, 管理画面で本会員にする, 本登録のメールを読める } from "../admin/member_activate";
 import { clearCart, frontLogin } from "../admin/m04_19_order_shortage";
 import { FrontMember, registerFrontMember } from "./member_entry";
 
@@ -32,8 +34,14 @@ let buyerReady = false;
 export async function ensureFrontMember(browser: Browser, m: FrontMember): Promise<void> {
   const state = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, m.メール));
   if (state === "本会員") return;
-  if (state === "仮会員") throw new Error(`試験用の会員 ${m.メール} が仮会員のまま。本登録のメールのURLを開いて本会員にしてから流す`);
-  if (ENV_NAME !== "local") throw new Error(`E2E_ENV=${ENV_NAME} では試験用の会員を登録できない（本登録のメールを読めない）`);
+  if (state === "仮会員") {
+    if (本登録のメールを読める()) throw new Error(`試験用の会員 ${m.メール} が仮会員のまま。本登録のメールのURLを開いて本会員にしてから流す`);
+    // 本登録のメールを読めない環境。管理画面で本会員にする
+    await 管理画面で本会員にする(browser, m.メール);
+    reportCurrentSeedIssue(`${管理画面で本会員にした注記}。会員 ${m.メール}（仮会員のまま残っていた）`);
+    return;
+  }
+  // 本登録のメールを読めない環境では、registerFrontMember が仮会員を管理画面で本会員にする
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);

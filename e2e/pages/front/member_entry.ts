@@ -1,7 +1,11 @@
-/** フロントの新規会員登録（会員情報登録画面 → 確認画面 → 登録。仮会員なら本登録のメールのURLを開いて本会員にする） */
+/**
+ * フロントの新規会員登録（会員情報登録画面 → 確認画面 → 登録。仮会員なら本登録のメールのURLを開いて本会員にする）。
+ * 本登録のメールを読めない環境（メールの受け口が無い）では、仮会員になった会員を管理画面で本会員にする（pages/admin/member_activate.ts）。
+ */
 import { Page, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { mailIds, waitForMailTo } from "../../lib/mail";
+import { メールの代わりに管理画面で本会員にする, 本登録のメールを読める } from "../admin/member_activate";
 
 export type FrontMember = { 姓: string; 名: string; セイ: string; メイ: string; メール: string; パスワード: string; 住所3?: string;
   /** MTG Companion登録名（姓・名）。省略すると入れない */
@@ -45,11 +49,17 @@ export async function registerFrontMember(page: Page, v: FrontMember): Promise<v
   await page.waitForLoadState("load");
   const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   if (errors.length) throw new Error(`会員「${v.姓} ${v.名}」の会員情報登録で入力エラー: ${errors.join(" / ")}`);
-  const before = await mailIds();
+  const mailReadable = 本登録のメールを読める();
+  const before = mailReadable ? await mailIds() : new Set<number>();
   const register = page.locator('button[name="mode"][value="complete"]');
   await expect(register, "確認画面の「登録する」").toBeVisible();
   await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), register.click()]);
   await page.waitForLoadState("load");
+  if (/\/entry\/complete/.test(page.url()) && !mailReadable) {
+    // 仮会員になったが、本登録のメールを読めない環境。管理画面で本会員にする
+    await メールの代わりに管理画面で本会員にする(page, v.メール);
+    return;
+  }
   if (/\/entry\/complete/.test(page.url())) {
     // 仮会員になった。届いた本登録のメールのURLを開く
     const mail = await waitForMailTo(v.メール, before);
