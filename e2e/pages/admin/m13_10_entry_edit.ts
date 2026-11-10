@@ -25,6 +25,24 @@ export class EntryEditPage extends EntryNewPage {
   get 成功のメッセージ(): Locator { return this.page.locator(".alert-success"); }
   get 失敗のメッセージ(): Locator { return this.page.locator(".alert-danger"); }
 
+  // ---- 参加プレイヤーの行（n 行目。画面の作りは 1 行だけのことがある） ----
+  async 行の数(): Promise<number> { return this.プレイヤーの行.count(); }
+  行の検索ボタン(n: number): Locator { return this.page.locator(`#search_button--${n}`).filter({ visible: true }); }
+  行の削除ボタン(n: number): Locator { return this.page.locator(`#clear_button--${n}`).filter({ visible: true }); }
+  行の選ばれたプレイヤーID(n: number): Locator { return this.page.locator(`#player_id--${n}`); }
+  行のプレイヤー名(n: number): Locator { return this.page.locator(`#detail_player__name_jp--${n}`); }
+  /** n 行目の検索ボタンがあれば押してプレイヤー検索モーダルを開く。無ければ false（押さない） */
+  async 行の検索を押す(n: number): Promise<boolean> {
+    if ((await this.行の検索ボタン(n).count()) === 0) return false;
+    await this.行の検索ボタン(n).click({ timeout: T });
+    await expect(this.ポップアップ, "プレイヤー検索ポップアップ画面").toBeVisible({ timeout: T });
+    return true;
+  }
+  /** 検索結果の、ID 欄がプレイヤーIDの行に押せる決定ボタンがあるか */
+  async 決定できる(プレイヤーID: string): Promise<boolean> {
+    return (await this.決定ボタン(this.結果の行のID(プレイヤーID)).count()) > 0;
+  }
+
   /** 画面の中の、表示名が名前のボタン（押せる・押せないを問わない。表示されているものだけ） */
   表示されたボタン(名前: string): Locator {
     return this.フォーム.getByRole("button", { name: 名前, exact: true }).filter({ visible: true });

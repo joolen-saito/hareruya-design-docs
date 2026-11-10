@@ -1,7 +1,9 @@
 /**
  * M13-10 イベント申込詳細・編集。正本: cases/M13-10_test_cases.tsv
- * 実装しないケース（チーム人数・2人目以降の参加者・プレイヤーの削除が DB でしか設定できず、画面で代えられない）:
- *   002・003・004・006・010・011・012・014・017・018・019・038・041・042・044・045。
+ * 実装しないケース: 002（会員・プレイヤーを削除済みにする。共有の会員に触れる）・019（検索結果11人。会員11人が要る）・
+ *   038（会員の氏名・プレイヤー名(英)を指定の値で作れない）。
+ * 003・004・006・010〜012・014・017・018・041・042・044・045 は、アプリの画面が参加者の行を1行しか持たない（2行目の検索ボタンなど無い）ので、
+ *   手順どおりの操作ができなければ期待結果の確かめで不合格になる（チーム人数の項目もアプリに無い）。
  * 画面で代えられない DB の設定（支払番号・支払会員を別の会員にする・チーム人数・会場名・未登録のIDの削除）を行わないケースは、
  * ケースの確かめに関わらないことを手順の注記に残す（条件付き）。シードの代え方は seeds/m13-10.ts の冒頭。
  */
@@ -16,7 +18,7 @@ import { EntryListPage } from "../../pages/admin/m13_06_entry_list";
 import { EventHistoryPage } from "../../pages/front/f06_14_event_history";
 import { 予約の一覧, 予約の一覧を読む, 日時の文 } from "../../pages/front/m13_10_event_history";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
-import { M1310_ADMIN_A, M1310_ADMIN_B, M1310_ADMIN_DPA, QK1310イベント名, QK1310会員 } from "../../seeds/m13-10";
+import { M1310_ADMIN_A, M1310_ADMIN_B, M1310_ADMIN_DPA, QK1310イベント名, QK1310会員, 申込の会員 } from "../../seeds/m13-10";
 import { entryMemberNames } from "../../seeds/members";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -543,5 +545,240 @@ caseTest("IT-M13-10-043", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(前, "更新前の申込履歴は控えた1件（事前準備）").toEqual([notes.get("〔申込履歴ID-M1310-043A〕")]);
     expect.soft(後.length, "申込履歴が更新前の1件から3件になる").toBe(3);
+  });
+});
+
+
+// ---- 参加プレイヤーの行・プレイヤー検索（2行目以降）----
+// アプリの画面は参加者の行を1行しか持たないことがある。手順の操作ができなければ、その旨を注記に残し、期待結果の確かめで不合格にする。
+
+const チーム人数の注記 = (n: number) => 条件の注記(`チーム人数${n}人の設定は、アプリに項目が無く行っていない`);
+const 数順 = (a: string[]) => [...a].sort((x, y) => Number(x) - Number(y));
+
+/** n 行目の検索ボタンでモーダルを開く。無ければ注記に残して false */
+async function 行の検索を開く(e: EntryEditPage, n: number): Promise<boolean> {
+  const ok = await e.行の検索を押す(n);
+  if (!ok) note(`${n}行目の検索ボタンが画面に無い（参加プレイヤーの行は ${await e.行の数()} 行）。押していない`);
+  return ok;
+}
+
+/** 登録ボタンを押す。押せなければ注記に残して null（送信されなければ null） */
+async function 登録を試す(e: EntryEditPage): Promise<number | null> {
+  if (!(await e.登録ボタン.isEnabled())) { note("登録ボタンが押せない状態で、押していない"); return null; }
+  const s = await e.登録を押して応答を待つ();
+  note(`登録の応答 ${s ?? "なし"}、画面のメッセージ: ${(await e.メッセージ()).join(" / ") || "なし"}`);
+  return s;
+}
+
+/** 選ばれているプレイヤーIDが pid の行の番号（無ければ null） */
+async function 行の番号(e: EntryEditPage, pid: string): Promise<number | null> {
+  const n = await e.行の数();
+  for (let i = 1; i <= n; i++) if ((await e.行の選ばれたプレイヤーID(i).inputValue().catch(() => "")) === pid) return i;
+  return null;
+}
+
+caseTest("IT-M13-10-003", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage; let 行 = 0;
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-003〕")); });
+  await step(2, async () => { チーム人数の注記(3); 支払の注記(); 行 = await e.行の数(); note(`参加プレイヤーの行数 ${行}`); });
+  await expected(async () => {
+    expect.soft(行, "チーム人数3人に合わせて参加プレイヤーの行が3行表示される").toBe(3);
+  });
+});
+
+caseTest("IT-M13-10-004", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔イベント申込ID-M1310-004〕");
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage; let 行 = 0;
+  await step(1, async () => { e = await 開く(page, id); });
+  await step(2, async () => { チーム人数の注記(2); 支払の注記(); 行 = await e.行の数(); note(`参加プレイヤーの行数 ${行}`); });
+  await expected(async () => {
+    expect(申込の参加者のプレイヤーID(id).length, "既存の参加者が3人（事前準備）").toBe(3);
+    expect.soft(行, "既存の参加者数3人に合わせて参加プレイヤーの行が3行表示される").toBe(3);
+  });
+});
+
+caseTest("IT-M13-10-006", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage;
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-006〕")); });
+  await step(2, async () => { チーム人数の注記(2); 支払の注記(); note(`参加プレイヤーの行数 ${await e.行の数()}`); });
+  await expected(async () => {
+    await expect.soft(e.行の削除ボタン(1), "1行目に削除の操作が表示される").toHaveCount(1);
+    await expect.soft(e.行の検索ボタン(2), "2行目に検索の操作が表示される").toHaveCount(1);
+    await expect.soft(e.表示されたボタン("登録"), "画面下部に登録の操作が表示される").toHaveCount(1);
+    await expect.soft(e.表示されたリンク("同日程の新規申込へ"), "画面下部に同日程の新規申込への操作が表示される").toHaveCount(1);
+  });
+});
+
+caseTest("IT-M13-10-010", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage; let 開いた = false; let 画面 = ""; let モーダル = "";
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-010〕")); });
+  await step(2, async () => { チーム人数の注記(2); 支払の注記(); 画面 = await e.本文(); });
+  await step(3, async () => { 開いた = await 行の検索を開く(e, 2); if (開いた) モーダル = (await e.ポップアップ.innerText()).replace(/\s+/g, " "); });
+  await expected(async () => {
+    for (const 語 of ["席順", "DCIナンバー", "チームメンバー確認済み"]) expect.soft(画面.includes(語), `イベント申込詳細・編集画面に「${語}」が表示されない`).toBe(false);
+    expect.soft(開いた, "2行目の検索ボタンを押してプレイヤー検索モーダルが開いた").toBe(true);
+    expect.soft(モーダル.includes("DCI"), "プレイヤー検索モーダルにDCIナンバーが表示されない").toBe(false);
+  });
+});
+
+caseTest("IT-M13-10-011", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage; let 開いた = false;
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-011〕")); });
+  await step(2, async () => { チーム人数の注記(2); 支払の注記(); 開いた = await 行の検索を開く(e, 2); });
+  await expected(async () => {
+    expect.soft(開いた, "2行目の検索ボタンを押せた").toBe(true);
+    await expect.soft(e.ポップアップ, "プレイヤー検索モーダルが開く").toBeVisible();
+  });
+});
+
+caseTest("IT-M13-10-012", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage; let 開いた = false;
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-012〕")); });
+  await step(2, async () => { チーム人数の注記(2); 支払の注記(); 開いた = await 行の検索を開く(e, 2); });
+  await step(3, async () => { if (開いた) await e.ポップアップの閉じるボタン.click(); });
+  await expected(async () => {
+    expect.soft(開いた, "2行目の検索ボタンを押してプレイヤー検索モーダルを開いた（閉じる前提）").toBe(true);
+    await expect.soft(e.ポップアップ, "プレイヤー検索モーダルが閉じる").toBeHidden();
+  });
+});
+
+caseTest("IT-M13-10-014", async ({ page, browser, notes, step, expected }) => {
+  const 検索ID = notes.get("〔追加プレイヤーID-M1310-014〕");
+  const [, 氏名2] = await entryMemberNames(browser, 2);
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage; let ok = false;
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-014〕")); });
+  await step(2, async () => { チーム人数の注記(2); 支払の注記(); ok = await 行の検索を開く(e, 2); });
+  await step(3, async () => { note("検索語は、シード表の「会員姓一」の会員の代わりに、会員登録済みの会員の氏名を使った"); if (ok) await e.プレイヤーを検索する(氏名2); });
+  await step(4, async () => { if (ok) { await e.IDの行のページへ(検索ID); await e.決定する(検索ID); } });
+  await expected(async () => {
+    expect.soft(ok, "2行目の検索ボタンを押してモーダルを開けた").toBe(true);
+    expect.soft(await e.行の選ばれたプレイヤーID(2).inputValue().catch(() => ""), "2行目に検索したプレイヤーのIDが入る").toBe(検索ID);
+    expect.soft((await e.行のプレイヤー名(2).innerText().catch(() => "")).trim(), "2行目にプレイヤーの情報（会員の氏名）が挿入される").not.toBe("");
+    await expect.soft(e.行の削除ボタン(2), "2行目の検索ボタンが削除ボタンへ切り替わる（削除ボタンが表示される）").toHaveCount(1);
+    await expect.soft(e.行の検索ボタン(2), "2行目の検索ボタンが表示されなくなる").toHaveCount(0);
+  });
+});
+
+/** 017・018: 2行目からモーダルを開いて氏名で検索し、プレイヤーの行の操作部（決定できるか）を確かめる */
+function 決定できない(申込: string, 検索語を決める: (browser: Browser) => Promise<string>, プレイヤー: string, 何を: string) {
+  return async ({ page, browser, notes, step, expected }: CaseCtx) => {
+    const pid = notes.get(プレイヤー);
+    const 語 = await 検索語を決める(browser);
+    await loginAdmin(page, M1310_ADMIN_A);
+    let e!: EntryEditPage; let ok = false; let 行あり = 0; let 決定 = 0; let 操作 = "";
+    await step(1, async () => { e = await 開く(page, notes.get(申込)); });
+    await step(2, async () => { チーム人数の注記(2); 支払の注記(); ok = await 行の検索を開く(e, 2); });
+    await step(3, async () => {
+      note("検索語は、シード表の名前の代わりに、会員登録済みの会員の氏名を使った");
+      if (ok) {
+        await e.プレイヤーを検索する(語);
+        const 行 = e.結果の行のID(pid);
+        行あり = await 行.count(); 決定 = await e.決定ボタン(行).count();
+        操作 = (await e.操作欄のボタン(行).allInnerTexts()).map((t) => t.trim()).join("、");
+        note(`プレイヤーID ${pid} の行の操作部のボタン: ${操作 || "なし"}`);
+      }
+    });
+    await expected(async () => {
+      expect.soft(ok, "2行目の検索ボタンを押してモーダルを開けた").toBe(true);
+      expect.soft(行あり, `検索結果にプレイヤーID ${pid} の行がある`).toBe(1);
+      expect.soft(決定, `${何を}決定できない（決定ボタンが押せる状態で出ない）`).toBe(0);
+    });
+  };
+}
+
+caseTest("IT-M13-10-017", 決定できない("〔編集中イベント申込ID-M1310-017〕", async (b) => (await entryMemberNames(b, 2))[1], "〔重複プレイヤーID-M1310-017〕", "同じ日程の別の申込に登録されているプレイヤーを"));
+caseTest("IT-M13-10-018", 決定できない("〔イベント申込ID-M1310-018〕", async (b) => (await entryMemberNames(b, 1))[0], "〔参加者プレイヤーID-M1310-018A〕", "編集中の申込ですでに選ばれているプレイヤーを"));
+
+caseTest("IT-M13-10-041", async ({ page, browser, notes, step, expected }) => {
+  const id = notes.get("〔編集中イベント申込ID-M1310-041〕"); const 編集中 = notes.get("〔編集中プレイヤーID-M1310-041〕"); const 別日程 = notes.get("〔別日程プレイヤーID-M1310-041〕");
+  const [, 氏名2] = await entryMemberNames(browser, 2);
+  await loginAdmin(page, M1310_ADMIN_DPA);
+  let e!: EntryEditPage; let ok = false; let 後: string[] = [];
+  await step(1, async () => { e = await 開く(page, id); });
+  await step(2, async () => { チーム人数の注記(2); 支払の注記(); ok = await 行の検索を開く(e, 2); });
+  await step(3, async () => { note("検索語は、シード表の「別日程姓041」の会員の代わりに、会員登録済みの会員の氏名を使った"); if (ok) await e.プレイヤーを検索する(氏名2); });
+  await step(4, async () => { if (ok) { await e.IDの行のページへ(別日程); await e.決定する(別日程); } });
+  await step(5, async () => { if (ok) await 登録を試す(e); });
+  await step(6, async () => { 後 = 申込の参加者のプレイヤーID(id); note(`DBの参加者: ${後.join("、")}`); });
+  await expected(async () => {
+    expect.soft(ok, "2行目の検索ボタンを押してモーダルを開けた").toBe(true);
+    expect.soft(数順(後), "参加者が編集中のプレイヤーと別日程のプレイヤーの2人となる").toEqual(数順([編集中, 別日程]));
+  });
+});
+
+/** 042・045: 外すプレイヤーの行の削除ボタンを押す。行が無ければ注記に残して null */
+async function 外す(e: EntryEditPage, pid: string): Promise<number | null> {
+  const n = await 行の番号(e, pid);
+  if (n === null) { note(`プレイヤーID ${pid} の行が画面に無い（参加プレイヤーの行は ${await e.行の数()} 行）。削除ボタンを押していない`); return null; }
+  await e.行の削除ボタン(n).click();
+  return n;
+}
+
+caseTest("IT-M13-10-042", async ({ page, browser, notes, step, expected }) => {
+  const id = notes.get("〔イベント申込ID-M1310-042〕");
+  const A = notes.get("〔参加者プレイヤーID-M1310-042A〕"); const 外すID = notes.get("〔参加者プレイヤーID-M1310-042B〕"); const C = notes.get("〔参加者プレイヤーID-M1310-042C〕"); const 追加 = notes.get("〔追加プレイヤーID-M1310-042〕");
+  const 追加氏名 = (await 申込の会員(browser, 4))[3];
+  await loginAdmin(page, M1310_ADMIN_DPA);
+  let e!: EntryEditPage; let 行: number | null = null; let ok = false; let 後: string[] = [];
+  await step(1, async () => { e = await 開く(page, id); });
+  await step(2, async () => { チーム人数の注記(3); 支払の注記(); 行 = await 外す(e, 外すID); });
+  await step(3, async () => { if (行 !== null) ok = await 行の検索を開く(e, 行); });
+  await step(4, async () => {
+    note("検索語は、シード表の「追加姓042」の会員の代わりに、会員登録済みの会員の氏名を使った");
+    if (ok) { await e.プレイヤーを検索する(追加氏名); await e.IDの行のページへ(追加); await e.決定する(追加); }
+  });
+  await step(5, async () => { if (ok) await 登録を試す(e); });
+  await step(6, async () => { 後 = 申込の参加者のプレイヤーID(id); note(`DBの参加者: ${後.join("、")}`); });
+  await expected(async () => {
+    expect.soft(行 !== null && ok, "外すプレイヤーの行の削除ボタンと、その行の検索ボタンを押せた").toBe(true);
+    expect.soft(数順(後), "参加者が継続の2人と追加の1人の3人となる").toEqual(数順([A, C, 追加]));
+    expect.soft(後.includes(外すID), "外したプレイヤーが含まれない").toBe(false);
+  });
+});
+
+caseTest("IT-M13-10-044", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔イベント申込ID-M1310-044〕");
+  const 参加者 = ["A", "B", "C"].map((x) => notes.get(`〔参加者プレイヤーID-M1310-044${x}〕`));
+  const 履歴A = notes.get("〔申込履歴ID-M1310-044A〕");
+  await loginAdmin(page, M1310_ADMIN_DPA);
+  let e!: EntryEditPage; let 前: 状態 = 申込の状態(id); let 後: 状態 = 前;
+  await step(1, async () => { 前 = 申込の状態(id); e = await 開く(page, id); });
+  await step(2, async () => { チーム人数の注記(3); 支払の注記(); await e.申込状況を選ぶ("キャンセル済み"); });
+  await step(3, async () => { await 登録を試す(e); });
+  await step(4, async () => { 後 = 申込の状態(id); note(`DB: 申込状況 ${後.申込状況}・参加者 ${後.参加者.join("、")}・申込履歴 ${後.申込履歴.length} 件`); });
+  await expected(async () => {
+    expect(前.申込状況, "更新前の申込状況は申込済み（事前準備）").toBe("申込済み");
+    expect(前.申込履歴, "更新前の申込履歴は控えた1件（事前準備）").toEqual([履歴A]);
+    expect(数順(前.参加者), "更新前の参加者は3人（事前準備）").toEqual(数順(参加者));
+    expect.soft(後.申込状況, "申込状況がキャンセル済みに更新される").toBe("キャンセル済み");
+    expect.soft(数順(後.参加者), "参加者が3人のまま").toEqual(数順(参加者));
+    expect.soft(後.申込履歴.length, "申込履歴が1件から2件になる").toBe(2);
+  });
+});
+
+caseTest("IT-M13-10-045", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔イベント申込ID-M1310-045〕");
+  const A = notes.get("〔参加者プレイヤーID-M1310-045A〕"); const 外すID = notes.get("〔参加者プレイヤーID-M1310-045B〕"); const C = notes.get("〔参加者プレイヤーID-M1310-045C〕");
+  const 履歴A = notes.get("〔申込履歴ID-M1310-045A〕");
+  await loginAdmin(page, M1310_ADMIN_DPA);
+  let e!: EntryEditPage; let 前: 状態 = 申込の状態(id); let 後: 状態 = 前; let 行: number | null = null;
+  await step(1, async () => { 前 = 申込の状態(id); e = await 開く(page, id); });
+  await step(2, async () => { チーム人数の注記(3); 支払の注記(); 行 = await 外す(e, 外すID); });
+  await step(3, async () => { await 登録を試す(e); });
+  await step(4, async () => { 後 = 申込の状態(id); note(`DB: 参加者 ${後.参加者.join("、")}・申込履歴 ${後.申込履歴.length} 件`); });
+  await expected(async () => {
+    expect(前.申込履歴, "更新前の申込履歴は控えた1件（事前準備）").toEqual([履歴A]);
+    expect(数順(前.参加者), "更新前の参加者は3人（事前準備）").toEqual(数順([A, 外すID, C]));
+    expect.soft(行 !== null, "外すプレイヤーの行の削除ボタンを押せた").toBe(true);
+    expect.soft(数順(後.参加者), "参加者が継続の2人となる").toEqual(数順([A, C]));
+    expect.soft(後.参加者.includes(外すID), "外したプレイヤーが含まれない").toBe(false);
+    expect.soft(後.申込履歴.length, "申込履歴が1件から2件になる").toBe(2);
   });
 });

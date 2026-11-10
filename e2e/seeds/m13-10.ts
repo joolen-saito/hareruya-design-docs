@@ -16,24 +16,29 @@
  * - 未登録のID（申込ID 9131005・9131039、プレイヤーID 9131026・9131027、申込状況ID 9131030・9131031）は、
  *   DB での削除を行わず、確かめもしない（F07-03 の036 の前例）。登録されていれば、ケースの期待結果が満たされず不合格に出る。
  * - 決め打ちの識別の値（イベント名・QK の会員のメールアドレスと名）には実行の印を付ける（rc）。
- * - 作らないシード（ケースを書かない）: DATA-002・003・004・006・010・011・012・014・017・018・019、GF-DATA-038、
- *   OTHERDATE-041・KEEPSWAP-042・CBKEEPALL-044・CBREMOVEONLY-045（チーム人数・2人目以降の参加者が DB でしか設定できない）。
+ * - チーム人数: アプリにチーム人数を持つ項目が無い（イベントのチーム戦の印だけ）。「チーム人数N人」は設定できないので、行わない。
+ *   既存の参加者が複数のシード（DATA-004・KEEPSWAP-042・CBKEEPALL-044・CBREMOVEONLY-045）は、1人目を画面で申込み、2人目以降を
+ *   実行の印つきの申込にだけ DB で足す（db/m13_10.ts の 申込に参加者を足す。依頼者の承認 2026-11-10）。
+ * - 作らないシード（ケースを書かない）: DATA-002（会員・プレイヤーを削除済みにする。共有の会員に触れる）、DATA-019（検索結果11人。会員11人が要る）、
+ *   GF-DATA-038（会員の氏名・プレイヤー名(英)を指定の値で作れない）。
  * - S-M13-02-QK-ADM・QK-MASTERS は seeds/m13-02-qk.ts（M13-13 の担当が書いたもの）をそのまま使う。
  */
 import { Browser } from "@playwright/test";
-import { BASE_URL, SETUP_ADMIN } from "../config/env";
-import { 申込の申込履歴ID } from "../db/m13_10";
-import { rc } from "../lib/run_marker";
-import { defineSeed, reportSeedIssue } from "../lib/seeds";
+import { BASE_URL, MEMBER_NAMES, SETUP_ADMIN } from "../config/env";
+import { 申込に参加者を足す, 申込の申込履歴ID } from "../db/m13_10";
+import { rc, RUN_MARK } from "../lib/run_marker";
+import { defineSeed, reportCurrentSeedIssue, reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { openEventCreate, registerEvent } from "../pages/admin/event";
 import { プレイヤーIDを読んで申込する, 会員IDを氏名から, 何も変えずに登録する } from "../pages/admin/m13_10_entry_edit";
 import { ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureTenant } from "../pages/admin/tenant";
-import { registerFrontMember } from "../pages/front/member_entry";
+import { FrontMember, registerFrontMember } from "../pages/front/member_entry";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";
 import { entryMemberNames } from "./members";
+import { customerStateByEmail } from "../pages/admin/customer";
+import { 管理画面で本会員にする, 管理画面で本会員にした注記, 本登録のメールを読める } from "../pages/admin/member_activate";
 
 export const M1310_ADMIN_A: Account = { loginId: "m1310_admin_a", password: "Passw0rd!M1310A" };
 export const M1310_ADMIN_B: Account = { loginId: "m1310_admin_b", password: "Passw0rd!M1310B" };
@@ -280,4 +285,115 @@ defineSeed("S-M13-10-QK-ENTRY-040", { needs: ["S-M13-02-QK-ADM"] }, async ({ bro
     const r = await プレイヤーIDを読んで申込する(page, QK1310イベント名(), d, `${a.姓} ${a.名}`, true);
     notes.set("〔申込ID-M1310-QK001〕", r.申込ID!);
   });
+});
+
+
+// ---- 2人目以降の参加者・別の日程（002〜045 の追加ケース） ----
+
+/** 3人目・4人目の試験用の会員（E2E_MEMBER_NAMES が無いときだけ使う。3人目は M13-07 と同じ会員） */
+const 追加の会員: FrontMember[] = [
+  { 姓: "試験会員", 名: "申込三", セイ: "シケンカイイン", メイ: "モウシコミサン", メール: "e2e-m1307-entry-3@example.test", パスワード: "Passw0rd!E2EEntry3" },
+  { 姓: "試験会員", 名: "申込四", セイ: "シケンカイイン", メイ: "モウシコミヨン", メール: "e2e-m1310-entry-4@example.test", パスワード: "Passw0rd!E2EEntry4" },
+];
+
+/** 申込に使う会員の氏名（先頭から n 人。5人目以降は無い） */
+export async function 申込の会員(browser: Browser, n: number): Promise<string[]> {
+  if (MEMBER_NAMES.length || n <= 2) return entryMemberNames(browser, n);
+  if (n > 4) throw new Error(`申込に会員が ${n} 人要る（このファイルで用意するのは4人まで）`);
+  const names = await entryMemberNames(browser, 2);
+  for (const m of 追加の会員.slice(0, n - 2)) {
+    const state = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, m.メール));
+    if (state === "仮会員") {
+      if (本登録のメールを読める()) throw new Error(`試験用の会員 ${m.メール} が仮会員のまま。本登録のメールのURLを開いて本会員にしてから流す`);
+      await 管理画面で本会員にする(browser, m.メール);
+      reportCurrentSeedIssue(`${管理画面で本会員にした注記}。会員 ${m.メール}（仮会員のまま残っていた）`);
+    }
+    if (state === null) {
+      const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+      try {
+        await hideDebugToolbar(context);
+        const page = await context.newPage();
+        page.setDefaultTimeout(60_000);
+        await registerFrontMember(page, m);
+      } finally {
+        await context.close();
+      }
+      const after = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, m.メール));
+      if (after !== "本会員") throw new Error(`試験用の会員 ${m.メール} を登録したが、会員一覧で本会員にならない（${after ?? "見つからない"}）`);
+    }
+  }
+  return [...names, ...追加の会員.slice(0, n - 2).map((m) => `${m.姓} ${m.名}`)];
+}
+
+async function プレイヤーIDだけ読む(browser: Browser, account: Account, 名日: string, 日程ID: string, 氏名: string): Promise<string> {
+  return withAdminSession(browser, account, async (page) => {
+    page.setDefaultTimeout(120_000);
+    return (await プレイヤーIDを読んで申込する(page, 名日, 日程ID, 氏名, false)).プレイヤーID;
+  });
+}
+
+const 追加の注記 = "画面で代えられない DB の設定（チーム人数。アプリに項目が無い・支払番号・支払会員を別の会員にする）は行っていない";
+
+/**
+ * 複数の参加者の申込。1人目（会員1）は画面で申込み、2人目以降（会員2〜）は申込の参加者として DB で足す（実行の印つきの申込だけ）。
+ * 控える: 〔イベント申込ID〕・〔参加者プレイヤーID-A〕（1人目）・〔参加者プレイヤーID-B〕（2人目）・〔参加者プレイヤーID-C〕（3人目）・
+ * 〔追加プレイヤーID〕（足さずに検索で選ぶ会員。追加が有るときだけ）・申込履歴
+ */
+function defineMultiSeed(seedId: string, v: { n: string; 参加者: number; 追加検索: boolean; 履歴1件?: boolean; account: Account; needs: string }): void {
+  defineSeed(seedId, { needs: [v.needs] }, async ({ browser, notes, seed }) => {
+    const names = await 申込の会員(browser, v.参加者 + (v.追加検索 ? 1 : 0));
+    const 名日 = イベント名(v.n);
+    const [e, d] = await イベントと日程を登録する(browser, v.account, { 名日, 名英: `M1310-${v.n} Event`, 店舗: "店舗A" });
+    notes.set(`〔イベントID-M1310-${v.n}〕`, e);
+    notes.set(`〔イベント日程ID-M1310-${v.n}〕`, d);
+    const r = await 申込する(browser, v.account, 名日, d, names[0]);
+    notes.set(`〔イベント申込ID-M1310-${v.n}〕`, r.申込ID);
+    notes.set(`〔参加者プレイヤーID-M1310-${v.n}A〕`, r.プレイヤーID);
+    for (let i = 1; i < v.参加者; i++) {
+      const pid = await プレイヤーIDだけ読む(browser, v.account, 名日, d, names[i]);
+      申込に参加者を足す(r.申込ID, pid, i + 1, RUN_MARK);
+      notes.set(`〔参加者プレイヤーID-M1310-${v.n}${"ABC"[i]}〕`, pid);
+    }
+    if (v.追加検索) notes.set(`〔追加プレイヤーID-M1310-${v.n}〕`, await プレイヤーIDだけ読む(browser, v.account, 名日, d, names[v.参加者]));
+    if (v.履歴1件) 履歴IDを控える(notes, r.申込ID, [`〔申込履歴ID-M1310-${v.n}A〕`]);
+    reportSeedIssue(seed.シードID, `参加者の会員は、シード表の姓の会員を作らず、会員登録済みの会員「${names.join("」「")}」で代えた（会員を作らない）。${追加の注記}${v.参加者 > 1 ? `。2人目以降の参加者は、DBで申込（実行の印つき）に足した` : ""}`);
+  });
+}
+
+defineMultiSeed("S-M13-10-DATA-003", { n: "003", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-DATA-004", { n: "004", 参加者: 3, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-DATA-006", { n: "006", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-DATA-010", { n: "010", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-DATA-011", { n: "011", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-DATA-012", { n: "012", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-DATA-014", { n: "014", 参加者: 1, 追加検索: true, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-DATA-018", { n: "018", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
+defineMultiSeed("S-M13-10-KEEPSWAP-042", { n: "042", 参加者: 3, 追加検索: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA" });
+defineMultiSeed("S-M13-10-CBKEEPALL-044", { n: "044", 参加者: 3, 追加検索: false, 履歴1件: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA" });
+defineMultiSeed("S-M13-10-CBREMOVEONLY-045", { n: "045", 参加者: 3, 追加検索: false, 履歴1件: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA" });
+
+// 017: 編集中の申込（会員1）と、同じ日程の別の申込（会員2＝重複選手）。028・029 と同じ作り
+defineDupSeed("S-M13-10-DATA-017", "017", false);
+
+// 041: 同じイベントの2つの日程。編集中の申込は日程X（会員1）、会員2は日程Yの別の申込にだけ登録
+defineSeed("S-M13-10-OTHERDATE-041", { needs: ["S-M13-10-ADM-DPA"] }, async ({ browser, notes, seed }) => {
+  const [氏名1, 氏名2] = await entryMemberNames(browser, 2);
+  const 名日 = イベント名("041");
+  const [e, x, y] = await withAdminSession(browser, M1310_ADMIN_DPA, async (page) => {
+    page.setDefaultTimeout(120_000);
+    const id = await registerEvent(page, { イベント名日: 名日, イベント名英: "M1310-041 Event", 店舗: "店舗A", フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0" });
+    const dx = await registerSchedule(page, id, { 開始時間: "2026-09-10 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, 公開状態: "公開" });
+    const dy = await registerSchedule(page, id, { 開始時間: "2026-09-11 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, 公開状態: "公開" });
+    return [id, dx, dy];
+  });
+  notes.set("〔イベントID-M1310-041〕", e);
+  notes.set("〔イベント日程ID-M1310-041X〕", x);
+  notes.set("〔イベント日程ID-M1310-041Y〕", y);
+  const a = await 申込する(browser, M1310_ADMIN_DPA, 名日, x, 氏名1);
+  notes.set("〔編集中イベント申込ID-M1310-041〕", a.申込ID);
+  notes.set("〔編集中プレイヤーID-M1310-041〕", a.プレイヤーID);
+  const b = await 申込する(browser, M1310_ADMIN_DPA, 名日, y, 氏名2);
+  notes.set("〔別日程イベント申込ID-M1310-041〕", b.申込ID);
+  notes.set("〔別日程プレイヤーID-M1310-041〕", b.プレイヤーID);
+  reportSeedIssue(seed.シードID, `編集中の申込の参加者は「${氏名1}」、別の日程の申込の参加者（別日程プレイヤー）は「${氏名2}」で代えた（会員を作らない）。${追加の注記}`);
 });
