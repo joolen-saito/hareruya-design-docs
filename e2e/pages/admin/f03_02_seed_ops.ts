@@ -46,6 +46,8 @@ export type カードの定義 = {
   フォーマット?: string[];
   /** 詳細情報のコレクターNo（商品コードの重なりを避けるため、実行ごとに違う値） */
   コレクターNo: string;
+  /** 詳細情報の Foil の選択肢の表示名（省略すると「なし」。Foil ありは「通常」） */
+  Foil?: string;
 };
 
 /**
@@ -96,9 +98,9 @@ export async function カードを登録する(page: Page, v: カードの定義
     await sel.selectOption(first.value);
     chosen.push(`${項目}「${first.label}」`);
   }
-  await det.locator('select[name$="[foilFlg]"]').selectOption({ label: "なし" });
+  await det.locator('select[name$="[foilFlg]"]').selectOption({ label: v.Foil ?? "なし" });
   await det.locator('select[name$="[frameFlg]"]').selectOption({ label: "通常" });
-  issue(`${what}: 詳細情報の ${chosen.join("・")}・Foil「なし」・フレーム「通常」を選んだ（正本: 試験環境にある値）。コレクターNoは ${v.コレクターNo}`);
+  issue(`${what}: 詳細情報の ${chosen.join("・")}・Foil「${v.Foil ?? "なし"}」・フレーム「通常」を選んだ（正本: 試験環境にある値）。コレクターNoは ${v.コレクターNo}`);
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load" }),
     form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click(),
