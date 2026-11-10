@@ -199,6 +199,40 @@ export class NetDetailPage {
   get まとめて買取の一覧(): Locator { return this.page.locator("#matomete_list"); }
   get 少額カードの欄(): Locator { return this.page.locator(".p-hareruya-purchase-list__item--bundle-under"); }
   get 少額カードをすべて売却するチェック(): Locator { return this.page.locator("#purchase-bulk-low-agree"); }
+  /** 申込時買取価格の欄（ネット買取の明細だけにある） */
+  get 申込時買取価格の欄(): Locator { return this.page.locator(".p-hareruya-purchase-list__col-original-price"); }
+  /** 売却する/しないの選択（すべて） */
+  get 売却の選択すべて(): Locator { return this.page.locator("select.js-purchase-history-sale-select"); }
+  /** 500円未満カードの欄の「こちら」リンク（まとめて買取の全件の画面へ） */
+  get 少額カードのこちらのリンク(): Locator { return this.少額カードの欄.locator("a.p-hareruya-text-link"); }
+
+  /** 500円未満カードの欄の行（価格帯の表示・数量・小計。金額は数値だけにする） */
+  async 少額カードの行(): Promise<{ 価格帯: string; 数量: string; 小計: string }[]> {
+    const rows = this.少額カードの欄.locator(".p-hareruya-purchase-list__row");
+    await this.少額カードの欄.first().waitFor({ state: "attached", timeout: T });
+    return rows.evaluateAll((els) => els.map((r) => {
+      const t = (sel: string) => (r.querySelector(sel)?.textContent ?? "").replace(/\s+/g, " ").trim();
+      return {
+        価格帯: t(".p-hareruya-purchase-list__col-assessment-price .p-hareruya-purchase-list__value"),
+        数量: t(".p-hareruya-purchase-list__col-quantity .p-hareruya-purchase-list__value"),
+        小計: t(".p-hareruya-purchase-list__col-total .p-hareruya-purchase-list__value"),
+      };
+    }));
+  }
+  /** 「500円未満のカードをすべて売却する」チェックの状態（無ければ ある: false） */
+  async 少額チェックの状態(): Promise<{ ある: boolean; チェック済み: boolean; 有効: boolean }> {
+    const c = this.少額カードをすべて売却するチェック;
+    if ((await c.count()) === 0) return { ある: false, チェック済み: false, 有効: false };
+    return { ある: true, チェック済み: await c.isChecked(), 有効: await c.isEnabled() };
+  }
+  /** 「500円未満のカードをすべて売却する」チェックを入れる（入れられなければ false） */
+  async 少額チェックを入れる(): Promise<boolean> {
+    const c = this.少額カードをすべて売却するチェック;
+    await c.scrollIntoViewIfNeeded();
+    if (!(await c.isEnabled())) return false;
+    await c.check({ timeout: T });
+    return c.isChecked();
+  }
 
   // ---- 遷移 ----
 
