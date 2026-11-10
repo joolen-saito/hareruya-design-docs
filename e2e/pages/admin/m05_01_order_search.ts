@@ -191,4 +191,183 @@ export class OrderSearchPage {
     const item = this.patternItem(name);
     return ((await item.locator("a span[id^='pattern_id_']").innerText()) ?? "").trim();
   }
+
+  // ---- 受注情報検索 一覧(検索結果) ----
+  // 一覧の表は1行が配送先1件。列は チェック・受注日・注文番号・お名前・支払方法・購入金額・出荷指示日・対応状況・店舗・操作。
+  // 注文番号のリンクは別のタブで受注情報編集画面を開く。操作の「…」を押すと、編集・削除・メール通知のメニューが出る。
+
+  /** 検索結果の表 */
+  get resultTable(): Locator { return this.page.locator("#search_result"); }
+  /** 検索結果の件数の表示（「検索結果：N件が該当しました」） */
+  get totalCount(): Locator { return this.page.locator("#search_total_count"); }
+  /** 件数（表示件数）の選択欄 */
+  get pageCountSelect(): Locator { return this.page.locator("#page_count_pulldown"); }
+  /** 検索条件の開閉ボタン1（詳細検索条件）・開閉ボタン2（配送先の検索条件） */
+  get toggle1(): Locator { return this.page.locator('button[data-bs-target="#searchDetail"]').first(); }
+  get toggle2(): Locator { return this.page.locator('button[data-bs-target="#searchDetailDelivery"]').first(); }
+  /** 配送先の検索条件（配送先-お名前〜配送先-都道府県）の折りたたみ */
+  get deliveryDetail(): Locator { return this.page.locator("#searchDetailDelivery"); }
+  /** 検索条件クリアボタン */
+  get clearButton(): Locator { return this.page.locator("#search_clear"); }
+  /** 購入金額（From） */
+  get paymentTotalStart(): Locator { return this.page.locator("#admin_search_order_payment_total_start"); }
+
+  /** 検索結果の行のうち、注文番号の列が一致するもの */
+  row(注文番号: string): Locator {
+    return this.page.locator("#search_result tbody tr").filter({
+      has: this.page.locator("td:nth-child(3) a.action-edit", { hasText: new RegExp(`^\\s*${escapeRe(注文番号)}\\s*$`) }),
+    });
+  }
+
+  /** 検索結果の注文番号の列（表示の順） */
+  async shownOrderNumbers(): Promise<string[]> {
+    if ((await this.resultTable.count()) === 0) return [];
+    return (await this.page.locator("#search_result tbody tr td:nth-child(3)").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  }
+
+  /** 検索結果の件数の表示の数（読めなければ null） */
+  async totalCountNumber(): Promise<number | null> {
+    if ((await this.totalCount.count()) === 0) return null;
+    const m = /(\d[\d,]*)\s*件/.exec((await this.totalCount.innerText()).replace(/\s+/g, ""));
+    return m ? Number(m[1].replace(/,/g, "")) : null;
+  }
+
+  /** 検索結果でチェックが入っている行の数 */
+  async checkedCount(): Promise<number> {
+    return this.page.locator('#search_result input[id^="check_"]:checked').count();
+  }
+
+  /** 注文番号の行の受注ID（行のチェックが持つ値） */
+  async rowOrderId(注文番号: string): Promise<string> {
+    const box = this.row(注文番号).locator('input[id^="check_"]');
+    await expect(box, `注文番号「${注文番号}」の行のチェック`).toHaveCount(1);
+    return (await box.getAttribute("data-order-id")) ?? "";
+  }
+
+  /** 件数の選択欄の選択肢の表示名（並びの順） */
+  async pageCountLabels(): Promise<string[]> {
+    await expect(this.pageCountSelect, "件数の選択欄").toBeVisible();
+    return (await this.pageCountSelect.locator("option").allInnerTexts()).map((t) => t.trim());
+  }
+
+  /** 折りたたみの動きが終わるのを待って、表示されているかを返す */
+  async settledVisible(box: Locator): Promise<boolean> {
+    await expect(box, "折りたたみの動きが終わる").not.toHaveClass(/collapsing/, { timeout: 10_000 });
+    await this.page.waitForTimeout(200);
+    return box.isVisible();
+  }
+
+  /** 注文番号の行の、対応状況の列の文字 */
+  async rowStatus(注文番号: string): Promise<string> {
+    return ((await this.row(注文番号).locator("td:nth-child(8)").innerText()) ?? "").replace(/\s+/g, " ").trim();
+  }
+
+  /** 注文番号の行の、注文番号の欄（欄の文字全体・注文番号の文字の色・注文番号のリンクを押す要素） */
+  async numberCell(注文番号: string): Promise<{ 欄の文字: string; 文字の色: string }> {
+    const cell = this.row(注文番号).locator("td:nth-child(3)");
+    return {
+      欄の文字: ((await cell.innerText()) ?? "").replace(/\s+/g, " ").trim(),
+      文字の色: await cell.locator("a.action-edit").evaluate((a) => getComputedStyle(a).color),
+    };
+  }
+  /** 注文番号の行の、注文番号のリンク（別のタブで受注情報編集画面を開く） */
+  numberLink(注文番号: string): Locator { return this.row(注文番号).locator("td:nth-child(3) a.action-edit"); }
+  /** 注文番号の行の、削除のメニュー項目（偽造防止トークンを属性に持つリンク） */
+  deleteAnchor(注文番号: string): Locator { return this.row(注文番号).locator('.dropdown-menu a[data-method="delete"]'); }
+
+  /** 削除のメニュー項目の偽造防止トークンを書き換える（null なら属性を消す。開発者ツールでの書き換えと同じ） */
+  async rewriteDeleteToken(注文番号: string, token: string | null): Promise<void> {
+    const a = this.deleteAnchor(注文番号);
+    await expect(a, `注文番号「${注文番号}」の削除のメニュー項目`).toHaveCount(1);
+    await a.evaluate((el, t) => { if (t === null) el.removeAttribute("token-for-anchor"); else el.setAttribute("token-for-anchor", t); }, token);
+  }
+
+  /** 手動メール通知画面の注文の欄（受注IDの値と、表示された文字） */
+  async manualMailOrderInfo(): Promise<{ 受注ID: string; 文字: string }> {
+    const info = this.page.locator("#order_info");
+    await expect(info, "手動メール通知画面の注文の欄").toBeVisible();
+    return { 受注ID: (await info.getAttribute("value")) ?? "", 文字: ((await info.innerText()) ?? "").replace(/\s+/g, " ").trim() };
+  }
+
+  /** CSV出力項目設定画面の、選ばれているCSVの種類（値） */
+  async csvTypeValue(): Promise<string> {
+    const sel = this.page.locator("#csv-type");
+    await expect(sel, "CSV出力項目設定画面のCSVの種類の欄").toBeVisible();
+    return sel.inputValue();
+  }
+
+  /** 注文番号の行のチェックを入れる */
+  async checkRow(注文番号: string): Promise<void> {
+    const box = this.row(注文番号).locator('input[id^="check_"]');
+    await expect(box, `注文番号「${注文番号}」の行のチェック`).toHaveCount(1);
+    await box.check();
+  }
+
+  /** 注文番号の行の「…」を押して、操作のメニュー（編集・削除・メール通知）を開き、その項目を返す */
+  async openRowMenu(注文番号: string, 項目: "編集" | "削除" | "メール通知"): Promise<Locator> {
+    const row = this.row(注文番号);
+    await expect(row, `注文番号「${注文番号}」の行`).toHaveCount(1);
+    await row.locator("button.dropdown-menu-toggle").click();
+    const item = row.locator(".dropdown-menu a.dropdown-item").filter({ hasText: new RegExp(`^\\s*${escapeRe(項目)}\\s*$`) });
+    await expect(item, `操作のメニューの「${項目}」`).toBeVisible();
+    return item;
+  }
+
+  /** 操作のメニュー（CSVダウンロード・カスタムCSV・その他）を開いて、項目を返す */
+  async openToolMenu(menu: "CSVダウンロード" | "受注一覧カスタムCSV" | "受注詳細カスタムCSV" | "その他", 項目: string): Promise<Locator> {
+    const id = { "CSVダウンロード": "csvDownloadDropDown", "受注一覧カスタムCSV": "customOrderCsvDownloadDropDown", "受注詳細カスタムCSV": "customShippingCsvDownloadDropDown", "その他": "otherDropDown" }[menu];
+    const button = this.page.locator(`#${id}`);
+    await expect(button, `「${menu}」のボタン`).toBeVisible();
+    await button.click();
+    const item = button.locator("xpath=following-sibling::div[contains(@class,'dropdown-menu')][1]").locator("a.dropdown-item").filter({ hasText: new RegExp(`^\\s*${escapeRe(項目)}\\s*$`) });
+    await expect(item, `「${menu}」のメニューの「${項目}」`).toBeVisible();
+    return item;
+  }
+
+  /** 一覧の下の操作ボタン（スタック用紙印刷・送り状CSV・納品書印刷（日本語）・納品書印刷（英語）） */
+  bulkButton(name: "スタック用紙印刷" | "送り状CSV" | "納品書印刷（日本語）" | "納品書印刷（英語）"): Locator {
+    const id = { "スタック用紙印刷": "printStack", "送り状CSV": "labelsExport", "納品書印刷（日本語）": "printDeliverySlipsJp", "納品書印刷（英語）": "printDeliverySlipsEn" }[name];
+    return this.page.locator(`#${id}`);
+  }
+
+  /** 詳細検索条件のチェック項目（対応状況・支払方法）の表示名（並びの順） */
+  async checkLabels(欄: "対応状況" | "支払方法"): Promise<string[]> {
+    const box = this.page.locator(欄 === "対応状況" ? "#admin_search_order_status" : "#admin_search_order_payment");
+    await expect(box, `詳細検索条件の${欄}の欄`).toBeVisible();
+    return (await box.locator("label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  }
+
+  /** 対応状況のチェックを、表示名が一致するものだけにする */
+  async checkStatusOnly(labels: string[]): Promise<void> {
+    const box = this.page.locator("#admin_search_order_status");
+    await expect(box, "詳細検索条件の対応状況の欄").toBeVisible();
+    const inputs = box.locator('input[type="checkbox"]');
+    const n = await inputs.count();
+    const seen: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const input = inputs.nth(i);
+      const id = await input.getAttribute("id");
+      const label = ((await box.locator(`label[for="${id}"]`).innerText()) ?? "").trim();
+      seen.push(label);
+      if (labels.includes(label)) await input.check(); else await input.uncheck();
+    }
+    const missing = labels.filter((l) => !seen.includes(l));
+    if (missing.length) throw new Error(`対応状況に ${missing.join("・")} の選択肢が無い（${seen.join("、")}）`);
+  }
+
+  /** 店舗の選択を、表示名が一致するものだけにする（全店を含めてよい） */
+  async selectTenants(labels: string[]): Promise<void> {
+    await this.tenants.selectOption(labels.map((label) => ({ label })));
+    const chosen = await this.tenants.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => (o.textContent ?? "").trim()));
+    expect(chosen.sort(), "店舗の選択").toEqual([...labels].sort());
+  }
+
+  /** 管理画面のメニュー「受注管理」の「受注一覧」を押して、受注情報検索 一覧(検索入力)画面を開く */
+  async openFromMenu(): Promise<void> {
+    const link = this.page.locator("#nav-order a").filter({ hasText: /^\s*受注一覧\s*$/ }).first();
+    if (!(await link.isVisible())) await this.page.locator('a[href="#nav-order"]').first().click();
+    await expect(link, "メニューの受注管理の受注一覧").toBeVisible();
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+    await expect(this.form, "受注一覧の検索欄").toBeVisible();
+  }
 }
