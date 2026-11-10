@@ -75,10 +75,10 @@ async function 注文する(browser: Browser, admin: Account, what: string, issu
   return { 注文番号, 受注ID };
 }
 
-type リスト作成の指定 = { 件数?: number; 備考?: string; 管理者?: Account };
+export type リスト作成の指定 ={ 件数?: number; 備考?: string; 管理者?: Account };
 
 /** 受注を件数分（続けて）注文し、注文番号の範囲で出荷指示リストを生成し、備考を入れる。生成されたリストの受注が、いま注文した受注だけであることを確かめる */
-async function リストを作る(browser: Browser, seedId: string, issue: (m: string) => void, opt: リスト作成の指定 = {}): Promise<作ったリスト> {
+export async function リストを作る(browser: Browser, seedId: string, issue: (m: string) => void, opt: リスト作成の指定 = {}): Promise<作ったリスト> {
   const admin = opt.管理者 ?? M0520_ADMIN;
   // 出荷指示リストID 999999 が未登録であること（見つからない応答の確かめの前提）
   await withAdminSession(browser, admin, async (page) => {
