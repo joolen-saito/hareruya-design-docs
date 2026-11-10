@@ -52,6 +52,19 @@ export class FormatSalesPage {
     return { 見出し, 行 };
   }
 
+  /** 折れ線グラフ */
+  get グラフ(): Locator { return this.page.locator("#formatSalesChart"); }
+
+  /** フォーマットごとの合計表・平均表（結果の2つ目・3つ目の表）。見出し → 値（数字だけ） */
+  private async 集計表(番号: number): Promise<Record<string, string>> {
+    const table = this.集計結果.locator("table").nth(番号);
+    const 見出し = (await table.locator("thead th").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    const 値 = (await table.locator("tbody tr").first().locator("td").allInnerTexts()).map((t) => t.replace(/[¥￥,\s]/g, ""));
+    return Object.fromEntries(見出し.map((h, i) => [h, 値[i] ?? ""]));
+  }
+  async 合計表(): Promise<Record<string, string>> { return this.集計表(1); }
+  async 平均表(): Promise<Record<string, string>> { return this.集計表(2); }
+
   /** CSVダウンロードの操作（画面のリンク）を押し、ダウンロードされたCSVを行と列にして返す。ダウンロードされなければ null */
   async CSVを取得する(): Promise<{ rows: string[][]; fileName: string } | null> {
     const download = this.page.waitForEvent("download", { timeout: 60_000 }).catch(() => null);
