@@ -35,6 +35,19 @@ export function 番号の日程の件数(番号: string): number {
 
 export type デッキのカード ={ カード名英: string; 枚数: number; ボード: string };
 
+/** デッキを構成するカード情報の控え（番号・ボード・カード名(英)・枚数。番号順）。「更新されない」「削除された」の確かめに使う */
+export function カード情報の控え(デッキID: string): string[] {
+  return query(
+    `select dc.id as i, dc.board_id as b, c.name_en as n, dc.count as k
+       from dtb_deck_card dc left join mtb_card c on c.id = dc.card_id where dc.deck_id = $1::int order by dc.id`, [デッキID],
+  ).map((r) => `${r.i}:${r.b}:${r.n ?? ""}:${r.k}`);
+}
+
+/** デッキに保存されているプレイヤー名（マイデッキの一覧の「プレイヤー」と比べる）。デッキが無ければ null */
+export function デッキのプレイヤー名(デッキID: string): string | null {
+  return query(`select player_name from dtb_deck where id = $1::int`, [デッキID])[0]?.player_name ?? null;
+}
+
 /** デッキを構成するカード情報（カード名(英)・枚数・ボード名(日)）。明細の順 */
 export function デッキのカード一覧(デッキID: string): デッキのカード[] {
   return query(

@@ -271,6 +271,10 @@ export class DeckEntryEditPage {
   async トークンを書き換える(値: string): Promise<void> {
     await this.入力フォーム.locator('input[name="_token"]').evaluate((e, v) => { (e as HTMLInputElement).value = v; }, 値);
   }
+  /** なりすまし対策トークンの入力要素を、フォームから取り除く。取り除いた数を返す */
+  async トークンを削除する(): Promise<number> {
+    return this.入力フォーム.locator('input[name="_token"]').evaluateAll((es) => { es.forEach((e) => e.remove()); return es.length; });
+  }
   /** 選択フォーマットの送信項目を、フォームから取り除く */
   async 選択フォーマットの送信項目を削除する(): Promise<number> {
     return this.選択フォーマットの送信項目.evaluateAll((es) => { es.forEach((e) => e.remove()); return es.length; });

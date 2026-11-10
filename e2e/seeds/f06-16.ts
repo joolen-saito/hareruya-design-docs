@@ -37,12 +37,14 @@ import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { プレイヤーID } from "../db/f03_07";
 import { 番号の日程の件数 } from "../db/f06_16";
+import { 旧カード, 旧カード情報を足す, 選手情報を会員から外す, マイデッキの日時を設定する } from "../db/f06_16_write";
 import { available } from "../lib/db";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { registerEvent } from "../pages/admin/event";
+import { 申込を登録する } from "../pages/admin/f06_14_setup";
 import { アーキタイプを登録する, カード名リストを作成する } from "../pages/admin/f09_01_setup";
 import { 試験店舗を登録する } from "../pages/admin/f07_01_setup";
 import { 会員IDをメールから } from "../pages/admin/f07_04_setup";
@@ -437,3 +439,128 @@ function 統率者デッキ(n: "074" | "075", 形式一覧: 形式キー[]): ケ
 }
 defineCaseSeed("S-F06-16-CBDECKCMD-074", "074", 統率者デッキ("074", ["Standard", "Commander"]));
 defineCaseSeed("S-F06-16-CBDECKCMDNG-075", "075", 統率者デッキ("075", 二つ));
+
+// ---------------------------------------------------------------------------
+// 依頼者方針 2026-11-10（テストデータは画面で作る。画面で作れない部分は、実行の印つきのデータに限り DB へ書く）で足したシード
+//
+// 読み替え:
+// - 大会デッキのカード情報（シード表の固定の番号 61651xxxxx など）: 内容テキストのカード名（Old Standard Main など）は現行カード情報に無く、
+//   画面から提出してもカード情報は作られない。カード情報が確かめに要るケース（026・027・034・035・051・065〜068・071）だけ、
+//   画面で提出した大会デッキに、DBでカード情報を足す（db/f06_16_write.ts）。カード情報の番号は DB が振る（シード表の固定の番号にはしない）。
+//   足すカードは「Old …」という名前のカードが無いので、REF が作った印つきのカード（Standard は Alpha Wolf、Modern は Alpha Strike）を指す
+//   （旧カード情報であることだけが要る。ケースは旧カードの名前を確かめない）。
+//   表示だけを確かめるケース（001・009・018）・入力の差し戻しだけのケース（030・032・050）は、カード情報を足さない。
+// - マイデッキの作成日・更新日（015）: DBで設定した。
+// - 会員に紐づく選手情報なし（037）: 会員登録と同時に作られる選手情報の、会員との紐づけだけをDBで外した（行は削除しない）。
+// - 001 は、マイイベント・デッキ登録画面に大会が並ぶよう、管理画面のイベント申込登録で会員の申込を足した（シード表に無い）。
+// - 048・049 のメール受信サービス停止（S-F06-16-MAIL）: 開発環境にはメールの受け口が無い（依頼者 2026-11-10）ので、止める操作はせず、
+//   その状態をそのまま使う。
+// ---------------------------------------------------------------------------
+
+type 提出 = { 形式: 形式キー; 呼び名: string; メイン: string; サイド: string; カード?: boolean };
+const 旧Standard = (呼び名: string, カード = false): 提出 => ({ 形式: "Standard", 呼び名, メイン: "1 Old Standard Main", サイド: "1 Old Standard Side", カード });
+const 旧Modern = (呼び名: string, カード = false): 提出 => ({ 形式: "Modern", 呼び名, メイン: "2 Old Modern Main", サイド: "1 Old Modern Side", カード });
+
+/** 旧カード情報（カード名は REF が作った印つきのカード） */
+function 旧カード一覧(形: 形式キー): 旧カード[] {
+  return 形 === "Modern"
+    ? [{ ボード: "メイン", 枚数: 2, カード名英: 札("Alpha Strike") }, { ボード: "サイド", 枚数: 1, カード名英: 札("Alpha Strike") }]
+    : [{ ボード: "メイン", 枚数: 1, カード名英: 札("Alpha Wolf") }, { ボード: "サイド", 枚数: 1, カード名英: 札("Alpha Wolf") }];
+}
+
+/** 大会デッキを会員の画面で提出し、デッキIDを控える。カードがあれば、カード情報をDBで足す */
+async function 旧デッキを用意する(browser: Browser, notes: Notes, seedId: string, m: 作った会員, e: 作った大会, 一覧: 提出[]): Promise<void> {
+  for (const x of 一覧) {
+    const id = await 大会デッキを提出する(browser, seedId, m, e, 形式(x.形式), x.メイン, x.サイド);
+    notes.set(x.呼び名, id);
+    if (x.カード) {
+      if (!available) throw new Error(`${seedId}: カード情報はDBへ足す。この環境はDBへ接続できない`);
+      旧カード情報を足す(id, 旧カード一覧(x.形式));
+      reportSeedIssue(seedId, `DBで大会デッキ ${id}（${x.形式}）にカード情報（メイン・サイド各1件）を足した（内容テキストのカード名が現行カード情報に無く、画面ではカード情報が作られないため）`);
+    }
+  }
+}
+
+/** 管理画面のイベント申込登録で、会員の申込を足す（マイイベント・デッキ登録画面に大会を並べる） */
+async function 申込を足す(browser: Browser, seedId: string, m: 作った会員, e: 作った大会): Promise<void> {
+  if (!m.検索語) throw new Error(`${seedId}: 申込のプレイヤー検索の語が無い（会員の指定に「識別」が要る）`);
+  await 管理画面(browser, (page) => 申込を登録する(page, e.イベント詳細ID, m.検索語, m.選手ID, `申込（${e.名}）の登録`), F0616_ADMIN);
+  reportSeedIssue(seedId, "マイイベント・デッキ登録画面に大会が並ぶよう、管理画面のイベント申込登録で会員の申込を足した（シード表に無い）");
+}
+
+defineSeed("S-F06-16-MAIL", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "メール受信サービスの停止はしない。開発環境にはメールの受け口が無い（依頼者 2026-11-10）ので、メールが送れない状態をそのまま使った");
+});
+
+// ---- 大会デッキのある結合ケース ----
+defineCaseSeed("S-F06-16-CASE-001", "001", { 会員: { ...標準会員("001"), 識別: "001" },
+  あと: async ({ browser, notes, seedId, 会員: m, 大会: e }) => {
+    await 旧デッキを用意する(browser, notes, seedId, m!, e!, [旧Standard("〔大会デッキID-F0616-001〕")]);
+    await 申込を足す(browser, seedId, m!, e!);
+  },
+});
+defineCaseSeed("S-F06-16-CASE-009", "009", {
+  あと: ({ browser, notes, seedId, 会員: m, 大会: e }) => 旧デッキを用意する(browser, notes, seedId, m!, e!, [旧Standard("〔大会デッキID-F0616-009A〕"), 旧Modern("〔大会デッキID-F0616-009B〕")]),
+});
+defineCaseSeed("S-F06-16-CASE-018", "018", { 会員: { ...標準会員("018"), 識別: "018" }, 大会: 二つの大会("018"),
+  あと: async ({ browser, notes, seedId, 会員: m, 大会: e }) => {
+    await 旧デッキを用意する(browser, notes, seedId, m!, e!, [旧Standard("〔大会デッキID-F0616-018A〕"), 旧Modern("〔大会デッキID-F0616-018B〕")]);
+    notes.set("〔マイデッキID-F0616-018〕", await マイデッキを作る(browser, seedId, m!, {
+      デッキ名: "Own Modern", 形式: "Modern", メイン: `3 ${札("Alpha Strike")}`, サイド: `2 ${札("Negate")}`,
+    }));
+  },
+});
+defineCaseSeed("S-F06-16-CASE-026", "026", { 大会: 二つの大会("026"),
+  あと: ({ browser, notes, seedId, 会員: m, 大会: e }) => 旧デッキを用意する(browser, notes, seedId, m!, e!, [旧Standard("〔大会デッキID-F0616-026A〕", true), 旧Modern("〔大会デッキID-F0616-026B〕", true)]),
+});
+defineCaseSeed("S-F06-16-CASE-027", "027", { 大会: 二つの大会("027"),
+  あと: ({ browser, notes, seedId, 会員: m, 大会: e }) => 旧デッキを用意する(browser, notes, seedId, m!, e!, [旧Standard("〔大会デッキID-F0616-027〕", true)]),
+});
+for (const [n, カード] of [["030", false], ["032", false], ["034", true], ["035", true], ["050", false], ["051", true]] as const) {
+  defineCaseSeed(`S-F06-16-CASE-${n}`, n, { 大会: 二つの大会(n),
+    あと: ({ browser, notes, seedId, 会員: m, 大会: e }) => 旧デッキを用意する(browser, notes, seedId, m!, e!, [旧Standard(`〔大会デッキID-F0616-${n}〕`, カード)]),
+  });
+}
+
+defineCaseSeed("S-F06-16-CASE-037", "037", { 会員: { 前半: "f0616-037" }, 大会: { 名: "F06-16結合大会-037", 形式: 三つ },
+  あと: async ({ seedId, 会員: m }) => {
+    if (!available) throw new Error(`${seedId}: 選手情報の紐づけはDBで外す。この環境はDBへ接続できない`);
+    選手情報を会員から外す(m!.会員ID);
+    reportSeedIssue(seedId, "DBで、会員に紐づく選手情報の紐づけを外した（会員登録と同時に作られる選手情報は画面から外せないため。選手情報の行は削除していない）。MTG Companion登録本名(英語)は姓・名とも空のまま");
+  },
+});
+
+defineCaseSeed("S-F06-16-CASE-048", "048", { 大会: 二つの大会("048") });
+defineCaseSeed("S-F06-16-CASE-049", "049", { 大会: 二つの大会("049") });
+
+// ---- マイデッキの一覧（作成日・更新日をDBで設定） ----
+defineSeed("S-F06-16-CASE-015", { needs: 共通 }, async ({ browser, notes }) => {
+  const seedId = "S-F06-16-CASE-015";
+  const a = await 会員を作る(browser, notes, seedId, "015A", { ...標準会員("015"), 識別: "015A" }, { 会員ID: "〔会員ID-F0616-015A〕", 選手ID: "〔選手ID-F0616-015A〕" });
+  await 大会を作る(browser, notes, seedId, "015", "015", { 名: "F06-16結合大会-015", 形式: 二つ });
+  const b = await 会員を作る(browser, notes, seedId, "015B", { 前半: "f0616-015-other", 姓: "他", 名: "次郎", セイ: "ホカ", メイ: "ジロウ", 英姓: "OTHER", 英名: "JIRO", 識別: "015B" }, { 会員ID: "〔会員ID-F0616-015B〕", 選手ID: "〔選手ID-F0616-015B〕" });
+  const 作る: [string, 作った会員, string, 形式キー, string, { 作成: string; 更新?: string }][] = [
+    ["〔マイデッキID-F0616-015A〕", a, "Own New", "Standard", `1 ${札("Island")}`, { 作成: "2026-08-03 10:00", 更新: "2026-08-03 11:00" }],
+    ["〔マイデッキID-F0616-015B〕", a, "Own Modern", "Modern", `1 ${札("Negate")}`, { 作成: "2026-08-02 10:00", 更新: "2026-08-02 11:00" }],
+    ["〔マイデッキID-F0616-015C〕", a, "Own Old", "Standard", `1 ${札("Island")}`, { 作成: "2026-08-01 10:00", 更新: "2026-08-01 11:00" }],
+    ["〔マイデッキID-F0616-015D〕", b, "Other Deck", "Standard", `1 ${札("Island")}`, { 作成: "2026-08-04 10:00" }],
+  ];
+  if (!available) throw new Error(`${seedId}: マイデッキの作成日・更新日はDBで設定する。この環境はDBへ接続できない`);
+  for (const [呼び名, 持ち主, 名, 形, メイン, 日時] of 作る) {
+    const id = await マイデッキを作る(browser, seedId, 持ち主, { デッキ名: 名, 形式: 形, メイン });
+    notes.set(呼び名, id);
+    マイデッキの日時を設定する(id, 日時);
+  }
+  reportSeedIssue(seedId, "マイデッキの作成日・更新日（Own New=2026-08-03 10:00・11:00、Own Modern=08-02、Own Old=08-01、Other Deckの作成日=08-04 10:00）は画面で指定できないので、DBで設定した。Modern のマイデッキのメインは、Modern で使える Negate にした（任意の1行）");
+});
+
+// ---- 組合せ（会員の氏名・英字の姓名・住所地）で、既存デッキを更新する ----
+const CBデッキ = (n: string, カード名を確かめる: boolean): ケース["あと"] => async ({ browser, notes, seedId, 会員: m, 大会: e }) => {
+  if (カード名を確かめる) await カードが無いことを確かめる(browser, seedId, "Unknown Card");
+  await 旧デッキを用意する(browser, notes, seedId, m!, e!, [旧Standard(`〔大会デッキID-F0616-${n}〕`, true)]);
+};
+defineCaseSeed("S-F06-16-CBEXOVRUNM-065", "065", { 会員: CB("065"), 大会: 組合せ大会("065"), あと: CBデッキ("065", true) });
+defineCaseSeed("S-F06-16-CBEXFAMUNM-066", "066", { 会員: CB("066", { 姓: "John", 名: "Smith", 海外: true, 英姓: undefined }), 大会: 組合せ大会("066"), あと: CBデッキ("066", true) });
+defineCaseSeed("S-F06-16-CBEXGIVALL-067", "067", { 会員: CB("067", { 英名: undefined }), 大会: 組合せ大会("067"), あと: CBデッキ("067", false) });
+defineCaseSeed("S-F06-16-CBEXBOTHUNM-068", "068", { 会員: CB("068", { 姓: "佐藤", 名: "花子", セイ: "サトウ", メイ: "ハナコ", 英姓: undefined, 英名: undefined }), 大会: 組合せ大会("068"), あと: CBデッキ("068", true) });
+defineCaseSeed("S-F06-16-CBEXOVRALL-071", "071", { 会員: CB("071", { 姓: "John", 名: "Smith", 海外: true }), 大会: 組合せ大会("071"), あと: CBデッキ("071", false) });
