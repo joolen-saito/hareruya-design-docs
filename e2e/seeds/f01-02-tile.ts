@@ -15,10 +15,10 @@ import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../p
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
 import { storeNameById } from "../pages/admin/m04_19_masters";
-import { タグを付けて商品を登録する, タグを用意する, 支店トップページにタイルを設定する, 支店の管理者を用意する, 管理者, 規格の高額商品コードを設定する, 規格のセールを設定する, 規格を追加する, 規格を削除する, 追加する規格 } from "../pages/admin/f01_02_setup";
+import { タグを付けて商品を登録する, タグを用意する, 支店トップページにタイルを設定する, 支店の管理者を用意する, 管理者, 規格の高額商品コードを設定する, 規格のセールを設定する, 規格を追加する, 規格を削除する, 追加する規格, 規格の公開状態を設定する, 既存のカードを指定する } from "../pages/admin/f01_02_setup";
+import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
-import { 在庫承認の最大ID } from "../db/f03_08";
 import { 支店URL, 支店名 } from "./f01-02";
 
 const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
@@ -26,12 +26,12 @@ const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 3
 /** 取込で作られる規格（言語日本語・状態NM）に足す規格。コードは「<商品コード><suffix>」 */
 
 /** 支店を登録する。店名略称（3文字）が、ほかの店舗と重なって登録できなかったら、略称を変えて作り直す（略称は正本の指定が無い任意の値） */
-async function 支店を用意する(page: import("@playwright/test").Page, n: string, issue: (m: string) => void): Promise<string> {
+export async function 支店を用意する(page: import("@playwright/test").Page, n: string, issue: (m: string) => void, 他: { 公開?: "公開" | "非公開"; X公式アカウントURL?: string } = {}): Promise<string> {
   let last = "";
   for (let salt = 0; salt < 6; salt++) {
     try {
       return await ensureTenant(page, {
-        店名: 支店名(n), 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL: 支店URL(n), 店名略称3文字: 略称(`${支店URL(n)}${salt || ""}`), ショップ名略称: 支店名(n),
+        店名: 支店名(n), 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL: 支店URL(n), 店名略称3文字: 略称(`${支店URL(n)}${salt || ""}`), ショップ名略称: 支店名(n), ...他,
       }, issue);
     } catch (e) {
       last = (e as Error).message;
@@ -42,10 +42,20 @@ async function 支店を用意する(page: import("@playwright/test").Page, n: s
   throw new Error(`店名略称を変えても支店を登録できない: ${last}`);
 }
 
-export type 足す規格 = { suffix: string; 言語: "日本語" | "英語"; 状態: "NM" | "SP" | "MP" | "HP"; 価格: string; 在庫?: number; セール?: boolean };
+export type 足す規格 = { suffix: string; 言語: "日本語" | "英語"; 状態: "NM" | "SP" | "MP" | "HP"; 価格: string; 在庫?: number; セール?: boolean; 非公開?: boolean };
 export type タイル商品 = {
   suffix: string; name: string;
-  支店公開?: boolean; 在庫?: number; 価格?: string; 高額コード?: string; タグ付け?: boolean;
+  支店公開?: boolean; 在庫?: number; 価格?: string; 高額コード?: string;
+  /** タイルのタグを付けるか（false で付けない）。"セール" はタイルのタグの代わりにアプリがセールに使うタグを付ける */
+  タグ付け?: boolean | "セール";
+  /** 既存のカードを商品に指定する（"通常" は Foil の印が無いカード、"Foil" は Foil の印があるカード） */
+  カード?: "通常" | "Foil";
+  /** 取込の規格（NM）を表示対象外（商品規格の公開ステータス＝非公開）にする。在庫を入れる前に行う */
+  規格非公開?: boolean;
+  /** 商品画像に追加する画像ファイル。必須なら、追加できなければ止める */
+  画像?: { name: string; buffer: Buffer; 必須: boolean };
+  /** 在庫を入れる前に、商品の公開状態（本店の公開状態）を変える */
+  先の状態?: "非公開" | "廃止";
   /** 取込の規格（NM）のセールフラグ（SALE中の商品の用） */
   セール?: boolean;
   足す規格?: 足す規格[];
@@ -94,20 +104,31 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
       const productId = await openProductEditByCode(page, code);
       const rows = await classRowsFromProductEdit(page, productId);
       if (rows.length !== 1) throw new Error(`${seedId}: ${code} の取込直後の商品規格が1件でない`);
-      await タグを付けて商品を登録する(page, productId, d.タグ付け === false ? null : タグID, null, `${seedId}: ${code}`, issue);
+      if (d.カード) await 既存のカードを指定する(page, productId, { Foil: d.カード === "Foil", 商品名: rc(d.name) }, `${seedId}: ${code}`, issue);
+      if (d.画像) {
+        const saved = await saveProductWithImages(page, productId, [{ name: d.画像.name, buffer: d.画像.buffer }], `${seedId}: ${code} の商品画像`, issue);
+        if (saved.length === 0) {
+          if (d.画像.必須) throw new Error(`${seedId}: ${code} に商品画像「${d.画像.name}」を追加できない`);
+          issue(`${code} に商品画像「${d.画像.name}」を追加できなかったので、代替画像のまま進めた`);
+        }
+      }
+      const 付けるタグ = d.タグ付け === false ? null : d.タグ付け === "セール" ? SALE_TAG_ID : タグID;
+      await タグを付けて商品を登録する(page, productId, 付けるタグ, d.先の状態 ?? null, `${seedId}: ${code}`, issue);
       if (d.高額コード) await 規格の高額商品コードを設定する(page, productId, rows[0].商品規格ID, rc(d.高額コード), `${seedId}: ${code} の高額商品コード`, issue);
       ids.set(code, { productId, classId: rows[0].商品規格ID });
       if (d.セール) await 規格のセールを設定する(page, productId, rows[0].商品規格ID, { フラグ: true, 販売価格: d.価格 ?? "500" }, `${seedId}: ${code} のセール`, issue);
+      if (d.規格非公開) await 規格の公開状態を設定する(page, productId, rows[0].商品規格ID, "非公開", `${seedId}: ${code} を表示対象外に`, issue);
       if ((d.在庫 ?? 1) > 0 && !d.取込規格を削除) 入庫.push({ code, 数量: d.在庫 ?? 1 });
       for (const r of d.足す規格 ?? []) {
         const v: 追加する規格 = { 言語: r.言語, 状態: r.状態, 商品コード: `${code}${r.suffix}`, 基準価格: r.価格, 販売価格: r.価格, 買取価格: r.価格 === "0" ? "0" : String(Math.max(1, Math.floor(Number(r.価格) / 5))), セール: r.セール };
-        足した規格ID.set(`${正規(d.suffix)}|${正規(r.suffix)}`, await 規格を追加する(page, productId, v, `${seedId}: ${v.商品コード}`, issue));
+        const 足したID = await 規格を追加する(page, productId, v, `${seedId}: ${v.商品コード}`, issue);
+        足した規格ID.set(`${正規(d.suffix)}|${正規(r.suffix)}`, 足したID);
+        if (r.非公開) await 規格の公開状態を設定する(page, productId, 足したID, "非公開", `${seedId}: ${v.商品コード} を表示対象外に`, issue);
         if ((r.在庫 ?? 1) > 0) 入庫.push({ code: v.商品コード, 数量: r.在庫 ?? 1 });
       }
       if (d.取込規格を削除) await 規格を削除する(page, productId, rows[0].商品規格ID, `${seedId}: ${code} の取込の規格`, issue);
     }
     const 入れる = 入庫;
-    const baseline = 在庫承認の最大ID();
     for (const d of 入れる) {
       const code = d.code;
       const stock = await searchStockByCode(page, { 商品コード: code, 店舗: 支店名(n), 在庫区分: "EC-CUBE" });
@@ -119,7 +140,8 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
         const list = new StockApprovalListPage(ap);
         await list.open(支店名(n));
         const registrant = await loggedInMemberName(page);
-        const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant && Number(r.id) > baseline);
+        // 申請した管理者はこの支店・この実行だけのもの（ログインIDに番号と実行の印が入る）なので、その管理者の未承認の行だけを承認する
+        const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant);
         if (rows.length < 入れる.length) throw new Error(`${seedId}: 在庫編集の未承認の行が ${rows.length} 件（${入れる.length} 件のはず）`);
         try {
           await list.approve(rows.slice(0, 入れる.length).map((r) => r.id), `${seedId}: 在庫編集の承認`, issue);
@@ -164,6 +186,14 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
 
 const 商品 = (suffix: string, name: string, 他: Partial<タイル商品> = {}): タイル商品 => ({ suffix, name, ...他 });
 const 四つ = ["01", "02", "03", "04"].map((nn) => 商品(`-${nn}`, `F0102-044商品${nn}`, { 価格: "1" }));
+/** 連番の商品（suffix は「-01」〜、商品名は「<前>01<後>」〜） */
+const 連番 = (区切り: string, 前: string, 後: string, 件数: number, 他: Partial<タイル商品>): タイル商品[] =>
+  Array.from({ length: 件数 }, (_, i) => String(i + 1).padStart(2, "0")).map((nn) => 商品(`${区切り}${nn}`, `${前}${nn}${後}`, 他));
+/**
+ * 商品画像のファイル。名前は正本の画像のファイル名（.webp）、中身は名前から色を決めた 32x32 の PNG（手元に WebP を作る道具が無いため。
+ * アプリは中身で画像の種類を確かめるので受け付ける）
+ */
+const 画像 = (名前: string, 必須: boolean): { name: string; buffer: Buffer; 必須: boolean } => ({ name: `${名前}.webp`, buffer: imageFile(名前).buffer, 必須 });
 const SP = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "日本語", 状態: "SP", 価格, 在庫 });
 const MP = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "日本語", 状態: "MP", 価格, 在庫 });
 const 英NM = (suffix: string, 価格: string, 在庫 = 3): 足す規格 => ({ suffix, 言語: "英語", 状態: "NM", 価格, 在庫 });
@@ -201,6 +231,26 @@ export const タイルの定め: Record<string, { シードID: string; タグ: s
   "090": { シードID: "S-F01-02-CART5-090", タグ: null, 商品: [商品("", "セール基準商品-090", { 価格: "500", 在庫: 5, セール: true })] },
   "CB095": { シードID: "S-F01-02-CBCBSALE-095", タグ: null, 商品: [商品("-A", "セール全条件F0102-CB095", { 価格: "1", 在庫: 5, セール: true })] },
   "CB096": { シードID: "S-F01-02-CBCBSALEHQ-096", タグ: null, 商品: [商品("-A", "セール公開F0102-CB096", { 価格: "1", 在庫: 5, セール: true }), 商品("-B", "セール本店非公開F0102-CB096", { 価格: "1", 在庫: 5, セール: true, 承認後の状態: "非公開" })] },
+  // ---- 2026-11-10 追加 ----
+  "038": { シードID: "S-F01-02-CASE-038", タグ: "テストタイルA", 商品: [商品("A", "タイル表示対象商品", { 価格: "1" }), 商品("B", "タイル表示対象外商品", { 価格: "1", 規格非公開: true })] },
+  "050": { シードID: "S-F01-02-CASE-050", タグ: "テストタイルA-050", 商品: [商品("", "テストタイル商品-050", { 画像: 画像("tile-product-050", false) })] },
+  "051": { シードID: "S-F01-02-CASE-051", タグ: "テストタイルA-051", 商品: [商品("", "テストタイル商品-051", { カード: "通常" })] },
+  "076": { シードID: "S-F01-02-TILEENLARGE-076", タグ: "テストタイルF0102-076", 商品: [商品("", "タイル拡大商品F0102-076", { 価格: "500", 在庫: 3, 画像: 画像("tile-image-F0102-076", true) })] },
+  "077": { シードID: "S-F01-02-TILELANG-077", タグ: "テストタイルF0102-077", 商品: [商品("", "タイル言語商品F0102-077", { 価格: "500", 在庫: 3, カード: "通常" })] },
+  "092": { シードID: "S-F01-02-TILEFOIL-092", タグ: "テストタイルF0102-092", 商品: [商品("", "タイルFoil商品F0102-092", { 価格: "500", 在庫: 3, カード: "Foil" })] },
+  "CB108": { シードID: "S-F01-02-CBTILEL-108", タグ: "タイルF0102-CB108", 商品: [商品("-A", "タイル本店公開商品F0102-CB108", { 価格: "800", 在庫: 3 }), 商品("-B", "タイル本店廃止商品F0102-CB108", { 価格: "800", 在庫: 3, 先の状態: "廃止" })] },
+  // SALE中の商品のラベル（029）: セールフラグ1の商品はSALE中の商品に、セールフラグ0の商品はタイルに出す（週間販売数の代わり）
+  "029": { シードID: "S-F01-02-CASE-029", タグ: "SALEラベル確認タイル-029", 商品: [商品("A", "セール基準商品-029", { 価格: "500", 在庫: 5, セール: true, タグ付け: "セール" }), 商品("B", "セールフラグOFF商品-029", { 価格: "500", 在庫: 5 })] },
+  // SALE中の商品（固定のセールタグ）
+  "020": { シードID: "S-F01-02-CASE-020", タグ: null, 商品: 連番("-", "SALE上限商品", "-020", 31, { 価格: "1", 在庫: 1, セール: true }) },
+  "022": { シードID: "S-F01-02-CASE-022", タグ: null, 商品: [商品("A", "セール基準商品-022", { 価格: "500", 在庫: 5, セール: true, カード: "通常" }), 商品("B", "セール非カード商品-022", { 価格: "500", 在庫: 5, セール: true })] },
+  "031": { シードID: "S-F01-02-CASE-031", タグ: null, 商品: [商品("", "セール基準商品-031", { 価格: "500", 在庫: 5, セール: true, カード: "通常" })] },
+  "072": { シードID: "S-F01-02-ENLARGE-072", タグ: null, 商品: [商品("", "画像拡大商品F0102-072", { 価格: "500", 在庫: 5, セール: true, 画像: 画像("sale-image-F0102-072", true) })] },
+  "073": { シードID: "S-F01-02-ENLARGESP-073", タグ: null, 商品: [商品("", "画像拡大SP商品F0102-073", { 価格: "500", 在庫: 5, セール: true, 画像: 画像("sale-image-F0102-073", true) })] },
+  "074": { シードID: "S-F01-02-SLIDEL-074", タグ: null, 商品: 連番("-", "スライド商品F0102-074-", "", 20, { 価格: "500", 在庫: 5, セール: true }) },
+  "075": { シードID: "S-F01-02-SLIDER-075", タグ: null, 商品: 連番("-", "スライド商品F0102-075-", "", 20, { 価格: "500", 在庫: 5, セール: true }) },
+  "085": { シードID: "S-F01-02-SALEMINHD-085", タグ: null, 商品: [商品("", "最小状態表示対象外商品F0102-085", { 価格: "500", 在庫: 5, セール: true, 規格非公開: true, 足す規格: [{ ...SP("-B", "500", 5), セール: true }] })] },
+  "091": { シードID: "S-F01-02-FOILSALE-091", タグ: null, 商品: [商品("", "セールFoil商品-091", { 価格: "500", 在庫: 5, セール: true, カード: "Foil" })] },
 };
 for (const [n, d] of Object.entries(タイルの定め)) {
   defineSeed(d.シードID, async ({ browser, notes, seed }) => { await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`); });

@@ -16,7 +16,6 @@ import { storeNameById } from "../pages/admin/m04_19_masters";
 import { タグを付けて商品を登録する, 規格のセールを設定する, 支店の管理者を用意する, 管理者 } from "../pages/admin/f01_02_setup";
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
-import { 在庫承認の最大ID } from "../db/f03_08";
 
 export const 支店URL = (n: string): string => `f0102c${n.toLowerCase()}${RUN_MARK.toLowerCase()}`;
 const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
@@ -75,7 +74,6 @@ async function セールの支店を作る(browser: Browser, seedId: string, n: 
       ids.set(code, { productId, classId: rows[0].商品規格ID });
     }
     const 入れる = defs.filter((d) => (d.在庫 ?? 5) > 0);
-    const baseline = 在庫承認の最大ID();
     for (const d of 入れる) {
       const code = 商品コード(n, d.suffix);
       const stock = await searchStockByCode(page, { 商品コード: code, 店舗: 支店名(n), 在庫区分: "EC-CUBE" });
@@ -86,7 +84,8 @@ async function セールの支店を作る(browser: Browser, seedId: string, n: 
       const list = new StockApprovalListPage(ap);
       await list.open(支店名(n));
       const registrant = await loggedInMemberName(page);
-      const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant && Number(r.id) > baseline);
+      // 申請した管理者はこの支店・この実行だけのもの（ログインIDに番号と実行の印が入る）なので、その管理者の未承認の行だけを承認する
+      const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant);
       if (rows.length < 入れる.length) throw new Error(`${seedId}: 在庫編集の未承認の行が ${rows.length} 件（${入れる.length} 件のはず）`);
       await list.approve(rows.slice(0, 入れる.length).map((r) => r.id), `${seedId}: 在庫編集の承認`, issue);
     });
