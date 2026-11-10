@@ -18,6 +18,14 @@ export function 出荷指示リストの件数(出荷指示リストID: string):
   return count(`select 1 from dtb_shipping_standby where id = $1`, [出荷指示リストID]);
 }
 
+/** 注文番号が from〜to（数字の範囲）にある受注のうち、指定の受注ID以外の件数（読むだけ。生成の前に、範囲に他の受注が入らないことを確かめる） */
+export function 範囲内のほかの受注の件数(from: string, to: string, 自分の受注ID: string[]): number {
+  return count(
+    `select 1 from dtb_order where order_number ~ '^[0-9]{1,15}$' and deleted_at is null
+        and (case when order_number ~ '^[0-9]{1,15}$' then order_number::bigint end) between $1::bigint and $2::bigint
+        and not (id = any(string_to_array($3, ',')::int[]))`, [from, to, 自分の受注ID.join(",")]);
+}
+
 /** 出荷指示リストに含まれる受注ID（小さい順） */
 export function 出荷指示リストの受注ID(出荷指示リストID: string): string[] {
   return query(`select order_id from dtb_order_shipping_standby where standby_id = $1::int order by order_id`, [出荷指示リストID]).map((r) => String(r.order_id));

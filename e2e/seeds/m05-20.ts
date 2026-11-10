@@ -23,7 +23,7 @@
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import {
-  会員IDを読む, 管理者IDを読む, 管理者の件数, 出荷指示リストの受注ID, 出荷指示リストを整える, 受注の状態を読む, 受注の明細ID, 注文タイプの名前一覧, 注文番号を空にする, 明細を整える,
+  会員IDを読む, 管理者IDを読む, 管理者の件数, 出荷指示リストの受注ID, 出荷指示リストを整える, 受注の状態を読む, 受注の明細ID, 範囲内のほかの受注の件数, 注文タイプの名前一覧, 注文番号を空にする, 明細を整える,
 } from "../db/m05_20";
 import { 受注を整える } from "../db/m05_01_order_write";
 import { getSeed } from "../lib/catalog";
@@ -88,6 +88,9 @@ async function リストを作る(browser: Browser, seedId: string, issue: (m: s
   const 受注: 作った受注[] = [];
   for (let i = 0; i < (opt.件数 ?? 1); i++) 受注.push(await 注文する(browser, admin, `${seedId} の注文 ${i + 1}`, issue));
   const nums = 受注.map((o) => o.注文番号).sort((a, b) => Number(a) - Number(b));
+  // 生成の前に、注文番号の範囲に、ほかの人の受注が入っていないことを確かめる（入っていると、その受注まで出荷指示リストに入り状態が変わるため、生成せずに止める）
+  const 他 = 範囲内のほかの受注の件数(nums[0], nums[nums.length - 1], 受注.map((o) => o.受注ID));
+  if (他 > 0) throw new Error(`${seedId}: 注文番号 ${nums[0]}〜${nums[nums.length - 1]} の範囲に、いま注文した受注以外の受注が ${他} 件ある。ほかの人の受注を出荷指示リストに入れないため、生成せずに止めた`);
   const リストID = await withAdminSession(browser, admin, async (page) => {
     const id = await 出荷指示リストを範囲で生成する(page, nums[0], nums[nums.length - 1], 受注[0].注文番号, seedId);
     if (opt.備考) await 備考を登録する(page, id, opt.備考, seedId);
