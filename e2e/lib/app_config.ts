@@ -44,6 +44,11 @@ export function CSV出力文字コード(): string {
   return String(appParameter("eccube_csv_export_encoding"));
 }
 
+/** メール本文の文字コード変換（iso-2022-jp への変換）が有効か。既定は無効（読むだけ） */
+export function メール文字コード変換が有効か(): boolean {
+  return appParameter("eccube_mail_charset_iso_2022_jp") === true;
+}
+
 /** ポイント失効日数（ポイント履歴の有効期限は、発行日にこの日数を足した日。読むだけ） */
 export function ポイント失効日数(): number {
   return Number(appParameter("eccube_customer_point_expire"));
