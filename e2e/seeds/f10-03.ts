@@ -15,10 +15,10 @@
  * - NOGTM-047: 買い物かご画面（ページ管理の URL が「cart」のページ）のPCのレイアウトの先頭部に置いたブロックのコードを、ブロック管理(編集)画面で読み、
  *   タグの管理サービスのスクリプト（googletagmanager・gtag）と受け渡し領域（dataLayer）へ積むコードが無いことを確かめる（書き換えない）。
  *
- * 作らないシード（ケースを実装しない。記録 review/F10-03_progress_2026-11-10.md）:
- * - UNI（≪共有の設定≫・外部のユニサーチの試験環境）と、ユニサーチフィード作成で索引へ反映するシード（LIST-*・STRUCT-LISTTYPE/LISTNEST・TOP-*・DETSAME-*・
- *   NOUPD-LIST/TOPCART/TOPPROD/LISTCART）。DETSAME-CARD/LAND は固定の商品ID・カードIDでもある。
- * - MARKER-046: 買い物かご画面（共有のページ）のレイアウトの先頭部へ試験用ブロックを置き、戻さない（判断待ち）。
+ * 作らないシード（ケースを実装しない。記録 review/F10-03_progress_2026-11-10.md・2026-11-11）:
+ * - 特定の商品が索引に載る前提（LIST-IDS-025・LIST-LANG-026・LIST-MEMBER-029・LIST-EN-030・STRUCT-LISTTYPE-038・TOP-*・DETSAME-CARD/LAND・NOUPD-LIST/TOPCART/TOPPROD/LISTCART）。
+ *   画面で作った商品は索引へ反映されず、既存の商品で代えると期待（特定の商品IDの並び）を弱めるため。027・028・039・044 は期待が商品に依らないので、画面・既存データで作った。
+ * - MARKER-046: 買い物かご画面（共有のページ）のレイアウトの先頭部へ試験用ブロックを置き、戻さない（共有のレイアウトは書き換えない）。
  */
 import { Browser, expect, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
@@ -31,6 +31,8 @@ import { savePublishedClass } from "../pages/admin/f03_07_restock";
 import { URLでページを探す, ページのPCのレイアウト, ブロックのコード, 先頭部のブロック } from "../pages/admin/f10_03_setup";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, productIdsByCode, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
+import { FrontProductList, 公開側の場, 店舗の入口 } from "../pages/front/f03_01_product_list";
+import { ProductSearchPage } from "../pages/admin/product_search";
 import { FrontRestock } from "../pages/front/f03_07_restock_notify";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { markedMail, 本会員を作る } from "./f06-member";
@@ -217,6 +219,9 @@ defineGoodsSeed("S-F10-03-STRUCT-DETNEST-035", [一つ("035")]);
 defineGoodsSeed("S-F10-03-STRUCT-DETID-036", [一つ("036")]);
 defineGoodsSeed("S-F10-03-STRUCT-DETVAL-037", [一つ("037")]);
 defineGoodsSeed("S-F10-03-DET-SWSPECID-050", [一つ("050", { 足す: [SP("050")] })]);
+// 044: カード以外の商品（雑貨＝グッズ）。シード表の控える呼び名は〔商品ID-F1003-044〕、商品名は F1003-044-X
+defineGoodsSeed("S-F10-03-DETSAME-OTHER-044", [一つ("044", { コード: "F1003-044-X", 控え: "〔商品ID-F1003-044〕" })], 10);
+
 defineGoodsSeed("S-F10-03-DET-LANGSPEC-057", [{
   記号: "A", コード: "F1003-057-CODE", 名前: "F1003-057", 言語: "EN", 価格: "700", 買取: "300", 控え: "〔商品ID-F1003-057〕", 非公開なら公開: true,
   足す: [
@@ -335,3 +340,78 @@ defineSeed("S-F10-03-GF-ADMIN", async ({ browser }) => {
   await ensureAnalysisAdmin(browser, { 名前: "試験管理者F1003", account: F1003_GF_ADMIN, メール: "f1003-gf-admin@example.test" });
   reportSeedIssue("S-F10-03-GF-ADMIN", "商品の閲覧と編集の権限の名前はメンバー管理に無いので「システム管理者」（所属店舗・編集可能店舗は本店）で登録した（あれば使う）。メールアドレスは試験用の値");
 });
+
+// ---------------------------------------------------------------------------
+// 商品一覧（ユニサーチ）。画面で作った商品は索引へ反映されるまで一覧に出ないので、既存の商品・画面で作った検索語に読み替える
+// ---------------------------------------------------------------------------
+
+const UNI_SEED = "S-F10-03-UNI";
+const 読み替え = (seedId: string, m: string) => reportSeedIssue(seedId, `シード作成時の問題（読み替え）: ${m}`);
+const found = new Map<string, { 検索語: string; 件数?: number }>();
+/** 一覧のシードが決めた検索語 */
+export function 検索語の値(seedId: string): { 検索語: string; 件数?: number } {
+  const v = found.get(seedId);
+  if (!v) throw new Error(`${seedId} をまだ作っていない（検索語が無い）`);
+  return v;
+}
+
+async function 一覧で<T>(browser: Browser, fn: (list: FrontProductList) => Promise<T>): Promise<T> {
+  const context = await 公開側の場(browser);
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    return await fn(new FrontProductList(page));
+  } finally { await context.close(); }
+}
+
+defineSeed(UNI_SEED, async ({ browser }) => {
+  // 共有の設定（接続先・一覧上限・1ページ最大件数）は書き換えない。本店の商品一覧が検索基盤の経路で動いていて、1ページ60件・上限4000件であることを画面（ページの設定）で読み、違えば止める
+  const cfg = await 一覧で(browser, async (list) => {
+    await list.open(店舗の入口.本店);
+    return list.page.locator("[data-js-unisearch-product-list]").first().getAttribute("data-unisearch-config", { timeout: 30_000 }).catch(() => null);
+  });
+  if (!cfg) throw new Error(`${UNI_SEED}: 本店の商品一覧が検索基盤（ユニサーチ）の経路で動いていない（接続先が未設定）`);
+  const j = JSON.parse(cfg) as { pageSize?: number; maxRows?: number };
+  if (j.pageSize !== 60 || j.maxRows !== 4000) throw new Error(`${UNI_SEED}: 商品一覧の1ページ最大件数 ${j.pageSize}・一覧上限 ${j.maxRows} が前提（60・4000）と違う。共有の設定なので書き換えず止める`);
+  reportSeedIssue(UNI_SEED, "シード作成時の問題: 共有の設定は書き換えず、本店の商品一覧が検索基盤の経路で、1ページ60件・一覧上限4000件であることを画面で読んで確かめた。接続先が試験環境かどうかは画面から読めないので、環境の担当者が確かめる");
+});
+
+defineSeed("S-F10-03-LIST-ZERO-027", async ({ browser }) => {
+  const id = "S-F10-03-LIST-ZERO-027";
+  const kw = rc("F1003-027");
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    for (const field of ["product_name", "product_code"] as const) {
+      const s = new ProductSearchPage(page);
+      await s.open();
+      await s.ensureDetailVisible();
+      await s.field(field).fill(kw);
+      await s.submitAndWaitForResult();
+      await expect(page.getByText("検索条件に合致するデータが見つかりませんでした").first(), `商品マスターで「${kw}」を${field === "product_name" ? "商品名(日/英)" : "コード"}に入れて検索した結果が0件`).toBeVisible();
+    }
+  });
+  found.set(id, { 検索語: kw });
+  読み替え(id, `検索語に実行の印を付けた「${kw}」を使う（管理画面の商品マスターで商品名・コードとも0件を確かめた。印つきの語なので削除は要らない）。ユニサーチフィードの送信と索引への反映は、存在しない語の0件に関わらないため行わない`);
+});
+
+/** 既存の商品が複数当たる検索語を、本店の商品一覧で探す */
+function define複数当たる検索語(seedId: string, 正本: string): void {
+  defineSeed(seedId, { needs: [UNI_SEED] }, async ({ browser }) => {
+    const 候補 = ["ドラゴン", "エルフ", "ゴブリン", "天使", "騎士", "マジック", "の"];
+    const seen: string[] = [];
+    const hit = await 一覧で(browser, async (list) => {
+      for (const kw of 候補) {
+        await list.openKeyword(店舗の入口.本店, kw);
+        const n = (await list.本表示のカード.count());
+        seen.push(`「${kw}」${n}枚`);
+        if (n >= 2) return { 検索語: kw, 件数: n };
+      }
+      return null;
+    });
+    if (!hit) throw new Error(`${seedId}: 既存の商品で2件以上当たる検索語が見つからない（${seen.join("、")}）`);
+    found.set(seedId, hit);
+    読み替え(seedId, `${正本}は索引への反映が要り画面で作れないため、既存の商品が2件以上当たる検索語「${hit.検索語}」（1ページ目 ${hit.件数}件）で代えた（試した語: ${seen.join("、")}）。ケースの期待は商品の数・種類に依らない形（要素の件数・項目）なので弱めない`);
+  });
+}
+define複数当たる検索語("S-F10-03-LIST-ONCE-028", "商品A・商品B（商品名F1003-028-A・B）が一覧に出る前提");
+define複数当たる検索語("S-F10-03-STRUCT-LISTNEST-039", "商品A・商品B（商品名F1003-039-A・B）が一覧に出る前提");

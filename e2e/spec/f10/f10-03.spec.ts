@@ -7,8 +7,8 @@
  * - 「商品規格NM（SP）を選んで」: グッズの商品の商品詳細には状態の欄が出ないので、その商品規格の行の数量の欄に数量を入れ、ほかの行の数量を0にして選ぶ。
  * - 「画面上で商品規格／表示言語を切り替える」: 画面の切替の操作（状態の欄のリンク・言語のボタン）を押す。画面に無ければ手順が実行できないとして落とす。
  * - 値の比べ方: 「その値が X」は値の文字で比べる。「数値の X」「数値の配列」は型も含めて比べる（文字の "500" は数値の 500 と違う）。
- * 実装しないケース（記録 review/F10-03_progress_2026-11-10.md）: 025〜030・038〜044・053〜056（ユニサーチの試験環境と索引への反映が要る）、
- * 046（共有のページ＝買い物かご画面のレイアウトへ試験用ブロックを置き、戻さない。判断待ち）。
+ * 実装しないケース（記録 review/F10-03_progress_2026-11-10.md・2026-11-11）: 025・026・029・030・038・040〜043・053〜056（特定の商品が索引に載る前提。既存の商品で代えると期待を弱める）、
+ * 046（共有のページ＝買い物かご画面のレイアウトへ試験用ブロックを置く。共有のレイアウトは書き換えない）。
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
@@ -20,7 +20,8 @@ import {
   ご利用規約を開く, 入口, 入荷待ち商品一覧のリンク, 再計算ボタン, 受け渡し領域の要素, 商品詳細を開く, 数量の加算を押す, 数量を入れてカートに入れる,
   画面で商品規格を切り替える, 画面で言語を切り替える, 買い物かごの明細, 買い物かごを開く, 項目を持つ要素, 読んだ領域,
 } from "../../pages/front/f10_03_retargeting";
-import { F1003_GF_ADMIN, メールの値, パスワードの値, 商品名, 規格IDの値 } from "../../seeds/f10-03";
+import { FrontProductList, 店舗の入口 } from "../../pages/front/f03_01_product_list";
+import { F1003_GF_ADMIN, 検索語の値, メールの値, パスワードの値, 商品名, 規格IDの値 } from "../../seeds/f10-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -432,3 +433,63 @@ caseTest("IT-F10-03-052", async ({ page, notes, step, expected }) => {
     expect.soft((nm[0]?.価格 ?? "").replace(/[^0-9]/g, ""), "日本語版の商品規格NMの価格（税抜。桁区切り・通貨の記号を除いた数字）").toBe("500");
   });
 });
+
+// ---------------------------------------------------------------------------
+// 商品一覧・商品詳細（同名の商品の並び）の受け渡し領域
+// ---------------------------------------------------------------------------
+
+caseTest("IT-F10-03-027", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 検索語の値("S-F10-03-LIST-ZERO-027");
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { await list.open(店舗の入口.本店); });
+  await step(2, async () => {
+    note(`商品名「F1003-027」は、実行の印を付けた「${f.検索語}」で検索した（商品一覧画面のヘッダーの商品検索）`);
+    await list.ヘッダーで検索する(f.検索語);
+    // 手順の括弧書き（検索結果が0件になる）: 検索が済んで0件の案内が出ていること（読み込みが終わっていない・失敗では先へ進めない）
+    await expect(list.該当なしの案内, "検索結果が0件になる（お探しの商品は見つかりませんでした）").toBeVisible({ timeout: 30_000 });
+  });
+  await step(3, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    const els = 項目を持つ要素(d!, "gtm_search_ids");
+    expect.soft(els.length, `項目名 gtm_search_ids を持つ要素の数（空の並びを持つ要素も含む。値: ${値の一覧(d!, "gtm_search_ids")}）`).toBe(0);
+  });
+});
+
+caseTest("IT-F10-03-028", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 検索語の値("S-F10-03-LIST-ONCE-028");
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { await list.open(店舗の入口.本店); });
+  await step(2, async () => {
+    note(`商品名「F1003-028」は、既存の商品が複数当たる検索語「${f.検索語}」で代えた（商品一覧画面のヘッダーの商品検索）`);
+    await list.ヘッダーで検索する(f.検索語);
+    note(`一覧に出た商品カード（本表示）の数 ${await list.本表示のカード.count()}`);
+  });
+  await step(3, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    expect.soft(項目を持つ要素(d!, "gtm_search_ids").length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d!, "gtm_search_ids")}）`).toBe(1);
+  });
+});
+
+caseTest("IT-F10-03-039", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  const f = 検索語の値("S-F10-03-STRUCT-LISTNEST-039");
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { await list.open(店舗の入口.本店); });
+  await step(2, async () => {
+    note(`商品名「F1003-039」は、既存の商品が複数当たる検索語「${f.検索語}」で代えた（商品一覧画面のヘッダーの商品検索）`);
+    await list.ヘッダーで検索する(f.検索語);
+  });
+  await step(3, async () => { await list.並び順を選ぶ("価格(低い順)"); });
+  await step(4, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    const els = 項目を持つ要素(d!, "gtm_search_ids");
+    expect.soft(els.length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d!, "gtm_search_ids")}）`).toBe(1);
+    expect.soft((els[0]?.項目名 ?? []).join(","), "その要素が持つ項目の名前").toBe("gtm_search_ids");
+  });
+});
+
+caseTest("IT-F10-03-044", 詳細を開いて読む("〔商品ID-F1003-044〕", "F1003-044-X", 入口.日本語, 指定なし, (d) => [
+  c(項目を持つ要素(d, "gtm_search_ids").length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d, "gtm_search_ids")}）`, 0),
+]));
