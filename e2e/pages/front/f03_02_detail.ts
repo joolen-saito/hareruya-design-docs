@@ -152,6 +152,64 @@ export class FrontDetail {
     await this.page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
     await this.page.waitForTimeout(1000);
   }
+
+  // ---- 初期表示・状態の行・言語切替・共有・リンク（F03-02 の残りのケース） ----
+
+  /** 初期表示の言語（商品名の前の言語の表示）と、現在地の状態（見えている表の「現在地」の状態コード） */
+  async 初期表示(): Promise<{ 言語: string; 状態: string }> {
+    const 言語 = (await this.カード言語.count()) ? norm(await this.カード言語.first().textContent()) : "";
+    const cur = this.価格表.locator("td[data-status-current]");
+    const 状態 = (await cur.count()) ? norm(await cur.first().textContent()).split(" ")[0] : "";
+    return { 言語, 状態 };
+  }
+
+  /** 見えている表の、状態の行（状態コードで始まる行） */
+  状態の行(状態: string): Locator {
+    return this.価格表の行.filter({ has: this.page.locator("td.p-hareruya-product-detail__col-status", { hasText: new RegExp(`^\\s*${状態}(\\s|$|\\()`) }) });
+  }
+  /** 状態の行の商品数の欄・マイナス・プラス */
+  商品数の欄(状態: string): Locator { return this.状態の行(状態).locator("input.qty-label"); }
+  マイナス(状態: string): Locator { return this.状態の行(状態).locator("button.c-hareruya-btn-quantity").first(); }
+  プラス(状態: string): Locator { return this.状態の行(状態).locator("button.c-hareruya-btn-quantity").last(); }
+  /** 状態の行の状態表記のリンク（現在地でない状態） */
+  状態のリンク(状態: string): Locator { return this.価格表.locator("a.productClassChange").filter({ hasText: new RegExp(`^\\s*${状態}(\\s|$|\\()`) }); }
+  /** 状態の欄の見出しの「状態」リンク（状態表記の画面へ） */
+  get 状態表記のリンク(): Locator { return this.page.locator("th.p-hareruya-product-detail__col-status a.p-hareruya-product-detail__col-status-link:visible"); }
+
+  /** 言語切替のボタン */
+  言語ボタン(言語: string): Locator { return this.言語切替.locator(`button[data-language="${言語}"]`); }
+  /** 週間販売数の表示 */
+  get 週間販売数(): Locator { return this.page.locator(".p-hareruya-product-detail__sales-count"); }
+
+  /** SNSでシェアするのリンク（X・LINE） */
+  get Xでシェア(): Locator { return this.SNSでシェア.locator("a.p-hareruya-product-detail__share-link").nth(0); }
+  get LINEでシェア(): Locator { return this.SNSでシェア.locator("a.p-hareruya-product-detail__share-link").nth(1); }
+
+  /** パンくず（先頭のホームアイコンのリンク・名前で引く項目のリンク） */
+  get パンくずのホーム(): Locator { return this.page.locator("nav.p-hareruya-breadcrumb a.p-hareruya-breadcrumb__link").first(); }
+  パンくずのリンク(名: string): Locator { return this.page.locator("nav.p-hareruya-breadcrumb a.p-hareruya-breadcrumb__link").filter({ hasText: 名 }); }
+
+  /** 注意書きのリンク（「商品画像について」「返品特約に関する重要事項について」） */
+  get 商品画像についてのリンク(): Locator { return this.page.locator("a.p-hareruya-product-detail__note-link", { hasText: "商品画像について" }); }
+  get 返品特約のリンク(): Locator { return this.page.locator("a.p-hareruya-product-detail__note-link", { hasText: "返品特約に関する重要事項について" }); }
+
+  /** 商品詳細の左の（カテゴリ一覧の）サイドバー */
+  get カテゴリ一覧(): Locator { return this.page.locator("aside.p-hareruya-product-detail__sidebar"); }
+
+  /** デッキの欄のデッキ（表示中のものだけ）の文 */
+  async 見えているデッキの文(フォーマット: string): Promise<string[]> {
+    return this.デッキ(フォーマット).evaluateAll((els) => els
+      .filter((e) => { const r = e.getBoundingClientRect(); const s = window.getComputedStyle(e); return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0; })
+      .map((e) => ((e as HTMLElement).innerText ?? "").replace(/\s+/g, " ").trim()));
+  }
+  /** デッキの欄の項目（画像・デッキの名称・項目の見出し）の数。デッキごと */
+  async デッキの部品(フォーマット: string): Promise<{ 画像: number; 名称: number; 項目: number }[]> {
+    return this.デッキ(フォーマット).evaluateAll((els) => els.map((e) => ({
+      画像: e.querySelectorAll("img.p-hareruya-product-detail__deck-img-image").length,
+      名称: (e.querySelector(".p-hareruya-product-detail__deck-name")?.textContent ?? "").trim() ? 1 : 0,
+      項目: e.querySelectorAll(".p-hareruya-product-detail__deck-detail-row").length,
+    })));
+  }
 }
 
 /** ショッピングカート画面 */
