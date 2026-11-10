@@ -19,7 +19,8 @@
  * - 依頼日（2026-06-10 など）は DB でしか入らないので入れない（申込みの日時のまま）。依頼日の値・順を確かめるケース（005・026・050・054）は実装しない。
  * - 振込完了（ネット）・買取成立（店頭）は、画面で選んで保存すると次の状況へ自動で進む（シード表の注記）。選んで保存し、進んだ状況（処理状態は同じ「買取完了」）のまま使う。
  */
-import { Browser, Page } from "@playwright/test";
+import { Browser, Page, test } from "@playwright/test";
+import { registerFrontMember } from "../pages/front/member_entry";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
@@ -389,3 +390,81 @@ function defineOtcOrderSeed(seedId: string, n: string, 変更A?: string, 変更B
 defineOtcOrderSeed("S-F06-11-CBORD-052", "052", undefined, "査定中");
 defineOtcOrderSeed("S-F06-11-CBORD-053", "053");
 defineOtcOrderSeed("S-F06-11-CBORD-055", "055", "買取成立", "買取キャンセル");
+
+// ---------------------------------------------------------------- 101件のページ送り（010〜015・035・036。PM の判断 2026-11-10）
+//
+// シード表は会員ごとに101件のネット買取を DB で入れる定め（PAGE-101・CASE-010/013/014/035/036）。画面で作り、8件のケースで1人の会員を共有する読み替え。
+// - 会員のメールアドレスは実行の印を付けない固定の試験用の名前（下の ページング会員）。前の実行で作った会員と申込みを使い回し、実行ごとに増やさない。
+// - 会員が無ければフロントの会員登録で作る。ネット買取が101件に足りなければ、足りない分だけ F06-11 用の商品（任意の商品）で申し込む。
+//   1回のケースの時間に収まらないときは、作れたところで止める（流し直すと続きから作る）。
+// - 101件を超えていたら作り直さない（シードの報告に件数を残す）。
+// - 買取番号は画面が振る。正本の決め打ちの番号（6105001〜6105101・6105091 など）は、この会員の101件の買取番号（一覧の並び）に読み替える。
+
+export const ページング会員 = { メール: "f0611-page101-e2e@example.test", パスワード: "F0611PwdPage101" };
+/** ページング会員の買取番号（一覧の並び＝新しい順。シードが読んで入れる） */
+export const ページング会員の番号: string[] = [];
+const 目標件数 = 101;
+/** 申込みを続ける時間の上限（ケースの時間切れの前に止める） */
+const 作る時間の上限 = 20 * 60_000;
+
+async function 一覧の番号を全部読む(page: Page): Promise<string[]> {
+  const h = new PurchaseHistoryListPage(page);
+  await h.指定して開く({ pageSize: 500 });
+  return h.番号の並び();
+}
+
+let ページング会員の約束: Promise<void> | null = null;
+
+async function ページング会員を用意する(browser: Browser, seedId: string): Promise<void> {
+  const issue = (s: string) => reportSeedIssue(seedId, s);
+  await 会員のページ(browser, async (page) => {
+    const h = new PurchaseHistoryListPage(page);
+    await h.ログインする(ページング会員.メール, ページング会員.パスワード);
+    if (await h.ログイン画面である()) {
+      const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+      try {
+        await hideDebugToolbar(ctx);
+        await registerFrontMember(await ctx.newPage(), { 姓: "F06-11", 名: "ページング", セイ: "シケン", メイ: "ページング", メール: ページング会員.メール, パスワード: ページング会員.パスワード });
+      } finally { await ctx.close(); }
+      issue(`ページング会員（${ページング会員.メール}）が無かったので、フロントの会員登録で作った`);
+      await h.ログインする(ページング会員.メール, ページング会員.パスワード);
+      if (await h.ログイン画面である()) throw new Error(`作ったページング会員 ${ページング会員.メール} でログインできない`);
+    }
+    let 番号 = await 一覧の番号を全部読む(page);
+    if (番号.length < 目標件数) {
+      test.info().setTimeout(Math.max(test.info().timeout, 作る時間の上限 + 15 * 60_000));
+      const [p] = await 任意の商品(browser, seedId);
+      const 始め = Date.now();
+      const 前 = 番号.length;
+      for (let i = 番号.length; i < 目標件数; i++) {
+        if (Date.now() - 始め > 作る時間の上限) {
+          番号 = await 一覧の番号を全部読む(page);
+          throw new Error(`ページング会員のネット買取を${目標件数}件にする途中で時間の上限に届いた（いま ${番号.length} 件）。流し直すと続きから作る`);
+        }
+        await 条件つきで申込む(page, [{ 商品ID: p.商品ID, 数量: "1" }], { 承諾方法: "査定結果を確認してから承諾する", 登録番号: null, 口座名義: "シケン ページング", 箱数: "1" });
+      }
+      番号 = await 一覧の番号を全部読む(page);
+      issue(`ページング会員のネット買取が ${前} 件だったので、${目標件数 - 前} 件を画面で申し込んだ（いま ${番号.length} 件）`);
+    } else {
+      issue(`ページング会員（${ページング会員.メール}）は前の実行で作ったネット買取を ${番号.length} 件持っていたので、そのまま使った（作り直さない）`);
+    }
+    if (番号.length !== 目標件数) issue(`ページング会員のネット買取は ${番号.length} 件（シード表は${目標件数}件）`);
+    ページング会員の番号.splice(0, ページング会員の番号.length, ...番号);
+  });
+}
+
+function definePagingSeed(seedId: string): void {
+  defineSeed(seedId, async ({ browser, seed }) => {
+    ページング会員の約束 ??= ページング会員を用意する(browser, seed.シードID);
+    try { await ページング会員の約束; } catch (e) { ページング会員の約束 = null; throw e; }
+    reportSeedIssue(seed.シードID, "シード作成時の問題: シード表は会員ごとに101件のネット買取をDBで入れる定め（決め打ちの会員ID・買取番号）。"
+      + `PM の判断（2026-11-10）で、101件を持つ会員を1人（${ページング会員.メール}。実行の印を付けない固定の名前で、前の実行の分を使い回す）にまとめ、`
+      + "ネット買取は画面で申し込んだ（注文のまま）。決め打ちの買取番号は、この会員の買取番号（一覧の新しい順）に読み替える");
+  });
+}
+definePagingSeed("S-F06-11-PAGE-101");
+definePagingSeed("S-F06-11-CASE-010");
+definePagingSeed("S-F06-11-CASE-013");
+definePagingSeed("S-F06-11-CASE-014");
+definePagingSeed("S-F06-11-CASE-035");
+definePagingSeed("S-F06-11-CASE-036");

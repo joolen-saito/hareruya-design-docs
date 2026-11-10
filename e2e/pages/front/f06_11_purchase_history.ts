@@ -166,6 +166,23 @@ export class PurchaseHistoryListPage extends PurchaseHistoryPage {
     await this.押して遷移する(link);
   }
 
+  /** ページ送りの「最初」「最後」のリンクを押す */
+  async ページ送りのリンクを押す(位置: ページ送りの位置, 文: "最初" | "最後"): Promise<void> {
+    const link = this.ページ送りのリンク(位置, 文).first();
+    await link.waitFor({ state: "visible", timeout: T });
+    await this.押して遷移する(link);
+  }
+  /** ツールバーの表示件数の選択で件数を選ぶ（選ぶと画面のスクリプトが1ページ目を開き直す） */
+  async 表示件数を選ぶ(件数: number): Promise<void> {
+    const sel = this.page.locator("#js-purchase-history-page-size");
+    await sel.waitFor({ state: "visible", timeout: T });
+    await Promise.all([
+      this.page.waitForURL((u) => u.searchParams.get("pageSize") === String(件数), { timeout: 60_000 }),
+      sel.selectOption(String(件数), { timeout: T }),
+    ]);
+    await this.page.waitForLoadState("load");
+  }
+
   /** 買取履歴詳細の「買取番号」の値（見出し dt の次の dd） */
   async 詳細の買取番号(): Promise<string> {
     const dt = this.page.locator("dt").filter({ hasText: /^\s*買取番号\s*$/ }).first();
