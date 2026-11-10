@@ -15,9 +15,9 @@
  * - 選手情報更新日時（2026-09-01）は画面で指定できないので設定しない。ケースは変更の前後を比べる。
  * - 共有の設定（自動ログイン機能・仮会員機能）は書き換えない。いまの値が前提と同じかを管理画面で確かめ、違えば止める。
  * - 職業（会社員・学生）は共有のマスタに足さない。職業マスタに既にあることを確かめて使う（無ければ止める）。
- * - ブラックリスト: 共有のマスタに行を足さない（S-F06-18-BLACKLIST は作らない）。PC-ENV の「0件にする」は、ケースが使う値と一致する行が無いことを確かめる形に読み替える（消さない）。
- *
- * 作らないシード: S-F06-18-BLACKLIST（共有のマスタのブラックリストに3行を足す。判断待ち）。
+ * - ブラックリスト（S-F06-18-BLACKLIST。PM 指示 2026-11-10）: 氏名・住所のキーワードは実行の印つきの値（「禁止会員-印」「東京都ブラックリスト住所1番地-印」）で登録し、
+ *   ケースの会員も同じ印つきの値（お名前(名)「会員-印」・住所2「1番地-印」）に変えて照合させる。電話番号は数字なので固定の「0399999999」を、あれば使い無ければ登録する。
+ *   行は消さない。PC-ENV の「0件にする」は、ケースが使う値と一致する行が無いことを確かめる形に読み替える（消さない）。
  */
 import { Browser, Cookie } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
@@ -27,7 +27,7 @@ import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { resultCustomerId, searchCustomer } from "../pages/admin/f06_customer";
-import { blacklistRows, ensureMemberAdmin, readRememberMe, readTempMember } from "../pages/admin/f06_masters";
+import { blacklistRows, ensureBlacklist, ensureMemberAdmin, readRememberMe, readTempMember } from "../pages/admin/f06_masters";
 import { お届け先, お届け先を足す, スマレジIDを読む, 配送先の番号 } from "../pages/admin/f06_18_setup";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { 職業の行を読む, 職業マスタを開く } from "../pages/admin/m11_05_master";
@@ -310,3 +310,34 @@ for (const [n, k] of [["064", "001"], ["065", "002"], ["066", "003"], ["067", "0
     });
   });
 }
+
+// ---- ブラックリスト一致（047） ----
+/** 047 のブラックリストのキーワードと、ケースが入れる値（氏名・住所は実行の印つき） */
+export const ブラックリストの値 = {
+  氏名キーワード: () => rc("禁止会員"), 住所キーワード: () => rc("東京都ブラックリスト住所1番地"), 電話番号: "0399999999",
+  /** ケースの入力: お名前「禁止」「会員-印」、住所1「ブラックリスト住所」、住所2「1番地-印」（つなげるとキーワードと同じ） */
+  姓: "禁止", 名: () => rc("会員"), 住所1: "ブラックリスト住所", 住所2: () => rc("1番地"),
+};
+defineSeed("S-F06-18-BLACKLIST", async (ctx) => {
+  const id = ctx.seed.シードID;
+  await 会員を作る(ctx, {
+    メール: "f0618-blacklist@example.com", パスワード: "F0618-Passw0rd-BLACKLIST", 値: 国内の値,
+    呼び名: ["〔会員レコードID-F0618-共有BLACKLIST〕", "〔会員ID-F0618-共有BLACKLIST〕"], 読み替え: ["スマレジ"],
+  });
+  const 行 = [
+    { 種別: "氏名" as const, キーワード: ブラックリストの値.氏名キーワード(), 呼び名: "〔ブラックリストレコードID-F0618-共有BLACKLIST-A〕" },
+    { 種別: "住所" as const, キーワード: ブラックリストの値.住所キーワード(), 呼び名: "〔ブラックリストレコードID-F0618-共有BLACKLIST-B〕" },
+    { 種別: "電話番号" as const, キーワード: ブラックリストの値.電話番号, 呼び名: "〔ブラックリストレコードID-F0618-共有BLACKLIST-C〕" },
+  ];
+  const 足した: string[] = [];
+  await 管理画面(ctx.browser, async (page) => {
+    for (const r of 行) if (await ensureBlacklist(page, r.種別, r.キーワード)) 足した.push(`${r.種別}「${r.キーワード}」`);
+    const rows = await blacklistRows(page);
+    for (const r of 行) {
+      const hit = rows.filter((x) => x.種別 === r.種別 && x.キーワード === r.キーワード);
+      if (hit.length !== 1 || !hit[0].id) throw new Error(`${id}: ブラックリストの${r.種別}「${r.キーワード}」の行が1つに定まらない（${hit.length} 行）`);
+      ctx.notes.set(r.呼び名, hit[0].id);
+    }
+  });
+  reportSeedIssue(id, `ブラックリストの氏名・住所のキーワードは、シード表の「禁止会員」「東京都ブラックリスト住所1番地」に実行の印を付けた値で登録した（ケースの会員も同じ印つきの値に変えて照合させる）。電話番号「0399999999」は印を付けられないので、あれば使い、無ければ登録した（1行が残る）。行は消さない。この実行で足した行: ${足した.join("、") || "なし"}。番号は一覧の各行の削除ボタンに付いている番号を画面から読んだ`);
+});
