@@ -151,25 +151,66 @@ export class TopBannerPage {
     return message;
   }
 
-  /**
-   * 「アップロードした店舗」を「全て」にして、一覧の画像を上から順に削除（確認ダイアログで OK）し、0件にする。消した画像のURLを返す。
-   * 一覧は最大2000件しか出ないので、0件になるまで繰り返す（上限 上限 件）。
-   */
-  async 全ての画像を消す(上限 = 3000): Promise<string[]> {
-    await this.絞り込みを選ぶ(全て);
-    const 消した: string[] = [];
-    for (;;) {
-      const urls = await this.画像のURL();
-      if (urls.length === 0) return 消した;
-      if (消した.length >= 上限) throw new Error(`トップバナーの画像を${上限}件消しても0件にならない`);
-      const row = this.画像の行.first();
-      if ((await this.削除リンク(row).count()) === 0) throw new Error(`画像「${urls[0]}」の行に削除のリンクが無い`);
-      const msg = await this.削除してOKを押す(row);
-      if (msg === null) throw new Error(`「${urls[0]}」の削除で確認ダイアログが出ない`);
-      if (await this.行(urls[0]).count()) throw new Error(`「${urls[0]}」を削除したが一覧に残っている`);
-      消した.push(urls[0]);
-    }
+  /** 行の更新日時の列の文字 */
+  async 更新日時(行: Locator): Promise<string> { return ((await 行.locator("td:nth-child(2)").innerText()) ?? "").replace(/\s+/g, " ").trim(); }
+
+  /** 行の削除リンクの対象ファイル名（アドレスの対象の指定）を、別の値に変える（開発者ツールで書き換えるのにあたる） */
+  async 削除の対象を変える(行: Locator, 対象: string): Promise<string> {
+    return this.削除リンク(行).evaluate((a, to) => {
+      const before = a.getAttribute("href") ?? "";
+      const u = new URL(before, location.href);
+      u.searchParams.set("select_file", to);
+      a.setAttribute("href", u.pathname + u.search);
+      return before;
+    }, 対象);
   }
+
+  /** 行の削除リンクのなりすまし対策トークンを、別の値に変える（開発者ツールで書き換えるのにあたる） */
+  async 削除のトークンを変える(行: Locator, 値: string): Promise<void> {
+    await this.削除リンク(行).evaluate((a, v) => a.setAttribute("token-for-anchor", v), 値);
+  }
+
+  /**
+   * 変えたあとの削除リンクを押し、確認ダイアログで OK を押し、削除の要求への応答のHTTPステータスと、ダイアログの文を返す。
+   * 移った先の画面の読み込みは待たない（エラー画面のこともあるため。画面を読むときは 読み込みを待つ を呼ぶ）。
+   */
+  async 削除を実行する(行: Locator): Promise<{ 応答: number | null; ダイアログ: string | null }> {
+    let 応答: number | null = null;
+    let ダイアログ: string | null = null;
+    const onRes = (r: Response) => { if (r.request().method() === "POST" && /\/data\/top_banner\//.test(r.url()) && 応答 === null) 応答 = r.status(); };
+    const onDialog = async (d: import("@playwright/test").Dialog) => { ダイアログ = d.message(); await d.accept(); };
+    this.page.on("response", onRes);
+    this.page.once("dialog", onDialog);
+    try {
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => undefined), this.削除リンク(行).click()]);
+    } finally {
+      this.page.off("response", onRes);
+      this.page.off("dialog", onDialog);
+    }
+    return { 応答, ダイアログ };
+  }
+
+}
+
+/**
+ * 事前準備: 「アップロードした店舗」を 店名 にして一覧を読み、アップロード欄の店舗を 店名 にして file を送り、増えた画像のURLを返す。
+ * シード表の「ストレージシードで画像を置く」（名前を決めたファイルを保管先へ直接置く）は、画面のアップロード（名前は画面が採番する）に読み替える。
+ * 増えた画像がちょうど1件でなければ止める。
+ */
+export async function 準備のアップロード(p: TopBannerPage, 店名: string, file: string): Promise<string> {
+  await p.開く();
+  await p.絞り込みを選ぶ(店名);
+  const 前 = await p.画像のURL();
+  await p.アップロード欄の店舗を選ぶ(店名);
+  await p.ファイルを選ぶ(file);
+  const r = await p.アップロードを押す();
+  if (!r.送った) throw new Error(`準備のアップロードで要求が送られない（店舗「${店名}」）`);
+  await p.読み込みを待つ();
+  const 追加 = (await p.画像のURL()).filter((u) => !前.includes(u));
+  if (追加.length !== 1) {
+    throw new Error(`準備のアップロードで「${店名}」の一覧に増えた画像が${追加.length}件（1件のはず。成功の表示=${r.成功.join(" / ") || "なし"}／エラーの表示=${r.エラー.join(" / ") || "なし"}／移った先=${r.行き先}）`);
+  }
+  return 追加[0];
 }
 
 /** 画像のURLを新しいタブで開き、応答の状態・種類と、中身の先頭のバイトから見た画像の種別を返す */
