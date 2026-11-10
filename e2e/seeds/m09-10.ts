@@ -1,17 +1,21 @@
 /**
  * M09-10 支店トップページ管理 のシード（実装したケースが使うもの）。正本: cases/M09-10_seed_data.tsv
  *
- * - 店名・支店URL・タグの名称・商品コード・商品名は決め打ちの識別の値なので、実行の印を付ける（依頼者決定 2026-10-28）。
- *   共有の環境には本物の「トーナメントセンター 東京」（支店URL tc）があるので、正本の名前のままでは作れない。
+ * - タグの名称・商品コード・商品名は決め打ちの識別の値なので、実行の印を付ける（依頼者決定 2026-10-28）。
+ * - 店舗は、実行の印を付けて毎回登録しない（店舗を登録すると全商品の初期在庫が作られ、共有の開発環境に店舗と在庫が増え続けるため。依頼者決定 2026-11-11）。
+ *   固定の名前・略称・支店URLの試験店舗14店（「支店トップ試験-M0910-A」〜「-P」）を、無いときだけ作り、あれば使い回す（M10-15・M05-27 と同じ考え方）。
+ *   正本の店名・省略名は、シードごとに割り当てた試験店舗の名前・支店URLに読み替える（共有の環境には本物の「トーナメントセンター 東京」（支店URL tc）もあるので、正本の名前のままでは作れない）。
+ *   共有可のシードは1店ずつ専用（ワーカーごとに1回だけ作るので、ほかのシードが同じ店を書き換えないように）。ケース専用のシードは、種類ごとに店を分け、
+ *   ケースの直前に毎回その店の設定を前提どおりに入れ直す（タイル・在庫・ピックアップ設定を試験店舗の分だけ DB で空に戻してから、画面で設定する）。ケースは直列で流す前提。
  * - 正本の「省略名」は、画面では支店URL（店舗登録の支店URL）。ハイフンを含む省略名はDBへ直接設定する作り方なので、
- *   画面で入れられる半角英数字（正本の仮の値＋印）をそのまま省略名として使う（PM 方針 2026-11-10「画面で作れるものは印つきの名前で代える」。条件付き）。
+ *   画面で入れられる半角英数字の試験店舗の支店URLをそのまま省略名として使う（PM 方針 2026-11-10「画面で作れるものは代える」。条件付き）。
  * - タイルIDは画面に出ないので、シード表のとおり登録後に登録内容を参照して控える。DB確認の接続が無い環境では、
  *   「どの支店の何行目のタイルか」を文で控え、そのことをシードの問題として報告する（タイルIDそのものを使うのはDB確認のケースだけ）。
  * - 依頼者の方針（2026-11-10）: 支店共通（支店ID 1）・既存の支店のバナー画像・リンクタグ・タイルは書き換えない・消さない。
  *   S-M09-10-COMMON（支店共通へ書く）は、書き換えず、いまの内容を読むだけにする。支店共通の内容そのものを前提にするシード
  *   （CBCOMMONKEEP-053・CBCOMMONNEW-054・DP-APPLIED/UNAPPLIED-049・CBFMTNONE-057・CBLATESTCOM-060・CBPICKCOM-061・CBOTHERCOM-063・CBNOTILECOM-065）は書かない。
  * - 画面で作れない準備（バナー画像を空にする・タイルを消す・タイルタグを空にする・ピックアップ対象にする）は、この実行で画面から作った
- *   「実行の印つき」の支店・商品に限り、lib/db_write.ts の writeTestData でDBへ書く（注記に「DBで〜した」を残す）。
+ *   固定の名前の試験店舗と「実行の印つき」の商品に限り、lib/db_write.ts の writeTestData でDBへ書く（注記に「DBで〜した」を残す）。
  * - 支店の登録と、支店トップページの設定（LOCAL 系）は全権限の管理者（SETUP_ADMIN）で行う（F01-02 と同じ）。
  *   商品の在庫を入れる支店（033・048・052・058・064）は、在庫編集の登録者と承認者を別のメンバーにする。
  */
@@ -23,6 +27,7 @@ import { RUN_MARK, rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Notes } from "../lib/notes";
 import { Account, withAdminSession } from "../lib/session";
+import { findTenantId } from "../pages/admin/tenant";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { ensureMember } from "../pages/admin/member";
 import { タグを付けて商品を登録する, タグを用意する } from "../pages/admin/f01_02_setup";
@@ -59,6 +64,68 @@ export const 標準のタイル = (): タイル入力[] => [
 const 全部ピックアップ = (): タイル入力[] => ([1, 2, 3, 4] as const).map((位置) => ({ 位置, 属性: "ピックアップ商品", タグ: null }));
 
 const issueOf = (seedId: string) => (m: string) => reportSeedIssue(seedId, m);
+
+// ---- 試験店舗（固定の名前・略称・支店URL。無いときだけ作り、あれば使い回す） ----
+
+/** 試験店舗の店名に必ず入る固定の印（DB書き込みの対象の確かめで、試験店舗だけに書くことを確かめる） */
+const 店の印 = "-M0910-";
+type 試験店舗 = { 店名: string; url: string };
+const 試験店舗の表: Record<string, 試験店舗> = Object.fromEntries(
+  ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "M", "N", "P"].map((k) => [k, { 店名: `支店トップ試験${店の印}${k}`, url: `m0910${k.toLowerCase()}` }]),
+);
+/**
+ * シードごとの試験店舗。共有可のシード（A〜F）は1店ずつ専用。ケース専用のシードは種類ごとに分ける。
+ *   G=支店共通設定を適用の3ケース、H=通常の4タイル、J=タイルが少ない・初期・バナー無し、K=リンク商品あり（033）、
+ *   L=タイルに商品を載せる2ケース（048・052）、M=051、N=タイルの表示確認3ケース（058・059・064）、P=ピックアップ（062）
+ */
+const 店の割当: Record<string, string> = {
+  "S-M09-10-LOCAL": "A", "S-M09-10-NO-BANNER": "B", "S-M09-10-PARTIAL": "C", "S-M09-10-ZERO-TILES": "D", "S-M09-10-PUBLIC": "E", "S-M09-10-LEGACY-NOTAG": "F",
+  "S-M09-10-COMMON-APPLY-006": "G", "S-M09-10-COMMON-APPLY-007": "G", "S-M09-10-COMMON-APPLY-008": "G",
+  "S-M09-10-LOCAL-017": "H", "S-M09-10-LOCAL-018": "H", "S-M09-10-LOCAL-027": "H", "S-M09-10-LOCAL-028": "H", "S-M09-10-LOCAL-029": "H", "S-M09-10-LOCAL-031": "H",
+  "S-M09-10-PARTIAL-015": "J", "S-M09-10-INITIAL-047": "J", "S-M09-10-DP-NOBANNER-050": "J",
+  "S-M09-10-LOCAL-033": "K",
+  "S-M09-10-QI-TILE-048": "L", "S-M09-10-DP-ONEPROD-052": "L",
+  "S-M09-10-DP-MIXTILE-051": "M",
+  "S-M09-10-CBFMTOWN-058": "N", "S-M09-10-CBLATESTNONE-059": "N", "S-M09-10-CBOTHEROWN-064": "N",
+  "S-M09-10-CBPICKOWN-062": "P",
+};
+const 店の定め = (seedId: string): 試験店舗 => {
+  const k = 店の割当[seedId];
+  if (!k) throw new Error(`${seedId} に試験店舗を割り当てていない`);
+  return 試験店舗の表[k];
+};
+/** シードの試験店舗の、固定の店名と支店URL（ケースが使う） */
+export const 試験店舗の店名 = (seedId: string): string => 店の定め(seedId).店名;
+export const 試験店舗の支店URL = (seedId: string): string => 店の定め(seedId).url;
+
+/** 使い回す試験店舗を、前の実行の状態から、ケースの前提（タイル・ピックアップ・在庫が空）へ戻す。試験店舗の分だけ DB で消す */
+function 試験店舗を前提の状態に戻す(seedId: string, 支店ID: string, 商品あり: boolean): void {
+  const 確かめ = { 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [支店ID], 印: 店の印 };
+  const t = writeTestData({
+    理由: `${seedId}: 使い回す試験店舗の、前の実行で残ったタイルを消す（設定は前提どおりに画面で入れ直す）`,
+    sql: "delete from dtb_tile where base_info_id = $1", params: [支店ID], ...確かめ, 最大行数: 50,
+  });
+  let n = 0;
+  if (商品あり) {
+    n = writeTestData({
+      理由: `${seedId}: 使い回す試験店舗に前の実行の商品の在庫・ピックアップ設定が残ると、タイルの商品が前提と食い違うので、試験店舗の分だけ空に戻す`,
+      sql: "update dtb_product_stock set stock = 0, pick_up_flg = false where base_info_id = $1 and (stock > 0 or pick_up_flg = true)",
+      params: [支店ID], ...確かめ, 最大行数: 500,
+    });
+  }
+  reportSeedIssue(seedId, `使い回す試験店舗（支店ID ${支店ID}）の前の実行の状態を、DBで試験店舗の分だけ戻した（タイル ${t}行を削除${商品あり ? `・在庫またはピックアップ設定が残った ${n}行を空に` : ""}）`);
+}
+
+/** 試験店舗を、あれば使い、無ければ作る。あったときは前提の状態へ戻す。支店IDを返す */
+async function 試験店舗を用意する(browser: Browser, seedId: string, 商品あり: boolean): Promise<string> {
+  const 店 = 店の定め(seedId);
+  const r = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const found = await findTenantId(page, 店.店名);
+    return { id: found ?? await 支店を用意する(page, 店.店名, 店.url, issueOf(seedId)), 既存: found !== null };
+  });
+  if (r.既存) 試験店舗を前提の状態に戻す(seedId, r.id, 商品あり);
+  return r.id;
+}
 
 // ---- 管理者・タグ・画像・ブラウザ ----
 
@@ -119,7 +186,7 @@ defineSeed("S-M09-10-QI-APPROVER", async ({ browser }) => { await QIメンバー
 // ---- 支店トップページ設定だけの支店（LOCAL 系） ----
 
 type 支店の定め = {
-  店名: string; url: string; 支店ID呼び名: string;
+  支店ID呼び名: string;
   画像名: string; タイル: () => タイル入力[];
   /** 1行目から順に控えるタイルIDの呼び名（シード表が控えると定めたものだけ） */
   タイルID呼び名?: string[];
@@ -127,36 +194,36 @@ type 支店の定め = {
   ファイル名呼び名?: string;
   /** バナーリンクタグ（省略すると M0910バナータグA。null は未選択） */
   バナーリンクタグ?: keyof typeof 共有タグ | null;
-  /** 画面で作れない準備を、この実行で作った印つきの支店にDBで行う（タイルIDを控えたあとに呼ぶ） */
+  /** 画面で作れない準備を、試験店舗にDBで行う（タイルIDを控えたあとに呼ぶ） */
   後処理?: (c: { seedId: string; 支店ID: string }) => void;
 };
 
-/** DBで、印つきの支店のバナー画像を空にする */
+/** DBで、試験店舗のバナー画像を空にする */
 function バナー画像を空にする(c: { seedId: string; 支店ID: string }): void {
   const n = writeTestData({
-    理由: `${c.seedId}: バナー画像未設定は画面で指定できないため、この実行で作った印つきの支店のバナー画像を空にする`,
+    理由: `${c.seedId}: バナー画像未設定は画面で指定できないため、試験店舗のバナー画像を空にする`,
     sql: "update dtb_base_info set banner_image = null where id = $1",
-    params: [c.支店ID], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: RUN_MARK, 最大行数: 1,
+    params: [c.支店ID], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: 店の印, 最大行数: 1,
   });
-  reportSeedIssue(c.seedId, `バナー画像未設定は画面で指定できないため、DBで、画面で作った印つきの支店（支店ID ${c.支店ID}）のバナー画像を空にした（${n}行）`);
+  reportSeedIssue(c.seedId, `バナー画像未設定は画面で指定できないため、DBで、試験店舗（支店ID ${c.支店ID}）のバナー画像を空にした（${n}行）`);
 }
-/** DBで、印つきの支店のタイルを消す（タイル属性がピックアップ商品のものだけ、または全部） */
+/** DBで、試験店舗のタイルを消す（タイル属性がピックアップ商品のものだけ、または全部） */
 function タイルを消す(c: { seedId: string; 支店ID: string }, 範囲: "全部" | "ピックアップ商品"): void {
   const n = writeTestData({
-    理由: `${c.seedId}: タイルが少ない状態は画面で指定できない（画面は4行そろえて登録する）ため、この実行で作った印つきの支店の仮のタイル（${範囲}）を削除する`,
+    理由: `${c.seedId}: タイルが少ない状態は画面で指定できない（画面は4行そろえて登録する）ため、試験店舗の仮のタイル（${範囲}）を削除する`,
     sql: 範囲 === "全部" ? "delete from dtb_tile where base_info_id = $1" : "delete from dtb_tile where base_info_id = $1 and tile_type_id = 4",
-    params: [c.支店ID], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: RUN_MARK, 最大行数: 4,
+    params: [c.支店ID], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: 店の印, 最大行数: 4,
   });
-  reportSeedIssue(c.seedId, `画面は4行そろえて登録するため、DBで、画面で作った印つきの支店（支店ID ${c.支店ID}）の仮のタイル（${範囲}）を削除した（${n}行）`);
+  reportSeedIssue(c.seedId, `画面は4行そろえて登録するため、DBで、試験店舗（支店ID ${c.支店ID}）の仮のタイル（${範囲}）を削除した（${n}行）`);
 }
-/** DBで、印つきの支店のタイルのうち、タイル属性が 属性 のもののタイルタグを空にする */
+/** DBで、試験店舗のタイルのうち、タイル属性が 属性 のもののタイルタグを空にする */
 function タイルタグを空にする(c: { seedId: string; 支店ID: string }, 属性: string): void {
   const n = writeTestData({
-    理由: `${c.seedId}: ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、この実行で作った印つきの支店の「${属性}」のタイルのタイルタグを空にする`,
+    理由: `${c.seedId}: ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、試験店舗の「${属性}」のタイルのタイルタグを空にする`,
     sql: "update dtb_tile set tag_id = null where base_info_id = $1 and tile_type_id in (select id from mtb_tile_type where name = $2)",
-    params: [c.支店ID, 属性], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: RUN_MARK, 最大行数: 4,
+    params: [c.支店ID, 属性], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: 店の印, 最大行数: 4,
   });
-  reportSeedIssue(c.seedId, `ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、DBで、画面で作った印つきの支店（支店ID ${c.支店ID}）の「${属性}」のタイルのタイルタグを空にした（${n}行）`);
+  reportSeedIssue(c.seedId, `ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、DBで、試験店舗（支店ID ${c.支店ID}）の「${属性}」のタイルのタイルタグを空にした（${n}行）`);
 }
 /** DBで、印つきの商品の、支店の在庫のピックアップ設定を有効にする */
 function ピックアップにする(seedId: string, 支店ID: string, 商品コード: string[]): void {
@@ -185,8 +252,8 @@ function タイルIDを控える(seedId: string, notes: Notes, 支店ID: string,
 
 async function 支店トップの支店を作る(browser: Browser, seedId: string, notes: Notes, d: 支店の定め): Promise<void> {
   const issue = issueOf(seedId);
-  const 店名 = 印(d.店名);
-  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => 支店を用意する(page, 店名, 支店URL(d.url), issue));
+  const 店名 = 試験店舗の店名(seedId);
+  const id = await 試験店舗を用意する(browser, seedId, seedId === "S-M09-10-LOCAL-033");
   notes.set(d.支店ID呼び名, id);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await 支店トップページを設定する(page, {
@@ -209,7 +276,7 @@ async function 支店トップの支店を作る(browser: Browser, seedId: strin
 function 共通適用の支店(n: string): Record<string, 支店の定め> {
   return {
     [`S-M09-10-COMMON-APPLY-${n}`]: {
-      店名: `試験支店B-${n}`, url: `m0910b${n}`, 支店ID呼び名: `〔支店ID-M0910-${n}〕`, 画像名: `m0910-b-banner-${n}.png`, タイル: 標準のタイル,
+      支店ID呼び名: `〔支店ID-M0910-${n}〕`, 画像名: `m0910-b-banner-${n}.png`, タイル: 標準のタイル,
       タイルID呼び名: ["A", "B", "C", "D"].map((x) => `〔タイルID-M0910-${n}${x}〕`),
     },
   };
@@ -217,62 +284,62 @@ function 共通適用の支店(n: string): Record<string, 支店の定め> {
 
 const LOCAL: Record<string, 支店の定め> = {
   "S-M09-10-LOCAL": {
-    店名: "トーナメントセンター 東京", url: "tc", 支店ID呼び名: "〔支店ID-M0910-共有東京〕", 画像名: "m0910-old-banner.png", タイル: 標準のタイル,
+    支店ID呼び名: "〔支店ID-M0910-共有東京〕", 画像名: "m0910-old-banner.png", タイル: 標準のタイル,
     タイルID呼び名: [1, 2, 3, 4].map((i) => `〔タイルID-M0910-共有東京${i}〕`),
   },
   "S-M09-10-LOCAL-017": {
-    店名: "トーナメントセンター 東京-017", url: "tc017", 支店ID呼び名: "〔支店ID-M0910-017〕", 画像名: "m0910-old-banner-017.png", タイル: 標準のタイル,
+    支店ID呼び名: "〔支店ID-M0910-017〕", 画像名: "m0910-old-banner-017.png", タイル: 標準のタイル,
     タイルID呼び名: ["A", "B", "C", "D"].map((x) => `〔タイルID-M0910-017${x}〕`),
   },
-  "S-M09-10-LOCAL-018": { 店名: "トーナメントセンター 東京-018", url: "tc018", 支店ID呼び名: "〔支店ID-M0910-018〕", 画像名: "m0910-old-banner-018.png", タイル: 標準のタイル },
+  "S-M09-10-LOCAL-018": { 支店ID呼び名: "〔支店ID-M0910-018〕", 画像名: "m0910-old-banner-018.png", タイル: 標準のタイル },
   "S-M09-10-LOCAL-027": {
-    店名: "トーナメントセンター 東京-027", url: "tc027", 支店ID呼び名: "〔支店ID-M0910-027〕", 画像名: "m0910-old-banner-027.png", タイル: 標準のタイル,
+    支店ID呼び名: "〔支店ID-M0910-027〕", 画像名: "m0910-old-banner-027.png", タイル: 標準のタイル,
     タイルID呼び名: ["A", "B", "C", "D"].map((x) => `〔タイルID-M0910-027${x}〕`),
   },
   "S-M09-10-LOCAL-028": {
-    店名: "トーナメントセンター 東京-028", url: "tc028", 支店ID呼び名: "〔支店ID-M0910-028〕", 画像名: "m0910-old-banner-028.png", タイル: 全部ピックアップ,
+    支店ID呼び名: "〔支店ID-M0910-028〕", 画像名: "m0910-old-banner-028.png", タイル: 全部ピックアップ,
     タイルID呼び名: ["A", "B", "C", "D"].map((x) => `〔タイルID-M0910-028${x}〕`),
   },
   "S-M09-10-LOCAL-029": {
-    店名: "トーナメントセンター 東京-029", url: "tc029", 支店ID呼び名: "〔支店ID-M0910-029〕", 画像名: "m0910-old-banner-029.png", タイル: 全部ピックアップ,
+    支店ID呼び名: "〔支店ID-M0910-029〕", 画像名: "m0910-old-banner-029.png", タイル: 全部ピックアップ,
     ファイル名呼び名: "〔バナー画像ファイル名-M0910-029〕",
   },
-  "S-M09-10-LOCAL-031": { 店名: "トーナメントセンター 東京-031", url: "tc031", 支店ID呼び名: "〔支店ID-M0910-031〕", 画像名: "m0910-old-banner-031.png", タイル: 全部ピックアップ },
+  "S-M09-10-LOCAL-031": { 支店ID呼び名: "〔支店ID-M0910-031〕", 画像名: "m0910-old-banner-031.png", タイル: 全部ピックアップ },
   ...共通適用の支店("006"), ...共通適用の支店("007"), ...共通適用の支店("008"),
   "S-M09-10-PARTIAL": {
-    店名: "試験支店D", url: "m0910d", 支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: () => 標準のタイル().slice(0, 2),
+    支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: () => 標準のタイル().slice(0, 2),
     タイルID呼び名: ["〔タイルID-M0910-共有D1〕", "〔タイルID-M0910-共有D2〕"],
   },
   "S-M09-10-PARTIAL-015": {
-    店名: "試験支店D-015", url: "m0910d015", 支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: () => 標準のタイル().slice(0, 2),
+    支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: () => 標準のタイル().slice(0, 2),
     タイルID呼び名: ["〔タイルID-M0910-015A〕", "〔タイルID-M0910-015B〕"],
   },
   "S-M09-10-NO-BANNER": {
-    店名: "試験支店C", url: "m0910c", 支店ID呼び名: "〔支店ID-M0910-共有C〕", 画像名: "m0910-c-banner.png", タイル: 標準のタイル,
+    支店ID呼び名: "〔支店ID-M0910-共有C〕", 画像名: "m0910-c-banner.png", タイル: 標準のタイル,
     タイルID呼び名: [1, 2, 3, 4].map((i) => `〔タイルID-M0910-共有C${i}〕`), 後処理: バナー画像を空にする,
   },
   "S-M09-10-ZERO-TILES": {
-    店名: "試験支店E", url: "m0910e", 支店ID呼び名: "〔支店ID-M0910-共有E〕", 画像名: "m0910-e-banner.png", タイル: 全部ピックアップ, バナーリンクタグ: null,
+    支店ID呼び名: "〔支店ID-M0910-共有E〕", 画像名: "m0910-e-banner.png", タイル: 全部ピックアップ, バナーリンクタグ: null,
     後処理: (c) => タイルを消す(c, "全部"),
   },
   "S-M09-10-LEGACY-NOTAG": {
-    店名: "試験支店G", url: "m0910g", 支店ID呼び名: "〔支店ID-M0910-共有G〕", 画像名: "m0910-g-banner.png", バナーリンクタグ: null,
+    支店ID呼び名: "〔支店ID-M0910-共有G〕", 画像名: "m0910-g-banner.png", バナーリンクタグ: null,
     タイル: () => [{ 位置: 1, 属性: "その他", タグ: タグ名("その他") }, ...([2, 3, 4] as const).map((位置) => ({ 位置, 属性: "ピックアップ商品", タグ: null }))],
     タイルID呼び名: ["〔タイルID-M0910-共有G1〕"],
     後処理: (c) => { タイルタグを空にする(c, "その他"); タイルを消す(c, "ピックアップ商品"); },
   },
-  "S-M09-10-INITIAL-047": { 店名: "試験支店M0910-047-A", url: "m0910047", 支店ID呼び名: "〔支店ID-M0910-047〕", 画像名: "m0910-047-banner.png", タイル: 標準のタイル },
+  "S-M09-10-INITIAL-047": { 支店ID呼び名: "〔支店ID-M0910-047〕", 画像名: "m0910-047-banner.png", タイル: 標準のタイル },
   "S-M09-10-DP-NOBANNER-050": {
-    店名: "試験支店R-M0910-050", url: "m0910dp050", 支店ID呼び名: "〔支店ID-M0910-050〕", 画像名: "m0910-050-banner.png", タイル: 標準のタイル, 後処理: バナー画像を空にする,
+    支店ID呼び名: "〔支店ID-M0910-050〕", 画像名: "m0910-050-banner.png", タイル: 標準のタイル, 後処理: バナー画像を空にする,
   },
-  "S-M09-10-LOCAL-033": { 店名: "トーナメントセンター 東京-033", url: "tc033", 支店ID呼び名: "〔支店ID-M0910-033〕", 画像名: "m0910-old-banner-033.png", タイル: 全部ピックアップ },
+  "S-M09-10-LOCAL-033": { 支店ID呼び名: "〔支店ID-M0910-033〕", 画像名: "m0910-old-banner-033.png", タイル: 全部ピックアップ },
 };
 for (const [seedId, d] of Object.entries(LOCAL)) {
   defineSeed(seedId, { needs: ["S-M09-10-TAGS"] }, async ({ browser, notes }) => { await 支店トップの支店を作る(browser, seedId, notes, d); });
 }
-/** LOCAL 系の支店の、印つきの店名と支店URL（ケースが使う） */
-export const LOCALの店名 = (seedId: string): string => 印(LOCAL[seedId].店名);
-export const LOCALの支店URL = (seedId: string): string => 支店URL(LOCAL[seedId].url);
+/** LOCAL 系の支店の、試験店舗の店名と支店URL（ケースが使う） */
+export const LOCALの店名 = (seedId: string): string => { if (!LOCAL[seedId]) throw new Error(`${seedId} は LOCAL 系でない`); return 試験店舗の店名(seedId); };
+export const LOCALの支店URL = (seedId: string): string => { if (!LOCAL[seedId]) throw new Error(`${seedId} は LOCAL 系でない`); return 試験店舗の支店URL(seedId); };
 
 // ---- 商品と支店の在庫 ----
 
@@ -359,7 +426,7 @@ defineSeed("S-M09-10-LINK-PRODUCTS-033", { needs: ["S-M09-10-LOCAL-033", "S-M09-
 // ---- タイルに商品を載せる支店（048・052・058・064） ----
 
 type 商品の支店 = {
-  店名: string; url: string; 支店ID呼び名: string;
+  支店ID呼び名: string;
   /** 作るタグ（正本の名称） */
   タグ: string[];
   商品: { code: string; name: string; タグ: string | null; 商品ID呼び名?: string; 既存タグID?: string }[];
@@ -371,14 +438,14 @@ type 商品の支店 = {
   /** 作ったタグの名称（正本）→控える呼び名 */
   タグID呼び名?: Record<string, string>;
   タイルID呼び名?: string[];
-  /** 画面で作れない準備を、この実行で作った印つきの支店・商品にDBで行う */
+  /** 画面で作れない準備を、試験店舗・この実行の印つきの商品にDBで行う */
   後処理?: (c: { seedId: string; 支店ID: string }) => void;
 };
 
 async function 商品の支店を作る(browser: Browser, seedId: string, notes: Notes, d: 商品の支店): Promise<void> {
   const issue = issueOf(seedId);
-  const 店名 = 印(d.店名);
-  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => 支店を用意する(page, 店名, 支店URL(d.url), issue));
+  const 店名 = 試験店舗の店名(seedId);
+  const id = await 試験店舗を用意する(browser, seedId, true);
   notes.set(d.支店ID呼び名, id);
   // 管理画面のメンバー管理で、連携試験の管理者と承認者の編集可能店舗にこの支店を加える
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
@@ -419,7 +486,7 @@ export const フォーマットタグID = { スタンダード: "9", レガシ�
 
 export const 商品の支店の定め: Record<string, 商品の支店> = {
   "S-M09-10-PUBLIC": {
-    店名: "試験支店F", url: "m0910f", 支店ID呼び名: "〔支店ID-M0910-共有F〕", タグ: ["モダン特集", "M0910最新タグ", "統率者"],
+    支店ID呼び名: "〔支店ID-M0910-共有F〕", タグ: ["モダン特集", "M0910最新タグ", "統率者"],
     タグID呼び名: { "モダン特集": "〔タグID-M0910-共有F1〕", "M0910最新タグ": "〔タグID-M0910-共有F2〕", "統率者": "〔タグID-M0910-共有F3〕" },
     商品: [
       ...連番("FMT", 4).map((c) => ({ code: c, name: c, タグ: "モダン特集" })),
@@ -438,7 +505,7 @@ export const 商品の支店の定め: Record<string, 商品の支店> = {
     後処理: (c) => ピックアップにする(c.seedId, c.支店ID, 連番("PICK", 4).map(印)),
   },
   "S-M09-10-DP-MIXTILE-051": {
-    店名: "試験支店S-M0910-051", url: "m0910dp051", 支店ID呼び名: "〔支店ID-M0910-051〕", タグ: ["タグ甲M0910-051", "タグ乙M0910-051"],
+    支店ID呼び名: "〔支店ID-M0910-051〕", タグ: ["タグ甲M0910-051", "タグ乙M0910-051"],
     商品: [
       { code: "M0910-051-K1", name: "M0910-051-K1", タグ: "タグ甲M0910-051" },
       { code: "M0910-051-O1", name: "M0910-051-O1", タグ: "タグ乙M0910-051" },
@@ -451,21 +518,21 @@ export const 商品の支店の定め: Record<string, 商品の支店> = {
     後処理: (c) => タイルを消す(c, "ピックアップ商品"),
   },
   "S-M09-10-CBLATESTNONE-059": {
-    店名: "試験支店CB-M0910-059", url: "m0910cb059", 支店ID呼び名: "〔支店ID-M0910-059〕", タグ: ["タグM0910-CB059"],
+    支店ID呼び名: "〔支店ID-M0910-059〕", タグ: ["タグM0910-CB059"],
     商品: [{ code: "M0910-059-Z1", name: "M0910-059-Z1", タグ: "タグM0910-CB059" }],
     タイル: () => [{ 位置: 1, 属性: "最新エキスパンション", タグ: タグ名("その他") }, ...埋め草()],
     画像名: "m0910-new-banner.png", 新しい画像: true, バナーリンクタグ: "A",
     後処理: (c) => タイルタグを空にする(c, "最新エキスパンション"),
   },
   "S-M09-10-CBPICKOWN-062": {
-    店名: "試験支店CB-M0910-062", url: "m0910cb062", 支店ID呼び名: "〔支店ID-M0910-062〕", タグ: [],
+    支店ID呼び名: "〔支店ID-M0910-062〕", タグ: [],
     商品: [{ code: "M0910-062-Z1", name: "M0910-062-Z1", タグ: null }],
     タイル: () => [{ 位置: 1, 属性: "ピックアップ商品", タグ: null }, ...埋め草()],
     画像名: "m0910-new-banner.png", 新しい画像: true, バナーリンクタグ: "A",
     後処理: (c) => ピックアップにする(c.seedId, c.支店ID, [印("M0910-062-Z1")]),
   },
   "S-M09-10-QI-TILE-048": {
-    店名: "QI支店-001", url: "qib002", 支店ID呼び名: "〔支店ID-M0910-QI001〕", タグ: ["QIタグ甲-001", "QIタグ乙-001"],
+    支店ID呼び名: "〔支店ID-M0910-QI001〕", タグ: ["QIタグ甲-001", "QIタグ乙-001"],
     商品: [
       { code: "M0910-QI001-A", name: "QIタイル商品甲-001", タグ: "QIタグ甲-001", 商品ID呼び名: "〔商品ID-M0910-QI001甲〕" },
       { code: "M0910-QI001-B", name: "QIタイル商品乙-001", タグ: "QIタグ乙-001", 商品ID呼び名: "〔商品ID-M0910-QI001乙〕" },
@@ -474,19 +541,19 @@ export const 商品の支店の定め: Record<string, 商品の支店> = {
     画像名: "qi-banner-001.png", 新しい画像: false, バナーリンクタグ: null,
   },
   "S-M09-10-DP-ONEPROD-052": {
-    店名: "試験支店T-M0910-052", url: "m0910dp052", 支店ID呼び名: "〔支店ID-M0910-052〕", タグ: ["タグ丙M0910-052"],
+    支店ID呼び名: "〔支店ID-M0910-052〕", タグ: ["タグ丙M0910-052"],
     商品: [{ code: "M0910-052-Z1", name: "M0910-052-Z1", タグ: "タグ丙M0910-052" }],
     タイル: (t) => [{ 位置: 1, 属性: "その他", タグ: t("タグ丙M0910-052") }, ...ピックアップ3()],
     画像名: "m0910-052-banner.png", 新しい画像: false, バナーリンクタグ: null,
   },
   "S-M09-10-CBFMTOWN-058": {
-    店名: "試験支店CB-M0910-058", url: "m0910cb058", 支店ID呼び名: "〔支店ID-M0910-058〕", タグ: ["特集CB-M0910-058"],
+    支店ID呼び名: "〔支店ID-M0910-058〕", タグ: ["特集CB-M0910-058"],
     商品: [{ code: "M0910-058-Z1", name: "M0910-058-Z1", タグ: "特集CB-M0910-058" }],
     タイル: (t) => [{ 位置: 1, 属性: "フォーマット別特集", タグ: t("特集CB-M0910-058") }, ...埋め草()],
     画像名: "m0910-new-banner.png", 新しい画像: true, バナーリンクタグ: "A",
   },
   "S-M09-10-CBOTHEROWN-064": {
-    店名: "試験支店CB-M0910-064", url: "m0910cb064", 支店ID呼び名: "〔支店ID-M0910-064〕", タグ: ["タグM0910-CB064"],
+    支店ID呼び名: "〔支店ID-M0910-064〕", タグ: ["タグM0910-CB064"],
     商品: [{ code: "M0910-064-Z1", name: "M0910-064-Z1", タグ: "タグM0910-CB064" }],
     タイル: (t) => [{ 位置: 1, 属性: "その他", タグ: t("タグM0910-CB064") }, ...埋め草()],
     画像名: "m0910-new-banner.png", 新しい画像: true, バナーリンクタグ: "A",
@@ -498,8 +565,8 @@ for (const [seedId, d] of Object.entries(商品の支店の定め)) {
     await 商品の支店を作る(browser, seedId, notes, { ...d, バナーリンクタグ: d.バナーリンクタグ ? タグ名(d.バナーリンクタグ as keyof typeof 共有タグ) : null });
   });
 }
-export const 商品の支店の店名 = (seedId: string): string => 印(商品の支店の定め[seedId].店名);
-export const 商品の支店のURL = (seedId: string): string => 支店URL(商品の支店の定め[seedId].url);
+export const 商品の支店の店名 = (seedId: string): string => { if (!商品の支店の定め[seedId]) throw new Error(`${seedId} は商品の支店でない`); return 試験店舗の店名(seedId); };
+export const 商品の支店のURL = (seedId: string): string => { if (!商品の支店の定め[seedId]) throw new Error(`${seedId} は商品の支店でない`); return 試験店舗の支店URL(seedId); };
 
 /**
  * S-M09-10-FORMAT-PRODUCTS: タイルが0件の支店E（S-M09-10-ZERO-TILES）に、共有のタグ「スタンダード」「レガシー」「統率者」に紐づく6商品を作る。
