@@ -17,7 +17,7 @@
  * - リセットキーを持つ会員が0件のキー（NOKEY）: 作らない。実在しないキーを使う（DBで0件であることを確かめる）。
  */
 import { Browser, Page } from "@playwright/test";
-import { BASE_URL, SETUP_ADMIN } from "../config/env";
+import { BASE_URL, MAIL_URL, SETUP_ADMIN } from "../config/env";
 import { 仮会員機能が有効か } from "../db/f06_01";
 import { available } from "../lib/db";
 import { mailIds } from "../lib/mail";
@@ -30,7 +30,7 @@ import { EntryPage } from "../pages/front/f06_01_entry";
 import { ForgotPage } from "../pages/front/f06_04_forgot";
 import { registerFrontMember } from "../pages/front/member_entry";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
-import { リセットキーを持つ会員数 } from "../db/f06_04";
+import { リセットキーの保存値, リセットキーを持つ会員数 } from "../db/f06_04";
 import * as prep from "../db/f06_04_prep";
 import { RUN_MARK } from "../lib/run_marker";
 import { 本会員を作る } from "./f06-member";
@@ -128,7 +128,16 @@ async function 再発行を申し込んでURLを控える(browser: Browser, 番�
     await hideDebugToolbar(context);
     const f = new ForgotPage(await context.newPage());
     await f.再発行画面を開く();
-    控えたURL.set(番号, await f.申し込んでメールのURLを読む(メール));
+    if (MAIL_URL) {
+      控えたURL.set(番号, await f.申し込んでメールのURLを読む(メール));
+    } else {
+      // メールの受け口が無い環境: 申し込んだあと、印つきの会員のリセットキーをDBで読み（参照だけ）、アプリと同じ形のURLを組み立てる
+      await f.申し込む(メール);
+      const キー = リセットキーの保存値(メール);
+      if (!キー) throw new Error(`会員 ${メール} にリセットキーが発行されていない`);
+      控えたURL.set(番号, `${BASE_URL}/ja/forgot/reset/${キー}`);
+      記す("メールの受け口が無い環境なので、再発行のメールのURLの代わりに、DBで会員のリセットキーを読んで再発行のURL（アプリと同じ形）を組み立てた");
+    }
   } finally { await context.close(); }
 }
 
