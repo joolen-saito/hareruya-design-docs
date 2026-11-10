@@ -358,6 +358,11 @@ export async function デッキ名で消す(page: Page, 語: string, issue: Issu
 
 // ---- フォーマット（シード用） ----
 
+/** フォーマット名(英)。半角英数字だけ入る欄なので、名がそうでなければ名から決まる値（カードCSVの使用可能・使用禁止フォーマットもこの名で書く） */
+export function フォーマット英名(名: string): string {
+  return /^[A-Za-z0-9_\- ]+$/.test(名) ? 名 : フォーマットコード(名);
+}
+
 export type フォーマット設定 = {
   名: string; 並び順: string;
   メイン上限?: string; メイン下限?: string;
@@ -380,7 +385,10 @@ export async function フォーマットを用意する(page: Page, v: フォー
   await page.waitForLoadState("load");
   const f = (n: string) => page.locator(`[name="admin_format[${n}]"]`);
   await f("nameJp").fill(v.名);
-  await f("nameEn").fill(v.名英 ?? v.名);
+  // フォーマット名(英)は画面の入力規則（半角英数字と _ - 空白）がある。正本の名（日本語）が入らないときは、名から決まる規則に合う値を入れる
+  const 英 = v.名英 ?? フォーマット英名(v.名);
+  await f("nameEn").fill(英);
+  if (英 !== v.名 && v.名英 === undefined) issue(`フォーマット「${v.名}」: フォーマット名(英)は半角英数字だけ入る欄のため「${英}」を入れた（正本はフォーマット名(英)を定めない）`);
   if (!found) await f("rank").fill(v.並び順);
   // フォーマットコードは画面の入力規則（10文字以内・半角英数字と _ - 空白）があり、正本のフォーマット名（日本語）は入らない。
   // 正本はコードを定めないので、名から決まる規則に合う値を入れる（F09-01 と同じ作り）
@@ -509,7 +517,7 @@ export async function カードを用意する(page: Page, defs: カード設定
     const image = have.find((r) => r.card_detail_id === detailIds[0])?.image_en || imgs[i].image;
     rows.push({
       name_en: d.名英, name_jp: d.名日 ?? d.名英, cmc: "0", text_jp: d.テキスト日 ?? "", text_en: d.テキスト英 ?? "",
-      format: (d.使用可 ?? []).join(","), ban_format: (d.禁止 ?? []).join(","),
+      format: (d.使用可 ?? []).map(フォーマット英名).join(","), ban_format: (d.禁止 ?? []).map(フォーマット英名).join(","),
       set: imgs[i].set, rarity: imgs[i].rarity, layout: imgs[i].layout, image_en: image, card_detail_id: detailIds[0] ?? "",
     });
     out.set(d.名英, image);
