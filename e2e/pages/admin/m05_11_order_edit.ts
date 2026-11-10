@@ -24,7 +24,19 @@ async function 全ステータスを選ぶ(page: Page): Promise<void> {
   if ((await box.count()) === 0) return;
   if (!(await box.isVisible())) await page.locator('button[data-bs-target="#searchDetail"]').first().click({ timeout: 20_000 });
   const boxes = box.locator('input[type="checkbox"]');
-  for (let i = 0; i < (await boxes.count()); i++) await boxes.nth(i).check({ force: true });
+  // 強制のクリックは、ほかの要素（画面下に固定の帯など）に重なった箇所を押して状態が変わらないことがある（2026-11-10 の開発環境の実行
+  // M05-11 076・128・129・142）。重なりを避けて押し、それでも変わらなければ、その選択肢の文字（ラベル）を押す
+  for (let i = 0; i < (await boxes.count()); i++) {
+    const cb = boxes.nth(i);
+    if (await cb.isChecked()) continue;
+    try {
+      await cb.check({ timeout: 10_000 });
+    } catch {
+      const id = await cb.getAttribute("id");
+      if (id) await box.locator(`label[for="${id}"]`).click({ timeout: 10_000 });
+    }
+    await expect(cb, "受注ステータスの検索条件の選択肢を選んだ").toBeChecked();
+  }
 }
 
 /** 受注一覧をメールアドレスで検索し、その受注の受注情報編集画面を開く。受注IDと注文番号を返す（1件のはず） */

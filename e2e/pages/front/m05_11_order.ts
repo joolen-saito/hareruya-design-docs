@@ -46,8 +46,15 @@ export async function 会員を用意する(browser: Browser, m: FrontMember): P
   } finally {
     await context.close();
   }
-  const after = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, m.メール));
-  if (after !== "本会員") throw new Error(`試験用の会員 ${m.メール} を登録したが、会員一覧で本会員にならない（${after ?? "見つからない"}）`);
+  // 共有の開発環境では、本会員にした直後の会員が会員一覧の検索にすぐ出ないことがある（2026-11-10 の開発環境の実行 M05-11 015・016）。
+  // 出るまで間をおいて読み直す（最大で約1分）
+  let after: string | null = null;
+  for (let i = 0; i < 7; i++) {
+    after = await withAdminSession(browser, SETUP_ADMIN, (page) => customerStateByEmail(page, m.メール));
+    if (after === "本会員") break;
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
+  if (after !== "本会員") throw new Error(`試験用の会員 ${m.メール} を登録したが、会員一覧で本会員にならない（${after ?? "見つからない"}。約1分おいて読み直しても同じ）`);
 }
 
 async function カートに入れる(page: Page, 商品ID: string, 数量: number, what: string): Promise<void> {
