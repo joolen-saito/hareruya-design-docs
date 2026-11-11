@@ -11,7 +11,7 @@
  */
 import { expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, topErrorAlerts } from "./common";
 
 type Issue = (m: string) => void;
 
@@ -51,7 +51,7 @@ export class ArchetypeSearchPage {
   get 件数(): Locator { return this.page.locator("#page_count_pulldown"); }
   get 並べかえの項目(): Locator { return this.page.locator("#sort_key_pulldown"); }
   get ソート順(): Locator { return this.page.locator("#sort_order_pulldown"); }
-  get エラーの帯(): Locator { return this.page.locator(".alert-danger"); }
+  get エラーの帯(): Locator { return topErrorAlerts(this.page); } // 開発用の設定のときに常に出る帯は除く
 
   /** アーキタイプ管理(検索入力)画面を開く（メニューの「アーキタイプ一覧」と同じアドレス） */
   async 開く(): Promise<void> {

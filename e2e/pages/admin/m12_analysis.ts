@@ -2,6 +2,7 @@
 import { expect, Locator, Page } from "@playwright/test";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { adminUrl } from "../../lib/session";
+import { topErrorAlerts } from "./common";
 
 /** フォーマット売上分析 集計一覧表示 */
 export class FormatSalesPage {
@@ -20,7 +21,7 @@ export class FormatSalesPage {
     this.店舗 = page.locator('input[name$="[store_enabled]"]');
     this.集計結果 = page.locator("#result_list");
     this.CSVリンク = page.locator('a[href*="/analysis/format-sales/export"]');
-    this.エラー = page.locator(".alert-danger");
+    this.エラー = topErrorAlerts(page); // 開発用の設定のときに常に出る帯は除く
   }
 
   async open(): Promise<void> {

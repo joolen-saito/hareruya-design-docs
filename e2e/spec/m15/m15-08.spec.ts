@@ -5,6 +5,7 @@
 import { Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
+import { exceptEnvBanners } from "../../pages/admin/common";
 import { M1508_ADMIN } from "../../seeds/m15-08";
 
 async function login(page: Page): Promise<void> {
@@ -42,7 +43,7 @@ caseTest("IT-M15-08-027", async ({ page, step, expected }) => {
     await Promise.all([page.waitForNavigation({ waitUntil: "load" }), 検索する(page).click()]);
   });
   await expected(async () => {
-    expect.soft(await page.locator(".alert-danger, .invalid-feedback, .form-error-message").count(), "並び順のエラー表示の数").toBeGreaterThan(0);
+    expect.soft(await exceptEnvBanners(page.locator(".alert-danger, .invalid-feedback, .form-error-message")).count(), "並び順のエラー表示の数").toBeGreaterThan(0);
     expect.soft(await 入力欄(page).inputValue(), "アーキタイプ名の検索条件（空）").toBe("");
     expect.soft(await 結果表(page).count(), "アーキタイプ一覧の表の数").toBe(0);
   });

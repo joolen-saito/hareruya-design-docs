@@ -10,7 +10,7 @@
  */
 import { expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, withoutEnvBanners } from "./common";
 import { デッキ一覧 } from "./m15_deck";
 import { buildCardCsv, CardListPage, downloadCardCsvTemplate, uploadCardCsv } from "./card_csv";
 import { findFormatId } from "./m12_09_used_card";
@@ -132,7 +132,7 @@ export class デッキ編集画面 {
   private async 帯(sel: string): Promise<string[]> {
     const out: string[] = [];
     for (const e of await this.page.locator(sel).all()) if (await e.isVisible()) out.push((await e.innerText()).replace(/\s+/g, " ").trim());
-    return out;
+    return withoutEnvBanners(out); // 開発用の設定のときに常に出る赤い帯は、エラーの帯に数えない
   }
 
   async フォーマットを選ぶ(名: string): Promise<void> { await chooseByLabel(this.フォーマット, 名); }

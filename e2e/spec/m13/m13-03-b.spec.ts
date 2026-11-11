@@ -6,6 +6,7 @@ import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
+import { exceptEnvBanners } from "../../pages/admin/common";
 import { ScheduleFormPage } from "../../pages/admin/m13_03_schedule";
 import { 日程, イベントの日程 } from "../../db/m13_03";
 import { M1303_ADMIN } from "../../seeds/m13-03";
@@ -157,7 +158,7 @@ caseTest("IT-M13-03-064", async ({ page, notes, step, expected }) => {
   let r: ReturnType<typeof 日程> = null;
   await step(6, async () => { r = 日程(日程ID); });
   await expected(async () => {
-    await expect.soft(page.locator(".alert-danger, .invalid-feedback, .form-error-message").first(), "更新のエラー表示").toBeVisible();
+    await expect.soft(exceptEnvBanners(page.locator(".alert-danger, .invalid-feedback, .form-error-message")).first(), "更新のエラー表示").toBeVisible();
     expect.soft(r?.参加費, "参加費（0のまま）").toBe("0");
     expect.soft(r?.オンライン受付あり, "オンライン受付あり（オフのまま）").toBe(false);
   });

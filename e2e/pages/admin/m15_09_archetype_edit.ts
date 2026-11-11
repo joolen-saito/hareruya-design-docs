@@ -11,7 +11,7 @@
  */
 import { expect, Locator, Page, Response } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, withoutEnvBanners } from "./common";
 
 type Issue = (m: string) => void;
 
@@ -331,7 +331,7 @@ export class アーキタイプ編集画面 {
   private async 帯(sel: string): Promise<string[]> {
     const out: string[] = [];
     for (const e of await this.page.locator(sel).all()) if (await e.isVisible()) out.push(文(await e.innerText()));
-    return out;
+    return withoutEnvBanners(out); // 開発用の設定のときに常に出る赤い帯は、エラーの帯に数えない
   }
 
   /** 開いている編集画面のアーキタイプID（アドレスの番号） */

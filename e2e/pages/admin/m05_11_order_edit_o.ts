@@ -4,6 +4,7 @@
  */
 import { expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
+import { withoutEnvBanners } from "./common";
 
 /** 受注情報編集の折りたたみの欄（注文者情報・お支払情報・お届け先情報・ポイント連携エラー） */
 export const 折りたたみの欄 = { 注文者情報: "ordererInfo", お支払情報: "paymentInfo", お届け先情報: "shippingInfo", ポイント連携エラー: "pointErrorMessage" } as const;
@@ -151,8 +152,8 @@ export class OrderEditMore {
   }
   /** 画面のエラーの表示（警告の帯・入力欄のエラー） */
   async エラーの文(): Promise<string[]> {
-    return (await this.page.locator(".alert-danger:visible, .invalid-feedback:visible, .form-error-message:visible, .text-danger:visible").allTextContents())
-      .map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    return withoutEnvBanners((await this.page.locator(".alert-danger:visible, .invalid-feedback:visible, .form-error-message:visible, .text-danger:visible").allTextContents())
+      .map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean)); // 開発用の設定のときに常に出る帯は除く
   }
 
   // ---- 日付のクリア ----

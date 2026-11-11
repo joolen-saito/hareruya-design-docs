@@ -10,6 +10,7 @@
  */
 import { Dialog, expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
+import { withoutEnvBanners } from "./common";
 
 const OPEN = 30_000;
 
@@ -201,7 +202,7 @@ export class OtcDetail {
   /** 画面上部の通知（成功・エラー）の文 */
   async 通知の文(): Promise<{ 成功: string[]; エラー: string[] }> {
     const t = async (sel: string) => (await this.page.locator(sel).allInnerTexts()).map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean);
-    return { 成功: await t(".alert-success"), エラー: await t(".alert-danger") };
+    return { 成功: await t(".alert-success"), エラー: withoutEnvBanners(await t(".alert-danger")) }; // 開発用の設定のときに常に出る帯は除く
   }
 }
 

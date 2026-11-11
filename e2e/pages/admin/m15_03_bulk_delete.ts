@@ -8,6 +8,7 @@
  * - 削除のあとは、保持されたページ番号のデッキ一覧（検索結果）へ戻り、画面上部に「削除しました」かエラーの帯が出る
  */
 import { expect, Locator, Page } from "@playwright/test";
+import { withoutEnvBanners } from "./common";
 import { デッキ一覧 } from "./m15_deck";
 
 const 文 = (t: string | null | undefined) => (t ?? "").replace(/\s+/g, " ").trim();
@@ -52,7 +53,7 @@ export class デッキ一括削除 {
   private async 帯(sel: string): Promise<string[]> {
     const out: string[] = [];
     for (const e of await this.page.locator(sel).all()) if (await e.isVisible()) out.push(文(await e.innerText()));
-    return out;
+    return withoutEnvBanners(out); // 開発用の設定のときに常に出る赤い帯は、エラーの帯に数えない
   }
 
   /** ページ送りの「N」を押す（結果の表示を待つ） */

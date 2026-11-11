@@ -4,7 +4,7 @@
  */
 import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, withoutEnvBanners } from "./common";
 
 export const CSVヘッダ = "アーキタイプ名（日本語）,アーキタイプ名（英語）,代表カード名,色,フォーマット";
 
@@ -67,6 +67,7 @@ export class アーキタイプCSV取込 {
     await this.page.waitForLoadState("load");
     return r.status();
   }
-  async 文言(): Promise<string> { return (await this.page.locator(".alert").allInnerTexts()).join(" ").replace(/\s+/g, " "); }
+  /** 画面上部の帯の文（開発用の設定のときに常に出る帯は除く） */
+  async 文言(): Promise<string> { return withoutEnvBanners(await this.page.locator(".alert").allInnerTexts()).join(" ").replace(/\s+/g, " "); }
   トークン欄() { return this.page.locator('#upload-form input[name$="[_token]"]'); }
 }
