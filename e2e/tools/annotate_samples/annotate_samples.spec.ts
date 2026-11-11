@@ -232,3 +232,38 @@ test("11 サーバーの内部の情報が見えたままなら撮らない", as
     fs.writeFileSync(path.join(OUT, "11_内部の情報が見えたら撮らない.txt"), `撮れなかった: ${why}\n`);
   }
 });
+
+test("12 要素から読んだ値の確かめ（inputValue・textContent・count）", async ({ page }, info) => {
+  await open(page, info, "12", `${ADMIN_HEAD}<main><div class="card"><h1>会員詳細</h1>
+    <div class="row"><label for="nm">お名前</label><input id="nm" value="試験 太郎" style="width:240px"></div>
+    <div class="row"><label>対応状況</label><span id="st">入金済み</span></div>
+    <table><tr><th>注文番号</th><th>金額</th></tr><tr class="o"><td>00001651</td><td>1,200円</td></tr><tr class="o"><td>00001652</td><td>3,400円</td></tr><tr class="o"><td>00001653</td><td>500円</td></tr></table>
+    </div></main>`);
+  const camera = new EvidenceCamera(page, info);
+  await camera.shoot("開始時");
+  startRecording();
+  const 対応状況 = (await page.locator("#st").textContent())?.trim();
+  expect(await page.locator("#nm").inputValue(), "会員のお名前").toBe("試験 太郎");
+  expect(await page.locator("tr.o").count(), "注文の行の数").toBe(3);
+  expect(対応状況, "対応状況").toBe("入金済み");
+  stopRecording();
+  await shootAs(camera, page, info, "期待結果", "12_要素から読んだ値の確かめ");
+});
+
+/** 検索条件の欄の入力値（画面の部品の関数の形。locator.evaluate で読む） */
+async function 検索条件の入力値(page: Page): Promise<string[]> {
+  return page.locator("#search").evaluate((form) => Array.from(form.querySelectorAll("input")).filter((i) => i.value !== "").map((i) => `${i.name}=${i.value}`));
+}
+
+test("13 関数の中で読んだ値の確かめ（locator.evaluate）", async ({ page }, info) => {
+  await open(page, info, "13", `${ADMIN_HEAD}<main><div class="card"><h1>カード検索</h1>
+    <form id="search"><div class="row"><label>キーワード</label><input name="keyword" value=""></div>
+    <div class="row"><label>カード名</label><input name="name" value=""></div>
+    <div class="row"><button type="button" class="btn">検索条件をクリア</button></div></form></div></main>`);
+  const camera = new EvidenceCamera(page, info);
+  await camera.shoot("開始時");
+  startRecording();
+  expect.soft(await 検索条件の入力値(page), "クリア後に入力・選択が残っている検索条件").toEqual([]);
+  stopRecording();
+  await shootAs(camera, page, info, "期待結果", "13_関数の中で読んだ値の確かめ");
+});

@@ -278,7 +278,13 @@ export function actualText(ci: CheckInfo, observed: string, boolForm?: "stmt" | 
 
 export type Origin = "DB" | "メール" | "URL" | "画面の題" | "Cookie" | "HTTP の応答" | "新しいタブ" | "ダウンロードしたファイル";
 
-type FileInfo = { text: string; lines: number[]; dbIds: Set<string>; mailIds: Set<string>; exportsDb: Set<string>; exportsMail: Set<string> };
+type FileInfo = {
+  text: string; lines: number[]; dbIds: Set<string>; mailIds: Set<string>; exportsDb: Set<string>; exportsMail: Set<string>;
+  /** 最上位の宣言（関数・定数）の名前と本文 */
+  chunks: Map<string, string>;
+  /** 取り込んだ名前 → 取り込み元のファイルと元の名前 */
+  imports: Map<string, { file: string; orig: string }>;
+};
 const files = new Map<string, FileInfo | null>();
 const ID = "[\\p{L}\\p{N}_$]";
 const wordRe = (w: string) => new RegExp(`(?<!${ID})${w.replace(/[$]/g, "\\$")}(?!${ID})`, "u");
@@ -299,6 +305,7 @@ function infoOf(file: string, depth = 0): FileInfo | null {
   const lines = [0];
   for (let i = 0; i < text.length; i++) if (text[i] === "\n") lines.push(i + 1);
   const dbIds = new Set<string>(), mailIds = new Set<string>();
+  const imports = new Map<string, { file: string; orig: string }>();
   const isDbFile = (f: string) => /[\\/]db[\\/][^\\/]+\.ts$/.test(f) || /[\\/]lib[\\/](db|db_write|pg_conn)\.ts$/.test(f);
   const isMailFile = (f: string) => /[\\/]lib[\\/]mail\.ts$/.test(f);
   for (const m of text.matchAll(/import\s+(?:type\s+)?([\s\S]*?)\s+from\s+["']([^"']+)["']/g)) {
@@ -317,6 +324,7 @@ function infoOf(file: string, depth = 0): FileInfo | null {
       const [orig, local] = p.split(/\s+as\s+/).map((x) => x.trim());
       names.push([local ?? orig, orig]);
     }
+    for (const [local, orig] of names) imports.set(local, { file: target, orig });
     if (isDbFile(target)) { names.forEach(([n]) => dbIds.add(n)); continue; }
     if (isMailFile(target)) { names.forEach(([n]) => mailIds.add(n)); continue; }
     if (depth > 3 || /node_modules/.test(target)) continue;
@@ -332,7 +340,9 @@ function infoOf(file: string, depth = 0): FileInfo | null {
   const declRe = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+([\p{L}\p{N}_$]+)|(?:const|let|var)\s+([\p{L}\p{N}_$]+))/gmu;
   const decls: { name: string; start: number }[] = [];
   for (const m of text.matchAll(declRe)) decls.push({ name: m[1] ?? m[2], start: m.index! });
-  const chunks = decls.map((d, i) => ({ name: d.name, body: text.slice(d.start, decls[i + 1]?.start ?? text.length) }));
+  // 宣言の本文は、次の最上位の文（行の頭から書いた文。caseTest(…) なども）の手前まで。宣言の後ろの caseTest を本文に含めない
+  const tops = Array.from(text.matchAll(/^[^\s})\]]/gm), (m) => m.index!);
+  const chunks = decls.map((d) => ({ name: d.name, body: text.slice(d.start, tops.find((t) => t > d.start) ?? text.length) }));
   const uses = (body: string, ids: Set<string>, extra?: RegExp) => (extra?.test(body) ?? false) || [...ids].some((n) => wordRe(n).test(body));
   for (let changed = true; changed;) {
     changed = false;
@@ -344,7 +354,8 @@ function infoOf(file: string, depth = 0): FileInfo | null {
   const exported = new Set<string>();
   for (const m of text.matchAll(/^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?\s+|(?:const|let|var)\s+)([\p{L}\p{N}_$]+)/gmu)) exported.add(m[1]);
   const fi: FileInfo = {
-    text, lines, dbIds, mailIds,
+    text, lines, dbIds, mailIds, imports,
+    chunks: new Map(chunks.map((c) => [c.name, c.body])),
     exportsDb: isDbFile(file) ? exported : new Set([...exported].filter((n) => dbIds.has(n))),
     exportsMail: isMailFile(file) ? exported : new Set([...exported].filter((n) => mailIds.has(n))),
   };
@@ -384,6 +395,8 @@ function firstArgAt(fi: FileInfo, line: number, col: number): { arg: string; at:
   return { arg: fi.text.slice(start, i), at: start };
 }
 
+const READ_CALL_RE = /\.(inputValue|textContent|innerText|innerHTML|getAttribute|isVisible|isHidden|isChecked|isEnabled|isDisabled|isEditable|count|allInnerTexts|allTextContents|evaluateAll|evaluate|waitForSelector)\s*\(/g;
+
 const ORIGIN_PATTERNS: [Origin, RegExp][] = [
   ["Cookie", /cookies?\s*\(|[Cc]ookie/],
   ["HTTP の応答", /\.status\(\)|\.headers\(\)|allHeaders\(|\.ok\(\)|[Rr]esponse|waitForResponse|request\.(get|post|fetch)|\bfetch\(|\.statusText\(\)/],
@@ -394,7 +407,7 @@ const ORIGIN_PATTERNS: [Origin, RegExp][] = [
 ];
 
 /** 値の出どころ。DB・メールは、読む関数の名前（照会の要約に使う）も返す */
-export function originOf(stack: string | undefined): { origin?: Origin; fn?: string; expr?: string } {
+export function originOf(stack: string | undefined): { origin?: Origin; fn?: string; expr?: string; readCalls?: string[] } {
   const site = callSite(stack);
   if (!site) return {};
   const fi = infoOf(site.file);
@@ -444,5 +457,16 @@ export function originOf(stack: string | undefined): { origin?: Origin; fn?: str
   }
   if ([...fi.mailIds].some((n) => wordRe(n).test(all))) return { origin: "メール", fn: callee(fi.mailIds), expr: fa.arg };
   for (const [o, re] of ORIGIN_PATTERNS) if (re.test(all)) return { origin: o, expr: fa.arg };
-  return { expr: fa.arg };
+  // 画面の要素を読む操作（locator.inputValue() など）で作った値か。読んだ要素は lib/annotate.ts が実行の記録から引く。
+  // 呼んでいる関数（同じファイルの関数・取り込んだ画面の部品の関数）の本文も1段だけ見る
+  const bodies = [all];
+  for (const m of all.matchAll(/(?<![\p{L}\p{N}_$.])([\p{L}_$][\p{L}\p{N}_$]*)\s*\(/gu)) {
+    const name = m[1];
+    const local = fi.chunks.get(name);
+    if (local) { bodies.push(local); continue; }
+    const imp = fi.imports.get(name);
+    if (imp) { const sub = infoOf(imp.file); const b = sub?.chunks.get(imp.orig); if (b) bodies.push(b); }
+  }
+  const readCalls = [...new Set(bodies.flatMap((b) => Array.from(b.matchAll(READ_CALL_RE), (m) => m[1])))];
+  return { expr: fa.arg, readCalls };
 }
