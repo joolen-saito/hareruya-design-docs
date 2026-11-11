@@ -15,7 +15,7 @@ import { FrontDetail, 店 } from "../../pages/front/f03_02_detail";
 import { FrontProductList, カートの中身 } from "../../pages/front/f03_01_product_list";
 import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
-import { F0302の他版, memberOf } from "../../seeds/f03-02";
+import { F0302の他版, memberOf, 他版102の値, 他版102の名前 } from "../../seeds/f03-02";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -155,3 +155,215 @@ caseTest("IT-F03-02-099", async ({ page, notes, step, expected }) => {
     expect(件数, "会員F0302-MEMBER-099に、通知他版カードの先頭の商品規格（NM）の入荷通知依頼が1件登録されている").toBe(1);
   });
 });
+
+// ---- 他のバージョンの欄（102件）: 054・055・057〜063・100〜105・112 ----
+// 正本の「結合試験カード」（共有の BASE-CARD）の代わりに、S-F03-02-OTHER-VERSIONS が作った、この束専用の基準の商品「結合試験カード 他版確認用」を開く（PM の指示 2026-11-11）。
+
+/** 基準の商品の商品詳細を開き、他のバージョンの欄の読み込みを待つ */
+async function 基準を開く(detail: FrontDetail, 入口: string = 店.本店): Promise<ReturnType<typeof 他版102の値>> {
+  const v = 他版102の値();
+  expect((await detail.open(入口, v.基準ID))?.status() ?? 0, "基準の商品の商品詳細の応答").toBeLessThan(400);
+  await detail.他のバージョンを待つ();
+  note(`正本の「結合試験カード」は、この束専用に作った基準の商品「${rc(他版102の名前.基準)}」（商品ID ${v.基準ID}。同じカードの商品102件の1つ）として開いた`);
+  return v;
+}
+const 見えている = async (detail: FrontDetail) => (await detail.他版のすべて()).filter((x) => x.見えている);
+
+function カード情報のリンクから(o: { 名: string; 引数: "cardset" | "illustrator" }) {
+  return async ({ page, step, expected }: CaseCtx) => {
+    const detail = new FrontDetail(page);
+    const list = new FrontProductList(page);
+    let v!: ReturnType<typeof 他版102の値>;
+    let 結果: string[] = [];
+    await step(1, async () => { v = await 基準を開く(detail); });
+    await step(2, async () => {
+      const link = detail.カード情報のリンク(o.名);
+      await expect(link, `カード情報の「${o.名}」のリンク`).toHaveCount(1);
+      await Promise.all([page.waitForURL(/\/products\/search/, { waitUntil: "domcontentloaded" }), link.click()]);
+      await list.結果を待つ();
+      結果 = (await list.カードを読む()).map((c) => c.商品ID);
+    });
+    await expected(async () => {
+      const u = new URL(page.url());
+      const want = o.引数 === "cardset" ? v.カードセットID : v.イラストレーターID;
+      expect.soft(u.pathname, "商品一覧画面が開いた").toBe("/ja/products/search");
+      expect.soft(u.searchParams.get(o.引数), `「${o.名}」で検索した商品一覧（検索の条件がその${o.引数 === "cardset" ? "カードセット" : "イラストレーター"}）`).toBe(want);
+      expect.soft(結果, `「${o.名}」の商品（基準の商品）が一覧に出る`).toContain(v.基準ID);
+    });
+  };
+}
+caseTest("IT-F03-02-054", カード情報のリンクから({ 名: rc("テストセット"), 引数: "cardset" }));
+caseTest("IT-F03-02-055", カード情報のリンクから({ 名: "試験太郎", 引数: "illustrator" }));
+
+caseTest("IT-F03-02-057", async ({ page, step, expected }) => {
+  const detail = new FrontDetail(page);
+  let v!: ReturnType<typeof 他版102の値>;
+  let 結果: string[] = [];
+  await step(1, async () => { v = await 基準を開く(detail); });
+  await step(2, async () => {
+    await detail.他版の絞り込みを押す("jp");
+    await detail.他版の絞り込みを押す("tokusyu");
+    結果 = (await 見えている(detail)).map((x) => x.商品ID);
+  });
+  await expected(async () => {
+    expect(結果, "JPかつFoil「特殊」で同じカードの「特殊Foil版カード」だけが出る").toEqual([v.特殊ID]);
+  });
+});
+
+caseTest("IT-F03-02-058", async ({ page, step, expected }) => {
+  const detail = new FrontDetail(page);
+  let v!: ReturnType<typeof 他版102の値>;
+  let 件数: number | null = null;
+  let 見えた: Awaited<ReturnType<FrontDetail["他版のすべて"]>> = [];
+  await step(1, async () => { v = await 基準を開く(detail); });
+  await step(2, async () => {
+    await detail.他版の絞り込みを押す("soldout");
+    件数 = await detail.他版の商品数();
+    見えた = await 見えている(detail);
+  });
+  await expected(async () => {
+    expect.soft(件数, "「在庫ありのみ」の商品数は在庫1以上の51件").toBe(v.在庫ありID.length);
+    expect.soft(見えた.length, "表示された商品がある").toBeGreaterThan(0);
+    expect.soft(見えた.filter((x) => !v.在庫ありID.includes(x.商品ID)).map((x) => x.商品ID), "表示された商品に在庫0の商品が無い").toEqual([]);
+  });
+});
+
+caseTest("IT-F03-02-059", async ({ page, step, expected }) => {
+  const detail = new FrontDetail(page);
+  let v!: ReturnType<typeof 他版102の値>;
+  let 件数: number | null = null;
+  let 全部: string[] = [];
+  await step(1, async () => { v = await 基準を開く(detail, 店.TC大阪支店); });
+  await step(2, async () => { 件数 = await detail.他版の商品数(); 全部 = (await detail.他版のすべて()).map((x) => x.商品ID); });
+  await expected(async () => {
+    expect.soft(全部.filter((id) => v.非公開ID.includes(id)), "TC大阪支店で非公開の商品が欄に無い").toEqual([]);
+    expect.soft(件数, "欄の商品数は TC大阪支店で公開の60件").toBe(102 - v.非公開ID.length);
+  });
+});
+
+caseTest("IT-F03-02-060", async ({ page, step, expected }) => {
+  const detail = new FrontDetail(page);
+  const 価格: Record<string, number[]> = {};
+  await step(1, async () => { await 基準を開く(detail); });
+  await step(2, async () => {
+    const 読み込み = await detail.他版の並び順を押す("price_asc");
+    if (!読み込み) note("「価格(低い順)」は初めから選ばれていて、押しても読み込み直さなかった（初めの並びのまま）");
+    価格.低い順 = (await detail.他版のすべて()).map((x) => x.価格 ?? NaN);
+  });
+  await step(3, async () => {
+    await detail.他版の並び順を押す("price_desc");
+    価格.高い順 = (await detail.他版のすべて()).map((x) => x.価格 ?? NaN);
+  });
+  await expected(async () => {
+    expect.soft(価格.低い順.length, "価格(低い順)で商品が並んでいる").toBeGreaterThan(0);
+    expect.soft(価格.低い順, "価格(低い順)は価格の昇順").toEqual([...価格.低い順].sort((a, b) => a - b));
+    expect.soft(価格.高い順, "価格(高い順)は価格の降順").toEqual([...価格.高い順].sort((a, b) => b - a));
+  });
+});
+
+/** 061〜063: ページ番号3を押し、続けて前へ・次へ（または何もしない） */
+function ページ送り(o: { 次: "なし" | "前へ" | "次へ"; 期待: string }) {
+  return async ({ page, step, expected }: CaseCtx) => {
+    const detail = new FrontDetail(page);
+    let 表示中 = "";
+    await step(1, async () => { await 基準を開く(detail); });
+    await step(2, async () => { await detail.他版の項目を押す(detail.他版のページ番号(3)); 表示中 = await detail.他版の表示中のページ(); });
+    if (o.次 !== "なし") {
+      await step(3, async () => {
+        await detail.他版の項目を押す(o.次 === "前へ" ? detail.他版の前へ : detail.他版の次へ);
+        表示中 = await detail.他版の表示中のページ();
+      });
+    }
+    await expected(async () => {
+      expect(表示中, `他のバージョンの欄の表示中のページは ${o.期待}`).toBe(o.期待);
+    });
+  };
+}
+caseTest("IT-F03-02-061", ページ送り({ 次: "なし", 期待: "3" }));
+caseTest("IT-F03-02-062", ページ送り({ 次: "前へ", 期待: "2" }));
+caseTest("IT-F03-02-063", ページ送り({ 次: "次へ", 期待: "2" }));
+
+caseTest("IT-F03-02-100", async ({ page, step, expected }) => {
+  const detail = new FrontDetail(page);
+  const 件数: (number | null)[] = [];
+  await step(1, async () => { await 基準を開く(detail); });
+  await step(2, async () => { 件数.push(await detail.他版の商品数()); });
+  await step(3, async () => { await detail.他版の絞り込みを押す("jp"); await detail.他版の絞り込みを押す("tokusyu"); });
+  await step(4, async () => { 件数.push(await detail.他版の商品数()); });
+  await expected(async () => {
+    expect.soft(件数[0], "絞り込み前の商品数は102").toBe(102);
+    expect.soft(件数[1], "JPかつFoil「特殊」で絞り込んだあとの商品数は1").toBe(1);
+  });
+});
+
+caseTest("IT-F03-02-101", async ({ page, step, expected }) => {
+  const detail = new FrontDetail(page);
+  let 前: number[] = [];
+  let 後: number[] = [];
+  let 読み込んだ = true;
+  await step(1, async () => { await 基準を開く(detail); });
+  await step(2, async () => { await detail.他版の並び順を押す("price_asc"); 前 = (await detail.他版のすべて()).map((x) => x.価格 ?? NaN); });
+  await step(3, async () => { 読み込んだ = await detail.他版の並び順を押す("price_asc"); 後 = (await detail.他版のすべて()).map((x) => x.価格 ?? NaN); });
+  await expected(async () => {
+    expect.soft(読み込んだ, "表示中の「価格(低い順)」を押しても読み込み直さない（押下できない）").toBe(false);
+    await expect.soft(detail.他版の並び順("price_asc"), "「価格(低い順)」が表示中のまま").toHaveClass(/is-active/);
+    expect.soft(後, "押したあとも並びは変わらない").toEqual(前);
+    expect.soft(後, "並びは価格の昇順").toEqual([...後].sort((a, b) => a - b));
+  });
+});
+
+caseTest("IT-F03-02-102", async ({ page, step, expected }) => {
+  const detail = new FrontDetail(page);
+  let リンク = true;
+  let 表示中 = "";
+  await step(1, async () => { await 基準を開く(detail); });
+  await step(2, async () => { await detail.他版の項目を押す(detail.他版のページ番号(3)); });
+  await step(3, async () => {
+    リンク = await detail.他版の項目がリンクか(detail.他版のページ番号(3));
+    await detail.他版の項目を押す(detail.他版のページ番号(3));
+    表示中 = await detail.他版の表示中のページ();
+  });
+  await expected(async () => {
+    expect.soft(リンク, "表示中のページ番号3はページ遷移のリンクでない（押下できない）").toBe(false);
+    expect.soft(表示中, "押しても3ページ目のまま").toBe("3");
+  });
+});
+
+function ページの並び(o: { ページ: number; 期待: string[] }) {
+  return async ({ page, step, expected }: CaseCtx) => {
+    const detail = new FrontDetail(page);
+    let 並び: string[] = [];
+    await step(1, async () => { await 基準を開く(detail); });
+    await step(2, async () => { await detail.他版の項目を押す(detail.他版のページ番号(o.ページ)); });
+    await step(3, async () => { 並び = await detail.他版のページの並び(); });
+    await expected(async () => {
+      expect(並び.join(" "), `ページ番号の並びが「${o.期待.join(" ")}」`).toBe(o.期待.join(" "));
+    });
+  };
+}
+caseTest("IT-F03-02-103", ページの並び({ ページ: 3, 期待: ["1", "2", "3", "4", "5", "...", "17"] }));
+caseTest("IT-F03-02-104", ページの並び({ ページ: 17, 期待: ["1", "...", "13", "14", "15", "16", "17"] }));
+
+function 省略を押す(o: { 先に: number | null; 期待: string }) {
+  return async ({ page, step, expected }: CaseCtx) => {
+    const detail = new FrontDetail(page);
+    let リンク = true;
+    let 表示中 = "";
+    let k = 0;
+    await step(++k, async () => { await 基準を開く(detail); });
+    if (o.先に !== null) await step(++k, async () => { await detail.他版の項目を押す(detail.他版のページ番号(o.先に!)); });
+    await step(++k, async () => {
+      const item = detail.他版の省略.first();
+      await expect(item, "ページ番号の「...」").toHaveCount(1);
+      リンク = await detail.他版の項目がリンクか(item);
+      await detail.他版の項目を押す(item);
+      表示中 = await detail.他版の表示中のページ();
+    });
+    await expected(async () => {
+      expect.soft(リンク, "「...」はページ遷移のリンクでない").toBe(false);
+      expect.soft(表示中, `押しても ${o.期待} ページ目のまま`).toBe(o.期待);
+    });
+  };
+}
+caseTest("IT-F03-02-105", 省略を押す({ 先に: null, 期待: "1" }));
+caseTest("IT-F03-02-112", 省略を押す({ 先に: 17, 期待: "17" }));

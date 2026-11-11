@@ -61,7 +61,7 @@ import { デッキを登録する, 公開用 } from "../pages/admin/m15_deck";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { FrontRestock } from "../pages/front/f03_07_restock_notify";
 import { お気に入り件数 } from "../db/f03_08";
-import { 作った索引の商品, 店舗に入庫する, 属性つきカードを登録する } from "../pages/admin/f03_index_seed";
+import { イラストレーターを用意する, カードセットを登録する, 作った索引の商品, 索引の商品, 店舗に入庫する, 属性つきカードを登録する } from "../pages/admin/f03_index_seed";
 import { 索引のまとめ, 索引の組 } from "./f03_index_common";
 import { registerFrontMember } from "../pages/front/member_entry";
 
@@ -745,3 +745,88 @@ defineMemberSeed("S-F03-02-MEMBER-099", "f0302-member-099", "Passw0rd-F0302-099!
   needs: ["S-F03-02-NOTIFYVER-099"],
   after: async () => { reportSeedIssue("S-F03-02-MEMBER-099", "登録したばかりの会員で、入荷通知依頼は0件（消すものが無い）。選手情報は登録していない"); },
 });
+
+// ---- 2026-11-11: 他のバージョンの欄（102件）のケース 054・055・057〜063・100〜105・112 ----
+//
+// PM の指示（2026-11-11 夜）: 共有シード BASE-CARD は使わず、この束専用の印つきのカードを新しく作る（S-F03-02-OTHER-VERSIONS は共有可で、この束だけが使う）。
+// 作り方: 印つきのカードセット「テストセット」を登録し、イラストレーター「試験太郎」を共通のマスタに用意し（無ければ1行足す）、
+// カード詳細(登録)で詳細情報3件（Foil なし・通常・特殊。どれもカードセット「テストセット」・イラストレーター「試験太郎」）を持つ専用のカードを登録する。
+// グッズ商品CSV登録で102件をまとめて取り込み、商品ごとに「カード指定 >」で専用のカードの詳細情報を紐づける（同じカードIDの商品群）。
+// 102件の内訳（正本の状態・属性のとおり）: 基準の商品「結合試験カード 他版確認用」1件（JP・Foilなし）＋追加の商品101件。
+//   JPかつFoil「特殊」は「特殊Foil版カード」の1件だけ／在庫1以上51件・在庫0 51件／TC大阪支店公開60件・非公開42件／
+//   価格は100・200・300・400・500円の繰り返し／JP通常・JP Foil・EN通常を含む。在庫は本店に1ずつ入れる。
+// フィードはこの束で1回送り、基準の商品と「特殊Foil版カード」が公開側の検索に出るまで待つ。
+// ケースは、正本の「結合試験カード」（BASE-CARD）の代わりに、この束の基準の商品の商品詳細を開く（読み替え。ケースの使用シードの BASE-CARD は基盤が作る）。
+
+export const 他版102の名前 = { 基準: "結合試験カード 他版確認用", 特殊: "特殊Foil版カード" } as const;
+
+type 他版102の結果 = { 基準ID: string; 特殊ID: string; カードセットID: string; イラストレーターID: string; 非公開ID: string[]; 在庫ありID: string[]; 価格: Map<string, number> };
+
+const 他版102 = new 索引のまとめ("F03-02 他のバージョン102件", [{
+  名前: "S-F03-02-OTHER-VERSIONS",
+  前の準備: async (page, issue) => {
+    const cardset = await カードセットを登録する(page, { 名: rc("テストセット"), 略称: `TS${RUN_MARK}`.slice(0, 16), リリース日: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tokyo" }).format(new Date()) }, "S-F03-02-OTHER-VERSIONS: カードセット");
+    const illustrator = await イラストレーターを用意する(page, "試験太郎", "S-F03-02-OTHER-VERSIONS", issue);
+    const card = await 属性つきカードを登録する(page, { カード名: rc("他版102カード F0302"), 詳細数: 3, 詳細のFoil: ["なし", "通常", "特殊"], カードセットID: cardset, イラストレーター: "試験太郎" }, "S-F03-02-OTHER-VERSIONS: カード", issue);
+    issue(`カードセット「テストセット」は印つきの名前「${rc("テストセット")}」で登録した（カードセットID ${cardset}）。イラストレーター「試験太郎」（ID ${illustrator}）は共通のマスタにあれば使い、無ければ1行足す`);
+    return { カードID: card.カードID, なし: card.カード詳細IDs[0], 通常: card.カード詳細IDs[1], 特殊: card.カード詳細IDs[2], カードセットID: cardset, イラストレーターID: illustrator };
+  },
+  商品: (前) => 他版102の商品(前),
+  確かめ: () => [
+    { 店: "/ja", 検索語: rc(他版102の名前.基準), 商品コード: [rc("F0302-OV-000")] },
+    { 店: "/ja", 検索語: rc(他版102の名前.特殊), 商品コード: [rc("F0302-OV-001")] },
+  ],
+}]);
+
+/** 102件の商品の定め（0 が基準、1 が特殊Foil版、2〜101 が追加） */
+function 他版102の商品(前: Record<string, string>): 索引の商品[] {
+  const card = (k: "なし" | "通常" | "特殊") => ({ カード名: rc("他版102カード F0302"), カード詳細ID: 前[k], カードID: 前.カードID });
+  return Array.from({ length: 102 }, (_, n) => {
+    const name = n === 0 ? 他版102の名前.基準 : n === 1 ? 他版102の名前.特殊 : `他版カード F0302-OV-${String(n).padStart(3, "0")}`;
+    // 2〜101: 偶数はJP（Foilなし・通常を交互）、奇数はEN（Foilなし・特殊を交互）。JPかつ特殊は1だけ
+    const 言語: "日本語" | "英語" = n <= 1 || n % 2 === 0 ? "日本語" : "英語";
+    const foil: "なし" | "通常" | "特殊" = n === 0 ? "なし" : n === 1 ? "特殊" : 言語 === "日本語" ? (n % 4 === 0 ? "なし" : "通常") : (n % 4 === 1 ? "なし" : "特殊");
+    return {
+      商品コード: rc(`F0302-OV-${String(n).padStart(3, "0")}`), 商品名: rc(name), 言語,
+      本店: "公開" as const, 支店: n < 60 ? ("公開" as const) : ("非公開" as const),
+      価格: String(((n % 5) + 1) * 100), 在庫: n < 51 ? { 本店: 1 } : {}, 既存のカード: card(foil),
+    };
+  });
+}
+
+/** ケースから: この束の基準の商品などの値 */
+export function 他版102の値(): 他版102の結果 {
+  const items = 他版102の商品({});
+  const id = (code: string) => 他版102.作った("S-F03-02-OTHER-VERSIONS", code).商品ID;
+  return {
+    基準ID: id(items[0].商品コード), 特殊ID: id(items[1].商品コード),
+    カードセットID: 他版102の前.カードセットID ?? "", イラストレーターID: 他版102の前.イラストレーターID ?? "",
+    非公開ID: items.filter((i) => i.支店 === "非公開").map((i) => id(i.商品コード)),
+    在庫ありID: items.filter((i) => i.在庫?.本店).map((i) => id(i.商品コード)),
+    価格: new Map(items.map((i) => [id(i.商品コード), Number(i.価格)])),
+  };
+}
+let 他版102の前: Record<string, string> = {};
+
+defineSeed("S-F03-02-OTHER-VERSIONS", { needs: [ENV_SEED] }, async ({ browser }) => {
+  const r = await 他版102.用意する(browser, "S-F03-02-OTHER-VERSIONS");
+  他版102の前 = r.前;
+  reportSeedIssue("S-F03-02-OTHER-VERSIONS", "シード作成時の問題（読み替え）: 「DBシードで同一カードIDを持つ101商品…を登録し、ユニサーチ試験環境へ登録する」は、画面で、この束専用の印つきのカード（詳細情報3件）と、そのカードを指定したグッズ商品102件（基準の商品「結合試験カード 他版確認用」を含む）を作り、商品管理「ユニサーチフィード作成」で検索サービスへ送って反映を待つことに読み替えた。正本の「BASE-CARDと合わせて102件」は、基準の商品と追加の101件で102件。カードID CARD-F0302-A はこのカードのカードID");
+});
+
+defineBrowserSeed("S-F03-02-BROWSER-054");
+defineBrowserSeed("S-F03-02-BROWSER-055");
+defineBrowserSeed("S-F03-02-BROWSER-057");
+defineBrowserSeed("S-F03-02-BROWSER-058");
+defineBrowserSeed("S-F03-02-BROWSER-059");
+defineBrowserSeed("S-F03-02-BROWSER-060");
+defineBrowserSeed("S-F03-02-BROWSER-061");
+defineBrowserSeed("S-F03-02-BROWSER-062");
+defineBrowserSeed("S-F03-02-BROWSER-063");
+defineBrowserSeed("S-F03-02-BROWSER-100");
+defineBrowserSeed("S-F03-02-BROWSER-101");
+defineBrowserSeed("S-F03-02-BROWSER-102");
+defineBrowserSeed("S-F03-02-BROWSER-103");
+defineBrowserSeed("S-F03-02-BROWSER-104");
+defineBrowserSeed("S-F03-02-BROWSER-105");
+defineBrowserSeed("S-F03-02-BROWSER-112");
