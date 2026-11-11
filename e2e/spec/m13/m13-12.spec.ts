@@ -94,8 +94,8 @@ caseTest("IT-M13-12-003", async ({ page, notes, step, expected }) => {
     expect.soft(方法, "支払方法の初期表示").toBe("管理者追加");
     expect.soft(await f.選ばれている(f.申込状況), "選択操作のあとも申込状況は申込済みのまま").toBe("申込済み");
     expect.soft(await f.選ばれている(f.支払方法), "選択操作のあとも支払方法は管理者追加のまま").toBe("管理者追加");
-    expect.soft(f.申込状況, "申込状況の欄は変更できない（操作不可）").toBeDisabled();
-    expect.soft(f.支払方法, "支払方法の欄は変更できない（操作不可）").toBeDisabled();
+    await expect.soft(f.申込状況, "申込状況の欄は変更できない（操作不可）").toBeDisabled();
+    await expect.soft(f.支払方法, "支払方法の欄は変更できない（操作不可）").toBeDisabled();
   });
 });
 
@@ -141,9 +141,9 @@ caseTest("IT-M13-12-006", async ({ page, notes, step, expected }) => {
   await step(1, async () => { f = await 開いておく(page, notes.get("〔イベント日程ID-M1312-006〕")); });
   await step(2, async () => { await f.プレイヤー名.scrollIntoViewIfNeeded(); });
   await expected(async () => {
-    expect.soft(f.検索ボタン, "プレイヤー未登録の行に検索ボタンが表示される").toBeVisible();
-    expect.soft(f.削除ボタン, "削除ボタンは表示されない").toBeHidden();
-    expect.soft(f.登録ボタン, "権限を保持する店舗Aのイベントに登録ボタンが表示される").toBeVisible();
+    await expect.soft(f.検索ボタン, "プレイヤー未登録の行に検索ボタンが表示される").toBeVisible();
+    await expect.soft(f.削除ボタン, "削除ボタンは表示されない").toBeHidden();
+    await expect.soft(f.登録ボタン, "権限を保持する店舗Aのイベントに登録ボタンが表示される").toBeVisible();
   });
 });
 

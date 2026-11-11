@@ -35,6 +35,21 @@ function 作った(seedId: string): { 番号: string } {
   return a;
 }
 
+/**
+ * 1ページ目だけで「表示されない」を確かめてよい前提: 一覧が買取番号の降順で、表示されないはずの買取の番号が1ページ目の最小の番号以上
+ * （もし表示されるなら1ページ目に出る）。共有の環境で条件に合うほかの買取が多いと2ページ目以降に回りうるので、前提として確かめる
+ */
+function 一ページ目で見てよい(rows: { 番号: string }[], 見る番号: string[], 該当件数: number | null): void {
+  // 該当件数が1ページ目の行の数以下なら、すべての行が出ているので前提は要らない
+  if (該当件数 !== null && 該当件数 <= rows.length) return;
+  const nums = rows.map((r) => Number(r.番号));
+  expect.soft(nums.every((n, i) => i === 0 || nums[i - 1] > n), "一覧が買取番号の降順に並ぶ（表示されないことを1ページ目で確かめる前提）").toBe(true);
+  if (!nums.length) return;
+  const 下 = Math.min(...nums);
+  // 降順なので、1ページ目の最小の番号以上なら、表示されるときは1ページ目に出る
+  for (const x of 見る番号) expect.soft(Number(x) >= 下, `買取番号 ${Number(x)} が1ページ目の最小の番号 ${下} 以上（表示されるなら1ページ目に出る前提）`).toBe(true);
+}
+
 // ---- 商品到着日（009・010・034） ----
 
 function 商品到着日(n: string, 端: "from" | "to", 日: string, 表示: string[], 出ない: string[]): CaseBody {
@@ -50,6 +65,7 @@ function 商品到着日(n: string, 端: "from" | "to", 日: string, 表示: str
       note(`1ページ目の行 ${rows.length} 件。該当件数 ${await l.該当件数()}`);
       for (const x of 表示) expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示される`).toBe(true);
       for (const x of 出ない) expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示されない`).toBe(false);
+      一ページ目で見てよい(rows, 出ない.map((x) => notes.get(ラベル(x))), await l.該当件数());
     });
   };
 }
@@ -94,6 +110,7 @@ function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表
       note(`1ページ目の行 ${rows.length} 件。該当件数 ${await l.該当件数()}`);
       for (const x of 表示) expect.soft(rows.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が表示される`).toBe(true);
       for (const x of 出ない) expect.soft(rows.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が表示されない`).toBe(false);
+      一ページ目で見てよい(rows, 出ない.map(番号), await l.該当件数());
       expect.soft(rows.filter((r) => !行の条件(r)).map((r) => `${r.買取番号}:本人確認=${r.本人確認}・利用回数=${r.利用回数}`), `${条件の名}に合わない行`).toEqual([]);
     });
   };
@@ -149,6 +166,7 @@ function 状況の日付(n: string, 状況: 日付の状況, 名: string): CaseB
       note(`${名}(From) 2026-08-01・${名}(To) 2026-08-31 を入れた。1ページ目の行 ${rows.length} 件。該当件数 ${await l.該当件数()}`);
       expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル("A")))), `${ラベル("A")}（${買取番号の表示(notes.get(ラベル("A")))}）が表示される`).toBe(true);
       for (const x of ["B", "C"]) expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示されない`).toBe(false);
+      一ページ目で見てよい(rows, ["B", "C"].map((x) => notes.get(ラベル(x))), await l.該当件数());
     });
   };
 }

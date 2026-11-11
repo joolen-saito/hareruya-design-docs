@@ -418,6 +418,8 @@ function 一括編集の実行(no: "060" | "062", 値: string): CaseBody {
     }
     await expected(async () => {
       expect.soft(path(page).startsWith(一覧のパス) && !/\/(new|\d+\/edit)$/.test(path(page)), "表示された画面（デッキ検索・一覧）").toBe(true);
+      // 062 は保存に失敗しても同じ一覧へ戻る作りなので、一括編集が保存できたうえでの遷移であることを、保存できた知らせで確かめる
+      if (no === "062") await expect.soft(page.locator(".alert-success"), "一括編集を保存できた知らせ（失敗して戻ったのではない）").toBeVisible();
     });
   };
 }

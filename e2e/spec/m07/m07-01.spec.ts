@@ -61,6 +61,8 @@ caseTest("IT-M07-01-013", async ({ page, step, expected }) => {
   await step(2, async () => { await l.買取番号を入れる("abc"); });
   await step(3, async () => { await l.検索する(); });
   await expected(async () => {
+    // 入力の誤りで検索が行われずに初期表示のままでも行は0件になるので、検索が行われて0件だった（0件の通知が出た）ことも確かめる
+    await expect.soft(page.getByText("検索条件に該当するデータがありませんでした。"), "検索が行われ、0件の通知が表示された").toBeVisible();
     expect.soft(await 結果の件数(l), "検索結果の件数").toBe(0);
   });
 });

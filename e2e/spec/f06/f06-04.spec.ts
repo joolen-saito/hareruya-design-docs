@@ -99,7 +99,11 @@ caseTest("IT-F06-04-009", async ({ page, browser, step, expected }) => {
     const f = new ForgotPage(page);
     const メール = mailOf("f0604-temp-009");
     await step(1, async () => { await f.再発行画面を開く(); });
-    await step(2, async () => { await f.申し込む(メール); });
+    await step(2, async () => {
+      await f.申し込む(メール);
+      // 入力の誤りで申込が受け付けられなかったときも「発行されない」は成り立つので、申込が受け付けられた（送信完了画面へ進んだ）ことを確かめる
+      expect(f.完了画面か, `申込が受け付けられ、メール送信完了画面へ進んだ（実際 ${f.path}）`).toBe(true);
+    });
     let r: ReturnType<typeof リセットの状態> = null;
     await step(3, async () => { r = リセットの状態(メール); });
     await expected(async () => {
@@ -498,7 +502,11 @@ caseTest("IT-F06-04-059", async ({ page, step, expected }) => {
   const メール = mailOf("f0604-w-059");
   const v = { キー: undefined as string | null | undefined };
   await step(1, async () => { await f.再発行画面を開く(); });
-  await step(2, async () => { await f.申し込む(メール); });
+  await step(2, async () => {
+    await f.申し込む(メール);
+    // 入力の誤りで申込が受け付けられなかったときも「発行されない」は成り立つので、申込が受け付けられた（送信完了画面へ進んだ）ことを確かめる
+    expect(f.完了画面か, `申込が受け付けられ、メール送信完了画面へ進んだ（実際 ${f.path}）`).toBe(true);
+  });
   await step(3, async () => { v.キー = リセットキーの保存値(メール); });
   await expected(async () => {
     expect.soft(v.キー !== undefined, "退会済み会員がDBに1件ある").toBe(true);
