@@ -47,6 +47,13 @@ export async function 先頭の件名を開く(page: Page): Promise<{ 件名: st
   };
 }
 
+/** メール配信履歴の一覧の、先頭の行の送信日（画面の表示は「YYYY/MM/DD」の日付だけ） */
+export async function 先頭の送信日(page: Page): Promise<string> {
+  const cell = 配信履歴の行(page).first().locator("td").first();
+  await expect(cell, "メール配信履歴の一覧の先頭の行の送信日").toBeVisible({ timeout: T });
+  return (await cell.innerText({ timeout: T })).trim();
+}
+
 /** 自動送信メールの設定画面のテンプレートの選択肢の名前（書き換えない。読むだけ） */
 export async function 自動送信メールのテンプレート名(page: Page): Promise<string[]> {
   const res = await page.goto(adminUrl("/mall/auto_mail"), { timeout: 60_000 });

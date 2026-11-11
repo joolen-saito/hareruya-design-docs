@@ -79,7 +79,7 @@ defineSeed("S-M07-03-CONFIG", async ({ seed }) => {
 });
 
 defineSeed("S-M07-03-MAIL", async ({ seed }) => {
-  reportSeedIssue(seed.シードID, "シード作成時の問題: 試験環境のメール配送設定は画面に無い。既存の環境の設定を使い、変えていない（このシードを使う実装済みのケースはメールの受信を確かめない）");
+  reportSeedIssue(seed.シードID, "シード作成時の問題: 試験環境のメール配送設定は画面に無い。既存の環境の設定を使い、変えていない（開発環境のアプリのメールはメールの受け口に届く。受信を確かめるケースは、宛先に届いたメールを受け口で読む）");
 });
 
 defineSeed("S-M07-03-PRODUCTS", async ({ browser, seed }) => {
