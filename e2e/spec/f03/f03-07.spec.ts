@@ -23,6 +23,8 @@ import { StockApprovalListPage } from "../../pages/admin/stock_edit";
 import { confirmApprove, listRows, openModalFromRow } from "../../pages/admin/m04_32_approval_list";
 import { searchStockByCode, stockInRow } from "../../pages/admin/m04_02_rc_stock";
 import { CB_APPROVER, CB_APPROVER_NAME, F0307_ADMIN, F0307_ADMIN_NAME, 入荷通知メールの許可をケースの間だけ設定する, 本店の店名, 棚卸計画Of } from "../../seeds/f03-07";
+import { 支店URL004, 店舗表示確認商品004, 入荷待ち商品004 } from "../../seeds/f03-07";
+import { ShopRestockScreens } from "../../pages/front/f03_07_branch";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 /** 正本の外の補い（合否が補いの上に成り立つ。記録で条件付きに分ける） */
@@ -968,4 +970,64 @@ caseTest("IT-F03-07-052", async ({ page, step, expected }) => {
     expect.soft(rows[0]?.商品名, "商品名").toBe(name);
     expect.soft(rows[0]?.通知待ち, "通知待ち（同じ商品の2規格への依頼が1件として集計される）").toBe("1");
   });
+});
+
+// ---- 004 本店と支店での表示 ----
+
+caseTest("IT-F03-07-004", async ({ page, notes, step, expected }) => {
+  const a = memberOf("f0307-a-004");
+  const 商品ID = notes.get("〔商品ID-F0307-004〕");
+  const 規格ID = notes.get("〔商品規格ID-F0307-004〕");
+  const name = 店舗表示確認商品004();
+  const 待ち = [入荷待ち商品004(1), 入荷待ち商品004(2)];
+  const 本店 = new ShopRestockScreens(page);
+  const 支店 = new ShopRestockScreens(page, 支店URL004);
+  const 結果 = {
+    本店: { 一覧: { 商品カード: 0, 通知ボタン: 0 }, 詳細: { 応答: 0, 商品名の表示: 0, 通知ボタン: 0 }, 規格の通知ボタン: 0, 入荷待ち: { 応答: 0, アドレス: "", メニューから開いた: false, 商品名: [] as string[], 通知ボタン: 0 } },
+    支店: { 一覧: { 商品カード: 0, 通知ボタン: 0 }, 詳細: { 応答: 0, 商品名の表示: 0, 通知ボタン: 0 }, 規格の通知ボタン: 0, 入荷待ち: { 応答: 0, アドレス: "", メニューから開いた: false, 商品名: [] as string[], 通知ボタン: 0 } },
+  };
+  /** 一覧・詳細・入荷待ち商品を順に開いて読む（一覧は、検索サービスから描かれる商品カードが出るのを待ってから数える） */
+  const 三画面を読む = async (s: ShopRestockScreens, r: typeof 結果.本店, 店: string) => {
+    await s.一覧を開く(name);
+    await s.一覧のカード(name).first().waitFor({ state: "visible", timeout: 60_000 }).catch(() => note(`${店}の商品一覧に「${name}」のカードが60秒たっても出なかった`));
+    r.一覧 = await s.一覧を読む(name);
+    r.詳細 = await s.詳細を開いて読む(商品ID, name);
+    r.規格の通知ボタン = await s.規格の通知ボタン(規格ID).count();
+    r.入荷待ち = await s.入荷待ち商品を開いて読む();
+    note(`${店}: 商品一覧のカード ${r.一覧.商品カード}・通知ボタン ${r.一覧.通知ボタン}／商品詳細の応答 ${r.詳細.応答}・通知ボタン ${r.詳細.通知ボタン}／入荷待ち商品（${r.入荷待ち.メニューから開いた ? "マイページのメニューから" : "メニューが無くアドレスで"}開いた。応答 ${r.入荷待ち.応答}・${r.入荷待ち.アドレス}）の商品 ${r.入荷待ち.商品名.length} 件・通知ボタン ${r.入荷待ち.通知ボタン}`);
+  };
+  await step(1, async () => {
+    expect(await 本店.ログイン画面を開く(), "本店のログイン画面にログインの入力欄がある（開始時はログアウト状態）").toBe(true);
+    await 本店.ログインする(a.mail, a.password);
+  });
+  await step(2, async () => { await 三画面を読む(本店, 結果.本店, "本店"); });
+  await step(3, async () => {
+    if (!(await 支店.ログイン画面を開く())) {
+      // 本店でのログインが支店にも及び、支店のログイン画面がマイページへ移った。同じ認証情報でのログインを行うため、支店でログアウトしてからログインする
+      note("支店のログイン画面を開くと、本店でのログインのままマイページへ移った。支店でログアウトしてから、支店のログイン画面で同じメールアドレスとパスワードでログインした");
+      await 支店.ログアウトする();
+      expect(await 支店.ログイン画面を開く(), "支店でログアウトしたあと、支店のログイン画面にログインの入力欄がある").toBe(true);
+    }
+    await 支店.ログインする(a.mail, a.password);
+    note(`支店でログインしたあとの画面のアドレス: ${new URL(page.url()).pathname}`);
+  });
+  await step(4, async () => { await 三画面を読む(支店, 結果.支店, "支店"); });
+  await expected(async () => {
+    // 本店の3画面には入荷時通知機能が表示される
+    expect.soft(結果.本店.一覧.商品カード, "本店の商品一覧に店舗表示確認商品が表示されている（カードの数）").toBe(1);
+    expect.soft(結果.本店.一覧.通知ボタン, "本店の商品一覧の店舗表示確認商品の通知ボタンの数（表示される）").toBeGreaterThan(0);
+    expect.soft(結果.本店.規格の通知ボタン, "本店の商品詳細の、店舗表示確認商品の商品規格の通知ボタン（表示される）").toBe(1);
+    expect.soft(待ち.every((n) => 結果.本店.入荷待ち.商品名.includes(n)), `本店のマイページ＞入荷待ち商品に、会員Aの依頼の2商品（${待ち.join("・")}）が表示される（表示された商品: ${結果.本店.入荷待ち.商品名.join("・") || "なし"}）`).toBe(true);
+    expect.soft(結果.本店.入荷待ち.通知ボタン, "本店のマイページ＞入荷待ち商品の通知待ちのボタンの数（表示される）").toBeGreaterThan(0);
+    // 支店の3画面には表示されない（商品・画面そのものは出ていることを先に確かめる）
+    expect.soft(結果.支店.一覧.商品カード, "支店の商品一覧に店舗表示確認商品が表示されている（カードの数。通知ボタンが無いことを見る前提）").toBe(1);
+    expect.soft(結果.支店.一覧.通知ボタン, "支店の商品一覧の店舗表示確認商品の通知ボタンの数（表示されない）").toBe(0);
+    expect.soft(結果.支店.詳細.商品名の表示, "支店の商品詳細に店舗表示確認商品の名前が表示されている（通知ボタンが無いことを見る前提）").toBeGreaterThan(0);
+    expect.soft(結果.支店.詳細.通知ボタン, "支店の商品詳細の通知ボタンの数（表示されない）").toBe(0);
+    expect.soft(結果.支店.入荷待ち.アドレス, "支店のマイページ＞入荷待ち商品を、支店のアドレスで開いた").toContain(`/${支店URL004}/`);
+    expect.soft(結果.支店.入荷待ち.アドレス, "支店のマイページ＞入荷待ち商品を開いた画面がログイン画面でない（ログインしたままで見た）").not.toMatch(/\/mypage\/login/);
+    expect.soft(結果.支店.入荷待ち.商品名.length, "支店のマイページ＞入荷待ち商品に表示された入荷待ちの商品の数（表示されない）").toBe(0);
+    expect.soft(結果.支店.入荷待ち.通知ボタン, "支店のマイページ＞入荷待ち商品の通知待ちのボタンの数（表示されない）").toBe(0);
+  });
+  note("会員B相当の依頼は、2人目の会員を画面で登録し、その会員が画面で依頼して代えた（シード）");
 });

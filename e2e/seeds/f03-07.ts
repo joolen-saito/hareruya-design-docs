@@ -45,6 +45,8 @@ import { SHARED_ENV } from "../config/env";
 import { registerRestore } from "../lib/shared_restore";
 import { mailIds } from "../lib/mail";
 import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
+import { F0102試験支店, F0102試験支店を用意する } from "../pages/admin/f01_02_layout";
+import { ShopRestockScreens } from "../pages/front/f03_07_branch";
 import { 依頼の登録日時を設定する } from "../db/f03_07_write";
 import {
   入荷通知メールの許可を読む, 入荷通知メールの許可を設定する, 追加システム設定を全部読む, 追加システム設定を控えへ戻す,
@@ -678,4 +680,59 @@ defineSeed("S-F03-07-PF-REQ-052", async ({ browser, notes }) => {
   notes.set("〔商品規格ID-F0307-PF002A〕", p.classIds[0]);
   notes.set("〔商品規格ID-F0307-PF002B〕", p.classIds[1]);
   issue("カード商品は、カード詳細の登録・カード商品CSV登録の代わりに、グッズ商品CSV登録で作った商品に既存のカードを指定し、NM の規格に SP（スライトリープレイド）の規格を足して作った（JP の規格は NM と SP の2件だけ。SP の販売価格は100円）");
+});
+
+// ---- 004: 本店と支店での表示（会員A・会員B相当の会員・店舗表示確認商品・入荷待ち一覧用の3商品） ----
+// 支店は、F01-02 の決まった印の試験支店を使う（試験用の店舗は決まった名前で1度だけ作って使い回す。依頼者決定 2026-11-11）。
+// 会員B相当の専用プレイヤーと、その依頼1件は、シード表では DB で直接設定する定めだが、2人目の会員を画面で登録し、その会員が画面で依頼して代える（PM 2026-11-12）。
+// 本店・支店の商品一覧は検索サービス（ユニサーチ）の索引から描かれるので、フィードを送り、本店と支店の両方の商品一覧に商品が出るまで待つ。
+
+/** 004 が使う支店の支店URL（ケースが支店の画面を開くのに使う） */
+export const 支店URL004 = F0102試験支店.支店URL;
+export const 店舗表示確認商品004 = (): string => rc("店舗表示確認商品-004");
+/** 004 の入荷待ち一覧用の3商品の商品名（正本が「重複しない試験用の商品コードと商品名」と定めるだけなので、商品コードと同じ） */
+export const 入荷待ち商品004 = (i: 1 | 2 | 3): string => rc(`F0307-WAIT-00${i}-004`);
+
+defineSeed("S-F03-07-CASE-004", async ({ browser, notes }) => {
+  const seedId = "S-F03-07-CASE-004";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await withAdminSession(browser, SETUP_ADMIN, (page) => F0102試験支店を用意する(page, issue));
+  const a = await createMember(browser, "f0307-a-004", passwordOf("f0307-a-004"), issue);
+  const b = await createMember(browser, "f0307-b-004", passwordOf("f0307-b-004"), issue);
+  issue("会員B相当の専用プレイヤーと、そのプレイヤーに紐づく依頼1件は、シード表では DB で直接設定する定めだが、2人目の会員（f0307-b-004）を画面で登録し、その会員が残り1商品の入荷通知依頼を画面で登録して代えた（依頼IDは画面が振る。PM 2026-11-12）");
+  // 支店のログイン画面で、同じメールアドレスとパスワードでログインできることを確かめる
+  const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(ctx);
+    const br = new ShopRestockScreens(await ctx.newPage(), 支店URL004);
+    if (!(await br.ログイン画面を開く())) throw new Error(`${seedId}: 新しいブラウザで支店のログイン画面を開いたのに、ログインの入力欄が無い`);
+    await br.ログインする(a.mail, a.password);
+  } finally {
+    await ctx.close();
+  }
+  issue(`支店（支店URL ${支店URL004}）のログイン画面で、会員A（${a.mail}）が同じメールアドレスとパスワードでログインできることを確かめた`);
+  const defs: 商品の定義[] = [
+    { name: "店舗表示確認商品-004", classes: [S("F0307-SHOP-004")] },
+    ...([1, 2, 3] as const).map((i) => ({ name: `F0307-WAIT-00${i}-004`, classes: [S(`F0307-WAIT-00${i}-004`)] })),
+  ];
+  const ps = await createProducts(browser, seedId, defs, issue);
+  issue("入荷待ち一覧用の3商品の商品名は、正本が「重複しない試験用の商品コードと商品名」と定めるだけなので、商品コード（に印を付けたもの）と同じにした");
+  await requestAs(browser, a, [{ product: ps[1], classIndex: 0 }, { product: ps[2], classIndex: 0 }], seedId, issue);
+  await requestAs(browser, b, [{ product: ps[3], classIndex: 0 }], seedId, issue);
+  const name = 店舗表示確認商品004();
+  await フィードを送って反映を待つ(browser, async (c) => {
+    const 様子: string[] = [];
+    let ok = true;
+    for (const [店, url] of [["本店", ""], ["支店", 支店URL004]] as const) {
+      const s = new ShopRestockScreens(await c.newPage(), url);
+      await s.一覧を開く(name);
+      await s.一覧のカード(name).first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+      const k = await s.一覧のカード(name).count();
+      if (k === 0) ok = false;
+      様子.push(`${店}の商品一覧の「${name}」のカード ${k} 件`);
+    }
+    return { ok, 様子: 様子.join("／") };
+  }, `${seedId} の商品の本店・支店の商品一覧への反映`);
+  issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店と支店の両方の商品一覧に店舗表示確認商品が出るまで待った");
+  noteLabels(seedId, notes, { members: [a, b], products: [ps[0]], requests: [] });
 });
