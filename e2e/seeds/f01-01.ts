@@ -15,12 +15,19 @@ import { defineSeed } from "./current_seed";
 export const 会員のメール = (n: string): string => `${rc(`f0101-member-${n}`)}@example.test`;
 export const 会員のパスワード = (n: string): string => `Passw0rd-F0101-${n}!`;
 
-async function 会員を作る(browser: Browser, n: string): Promise<string> {
-  const メール = 会員のメール(n);
+/** 会員のログインID（メール）とパスワード。シード表が番号ごとに決めた形（印はメールの前半だけ） */
+export function 会員の資格(n: string): { メール: string; パスワード: string } {
+  if (["103", "104", "107"].includes(n)) return { メール: `${rc(`dpf0101-${n}`)}@example.test`, パスワード: `Passw0rd-F0101${n}` };
+  if (/^12[3-8]$/.test(n)) return { メール: `${rc(`cbf0101-${n}`)}@example.test`, パスワード: `Passw0rd-CBF0101${n}` };
+  return { メール: 会員のメール(n), パスワード: 会員のパスワード(n) };
+}
+
+export async function 会員を作る(browser: Browser, n: string): Promise<string> {
+  const { メール, パスワード } = 会員の資格(n);
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);
-    await registerFrontMember(await context.newPage(), { 姓: "試験", 名: `F0101-${n}`, セイ: "シケン", メイ: "エフゼロイチ", メール, パスワード: 会員のパスワード(n), MTG姓: "Shiken", MTG名: "Member" });
+    await registerFrontMember(await context.newPage(), { 姓: "試験", 名: `F0101-${n}`, セイ: "シケン", メイ: "エフゼロイチ", メール, パスワード, MTG姓: "Shiken", MTG名: "Member" });
   } finally { await context.close(); }
   const id = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);

@@ -57,4 +57,35 @@ export class F0101TopPage {
     await this.ログイン用モーダル().evaluate((el) => { el.classList.add("is-active"); el.setAttribute("aria-hidden", "false"); });
     return "画面のスクリプトの開閉の印を付けて開いた";
   }
+
+  // ---- 商品の欄（最新入荷アイテム・Trending Now・SALE開催中・値下げしました！・補充しました！・あなたのお気に入りなど） ----
+  /** 見出しの文がちょうど 見出し の欄。無ければ count() が 0 */
+  欄(見出し: string): Locator {
+    const exact = new RegExp(`^\\s*${見出し.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
+    return this.page.locator("section.p-hareruya-section").filter({ has: this.page.locator("h2.c-hareruya-heading--lev2").filter({ hasText: exact }) });
+  }
+  /** 欄の中の商品のカード（スライダーが複製したものも含む） */
+  カード(欄: Locator): Locator { return 欄.locator(".p-hareruya-product-card"); }
+  /** 欄に出ている商品の商品名（上から順・重複なし。【Foil】の接頭も含む。空白は1つにそろえる） */
+  async 商品名の一覧(欄: Locator): Promise<string[]> {
+    const names = await this.カード(欄).locator(".p-hareruya-product-card__name-text").evaluateAll((ns) => ns.map((n) => ((n as HTMLElement).textContent ?? "").replace(/\s+/g, " ").trim()));
+    return [...new Set(names)];
+  }
+  /** 欄の中の、商品名に 名前 を含む商品のカード（【Foil】の接頭は商品名に含めて数える） */
+  商品のカード(欄: Locator, 名前: string): Locator {
+    return this.カード(欄).filter({ has: this.page.locator(".p-hareruya-product-card__name-text", { hasText: 名前 }) }).first();
+  }
+  カードの商品名(カード: Locator): Locator { return カード.locator(".p-hareruya-product-card__name-text").first(); }
+  カードのカード言語(カード: Locator): Locator { return カード.locator(".p-hareruya-product-card__language-label"); }
+  カードのSALEラベル(カード: Locator): Locator { return カード.locator(".p-hareruya-product-card__sale-label"); }
+  カードのお気に入りボタン(カード: Locator): Locator { return カード.locator(".btn-favorite").first(); }
+  カードの数量欄(カード: Locator): Locator { return カード.locator(".p-hareruya-product-card__quantity-input"); }
+  カードの数量ボタン(カード: Locator, 向き: "マイナス" | "プラス"): Locator {
+    const b = カード.locator(".p-hareruya-product-card__quantity-controls button");
+    return 向き === "マイナス" ? b.first() : b.last();
+  }
+  カードのカートボタン(カード: Locator): Locator { return カード.locator("button.add-cart").first(); }
+  async 画面のどこにも出ていない(商品名: string): Promise<boolean> {
+    return (await this.page.locator(".p-hareruya-product-card__name-text", { hasText: 商品名 }).count()) === 0;
+  }
 }
