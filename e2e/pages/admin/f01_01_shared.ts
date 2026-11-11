@@ -294,3 +294,23 @@ export function 呼び名を控える(made: 作った商品[], defs: 試験商�
     if (m) set(d.呼び名, m.商品ID);
   }
 }
+
+/** 商品規格登録編集で、状態（カードの状態）を記号（「NM」など。選択肢の data-code）で選んで「商品規格を登録」する */
+export async function 規格の状態を設定する(page: Page, 商品ID: string, 規格ID: string, 記号: string, what: string, onIssue: Issue): Promise<void> {
+  await page.goto(adminUrl(`/product/product/class/${商品ID}/edit/${規格ID}`));
+  await page.waitForLoadState("load");
+  const form = page.locator("form#form");
+  await expect(form, `${what}: 商品規格登録編集`).toBeVisible();
+  const sel = form.locator('select[name="admin_product_class[CardCondition]"]');
+  const value = await sel.locator(`option[data-code="${記号}"]`).first().getAttribute("value");
+  if (!value) throw new Error(`${what}: 状態の選択肢に記号「${記号}」のものが無い`);
+  await sel.selectOption(value);
+  const section = form.locator("#admin_product_class_Section");
+  if (!(await section.inputValue())) {
+    const first = await section.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
+    if (first) await section.selectOption(first);
+  }
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000 })]);
+  for (const w of await expectSaved(page, `${what}: 状態「${記号}」で商品規格を登録`)) onIssue(w);
+  await expect(sel.locator("option:checked"), `${what}: 登録後の状態`).toHaveAttribute("data-code", 記号);
+}

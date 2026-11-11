@@ -18,7 +18,7 @@ import { Notes } from "../lib/notes";
 import { reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
-import { 呼び名を控える, キャッシュの期限切れを待つ, 固定タグ, 固定タグ名, 作った商品, 商品の公開状態を設定する, 共有タグの対象を空にする, 試験商品, 試験商品を作る } from "../pages/admin/f01_01_shared";
+import { 呼び名を控える, キャッシュの期限切れを待つ, 固定タグ, 固定タグ名, 作った商品, 商品の公開状態を設定する, 共有タグの対象を空にする, 規格の状態を設定する, 試験商品, 試験商品を作る } from "../pages/admin/f01_01_shared";
 import { defineSeed } from "./current_seed";
 import { 会員の資格, 会員を作る } from "./f01-01";
 import { expect } from "@playwright/test";
@@ -225,3 +225,31 @@ for (const n of ["101", "117"]) {
   後: async ({ browser, made }) => { await お気に入りを入れる(browser, "128", [{ m: made.get("F0101-CB128-A")!, 言語: "JP" }]); },
 });
 
+// ---- 状態の表示（カード商品は状態NM、カード以外の商品は状態なし） ----
+商品のシード("S-F01-01-STATE-083", {
+  空にする: [最新入荷],
+  商品: [
+    { コード: "F0101-083-A", 言語: 日, 在庫: 2, タグ: [最新入荷], カード: "通常", 呼び名: L("083", "A") },
+    { コード: "F0101-083-B", 言語: 日, 在庫: 2, タグ: [最新入荷], 呼び名: L("083", "B") },
+  ],
+  後: async ({ browser, made, issue }) => {
+    const a = made.get("F0101-083-A")!;
+    await withAdminSession(browser, SETUP_ADMIN, (page) => 規格の状態を設定する(page, a.商品ID, a.規格ID, "NM", "S-F01-01-STATE-083: F0101-083-A", issue));
+  },
+});
+
+// ---- お気に入りへ追加/解除（本店TOPの欄のボタン） ----
+for (const n of ["025", "026", "033"]) {
+  defineSeed(`S-F01-01-MEMBER-${n}`, async ({ browser, notes }) => { notes.set(`〔会員ID-F0101-${n}〕`, await 会員を作る(browser, n)); });
+}
+商品のシード("S-F01-01-TAG-PRODUCTS-025", {
+  needs: ["S-F01-01-MEMBER-025"], 空にする: [最新入荷],
+  商品: [{ コード: "NEW-JA-01-025", 言語: 日, 在庫: 3, タグ: [最新入荷], カード: "通常", 呼び名: L("025", "") }],
+});
+for (const n of ["026", "033"]) {
+  商品のシード(`S-F01-01-FAVORITE-PRODUCTS-${n}`, {
+    needs: [`S-F01-01-MEMBER-${n}`],
+    商品: [{ コード: `FAV-01-${n}`, 言語: 日, 在庫: 1, カード: "通常", 呼び名: L(n, "") }],
+    後: async ({ browser, made }) => { await お気に入りを入れる(browser, n, [{ m: made.get(`FAV-01-${n}`)!, 言語: "JP" }]); },
+  });
+}
