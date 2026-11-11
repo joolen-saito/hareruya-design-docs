@@ -21,6 +21,9 @@
  * - 受信箱: 開発環境のメールの受け口（E2E_MAIL_URL）を読む。承認通知先のメールアドレスは正本の値のまま（承認通知先のメンバーは作り直さないので、
  *   実行の印を付けない）。受信メールを確かめるケース（016・082）は、操作の前に控えたメールの番号より後に、そのアドレスへ届いたメールだけを数える。
  * - パスワード: 画面の入力規則（半角の英字と数字を含む半角の記号・英数字）に合わない正本のパスワードは、規則に合う代わりの値で登録する。
+ * - QE-DETAIL-074（公開側の商品詳細の在庫）: 店舗は読み替えず本店（店舗ID 1）。申請者・承認者は正本の名前・ログインIDで「あれば使い、無ければ作る」
+ *   （所属は所属のマスタの既存の先頭の名称・権限はシステム管理者・所属店舗と編集可能店舗は本店）。商品コード・商品名に実行の印を付ける。
+ *   公開側の商品詳細に在庫が出るよう、取り込みで作られた規格を公開で登録する（正本の「表示対象」）。QE-ENV（ユニサーチ試験環境への接続）は書き換えない。
  */
 import fs from "node:fs";
 import { Browser, expect, Page, test } from "@playwright/test";
@@ -40,6 +43,9 @@ import { approveRows, readSupplyGoodsCategoryId, uploadGoodsLines } from "../pag
 import { approvalRows, fillStockEdit, searchApprovals, searchStockByCode, stockInRow, submitStockEdit } from "../pages/admin/m04_02_rc_stock";
 import { 印つき商品の在庫数を書き換える } from "../db/m04_23_split_join_csv";
 import { authoritiesWithoutApproval, readDepartmentNames, stockChangeCsvZoneLabels, tenantIdExists } from "../pages/admin/m04_23_split_join_csv";
+import { StockListPage } from "../pages/admin/stock_edit";
+import { savePublishedClass } from "../pages/admin/f03_07_restock";
+import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
 
 // ================================================================ 共有のシード
 
@@ -597,3 +603,62 @@ function defineSeedRd(seedId: string, n: string, caseNo: string): void {
     notes: ["商品コード・商品名は、ほかの実行の行と見分けるため、正本の値の末尾に実行の印を付けた"],
   });
 }
+
+// ================================================================ 公開側の商品詳細の在庫（QE-*）
+
+export type M0423QE074 = {
+  本店名: string; 所属: string; 申請者: Actor; 承認者: Actor;
+  分割元: { 商品ID: string; 商品コード: string; 商品名: string }; 分割先コード: string; csvPath: string;
+};
+let qe074: M0423QE074 | null = null;
+export function m0423QE074(): M0423QE074 {
+  if (!qe074) throw new Error("S-M04-23-QE-DETAIL-074 をまだ作っていない");
+  return qe074;
+}
+
+defineSeed("S-M04-23-QE-ENV", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "検索サービス（ユニサーチ）の接続の設定は書き換えない（共有の設定）。公開側のブラウザはケースの新しいブラウザ（日本語・PC・ログアウト）で代える");
+});
+
+defineSeed("S-M04-23-QE-DETAIL-074", async ({ browser, seed, notes }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const src = { 商品コード: rc("QE0423-001-CODE"), 商品名: rc("QE0423-001-NAME") };
+  const dst = { 商品コード: rc("QE0423-001-DST-CODE"), 商品名: rc("QE0423-001-DST-NAME") };
+  const password = "Passw0rd-QE0423001";
+  const ap: Actor = { account: { loginId: "qe0423-001-ap", password }, 名前: "QE0423-001申請者" };
+  const ar: Actor = { account: { loginId: "qe0423-001-ar", password }, 名前: "QE0423-001承認者" };
+  let 本店名 = ""; let 所属 = ""; let 商品ID = "";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    本店名 = await new StockListPage(page).shopNameById("1");
+    const depts = await readDepartmentNames(page);
+    if (depts.length === 0) throw new Error("所属のマスタに既存の名称が無い（所属を足すかは判断待ち）");
+    所属 = depts[0];
+    for (const [who, mail] of [[ap, "qe0423-001-ap@example.test"], [ar, "qe0423-001-ar@example.test"]] as const) {
+      await ensureMemberWithDept(page, {
+        名前: who.名前, ログインID: who.account.loginId, メールアドレス: mail, パスワード: who.account.password, 権限: "システム管理者",
+        所属店舗ID: "1", 所属, デフォルト検索表示店舗ID: "1", 編集可能店舗ID: ["1"],
+      });
+    }
+    const categoryId = await readSupplyGoodsCategoryId(page);
+    await uploadGoodsLines(page, {
+      what: `${seed.シードID} のグッズ商品CSV登録`, fileName: `qe0423-001-goods-${RUN_MARK}.csv`, categoryId, onIssue: issue,
+      lines: [src, dst].map((p) => ({ 商品コード: p.商品コード, 商品名: p.商品名, 基準価格: "100", 販売価格: "100", 買取価格: "1" })),
+    });
+    for (const p of [src, dst]) {
+      const id = await openProductEditByCode(page, p.商品コード);
+      if (p === src) 商品ID = id;
+      const rows = await classRowsFromProductEdit(page, id);
+      if (rows.length !== 1) throw new Error(`${p.商品コード} の取込直後の商品規格が1件でない: ${JSON.stringify(rows)}`);
+      await savePublishedClass(page, { productId: id, classId: rows[0].商品規格ID }, `${p.商品名} の取り込みで作られた規格`, issue);
+    }
+  });
+  notes.set("〔商品ID-M0423-001〕", 商品ID);
+  for (const who of [ap, ar]) await withAdminSession(browser, who.account, async () => undefined);
+  await stockIn(browser, issue, { 店名: 本店名, code: src.商品コード, zone: "EC-CUBE", qty: 10, unit: 100, reason: "試験データ", reg: ap, app: ar });
+  const csvPath = test.info().outputPath("qe0423-001.csv");
+  fs.writeFileSync(csvPath, [SPLIT_HEAD.join(","), [src.商品コード, "4", dst.商品コード, "4"].join(",")].join("\n") + "\n", "utf8");
+  qe074 = { 本店名, 所属, 申請者: ap, 承認者: ar, 分割元: { 商品ID, ...src }, 分割先コード: dst.商品コード, csvPath };
+  issue(`店舗は本店（${本店名}）。申請者「${ap.名前}」・承認者「${ar.名前}」は所属「${所属}」（所属のマスタの既存の先頭の名称。正本は任意の有効な値で同じ所属）・権限はシステム管理者（承認権限あり）・編集可能店舗は本店（あれば使う）`);
+  issue(`商品コード ${src.商品コード}・${dst.商品コード} で作り、取り込みで作られた規格を公開で登録した。分割元の本店のEC-CUBE在庫へ10を入庫（在庫変動理由「試験データ」・仕入単価100）し、承認者が承認した。CSVの商品コードも印つきの値`);
+});

@@ -1,8 +1,7 @@
 /**
  * F02-04 支店のスマホ版ナビゲーション。正本: cases/F02-04_test_cases.tsv
- * 実装しないケース（理由）:
- * - 007: 検索結果は外部の検索索引（ユニサーチ）から出る。画面で作った商品は索引へすぐ反映されず、反映させる商品フィード連携処理は画面から起動できない。
- * - 031: ユニサーチ試験環境へ接続する連携試験で、カードセットの表示用HTMLの登録と索引への反映済みの商品が要る（007と同じ理由）。
+ * - 007・031: 検索結果は外部の検索サービス（ユニサーチ）の索引から出る。シードが印つきの商品を作り、商品管理「ユニサーチフィード作成」で送って
+ *   支店Aの商品一覧に出るまで待つ（seeds/f02-04.ts。依頼者 2026-11-11「ユニサーチのフィード連携はしてもいい」）。
  * スマートフォン表示は、画面 390×844・スマホの端末の印（isMobile・hasTouch・iPhone の UserAgent）のブラウザで開く（seeds/f02-04.ts の スマホ）。
  * 専用ブラウザ（サイトデータ消去・ログアウト・カート0個）は、ケースの新しいブラウザで代える。
  */
@@ -13,7 +12,8 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { BranchSpPage, 数字 } from "../../pages/front/f02_04_branch_sp";
 import { アドレスの本体 } from "../../pages/front/f02_02_sp_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
-import { FIXTURES, カートのブラウザたち, カテゴリ名, カードセット名, スマホ, 会員, 会員036, 支店A, 支店B, 支店CDA } from "../../seeds/f02-04";
+import { FrontProductList } from "../../pages/front/f03_01_product_list";
+import { FIXTURES, カートのブラウザたち, カテゴリ名, カードセット名, スマホ, 会員, 会員036, 支店A, 支店B, 支店CDA, 番号, 検索の商品名, 連携の値, 索引の商品 } from "../../seeds/f02-04";
 
 test.use({ ...スマホ });
 
@@ -124,7 +124,61 @@ caseTest("IT-F02-04-005", async (ctx) => {
   await ctx.step(3, async () => { await n.カードセットを選ぶ(B); });
   await ctx.expected(async () => {
     expect.soft((await n.カードセットの選択中の名前().innerText()).trim(), "カードセット選択メニューの選択中の表示（テストセットBだけ）").toBe(B);
-    expect.soft(await n.カードセットの選択中の値().inputValue(), "選択中のカードセット（テストセットBのカードセットIDだけ）").toBe(ctx.notes.get("〔カードセットID-F0204-B〕"));
+    expect.soft(await n.カードセットの選択中の値().inputValue(), "選択中のカードセット（テストセットBのカードセットIDだけ）").toBe(番号.get("〔カードセットID-F0204-B〕"));
+  });
+});
+
+// ---- カードセットとキーワードの検索（007・031。検索サービスの索引） ----
+caseTest("IT-F02-04-007", async (ctx) => {
+  const n = nav(ctx);
+  const list = new FrontProductList(ctx.page);
+  const r = 索引の商品();
+  const A = カードセット名("テストセットA");
+  let 出た: { 商品ID: string; 商品名: string }[] = [];
+  await ctx.step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
+  await ctx.step(2, async () => {
+    await n.カードセットを選ぶ(A);
+    await n.商品検索テキストボックス().fill("検索対象");
+  });
+  await ctx.step(3, async () => {
+    await n.検索する();
+    await list.結果を待つ();
+    出た = (await list.カードを読む()).map((c) => ({ 商品ID: c.商品ID, 商品名: c.商品名 }));
+    note(`商品一覧に出た商品: ${出た.map((c) => `${c.商品名}（${c.商品ID}）`).join("、") || "なし"}`);
+  });
+  await ctx.expected(async () => {
+    const u = new URL(ctx.page.url());
+    expect.soft(u.pathname.replace(/\/+$/, ""), "移った先（支店Aの商品一覧）").toBe(`/ja/${支店A.支店URL}/products/search`);
+    expect.soft(u.searchParams.get("cardset"), "移った先の検索条件のカードセット（テストセットAのカードセットID）").toBe(r.カードセットA);
+    expect.soft(u.searchParams.get("product"), "移った先の検索条件のキーワード").toBe("検索対象");
+    const ids = 出た.map((c) => c.商品ID);
+    expect.soft(ids.includes(r.商品A), `「${検索の商品名.A}」（商品ID ${r.商品A}）が表示される`).toBe(true);
+    expect.soft(ids.includes(r.商品B), `カードセットの違う「${検索の商品名.B}」（商品ID ${r.商品B}）が表示されない`).toBe(false);
+    expect.soft(ids.includes(r.商品C), `キーワードを含まない「${検索の商品名.C}」（商品ID ${r.商品C}）が表示されない`).toBe(false);
+  });
+});
+
+caseTest("IT-F02-04-031", async (ctx) => {
+  const n = nav(ctx);
+  const list = new FrontProductList(ctx.page);
+  const r = 索引の商品();
+  let 位置: { html: number | null; 一覧: number | null; 見える: boolean } = { html: null, 一覧: null, 見える: false };
+  await ctx.step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
+  await ctx.step(2, async () => { await n.カードセットを選ぶ(連携の値.カードセット名); });
+  await ctx.step(3, async () => { await n.商品検索テキストボックス().fill(連携の値.商品名); });
+  await ctx.step(4, async () => {
+    await n.検索する();
+    await list.結果を待つ();
+    note(`商品一覧に出た商品: ${(await list.カードを読む()).map((c) => `${c.商品名}（${c.商品ID}）`).join("、") || "なし"}（連携支店商品001 は商品ID ${r.商品031}）`);
+  });
+  await ctx.step(5, async () => {
+    const html = ctx.page.getByText(連携の値.表示用HTML, { exact: false }).first();
+    位置 = { html: await list.上端の位置(html), 一覧: await list.上端の位置(list.結果領域), 見える: (await html.count()) > 0 && await html.isVisible() };
+    note(`表示用HTML「${連携の値.表示用HTML}」の上端 ${位置.html ?? "（画面に無い）"}・商品一覧の上端 ${位置.一覧 ?? "（無い）"}（ページの上端からの位置）`);
+  });
+  await ctx.expected(async () => {
+    expect.soft(位置.見える, `カードセットの表示用HTML「${連携の値.表示用HTML}」が表示されている`).toBe(true);
+    expect.soft(位置.html !== null && 位置.一覧 !== null && 位置.html < 位置.一覧, "表示用HTMLが商品一覧より上にある").toBe(true);
   });
 });
 

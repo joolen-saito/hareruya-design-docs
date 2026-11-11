@@ -84,6 +84,13 @@ export class BranchSpPage extends SpNavPage {
     await this.押す(this.カードセットの選択肢の(名前), `カードセット「${名前}」`);
   }
 
+  /** 画面上部の商品検索テキストボックス（Block/search_product.twig の商品名の欄） */
+  readonly 商品検索テキストボックス = () => this.page.locator("#frmSearch input[data-search-keyword-input]:visible").first();
+  /** 商品検索テキストボックスの横の検索ボタン */
+  readonly 検索ボタン = () => this.page.locator("#frmSearch button[type=submit][name=search-submit]:visible").first();
+  /** 検索ボタンを押して、移った先（商品一覧）の読み込みまで待つ */
+  async 検索する(): Promise<void> { await this.押して移る(this.検索ボタン(), "検索ボタン"); }
+
   // ---- カテゴリモーダル ----
   readonly カテゴリモーダル = () => this.page.locator("[data-modal='category']");
   readonly カテゴリモーダルの閉じる = () => this.page.locator("[data-modal-close='category']").first();
