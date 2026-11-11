@@ -324,6 +324,7 @@ caseTest("IT-F03-03-005", async ({ page, notes, step, expected }) => {
   const タグID = notes.get("〔タグID-F0303-005〕");
   const カテゴリID = notes.get("〔カテゴリID-F0303-共有B〕");
   let 結果: アドレスの形 = { パス: "", 引数: [], 文: "" };
+  let 特殊の値 = "";
   await step(1, async () => {
     expect(await search.画面を開く(`/ja/products/search/tags/${タグID}`), "タグで絞り込んだ商品一覧の応答").toBeLessThan(400);
   });
@@ -331,6 +332,7 @@ caseTest("IT-F03-03-005", async ({ page, notes, step, expected }) => {
   await step(3, async () => {
     await search.カテゴリを選ぶ(0, 共有マスタ.表示対象親カテゴリ);
     await search.カテゴリを選ぶ(1, 共有マスタ.表示対象カテゴリ);
+    特殊の値 = await search.Foilの値("特殊");
     await search.Foilを選ぶ("特殊");
     await search.検索する();
   });
@@ -341,7 +343,8 @@ caseTest("IT-F03-03-005", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(結果.パス, `タグ「T-F0303-005」（タグID ${タグID}）がアドレスのパスに含まれる`).toMatch(new RegExp(`/tags/${タグID}(?:/|$)`));
     expect.soft(結果.パス, `カテゴリ「${共有マスタ.表示対象カテゴリ}」（カテゴリID ${カテゴリID}）がアドレスのパスに含まれる`).toMatch(new RegExp(`/cate/${カテゴリID}(?:/|$)`));
-    expect.soft(結果.引数.filter(([k]) => /foil/i.test(k)).map(([, v]) => v), "Foil「特殊」がGETパラメータに含まれる（Foilの欄の値が1つ送られる）").toHaveLength(1);
+    expect.soft(特殊の値, "モーダルのFoil「特殊」の選択肢が送る値").not.toBe("");
+    expect.soft(結果.引数.filter(([k]) => /foil/i.test(k)).map(([, v]) => v), `Foil「特殊」がGETパラメータに含まれる（Foilの欄の値が「特殊」の値「${特殊の値}」1つだけ）`).toEqual([特殊の値]);
     expect.soft(結果.引数.some(([k]) => /^(tags|category)(\[|$)/.test(k)), "タグとカテゴリはGETパラメータではなくパスに入る（パラメータに残らない）").toBe(false);
   });
 });
@@ -366,6 +369,8 @@ caseTest("IT-F03-03-025", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await search.商品名の入力欄.fill("F0303-CARRY-025"); await search.検索する(); });
   await step(4, async () => { 結果 = search.アドレス(); note(`検索後のアドレス: ${結果.文}`); });
   await expected(async () => {
+    // 遷移元に3つが付いていたこと（付いていなければ「含まれない」は当然に成り立つ）
+    expect.soft(/[?&]cardId=/.test(開始) && /[?&]orderby=/.test(開始) && /[?&]pageno=2(&|$)/.test(開始), `遷移元の商品一覧のアドレスに並び順・ページ番号・カードIDが付いていた（${開始}）`).toBe(true);
     const keys = 結果.引数.map(([k]) => k);
     expect.soft(keys.filter((k) => /^orderby$/i.test(k)), "検索後のアドレスに遷移元の並び順が含まれない").toHaveLength(0);
     expect.soft(keys.filter((k) => /^pageno$/i.test(k)), "検索後のアドレスに遷移元のページ番号が含まれない").toHaveLength(0);

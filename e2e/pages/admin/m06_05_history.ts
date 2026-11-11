@@ -20,6 +20,8 @@ export class HistoryPage {
   readonly ページング = () => this.page.locator("#result_list ul.pagination");
   readonly 表示件数の選択 = () => this.page.locator("#page_count_pulldown");
   readonly 上部のエラー = () => this.page.locator(".alert-danger");
+  /** 管理画面上部のエラーの帯。開発用の設定のときに常に出る「デバッグモードが有効になっています。」の帯は除く（それだけで「エラーが出た」にしない） */
+  readonly 上部のエラーの帯 = () => this.page.locator(".alert-danger").filter({ hasNotText: "デバッグモード" });
   readonly 買取店舗の選択 = () => this.page.locator("#search_box__shop select");
 
   /** 買取商品履歴(検索入力)画面を開く（メニューから開いたとき） */

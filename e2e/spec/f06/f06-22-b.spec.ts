@@ -358,6 +358,9 @@ caseTest("IT-F06-22-006", async ({ page, step, expected }) => {
     expect.soft(状態["店舗イベント"]?.詳細表示, "「店舗でのお買い物・イベントに関するお問い合わせ」でお問い合わせ詳細が表示される").toBe(true);
     expect.soft(状態["店舗イベント"]?.店舗表示, "「店舗でのお買い物・イベントに関するお問い合わせ」でお問い合わせ店舗選択が表示される").toBe(true);
     expect.soft(状態["その他"]?.付帯表示 && 状態["その他"]?.ラベル, "「その他のお問い合わせ」の入力欄").toBe("注文番号または買取番号");
+    // 「切り替わる」: 店舗でのお買い物・イベントの件名で出たお問い合わせ詳細が、ほかの件名では残らない
+    //（店舗選択・付帯情報の有無は件名ごとの設定によるので、シード表が値を定めていない件名については確かめない）
+    for (const k of ["通販", "買取", "その他"]) expect.soft(状態[k]?.詳細表示, `「${k}」の件名でお問い合わせ詳細が表示されない`).toBe(false);
   });
 });
 caseTest("IT-F06-22-019", async ({ page, step, expected }) => {
@@ -404,6 +407,9 @@ caseTest("IT-F06-22-032", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(r.確認画面, "お問い合わせ確認画面へ遷移しない").toBe(false);
     expect.soft(await c.お問い合わせ画面である(), "お問い合わせ入力画面に留まる").toBe(true);
+    // 押さなくても入力画面に留まるので、「確認画面へ」を押して止められたこと（画面の警告、または入力エラーの表示）も確かめる
+    const 入力エラー = (await page.locator(".c-hareruya-form-input__field-error, .form-error-message, .c-hareruya-text--error").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+    expect.soft(r.警告 !== null || 入力エラー.length > 0, `「確認画面へ」を押して止められた知らせ（画面の警告: ${r.警告 ?? "なし"}／入力エラー: ${入力エラー.join(" / ") || "なし"}）`).toBe(true);
     note(`画面の警告: ${r.警告 ?? "なし"}`);
   });
 });

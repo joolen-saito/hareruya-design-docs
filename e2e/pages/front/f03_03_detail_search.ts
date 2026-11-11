@@ -184,6 +184,13 @@ export class FrontDetailSearch {
   }
 
   /** Foil の選択肢（通常・Foil・特殊）を名前で選ぶ（チェックを付ける） */
+  /** Foil の選択肢（表示名）が送る値（チェック欄の value） */
+  async Foilの値(名称: string): Promise<string> {
+    const label = this.フォーム.locator(".p-hareruya-search-form__foil label.p-hareruya-search-form__checkbox")
+      .filter({ has: this.page.locator("span", { hasText: new RegExp(`^\\s*${名称}\\s*$`) }) }).first();
+    return (await label.locator("input").getAttribute("value")) ?? "";
+  }
+
   async Foilを選ぶ(名称: string): Promise<void> {
     const label = this.フォーム.locator(".p-hareruya-search-form__foil label.p-hareruya-search-form__checkbox")
       .filter({ has: this.page.locator("span", { hasText: new RegExp(`^\\s*${名称}\\s*$`) }) }).first();

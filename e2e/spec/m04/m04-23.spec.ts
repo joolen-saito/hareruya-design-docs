@@ -144,13 +144,32 @@ async function fill(modal: SplitJoinCsvModal, d: M0423CaseData, v: { store?: boo
   await modal.chooseFile(d.csvPath);
 }
 
+/** 「登録」のあとの画面上部の知らせ（成功・誤り。開発用の設定のときに常に出る「デバッグモードが有効になっています。」の帯は除く） */
+type 知らせ = { 成功: string[]; 誤り: string[] };
+const 帯の文 = async (page: Page, sel: string): Promise<string[]> =>
+  [...new Set((await page.locator(sel).allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && !t.includes("デバッグモード")))];
+
 /** 「登録」（表示名「CSVから登録」）を押し、移った先の画面のメッセージを注記に残す */
-async function register(page: Page, modal: SplitJoinCsvModal): Promise<void> {
+async function register(page: Page, modal: SplitJoinCsvModal): Promise<知らせ> {
   note("モーダルの送信のボタンの表示名は「CSVから登録」。正本の「登録」ボタンとして押した");
   await modal.pressRegister();
   const alerts = await pageAlerts(page);
   note(`「登録」を押したあとの画面: ${new URL(page.url()).pathname}／メッセージ: ${alerts.join(" / ") || "（なし）"}`);
+  return { 成功: await 帯の文(page, ".alert-success"), 誤り: await 帯の文(page, ".alert-danger") };
 }
+
+/**
+ * 成功しても失敗しても一覧へ戻る作りなので、「一覧へ遷移する」（正常）は成功の知らせで、「0件である」（異常）は誤りの知らせで、
+ * 登録が受け付けられた／受け付けられなかったことを確かめる（登録が別の理由で失敗しただけで合格にしない）。
+ */
+const 受け付けられた = (r: 知らせ | null): Obs[] => [
+  { 何: "「登録」のあと: 登録が受け付けられた知らせ（成功の表示）がある", 実際: (r?.成功.length ?? 0) > 0, 期待: true },
+  { 何: `「登録」のあと: 誤りの表示（${r?.誤り.join(" / ") || "なし"}）`, 実際: r?.誤り ?? null, 期待: [] },
+];
+const 受け付けられなかった = (r: 知らせ | null): Obs[] => [
+  { 何: `「登録」のあと: 登録が受け付けられなかった知らせ（誤りの表示: ${r?.誤り.join(" / ") || "なし"}）がある`, 実際: (r?.誤り.length ?? 0) > 0, 期待: true },
+  { 何: "「登録」のあと: 成功の表示", 実際: r?.成功 ?? null, 期待: [] },
+];
 
 /** 確かめる項目（何を・実際の状態・期待）。DB確認は手順の中で読み、期待結果でまとめて確かめる */
 type Obs = { 何: string; 実際: unknown; 期待: unknown };
@@ -204,18 +223,20 @@ const approverOf = (a: Approver, d: M0423CaseData) => (a === "case" ? d.approver
  * 1. モーダルを開く／2. 店舗・在庫区分・承認通知先・ファイルを指定／3. 「登録」／4. DB確認（あれば）の形のケース。
  * DB確認の無いケースの期待結果は、在庫分割結合検索/一覧へ遷移すること。
  */
-function standard(kind: SplitJoinCsvKind, caseNo: string, zone: Zone, approver: Approver, db?: DbCheck): CaseBody {
+function standard(kind: SplitJoinCsvKind, caseNo: string, zone: Zone, approver: Approver, db?: DbCheck, 拒まれる = false): CaseBody {
   return async ({ page, step, expected }) => {
     await loginAdmin(page, m0423Admin());
     const d = m0423Case(caseNo);
     const modal = new SplitJoinCsvModal(page, kind);
+    let r: 知らせ | null = null;
     await step(1, () => modal.open());
     await step(2, () => fill(modal, d, { zone, approver: approverOf(approver, d) }));
-    await step(3, () => register(page, modal));
+    await step(3, async () => { r = await register(page, modal); });
     let obs: Obs[] = [];
     if (db) await step(4, async () => { obs = db(d); });
     await expected(async () => {
-      if (!db) obs = await listObs(page, "「登録」のあと");
+      if (拒まれる) obs = [...受け付けられなかった(r), ...obs];
+      if (!db) obs = [...await listObs(page, "「登録」のあと"), ...受け付けられた(r)];
       for (const o of obs) expect.soft(o.実際, o.何).toEqual(o.期待);
     });
   };
@@ -227,15 +248,16 @@ function otherStore(kind: SplitJoinCsvKind, caseNo: string, approver: Approver, 
     await loginAdmin(page, m0423Admin());
     const d = m0423Case(caseNo);
     const modal = new SplitJoinCsvModal(page, kind);
+    let r: 知らせ | null = null;
     await step(1, () => modal.open());
     await step(2, () => modal.overwriteStoreValue(notes.get(`〔店舗ID-M0423-${caseNo}〕`)));
     await step(3, async () => {
       await fill(modal, d, { store: false, zone: "EC-CUBE", approver: approverOf(approver, d) });
-      await register(page, modal);
+      r = await register(page, modal);
     });
     let obs: Obs[] = [];
     await step(4, async () => { obs = db(d); });
-    await expected(async () => { for (const o of obs) expect.soft(o.実際, o.何).toEqual(o.期待); });
+    await expected(async () => { for (const o of [...受け付けられなかった(r), ...obs]) expect.soft(o.実際, o.何).toEqual(o.期待); });
   };
 }
 caseTest("IT-M04-23-009", otherStore(SPLIT, "009", "master", none("在庫分割", "410001", "410002")));
@@ -250,12 +272,12 @@ caseTest("IT-M04-23-018", standard(JOIN, "018", "EC-CUBE", undefined, stocks(["4
 caseTest("IT-M04-23-019", standard(JOIN, "019", "EC-CUBE", undefined));
 
 // ---- 存在しない商品・在庫不足 ----
-caseTest("IT-M04-23-025", standard(SPLIT, "025", "EC-CUBE", "master", none("在庫分割", "999991")));
-caseTest("IT-M04-23-026", standard(SPLIT, "026", "EC-CUBE", "master", none("在庫分割", "999992")));
-caseTest("IT-M04-23-028", standard(SPLIT, "028", "EC-CUBE", "master", none("在庫分割", "410005")));
-caseTest("IT-M04-23-029", standard(JOIN, "029", "EC-CUBE", undefined, none("在庫結合", "999993")));
-caseTest("IT-M04-23-030", standard(JOIN, "030", "EC-CUBE", undefined, none("在庫結合", "999994")));
-caseTest("IT-M04-23-033", standard(JOIN, "033", "EC-CUBE", undefined, none("在庫結合", "420005")));
+caseTest("IT-M04-23-025", standard(SPLIT, "025", "EC-CUBE", "master", none("在庫分割", "999991"), true));
+caseTest("IT-M04-23-026", standard(SPLIT, "026", "EC-CUBE", "master", none("在庫分割", "999992"), true));
+caseTest("IT-M04-23-028", standard(SPLIT, "028", "EC-CUBE", "master", none("在庫分割", "410005"), true));
+caseTest("IT-M04-23-029", standard(JOIN, "029", "EC-CUBE", undefined, none("在庫結合", "999993"), true));
+caseTest("IT-M04-23-030", standard(JOIN, "030", "EC-CUBE", undefined, none("在庫結合", "999994"), true));
+caseTest("IT-M04-23-033", standard(JOIN, "033", "EC-CUBE", undefined, none("在庫結合", "420005"), true));
 
 // ---- 036・037: 開発者ツールで未登録の店舗ID／038: 開発者ツールで在庫区分9 ----
 function devStore(kind: SplitJoinCsvKind, caseNo: string, approver: Approver): CaseBody {
@@ -405,7 +427,7 @@ caseTest("IT-M04-23-083", async ({ page, step, expected }) => {
     note(`手順2の検索結果: 件数の表示 ${before.件数 ?? "（なし）"}・行 ${before.行}・メッセージ ${(await h.messages()).join(" / ") || "（なし）"}`);
   });
   await step(3, () => modal.open());
-  await step(4, () => fill(modal, d, { zone: "EC-CUBE", dept: m.在庫部, approver: RD_APR.名前 }).then(() => register(page, modal)));
+  await step(4, () => fill(modal, d, { zone: "EC-CUBE", dept: m.在庫部, approver: RD_APR.名前 }).then(async () => { await register(page, modal); }));
   let h: StockHistoryPage | null = null;
   await step(5, async () => { h = await searchHistory(page, code, d.store.店名); });
   await step(6, async () => { after = (await (h as unknown as StockHistoryPage).rows()).filter((r) => r["商品コード"] === code); });
@@ -440,7 +462,7 @@ caseTest("IT-M04-23-084", async ({ page, step, expected }) => {
     before = await stockRowValues(stockRow(page, code, d.store.店名, "EC-CUBE"));
   });
   await step(2, () => modal.open());
-  await step(3, () => fill(modal, d, { zone: "EC-CUBE", dept: m.在庫部, approver: RD_APR.名前 }).then(() => register(page, modal)));
+  await step(3, () => fill(modal, d, { zone: "EC-CUBE", dept: m.在庫部, approver: RD_APR.名前 }).then(async () => { await register(page, modal); }));
   await step(4, () => searchStockList(page, { store: d.store.店名, zone: "EC-CUBE", code }));
   await step(5, async () => { after = await stockRowValues(stockRow(page, code, d.store.店名, "EC-CUBE")); });
   await expected(async () => {
@@ -468,7 +490,7 @@ function notified(kind: SplitJoinCsvKind, caseNo: string, who: (d: M0423CaseData
       await modal.chooseMembers(who(d).filter((x): x is string => !!x));
       await modal.chooseFile(d.csvPath);
     });
-    await step(3, () => register(page, modal));
+    await step(3, async () => { await register(page, modal); });
     const 受信: { 宛先: string; 件名: string; 件数: number }[] = [];
     let n = 4;
     for (const a of mails(d)) {

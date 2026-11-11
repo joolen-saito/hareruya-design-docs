@@ -303,6 +303,8 @@ caseTest("IT-M04-22-022", async ({ page, step, expected }) => {
 
 caseTest("IT-M04-22-023", moveCase("023", {
   user: M0422_VIEW, from: ["A", "EC-CUBE"], to: ["B", "EC-CUBE"],
+  // 「追加されない」だけでは、登録が別の理由で失敗しても合格になるので、登録が受け付けられなかった知らせ（誤りの帯）も確かめる
+  screen: async ({ page }) => errorObs(page, "「登録」のあと（登録が受け付けられなかった知らせ）"),
   db: ({ d }) => [{ 何: `商品コード ${d.code(MOVE_CODE("023"))} を対象とする在庫移動の件数（店舗の編集権限が無いので追加されない）`, 実際: movesOf(d.code(MOVE_CODE("023"))).length, 期待: 0 }],
 }));
 
@@ -436,6 +438,8 @@ caseTest("IT-M04-22-037", moveCase("037", {
 
 caseTest("IT-M04-22-040", xferCase("040", {
   user: M0422_VIEW,
+  // 「0件のまま」だけでは、登録が別の理由で失敗しても合格になるので、登録が受け付けられなかった知らせ（誤りの帯）も確かめる
+  screen: async ({ page }) => errorObs(page, "「登録」のあと（登録が受け付けられなかった知らせ）"),
   db: ({ d }) => [{ 何: `振替元商品コード ${d.code("M0422-040-A")} を対象とする在庫振替情報の件数（店舗の編集権限が無いので追加されない）`, 実際: movesOf(d.code("M0422-040-A")).length, 期待: 0 }],
 }));
 

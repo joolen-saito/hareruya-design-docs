@@ -92,9 +92,12 @@ caseTest("IT-M12-09-006", async ({ page, step, expected }) => {
   await step(2, async () => { await p.入力する(p.集計日From, "2000/01/01"); await p.入力する(p.集計日To, "2000/01/31"); });
   await step(3, async () => { await p.フォーマットを選ぶ(["試験フォーマットA", "試験フォーマットB"]); });
   await step(4, async () => { await p.基本土地.setChecked(true, { timeout: 20_000 }); });
-  await step(5, async () => { const csv = await p.CSVを取得する(); if (csv) note("画面にはボタンが1つだけで、押した時点でCSVがダウンロードされた"); });
+  let 送れた = false;
+  await step(5, async () => { const csv = await p.CSVを取得する(); 送れた = csv !== null; if (csv) note("画面にはボタンが1つだけで、押した時点でCSVがダウンロードされた"); });
   await step(6, async () => { await p.open(); });
   await expected(async () => {
+    // 出力条件が受け付けられていなければ「保持されない」は当然に成り立つので、手順5で出力（CSVのダウンロード）まで進んだことも確かめる
+    expect.soft(送れた, "手順5で出力条件が受け付けられ、CSVがダウンロードされた").toBe(true);
     expect.soft(await p.集計日To.inputValue(), "集計日(To)（手順2の値が保持されていない）").toBe("");
     expect.soft((await p.選ばれたフォーマット()).length, "選ばれているフォーマットの数（保持されていない）").toBe(0);
     expect.soft(await p.基本土地.isChecked(), "基本土地項目追加（保持されていない）").toBe(false);

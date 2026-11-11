@@ -376,7 +376,7 @@ caseTest("IT-M06-05-031", async ({ page, step, expected }) => {
   await step(2, async () => { records = await h.CSVを取る("選択した商品履歴取得", 8_000); });
   await expected(async () => {
     expect.soft(records, "ダウンロードされない").toBeNull();
-    await expect.soft(h.上部のエラー().first(), "管理画面上部にエラーが表示される").toBeVisible();
+    await expect.soft(h.上部のエラーの帯().first(), "管理画面上部にエラーが表示される").toBeVisible();
     expect.soft(new URL(page.url()).pathname, "移った先の画面（検索直後の買取商品履歴(検索結果)）").toMatch(/\/otcbuyorder\/history(\/page\/\d+)?$/);
     expect.soft((await h.行を読む()).length, "検索結果の履歴の件数（検索直後の3件）").toBe(3);
   });
@@ -455,7 +455,7 @@ caseTest("IT-M06-05-040", async ({ page, step, expected }) => {
     await page.waitForLoadState("load");
   });
   await expected(async () => {
-    await expect.soft(h.上部のエラー().first(), "管理画面上部にエラーが表示される").toBeVisible();
+    await expect.soft(h.上部のエラーの帯().first(), "管理画面上部にエラーが表示される").toBeVisible();
     await expect.soft(h.結果の表の行(), "履歴一覧を伴わない").toHaveCount(0);
     await expect.soft(page.locator("form#search_form"), "買取商品履歴の検索画面（初期表示と同じ画面）").toBeVisible();
   });
