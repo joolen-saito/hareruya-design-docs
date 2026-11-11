@@ -146,7 +146,7 @@ export async function カード詳細を探す(page: Page, v: { 色: string; レ
  * 商品登録編集で、（カードにするときは）「カード指定 >」でカード詳細を選び、商品名(日/英)を入れ直し、商品カテゴリを単体カードにする。
  * 略称タグを選び、割引率が未選択なら登録済みの先頭を選んで「商品を登録」する。
  */
-export async function 商品をカードにする(page: Page, 商品ID: string, v: { カード?: カード詳細; 商品名: string; 略称タグ: string | null }, onIssue: Issue): Promise<void> {
+export async function 商品をカードにする(page: Page, 商品ID: string, v: { カード?: カード詳細; 商品名: string; 略称タグ: string | null; /** 商品名(英)。省略すると 商品名 と同じ */ 商品名英?: string }, onIssue: Issue): Promise<void> {
   await page.goto(adminUrl(`/product/product/${商品ID}/edit`), { timeout: 60_000 });
   await page.waitForLoadState("load");
   const form = page.locator("form#form1");
@@ -175,9 +175,9 @@ export async function 商品をカードにする(page: Page, 商品ID: string, 
     await decide.click({ timeout: OPEN });
     await expect(modal, "カードを決定するとカード検索が閉じる").toBeHidden({ timeout: OPEN });
   }
-  for (const name of ["admin_product[name]", "admin_product[name_en]"]) {
+  for (const [name, 値] of [["admin_product[name]", v.商品名], ["admin_product[name_en]", v.商品名英 ?? v.商品名]] as const) {
     const f = form.locator(`input[name="${name}"]`);
-    if ((await f.inputValue()) !== v.商品名) await f.fill(v.商品名, { timeout: OPEN });
+    if ((await f.inputValue()) !== 値) await f.fill(値, { timeout: OPEN });
   }
   if (v.略称タグ !== null) await chooseByLabel(form.locator('select[name="admin_product[StorageCode]"]'), v.略称タグ);
   if (v.カード) {
