@@ -78,6 +78,46 @@ export class FrontDetail {
   /** 「他のバージョン」のボタンと欄 */
   get 他のバージョンのボタン(): Locator { return this.page.locator('a[href="#other-versions"]'); }
   get 他のバージョンの欄(): Locator { return this.page.locator("#other-versions"); }
+  // ---- 他のバージョンの欄の中身（検索サービスの結果から描く。2026-11-11 索引に載せた商品で確かめるケース） ----
+  /** 他のバージョンの欄の、規格ごとの商品カード */
+  get 他のバージョンのカード(): Locator { return this.page.locator("#sameNameProducts .sameNameProduct"); }
+  /** 他のバージョンの欄の読み込み（検索サービスへの問い合わせと商品の描画）が済むのを待つ */
+  async 他のバージョンを待つ(timeout = 60_000): Promise<void> {
+    await this.page.waitForLoadState("load");
+    await this.page.waitForFunction(() => {
+      const l = document.querySelector("#sameNameProducts");
+      if (!l) return true;
+      return !l.querySelector(".same-name-loading") && l.children.length > 0;
+    }, null, { timeout }).catch(() => undefined);
+    await this.page.waitForTimeout(800);
+  }
+  /** 他のバージョンの欄のうち、その商品の規格のカード（状態の表示で絞れる） */
+  他のバージョンの商品(商品ID: string, 状態?: string): Locator {
+    let l = this.他のバージョンのカード.filter({ has: this.page.locator(`a.p-hareruya-product-card__name[href*="/products/detail/${商品ID}"]`) });
+    if (状態) l = l.filter({ has: this.page.locator(".p-hareruya-product-card__condition", { hasText: new RegExp(`^\\s*${状態}\\s*$`) }) });
+    return l;
+  }
+  /** 他のバージョンのカードの部品 */
+  カードのお気に入り(card: Locator): Locator { return card.locator(".js-product-list-favorite").first(); }
+  カードの数量(card: Locator): Locator { return card.locator("input.p-hareruya-product-card__quantity-input").first(); }
+  カードのカートに追加(card: Locator): Locator { return card.locator("button.addCart").first(); }
+  カードの通知ボタン(card: Locator): Locator { return card.locator(".js-product-list-notify").first(); }
+  /** 他のバージョンの欄の規格のカードを読む（商品ID・状態・規格ID・お気に入りのボタンとその選択の印） */
+  async 他のバージョンを読む(): Promise<{ 商品ID: string; 状態: string; 規格ID: string; お気に入り済み: boolean; お気に入りボタン: boolean }[]> {
+    return this.他のバージョンのカード.evaluateAll((cards) => cards.map((c) => {
+      const a = c.querySelector("a.p-hareruya-product-card__name") as HTMLAnchorElement | null;
+      const fav = c.querySelector(".js-product-list-favorite");
+      const cls = (c.querySelector("[data-productclass]") as HTMLElement | null)?.dataset.productclass ?? "";
+      return {
+        商品ID: /\/products\/detail\/(\d+)/.exec(a?.href ?? "")?.[1] ?? "",
+        状態: (c.querySelector(".p-hareruya-product-card__condition")?.textContent ?? "").trim(),
+        規格ID: cls,
+        お気に入り済み: !!fav && fav.classList.contains("is-selected"),
+        お気に入りボタン: !!fav && (fav as HTMLElement).offsetParent !== null,
+      };
+    }));
+  }
+
   /** 「掲載記事一覧」のリンク */
   get 掲載記事一覧(): Locator { return this.page.locator("a.p-hareruya-kiji-btn"); }
   /** 「買取情報を見る」のリンク（買取商品詳細画面へ） */

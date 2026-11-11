@@ -45,7 +45,7 @@ import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
-import { reportSeedIssue } from "../lib/seeds";
+import { buildSeeds, reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { adminUrl, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { customerStateByEmail } from "../pages/admin/customer";
@@ -61,6 +61,8 @@ import { デッキを登録する, 公開用 } from "../pages/admin/m15_deck";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { FrontRestock } from "../pages/front/f03_07_restock_notify";
 import { お気に入り件数 } from "../db/f03_08";
+import { 作った索引の商品, 店舗に入庫する, 属性つきカードを登録する } from "../pages/admin/f03_index_seed";
+import { 索引のまとめ, 索引の組 } from "./f03_index_common";
 import { registerFrontMember } from "../pages/front/member_entry";
 
 const ENV_SEED = "S-F03-02-ENV";
@@ -600,3 +602,146 @@ defineMemberSeed("S-F03-02-MEMBER-025", "f0302-member-025", "Passw0rd-F0302-025!
 defineMemberSeed("S-F03-02-MEMBER-026", "f0302-member-026", "Passw0rd-F0302-026!", { needs: BASE, after: (b, m) => JPをお気に入りにする(b, "S-F03-02-MEMBER-026", m) });
 defineMemberSeed("S-F03-02-MEMBER-119", "dpf0302-119", "Passw0rd-F0302119", { needs: BASE, after: (b, m) => JPをお気に入りにする(b, "S-F03-02-MEMBER-119", m) });
 defineMemberSeed("S-F03-02-MEMBER-120", "dpf0302-120", "Passw0rd-F0302120", { needs: BASE, after: (b, m) => JPをまとめて入荷通知にする(b, "S-F03-02-MEMBER-120", m) });
+
+// ---- 2026-11-11: 検索サービスの索引に載せる商品（001 の BASE-CARD・096〜099 の他のバージョン） ----
+//
+// 依頼者の決定（2026-11-11 夜）で開発環境のフィード連携ができるようになったので、前回まで見送っていた 001・096〜099 のシードを作る。
+// 4 つの「他のバージョン」の組（FAVVER-096・097・BULKVER-098・NOTIFYVER-099）と、BASE-CARD の反映の組（BROWSER-001）を、
+// 最初にどれかが呼ばれたときにまとめて作り、フィードを1回だけ送り、公開側の検索に出るまで待つ（seeds/f03_index_common.ts）。
+// - 他のバージョンの組: カード詳細(登録)で詳細情報を2件持つカードを登録し、カード商品CSV登録で1件目・2件目の詳細情報の商品を1件ずつ取り込む
+//   （同じカードIDの2商品）。JPのNMの規格の価格を入れ、要らない状態の規格を消し、在庫を入れる。
+// - BROWSER-001: 正本は「閲覧履歴0件・カート0件・ログアウトのブラウザ」で作るものは無いが、001 は BASE-CARD を商品一覧から開くので、
+//   BASE-CARD（共有のカード商品）を索引へ送って反映を待つことをここで行う（BASE-CARD はまだならこの組の中で作る）。
+// 正本の外で補ったこと: EX は手元の環境に無いので SP、NM以外の状態の価格は200円以下（スマレジ連携の対象にしない。既存の F03-02 と同じ）。
+//   正本の「試験用の価格」は 200。カード名は「他版カード F0302-096」のように、組ごとに印つきの試験用の名前にした。
+
+type 他版の版 = { 商品名: string; NM価格: string; NM在庫: number; SP?: { 価格: string; 在庫: number } };
+type 他版の定義 = { seedId: string; 番号: string; 支店: "公開" | "非公開"; A: 他版の版; B: 他版の版 };
+
+const 他版の一覧: 他版の定義[] = [
+  { seedId: "S-F03-02-FAVVER-096", 番号: "096", 支店: "非公開", A: { 商品名: "他版基準カード F0302-096-A", NM価格: "500", NM在庫: 2 }, B: { 商品名: "他版お気に入りカード F0302-096-B", NM価格: "500", NM在庫: 2 } },
+  { seedId: "S-F03-02-FAVVER-097", 番号: "097", 支店: "公開", A: { 商品名: "他版基準カード F0302-097-A", NM価格: "500", NM在庫: 2 }, B: { 商品名: "他版お気に入りカード F0302-097-B", NM価格: "500", NM在庫: 2 } },
+  { seedId: "S-F03-02-BULKVER-098", 番号: "098", 支店: "非公開", A: { 商品名: "一括基準カード F0302-098-A", NM価格: "200", NM在庫: 0 }, B: { 商品名: "一括他版カード F0302-098-B", NM価格: "700", NM在庫: 3, SP: { 価格: "200", 在庫: 4 } } },
+  { seedId: "S-F03-02-NOTIFYVER-099", 番号: "099", 支店: "非公開", A: { 商品名: "通知基準カード F0302-099-A", NM価格: "200", NM在庫: 0 }, B: { 商品名: "通知他版カード F0302-099-B", NM価格: "200", NM在庫: 0 } },
+];
+
+/** 他版の組を作る（同じカードの2商品）。商品名（印つき）→ 作った商品 を返す。商品規格ID は JP の NM の規格 */
+async function 他版の組を作る(browser: Browser, d: 他版の定義, issue: (m: string) => void): Promise<Map<string, 作った索引の商品>> {
+  const out = new Map<string, 作った索引の商品>();
+  const 入庫: { 商品コード: string; 店舗: "本店"; 数: number }[] = [];
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const env = await 共通の値を読む(page, issue);
+    const card = await 属性つきカードを登録する(page, { カード名: rc(`他版カード F0302-${d.番号}`), 詳細数: 2 }, `${d.seedId}: カード`, issue);
+    const langId = env.言語.get("日本語");
+    if (!langId) throw new Error(`${d.seedId}: 言語「日本語」のIDを画面から読めない`);
+    for (const [i, v] of [d.A, d.B].entries()) {
+      const name = rc(v.商品名);
+      await カード商品CSVを登録する(page, {
+        言語ID: langId, 商品公開ステータス: "公開", 支店の商品公開ステータス: d.支店, 商品名: name,
+        商品カテゴリID: env.カードのカテゴリ, 購入グループ名称: env.購入グループ, 割引率ID: env.割引率.value,
+        基準価格: "200", 販売価格: "200", 買取価格: "0", カード詳細ID: card.カード詳細IDs[i], 地域別販売制限: "0",
+      }, `${d.seedId.toLowerCase()}-${"ab"[i]}-${RUN_MARK}.csv`, `${d.seedId}: カード商品CSV登録（${v.商品名}）`, issue);
+      const productId = await 商品名で商品IDを読む(page, name);
+      const classes = await 規格の一覧(page, productId);
+      let nm = "";
+      for (const c of classes) {
+        const 当たる = (s: string) => 行が当たる({ ...c, 公開状態: "" }, "JP", s);
+        if (当たる("NM")) {
+          nm = c.商品規格ID;
+          if (v.NM価格 !== "200") await 規格を登録する(page, productId, c.商品規格ID, { 基準価格: v.NM価格, 販売価格: v.NM価格 }, `${d.seedId}: ${v.商品名} の NM`, issue);
+          if (v.NM在庫) 入庫.push({ 商品コード: c.商品コード, 店舗: "本店", 数: v.NM在庫 });
+        } else if (v.SP && 当たる("SP")) {
+          if (v.SP.在庫) 入庫.push({ 商品コード: c.商品コード, 店舗: "本店", 数: v.SP.在庫 });
+        } else {
+          await 規格を削除する(page, productId, c.商品規格ID, `${d.seedId}: ${v.商品名} の ${c.言語}・${c.状態}`, issue);
+        }
+      }
+      if (!nm) throw new Error(`${d.seedId}: ${v.商品名} に JP の NM の商品規格が無い`);
+      out.set(name, { 商品ID: productId, 商品規格ID: nm, カードID: card.カードID, カード詳細ID: card.カード詳細IDs[i] });
+      issue(`${v.商品名}: 商品ID ${productId}・JPのNMの規格 ${nm}（価格 ${v.NM価格}・在庫 ${v.NM在庫}）${v.SP ? `、SPの規格（価格 ${v.SP.価格}・在庫 ${v.SP.在庫}）` : ""}を残し、ほかの状態の規格を消した`);
+    }
+  });
+  await 店舗に入庫する(browser, 入庫, d.seedId, issue);
+  if (d.B.SP) issue(`${EX読み替え}。一括他版カードのEXの価格500円は、SPの価格200円にした（NM以外の状態の価格を300円以上にすると外部のスマレジへ送られるため。ケースは数量だけを見る）`);
+  return out;
+}
+
+const BASE_CARD = "S-F03-02-BASE-CARD";
+
+export const F0302索引 = new 索引のまとめ("F03-02", [
+  ...他版の一覧.map((d): 索引の組 => ({
+    名前: d.seedId,
+    作る: (browser, issue) => 他版の組を作る(browser, d, issue),
+    確かめ: () => [{ 店: "/ja", 検索語: rc(d.A.商品名), 商品コード: [rc(d.A.商品名)] }, { 店: "/ja", 検索語: rc(d.B.商品名), 商品コード: [rc(d.B.商品名)] }],
+  })),
+  {
+    名前: "S-F03-02-BROWSER-001",
+    作る: async (browser, issue) => {
+      // BASE-CARD（共有のカード商品）がこの起動でまだなら、ここで作る（共有可なので、あとのケースはこれを使い回す）
+      await buildSeeds(browser, [ENV_SEED, BASE_CARD], new Notes());
+      const p = productsOf(BASE_CARD)[0];
+      issue(`共有のカード商品「結合試験カード」（商品ID ${p.productId}）を、索引へ送る商品に含めた`);
+      return new Map([[rc("結合試験カード"), { 商品ID: p.productId, 商品規格ID: "" }]]);
+    },
+    確かめ: () => [{ 店: "/ja", 検索語: rc("結合試験カード"), 商品コード: [rc("結合試験カード")] }],
+  },
+]);
+
+/** ケースから: 他版の組の、正本の商品名の商品の商品ID・JPのNMの商品規格ID */
+export function F0302の他版(seedId: string, 正本の商品名: string): 作った索引の商品 {
+  return F0302索引.作った(seedId, rc(正本の商品名));
+}
+
+function defineOtherVersionSeed(seedId: string): void {
+  const d = 他版の一覧.find((x) => x.seedId === seedId);
+  if (!d) throw new Error(`${seedId} の定めが無い`);
+  defineSeed(seedId, { needs: [ENV_SEED] }, async ({ browser, notes }) => {
+    const r = await F0302索引.用意する(browser, seedId);
+    const a = r.商品.get(rc(d.A.商品名))!;
+    const b = r.商品.get(rc(d.B.商品名))!;
+    notes.set(`〔カードID-F0302-${d.番号}〕`, a.カードID!);
+    notes.set(`〔商品ID-F0302-${d.番号}A〕`, a.商品ID);
+    notes.set(`〔商品ID-F0302-${d.番号}B〕`, b.商品ID);
+    reportSeedIssue(seedId, "シード作成時の問題（読み替え）: 「ユニサーチ試験環境への登録」は、商品管理「ユニサーチフィード作成」の「フィードファイルを更新する」で検索サービスへ送り、公開側の検索に出るまで待つことにした（F03-02 の索引用の組をまとめて1回送る）。カード名・商品名には実行の印を付けた");
+  });
+}
+defineOtherVersionSeed("S-F03-02-FAVVER-096");
+defineOtherVersionSeed("S-F03-02-FAVVER-097");
+defineOtherVersionSeed("S-F03-02-BULKVER-098");
+defineOtherVersionSeed("S-F03-02-NOTIFYVER-099");
+
+defineSeed("S-F03-02-BROWSER-001", { needs: [ENV_SEED, BASE_CARD] }, async ({ browser }) => {
+  await F0302索引.用意する(browser, "S-F03-02-BROWSER-001");
+  reportSeedIssue("S-F03-02-BROWSER-001", "ケースは新しいブラウザ（閲覧履歴・カートが空、EC会員はログアウト）で始まる。001 は「結合試験カード」を商品一覧から開くので、共有のカード商品を検索サービスへ送り、公開側の検索に出るまで待った");
+});
+defineBrowserSeed("S-F03-02-BROWSER-096");
+defineBrowserSeed("S-F03-02-BROWSER-097");
+defineBrowserSeed("S-F03-02-BROWSER-098");
+defineBrowserSeed("S-F03-02-BROWSER-099");
+
+/** 会員でログインし、他版の商品（JP）の商品詳細のお気に入りボタンを押してお気に入りを1件作る */
+async function 他版をお気に入りにする(browser: Browser, seedId: string, m: 会員, 他版: string, 商品名: string): Promise<void> {
+  const productId = F0302の他版(他版, 商品名).商品ID;
+  await 会員で操作する(browser, m, async (page) => {
+    const front = new FrontFavorite(page);
+    await front.login(m.mail, m.password);
+    await front.openDetail(productId, "JP");
+    const r = await front.押す();
+    if (!r.通知が出た) throw new Error(`${seedId}: お気に入りのボタンを押しても、登録の通知が出ない（${JSON.stringify(r)}）`);
+  });
+  const n = お気に入り件数(m.id, productId, "JP");
+  if (n !== 1) throw new Error(`${seedId}: 会員 ${m.mail} の商品 ${productId} のJPのお気に入りが ${n} 件（1件のはず）`);
+  reportSeedIssue(seedId, `会員でログインし、「${商品名}」（商品ID ${productId}）のJP商品詳細のお気に入りボタンを押してJPのお気に入りを1件作った（正本の「商品ID 32180xx」は、ケースの文が指す「${商品名}」のこととして読んだ。選手情報は登録していない）`);
+}
+
+defineMemberSeed("S-F03-02-MEMBER-096", "f0302-member-096", "Passw0rd-F0302-096!", {
+  needs: ["S-F03-02-FAVVER-096"], after: (b, m) => 他版をお気に入りにする(b, "S-F03-02-MEMBER-096", m, "S-F03-02-FAVVER-096", "他版お気に入りカード F0302-096-B"),
+});
+defineMemberSeed("S-F03-02-MEMBER-097", "f0302-member-097", "Passw0rd-F0302-097!", {
+  needs: ["S-F03-02-FAVVER-097"], after: (b, m) => 他版をお気に入りにする(b, "S-F03-02-MEMBER-097", m, "S-F03-02-FAVVER-097", "他版お気に入りカード F0302-097-B"),
+});
+defineMemberSeed("S-F03-02-MEMBER-099", "f0302-member-099", "Passw0rd-F0302-099!", {
+  needs: ["S-F03-02-NOTIFYVER-099"],
+  after: async () => { reportSeedIssue("S-F03-02-MEMBER-099", "登録したばかりの会員で、入荷通知依頼は0件（消すものが無い）。選手情報は登録していない"); },
+});
