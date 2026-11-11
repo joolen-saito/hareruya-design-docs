@@ -256,6 +256,6 @@ export async function カテゴリ一覧の構成を読む(page: Page): Promise<
 
 /** 販売側の商品一覧（検索条件なし）を開く。応答の状態を返す */
 export async function 販売側の商品一覧を開く(page: Page): Promise<number> {
-  const res = await page.goto(front("/products/list"), { timeout: 60_000, waitUntil: "load" });
+  const res = await page.goto(front("/products/search"), { timeout: 60_000, waitUntil: "load" });
   return res?.status() ?? 0;
 }

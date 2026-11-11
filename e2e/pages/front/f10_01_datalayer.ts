@@ -49,7 +49,7 @@ async function 開く(page: Page, path: string): Promise<void> {
   await page.waitForLoadState("load");
 }
 export const 本店ECTOPを開く = (page: Page, 言語: "ja" | "en" = "ja") => 開く(page, `/${言語}/`);
-export const 商品一覧を開く = (page: Page) => 開く(page, "/ja/products/list");
+export const 商品一覧を開く = (page: Page) => 開く(page, "/ja/products/search");
 export const マイページを開く = (page: Page) => 開く(page, "/ja/mypage");
 export const 英語のログイン画面を開く = (page: Page) => 開く(page, "/en/mypage/login");
 /** 追加ページの公開URL（シードが控えたもの）を開く */

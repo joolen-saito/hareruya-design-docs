@@ -32,7 +32,7 @@ export class BranchTopPage {
     const cards = this.タイル(タグ名).locator(".p-hareruya-product-card");
     return 商品名 ? cards.filter({ hasText: 商品名 }) : cards;
   }
-  link(text: string): Locator { return this.page.getByRole("link", { name: text }); }
+  link(text: string | RegExp): Locator { return this.page.getByRole("link", { name: text }); }
   async 開いている(): Promise<void> { await expect(this.page.locator("body.shop_top"), "支店ECTOPの画面").toBeAttached(); }
   /** 支店ECTOPの画面か（落とさずに数える） */
   async 支店ECTOPか(): Promise<boolean> { return (await this.page.locator("body.shop_top").count()) > 0; }

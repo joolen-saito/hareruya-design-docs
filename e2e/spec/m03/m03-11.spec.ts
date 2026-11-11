@@ -1,6 +1,6 @@
 /** M03-11 カテゴリ登録/編集。正本: cases/M03-11_test_cases.tsv */
 import { Dialog, Locator, Page, test } from "@playwright/test";
-import { BASE_URL } from "../../config/env";
+import { ADMIN_BASE_URL, BASE_URL } from "../../config/env";
 import { expect, CaseBody, caseTest } from "../../lib/case";
 import { カテゴリ, 名称のカテゴリ } from "../../db/category";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
@@ -69,7 +69,7 @@ caseTest("IT-M03-11-003", async ({ page, notes, step, expected }) => {
     expect(page.url(), "ID 003B を選んだカテゴリ登録/編集画面").toBe(listUrl(b));
     await expect(category.nameJp, "子カテゴリのカテゴリ名(日)の入力欄").toBeVisible();
     await expect(category.submit, "子カテゴリ作成ボタン").toHaveText(/^\s*子カテゴリ作成\s*$/);
-    expect(new URL(await category.form.getAttribute("action") ?? "", BASE_URL).href, "入力欄の登録先は ID 003B を親とする子カテゴリ").toBe(listUrl(b));
+    expect(new URL(await category.form.getAttribute("action") ?? "", ADMIN_BASE_URL).href, "入力欄の登録先は ID 003B を親とする子カテゴリ").toBe(listUrl(b));
   });
 });
 
@@ -316,7 +316,7 @@ caseTest("IT-M03-11-021", async ({ page, notes, step, expected }) => {
   await step(3, async () => {
     // 開発者ツールでフォームの送信先を書き換えるのと同じ操作
     const before = await category.form.getAttribute("action") ?? "";
-    if (new URL(before, BASE_URL).href !== listUrl(d)) throw new Error(`フォームの送信先が ID 021D を親とする登録ではない（${before}）`);
+    if (new URL(before, ADMIN_BASE_URL).href !== listUrl(d)) throw new Error(`フォームの送信先が ID 021D を親とする登録ではない（${before}）`);
     await category.form.evaluate((f, url) => f.setAttribute("action", url), new URL(listUrl(e)).pathname);
     note(`フォームの送信先を ${before} から ${new URL(listUrl(e)).pathname} へ変更した`);
   });

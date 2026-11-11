@@ -47,6 +47,9 @@ def main() -> int:
     ap.add_argument("--out")
     ap.add_argument("--xlsx-out", help="更新分を書き込んだ Excel の写しの置き場所（既定は出力フォルダの 反映済み.xlsx）")
     ap.add_argument("--no-xlsx", action="store_true", help="Excel の写しを作らない")
+    ap.add_argument("--only", help="このファイルに並べたテストID（1行1つ）の行だけを更新分にする（例: 開発環境で判定し終えたケース）")
+    ap.add_argument("--dev-evidence", help="開発環境のエビデンスのフォルダ（evidence_dev）。与えると、--only のケースの実施日・実施結果を"
+                    "判定の一覧ではなく、そのフォルダの results.tsv（一覧のテストID・実施日時・結果）から取る（2026-11-10）")
     a = ap.parse_args()
 
     wb = openpyxl.load_workbook(a.xlsx, read_only=True, data_only=True)
@@ -57,11 +60,13 @@ def main() -> int:
     if [header[8], header[9], header[10]] != ["実施者", "実施日", "実施結果"]:
         print(f"シートの I〜K 列が 実施者・実施日・実施結果 でない（{header[8:11]}）。貼り付け用は作らない", file=sys.stderr)
 
+    dcol = {}  # 行番号 → いまの D 列（検証方法）
     sheet = []  # (行番号, テストID, 実施者, 実施日, 実施結果)
     for i, r in enumerate(ws.iter_rows(min_row=2, values_only=True), start=2):
         tid = r[col["テストID"]]
         if not tid:
             continue
+        dcol[i] = "" if r[3] is None else str(r[3])
         sheet.append((i, str(tid).strip(), (r[col["実施者"]] or "").strip() if isinstance(r[col["実施者"]], str) else (r[col["実施者"]] or ""),
                       fmt_date(r[col["実施日"]]), (r[col["実施結果"]] or "")))
 
@@ -70,15 +75,40 @@ def main() -> int:
     h = rows[0]
     ix = {k: h.index(k) for k in need}
     ours = {r[ix["テストID"]]: (r[ix["実施者"]], r[ix["実施日"]], r[ix["実施結果"]]) for r in rows[1:]}
+    notes = {}  # 一覧のテストID → L 列（備考）に書く一文
+    if a.dev_evidence:
+        # 開発環境の結果で上書きする（項目表に書くのは開発環境で実施した結果。手元の環境の判定は書かない）
+        import glob
+        for f in glob.glob(str(Path(a.dev_evidence) / "*" / "results.tsv")):
+            with open(f, newline="", encoding="utf-8") as fh:
+                for r in csv.DictReader(fh, delimiter="\t"):
+                    sid = r.get("一覧のテストID") or r["テストID"]
+                    if r["結果"] in ("合格", "不合格") and r.get("実施日時"):
+                        ours[sid] = (E2E, r["実施日時"][:10], r["結果"])
+        # PM・NG見直しの判定（review/dev_judgements.tsv: 一覧のテストID・結果（合格/不合格/実施不可）・備考）で結果を上書きし、備考を L 列へ
+        jf = Path(a.dev_evidence).parent / "review" / "dev_judgements.tsv"
+        if jf.exists():
+            with open(jf, newline="", encoding="utf-8") as fh:
+                for r in csv.DictReader(fh, delimiter="\t"):
+                    sid = r["一覧のテストID"]
+                    if sid in ours and ours[sid][0] == E2E:
+                        ours[sid] = (E2E, ours[sid][1], r["結果"])
+                        notes[sid] = r.get("備考", "")
 
     missing = [t for _, t, *_ in sheet if t not in ours]
     if missing:
         print(f"一覧に無いテストIDがシートに {len(missing)} 件ある（例 {missing[:3]}）。一覧とシートの版が違う。止める", file=sys.stderr)
         return 1
 
+    only = None
+    if a.only:
+        only = {l.strip() for l in open(a.only) if l.strip().startswith("IT-")}
     updates, people, paste = [], [], []
     for i, tid, who, day, res in sheet:
         o = ours[tid]
+        if only is not None and tid not in only:
+            paste.append((who, day, res))
+            continue
         new = (who, day, res)
         if o[0] == E2E:
             if (who, day, res) == ("", "", ""):
@@ -98,6 +128,12 @@ def main() -> int:
         w = csv.writer(f, delimiter="\t")
         w.writerow(["行", "テストID", "区分", "実施者", "実施日", "実施結果", "いまの実施者", "いまの実施日", "いまの実施結果"])
         w.writerows(updates)
+    # シートを直接更新するための一覧（依頼者 2026-11-10: 色は付けない。D列 検証方法は「Playwright」、I列 実施者は「E2E（Playwright）」）
+    with open(out / "直接更新用.tsv", "w", newline="") as f:
+        w = csv.writer(f, delimiter="\t")
+        w.writerow(["行", "テストID", "D 検証方法", "I 実施者", "J 実施日", "K 実施結果", "L 備考"])
+        for i, tid, _kind, who, day, res, *_ in sorted(updates):
+            w.writerow([i, tid, "Playwright", who, day, res, notes.get(tid, "")])
     with open(out / "人の記入あり.tsv", "w", newline="") as f:
         w = csv.writer(f, delimiter="\t")
         w.writerow(["行", "テストID", "シートの実施者", "シートの実施日", "シートの実施結果", "E2Eの実施者", "E2Eの実施日", "E2Eの実施結果"])
@@ -115,11 +151,18 @@ def main() -> int:
             cur[1] = u
         else:
             cur = [u, u]; blocks.append(cur)
+    upd_rows = {u[0] for u in updates}
     with open(out / "ブロック貼り付け.txt", "w") as f:
         for n, (s, e) in enumerate(blocks, 1):
             f.write(f"===== {n}/{len(blocks)}  I{s}:K{e}（{e - s + 1} 行）\n")
             for r in range(s, e + 1):
                 f.write("\t".join(byrow[r]) + "\n")
+    # D 列（検証方法）も同じ範囲で。更新する行は「Playwright」、範囲の中のほかの行はいまの値のまま
+    with open(out / "ブロック貼り付け_D.txt", "w") as f:
+        for n, (s, e) in enumerate(blocks, 1):
+            f.write(f"===== {n}/{len(blocks)}  D{s}:D{e}（{e - s + 1} 行）\n")
+            for r in range(s, e + 1):
+                f.write(("Playwright" if r in upd_rows else dcol.get(r, "")) + "\n")
 
     xlsx_out = None
     if not a.no_xlsx:

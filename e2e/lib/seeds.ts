@@ -1,3 +1,5 @@
+import path from "node:path";
+import fs from "node:fs";
 /**
  * シード（テストデータ）を画面から作る仕組み。
  *
@@ -109,7 +111,51 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
 
 /** ケースが使うシード（依存先を含む）に、データを消す作り方のものがあるか。共有環境では、そのケースを実行しない */
 export function destructiveSeeds(seedIds: string[]): string[] {
-  return order(seedIds).filter((id) => /削除|消す|消して|0件にする/.test(getSeed(id).投入方法));
+  const ok = sharedOkSeeds();
+  return order(seedIds).filter((id) => /削除|消す|消して|0件にする/.test(getSeed(id).投入方法) && !ok.has(id));
+}
+
+/**
+ * シード表の投入方法は「消す」と書くが、作り方（seeds/）は消さずに実行の印などで代えたシード（config/shared_ok_seeds.tsv）。
+ * 共有の環境でも流してよい。行は「シードID<TAB>消さない理由」。作り方を読んで、消す処理が無いことを確かめた人が足す。
+ */
+function sharedOkSeeds(): Set<string> {
+  return listFile("shared_ok_seeds.tsv");
+}
+
+/** config/<name> の1列目（シードID）の集合。見出し・# の行は除く */
+const listCache = new Map<string, Set<string>>();
+function listFile(name: string): Set<string> {
+  let set = listCache.get(name);
+  if (!set) {
+    set = new Set();
+    const f = path.resolve(__dirname, "..", "config", name);
+    if (fs.existsSync(f)) {
+      for (const line of fs.readFileSync(f, "utf8").split("\n")) {
+        const id = line.split("\t")[0].trim();
+        if (id.startsWith("S-")) set.add(id);
+      }
+    }
+    listCache.set(name, set);
+  }
+  return set;
+}
+
+/**
+ * ケースが使うシード（依存先を含む）に、共有の設定を書き換えるもの（投入方法に「≪共有の設定≫」）があるか。
+ * 共有環境では、そのケースを実行しない。ただし「設定済みの値を使う」だけのもの（書き換えない）は除く。
+ * 「戻す」と書いたものも、戻す作りが全部のシードで確かめられるまでは流さない（依頼者 2026-11-10、開発環境での実行を始めるとき）。
+ */
+export function sharedSettingSeeds(seedIds: string[]): string[] {
+  const checkOnly = listFile("parallel_ok_seeds.tsv"); // 作り方が確かめるだけのシード（書き換えない）
+  const ok = sharedOkSeeds();
+  return order(seedIds).filter((id) => {
+    const m = getSeed(id).投入方法;
+    if (!m.includes("≪共有の設定≫")) return false;
+    if (checkOnly.has(id) || ok.has(id)) return false;
+    const note = m.slice(m.indexOf("≪共有の設定≫"));
+    return !(note.includes("設定済みの値を使う") && !/戻す|手元の環境で行う|削除/.test(note));
+  });
 }
 
 // ---- シードだけを作る実行（spec/seed_only.spec.ts）が使う入口 ----

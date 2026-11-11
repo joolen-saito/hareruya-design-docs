@@ -51,6 +51,21 @@ tools/evidence_pack.sh M03-14                # 固めて渡す（evidence/_packs
 - 合否の一覧（`integration_test/casegen/playwright_cases.tsv`）へは `evidence_judgements.py sync <機能ID> --apply` で、判定済みの「合格（条件なし）」「不合格（条件付きでない）」だけを載せる。
 - 進め方の全体（実装→実行→判定→記録）はスキル `.codex/skills/hareruya-e2e-case-evidence/SKILL.md`。
 
+## 開発環境で流す（早見表）
+
+| したいこと | コマンド（e2e/ で） |
+| --- | --- |
+| 前提 | WireGuard をつなぐ。Keeper Commander にログイン済み（`~/.local/bin/keeper shell`、persistent-login） |
+| DB のトンネルを張る／確かめる／止める | `tools/dev_db_tunnel.sh` ／ `tools/dev_db_tunnel.sh status` ／ `tools/dev_db_tunnel.sh stop` |
+| 1機能を流す | `tools/dev_env.sh tools/run_evidence.sh <機能ID> [番号…]` |
+| 列をまとめて3本で流す | `tools/run_dev_queue.sh <列のファイル> 3`（経過は `.runs/dev_queue/`） |
+| DB を手で照会する（読み取り専用） | `tools/dev_env.sh bash -c 'psql "$E2E_DB_URL"'` |
+| Claude の使用量 | `python3 tools/claude_usage.py [--since 日付] [--by agent]` |
+
+- 接続先: フロント `https://replace-dev.hareruyamtg.com:8443`、管理画面 `https://replace-dev.admin.hareruyamtg.com:8443/admin/`。
+- 管理者は Keeper「管理画面ログイン」、DB は Keeper「晴れる屋_開発環境DB」（`eccube_db_2`）から `dev_env.sh` が読む。値は出さない。
+- エビデンスは `evidence_dev/`（手元の環境の `evidence/` とは別）。
+
 ## 環境の切り替え
 
 `E2E_ENV` で切り替える（`config/env.ts`）。
@@ -58,10 +73,13 @@ tools/evidence_pack.sh M03-14                # 固めて渡す（evidence/_packs
 | E2E_ENV | フロント | 管理画面 | DB確認 |
 | --- | --- | --- | --- |
 | `local`（既定） | http://localhost:8000 | http://localhost:8000/admin/ | 手元のコンテナ（`docker exec` の psql） |
-| `dev` | https://replace-dev.hareruyamtg.com:8443 | https://replace-dev.hareruyamtg.com:8443/admin/ | なし（`E2E_DB_URL` を与えれば可） |
+| `dev` | https://replace-dev.hareruyamtg.com:8443 | https://replace-dev.admin.hareruyamtg.com:8443/admin/（フロントと別のホスト） | なし（`E2E_DB_URL` を与えれば可） |
 
 ```bash
-# 開発環境で流す
+# 開発環境で流す（ふつうはこれ。管理者は Keeper から読み、エビデンスは evidence_dev/ に書く。WireGuard でつないでおく）
+tools/dev_env.sh tools/run_evidence.sh M13-01
+
+# 手で環境変数を与えるとき
 E2E_ENV=dev E2E_SETUP_ADMIN_USER=… E2E_SETUP_ADMIN_PASS=… E2E_CONFIRM_SHARED_ENV=1 npx playwright test spec/m13
 ```
 
@@ -70,7 +88,7 @@ E2E_ENV=dev E2E_SETUP_ADMIN_USER=… E2E_SETUP_ADMIN_PASS=… E2E_CONFIRM_SHARED
 | `E2E_SETUP_ADMIN_USER`・`E2E_SETUP_ADMIN_PASS` | シード（店舗・メンバーなど）を画面から作るための、全権限を持つ管理者。local は開発用コンテナの初期アカウントが既定。ほかの環境では必須 |
 | `E2E_CONFIRM_SHARED_ENV=1` | 複数人が使う環境で流すことへの同意。**テストは画面から店舗・メンバー・イベントなどのデータを作り、消さない**。手元（localhost）以外の接続先は、`E2E_ENV` が何であっても複数人が使う環境として扱う |
 | `E2E_DB_URL` | DB確認に使う PostgreSQL の接続URL（参照できる利用者）。与えると `psql` で照会する |
-| `E2E_BASE_URL`・`E2E_ADMIN_ROUTE`・`E2E_DB_CONTAINER` | 個別の上書き |
+| `E2E_BASE_URL`・`E2E_ADMIN_BASE_URL`・`E2E_ADMIN_ROUTE`・`E2E_DB_CONTAINER` | 個別の上書き（`E2E_ADMIN_BASE_URL` は管理画面のホスト。無ければフロントと同じ） |
 
 パスワードなどの秘密情報はコミットしない。
 
