@@ -1,0 +1,448 @@
+/**
+ * エビデンスの画像に書く文（lib/annotate.ts から使う）。
+ *
+ * - 「期待結果：…」の文を、確かめ（expect）のメッセージ・照合の種類・期待値から組み立てる。
+ *   メッセージが「〜が表示される」のような文なら、そのまま使う（値が文に無ければ、かっこで添える）。
+ *   メッセージが「ステータス」のような名詞なら、「ステータスが「新規登録」」のように述語を足す。
+ *   メッセージが無ければ、確かめた要素（getByText('…') など）と照合の種類から組み立てる。
+ * - 不合格のときの「実行結果：…」の文を、記録した実際の状態（lib/evidence_expect.ts の Check.実際）から作る。
+ * - 画面の要素でない確かめ（DB・メール・URL・Cookie・HTTP の応答・ダウンロード など）の出どころを、
+ *   確かめを書いた行（spec の expect の第1引数）と、その手前で値を作った行から判定する（読むだけ。動きは変えない）。
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+const isAsym = (v: unknown): v is { asymmetricMatch: unknown; sample?: unknown; toString(): string } =>
+  !!v && typeof v === "object" && typeof (v as { asymmetricMatch?: unknown }).asymmetricMatch === "function";
+
+/** 正規表現が、ただの文字（前後の空白の読み飛ばしを含む）か。そうなら、その文字と「一致/含む」を返す */
+export function regexLiteral(re: RegExp): { mode: "eq" | "inc"; s: string } | undefined {
+  let src = re.source;
+  let head = false, tail = false;
+  const h = src.match(/^\^(\\s\*|\\s\+|\s\*)?/);
+  if (h) { head = true; src = src.slice(h[0].length); }
+  const t = src.match(/(\\s\*|\\s\+)?\$$/);
+  if (t && !src.endsWith("\\$")) { tail = true; src = src.slice(0, src.length - t[0].length); }
+  let out = "";
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === "\\") {
+      const nx = src[i + 1];
+      if (nx === undefined || /[A-Za-z0-9]/.test(nx)) return undefined; // \s \d \b など
+      out += nx; i++; continue;
+    }
+    if (".*+?()[]{}|^$".includes(ch)) return undefined;
+    out += ch;
+  }
+  if (!out) return undefined;
+  return { mode: head && tail ? "eq" : "inc", s: out };
+}
+
+/** 値を、読める言葉にする（文の中に埋める形） */
+export function valueText(v: unknown, n = 60): string {
+  if (typeof v === "string") return v === "" ? "空" : `「${cut(v.replace(/\s+/g, " "), n)}」`;
+  if (typeof v === "number" || typeof v === "bigint" || typeof v === "boolean") return String(v);
+  if (v === null) return "空（null）";
+  if (v === undefined) return "未定義";
+  if (v instanceof RegExp) {
+    const lit = regexLiteral(v);
+    return lit ? `「${cut(lit.s, n)}」${lit.mode === "inc" ? "を含む文字" : ""}` : `${cut(String(v), n)} の形`;
+  }
+  if (v instanceof Date) return v.toLocaleString("ja-JP");
+  if (Array.isArray(v)) {
+    if (!v.length) return "空の一覧";
+    const head = v.slice(0, 6).map((x) => valueText(x, 30)).join("・");
+    return v.length > 6 ? `${head} ほか（全${v.length}件）` : head;
+  }
+  if (isAsym(v)) {
+    const name = String(v.toString());
+    if (/Containing/.test(name)) return `${valueText(v.sample, n)}を含むもの`;
+    if (/StringMatching/.test(name)) return v.sample instanceof RegExp ? valueText(v.sample, n) : `${valueText(v.sample, n)} の形`;
+    if (/Any/.test(name)) return "何らかの値";
+    return "条件に合う値";
+  }
+  try {
+    return cut(JSON.stringify(v), n);
+  } catch {
+    return cut(String(v), n);
+  }
+}
+
+/** 値そのものの文字（メッセージにもう書いてあるかを調べるため） */
+function keyOf(v: unknown): string | undefined {
+  if (typeof v === "string" && v) return v;
+  if (typeof v === "number" || typeof v === "bigint") return String(v);
+  if (v instanceof RegExp) return regexLiteral(v)?.s;
+  return undefined;
+}
+
+/** 末尾のかっこ書き（「（表示されない）」など）を分ける */
+function splitTail(msg: string): { core: string; tail: string } {
+  const m = msg.match(/^(.*?)((?:（[^（）]*）|\([^()]*\))+)$/s);
+  return m && m[1].trim() ? { core: m[1].trim(), tail: m[2] } : { core: msg, tail: "" };
+}
+
+const STATEMENT_END = /(る|た|い|ず|だ|ぬ|ん|まま|だけ|のみ|通り|とおり|済み|非活性|未登録|しない|できない)$/;
+const NEGATIVE_END = /(ない|無い|ず|ぬ|ません|未登録|非活性|非表示|オフ|偽|失敗)$/;
+const NEGATIVE_HINT = /(ない|無い|ず|オフ|偽|はず|失敗|非)/;
+
+/** メッセージが、それだけで期待の状態を言い切っている文か（名詞なら false） */
+export function isStatement(msg: string): boolean {
+  const { core } = splitTail(msg.replace(/[。．.\s]+$/, ""));
+  return STATEMENT_END.test(core) || (/」$/.test(core) && /[がにはをも]/.test(core));
+}
+
+/** 確かめた要素の呼び名（メッセージが無いとき）。Playwright の locator の表記から読む */
+export function subjectOfLocator(desc: string): { subject: string; text?: string } | undefined {
+  const last = (re: RegExp) => { let m: RegExpExecArray | null, out: RegExpExecArray | null = null; while ((m = re.exec(desc))) out = m; return out; };
+  const unq = (s: string) => s.replace(/\\'/g, "'");
+  const role = last(/getByRole\('([a-z]+)'(?:, \{[^}]*name: (?:'((?:[^'\\]|\\.)*)'|\/((?:[^/\\]|\\.)*)\/)[^}]*\})?\)/g);
+  const text = last(/getByText\((?:'((?:[^'\\]|\\.)*)'|\/((?:[^/\\]|\\.)*)\/)/g);
+  const label = last(/getBy(Label|Placeholder|Title|AltText)\('((?:[^'\\]|\\.)*)'/g);
+  // いちばん後ろに書いた絞り込みを使う
+  const cands = [role && { i: role.index, k: "role" }, text && { i: text.index, k: "text" }, label && { i: label.index, k: "label" }].filter(Boolean) as { i: number; k: string }[];
+  if (!cands.length) return undefined;
+  const k = cands.sort((a, b) => b.i - a.i)[0].k;
+  if (k === "text" && text) { const s = unq(text[1] ?? text[2] ?? ""); return { subject: `「${cut(s, 40)}」`, text: s }; }
+  if (k === "role" && role) {
+    const names: Record<string, string> = {
+      button: "ボタン", link: "リンク", heading: "見出し", textbox: "入力欄", checkbox: "チェックボックス", radio: "ラジオボタン",
+      combobox: "選択欄", listbox: "選択欄", option: "選択肢", row: "行", cell: "欄", columnheader: "列の見出し", table: "表",
+      alert: "メッセージ", dialog: "ダイアログ", tab: "タブ", img: "画像", listitem: "項目", menuitem: "メニュー", spinbutton: "入力欄",
+    };
+    const nm = role[2] ?? role[3];
+    const r = names[role[1]] ?? "要素";
+    return { subject: nm ? `${r}「${cut(unq(nm), 40)}」` : r };
+  }
+  if (label) {
+    const s = cut(unq(label[2]), 40);
+    return { subject: label[1] === "Label" ? `「${s}」の欄` : label[1] === "Placeholder" ? `「${s}」の入力欄` : label[1] === "AltText" ? `画像「${s}」` : `「${s}」` };
+  }
+  return undefined;
+}
+
+export type CheckInfo = {
+  matcher: string;
+  args: unknown[];
+  negated: boolean;
+  message?: string;
+  /** 照合した値（要素・ページなら undefined） */
+  value?: unknown;
+  isValue: boolean;
+  /** 要素の表記（locator.toString()） */
+  locatorDesc?: string;
+  isPage?: boolean;
+};
+
+/** 「が」「を」などの後ろに値を続ける。かぎかっこ・漢字で始まる値の前には空白を入れない */
+const sp = (v: string) => (/^[「『（\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(v) ? v : ` ${v}`);
+
+type Phrase = { subj: (s: string) => string; alone: string; detail?: string; key?: string };
+
+function phraseOf(ci: CheckInfo): Phrase | undefined {
+  const { matcher: m, args, negated: neg } = ci;
+  const v = args[0];
+  const vt = valueText(v);
+  const key = keyOf(v);
+  const P = (yes: string, no: string) => (neg ? no : yes);
+  switch (m) {
+    case "toBeVisible": return { subj: (s) => `${s}が${P("表示されている", "表示されていない")}`, alone: P("表示されている", "表示されていない") };
+    case "toBeHidden": return { subj: (s) => `${s}が${P("表示されていない", "表示されている")}`, alone: P("表示されていない", "表示されている") };
+    case "toBeAttached": return { subj: (s) => `${s}が${P("画面にある", "画面に無い")}`, alone: P("画面にある", "画面に無い") };
+    case "toBeEnabled": return { subj: (s) => `${s}が${P("操作できる", "操作できない")}`, alone: P("操作できる", "操作できない") };
+    case "toBeDisabled": return { subj: (s) => `${s}が${P("操作できない", "操作できる")}`, alone: P("操作できない", "操作できる") };
+    case "toBeEditable": return { subj: (s) => `${s}が${P("入力できる", "入力できない")}`, alone: P("入力できる", "入力できない") };
+    case "toBeFocused": return { subj: (s) => `${s}に${P("カーソルがある", "カーソルが無い")}`, alone: P("カーソルがある", "カーソルが無い") };
+    case "toBeChecked": {
+      const on = (v as { checked?: boolean } | undefined)?.checked !== false;
+      const yes = on !== neg;
+      return { subj: (s) => `${s}に${yes ? "チェックが入っている" : "チェックが入っていない"}`, alone: yes ? "チェックが入っている" : "チェックが入っていない" };
+    }
+    case "toBeEmpty": return { subj: (s) => `${s}が${P("空", "空でない")}`, alone: P("空", "空でない") };
+    case "toHaveText": case "toContainText": {
+      const inc = m === "toContainText" || (v instanceof RegExp && regexLiteral(v)?.mode === "inc");
+      const shown = v instanceof RegExp ? (regexLiteral(v) ? `「${cut(regexLiteral(v)!.s, 60)}」` : valueText(v)) : Array.isArray(v) ? v.map((x) => valueText(x, 30)).join("") : vt;
+      const pred = inc ? P(`${shown}を含む`, `${shown}を含まない`) : P(`${shown}と表示されている`, `${shown}と表示されていない`);
+      return { subj: (s) => (inc ? `${s}に${pred}` : `${s}が${pred}`), alone: inc ? `${shown}${P("を含む文字が表示されている", "を含む文字が表示されていない")}` : pred, detail: pred, key };
+    }
+    case "toHaveValue": return { subj: (s) => `${s}の入力値が${P(vt, `${vt}でない`)}`, alone: `入力値が${P(vt, `${vt}でない`)}`, detail: `入力値 ${vt}${P("", "でない")}`, key };
+    case "toHaveValues": return { subj: (s) => `${s}で${P(`${vt}を選んでいる`, `${vt}を選んでいない`)}`, alone: P(`${vt}を選んでいる`, `${vt}を選んでいない`), detail: vt, key };
+    case "toHaveCount": {
+      const n = Number(v);
+      return { subj: (s) => `${s}が${P(`${n}件`, `${n}件でない`)}`, alone: `件数が${P(`${n}件`, `${n}件でない`)}`, detail: P(`${n}件`, `${n}件でない`), key: `${n}件` };
+    }
+    case "toHaveAttribute": {
+      const w = args.length > 1 && typeof args[1] !== "object" ? args[1] : args.length > 1 && args[1] instanceof RegExp ? args[1] : undefined;
+      const d = w !== undefined ? `属性 ${String(v)} が${P(valueText(w), `${valueText(w)}でない`)}` : `属性 ${String(v)} が${P("ある", "無い")}`;
+      return { subj: (s) => `${s}の${d}`, alone: d, detail: d };
+    }
+    case "toHaveClass": return { subj: (s) => `${s}の class が${P(vt, `${vt}でない`)}`, alone: `class が${P(vt, `${vt}でない`)}`, detail: `class ${vt}` };
+    case "toHaveCSS": return { subj: (s) => `${s}の表示の指定 ${String(v)} が${valueText(args[1])}`, alone: `表示の指定 ${String(v)} が${valueText(args[1])}`, detail: `${String(v)} ${valueText(args[1])}` };
+    case "toHaveURL": return { subj: (s) => `${s}（URL が${P(vt, `${vt}でない`)}）`, alone: `開いている画面の URL が${P(vt, `${vt}でない`)}`, detail: `URL ${vt}`, key };
+    case "toHaveTitle": return { subj: (s) => `${s}（画面の題が${P(vt, `${vt}でない`)}）`, alone: `画面の題が${P(vt, `${vt}でない`)}`, detail: `題 ${vt}`, key };
+    case "toBe": case "toEqual": case "toStrictEqual": {
+      const d = P(vt, `${vt}でない`);
+      return { subj: (s) => `${s}が${sp(d)}`, alone: `値が${sp(d)}`, detail: `値${sp(d)}`, key };
+    }
+    case "toBeNull": case "toBeUndefined": return { subj: (s) => `${s}が${P("無い", "ある")}`, alone: `値が${P("無い", "ある")}`, detail: P("値なし", "値あり") };
+    case "toBeDefined": return { subj: (s) => `${s}が${P("ある", "無い")}`, alone: `値が${P("ある", "無い")}`, detail: P("値あり", "値なし") };
+    case "toContain": case "toContainEqual": {
+      const d = P(`${vt}を含む`, `${vt}を含まない`);
+      return { subj: (s) => `${s}に${d}`, alone: d, detail: d, key };
+    }
+    case "toMatch": {
+      const lit = v instanceof RegExp ? regexLiteral(v) : typeof v === "string" ? { mode: "inc" as const, s: v } : undefined;
+      if (lit) {
+        const d = lit.mode === "eq" ? P(`「${cut(lit.s, 60)}」`, `「${cut(lit.s, 60)}」でない`) : P(`「${cut(lit.s, 60)}」を含む`, `「${cut(lit.s, 60)}」を含まない`);
+        return { subj: (s) => (lit.mode === "eq" ? `${s}が${d}` : `${s}に${d}`), alone: `値が${d}`, detail: d, key: lit.s };
+      }
+      // 形が複雑な正規表現は、合格なら実際の値を見せる（その値がこの形に合った）
+      const shown = typeof ci.value === "string" && ci.value.length <= 80 ? `「${ci.value}」` : undefined;
+      const d = shown ? P(`${shown}（${cut(String(v), 60)} の形）`, `${cut(String(v), 60)} の形でない`) : P(`${cut(String(v), 60)} の形`, `${cut(String(v), 60)} の形でない`);
+      return { subj: (s) => `${s}が${d}`, alone: `値が${d}`, detail: d };
+    }
+    case "toHaveLength": {
+      const unit = Array.isArray(ci.value) ? "件" : typeof ci.value === "string" ? "文字" : "";
+      const d = P(`${String(v)}${unit}`, `${String(v)}${unit}でない`);
+      return { subj: (s) => (unit ? `${s}が${sp(d)}` : `${s}の長さが${sp(d)}`), alone: unit === "件" ? `件数が${sp(d)}` : `長さが${sp(d)}`, detail: d, key: String(v) };
+    }
+    case "toBeGreaterThan": return cmp(P(`${vt} より大きい`, `${vt} 以下`));
+    case "toBeGreaterThanOrEqual": return cmp(P(`${vt} 以上`, `${vt} 未満`));
+    case "toBeLessThan": return cmp(P(`${vt} 未満`, `${vt} 以上`));
+    case "toBeLessThanOrEqual": return cmp(P(`${vt} 以下`, `${vt} より大きい`));
+    case "toBeCloseTo": return cmp(P(`およそ ${vt}`, `${vt} から離れている`));
+    case "toThrow": return { subj: (s) => `${s}で${P("例外になる", "例外にならない")}`, alone: P("例外になる", "例外にならない") };
+    case "toPass": return { subj: (s) => s, alone: "確かめが通る" };
+    default: return undefined;
+  }
+  function cmp(d: string): Phrase {
+    return { subj: (s) => `${s}が${sp(d)}`, alone: `値が${sp(d)}`, detail: d };
+  }
+}
+
+/** 真偽の確かめ（toBe(true) / toBeTruthy など）か。そうなら期待する真偽を返す */
+function wantBool(ci: CheckInfo): boolean | undefined {
+  let w: boolean | undefined;
+  if ((ci.matcher === "toBe" || ci.matcher === "toEqual" || ci.matcher === "toStrictEqual") && typeof ci.args[0] === "boolean") w = ci.args[0] as boolean;
+  if (ci.matcher === "toBeTruthy") w = true;
+  if (ci.matcher === "toBeFalsy") w = false;
+  return w === undefined ? undefined : ci.negated ? !w : w;
+}
+
+/** 期待結果の文（「期待結果：」は付けない） */
+export function expectationText(ci: CheckInfo, fallback: string): { text: string; boolForm?: "stmt" | "not" | "noun" } {
+  const msg = ci.message?.replace(/[。．\s]+$/, "").trim() || undefined;
+  const wb = wantBool(ci);
+  if (wb !== undefined) {
+    if (!msg) return { text: `値が ${wb}` };
+    const { core, tail } = splitTail(msg);
+    const stmt = isStatement(msg);
+    if (wb) return stmt ? { text: msg, boolForm: "stmt" } : { text: `${msg}：はい`, boolForm: "noun" };
+    if (NEGATIVE_END.test(core) || NEGATIVE_HINT.test(tail)) return { text: msg, boolForm: "stmt" };
+    return stmt ? { text: `「${msg}」ではない`, boolForm: "not" } : { text: `${msg}：いいえ`, boolForm: "noun" };
+  }
+  const ph = phraseOf(ci);
+  if (!ph) return { text: msg ? `${msg}（${fallback}）` : fallback };
+  if (!msg) {
+    const sub = ci.locatorDesc ? subjectOfLocator(ci.locatorDesc) : undefined;
+    if (sub?.text !== undefined && ci.matcher === "toBeVisible" && !ci.negated) return { text: `「${cut(sub.text, 60)}」と表示されている` };
+    return { text: sub ? ph.subj(sub.subject) : ph.alone };
+  }
+  if (isStatement(msg)) {
+    if (!ph.detail || (ph.key && msg.includes(ph.key))) return { text: msg };
+    return { text: `${msg}（${ph.detail}）` };
+  }
+  return { text: ph.subj(msg) };
+}
+
+/** 不合格のときの実行結果の文 */
+export function actualText(ci: CheckInfo, observed: string, boolForm?: "stmt" | "not" | "noun"): string {
+  let s = observed.replace(/（繰り返し確かめた）$/, "").trim();
+  if (boolForm && typeof ci.value === "boolean") {
+    if (boolForm === "noun") return ci.value ? "はい" : "いいえ";
+    return boolForm === "not" ? "そうなっている" : "そうなっていない";
+  }
+  s = s
+    .replace(/^文字「(.*)」$/s, "「$1」と表示されている")
+    .replace(/^(\d+件。1件目は)文字「(.*)」$/s, "$1「$2」と表示されている")
+    .replace(/^0件（画面に無い）$/, "画面に無い（0件）")
+    .replace(/^入力値「(.*)」$/s, "入力値が「$1」")
+    .replace(/^URL (\S+)$/, "開いている画面の URL が「$1」");
+  return cut(s, 160);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 画面の要素でない確かめの、値の出どころ（spec の書き方から判定する）
+// ---------------------------------------------------------------------------------------------
+
+export type Origin = "DB" | "メール" | "URL" | "画面の題" | "Cookie" | "HTTP の応答" | "新しいタブ" | "ダウンロードしたファイル";
+
+type FileInfo = { text: string; lines: number[]; dbIds: Set<string>; mailIds: Set<string>; exportsDb: Set<string>; exportsMail: Set<string> };
+const files = new Map<string, FileInfo | null>();
+const ID = "[\\p{L}\\p{N}_$]";
+const wordRe = (w: string) => new RegExp(`(?<!${ID})${w.replace(/[$]/g, "\\$")}(?!${ID})`, "u");
+
+function resolveImport(from: string, spec: string): string | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const base = path.resolve(path.dirname(from), spec);
+  for (const f of [`${base}.ts`, path.join(base, "index.ts"), base]) if (fs.existsSync(f) && fs.statSync(f).isFile()) return f;
+  return undefined;
+}
+
+/** ファイルの中で、DB・メールを読む名前（取り込んだ関数と、それを使う関数・定数） */
+function infoOf(file: string, depth = 0): FileInfo | null {
+  if (files.has(file)) return files.get(file)!;
+  files.set(file, null); // 循環の取り込みで止まらないように
+  let text: string;
+  try { text = fs.readFileSync(file, "utf8"); } catch { return null; }
+  const lines = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === "\n") lines.push(i + 1);
+  const dbIds = new Set<string>(), mailIds = new Set<string>();
+  const isDbFile = (f: string) => /[\\/]db[\\/][^\\/]+\.ts$/.test(f) || /[\\/]lib[\\/](db|db_write|pg_conn)\.ts$/.test(f);
+  const isMailFile = (f: string) => /[\\/]lib[\\/]mail\.ts$/.test(f);
+  for (const m of text.matchAll(/import\s+(?:type\s+)?([\s\S]*?)\s+from\s+["']([^"']+)["']/g)) {
+    const target = resolveImport(file, m[2]);
+    if (!target) continue;
+    const names: [string, string][] = []; // [取り込み先での名前, 元の名前]
+    const clause = m[1];
+    const ns = clause.match(/\*\s+as\s+([\p{L}\p{N}_$]+)/u);
+    if (ns) names.push([ns[1], "*"]);
+    const def = clause.match(/^([\p{L}\p{N}_$]+)\s*(,|$)/u);
+    if (def) names.push([def[1], "default"]);
+    const named = clause.match(/\{([\s\S]*)\}/);
+    if (named) for (const part of named[1].split(",")) {
+      const p = part.trim().replace(/^type\s+/, "");
+      if (!p) continue;
+      const [orig, local] = p.split(/\s+as\s+/).map((x) => x.trim());
+      names.push([local ?? orig, orig]);
+    }
+    if (isDbFile(target)) { names.forEach(([n]) => dbIds.add(n)); continue; }
+    if (isMailFile(target)) { names.forEach(([n]) => mailIds.add(n)); continue; }
+    if (depth > 3 || /node_modules/.test(target)) continue;
+    const sub = infoOf(target, depth + 1);
+    if (!sub) continue;
+    for (const [local, orig] of names) {
+      if (orig === "*") { if (sub.exportsDb.size) dbIds.add(local); if (sub.exportsMail.size) mailIds.add(local); continue; }
+      if (sub.exportsDb.has(orig)) dbIds.add(local);
+      if (sub.exportsMail.has(orig)) mailIds.add(local);
+    }
+  }
+  // 最上位の宣言のまとまり（関数・定数）ごとに、DB・メールを読む名前を使っていれば、その宣言の名前も読む側に入れる
+  const declRe = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+([\p{L}\p{N}_$]+)|(?:const|let|var)\s+([\p{L}\p{N}_$]+))/gmu;
+  const decls: { name: string; start: number }[] = [];
+  for (const m of text.matchAll(declRe)) decls.push({ name: m[1] ?? m[2], start: m.index! });
+  const chunks = decls.map((d, i) => ({ name: d.name, body: text.slice(d.start, decls[i + 1]?.start ?? text.length) }));
+  const uses = (body: string, ids: Set<string>, extra?: RegExp) => (extra?.test(body) ?? false) || [...ids].some((n) => wordRe(n).test(body));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const c of chunks) {
+      if (!dbIds.has(c.name) && uses(c.body, dbIds, /(?<![\p{L}\p{N}_$])db\.(query|count)\(/u)) { dbIds.add(c.name); changed = true; }
+      if (!mailIds.has(c.name) && uses(c.body, mailIds)) { mailIds.add(c.name); changed = true; }
+    }
+  }
+  const exported = new Set<string>();
+  for (const m of text.matchAll(/^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?\s+|(?:const|let|var)\s+)([\p{L}\p{N}_$]+)/gmu)) exported.add(m[1]);
+  const fi: FileInfo = {
+    text, lines, dbIds, mailIds,
+    exportsDb: isDbFile(file) ? exported : new Set([...exported].filter((n) => dbIds.has(n))),
+    exportsMail: isMailFile(file) ? exported : new Set([...exported].filter((n) => mailIds.has(n))),
+  };
+  files.set(file, fi);
+  return fi;
+}
+
+/** 呼び出しの位置（spec のファイル・行・桁）を、スタックから拾う。lib の中の確かめ（画面の部品）は対象外 */
+export function callSite(stack: string | undefined): { file: string; line: number; col: number } | undefined {
+  for (const l of (stack ?? "").split("\n").slice(1)) {
+    const m = l.match(/\(?((?:\/|[A-Za-z]:\\)[^():]+\.ts):(\d+):(\d+)\)?\s*$/);
+    if (!m) continue;
+    if (/node_modules|[\\/]lib[\\/](annotate|annotate_text|annotate_draw|evidence_expect)\.ts$/.test(m[1])) continue;
+    return { file: m[1], line: Number(m[2]), col: Number(m[3]) };
+  }
+  return undefined;
+}
+
+/** 呼び出しの位置の手前にある expect(…) の第1引数の文字と、その位置 */
+function firstArgAt(fi: FileInfo, line: number, col: number): { arg: string; at: number } | undefined {
+  const pos = (fi.lines[line - 1] ?? 0) + col - 1;
+  const before = fi.text.slice(Math.max(0, pos - 3000), pos + 1);
+  const re = /(?<![\p{L}\p{N}_$.])expect(?:\.soft|\.poll)?\s*\(/gu;
+  let m: RegExpExecArray | null, last: RegExpExecArray | null = null;
+  while ((m = re.exec(before))) last = m;
+  if (!last) return undefined;
+  const start = pos - before.length + 1 + last.index + last[0].length;
+  let depth = 0, i = start, quote = "";
+  for (; i < fi.text.length && i < start + 2000; i++) {
+    const ch = fi.text[i];
+    if (quote) { if (ch === "\\") { i++; continue; } if (ch === quote) quote = ""; continue; }
+    if (ch === '"' || ch === "'" || ch === "`") { quote = ch; continue; }
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) { if (depth === 0) break; depth--; }
+    else if (ch === "," && depth === 0) break;
+  }
+  return { arg: fi.text.slice(start, i), at: start };
+}
+
+const ORIGIN_PATTERNS: [Origin, RegExp][] = [
+  ["Cookie", /cookies?\s*\(|[Cc]ookie/],
+  ["HTTP の応答", /\.status\(\)|\.headers\(\)|allHeaders\(|\.ok\(\)|[Rr]esponse|waitForResponse|request\.(get|post|fetch)|\bfetch\(|\.statusText\(\)/],
+  ["ダウンロードしたファイル", /[Dd]ownload|suggestedFilename|ダウンロード/],
+  ["新しいタブ", /popup|newPage\(|waitForEvent\(\s*["']page|新しいタブ|別タブ/],
+  ["URL", /\.url\(\)|location\.(href|pathname|search)|pathname|searchParams/],
+  ["画面の題", /\.title\(\)/],
+];
+
+/** 値の出どころ。DB・メールは、読む関数の名前（照会の要約に使う）も返す */
+export function originOf(stack: string | undefined): { origin?: Origin; fn?: string; expr?: string } {
+  const site = callSite(stack);
+  if (!site) return {};
+  const fi = infoOf(site.file);
+  if (!fi) return {};
+  const fa = firstArgAt(fi, site.line, site.col);
+  if (!fa) return {};
+  // 宣言の手前（同じ最上位のまとまりの中）にある、ローカルの変数の右辺
+  const scopeStart = (() => {
+    const head = fi.text.slice(0, fa.at);
+    const m = [...head.matchAll(/^(?:export\s+)?(?:async\s+)?(?:function|const|let|var|caseTest|test|for)\b/gm)].pop();
+    return m?.index ?? 0;
+  })();
+  const scope = fi.text.slice(scopeStart, fa.at);
+  const rhsOf = (name: string): string | undefined => {
+    const re = new RegExp(`(?:(?:const|let|var)\\s+(?:\\{[^}]*(?<!${ID})${name}(?!${ID})[^}]*\\}|\\[[^\\]]*(?<!${ID})${name}(?!${ID})[^\\]]*\\]|${name})|(?<![\\p{L}\\p{N}_$.])${name})\\s*(?::[^=;]{1,80})?=(?!=)([^;]{1,600})`, "gu");
+    let m: RegExpExecArray | null, last: string | undefined;
+    while ((m = re.exec(scope))) last = m[1];
+    return last;
+  };
+  const texts: string[] = [fa.arg];
+  const seen = new Set<string>();
+  const queue = [fa.arg];
+  for (let d = 0; d < 3 && queue.length; d++) {
+    const next: string[] = [];
+    for (const t of queue) {
+      for (const tok of new Set(t.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "").match(/(?<![\p{L}\p{N}_$.])[\p{L}_$][\p{L}\p{N}_$]*/gu) ?? [])) {
+        if (seen.has(tok)) continue;
+        seen.add(tok);
+        const r = rhsOf(tok);
+        if (r) { texts.push(r); next.push(r); }
+      }
+    }
+    queue.splice(0, queue.length, ...next);
+  }
+  const all = texts.join("\n");
+  const callee = (ids: Set<string>) => {
+    for (const t of texts) {
+      for (const m of t.matchAll(/(?<![\p{L}\p{N}_$])([\p{L}_$][\p{L}\p{N}_$]*)(?:\.([\p{L}_$][\p{L}\p{N}_$]*))?\s*\(/gu)) {
+        if (ids.has(m[1])) return m[2] && /^[\p{L}_$]/u.test(m[2]) && !["query", "count"].includes(m[2]) ? m[2] : m[1];
+      }
+    }
+    return undefined;
+  };
+  if ([...fi.dbIds].some((n) => wordRe(n).test(all)) || /(?<![\p{L}\p{N}_$])db\.(query|count)\(/u.test(all)) {
+    const fn = callee(fi.dbIds);
+    return { origin: "DB", fn: fn && !/^(db|dbm|query|count)$/.test(fn) ? fn : undefined, expr: fa.arg };
+  }
+  if ([...fi.mailIds].some((n) => wordRe(n).test(all))) return { origin: "メール", fn: callee(fi.mailIds), expr: fa.arg };
+  for (const [o, re] of ORIGIN_PATTERNS) if (re.test(all)) return { origin: o, expr: fa.arg };
+  return { expr: fa.arg };
+}

@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { pgEnvFromUrl, rethrowMasked } from "./pg_conn";
 import { DB_CONTAINER, DB_MODE, DB_URL, ENV_NAME } from "../config/env";
+import { noteDbQuery } from "./annotate";
 
 export type Row = Record<string, string | null>;
 
@@ -35,11 +36,13 @@ export function query(sql: string, params: (string | number)[] = []): Row[] {
   // csv 形式で1列（JSON文字列）。先頭は列名の行
   const lines = out.split("\n").filter((l) => l.length > 0);
   const body = lines.slice(lines.findIndex((l) => l === "row_to_json") + 1);
-  return body.map((l) => {
+  const rows = body.map((l) => {
     const json = l.startsWith('"') ? l.slice(1, -1).replace(/""/g, '"') : l;
     const obj = JSON.parse(json) as Record<string, unknown>;
     return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, v === null ? null : String(v)]));
   });
+  noteDbQuery(params, rows.length); // エビデンスの画像に書く照会の要約（条件の値と件数だけ。lib/annotate.ts）
+  return rows;
 }
 
 export function count(sql: string, params: (string | number)[] = []): number {

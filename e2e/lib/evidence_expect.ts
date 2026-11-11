@@ -12,8 +12,10 @@
  * 実際の状態を読むのは確かめのあと（合否が決まってから）で、読み取りだけ。読めなければ「読めなかった」と書き、合否は変えない。
  */
 import { expect as pwExpect, Locator, Page, test } from "@playwright/test";
+import { checkStarted, noteCheck } from "./annotate";
 
-export type Check = { 項目: string; 期待: string; 実際: string; 結果: "合格" | "不合格" };
+/** 確認方法: 画面の要素でない確かめ（DB・URL など）の、確かめ方の要約（lib/annotate.ts。SQL の全文は書かない） */
+export type Check = { 項目: string; 期待: string; 実際: string; 結果: "合格" | "不合格"; 確認方法?: string };
 
 let sink: Check[] | null = null;
 
@@ -171,26 +173,33 @@ function wrap(target: object, actual: unknown, opts: Opts, negated: boolean): ob
         const rec = sink;
         if (!rec) return (v as (...a: unknown[]) => unknown).apply(t, args);
         const errorsBefore = test.info().errors.length;
+        const started = checkStarted(); // エビデンスの画像に書く印（lib/annotate.ts。E2E_ANNOTATE=0 なら何もしない）
         const entry = (ok: boolean, 実際: string): Check => ({
           項目: opts.message ?? "（メッセージの無い確かめ）",
           期待: describe(prop, args, negated),
           実際: opts.poll ? `${実際}（繰り返し確かめた）` : 実際,
           結果: ok ? "合格" : "不合格",
         });
+        const record = (ok: boolean, 実際: string) => {
+          const c = entry(ok, 実際);
+          const how = noteCheck(started, { actual, matcher: prop, args, negated, message: opts.message, check: c });
+          if (how) c.確認方法 = how;
+          rec.push(c);
+        };
         let r: unknown;
         try {
           r = (v as (...a: unknown[]) => unknown).apply(t, args);
         } catch (e) {
-          rec.push(entry(false, isLocator(actual) || isPage(actual) ? "（読めなかった）" : fmt(actual)));
+          record(false, isLocator(actual) || isPage(actual) ? "（読めなかった）" : fmt(actual));
           throw e;
         }
         if (r && typeof (r as Promise<unknown>).then === "function") {
           return (r as Promise<unknown>).then(
-            async (x) => { rec.push(entry(test.info().errors.length === errorsBefore, await observe(actual, prop, args))); return x; },
-            async (e) => { rec.push(entry(false, await observe(actual, prop, args))); throw e; },
+            async (x) => { record(test.info().errors.length === errorsBefore, await observe(actual, prop, args)); return x; },
+            async (e) => { record(false, await observe(actual, prop, args)); throw e; },
           );
         }
-        rec.push(entry(test.info().errors.length === errorsBefore, isLocator(actual) || isPage(actual) ? "（同期の確かめ）" : fmt(actual)));
+        record(test.info().errors.length === errorsBefore, isLocator(actual) || isPage(actual) ? "（同期の確かめ）" : fmt(actual));
         return r;
       };
     },

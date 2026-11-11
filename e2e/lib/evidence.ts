@@ -18,8 +18,10 @@
  *   E2E_EVIDENCE=viewport       見えている範囲だけ撮る
  *   E2E_EVIDENCE=off            撮らない（キャプチャが動きに影響していないかを切り分けるとき）
  *   E2E_EVIDENCE_FORMAT=png（既定）| jpeg
+ *   E2E_ANNOTATE=0              確かめた所の赤い枠・文字を書かず、撮る前に画面を整えもしない（lib/annotate.ts。既定は書く）
  */
 import { Page, TestInfo } from "@playwright/test";
+import { finishShot, installDialogHook, prepareShot, Prepared, resetForCase, takeMarks } from "./annotate";
 
 const MODE = (process.env.E2E_EVIDENCE || "full").toLowerCase();
 if (!["full", "viewport", "off"].includes(MODE)) throw new Error(`E2E_EVIDENCE=${MODE} は未定義。使えるのは full / viewport / off`);
@@ -39,7 +41,9 @@ export const scene = {
 
 export class EvidenceCamera {
   private seq = 0;
-  constructor(private readonly page: Page, private readonly info: TestInfo) {}
+  constructor(private readonly page: Page, private readonly info: TestInfo) {
+    resetForCase(page); // 前のケースの印を持ち越さない（lib/annotate.ts）
+  }
 
   get enabled(): boolean {
     return MODE !== "off";
@@ -47,7 +51,9 @@ export class EvidenceCamera {
 
   /** ケースの画面（同じブラウザセッションで開いている別タブも）を撮って添付する。失敗しても投げない */
   async shoot(sceneName: string): Promise<void> {
+    const marks = takeMarks(sceneName, this.info); // この場面までに確かめたこと（E2E_ANNOTATE=0 なら undefined）
     if (!this.enabled) return;
+    if (marks && !this.page.isClosed()) await installDialogHook(this.page);
     let pages: Page[];
     try {
       pages = this.page.isClosed() ? [] : this.page.context().pages().filter((p) => !p.isClosed());
@@ -73,11 +79,27 @@ export class EvidenceCamera {
           await this.info.attach(`${name}:撮れなかった`, { body: "画面が応答しない（ブラウザの確認ダイアログが開いている など）", contentType: "text/plain" }).catch(() => {});
           continue;
         }
-        const full = MODE === "full" && height <= MAX_HEIGHT;
-        await p.screenshot({ path: file, fullPage: full, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
+        let full = MODE === "full" && height <= MAX_HEIGHT;
+        // 撮る直前に画面を整え（デバッグの表示・開いたままの検索パネルを隠す、固定の表示を外す）、撮ったら必ず戻して印を書く
+        let pr: Prepared | undefined;
+        let shot = false;
+        let annotateNote: string | undefined;
+        try {
+          pr = marks ? await prepareShot(p, marks, i === 0, full) : undefined;
+          if (pr?.refuse) throw new Error(pr.refuse);
+          const tall = full;
+          if (pr) full = pr.full;
+          if (tall && !full) annotateNote = "画面を覆う表示（ダイアログ・モーダル）が開いているので、見えている範囲を撮った";
+          await p.screenshot({ path: file, fullPage: full, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
+          shot = true;
+        } finally {
+          if (pr) annotateNote = [annotateNote, await finishShot(pr, shot ? file : undefined, FORMAT)].filter(Boolean).join("／") || undefined;
+        }
         await this.info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
         await this.info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
-        if (MODE === "full" && !full) await this.info.attach(`${name}:注記`, { body: `画面が縦に長い（${MAX_HEIGHT}px 超）ので、見えている範囲だけ撮った`, contentType: "text/plain" });
+        const longNote = MODE === "full" && height > MAX_HEIGHT ? `画面が縦に長い（${MAX_HEIGHT}px 超）ので、見えている範囲だけ撮った` : undefined;
+        const note = [longNote, annotateNote].filter(Boolean).join("／");
+        if (note) await this.info.attach(`${name}:注記`, { body: note, contentType: "text/plain" });
       } catch (e) {
         const why = (e as Error).message.split("\n")[0];
         await this.info.attach(`${name}:撮れなかった`, { body: why, contentType: "text/plain" }).catch(() => {});
