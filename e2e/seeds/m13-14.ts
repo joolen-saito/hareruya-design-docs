@@ -58,8 +58,11 @@ defineSeed("S-M13-14-BANNERS", { needs: ["S-M13-14-SHOPS"] }, async ({ browser, 
     const 合う = x.画像URL.length <= 255 && x.リンク先URL.length <= 255 && !/admin\.hareruyamtg\.com/.test(x.画像URL) && 規則.test(x.画像URL) && 規則.test(x.リンク先URL);
     if (!合う) throw new Error(`識別番号${x.識別番号}の元の値が入力規則に合わず、画面から保存し直せない。書き換えない`);
   }
-  // 画像URLが空の枠は、保存すると表示タイプが「非表示」にそろう（アプリの定め）。戻したあとの確かめはその定めに合わせる
-  const 保存後の形 = (a: 枠の値[]): 枠の値[] => a.map((x) => (x.画像URL.trim() === "" ? { ...x, 表示タイプ: "0" } : x));
+  // 画像URLが空の枠は、保存すると表示タイプが「非表示」にそろう（アプリの定め）。今の値がそうなっていない枠があれば、
+  // 画面で元どおりに戻せない（依頼者 2026-11-11「ちゃんと元に戻して」）ので書き換えない
+  const 戻せない = 前.filter((x) => x.画像URL.trim() === "" && x.表示タイプ !== "0");
+  if (戻せない.length) throw new Error(`識別番号${戻せない.map((x) => x.識別番号).join("・")}は画像URLが空で表示タイプが非表示でない。保存し直すと表示タイプが変わり元に戻せないので、共有のバナー設定を書き換えない`);
+  const 保存後の形 = (a: 枠の値[]): 枠の値[] => a;
   const 保存する = (入れる: 枠の値[]): Promise<void> => withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const p = new BannerSettingPage(page);
     await p.開く();
