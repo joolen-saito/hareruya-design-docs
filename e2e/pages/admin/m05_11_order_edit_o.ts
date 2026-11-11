@@ -91,9 +91,9 @@ export class OrderEditMore {
   }
 
   // ---- 履歴の画面 ----
-  /** 更新のボタン（「受注情報を登録」「受注ステータスを変更」など）の数 */
+  /** 更新のボタン（「受注情報を登録」「受注ステータスを変更」など）の数。押せない状態（disabled）で表示されているものも数える（設計書は「表示されない」） */
   async 更新ボタンの数(): Promise<number> {
-    return this.page.locator('button[type="submit"]:visible:not([disabled]), button.change-status:visible:not([disabled])').count();
+    return this.page.locator('button[type="submit"]:visible, button.change-status:visible').count();
   }
   /** 本文の中の押せるリンクの数（ヘッダ・サイドの共通の導線は除く） */
   async 本文のリンクの数(): Promise<number> {

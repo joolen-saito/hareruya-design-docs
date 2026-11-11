@@ -4,7 +4,7 @@
  * 自分の操作で届いたメールだけを見るために、操作の前に控えたメールの番号（mailIds）より後で、宛先が一致するものだけを数える。
  */
 import { MAIL_URL } from "../config/env";
-import { mailIds, waitForMailTo } from "../lib/mail";
+import { mailIds, mailText, waitForMailTo } from "../lib/mail";
 
 export { mailIds };
 
@@ -88,4 +88,13 @@ export async function メールの見出しを読む(番号: number): Promise<�
 export function 日本時間の日付(d: Date): string {
   const j = new Date(d.getTime() + 9 * 3600_000);
   return j.toISOString().slice(0, 10).replace(/-/g, "/");
+}
+
+/**
+ * ネット買取の振込完了メールか（件名に「振込完了」があり、本文の【オーダーID】が買取番号（7桁）と一致する）。
+ * 宛先だけで数えると別の種類のメールも振込完了メールとして数えてしまうので、種類と対象の買取まで確かめるときに使う
+ */
+export async function 振込完了メールか(m: 届いたメール, 買取番号7桁: string): Promise<boolean> {
+  if (!m.件名.includes("振込完了")) return false;
+  return (await mailText(m.番号)).includes(`【オーダーID】${買取番号7桁}`);
 }

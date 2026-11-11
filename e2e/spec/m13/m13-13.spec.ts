@@ -193,14 +193,19 @@ type 見る値 = { e?: 保存イベント; d?: 保存日程 };
 /** 期待結果の確かめ1つ: [確かめの名前, 値の取り出し方, 期待する値] */
 type 確かめ = [string, (x: 見る値) => unknown, unknown];
 
-/** 1データ行のファイルを取り込み、イベント1件（と日程の件数）を確かめ、続けて確かめの表を確かめる */
-function 一件のケース(file: string, 名前: string, 日程数: number | undefined, 表: 確かめ[] = [], 注記?: string) {
+/** 1データ行のファイルを取り込み、イベント1件（と日程の件数）を確かめ、続けて確かめの表を確かめる。エラーなしを求めるケースは、取込後の画面のエラーが無く取込完了が出たことも確かめる */
+function 一件のケース(file: string, 名前: string, 日程数: number | undefined, 表: 確かめ[] = [], 注記?: string, エラーなし = false) {
   return async (ctx: CaseCtx) => {
-    await 取り込む(ctx, file);
+    const bulk = await 取り込む(ctx, file);
     let r: 保存 = { イベント: [], 日程: [] };
     await ctx.step(4, async () => { r = 読む(名前); });
     await ctx.expected(async () => {
       if (注記) note(注記);
+      if (エラーなし) {
+        // 正本の「エラーにならず」: 取込後の画面に赤の帯（エラー）が無く、緑の帯（取込完了）が出ていること
+        expect.soft(await bulk.エラーの文(), "取込後の画面のエラー（無いこと）").toEqual([]);
+        expect.soft((await bulk.成功の文()).length, "取込後の画面の取込完了の表示").toBeGreaterThan(0);
+      }
       expect.soft(r.イベント.length, `イベント名(日)が「${名前}」のイベントの件数`).toBe(1);
       if (日程数 !== undefined) expect.soft(r.日程[0]?.length ?? 0, `「${名前}」のイベント日程の件数`).toBe(日程数);
       const x: 見る値 = { e: r.イベント[0], d: r.日程[0]?.[0] };
@@ -209,10 +214,14 @@ function 一件のケース(file: string, 名前: string, 日程数: number | un
   };
 }
 
-/** 登録されないことを確かめるケース（イベント名(日)の一致、または頭の一致で0件） */
-function 登録されないケース(file: string, 名前: string[], 頭?: string) {
+/**
+ * 登録されないことを確かめるケース（イベント名(日)の一致、または頭の一致で0件）。
+ * 0件だけでは、ファイル形式の誤り（区切り文字の違いなど）でファイル全体が拒まれても合格になるので、
+ * 取込後の画面のエラーに、正本が指す行（ファイルの行番号。見出しが1行目）と項目のエラーが出ていることも確かめる
+ */
+function 登録されないケース(file: string, 名前: string[], 頭: string | undefined, 拒否: { 行: number; 語: string[]; 何: string }, 未検証: [string, string][] = []) {
   return async (ctx: CaseCtx) => {
-    await 取り込む(ctx, file);
+    const bulk = await 取り込む(ctx, file);
     const n: Record<string, number> = {};
     await ctx.step(4, async () => {
       for (const x of 名前) n[x] = イベント名で探す(x).length;
@@ -220,6 +229,11 @@ function 登録されないケース(file: string, 名前: string[], 頭?: strin
     });
     await ctx.expected(async () => {
       for (const [k, v] of Object.entries(n)) expect.soft(v, `イベント名(日)が「${k}」のイベントの件数`).toBe(0);
+      const errs = await bulk.エラーの文();
+      const 行の = new RegExp(`(^|[^0-9])${拒否.行}\\s*行目|行\\s*${拒否.行}\\s*[:：]`);
+      expect.soft(errs.some((t) => 行の.test(t) && 拒否.語.every((w) => t.includes(w))), `取込後の画面に、ファイルの${拒否.行}行目の${拒否.何}のエラーが出る（表示: ${errs.join(" / ") || "なし"}）`).toBe(true);
+      // 正本が求めるが、画面・ファイルの作りで確かめられない項目は、期待を弱めず不一致として残す
+      for (const [what, why] of 未検証) expect.soft(why, what).toBe("確かめた");
     });
   };
 }
@@ -327,9 +341,13 @@ caseTest("IT-M13-13-011", async (ctx) => {
   });
 });
 
-caseTest("IT-M13-13-013", 登録されないケース("M13-13-UNEDITABLE-013.csv", [名013]));
-caseTest("IT-M13-13-020", 登録されないケース("M13-13-MASTER-MISSING-020.csv", [], 頭020));
-caseTest("IT-M13-13-021", 登録されないケース("M13-13-ROLLBACK-021.csv", [名021.正常, 名021.不正]));
+caseTest("IT-M13-13-013", 登録されないケース("M13-13-UNEDITABLE-013.csv", [名013], undefined, { 行: 2, 語: ["店舗"], 何: "編集できない店舗" }));
+// 1データ行目（ファイルの2行目）の存在しない店舗で取込が止まる。会場は列が無く（設計書 L0047 で削除）、不存在の会場の行を作れない
+caseTest("IT-M13-13-020", 登録されないケース("M13-13-MASTER-MISSING-020.csv", [], 頭020, { 行: 2, 語: ["店舗", "マスター"], 何: "店舗のマスタが存在しない" }, [
+  ["会場のマスタが存在しない行が登録されないこと（会場の列が無く、不存在の会場の行を作れない）", "会場の列が無く、確かめられない"],
+]));
+// 2データ行目（ファイルの3行目）の店舗が空
+caseTest("IT-M13-13-021", 登録されないケース("M13-13-ROLLBACK-021.csv", [名021.正常, 名021.不正], undefined, { 行: 3, 語: ["店舗"], 何: "店舗" }));
 
 caseTest("IT-M13-13-022", async (ctx) => {
   const bulk = await 取り込む(ctx, "M13-13-MULTI-ERROR-022.csv");
@@ -396,11 +414,12 @@ caseTest("IT-M13-13-031", 一件のケース("M13-13-NORMALIZE-031.csv", 名031,
   ["フリー入力エリア1の内容(日)にCRを含む", (x) => (x.e?.フリー入力エリア[0]?.["内容(日)"] ?? "\r").includes("\r"), false],
 ]));
 
-caseTest("IT-M13-13-032", 登録されないケース("M13-13-BREAK-032.csv", [`${頭032}前行`, `${頭032}不正行`, `${頭032}後行`], 頭032));
+// 2データ行目（ファイルの3行目）の店舗が空
+caseTest("IT-M13-13-032", 登録されないケース("M13-13-BREAK-032.csv", [`${頭032}前行`, `${頭032}不正行`, `${頭032}後行`], 頭032, { 行: 3, 語: ["店舗"], 何: "店舗" }));
 
-caseTest("IT-M13-13-036", 一件のケース("M13-13-FREE-ONLINE-036.csv", 名036, 1));
-caseTest("IT-M13-13-037", 一件のケース("M13-13-NOONLINE-PAID-037.csv", 名037, 1));
-caseTest("IT-M13-13-038", 一件のケース("M13-13-NOVENUE-038.csv", 名038, 1));
+caseTest("IT-M13-13-036", 一件のケース("M13-13-FREE-ONLINE-036.csv", 名036, 1, [], undefined, true));
+caseTest("IT-M13-13-037", 一件のケース("M13-13-NOONLINE-PAID-037.csv", 名037, 1, [], undefined, true));
+caseTest("IT-M13-13-038", 一件のケース("M13-13-NOVENUE-038.csv", 名038, 1, [], undefined, true));
 
 caseTest("IT-M13-13-040", async (ctx) => {
   await 取り込む(ctx, "M13-13-MIXED-040.csv");
@@ -413,7 +432,7 @@ caseTest("IT-M13-13-040", async (ctx) => {
   });
 });
 
-caseTest("IT-M13-13-042", 一件のケース("M13-13-FEE-ZERO-042.csv", 名042, 1));
+caseTest("IT-M13-13-042", 一件のケース("M13-13-FEE-ZERO-042.csv", 名042, 1, [], undefined, true));
 
 const カード有: 確かめ = [`イベントの支払方法に「${クレジットカード支払}」がある`, (x) => クレカ有効(x.e), true];
 const 日程のオンライン = (on: boolean): 確かめ => ["日程のオンライン受付", (x) => x.d?.オンライン受付, on ? "真" : "偽"];

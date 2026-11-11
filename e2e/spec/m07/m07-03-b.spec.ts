@@ -11,6 +11,8 @@ import { adminUrl, loginAdmin } from "../../lib/session";
 import { StockListPage } from "../../pages/admin/stock_edit";
 import { BuyListPage, 買取番号の表示 } from "../../pages/admin/m07_buy";
 import { M0703EditPage, ManualMailPage, 一覧から編集を開く, 編集の可否を読む } from "../../pages/admin/m07_03_edit";
+import { M0703SectionsPage } from "../../pages/admin/m07_03_sections";
+import { まとめて買取の明細を読む, 個別入力商品を読む } from "../../db/m07_03_c";
 import { M0703B_ADMIN, M0703RG_ADMIN, 品, 買取の会員 } from "../../seeds/m07-03-b";
 import { 買取の値を読む, 履歴の件数, 実在庫を読む, 実在庫履歴を読む, 本店の在庫, 本店の在庫履歴, 選んで買取の明細 } from "../../db/m07_03";
 import { StockHistoryPage } from "../../pages/admin/m04_17_stock_history";
@@ -22,6 +24,13 @@ import { openEditFromResult, searchCustomer } from "../../pages/admin/f06_custom
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const pathOf = (page: Page) => new URL(page.url()).pathname;
 const 編集のパス = (番号: string) => new RegExp(`/purchase/${Number(番号)}/edit$`);
+
+/** 「保存」を押し、対象の買取への保存の要求が送られて応答があったことを確かめる（送られずに元の画面・元の値のままのとき、変わらないことを合格にしない） */
+async function 保存して送信を確かめる(e: M0703EditPage): Promise<Awaited<ReturnType<M0703EditPage["保存を押す"]>>> {
+  const r = await e.保存を押す();
+  expect(r.応答, "保存の要求が対象の買取へ送られ、応答があった").not.toBeNull();
+  return r;
+}
 
 /** 事前準備①のログインと、手順1（買取情報編集画面を開く） */
 async function 始める(ctx: CaseCtx, label: string): Promise<{ 番号: string; e: M0703EditPage }> {
@@ -142,9 +151,14 @@ caseTest("IT-M07-03-014", async (ctx) => {
   let 査定 = "", 依頼者 = "";
   await ctx.step(2, async () => {
     const code = 品("M0703-014-FB");
+    // 3区分（選んで買取・まとめて買取・個別入力商品）の明細の入力部品も確かめる。まとめて買取は開くと明細が並ぶ
+    const sec = new M0703SectionsPage(ctx.page);
+    await sec.まとめてを開く(1);
+    const blk = 品("M0703-014-BLK"), ind = 品("M0703-014-IND");
     const items: [string, import("@playwright/test").Locator][] = [
       ["送料", e.送料の欄()], ["管理者用メモ", e.メモの欄()],
       ["選んで買取の査定価格", e.明細の入力欄(code, "査定価格")], ["選んで買取の数量", e.明細の入力欄(code, "数量")], ["選んで買取の売却", e.明細の入力欄(code, "売却")],
+      ["まとめて買取の売却", sec.まとめての入力欄(blk, "売却")], ["個別入力商品の売却", sec.個別の売却欄(ind)],
       ["都道府県", e.f("Pref")], ["住所3", e.f("addr03")], ["電話番号", e.f("telNo")], ["身分証明書", e.f("Identification")], ["口座番号", e.口座("accountNo")],
     ];
     for (const [k, l] of items) 可否[k] = (await 編集の可否を読む(l)).編集できる;
@@ -220,18 +234,24 @@ caseTest("IT-M07-03-024", async (ctx) => {
   const { 番号, e } = await 始める(ctx, "〔買取番号-M0703-024〕");
   let v!: ReturnType<typeof 買取の値を読む>;
   let rows: ReturnType<typeof 選んで買取の明細> = [];
+  let まとめて: ReturnType<typeof まとめて買取の明細を読む> = [], 個別: ReturnType<typeof 個別入力商品を読む> = [];
   let r!: Awaited<ReturnType<M0703EditPage["保存を押す"]>>;
+  const sec = new M0703SectionsPage(ctx.page);
   await ctx.step(2, async () => { await e.買取状況を選ぶ("商品到着"); await e.振込状況を設定する({ 振込依頼可能: true, 振込失敗: true }); });
   await ctx.step(3, async () => {
     await e.査定編集を始める();
     await e.送料とメモを入れる({ 送料: "500", メモ: "通常保存メモ" });
     const n = await e.売却をすべて選ぶ("する");
-    note(`売却を「する」にした明細: 選んで買取 ${n} 行（まとめて買取・個別入力商品は無い。シードの報告を参照）`);
+    // まとめて買取（開くと明細が並ぶ）と個別入力商品の売却も「する」にする
+    await sec.まとめてを開く(1);
+    await sec.まとめての入力欄(品("M0703-024-BLK"), "売却").selectOption({ label: "する" }, { timeout: 30_000 });
+    await sec.個別の売却欄(品("M0703-024-IND")).selectOption({ label: "する" }, { timeout: 30_000 });
+    note(`売却を「する」にした明細: 選んで買取 ${n} 行・まとめて買取 1 行・個別入力商品 1 行`);
     await e.査定確定する();
   });
   await ctx.step(4, async () => { await e.依頼者情報の編集を押す(); await e.f("addr03").fill("神田1-2-3"); await e.依頼者情報の編集を押す(); });
   await ctx.step(5, async () => { r = await e.保存を押す(); });
-  await ctx.step(6, async () => { v = 買取の値を読む(番号); rows = 選んで買取の明細(番号); });
+  await ctx.step(6, async () => { v = 買取の値を読む(番号); rows = 選んで買取の明細(番号); まとめて = まとめて買取の明細を読む(番号); 個別 = 個別入力商品を読む(番号); });
   await ctx.expected(async () => {
     expect.soft(v.買取状況, "DBの買取状況").toBe("商品到着");
     expect.soft(v.振込依頼可能, "DBの振込依頼可能").toBe(true);
@@ -239,6 +259,8 @@ caseTest("IT-M07-03-024", async (ctx) => {
     expect.soft(v.送料, "DBの送料").toBe("500");
     expect.soft(v.メモ, "DBの管理者用メモ").toBe("通常保存メモ");
     expect.soft(rows.length > 0 && rows.every((x) => x.売却 === "する"), `DBの選んで買取の売却（すべて「売却する」）: ${rows.map((x) => x.売却).join("・")}`).toBe(true);
+    expect.soft(まとめて.map((x) => x.売却), "DBのまとめて買取の売却（「売却する」）").toEqual(["する"]);
+    expect.soft(個別.map((x) => x.売却), "DBの個別入力商品の売却（「売却する」）").toEqual(["する"]);
     expect.soft(v.住所3, "DBの住所3").toBe("神田1-2-3");
   });
   note(`保存の結果のメッセージ: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`);
@@ -256,7 +278,8 @@ caseTest("IT-M07-03-025", async (ctx) => {
 caseTest("IT-M07-03-026", async (ctx) => {
   const { 番号, e } = await 始める(ctx, "〔買取番号-M0703-026〕");
   await ctx.step(2, async () => { await e.振込状況を設定する({ 振込依頼可能: true }); });
-  await ctx.step(3, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
+  // 保存の要求が送られたこと（送られずに元の画面に留まったのを「遷移した」にしない）
+  await ctx.step(3, async () => { const r = await 保存して送信を確かめる(e); note(`保存の結果: 応答 ${r.応答} 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.expected(async () => { expect(pathOf(ctx.page), "保存後の画面（買取情報編集）").toMatch(編集のパス(番号)); });
 });
 
@@ -394,7 +417,7 @@ async function トークンを変えて保存(ctx: CaseCtx, label: string, how: 
     const n = how === "消す" ? await e.トークンを消す() : await e.トークンを書き換える("invalid-token");
     note(`保存のフォームのなりすまし対策トークンの入力要素 ${n} 個を${how === "消す" ? "消した" : "「invalid-token」に書き換えた"}（開発者ツールの操作を、画面のスクリプトで行った）`);
   });
-  await ctx.step(4, async () => { const r = await e.保存を押す(); note(`保存の結果: 応答 ${r.応答} 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
+  await ctx.step(4, async () => { const r = await 保存して送信を確かめる(e); note(`保存の結果: 応答 ${r.応答} 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.step(5, async () => { v = 買取の値を読む(番号); });
   return v;
 }
@@ -412,7 +435,7 @@ async function 状況を変えて保存<T>(ctx: CaseCtx, label: string, 状況: 
   const { 番号, e } = await 始める(ctx, label);
   let 値!: T;
   await ctx.step(2, async () => { await e.買取状況を選ぶ(状況); });
-  await ctx.step(3, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
+  await ctx.step(3, async () => { const r = await 保存して送信を確かめる(e); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.step(4, async () => { 値 = 読む(番号); });
   return { 番号, 値 };
 }
@@ -426,10 +449,21 @@ caseTest("IT-M07-03-044", async (ctx) => {
   const r = await 状況を変えて保存(ctx, "〔買取番号-M0703-044〕", "振込依頼済み", 状況を読む);
   await ctx.expected(async () => { expect(r.値, "DBの買取状況（査定内容承諾のまま）").toBe("査定内容承諾"); });
 });
+/** 保存の前の、買取情報編集画面の査定金額合計の欄の値（保存で送られる買取合計。数値） */
+async function 送る買取合計(e: M0703EditPage): Promise<number> {
+  return Number((await e.f("totalPrice").inputValue()).replace(/[^\d-]/g, ""));
+}
 caseTest("IT-M07-03-045", async (ctx) => {
-  const r = await 状況を変えて保存(ctx, "〔買取番号-M0703-045〕", "振込依頼済み", 状況を読む);
-  await ctx.expected(async () => { expect(r.値, "DBの買取状況").toBe("振込依頼済み"); });
-  note("買取情報編集の査定金額合計の欄は、画面のスクリプトが1の位を切り上げて入れる（査定価格9999・数量1のとき 10000）。シード表の手順のまま作った");
+  const { 番号, e } = await 始める(ctx, "〔買取番号-M0703-045〕");
+  let 合計 = NaN, 値 = "";
+  await ctx.step(2, async () => { await e.買取状況を選ぶ("振込依頼済み"); 合計 = await 送る買取合計(e); });
+  await ctx.step(3, async () => { const r = await 保存して送信を確かめる(e); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
+  await ctx.step(4, async () => { 値 = 状況を読む(番号); });
+  await ctx.expected(async () => {
+    // 正本は「買取合計9999（必要額10000の1円手前）」の境界。画面のスクリプトが査定金額合計の1の位を切り上げるので、保存で送られる合計が9999でなければ、境界を確かめたことにならない
+    expect.soft(合計, "保存で送られる買取合計（前提: 9999）").toBe(9999);
+    expect.soft(値, "DBの買取状況").toBe("振込依頼済み");
+  });
 });
 
 caseTest("IT-M07-03-051", async (ctx) => {
@@ -494,29 +528,56 @@ caseTest("IT-M07-03-058", async (ctx) => {
 caseTest("IT-M07-03-061", async (ctx) => {
   const { 番号, e } = await 始める(ctx, "〔買取番号-M0703-061〕");
   let 文: string[] = [];
+  let 応答: number | null = null;
+  let 遷移した = false;
   await ctx.step(2, async () => {
     ctx.page.once("dialog", (d) => { 文.push(d.message()); void d.accept(); });
-    await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), ctx.page.locator("#sell_btn").click({ timeout: 30_000 })]);
+    // 一括売却登録の要求（対象の買取への POST）と、その応答による画面の遷移を待つ（どちらも起きなければ、元の画面のまま合格にしない）
+    const resP = ctx.page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith(`/purchase/bulk/detail/${Number(番号)}/sell`), { timeout: 60_000 }).catch(() => null);
+    const navP = ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).then(() => true, () => false);
+    await ctx.page.locator("#sell_btn").click({ timeout: 30_000 });
+    応答 = (await resP)?.status() ?? null;
+    遷移した = await navP;
   });
-  await ctx.step(3, async () => { await ctx.page.waitForLoadState("load"); note(`送信前確認の文「${文.join(" / ")}」に「OK」で答えた（ダイアログは押した直後に出るので、手順2の中で応答を決めた）`); });
+  await ctx.step(3, async () => { await ctx.page.waitForLoadState("load"); note(`送信前確認の文「${文.join(" / ")}」に「OK」で答えた（ダイアログは押した直後に出るので、手順2の中で応答を決めた）。一括売却登録の応答: ${応答 ?? "なし"}`); });
   await ctx.expected(async () => {
-    expect.soft(pathOf(ctx.page), "処理後の画面（買取情報編集）").toMatch(編集のパス(番号));
     expect.soft(文.length, "送信前確認のダイアログが出た").toBe(1);
+    expect.soft(応答, "一括売却登録の要求が対象の買取へ送られ、応答があった").not.toBeNull();
+    expect.soft(遷移した, "一括売却登録の処理後に画面が遷移した").toBe(true);
+    expect.soft(pathOf(ctx.page), "処理後の画面（買取情報編集）").toMatch(編集のパス(番号));
   });
 });
 
 // ---- 商品追加の検索のエラー ----
+
+/** 商品検索の操作をして、その要求が通信で失敗し、画面のエラー処理（アラート）が出るまで待つ。失敗した要求の URL を返す（固定の時間だけ待って終わらない） */
+async function 検索の通信の失敗を待つ(page: Page, alerts: string[], 操作: () => Promise<void>): Promise<string[]> {
+  const 失敗: string[] = [];
+  const on = (r: import("@playwright/test").Request) => { if (/\/purchase\/searchproduct/.test(new URL(r.url()).pathname)) 失敗.push(new URL(r.url()).pathname); };
+  page.on("requestfailed", on);
+  try {
+    const n = alerts.length;
+    await 操作();
+    // 待つだけ（確かめは期待結果で行う）。30秒で打ち切る
+    for (let i = 0; i < 60 && !(失敗.length > 0 && alerts.length > n); i++) await page.waitForTimeout(500);
+  } finally { page.off("requestfailed", on); }
+  return 失敗;
+}
 
 caseTest("IT-M07-03-071", async (ctx) => {
   const { 番号, e } = await 始める(ctx, "〔買取番号-M0703-071〕");
   const alerts: string[] = [];
   ctx.page.on("dialog", (d) => { alerts.push(d.message()); void d.accept(); });
   try {
+    let 失敗した要求: string[] = [];
     await ctx.step(2, async () => { await e.商品追加を押す(); });
     await ctx.step(3, async () => { await ctx.page.context().setOffline(true); });
-    await ctx.step(4, async () => { await e.商品を検索する(品("ADD-SUP-001"), false); });
+    await ctx.step(4, async () => { 失敗した要求 = await 検索の通信の失敗を待つ(ctx.page, alerts, () => e.商品を検索する(品("ADD-SUP-001"), false)); });
     await ctx.page.context().setOffline(false);
     await ctx.expected(async () => {
+      // 商品検索の要求が送られて通信で失敗し、画面のエラー処理（アラート）まで済んだこと。エラーが起きていなければ「エラー後も留まる」を確かめたことにならない
+      expect.soft(失敗した要求.length > 0, `商品検索の要求が通信で失敗した（${失敗した要求.join(" / ") || "なし"}）`).toBe(true);
+      expect.soft(alerts.some((a) => a.includes("search product failed")), `商品検索のエラーのアラートが出た（${alerts.join(" / ") || "なし"}）`).toBe(true);
       expect.soft(pathOf(ctx.page), "検索のエラー後の画面（買取情報編集のまま）").toMatch(編集のパス(番号));
       await expect.soft(ctx.page.locator("#purchase_detail_form"), "買取情報編集の画面が表示されたまま").toBeVisible();
     });
@@ -529,12 +590,16 @@ caseTest("IT-M07-03-072", async (ctx) => {
   const alerts: string[] = [];
   ctx.page.on("dialog", (d) => { alerts.push(d.message()); void d.accept(); });
   try {
+    let 失敗した要求: string[] = [];
     await ctx.step(2, async () => { await e.商品追加を押す(); });
     await ctx.step(3, async () => { await e.商品を検索する("PAGE-SUP"); });
     await ctx.step(4, async () => { await ctx.page.context().setOffline(true); });
-    await ctx.step(5, async () => { await e.結果のページを押す(2); });
+    await ctx.step(5, async () => { 失敗した要求 = await 検索の通信の失敗を待つ(ctx.page, alerts, () => e.結果のページを押す(2)); });
     await ctx.page.context().setOffline(false);
     await ctx.expected(async () => {
+      // 2ページ目の要求が送られて通信で失敗し、画面のエラー処理（アラート）まで済んだこと
+      expect.soft(失敗した要求.some((u) => /\/purchase\/searchproduct\/page\/2/.test(u)), `2ページ目の商品検索の要求が通信で失敗した（${失敗した要求.join(" / ") || "なし"}）`).toBe(true);
+      expect.soft(alerts.some((a) => a.includes("search product failed")), `ページ切替のエラーのアラートが出た（${alerts.join(" / ") || "なし"}）`).toBe(true);
       expect.soft(pathOf(ctx.page), "ページ切替のエラー後の画面（買取情報編集のまま）").toMatch(編集のパス(番号));
       await expect.soft(ctx.page.locator("#purchase_detail_form"), "買取情報編集の画面が表示されたまま").toBeVisible();
     });
@@ -856,7 +921,11 @@ caseTest("IT-M07-03-115", async (ctx) => {
   const 後: Record<string, boolean> = {};
   let 文 = "";
   await ctx.step(2, async () => { await e.査定編集を始める(); });
-  await ctx.step(3, async () => { 前 = (await 編集の可否を読む(e.明細の入力欄(code, "査定価格"))).編集できる; note(`査定編集中の M0703-115-SUP の査定価格の入力欄は${前 ? "編集できた" : "編集できなかった"}`); });
+  await ctx.step(3, async () => {
+    前 = (await 編集の可否を読む(e.明細の入力欄(code, "査定価格"))).編集できる;
+    // 正本の手順3は「編集可能であることを確認する」。最初から編集不可のままでも確定後の確かめだけで合格にならないよう、ここで確かめる
+    expect.soft(前, "査定編集中の M0703-115-SUP の査定価格の入力欄が編集可能").toBe(true);
+  });
   await ctx.step(4, async () => { await e.査定確定する(); });
   await ctx.step(5, async () => {
     for (const k of ["査定価格", "数量", "売却"] as const) 後[k] = (await 編集の可否を読む(e.明細の入力欄(code, k))).編集できる;
@@ -928,8 +997,9 @@ caseTest("IT-M07-03-149", async (ctx) => {
 caseTest("IT-M07-03-154", async (ctx) => {
   const { 番号, e } = await 始める(ctx, "〔買取番号-M0703-154〕");
   let 状況 = "（行が無い）";
-  await ctx.step(2, async () => { await e.買取状況を選ぶ("振込依頼済み"); });
-  await ctx.step(3, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
+  let 合計 = NaN, 本人確認 = "";
+  await ctx.step(2, async () => { await e.買取状況を選ぶ("振込依頼済み"); 合計 = await 送る買取合計(e); 本人確認 = (await e.基本情報()).本人確認; });
+  await ctx.step(3, async () => { const r = await 保存して送信を確かめる(e); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.step(4, async () => {
     const l = new BuyListPage(ctx.page);
     await l.open();
@@ -937,7 +1007,12 @@ caseTest("IT-M07-03-154", async (ctx) => {
     await l.検索する();
     状況 = (await l.行()).find((x) => x.番号 === String(Number(番号)))?.買取状況 ?? "（行が無い）";
   });
-  await ctx.expected(async () => { expect(状況, "買取検索一覧の買取状況").toBe("振込依頼済み"); });
+  await ctx.expected(async () => {
+    // 正本は「買取合計9999で必要額10000未満」かつ「簡易書留確認済み」。合計が必要額以上でも簡易書留確認済みなら通るので、合計が9999であることも確かめないと、正本の条件を確かめたことにならない
+    expect.soft(合計, "保存で送られる買取合計（前提: 9999。必要額10000未満）").toBe(9999);
+    expect.soft(本人確認, "本人確認状態（前提: 簡易書留確認済み）").toContain("簡易書留確認済み");
+    expect.soft(状況, "買取検索一覧の買取状況").toBe("振込依頼済み");
+  });
   note("買取情報編集の査定金額合計の欄は、画面のスクリプトが1の位を切り上げて入れる（査定価格9999・数量1のとき 10000）。シード表の手順のまま作った");
 });
 
@@ -963,8 +1038,9 @@ caseTest("IT-M07-03-150", async (ctx) => {
   await ctx.step(1, async () => { await h.open(); });
   await ctx.step(2, async () => { await h.clearConditions(); });
   await ctx.step(3, async () => { await 在庫履歴を検索(ctx.page, h, code, shop); });
-  await ctx.step(4, async () => { 前 = ネット買取の行(await h.rows()); note(`手順4: 登録元が「ネット買取」の行 ${前.length} 行`); });
-  await ctx.step(5, async () => { e = await 一覧から編集を開く(ctx.page, 番号); 状況 = (await e.基本情報()).買取状況; note(`手順5: 買取状況は「${状況}」`); });
+  // 手順4・5は正本の「確認する」。操作の前から行がある・入庫待ちでないときに、行が加わったことを確かめたことにしない
+  await ctx.step(4, async () => { 前 = ネット買取の行(await h.rows()); expect.soft(前.length, "手順4: 一覧に登録元が「ネット買取」の行が無い").toBe(0); });
+  await ctx.step(5, async () => { e = await 一覧から編集を開く(ctx.page, 番号); 状況 = (await e.基本情報()).買取状況; expect.soft(状況, "手順5: 買取状況が「入庫待ち」").toBe("入庫待ち"); });
   await ctx.step(6, async () => { await e.買取状況を選ぶ("入庫済み"); });
   await ctx.step(7, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.step(8, async () => { await h.open(); await h.clearConditions(); await 在庫履歴を検索(ctx.page, h, code, shop); });

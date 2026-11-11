@@ -35,7 +35,12 @@ async function 状況を変えて保存<T>(ctx: CaseCtx, n: string, 状況: stri
   const { 番号, e } = await 始める(ctx, n);
   let 値!: T;
   await ctx.step(2, async () => { await e.買取状況を選ぶ(状況); });
-  await ctx.step(3, async () => { 保存の結果(await e.保存を押す()); });
+  await ctx.step(3, async () => {
+    const r = await e.保存を押す();
+    保存の結果(r);
+    // 保存の要求が送られたこと（送られずに元の値のままのとき、変わらないことを合格にしない）
+    expect(r.応答, "保存の要求が対象の買取へ送られ、応答があった").not.toBeNull();
+  });
   await ctx.step(4, async () => { 値 = 読む(番号); });
   return { 番号, 値 };
 }
@@ -52,6 +57,7 @@ caseTest("IT-M07-03-003", async (ctx) => {
     for (const w of ["買取依頼日", "商品到着日", "MTGBuyer査定完了日", "査定内容連絡日", "査定承諾日", "振込完了日", "キャンセル日", "入庫日"]) {
       const x = d.find((y) => y.見出し === w);
       expect.soft(x !== undefined, `日付群に「${w}」の見出しがある`).toBe(true);
+      expect.soft(x?.表示 ?? false, `「${w}」が画面に表示されている`).toBe(true);
       expect.soft(x?.値 ?? "（見出しなし）", `「${w}」の値（値がない）`).toBe("");
     }
   });
@@ -89,9 +95,11 @@ caseTest("IT-M07-03-054", async (ctx) => {
     const hit = r.値.filter((x) => x.登録元.includes("ネット買取"));
     expect.soft(hit.length, "DBの在庫履歴で登録元が「ネット買取」の行の数").toBe(1);
     expect.soft(hit[0]?.仕入単価 ?? "", "仕入単価").toBe("500");
-    expect.soft(Number(hit[0]?.登録元ID ?? "NaN"), `登録元ID（アプリは買取のIDを入れる。買取番号 ${r.番号}）`).toBe(Number(r.番号));
+    // 正本の期待は登録元ID＝査定ID9001054（設計書 L0098「登録元IDは査定IDを登録」）。ネット買取には査定IDを準備する手立てが無く、
+    // 買取のID（買取番号）と査定IDが同じものかも正本・設計書からは決まらないので、買取番号との一致を合格の条件にしない（正本の値で確かめる）
+    expect.soft(hit[0]?.登録元ID ?? "", "登録元ID（正本: 査定ID9001054）").toBe("9001054");
   });
-  note("シード表の査定ID9001054は決め打ちにできない（買取のIDは振り替えない）ので、登録元IDが画面が振った買取のID（買取番号の数）であることで確かめた");
+  note(`シード表の査定ID9001054は準備できていない（ネット買取の買取に査定IDの項目が無い）。登録元IDの実際の値は ${r.値.filter((x) => x.登録元.includes("ネット買取")).map((x) => x.登録元ID).join("・") || "なし"}（買取番号 ${r.番号}）`);
 });
 
 // ---- 明細の並び・合計・編集の可否 ----
@@ -451,6 +459,8 @@ async function 実在庫を登録する(ctx: CaseCtx, n: string, 名前: string)
   await ctx.step(3, async () => {
     送信 = await s.登録の商品を選ぶ(登録の商品);
     note(`検索語は商品コード STOCK-REG-001 に実行の印を付けた ${登録の商品}。登録の送信: ${送信.送信された ? `応答 ${送信.応答}` : "送られなかった"}`);
+    // 登録の要求が対象の買取へ送られたこと（送られずに元のままのとき、「登録されない」「状況が変わらない」を合格にしない）
+    expect(送信.送信された, "実在庫登録の要求が対象の買取の個別入力商品へ送られ、応答があった").toBe(true);
   });
   return { 番号, e, s, 送信 };
 }
@@ -520,33 +530,47 @@ caseTest("IT-M07-03-068", async (ctx) => {
 caseTest("IT-M07-03-069", async (ctx) => {
   const { 番号, e, s } = await 始める(ctx, "069");
   await ctx.step(2, async () => { await s.実在庫登録を押す(品("IND-STOCK-001-069")); });
+  let 書き換えた = false;
+  let 送信 = { 送信された: false, 応答: null as number | null };
+  let m!: { 成功: string[]; エラー: string[] };
+  // 正本の手順は3つ。手順3で書き換えた要求を送り、その応答のあとの画面を期待結果で見る
   await ctx.step(3, async () => {
     // 開発者ツールで登録リクエストのなりすまし対策トークンを書き換える代わりに、送信されるリクエストの値を書き換える
     await ctx.page.route(/\/purchase\/\d+\/register-individual-stock\/\d+/, async (route) => {
       const body = route.request().postData() ?? "";
+      if (/(^|&)_token=/.test(body)) 書き換えた = true;
       await route.continue({ postData: body.replace(/(^|&)_token=[^&]*/, "$1_token=invalid-token") });
     });
-    await s.登録の商品を選ぶ(登録の商品);
+    送信 = await s.登録の商品を選ぶ(登録の商品);
+    m = await e.画面上部のメッセージ();
   });
-  let m!: { 成功: string[]; エラー: string[] };
-  await ctx.step(4, async () => { m = await e.画面上部のメッセージ(); });
-  await ctx.expected(async () => { expect(pathOf(ctx.page), "セキュリティ確認後の画面（買取情報編集）").toMatch(編集のパス(番号)); });
-  note(`送信するトークンの値を route で「invalid-token」に書き換えた。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」。実在庫の件数: ${実在庫の件数(番号)}`);
+  await ctx.expected(async () => {
+    expect.soft(送信.送信された && 書き換えた, "トークンを「invalid-token」に書き換えた登録の要求が送られ、応答があった").toBe(true);
+    expect.soft(pathOf(ctx.page), "セキュリティ確認後の画面（買取情報編集）").toMatch(編集のパス(番号));
+  });
+  note(`送信するトークンの値を route で「invalid-token」に書き換えた（応答 ${送信.応答 ?? "なし"}）。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」`);
 });
 caseTest("IT-M07-03-070", async (ctx) => {
   const { 番号, e, s } = await 始める(ctx, "070");
   await ctx.step(2, async () => { await s.実在庫登録を押す(品("IND-STOCK-001-070")); });
+  let 書き換えた = false;
+  let 送信 = { 送信された: false, 応答: null as number | null };
+  let m!: { 成功: string[]; エラー: string[] };
+  // 正本の手順は3つ。手順3で書き換えた要求を送り、その応答のあとの画面を期待結果で見る
   await ctx.step(3, async () => {
     await ctx.page.route(/\/purchase\/\d+\/register-individual-stock\/\d+/, async (route) => {
       const body = route.request().postData() ?? "";
+      if (/(^|&)product_class_id=/.test(body)) 書き換えた = true;
       await route.continue({ postData: body.replace(/(^|&)product_class_id=[^&]*/, "$1product_class_id=999999") });
     });
-    await s.登録の商品を選ぶ(登録の商品);
+    送信 = await s.登録の商品を選ぶ(登録の商品);
+    m = await e.画面上部のメッセージ();
   });
-  let m!: { 成功: string[]; エラー: string[] };
-  await ctx.step(4, async () => { m = await e.画面上部のメッセージ(); });
-  await ctx.expected(async () => { expect(pathOf(ctx.page), "商品規格の確認後の画面（買取情報編集）").toMatch(編集のパス(番号)); });
-  note(`送信する商品規格IDを route で 999999 に書き換えた。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」。実在庫の件数: ${実在庫の件数(番号)}`);
+  await ctx.expected(async () => {
+    expect.soft(送信.送信された && 書き換えた, "商品規格IDを999999に書き換えた登録の要求が送られ、応答があった").toBe(true);
+    expect.soft(pathOf(ctx.page), "商品規格の確認後の画面（買取情報編集）").toMatch(編集のパス(番号));
+  });
+  note(`送信する商品規格IDを route で 999999 に書き換えた（応答 ${送信.応答 ?? "なし"}）。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」`);
 });
 caseTest("IT-M07-03-073", async (ctx) => {
   const { 番号, e, s } = await 始める(ctx, "073");

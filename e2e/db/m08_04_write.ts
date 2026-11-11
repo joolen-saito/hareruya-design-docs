@@ -117,9 +117,10 @@ export function スマレジIDを設定する(会員ID: string, スマレジID: 
 /** 印つきの会員に、入金済みの受注を101件足す（受注番号 910001〜910101、注文日時は2026-08-01 00:01から1分間隔）。購入履歴の件数上限の確認用 */
 export function 受注を101件足す(会員ID: string): void {
   writeTestData({
-    理由: "印つきの会員に受注を101件足す（購入履歴の100件上限の確認。generate_series の1文）",
+    理由: "印つきの会員に受注を101件足す（購入履歴の100件上限の確認。generate_series の1文。登録日時・注文日時はシード表どおり1分間隔）",
     sql: `insert into dtb_order (customer_id, base_info_id, name01, name02, order_status_id, order_number, total, payment_total, payment_method, create_date, update_date, order_date)
-          select c.id, (select min(id) from dtb_base_info), c.name01, c.name02, $2::smallint, (910000 + g.n)::text, 1200, 1200, $3::text, now(), now(),
+          select c.id, (select min(id) from dtb_base_info), c.name01, c.name02, $2::smallint, (910000 + g.n)::text, 1200, 1200, $3::text,
+                 $4::timestamptz + (g.n * interval '1 minute'), now(),
                  $4::timestamptz + (g.n * interval '1 minute')
             from dtb_customer c cross join generate_series(1, 101) as g(n) where c.id = $1::int order by g.n`,
     params: [会員ID, 対応状況のID(["入金済み"]), "試験支払A", 日本時間("2026-08-01 00:00")],

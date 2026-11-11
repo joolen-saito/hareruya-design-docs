@@ -289,6 +289,29 @@ export class OrderEditPage {
     } finally { off(); }
     await this.page.waitForLoadState("load");
   }
+  /**
+   * 「受注情報を登録」を押し、押したことの結果を返す（拒否を確かめるケース用）: 送信された（受注の画面への POST）か、
+   * 送信されずにブラウザの入力チェックで差し止められた（不正な欄）か。どちらでもなければ、押せずに変わらなかったことになる
+   */
+  async 登録を押して送信を見る(onDialog: (m: string) => void): Promise<{ 送信: boolean; 入力チェック: string }> {
+    let 送信 = false;
+    const onReq = (r: import("@playwright/test").Request) => { if (r.method() === "POST" && /\/order\/\d+\/edit/.test(r.url())) 送信 = true; };
+    this.page.on("request", onReq);
+    try { await this.登録を押す(onDialog); } finally { this.page.off("request", onReq); }
+    const 入力チェック = 送信 ? "" : await this.page.locator("#form1").evaluate((f) => Array.from((f as HTMLFormElement).querySelectorAll(":invalid"))
+      .map((e) => `${(e as HTMLInputElement).name}: ${(e as HTMLInputElement).validationMessage}`).join(" / ")).catch(() => "");
+    return { 送信, 入力チェック };
+  }
+  /** 「受注情報を登録」を押し、送信による画面の遷移（読み込み）を必ず待つ。遷移しなければ落ちる（遷移を確かめるケース用。登録を押す と違い、留まったことを許さない） */
+  async 登録して遷移する(onDialog: (m: string) => void): Promise<void> {
+    const register = this.page.locator('button[type="submit"][name="mode"][value="register"]').filter({ hasText: /^\s*受注情報を登録\s*$/ }).first();
+    await expect(register, "「受注情報を登録」").toBeVisible();
+    const off = acceptDialogs(this.page, onDialog);
+    try {
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), register.click({ timeout: 20_000 })]);
+    } finally { off(); }
+    await this.page.waitForLoadState("load");
+  }
   async お支払情報を開く(): Promise<void> {
     if (!(await this.page.locator("#order_pointPercentage").isVisible())) await this.page.locator('a[href="#paymentInfo"]').first().click({ timeout: 20_000 });
     await expect(this.page.locator("#order_pointPercentage"), "お支払情報のポイント還元率").toBeVisible();

@@ -34,6 +34,7 @@ import { loggedInMemberName, StockApprovalListPage } from "../pages/admin/stock_
 import { 会員登録する, 条件つきで申込む } from "../pages/front/m07_03_apply";
 import { ログインする } from "../pages/front/m07_net_buy";
 import { 試験管理者を用意する } from "./m07-common";
+import { まとめて買取の明細をDBで作る, 個別入力商品をDBで作る } from "./m07-db-prep";
 
 export const M0703B_ADMIN: Account = { loginId: "m0703_admin", password: "Passw0rd!M0703" };
 export const M0703B_ADMIN_NAME = "M07-03試験管理者";
@@ -156,6 +157,13 @@ export async function 在庫を入れる(browser: Browser, seedId: string, コ�
   const issue = (m: string) => reportSeedIssue(seedId, m);
   if (!本店) 本店 = await 本店の店名(browser);
   const shop = 本店;
+  // 登録の前からある行（ほかの人・前の実行の申請）の番号を控える。登録のあとに増えた行だけを、この登録の申請とみなす
+  const 前からある = await withAdminSession(browser, M0703B_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const list = new StockApprovalListPage(page);
+    await list.open(shop);
+    return new Set((await list.rowValues()).map((r) => r.id));
+  });
   const 登録者 = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     await registerStockChangeCsv(page, {
@@ -170,11 +178,11 @@ export async function 在庫を入れる(browser: Browser, seedId: string, コ�
     page.setDefaultTimeout(60_000);
     const list = new StockApprovalListPage(page);
     await list.open(shop);
-    const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === 登録者 && r.quantity === total && r.changeType.endsWith("入庫/その他"));
-    if (rows.length === 0) throw new Error(`${seedId}: 在庫編集承認一覧に、${登録者} の在庫変更CSV登録（合計 ${total}）の未承認の行が無い`);
-    const newest = rows.sort((a, b) => Number(b.id) - Number(a.id))[0];
-    if (rows.length > 1) issue(`在庫編集承認一覧に同じ条件の未承認の行が ${rows.length} 件あり、いちばん新しい行を承認した`);
-    await list.approve([newest.id], `${seedId} の在庫変更CSV登録の承認`, issue);
+    const rows = (await list.rowValues()).filter((r) => !前からある.has(r.id) && r.status === "未承認" && r.registrant === 登録者 && r.quantity === total && r.changeType.endsWith("入庫/その他"));
+    if (rows.length === 0) throw new Error(`${seedId}: 在庫編集承認一覧に、${登録者} の在庫変更CSV登録（合計 ${total}）の未承認の行が、登録のあとに増えていない`);
+    // 同じ条件の行が登録のあとに2件以上増えたときは、どれがこの登録の申請か決められない（ほかの人の申請を承認しない）ので止める
+    if (rows.length > 1) throw new Error(`${seedId}: 登録のあとに、同じ条件（${登録者}・合計 ${total}・入庫/その他）の未承認の行が ${rows.length} 件増えた。この登録の申請を一意に決められないので承認しない`);
+    await list.approve([rows[0].id], `${seedId} の在庫変更CSV登録の承認`, issue);
   });
 }
 
@@ -342,12 +350,25 @@ defineBuySeed("S-M07-03-CASE-011", {
     });
   },
 });
-defineBuySeed("S-M07-03-CASE-014", { n: "014", 保存: [{ ...承諾, 送料: "300", メモ: "編集前メモ" }], 読み替え: ["まとめて買取の明細と個別入力商品はDBで登録する定めで、画面で作れないので作っていない（選んで買取だけの買取）"] });
+/** 3区分の明細のうち、画面で作れない「まとめて買取」「個別入力商品」を、画面で作った印つきの買取にDBで1件ずつ足す（依頼者の承認 2026-11-10「印つきデータは何でも」。seeds/m07-03-c.ts と同じ作り方） */
+function 残りの2区分を足す(n: string): (b: Browser, issue: (m: string) => void, a: 作った買取) => Promise<void> {
+  return async (_b, _issue, a) => {
+    まとめて買取の明細をDBで作る(a.番号, a.メール, [{ 商品コード: 品(`M0703-${n}-BLK`), 査定価格: 100, 数量: 1, 売却: "未定" }]);
+    個別入力商品をDBで作る(a.番号, a.メール, [{ 名前: 品(`M0703-${n}-IND`), 査定金額: 200, 数量: 1, 売却: "未定" }]);
+  };
+}
+defineBuySeed("S-M07-03-CASE-014", {
+  n: "014", 保存: [{ ...承諾, 送料: "300", メモ: "編集前メモ" }], 別の商品: ["M0703-014-BLK"], 後で: 残りの2区分を足す("014"),
+  読み替え: ["3区分の明細は、選んで買取（申込みの明細）を画面で、まとめて買取 M0703-014-BLK（100×1・売却未定）と個別入力商品 M0703-014-IND（200×1・売却未定）をDBで作った（値はシード表に無いので決めた）"],
+});
 defineBuySeed("S-M07-03-CASE-016", { n: "016", 保存: [{ ...承諾, 送料: "300", メモ: "編集前メモ" }], 読み替え: ["まとめて買取の明細と個別入力商品はDBで登録する定めで、画面で作れないので作っていない（選んで買取だけの買取）"] });
 defineBuySeed("S-M07-03-CASE-019", { n: "019" });
 defineBuySeed("S-M07-03-CASE-020", { n: "020" });
 defineBuySeed("S-M07-03-CASE-021", { n: "021" });
-defineBuySeed("S-M07-03-CASE-024", { n: "024", 住所3: "神田0-0-0", 保存: [{ ...承諾, 送料: "300", メモ: "編集前メモ" }], 読み替え: ["まとめて買取の明細と個別入力商品（売却未定）はDBで登録する定めで、画面で作れないので作っていない（選んで買取の売却未定の明細だけ）"] });
+defineBuySeed("S-M07-03-CASE-024", {
+  n: "024", 住所3: "神田0-0-0", 保存: [{ ...承諾, 送料: "300", メモ: "編集前メモ" }], 別の商品: ["M0703-024-BLK"], 後で: 残りの2区分を足す("024"),
+  読み替え: ["3区分の明細（売却未定）は、選んで買取（申込みの明細）を画面で、まとめて買取 M0703-024-BLK（100×1）と個別入力商品 M0703-024-IND（200×1）をDBで作った（値はシード表に無いので決めた）"],
+});
 defineBuySeed("S-M07-03-CASE-025", { n: "025", 保存: [{ 状況: "商品到着" }, 承諾, { 身分証明書: 身分証, 状況: "振込依頼済み" }], 読み替え: ["申込み時の注文の履歴をDBで消す定めだが消していない（履歴は注文を含む4件）。ケースが確かめるのは振込失敗の履歴の件数"] });
 defineBuySeed("S-M07-03-CASE-026", { n: "026", 保存: [承諾] });
 defineBuySeed("S-M07-03-CASE-029", { n: "029", 住所3: "1-1-1", 登録番号: "T0000000000029", 保存: [{ 身分証明書: 身分証 }] });

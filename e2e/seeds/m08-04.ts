@@ -295,7 +295,7 @@ defineSeed("S-M08-04-RH-CUST-091", async (ctx) => {
 // ---- 101件（購入履歴・買取履歴の100件上限） ----
 defineSeed("S-M08-04-PURCHASE-101-READ", async (ctx) => {
   const m = await 会員を用意する(ctx, { 前半: "m0804-purchase-101-read", ...購入会員 });
-  reportCurrentSeedIssue("受注101件は画面で作れないため、DBで会員に足した（受注番号910001〜910101・入金済み・注文日時は1分間隔。受注IDは振られた番号）");
+  reportCurrentSeedIssue("受注101件は画面で作れないため、DBで会員に足した（受注番号910001〜910101・入金済み・登録日時と注文日時は1分間隔。受注IDは振られた番号）");
   受注を101件足す(m.会員ID);
 });
 defineSeed("S-M08-04-BUY-101-READ", async (ctx) => {
