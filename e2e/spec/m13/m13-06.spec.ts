@@ -5,6 +5,7 @@
  * 手順が「開始時間(From)を空にし」と書かないケースは、開始時間(From)を初期表示（画面を開いた日）のまま検索する。入っていた値は手順の注記に残す。
  */
 import { test } from "@playwright/test";
+import { 印店名 } from "../../pages/admin/m13_marked_shop";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { adminUrl, loginAdmin } from "../../lib/session";
@@ -67,7 +68,7 @@ caseTest("IT-M13-06-002", async ({ page, step, expected }) => {
   let 店舗: string[] = []; let from = "";
   await step(2, async () => { 店舗 = await list.選ばれている店舗(); from = await list.開始時間From.inputValue(); });
   await expected(async () => {
-    expect.soft(店舗, "店舗の初期値").toEqual(["新宿店"]);
+    expect.soft(店舗, "店舗の初期値").toEqual([印店名.新宿]);
     // 開始時間は日時の入力欄（例「2026-11-09T00:00」）。日付の部分を画面を開いた日と比べる
     note(`開始時間(From)の欄は日時の入力欄で、「${from}」が入っていた。日付の部分を画面を開いた日と比べた`);
     expect.soft(from.slice(0, 10), "開始時間(From)の日付（画面を開いた日）").toBe(今日());
@@ -81,7 +82,7 @@ caseTest("IT-M13-06-004", async ({ page, step, expected }) => {
   await step(2, async () => { await list.モーダルを開く(); });
   await expected(async () => {
     await expect.soft(list.モーダル, "イベント情報検索の重ねて表示する一覧").toBeVisible();
-    expect.soft(await list.モーダルで選ばれている店舗(), "モーダルの店舗の初期値").toBe("新宿店");
+    expect.soft(await list.モーダルで選ばれている店舗(), "モーダルの店舗の初期値").toBe(印店名.新宿);
     expect.soft(await list.モーダルの開催日From.inputValue(), "モーダルの開催日(From)の初期値（画面を開いた日の3か月前）").toBe(三か月前());
   });
 });
@@ -231,8 +232,8 @@ caseTest("IT-M13-06-048", async ({ page, step, expected }) => {
   let 選択肢: string[] = [];
   await step(2, async () => { 選択肢 = await list.選択肢の一覧を開く(list.店舗); });
   await expected(async () => {
-    expect.soft(選択肢, "店舗の選択肢に編集権限のある新宿店").toContain("新宿店");
-    expect.soft(選択肢, "店舗の選択肢に編集権限のない池袋店").toContain("池袋店");
+    expect.soft(選択肢, "店舗の選択肢に編集権限のある新宿店").toContain(印店名.新宿);
+    expect.soft(選択肢, "店舗の選択肢に編集権限のない池袋店").toContain(印店名.池袋);
     expect.soft(選択肢.length, "店舗の選択肢の数").toBe(2);
   });
 });
@@ -248,8 +249,8 @@ caseTest("IT-M13-06-049", async ({ page, step, expected }) => {
     note(`モーダルの店舗の選択肢（「指定なし」を除く）: ${選択肢.join("、")}`);
   });
   await expected(async () => {
-    expect.soft(選択肢, "モーダルの店舗の選択肢に編集権限のある新宿店").toContain("新宿店");
-    expect.soft(選択肢, "モーダルの店舗の選択肢に編集権限のない池袋店").toContain("池袋店");
+    expect.soft(選択肢, "モーダルの店舗の選択肢に編集権限のある新宿店").toContain(印店名.新宿);
+    expect.soft(選択肢, "モーダルの店舗の選択肢に編集権限のない池袋店").toContain(印店名.池袋);
     expect.soft(選択肢.length, "モーダルの店舗の選択肢の数").toBe(2);
   });
 });
@@ -274,7 +275,7 @@ function 申込状況で絞る(n: string, 状況: string) {
       await list.開く();
       await list.検索種別("イベント申込を検索").check();
       await list.イベント名.fill(rc(`M1306-${n}`));
-      await list.店舗を選ぶ(["新宿店"]);
+      await list.店舗を選ぶ([印店名.新宿]);
       await list.申込状況を選ぶ([状況]);
       await 開始時間の注記(list);
       await list.検索する();
@@ -296,7 +297,7 @@ caseTest("IT-M13-06-055", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.開く(); await list.検索種別("イベント申込を検索").check(); });
   await step(2, async () => {
     await list.イベント名.fill(rc("M1306-055"));
-    await list.店舗を選ぶ(["新宿店"]);
+    await list.店舗を選ぶ([印店名.新宿]);
     await list.デッキ登録有無("デッキ未登録").check();
     await 開始時間の注記(list);
   });
@@ -314,7 +315,7 @@ caseTest("IT-M13-06-057", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.開く(); await list.モーダルを開く(); });
   await step(2, async () => {
     await list.モーダルのイベント名.fill(rc("M1306-057"));
-    await list.モーダルの店舗.selectOption({ label: "新宿店" });
+    await list.モーダルの店舗.selectOption({ label: 印店名.新宿 });
     await list.日付を入れる(list.モーダルの開催日From, "2026/09/01");
     await list.日付を入れる(list.モーダルの開催日To, "2026/09/30");
     await list.モーダルで検索する();
@@ -329,7 +330,7 @@ caseTest("IT-M13-06-057", async ({ page, notes, step, expected }) => {
     expect.soft(行の数, `イベントID ${e} の行の数`).toBe(1);
     expect.soft(イベント名の欄, "イベント名の欄にイベント名（日）").toContain(イベント057.名日);
     expect.soft(イベント名の欄, "イベント名の欄にイベント名（英）").toContain(イベント057.名英);
-    expect.soft(イベント名の欄, "イベント名の欄に開催店舗").toContain("新宿店");
+    expect.soft(イベント名の欄, "イベント名の欄に開催店舗").toContain(印店名.新宿);
     expect.soft(イベント名の欄, "イベント名の欄にフォーマット").toContain(イベント057.フォーマット);
   });
 });
@@ -399,7 +400,7 @@ caseTest("IT-M13-06-064", async ({ page, step, expected }) => {
     expect.soft(rows[0]?.プレイヤー欄 ?? "", "プレイヤー名の表示").toContain(名前);
     expect.soft(rows[0]?.プレイヤー欄のリンク数, "プレイヤー名・デッキ登録状況の欄のリンクの数（リンクではないラベル）").toBe(0);
     expect.soft(rows[0]?.イベント欄 ?? "", "イベント名").toContain(イベント名064);
-    expect.soft(rows[0]?.イベント欄 ?? "", "店舗").toContain("新宿店");
+    expect.soft(rows[0]?.イベント欄 ?? "", "店舗").toContain(印店名.新宿);
     // 開催日はシードで読み替えた日（シード表の 2026-09-10 の年だけを実行した日以後へずらした日）
     const 開催日 = 読み替えた開催日("2026-09-10 10:00").slice(0, 10).replace(/-/g, "/");
     if (開催日 !== "2026/09/10") note(`期待結果の開催日「2026年9月10日」は、シードで読み替えた開催日「${開催日}」として確かめた`);
@@ -425,7 +426,7 @@ caseTest("IT-M13-06-068", async ({ page, notes, step, expected }) => {
     await list.開く();
     await list.開始時間From.fill("");
     await list.イベント名.fill(rc("M1306-068"));
-    await list.店舗を選ぶ(["池袋店"]);
+    await list.店舗を選ぶ([印店名.池袋]);
     await list.検索種別("デッキ登録を検索").check();
     await list.検索する();
   });
@@ -445,7 +446,7 @@ function 開始時間を空にして申込状況で絞る(n: string, 状況: str
     await step(2, async () => {
       await list.開始時間From.fill("");
       await list.イベント名.fill(rc(`M1306-${n}`));
-      await list.店舗を選ぶ(["新宿店"]);
+      await list.店舗を選ぶ([印店名.新宿]);
       await list.申込状況を選ぶ([状況]);
     });
     await step(3, async () => { await list.検索する(); });
@@ -467,7 +468,7 @@ caseTest("IT-M13-06-071", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     await list.開始時間From.fill("");
     await list.イベント名.fill(rc("M1306-071"));
-    await list.店舗を選ぶ(["新宿店"]);
+    await list.店舗を選ぶ([印店名.新宿]);
     await list.デッキ登録有無("登録デッキあり").check();
   });
   await step(3, async () => { await list.検索する(); });
