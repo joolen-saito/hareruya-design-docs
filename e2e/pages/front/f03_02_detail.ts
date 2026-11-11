@@ -55,6 +55,10 @@ export class FrontDetail {
   入荷通知のボタン_規格(classId: string): Locator { return this.page.locator(`button[data-productclass="${classId}"]`); }
   get まとめて入荷通知(): Locator { return this.page.locator("#bulk_restock_notice"); }
   get お気に入り(): Locator { return this.page.locator("#add_favorite"); }
+  /** SNSでシェアする欄の「X」「LINE」のリンク（表示名は「Xでシェア」「LINEでシェア」） */
+  シェアのリンク(先: "X" | "LINE"): Locator {
+    return this.page.locator(".p-hareruya-product-detail__share a.p-hareruya-product-detail__share-link", { has: this.page.locator(`img[alt="${先}"]`) });
+  }
 
   /** ボタンの見えている文言（「入荷通知」「通知待ち」の、表示中の方） */
   async 見えている文言(button: Locator): Promise<string> {

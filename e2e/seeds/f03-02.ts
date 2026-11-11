@@ -142,6 +142,9 @@ function defineBrowserSeed(seedId: string): void {
   defineSeed(seedId, async () => { /* 作るものは無い */ });
 }
 defineBrowserSeed("S-F03-02-BROWSER-003");
+// 014・016: 新しいブラウザは X・LINE にもログインしていない
+defineBrowserSeed("S-F03-02-BROWSER-014");
+defineBrowserSeed("S-F03-02-BROWSER-016");
 defineBrowserSeed("S-F03-02-BROWSER-010");
 defineBrowserSeed("S-F03-02-BROWSER-019");
 defineBrowserSeed("S-F03-02-BROWSER-021");
