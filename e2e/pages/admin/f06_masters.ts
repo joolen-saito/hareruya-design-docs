@@ -74,8 +74,7 @@ export async function setTempMember(page: Page, 有効: boolean): Promise<boolea
   const p = new ShopBasicPage(page);
   await p.open();
   if ((await p.有効か("仮会員")) === 有効) return false;
-  await p.トグルを("仮会員", 有効);
-  await p.押して保存を確かめる(`店舗基本設定の仮会員機能を${有効 ? "有効" : "無効"}にする`);
+  await p.入れて保存する(`店舗基本設定の仮会員機能を${有効 ? "有効" : "無効"}にする`, () => p.トグルを("仮会員", 有効));
   return true;
 }
 export async function readTempMember(page: Page): Promise<boolean> {
@@ -103,8 +102,7 @@ export async function setRememberMe(page: Page, 有効: boolean): Promise<boolea
   const p = new ShopBasicPage(page);
   await p.open();
   if ((await p.有効か("自動ログイン")) === 有効) return false;
-  await p.トグルを("自動ログイン", 有効);
-  await p.押して保存を確かめる(`店舗基本設定のログイン状態の保持を${有効 ? "有効" : "無効"}にする`);
+  await p.入れて保存する(`店舗基本設定のログイン状態の保持を${有効 ? "有効" : "無効"}にする`, () => p.トグルを("自動ログイン", 有効));
   return true;
 }
 export async function readRememberMe(page: Page): Promise<boolean> {

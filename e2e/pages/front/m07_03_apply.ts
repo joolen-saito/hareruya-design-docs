@@ -42,16 +42,15 @@ export async function 会員登録する(page: Page, v: 登録する会員): Pro
   await f("address][pref").selectOption({ label: v.都道府県 });
   await f("address][addr01").fill(v.住所1);
   await f("address][addr02").fill(v.住所2);
-  if (v.住所3 !== undefined) {
-    if ((await f("address][addr03").count()) === 0) throw new Error("会員情報登録画面に住所3の欄が無い");
-    await f("address][addr03").fill(v.住所3);
-  }
+  // 住所3の欄は、国が日本以外のときだけ会員情報登録画面に出る（アプリのテンプレート Entry/index.twig）。
+  // 欄が無ければここでは入れず、呼び出し側が管理画面の会員登録編集で入れる（seeds/m07-03-b.ts の 会員を用意する）
+  if (v.住所3 !== undefined && (await f("address][addr03").count()) > 0) await f("address][addr03").fill(v.住所3);
   await f("tel][tel01").fill(v.電話[0]);
   await f("tel][tel02").fill(v.電話[1]);
   await f("tel][tel03").fill(v.電話[2]);
   await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.getByRole("button", { name: "同意して確認画面へ" }).click()]);
   await page.waitForLoadState("load");
-  const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+  const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error, .c-hareruya-form-input__field-error--server").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   if (errors.length) throw new Error(`会員「${v.姓} ${v.名}」の会員情報登録で入力エラー: ${errors.join(" / ")}`);
   const register = page.locator('button[name="mode"][value="complete"]');
   await expect(register, "確認画面の「登録する」").toBeVisible({ timeout: OPEN });

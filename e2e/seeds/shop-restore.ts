@@ -23,10 +23,7 @@ async function 本店の基本設定を読む(browser: Browser): Promise<控え>
 async function 控えへ戻す(browser: Browser, 元: 控え): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    const p = new ShopBasicPage(page);
-    await p.open();
-    await p.全部書く(元);
-    await p.押して保存を確かめる("本店の店舗基本設定を元の値へ戻す");
+    await new ShopBasicPage(page).控えへ戻して保存する(元, "本店の店舗基本設定を元の値へ戻す");
   });
 }
 async function 控えと同じか(browser: Browser, 元: 控え): Promise<boolean> {
@@ -42,9 +39,9 @@ export async function 本店の基本設定を控えて書き換える(browser: 
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const p = new ShopBasicPage(page);
-    await p.open();
-    for (const [k, val] of Object.entries(v)) await p.入れる(k, val);
-    if (トグルを無効) for (const t of 七つのトグル) await p.トグルを(t, false);
-    await p.押して保存を確かめる(`${seedId} 店舗基本設定の保存`);
+    await p.入れて保存する(`${seedId} 店舗基本設定の保存`, async () => {
+      for (const [k, val] of Object.entries(v)) await p.入れる(k, val);
+      if (トグルを無効) for (const t of 七つのトグル) await p.トグルを(t, false);
+    });
   });
 }

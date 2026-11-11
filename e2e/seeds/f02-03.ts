@@ -24,10 +24,11 @@ import path from "node:path";
 import { SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
-import { rc } from "../lib/run_marker";
+import { rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
-import { withAdminSession } from "../lib/session";
+import { Account, withAdminSession } from "../lib/session";
+import { ensureMember } from "../pages/admin/member";
 import { ensureBranch, 支店の入力 } from "../pages/admin/f02_03_store";
 import { カート商品の定義, カート用商品を作る, 作った商品, 印つきの商品の在庫を0にする } from "../pages/admin/f02_03_cart_setup";
 import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
@@ -108,12 +109,25 @@ function 控える(seedId: string, notes: Notes, made: 作った商品[], 割当
   }
 }
 
+/** 支店Aの在庫を入れる管理者（支店Aだけを編集できる。承認は別の管理者）。決まった印で1度だけ作って使い回す */
+const 支店A在庫登録者: Account = { loginId: rcFixed("f0203_branch_stock").toLowerCase(), password: "Passw0rd!F0203BS" };
+async function 支店A在庫登録者を用意する(page: import("@playwright/test").Page): Promise<void> {
+  await ensureMember(page, {
+    名前: rcFixed("F02-03支店A在庫登録者"), 所属店舗: 支店A.店名, ログインID: 支店A在庫登録者.loginId, メールアドレス: `${支店A在庫登録者.loginId}@example.test`,
+    パスワード: 支店A在庫登録者.password, 権限: "システム管理者", デフォルト検索表示店舗: 支店A.店名, 編集可能店舗: [支店A.店名],
+  });
+}
+
 type カートの商品 = { 定義: Omit<カート商品の定義, "商品コード"> & { コード: string }; 数量: number };
 
 function defineCartSeed(seedId: string, items: カートの商品[], opt: { 割当?: Record<string, number>; 後で?: (made: 作った商品[], issue: (m: string) => void) => void } = {}): void {
   defineSeed(seedId, { needs: ["S-F02-03-STORE"] }, async ({ browser, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
-    const made = await カート用商品を作る(browser, seedId, items.map((i) => ({ ...i.定義, 商品コード: rc(i.定義.コード) })), issue);
+    // 支店Aの商品詳細は支店Aの在庫を見るので、在庫は支店Aに入れる
+    const 支店AのID = notes.get("〔店舗ID-F0203-共有A〕");
+    const made = await カート用商品を作る(browser, seedId, items.map((i) => ({ ...i.定義, 商品コード: rc(i.定義.コード) })), issue,
+      { 店舗ID: 支店AのID, 登録者: 支店A在庫登録者, 登録者を用意する: 支店A在庫登録者を用意する });
+    issue(`在庫数は、カートへ入れる支店A（${支店A.店名}・店舗ID ${支店AのID}）に入れた（シード表は在庫の店舗を決めていない。支店の商品詳細は、その支店の在庫で数量の欄を出す）`);
     const cart = await 支店のゲストカートを作る(browser, seedId, 支店A.支店URL, items.map((i, k) => ({ 商品ID: made[k].商品ID, 数量: i.数量 })));
     const 合計 = items.reduce((a, i) => a + i.数量, 0);
     if (cart.商品数 !== 合計) throw new Error(`${seedId}: カートへ入れたあとの支店トップのカートの商品数が ${cart.商品数}（${合計} のはず）`);
