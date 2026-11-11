@@ -1,0 +1,532 @@
+/**
+ * エビデンスの画像に印を描く処理のうち、ブラウザの中で動かす関数（lib/annotate.ts から使う）。
+ *
+ * ここの関数は Playwright の evaluate でブラウザへ送るので、外の変数・関数を使わない（引数だけで完結させる）。
+ *
+ *   prepareInPage / restoreInPage   撮る直前に画面を整え（デバッグの表示を隠す、全体を撮るときは固定の表示を外し、
+ *                                   見えていない部品が撮影中に写り込まないようにする）、撮ったら元に戻す。ケースの画面で動く。
+ *   rectsOfElements                 確かめた要素の位置（画面の座標。iframe の中なら外の画面の座標に直す）
+ *   findByValue                     画面の要素でない確かめの値を、画面の中でただ1つの要素として探す
+ *   renderComposite                 撮った画像に、赤い枠・赤い文字・上の帯を重ねる。別の作業用の画面で動く（ケースの画面には描かない）
+ */
+
+export type Rect = { x: number; y: number; w: number; h: number };
+
+export type PrepareOpts = {
+  /** 全体を撮る（fullPage）。固定の表示を外し、見えていない表示を撮影中も見えないままにする */
+  full: boolean;
+  /** 隠すもの（デバッグの表示）。セレクタだけで決まるもの */
+  debugSelectors: string[];
+  /** 隠すもの（デバッグの表示）。同じ作りの部品と見分けるため、文言で決めるもの */
+  debugTexts: { selector: string; text: string }[];
+  /** 撮る間だけ当てる CSS（検索パネルの写り込みを止める など） */
+  css: string;
+  /** サーバーの内部の情報（例外の画面・サーバーのパス）の目印。隠しても見えていれば、撮らない */
+  leakPatterns: string[];
+  /** ツールバーより後ろに足された、例外の画面の目印（ツールバーより後ろにあるときだけ隠す） */
+  afterToolbarTexts: string[];
+};
+
+export type PrepareResult = {
+  sx: number; sy: number; dpr: number; vw: number; vh: number;
+  /** 画面を覆う大きな固定の表示（開いたダイアログ・モーダル）があるので、全体でなく見えている範囲を撮る */
+  forceViewport: boolean;
+  /** 隠したもの（エビデンスの注記用） */
+  hidden: string[];
+  /** 隠しても見えている、サーバーの内部の情報（あれば撮らない） */
+  leak?: string;
+};
+
+/**
+ * 撮る直前に画面を整える。元に戻すための控えは window に置き、restoreInPage で戻す。
+ *
+ * 全体を撮る（Chromium の captureBeyondViewport）と、撮る間だけ画面の幅の条件（@media）が一度外れてまた当たる。
+ * そのとき、見えないように opacity・visibility を transition で切り替えている部品（フロントの詳細検索のパネル など）が、
+ * 一瞬見える状態から消えていく途中で写る。撮る直前に見えていない部品は、撮る間 transition を止めて見えないままにする。
+ */
+export function prepareInPage(o: PrepareOpts): PrepareResult {
+  type Saved = { el: HTMLElement; css: string | null };
+  const w = window as unknown as { __e2eShot?: { style?: HTMLStyleElement; saved: Saved[] } };
+  // Chromium は element.style で変えた style 属性を遅れて書き戻すので、読んで書き戻しを済ませてから消す（そうしないと style="" が残る）
+  const back = (x: Saved) => { x.el.getAttribute("style"); if (x.css === null) x.el.removeAttribute("style"); else x.el.setAttribute("style", x.css); };
+  if (w.__e2eShot) {
+    // 前の撮影の戻し忘れ（例外など）があれば、先に戻す
+    for (const x of w.__e2eShot.saved.reverse()) back(x);
+    for (const sh of (w.__e2eShot as { sheets?: CSSStyleSheet[] }).sheets ?? []) sh.disabled = false;
+    w.__e2eShot.style?.remove();
+  }
+  const st: { style?: HTMLStyleElement; saved: Saved[] } = { saved: [] };
+  w.__e2eShot = st;
+  const save = (el: HTMLElement) => { if (!st.saved.some((x) => x.el === el)) st.saved.push({ el, css: el.getAttribute("style") }); };
+  const hidden: string[] = [];
+  const visible = (e: Element) => {
+    const r = e.getBoundingClientRect();
+    const cs = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.01;
+  };
+  const valid = o.debugSelectors.filter((s) => { try { document.querySelector(s); return true; } catch { return false; } });
+  if (valid.some((sel) => Array.from(document.querySelectorAll(sel)).some(visible))) hidden.push("デバッグの表示");
+  for (const t of o.debugTexts) {
+    let els: HTMLElement[] = [];
+    try { els = Array.from(document.querySelectorAll<HTMLElement>(t.selector)); } catch { continue; }
+    for (const el of els) {
+      if (!(el.textContent ?? "").includes(t.text) || !visible(el)) continue;
+      save(el);
+      el.style.setProperty("display", "none", "important");
+      hidden.push("デバッグの表示");
+    }
+  }
+  // 開発環境のサーバーが、応答を送ったあとの処理（プロファイラの記録）で落ちると、例外の画面（システムエラーの画面と、
+  // サーバーのパス・ソースを含む Symfony の例外の画面）を HTML の後ろに書き足す。ブラウザはそれを body の末尾（ツールバーの後ろ）に置く。
+  // ツールバーより後ろにある、その目印を含む body の直下の要素を隠し、書き足された style も止める。
+  const toolbar = document.querySelector("[id^='sfwdt'], .sf-toolbar");
+  const after = (e: Node) => !!toolbar && !!(toolbar.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) && !toolbar.contains(e);
+  if (toolbar && document.body) {
+    for (const child of Array.from(document.body.children) as HTMLElement[]) {
+      if (!after(child)) continue;
+      const t = child.textContent ?? "";
+      if (child.tagName === "STYLE" || (child.tagName === "LINK" && (child as HTMLLinkElement).rel === "stylesheet")) {
+        if (/exception|sf-|trace/i.test(t) || child.tagName === "LINK") {
+          const sh = (child as HTMLStyleElement).sheet;
+          if (sh && !sh.disabled) { sh.disabled = true; (st as { sheets?: CSSStyleSheet[] }).sheets = [...((st as { sheets?: CSSStyleSheet[] }).sheets ?? []), sh]; }
+        }
+        continue;
+      }
+      if ([...o.leakPatterns, ...o.afterToolbarTexts].some((x) => t.includes(x)) && visible(child)) {
+        save(child);
+        child.style.setProperty("display", "none", "important");
+        hidden.push("デバッグの表示");
+      }
+    }
+  }
+  const style = document.createElement("style");
+  style.setAttribute("data-e2e-evidence", "1");
+  style.textContent = `${valid.length ? `${valid.join(",\n")} { display: none !important; }\n` : ""}${o.css}`;
+  (document.head ?? document.documentElement).appendChild(style);
+  st.style = style;
+  const vw = innerWidth, vh = innerHeight;
+  let forceViewport = false;
+  if (o.full) {
+    const fixed: { el: HTMLElement; r: DOMRect; sticky: boolean }[] = [];
+    for (const el of Array.from(document.body?.querySelectorAll<HTMLElement>("*") ?? [])) {
+      const cs = getComputedStyle(el);
+      // 見えていない部品は、撮る間も見えないままにする（上の説明）
+      if (cs.transitionDuration.split(",").some((d) => parseFloat(d) > 0) && (cs.visibility === "hidden" || Number(cs.opacity) <= 0.01)) {
+        save(el);
+        el.style.setProperty("transition", "none", "important");
+        el.style.setProperty("visibility", "hidden", "important");
+        continue;
+      }
+      if (cs.position !== "fixed" && cs.position !== "sticky") continue;
+      if (!visible(el)) continue;
+      // 固定の表示の中の固定の表示は、外側を動かせば付いてくる
+      let inner = false;
+      for (let a = el.parentElement; a; a = a.parentElement) { const p = getComputedStyle(a).position; if (p === "fixed" || p === "sticky") { inner = true; break; } }
+      if (inner) continue;
+      const r = el.getBoundingClientRect();
+      if (cs.position === "fixed" && r.width * r.height > vw * vh * 0.5 && Number(cs.opacity) > 0.05) { forceViewport = true; continue; }
+      fixed.push({ el, r, sticky: cs.position === "sticky" });
+    }
+    if (!forceViewport) {
+      const docH = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+      for (const f of fixed) {
+        save(f.el);
+        if (f.sticky) { f.el.style.setProperty("position", "static", "important"); continue; }
+        // 上に付く表示はページの頭に、下に付く表示はページの終わりに置く（途中に貼り付いて値を隠さない）
+        const atBottom = f.r.top > vh / 2;
+        const wantTop = atBottom ? docH - (vh - f.r.top) : f.r.top;
+        const wantLeft = f.r.left + scrollX;
+        const s = f.el.style;
+        s.setProperty("position", "absolute", "important");
+        s.setProperty("top", "0px", "important");
+        s.setProperty("left", "0px", "important");
+        s.setProperty("right", "auto", "important");
+        s.setProperty("bottom", "auto", "important");
+        s.setProperty("box-sizing", "border-box", "important");
+        s.setProperty("width", `${f.r.width}px`, "important");
+        s.setProperty("height", `${f.r.height}px`, "important");
+        s.setProperty("margin", "0", "important");
+        s.setProperty("transform", "none", "important");
+        s.setProperty("transition", "none", "important");
+        const r0 = f.el.getBoundingClientRect();
+        s.setProperty("top", `${wantTop - (r0.top + scrollY)}px`, "important");
+        s.setProperty("left", `${wantLeft - (r0.left + scrollX)}px`, "important");
+      }
+    }
+  }
+  // 隠したあとも、サーバーの内部の情報が見えていないか（見えていれば撮らない）
+  let leak: string | undefined;
+  const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n && !leak; n = walker.nextNode()) {
+    const t = n.nodeValue ?? "";
+    const hitp = o.leakPatterns.find((x) => t.includes(x));
+    if (hitp && n.parentElement && visible(n.parentElement)) leak = hitp;
+  }
+  return { sx: scrollX, sy: scrollY, dpr: devicePixelRatio || 1, vw, vh, forceViewport, hidden: [...new Set(hidden)], leak };
+}
+
+export function restoreInPage(): void {
+  const w = window as unknown as { __e2eShot?: { style?: HTMLStyleElement; saved: { el: HTMLElement; css: string | null }[]; sheets?: CSSStyleSheet[] } };
+  const st = w.__e2eShot;
+  if (!st) return;
+  for (const sh of st.sheets ?? []) sh.disabled = false;
+  // style 属性は、撮る前の文字のまま戻す（無かったものは消す）
+  // Chromium は element.style で変えた style 属性を遅れて書き戻すので、読んで書き戻しを済ませてから消す（そうしないと style="" が残る）
+  for (const x of st.saved.reverse()) { x.el.getAttribute("style"); if (x.css === null) x.el.removeAttribute("style"); else x.el.setAttribute("style", x.css); }
+  st.style?.remove();
+  delete w.__e2eShot;
+}
+
+/** 画面の「読込中」の表示・読み込み途中の画像が無いか（撮る前に待つ） */
+export function settledInPage(o: { loading: string[]; ignore: string[] }): boolean {
+  const ignored = (e: Element) => o.ignore.some((sel) => { try { return !!e.closest(sel); } catch { return false; } });
+  const vis = (e: Element) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.01 && !ignored(e); };
+  for (const sel of o.loading) { try { if (Array.from(document.querySelectorAll(sel)).some(vis)) return false; } catch { /* 飛ばす */ } }
+  const walker = document.createTreeWalker(document.body ?? document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const t = (n.nodeValue ?? "").trim();
+    if (t.length > 12 || !/^(読込中|読み込み中|ロード中|Loading)[.…・]*$/i.test(t)) continue;
+    const el = n.parentElement;
+    if (el && !el.closest("[data-e2e-evidence]") && vis(el)) return false;
+  }
+  for (const img of Array.from(document.images)) {
+    if (!img.complete && img.loading !== "lazy" && vis(img)) {
+      const r = img.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < innerHeight * 3) return false;
+    }
+  }
+  return true;
+}
+
+export type ElementInfo = { rects: (Rect | null)[]; cross: boolean; options?: { texts: string[]; selected: string[] } };
+
+/** 確かめた要素の位置（いまの画面の座標）。見えない要素は null。iframe が別の出どころで座標を直せないときは cross */
+export function rectsOfElements(els: Element[]): ElementInfo {
+  const out: (Rect | null)[] = [];
+  let cross = false;
+  let options: ElementInfo["options"];
+  for (const e0 of els.slice(0, 30)) {
+    // 選択肢（option）は、選択欄（select）を囲む
+    const e = e0.tagName === "OPTION" || e0.tagName === "OPTGROUP" ? (e0.closest("select") ?? e0) : e0;
+    if (e.tagName === "SELECT" && !options) {
+      const s = e as HTMLSelectElement;
+      options = { texts: Array.from(s.options).map((x) => x.text.replace(/\s+/g, " ").trim()), selected: Array.from(s.selectedOptions).map((x) => x.text.replace(/\s+/g, " ").trim()) };
+    }
+    const cs = getComputedStyle(e);
+    const r = e.getBoundingClientRect();
+    if (cs.display === "none" || cs.visibility === "hidden" || r.width < 1 || r.height < 1) { out.push(null); continue; }
+    let x1 = r.left, y1 = r.top, x2 = r.right, y2 = r.bottom;
+    // はみ出しを隠す枠（overflow）の外は見えないので切る
+    for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+      const s = getComputedStyle(a);
+      if (s.overflowX !== "visible" || s.overflowY !== "visible") {
+        const ar = a.getBoundingClientRect();
+        if (s.overflowX !== "visible") { x1 = Math.max(x1, ar.left); x2 = Math.min(x2, ar.right); }
+        if (s.overflowY !== "visible") { y1 = Math.max(y1, ar.top); y2 = Math.min(y2, ar.bottom); }
+      }
+      if (s.position === "fixed") break;
+    }
+    if (x2 - x1 < 1 || y2 - y1 < 1) { out.push(null); continue; }
+    let ox = 0, oy = 0;
+    try {
+      let w: Window = window;
+      while (w !== w.top) {
+        const fe = w.frameElement as HTMLElement | null;
+        if (!fe) throw new Error("cross");
+        const fr = fe.getBoundingClientRect();
+        const fs = getComputedStyle(fe);
+        ox += fr.left + fe.clientLeft + parseFloat(fs.paddingLeft || "0");
+        oy += fr.top + fe.clientTop + parseFloat(fs.paddingTop || "0");
+        w = w.parent;
+      }
+    } catch {
+      cross = true;
+    }
+    out.push({ x: x1 + ox, y: y1 + oy, w: x2 - x1, h: y2 - y1 });
+  }
+  return { rects: out, cross, options };
+}
+
+export type ValuePred = { kind: "eq" | "inc"; s: string } | { kind: "options"; items: string[] };
+
+/** 値を表示している要素を、画面の中でただ1つに絞れたときだけ、その位置を返す（2つ以上・0なら null） */
+export function findByValue(preds: ValuePred[]): ({ rect: Rect; options?: { texts: string[]; selected: string[] } } | null)[] {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const vis = (e: Element) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none"; };
+  const all = Array.from(document.body?.querySelectorAll("*") ?? []).filter((e) => !["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "OPTION", "OPTGROUP"].includes(e.tagName));
+  const textOf = new Map<Element, string>();
+  const tx = (e: Element) => {
+    let t = textOf.get(e);
+    if (t === undefined) {
+      t = e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement ? norm(e.value) : e instanceof HTMLSelectElement ? norm(e.selectedOptions[0]?.text ?? "") : norm(e.textContent ?? "");
+      textOf.set(e, t);
+    }
+    return t;
+  };
+  const rectOf = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
+  return preds.map((p) => {
+    if (p.kind === "options") {
+      const hits = Array.from(document.querySelectorAll("select")).filter((s) => {
+        if (!vis(s)) return false;
+        const texts = Array.from(s.options).map((o) => norm(o.text));
+        const vals = Array.from(s.options).map((o) => o.value);
+        return p.items.every((i) => texts.includes(norm(i)) || vals.includes(i));
+      });
+      if (hits.length !== 1) return null;
+      const s = hits[0];
+      return { rect: rectOf(s), options: { texts: Array.from(s.options).map((o) => norm(o.text)), selected: Array.from(s.selectedOptions).map((o) => norm(o.text)) } };
+    }
+    const want = norm(p.s);
+    if (!want) return null;
+    const match = (e: Element) => {
+      const raw = e.textContent ?? "";
+      if (!(e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement) && raw.length > want.length * 4 + 200) return false;
+      const t = tx(e);
+      return p.kind === "eq" ? t === want : t.includes(want);
+    };
+    const cands = all.filter((e) => match(e) && !Array.from(e.children).some((c) => match(c)) && vis(e));
+    // 見た目の文字（隠れた子を除く）でも合うものだけ
+    const ok = cands.filter((e) => {
+      if (e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement || e instanceof HTMLSelectElement) return true;
+      const t = norm((e as HTMLElement).innerText ?? "");
+      return p.kind === "eq" ? t === want : t.includes(want);
+    });
+    return ok.length === 1 ? { rect: rectOf(ok[0]) } : null;
+  });
+}
+
+export type FramePlan = { rects: Rect[]; lines: { text: string; fail: boolean }[]; sub?: string[] };
+export type BandLine = { text: string; kind: "check" | "fail" | "meta" | "dialog" | "scene" };
+export type RenderInput = { src: string; dpr: number; frames: FramePlan[]; band: BandLine[] };
+
+/** 撮った画像に印を重ねる（作業用の画面で動く）。描き終えた大きさ（CSS の px）を返す */
+export async function renderComposite(inp: RenderInput): Promise<{ w: number; h: number; overflow: number }> {
+  const RED = "#e60012";
+  const FONT = '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans CJK JP","Noto Sans JP","Yu Gothic","Meiryo",sans-serif';
+  document.documentElement.style.cssText = "margin:0;padding:0;background:#fff";
+  document.body.style.cssText = "margin:0;padding:0;background:#fff";
+  const img = new Image();
+  img.src = inp.src;
+  await img.decode();
+  const W = img.naturalWidth / inp.dpr, H = img.naturalHeight / inp.dpr;
+  const root = document.createElement("div");
+  root.id = "root";
+  root.style.cssText = `position:relative;width:${W}px;background:#fff;font-family:${FONT};`;
+  document.body.appendChild(root);
+  const band = document.createElement("div");
+  root.appendChild(band);
+  const stage = document.createElement("div");
+  stage.style.cssText = `position:relative;width:${W}px;height:${H}px;overflow:hidden`;
+  img.style.cssText = `display:block;width:${W}px;height:${H}px`;
+  stage.appendChild(img);
+  root.appendChild(stage);
+
+  // 空いている所（色の変化が少ない所）を探すための、細かい升目ごとの込み具合
+  const C = 4;
+  const gw = Math.ceil(W / C), gh = Math.ceil(H / C);
+  const sat = new Float64Array((gw + 1) * (gh + 1));
+  // 暗い所（ヘッダーの帯など）。白い札を載せると、そこにある表示を覆い隠して見えるので避ける
+  const satDark = new Float64Array((gw + 1) * (gh + 1));
+  try {
+    const cv = document.createElement("canvas");
+    cv.width = Math.ceil(W); cv.height = Math.ceil(H);
+    const g = cv.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0, W, H);
+    const data = g.getImageData(0, 0, cv.width, cv.height).data;
+    for (let cy = 0; cy < gh; cy++) {
+      for (let cx = 0; cx < gw; cx++) {
+        let mn = 255, mx = 0, sum = 0, cnt = 0;
+        for (let y = cy * C; y < Math.min(cv.height, cy * C + C); y++) {
+          for (let x = cx * C; x < Math.min(cv.width, cx * C + C); x++) {
+            const i = (y * cv.width + x) * 4;
+            const l = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+            if (l < mn) mn = l;
+            if (l > mx) mx = l;
+            sum += l; cnt++;
+          }
+        }
+        const busy = mx - mn > 24 ? 1 : 0;
+        sat[(cy + 1) * (gw + 1) + cx + 1] = busy + sat[cy * (gw + 1) + cx + 1] + sat[(cy + 1) * (gw + 1) + cx] - sat[cy * (gw + 1) + cx];
+        const dark = cnt && sum / cnt < 150 ? 1 : 0;
+        satDark[(cy + 1) * (gw + 1) + cx + 1] = dark + satDark[cy * (gw + 1) + cx + 1] + satDark[(cy + 1) * (gw + 1) + cx] - satDark[cy * (gw + 1) + cx];
+      }
+    }
+  } catch { /* 読めなければ、込み具合は 0 として扱う */ }
+  const busy = (r: Rect) => area(sat, r) + area(satDark, r) * 0.3;
+  const area = (t: Float64Array, r: Rect) => {
+    const x1 = Math.max(0, Math.floor(r.x / C)), y1 = Math.max(0, Math.floor(r.y / C));
+    const x2 = Math.min(gw, Math.ceil((r.x + r.w) / C)), y2 = Math.min(gh, Math.ceil((r.y + r.h) / C));
+    if (x2 <= x1 || y2 <= y1) return 0;
+    const s = t[y2 * (gw + 1) + x2] - t[y1 * (gw + 1) + x2] - t[y2 * (gw + 1) + x1] + t[y1 * (gw + 1) + x1];
+    return s / ((x2 - x1) * (y2 - y1));
+  };
+  const hit = (a: Rect, b: Rect, m = 0) => a.x < b.x + b.w + m && b.x < a.x + a.w + m && a.y < b.y + b.h + m && b.y < a.y + a.h + m;
+  const inside = (r: Rect) => r.x >= 2 && r.y >= 2 && r.x + r.w <= W - 2 && r.y + r.h <= H - 2;
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("width", String(W));
+  svg.setAttribute("height", String(H));
+  svg.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;overflow:visible";
+  stage.appendChild(svg);
+
+  // 枠: 要素の外側に描く（要素の文字・境界を隠さない）。画像の端では内側に寄せて、線が切れないようにする
+  const SW = 3, GAP = 2;
+  type F = { boxes: Rect[]; U: Rect; plan: FramePlan };
+  const frames: F[] = [];
+  for (const fp of inp.frames) {
+    const boxes: Rect[] = [];
+    for (const r of fp.rects) {
+      const x1 = Math.max(SW / 2, r.x - GAP - SW / 2), y1 = Math.max(SW / 2, r.y - GAP - SW / 2);
+      const x2 = Math.min(W - SW / 2, r.x + r.w + GAP + SW / 2), y2 = Math.min(H - SW / 2, r.y + r.h + GAP + SW / 2);
+      if (x2 - x1 < 2 || y2 - y1 < 2) continue;
+      boxes.push({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+    }
+    if (!boxes.length) continue;
+    const ux1 = Math.min(...boxes.map((b) => b.x)), uy1 = Math.min(...boxes.map((b) => b.y));
+    const ux2 = Math.max(...boxes.map((b) => b.x + b.w)), uy2 = Math.max(...boxes.map((b) => b.y + b.h));
+    frames.push({ boxes, U: { x: ux1, y: uy1, w: ux2 - ux1, h: uy2 - uy1 }, plan: fp });
+  }
+  const obstacles: Rect[] = frames.flatMap((f) => f.boxes.map((b) => ({ x: b.x - SW / 2, y: b.y - SW / 2, w: b.w + SW, h: b.h + SW })));
+  for (const f of frames) {
+    for (const b of f.boxes) {
+      const r = document.createElementNS(svgNS, "rect");
+      r.setAttribute("x", String(b.x)); r.setAttribute("y", String(b.y));
+      r.setAttribute("width", String(b.w)); r.setAttribute("height", String(b.h));
+      r.setAttribute("rx", "2");
+      r.setAttribute("fill", "none"); r.setAttribute("stroke", RED); r.setAttribute("stroke-width", String(SW));
+      svg.appendChild(r);
+    }
+  }
+
+  // 文字の札: 赤い文字。読めるように、下地は白（少し透ける）
+  const makeLabel = (fp: FramePlan, maxW: number) => {
+    const d = document.createElement("div");
+    d.style.cssText = `position:absolute;left:0;top:0;max-width:${maxW}px;box-sizing:border-box;padding:3px 7px 4px;background:rgba(255,255,255,0.93);`
+      + `border:1px solid ${RED};border-radius:3px;color:${RED};font-size:13px;line-height:1.45;font-weight:600;white-space:normal;word-break:break-all;visibility:hidden`;
+    for (const l of fp.lines) {
+      // 不合格は「期待結果：…／」と「実行結果：…」を2行に分けて読みやすくする（文の形は「期待結果：…／実行結果：…」のまま）
+      for (const part of l.text.split(/(?<=／)(?=実行結果：)/)) { const p = document.createElement("div"); p.textContent = part; if (l.fail) p.style.fontWeight = "700"; d.appendChild(p); }
+    }
+    for (const s of fp.sub ?? []) { const p = document.createElement("div"); p.textContent = s; p.style.cssText = "font-weight:500;font-size:12px"; d.appendChild(p); }
+    stage.appendChild(d);
+    return d;
+  };
+  const placed: Rect[] = [];
+  const overflow: { n: number; f: F }[] = [];
+  const order = [...frames].sort((a, b) => a.U.y - b.U.y || a.U.x - b.U.x);
+  const GAPL = 6;
+  for (const f of order) {
+    const U = f.U;
+    let best: { r: Rect; score: number; el: HTMLDivElement; far: boolean } | undefined;
+    // 1行で収まるならその幅（折り返さない）、長ければ 440・300・220 px で折り返す
+    const natural = (() => { const el = makeLabel(f.plan, 4000); el.style.whiteSpace = "nowrap"; const w0 = el.offsetWidth + 2; el.remove(); return w0; })();
+    const widths = [...new Set([...(natural <= Math.min(640, W - 8) ? [natural] : []), Math.min(440, W - 8), Math.min(300, W - 8), Math.min(220, W - 8)])];
+    // 自分の枠の中の、空いている所（右寄せ）。表の行のように、横にも上下にも置けない枠のため
+    const own = f.boxes[0];
+    // ほかの枠の要素そのもの（枠の線は除く）。隣り合う行の枠は線が重なるので、線までは避けない
+    const others = frames.filter((g) => g !== f).flatMap((g) => g.boxes.map((x) => ({ x: x.x + GAP + SW / 2, y: x.y + GAP + SW / 2, w: x.w - 2 * (GAP + SW / 2), h: x.h - 2 * (GAP + SW / 2) })));
+    const okInside = (r: Rect) => inside(r) && r.x >= own.x + SW + 2 && r.y >= own.y + 1 && r.x + r.w <= own.x + own.w - SW - 2 && r.y + r.h <= own.y + own.h - 1
+      && !others.some((o) => hit(r, o, 0)) && !placed.some((p) => hit(r, p, 4)) && busy(r) < 0.02;
+    const tried: HTMLDivElement[] = [];
+    const ok = (r: Rect) => inside(r) && !obstacles.some((o) => hit(r, o, 1)) && !placed.some((p) => hit(r, p, 4));
+    for (const [wi, mw] of widths.entries()) {
+      const el = makeLabel(f.plan, mw);
+      tried.push(el);
+      const w = el.offsetWidth, h = el.offsetHeight;
+      const clampY = (y: number) => Math.min(Math.max(2, y), H - h - 2);
+      const clampX = (x: number) => Math.min(Math.max(2, x), W - w - 2);
+      const cands: [number, number][] = [
+        [U.x + U.w + GAPL, clampY(U.y)],
+        [U.x + U.w + GAPL, clampY(U.y + U.h / 2 - h / 2)],
+        [clampX(U.x), U.y + U.h + GAPL],
+        [clampX(U.x + U.w - w), U.y + U.h + GAPL],
+        [clampX(U.x), U.y - h - GAPL],
+        [clampX(U.x + U.w - w), U.y - h - GAPL],
+        [U.x - w - GAPL, clampY(U.y)],
+        [U.x - w - GAPL, clampY(U.y + U.h / 2 - h / 2)],
+      ];
+      cands.forEach(([x, y], i) => {
+        const r = { x, y, w, h };
+        if (!ok(r)) return;
+        const score = busy(r) * 10 + i * 0.03 + wi * 0.4;
+        if (!best || score < best.score) best = { r, score, el, far: false };
+      });
+      const ins: [number, number][] = [[own.x + own.w - SW - 6 - w, own.y + own.h / 2 - h / 2], [own.x + own.w - SW - 6 - w, own.y + SW + 3], [own.x + own.w - SW - 6 - w, own.y + own.h - h - SW - 3]];
+      for (const [x, y] of ins) {
+        const r = { x, y, w, h };
+        if (!okInside(r)) continue;
+        const score = 0.6 + wi * 0.4;
+        if (!best || score < best.score) best = { r, score, el, far: false };
+      }
+    }
+    // すぐ横（または枠の中）が文字・表示に掛かるなら、近くの空いている所に置いて線で結ぶ。空いている所が無ければ、すぐ横の一番ましな所
+    const CLEAN = 0.03;
+    const near = best as { r: Rect; score: number; el: HTMLDivElement; far: boolean } | undefined;
+    if (!near || busy(near.r) > CLEAN) {
+      let far: typeof near;
+      for (const el of tried) {
+        const w = el.offsetWidth, h = el.offsetHeight;
+        for (let dy = -600; dy <= 600; dy += 8) {
+          for (let dx = -600; dx <= 600; dx += 8) {
+            const r = { x: U.x + dx, y: U.y + dy, w, h };
+            if (!ok(r) || busy(r) > CLEAN) continue;
+            const cx = Math.max(0, Math.max(U.x - (r.x + r.w), r.x - (U.x + U.w)));
+            const cy = Math.max(0, Math.max(U.y - (r.y + r.h), r.y - (U.y + U.h)));
+            const score = Math.hypot(cx, cy) / 40 + busy(r) * 10 + h / 100;
+            if (!far || score < far.score) far = { r, score, el, far: true };
+          }
+        }
+      }
+      best = far ?? near;
+    }
+    for (const t of tried) if (t !== best?.el) t.remove();
+    if (!best) { overflow.push({ n: overflow.length + 1, f }); continue; }
+    const b = best;
+    b.el.style.left = `${b.r.x}px`;
+    b.el.style.top = `${b.r.y}px`;
+    b.el.style.visibility = "visible";
+    placed.push(b.r);
+    // 札が枠から離れたら、線で結ぶ
+    const px = Math.min(Math.max(U.x + U.w / 2, b.r.x), b.r.x + b.r.w), py = Math.min(Math.max(U.y + U.h / 2, b.r.y), b.r.y + b.r.h);
+    const qx = Math.min(Math.max(px, U.x), U.x + U.w), qy = Math.min(Math.max(py, U.y), U.y + U.h);
+    if (Math.hypot(px - qx, py - qy) > GAPL + 3) {
+      const ln = document.createElementNS(svgNS, "line");
+      ln.setAttribute("x1", String(qx)); ln.setAttribute("y1", String(qy));
+      ln.setAttribute("x2", String(px)); ln.setAttribute("y2", String(py));
+      ln.setAttribute("stroke", RED); ln.setAttribute("stroke-width", "2");
+      svg.appendChild(ln);
+    }
+  }
+  // 置き場の無い札は、枠に番号を付けて、上の帯に書く
+  const num = (n: number) => (n <= 20 ? String.fromCharCode(0x2460 + n - 1) : `(${n})`);
+  const bandLines = [...inp.band];
+  for (const o of overflow) {
+    const U = o.f.U;
+    const tag = document.createElement("div");
+    tag.textContent = num(o.n);
+    tag.style.cssText = `position:absolute;min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:11px;background:${RED};color:#fff;font-size:14px;line-height:22px;text-align:center;font-weight:700`;
+    stage.appendChild(tag);
+    const tw = tag.offsetWidth;
+    const x = Math.min(Math.max(2, U.x), W - tw - 2);
+    const y = U.y - 24 >= 2 ? U.y - 24 : Math.min(Math.max(2, U.y + 4), H - 24);
+    tag.style.left = `${x}px`;
+    tag.style.top = `${y}px`;
+    o.f.plan.lines.forEach((l, i) => bandLines.push({ text: `${i === 0 ? num(o.n) : "　"}${l.text}`, kind: l.fail ? "fail" : "check" }));
+    for (const s of o.f.plan.sub ?? []) bandLines.push({ text: `　${s}`, kind: "meta" });
+  }
+  if (bandLines.length) {
+    band.style.cssText = `box-sizing:border-box;width:${W}px;padding:8px 12px 9px;background:#fff;border-bottom:3px solid ${RED};`;
+    for (const l of bandLines) {
+      const p = document.createElement("div");
+      p.textContent = l.text;
+      p.style.cssText = l.kind === "scene" ? "color:#111;font-size:14px;line-height:1.55;font-weight:700;word-break:break-all"
+        : l.kind === "meta"
+        ? "color:#333;font-size:12.5px;line-height:1.55;word-break:break-all"
+        : `color:${RED};font-size:14px;line-height:1.55;font-weight:${l.kind === "fail" ? 700 : 600};word-break:break-all`;
+      band.appendChild(p);
+    }
+  }
+  await document.fonts.ready;
+  return { w: W, h: root.offsetHeight, overflow: overflow.length };
+}

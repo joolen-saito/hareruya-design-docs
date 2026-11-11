@@ -27,5 +27,7 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], acceptDownloads: true, locale: "ja-JP" } }],
+  // --lang=ja-JP: 日付の入力欄（input type=date）の表示はブラウザの起動時の言語に従う（locale では変わらない）。
+  // 無いと「10/27/2026」「mm/dd/yyyy」と英語の形で写る（M12-09）。locale は navigator.language・Accept-Language 用
+  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], acceptDownloads: true, locale: "ja-JP", launchOptions: { args: ["--lang=ja-JP"] } } }],
 });
