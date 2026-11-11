@@ -23,6 +23,8 @@ import { registerGoodsCsv } from "./m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId, readLanguageIds } from "./m03_23_seed_products";
 import { searchStockByCode } from "./m04_02_rc_stock";
 import { assignCardOnProductEdit } from "./product_card_assign";
+import { CardsetDetailPage } from "./m14_08_cardset_detail";
+import { MtgMasterPage } from "./f03_03_masters";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "./stock_edit";
 
 export type Issue = (m: string) => void;
@@ -50,6 +52,8 @@ export type カードの属性 = {
   イラストレーター?: string;
   /** 詳細情報の件数（省略は1件。同じカードの別の版の商品を作るとき2件以上） */
   詳細数?: number;
+  /** 詳細情報ごとの Foil（詳細数の並び。省略は Foil の値） */
+  詳細のFoil?: ("なし" | "通常" | "特殊")[];
 };
 
 let cardSeq = 0;
@@ -133,7 +137,7 @@ export async function 属性つきカードを登録する(page: Page, v: カー
     await pick("rarity", "レアリティ", v.レアリティ);
     await pick("cardLayout", "レイアウト");
     await pick("promotion", "プロモ種別");
-    await det.locator('select[name$="[foilFlg]"]').selectOption({ label: v.Foil ?? "なし" });
+    await det.locator('select[name$="[foilFlg]"]').selectOption({ label: v.詳細のFoil?.[k] ?? v.Foil ?? "なし" });
     await det.locator('select[name$="[frameFlg]"]').selectOption({ label: v.フレーム ?? "通常" });
     if (v.イラストレーター) await pick("illustrator", "イラストレーター", v.イラストレーター);
   }
@@ -167,6 +171,10 @@ export type 索引の商品 = {
   カテゴリID?: string;
   タグID?: string;
   カード?: カードの属性;
+  /** 既に登録したカードの詳細情報を「カード指定 >」で紐づける（同じカードの商品を何件も作るとき。カード とは同時に使わない） */
+  既存のカード?: { カード名: string; カード詳細ID: string; カードID: string };
+  /** 商品登録編集画面のカードセット（選択肢の値＝カードセットID） */
+  カードセットID?: string;
   セール?: boolean;
   高額商品コード?: string;
   在庫?: Partial<Record<店, number>>;
@@ -232,17 +240,19 @@ export async function 索引の商品を作る(browser: Browser, what: string, i
     issue(`${what}: グッズ商品CSVの購入グループ名称は既存の購入グループ、そのほか正本が定めない列（買取価格100・原価単価10・サイズ1・重量1）は試験用の値を入れた`);
     for (const it of items) {
       const productId = await openProductEditByCode(page, it.商品コード);
-      const card = cards.get(it.商品コード);
+      const card = cards.get(it.商品コード) ?? it.既存のカード;
       if (card) {
         await assignCardOnProductEdit(page, {
-          productId, cardNameJp: it.カード!.カード名, cardDetailId: card.カード詳細ID, productNameJp: it.商品名, productNameEn: it.商品名,
+          productId, cardNameJp: it.カード?.カード名 ?? it.既存のカード!.カード名, cardDetailId: card.カード詳細ID, productNameJp: it.商品名, productNameEn: it.商品名,
         }, (m) => issue(`${what}: ${it.商品コード}: ${m}`));
       }
+      if (it.カードセットID) await 商品のカードセットを選ぶ(page, productId, it.カードセットID, `${what}: ${it.商品コード}`, issue);
       // 取込で作られた規格（状態ニアミント）を選ぶ（シード表: 「状態ニアミント・日本語の規格（取り込みで作られた規格）の行を開き」）
       const rows = await classRowsFromProductEdit(page, productId);
       const nm = rows.filter((r) => r.状態 === "NM" || r.状態.includes("ニアミント"));
       if (nm.length !== 1) throw new Error(`${what}: ${it.商品コード} の取込で作られたニアミントの商品規格が1件に決まらない: ${JSON.stringify(rows)}`);
-      await 規格を公開する(page, productId, nm[0].商品規格ID, { セール: it.セール, 高額商品コード: it.高額商品コード }, `${what}: ${it.商品コード}`, issue);
+      // 取込で公開になっていて、セール・高額商品コードも入れないなら、保存し直さない（時間を減らす）
+      if (nm[0].公開状態 !== "公開" || it.セール !== undefined || it.高額商品コード !== undefined) await 規格を公開する(page, productId, nm[0].商品規格ID, { セール: it.セール, 高額商品コード: it.高額商品コード }, `${what}: ${it.商品コード}`, issue);
       made.set(it.商品コード, { 商品ID: productId, 商品規格ID: nm[0].商品規格ID, ...(card ? { カードID: card.カードID, カード詳細ID: card.カード詳細ID } : {}) });
     }
   });
@@ -294,4 +304,48 @@ export async function 店舗に入庫する(browser: Browser, items: { 商品コ
     }
   });
   issue(`${what}: 在庫は ${items.map((i) => `${i.商品コード}（${i.店舗}）${i.数}`).join("、")} を入庫し、別の管理者が承認した（在庫変動理由「結合試験」・仕入単価0）`);
+}
+
+/** 商品登録編集画面でカードセットを選び（割引率が未選択なら先頭）、「商品を登録」を押す */
+export async function 商品のカードセットを選ぶ(page: Page, productId: string, cardsetId: string, what: string, issue: Issue): Promise<void> {
+  await page.goto(adminUrl(`/product/product/${productId}/edit`));
+  await page.waitForLoadState("load");
+  const form = page.locator("form#form1");
+  await expect(form, `${what}: 商品登録編集画面`).toBeVisible();
+  const discount = form.locator('select[name="admin_product[Discount]"]');
+  if ((await discount.count()) && !(await discount.inputValue())) issue(`${what}: 割引率は選択肢の先頭の「${await 先頭を選ぶ(discount, `${what}: 割引率`)}」を選んだ`);
+  const sel = form.locator('select[name="admin_product[Cardset]"]');
+  await expect(sel, `${what}: カードセットの欄`).toHaveCount(1);
+  // 画面の部品（select2）が元の選択欄を隠すことがあるので、元の選択欄を直接選ぶ
+  await sel.selectOption(cardsetId, { force: true });
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "load" }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click(),
+  ]);
+  for (const w of await expectSaved(page, `${what}: カードセットの登録`)) issue(`${what}: 警告「${w}」`);
+  await expect(page.locator('form#form1 select[name="admin_product[Cardset]"]'), `${what}: 保存後のカードセット`).toHaveValue(cardsetId);
+}
+
+/** カードセット詳細(登録)画面でカードセットを登録し、カードセットIDを返す（名前・略称・リリース日は呼ぶ側が決める） */
+export async function カードセットを登録する(page: Page, v: { 名: string; 略称: string; リリース日: string }, what: string): Promise<string> {
+  const p = new CardsetDetailPage(page);
+  await p.登録画面を開く();
+  await p.入力する({ 名日: v.名, 名英: v.名, 略称: v.略称, リリース日: v.リリース日 });
+  return p.登録して控える(what);
+}
+
+/** MTGマスターデータ管理のイラストレーターに、英語名の行があれば使い、無ければ足す（日本語名も同じ名前）。IDを返す */
+export async function イラストレーターを用意する(page: Page, 名: string, what: string, issue: Issue): Promise<string> {
+  const m = new MtgMasterPage(page);
+  await m.open("illustrator");
+  const hit = (await m.rows()).filter((r) => r.英語名 === 名);
+  if (hit.length > 1) throw new Error(`${what}: イラストレーター「${名}」が ${hit.length} 行ある（1行のはず）`);
+  if (hit.length === 1) return hit[0].id;
+  await m.fillNewRow({ 英語名: 名, 日本語名: 名, 並び順: await m.nextSortNo() });
+  for (const w of await m.save(`${what}: イラストレーター「${名}」の登録`)) issue(w);
+  await m.open("illustrator");
+  const added = (await m.rows()).filter((r) => r.英語名 === 名);
+  if (added.length !== 1) throw new Error(`${what}: イラストレーター「${名}」を登録して ${added.length} 行になった`);
+  issue(`${what}: 共通のマスタにイラストレーター「${名}」が無かったので1行足した（次からはこれを使う）`);
+  return added[0].id;
 }

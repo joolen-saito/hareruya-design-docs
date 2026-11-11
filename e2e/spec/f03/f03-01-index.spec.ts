@@ -12,6 +12,7 @@ import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { FrontProductList, 店舗の入口 } from "../../pages/front/f03_01_product_list";
+import { FrontDetailSearch } from "../../pages/front/f03_03_detail_search";
 import "../../seeds/f03-01";
 import { F0301の商品ID } from "../../seeds/f03-01-index";
 
@@ -169,5 +170,87 @@ caseTest("IT-F03-01-013", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect(結果, "指定した5条件をすべて持つ FILTER-ALL-013 だけが出る（1条件だけ違う比較商品5件は出ない）").toEqual([notes.get("〔商品レコードID-F0301-013〕")]);
+  });
+});
+
+caseTest("IT-F03-01-009", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const search = new FrontDetailSearch(page);
+  let 結果: string[] = [];
+  await step(1, async () => {
+    await search.openProductList(店舗の入口.本店);
+    const 押したもの = await search.詳細検索を押す();
+    if (押したもの !== "商品一覧の詳細検索ボタン") note("固定のヘッダーが商品一覧の中の「詳細検索」ボタンを覆って押せなかったため、画面上部の「詳細検索」ボタンを押した");
+    await expect(search.モーダル, "商品詳細検索モーダル（開いた状態）").toHaveClass(/is-visible/);
+  });
+  await step(2, async () => {
+    const 欄 = search.項目("カードセット");
+    if ((await 欄.count()) === 0) {
+      throw new Error("商品詳細検索のモーダルにカードセットの入力欄が無く、カードセット「SET-F0301-009」を指定できない（手順を画面で行えない）");
+    }
+    await search.選択欄で選ぶ(欄.locator("select").first(), rc("SET-F0301-009"), "カードセット");
+    await search.選択肢を選ぶ("レアリティ", "神話レア");
+    await search.検索する();
+    await list.結果を待つ();
+    結果 = await 商品IDの(list);
+  });
+  await expected(async () => {
+    expect(結果, "カードセット SET-F0301-009 かつ神話レアの商品 FILTER-ALL-009 だけが出る").toEqual([notes.get("〔商品レコードID-F0301-009〕")]);
+  });
+});
+
+caseTest("IT-F03-01-015", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  let 結果: string[] = [];
+  await step(1, async () => {
+    expect(await list.openCategory(店舗の入口.本店, notes.get("〔カテゴリレコードID-F0301-015B〕")), "レアリティカテゴリ「神話レア」の商品一覧の応答").toBeLessThan(400);
+    結果 = await 商品IDの(list);
+  });
+  await expected(async () => {
+    expect.soft(結果, "親カテゴリ SET-F0301-015 と神話レアの両方に当たる FILTER-ALL-015 だけが出る").toEqual([notes.get("〔商品レコードID-F0301-015〕")]);
+    expect.soft(結果, "親カテゴリの神話レアでない FILTER-ALL-015-C1 は出ない").not.toContain(F0301の商品ID("S-F03-01-FILTER-015", "FILTER-ALL-015-C1"));
+    expect.soft(結果, "親カテゴリに属さない神話レアの FILTER-ALL-015-C2 は出ない").not.toContain(F0301の商品ID("S-F03-01-FILTER-015", "FILTER-ALL-015-C2"));
+  });
+});
+
+caseTest("IT-F03-01-030", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const seedId = "S-F03-01-SORT-030";
+  let 並び: string[] = [];
+  await step(1, async () => {
+    expect(await list.openCategory(店舗の入口.本店, notes.get("〔カテゴリレコードID-F0301-030〕")), "発売日順確認カテゴリの商品一覧の応答").toBeLessThan(400);
+    await list.並び順を選ぶ("発売日順");
+    await list.描画を待つ();
+    await list.結果を待つ();
+    expect(await list.選ばれている並び順(), "選ばれている並び順").toContain("発売日順");
+    const OLD1 = F0301の商品ID(seedId, "F0301-030-OLD1");
+    並び = (await list.カードを読む()).map((c) => (c.商品ID === OLD1 ? `${c.商品ID}:${c.言語 || "JP"}` : c.商品ID));
+    note("カテゴリの商品一覧を開いてから、並び順のタブの「発売日順」を押した");
+  });
+  await expected(async () => {
+    const id = (c: string) => F0301の商品ID(seedId, c);
+    const 旧 = [{ c: "F0301-030-OLD1", id: id("F0301-030-OLD1") }, { c: "F0301-030-OLD2", id: id("F0301-030-OLD2") }].sort((a, b) => Number(b.id) - Number(a.id));
+    const 期待 = [id("F0301-030-NEW"), ...旧.flatMap((o) => (o.c === "F0301-030-OLD1" ? [`${o.id}:JP`, `${o.id}:EN`] : [o.id])), id("F0301-030-NONE")];
+    expect(並び, "リリース日の新しいカードセットの商品が先、同じリリース日は商品IDの降順で同じ商品はJP・ENの順、カードセット未指定の商品が最後").toEqual(期待);
+  });
+});
+
+caseTest("IT-F03-01-049", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const seedId = "S-F03-01-GROUP-049";
+  let グループ: string[] = [];
+  await step(1, async () => {
+    expect(await list.openCategory(店舗の入口.本店, notes.get("〔カテゴリレコードID-F0301-049〕")), "グルーピング確認カテゴリの商品一覧の応答").toBeLessThan(400);
+  });
+  await step(2, async () => {
+    グループ = (await list.カードを読む()).map((c) => `${c.商品ID}:${c.言語}:${c.行.map((r) => r.状態).join("/")}`);
+    note(`表示された商品グループ（商品ID:言語:状態）: ${グループ.join("、")}`);
+  });
+  await expected(async () => {
+    const p1 = F0301の商品ID(seedId, "F0301-049-P1-NM");
+    const p2 = F0301の商品ID(seedId, "F0301-049-P2-NM");
+    expect.soft(グループ.length, "商品グループは合計4組").toBe(4);
+    expect.soft(グループ.filter((g) => g.startsWith(`${p1}:`)).length, "F0301-049-P1 は、同じ組の2規格が1つにまとまり、言語だけ・高額商品コードだけが違う規格が別の組で、合計3組").toBe(3);
+    expect.soft(グループ.filter((g) => g.startsWith(`${p2}:`)).length, "商品IDだけが違う F0301-049-P2 は別の1組").toBe(1);
   });
 });
