@@ -1,6 +1,7 @@
 /** 日別・月別集計 集計一覧表示（日次 /analysis/summary/daily・月次 /analysis/summary/monthly）の操作。セレクタはここだけに書く。 */
 import { expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
+import { CSVを読む } from "./m07_buy";
 
 export class SummaryPage {
   readonly 検索枠: Locator;
@@ -82,6 +83,16 @@ export class SummaryPage {
     const chunks: Buffer[] = [];
     for await (const chunk of await d.createReadStream()) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     return { fileName: d.suggestedFilename(), 先頭: Buffer.concat(chunks).subarray(0, 3) };
+  }
+
+  /** CSVダウンロードのリンクを押し、ダウンロードしたCSVの中身（見出し・行）を読む。ダウンロードされなければ null */
+  async CSVを取得する(): Promise<{ fileName: string; 見出し: string[]; 行: Record<string, string>[] } | null> {
+    const download = this.page.waitForEvent("download", { timeout: 60_000 }).catch(() => null);
+    await this.page.locator("#result_list_main__csv_menu").click({ timeout: 20_000 });
+    const d = await download;
+    if (!d) return null;
+    const csv = await CSVを読む(d);
+    return { fileName: d.suggestedFilename(), 見出し: csv.見出し, 行: csv.行 };
   }
 
   /** 各店舗のチェック状態 */
