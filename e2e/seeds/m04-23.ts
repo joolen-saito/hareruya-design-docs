@@ -18,7 +18,8 @@
  * - 承認権限なしの権限: 権限管理の表で「承認権限」のチェックが外れている既存の権限を使う（権限のマスターに行を足さない）。
  * - 在庫の入庫: 正本の「在庫変更CSV登録」の代わりに、在庫検索一覧から開く在庫編集で、同じ入庫/その他・試験データ準備・増減数・
  *   仕入単価で登録し、別の承認者が在庫編集承認一覧で承認する（M04-02・M04-21 のシードと同じ部品）。
- * - 受信箱: 開発環境に試験用の受信箱が無い。受信メールを確かめないケース（013〜015・041・045・046・075・078・081）は、受信箱の用意を省く。
+ * - 受信箱: 開発環境のメールの受け口（E2E_MAIL_URL）を読む。承認通知先のメールアドレスは正本の値のまま（承認通知先のメンバーは作り直さないので、
+ *   実行の印を付けない）。受信メールを確かめるケース（016・082）は、操作の前に控えたメールの番号より後に、そのアドレスへ届いたメールだけを数える。
  * - パスワード: 画面の入力規則（半角の英字と数字を含む半角の記号・英数字）に合わない正本のパスワードは、規則に合う代わりの値で登録する。
  */
 import fs from "node:fs";
@@ -251,6 +252,8 @@ type CaseSpec = {
   unknown?: string[];
   /** ケース専用の承認通知先のメンバー（試験店舗A（M04-23）・在庫部に読み替えた所属・システム管理者） */
   approver?: { 名前: string; email: string; login: string };
+  /** 承認通知先が2名のケース（082）の、2人目 */
+  approver2?: { 名前: string; email: string; login: string };
   /** ケース専用の管理者（060・061） */
   admin?: { label: string; login: string; canonPassword: string; substitute: string };
   csv: { file: string; kind: "split" | "join"; rows: string[][] };
@@ -276,6 +279,9 @@ export type M0423CaseData = {
   csvPath: string;
   csvFile: string;
   approver?: string;
+  approver2?: string;
+  /** 承認通知先のメールアドレス（承認通知先が2名のときは2人分） */
+  approverMails: string[];
   admin?: Account;
 };
 const caseData = new Map<string, M0423CaseData>();
@@ -324,12 +330,13 @@ function defineCase(seedId: string, spec: CaseSpec): void {
         what: `${seedId} のグッズ商品CSV登録`, fileName: `${seedId}-goods.csv`, categoryId, onIssue: issue,
         lines: spec.products.map((p) => ({ 商品コード: codes.get(p.code)!, 商品名: nameOf(p), 基準価格: "100", 販売価格: "100", 買取価格: p.buy ?? "10" })),
       });
-      if (spec.approver) {
+      for (const ap of [spec.approver, spec.approver2]) {
+        if (!ap) continue;
         await ensureMemberWithDept(page, {
-          名前: spec.approver.名前, ログインID: spec.approver.login, メールアドレス: spec.approver.email, パスワード: "Passw0rd!M0423Nt",
+          名前: ap.名前, ログインID: ap.login, メールアドレス: ap.email, パスワード: "Passw0rd!M0423Nt",
           権限: "システム管理者", 所属店舗ID: m.A.id, 所属: m.在庫部, デフォルト検索表示店舗ID: m.A.id, 編集可能店舗ID: [m.A.id],
         });
-        issue(`承認通知先「${spec.approver.名前}」の所属店舗・編集可能店舗は ${m.A.店名}、所属は「${m.在庫部}」（在庫部の読み替え）。試験用の受信箱の用意は省いた（開発環境に無い。このケースは受信メールを確かめない）`);
+        issue(`承認通知先「${ap.名前}」の所属店舗・編集可能店舗は ${m.A.店名}、所属は「${m.在庫部}」（在庫部の読み替え）。メールアドレスは ${ap.email}（受信メールは、ケースが操作の前に控えたメールの番号より後に届いたものだけを数えて、受信メール0件に代える）`);
       }
       if (spec.admin) {
         const password = passwordOk(spec.admin.canonPassword) ? spec.admin.canonPassword : spec.admin.substitute;
@@ -379,7 +386,8 @@ function defineCase(seedId: string, spec: CaseSpec): void {
     fs.writeFileSync(csvPath, [head.join(","), ...body].join("\n") + "\n", "utf8");
     if (spec.storeLabel) notes.set(spec.storeLabel, store.id);
     caseData.set(spec.caseNo, {
-      store, csvPath, csvFile: spec.csv.file, approver: spec.approver?.名前,
+      store, csvPath, csvFile: spec.csv.file, approver: spec.approver?.名前, approver2: spec.approver2?.名前,
+      approverMails: [spec.approver?.email, spec.approver2?.email].filter((x): x is string => !!x),
       code: (c) => codes.get(c) ?? c,
       name: (n) => names.get(n) ?? n,
       admin,
@@ -394,6 +402,7 @@ const r = (s: string) => s.split(",");
 const apr1 = (caseNo: string) => ({ 名前: `承認一郎-${caseNo}`, email: `approver1-${caseNo}@example.test`, login: `m0423_apr1_${caseNo}` });
 const dpm = (caseNo: string) => ({ 名前: `承認通知先M0423-${caseNo}`, email: `dpm0423-${caseNo}@example.test`, login: `m0423_dpm_${caseNo}` });
 const sp = (): Prod[] => [{ code: "410001", ec: 100 }, { code: "410002" }];
+const dpmAB = (caseNo: string, x: "a" | "b", 呼び名: "甲" | "乙") => ({ 名前: `承認通知先${呼び名}M0423-${caseNo}`, email: `dpm0423-${caseNo}-${x}@example.test`, login: `m0423_dpm_${caseNo}${x}` });
 const jp = (): Prod[] => [{ code: "420001" }, { code: "420002", sm: 100 }];
 
 // ---- 編集不可の店舗（試験店舗B（M04-23）） ----
@@ -419,6 +428,7 @@ defineCase("S-M04-23-CASE-033", { caseNo: "033", storeLabel: "〔店舗ID-M0423-
 // ---- 開発者ツールで値を書き換える ----
 defineCase("S-M04-23-CASE-036", { noStoreId: "999999", caseNo: "036", storeLabel: "〔店舗ID-M0423-036〕", store: "A", products: sp(), csv: split("split_ok-036.csv", r("410001,10,410002,10")) });
 defineCase("S-M04-23-CASE-037", { noStoreId: "999999", caseNo: "037", storeLabel: "〔店舗ID-M0423-037〕", store: "A", products: jp(), csv: join("join_ok-037.csv", r("420001,10,420002,2,10")) });
+defineCase("S-M04-23-CASE-016", { caseNo: "016", storeLabel: "〔店舗ID-M0423-016〕", store: "A", products: sp(), approver: apr1("016"), csv: split("split_ok-016.csv", r("410001,10,410002,10")) });
 defineCase("S-M04-23-CASE-038", { caseNo: "038", storeLabel: "〔店舗ID-M0423-038〕", store: "A", products: sp(), csv: split("split_ok-038.csv", r("410001,10,410002,10")) });
 
 // ---- 255文字の商品コード・数量の下限 ----
@@ -480,6 +490,10 @@ for (const n of ["076", "077"]) {
     csv: join(`M0423-${n}-join-2src.csv`, r(`M0423-${n}-A,10,M0423-${n}-B,2,10`), r(`M0423-${n}-A,10,M0423-${n}-C,2,20`)),
   });
 }
+defineCase("S-M04-23-DPS-082", {
+  caseNo: "082", storeLabel: "〔店舗ID-M0423-082〕", store: "A", approver: dpmAB("082", "a", "甲"), approver2: dpmAB("082", "b", "乙"),
+  products: [{ code: "M0423-082-A", ec: 100 }, { code: "M0423-082-B" }], csv: split("M0423-082-split-ok.csv", r("M0423-082-A,10,M0423-082-B,10")),
+});
 defineCase("S-M04-23-DPS-078", {
   caseNo: "078", storeLabel: "〔店舗ID-M0423-078〕", store: "A", approver: dpm("078"),
   products: [{ code: "M0423-078-A", ec: 10 }, { code: "M0423-078-B" }], csv: split("M0423-078-split-eq.csv", r("M0423-078-A,10,M0423-078-B,10")),

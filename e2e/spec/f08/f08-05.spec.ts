@@ -4,17 +4,20 @@
  * - 店舗は、ケースごとの店舗の代わりに F08-05 で共通の試験店舗（支店URL itf0805pd003）を使う（seeds/f08-05.ts の読み替え）。
  *   手順の店舗識別名「itf0805cNNN」「itf0805cbNNN」「itf0805pdNNN」は、この店舗の支店URLとして読む。
  * - 申込者の姓とメールアドレスの前半には実行の印を付ける（「店舗の査定申込み」は、この店舗の、印つきの姓の申込みとして数える）。
- * - 受信箱を確かめるケース（029・037〜043・045・083・085）は実装していない（開発環境にメールの受信箱が無い・共有の設定を書き換える）。
+ * - 受信箱は開発環境のメールの受け口（E2E_MAIL_URL）で読む。操作の前に控えたメールの番号より後に、申込者の（実行の印つきの）メールアドレスへ
+ *   届いたメールだけを数える（ほかの人のメールを拾わない）。029・042・043・045・083 を実装した。
+ * - 実装しない: 037〜041（共有のメールテンプレート・基本情報の送信元などを書き換える）・085（共有の仮会員設定を無効にする）。
  */
 import { Page, test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
-import { BASE_URL } from "../../config/env";
+import { BASE_URL, SETUP_ADMIN } from "../../config/env";
+import { mailIds, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
 import * as db from "../../db/f08_05";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
 import { ステータス変更履歴, 会員IDで検索する, 履歴の行 } from "../../pages/admin/f08_05_otc_detail";
 import { openEditFromResult, resultRow, searchCustomer } from "../../pages/admin/f06_customer";
-import { 会員登録編集の値, 先頭の件名を開く, 検索結果の会員名, 送信履歴を開く, 配信履歴の行 } from "../../pages/admin/f08_05_member";
+import { 会員登録編集の値, 先頭の件名を開く, 先頭の送信日, 検索結果の会員名, 送信履歴を開く, 配信履歴の行 } from "../../pages/admin/f08_05_member";
 import { MemberApplyPage } from "../../pages/front/f08_05_apply";
 import { OtcApplyPage, 申込入力, 申込者 } from "../../pages/front/f08_05_confirm";
 import {
@@ -1147,4 +1150,116 @@ caseTest("IT-F08-05-074", async ({ page, notes, step, expected }) => {
     expect.soft(履歴[0]?.ステータス ?? "", "申込で作成された履歴の行のステータス").not.toBe("");
   });
   note("別のブラウザセッションは、同じブラウザのクッキーを全て消して始め直して代えた（画面のキャプチャを1つのセッションに残すため）。管理者の権限は、正本が定める細かな権限の代わりにシステム管理者にした。店舗は再実行で同じものを使う");
+});
+
+// ================= 受信メールの確認（開発環境のメールの受け口） =================
+
+const メールの注記 = (mail: string) =>
+  `${店舗の読み替え}。メールアドレスは正本の値の前半に実行の印を付けた値（${mail}）。受信箱は、操作の前に控えたメールの番号より後にこのアドレスへ届いたメールだけを数えた（受信履歴を0件にする代わり）`;
+
+/** 管理画面の会員検索から、メールアドレスの会員の登録編集画面 → 送信履歴を開く（手順の一つ） */
+async function 会員の送信履歴を開く(c: CaseCtx, mail: string): Promise<void> {
+  await c.page.context().clearCookies();
+  await loginAdmin(c.page, SETUP_ADMIN);
+  await c.page.goto(adminUrl("/customer"));
+  await c.page.waitForLoadState("load");
+  await searchCustomer(c.page, mail);
+  await openEditFromResult(c.page, mail);
+  await 送信履歴を開く(c.page);
+}
+
+caseTest("IT-F08-05-029", async (c) => {
+  const who = 申込者の("029", { 姓の頭: "拒否", 名: "対象" });
+  const mail = 申込メール("f0805-029");
+  const 控え = await mailIds();
+  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
+  let 届いた: Awaited<ReturnType<typeof 待ってから数える>> = [];
+  await c.step(n, async () => { 届いた = await 待ってから数える(mail, 控え, 20_000); });
+  await c.expected(async () => {
+    expect(届いた.length, `メールアドレス ${mail} 宛の受信メールの件数（確認メールが届いていない）`).toBe(0);
+  });
+  note(`${メールの注記(mail)}。ブラックリストの氏名は ${拒否の氏名("029")}。届かないことは、確定のあと20秒待ってから数えて確かめた`);
+});
+
+caseTest("IT-F08-05-042", async (c) => {
+  const who = 申込者の("042");
+  const mail = 申込メール("f0805-042");
+  const 控え = await mailIds();
+  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
+  let m: Awaited<ReturnType<typeof 届くのを待つ>> | undefined;
+  await c.step(n, async () => { m = await 届くのを待つ(mail, 控え); });
+  await c.expected(async () => {
+    expect(m, "確認メールが届いた").toBeDefined();
+    expect.soft(m!.本文, "確認メールの本文（申込者の姓）").toContain(who.姓);
+    expect.soft(m!.本文, "確認メールの本文（申込者の名）").toContain("太郎");
+    expect.soft(m!.本文, "確認メールの本文（会員登録を完了させるURL）").toMatch(/https?:\/\/[^\s"'<>]+\/entry\/activate\/[^\s"'<>]+/);
+  });
+  note(`${メールの注記(mail)}。会員登録を完了させるURLは、本登録の画面のアドレス（…/entry/activate/…）として確かめた。姓は正本の「査定F0805-042」に実行の印を付けた値（${who.姓}）`);
+});
+
+caseTest("IT-F08-05-043", async (c) => {
+  const mail = 申込メール("f0805-043");
+  const 控え = await mailIds();
+  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: 申込者の("043"), メール: mail });
+  let m: Awaited<ReturnType<typeof 届くのを待つ>> | undefined;
+  await c.step(n, async () => { m = await 届くのを待つ(mail, 控え); });
+  let 履歴 = { 件名: "", 本文: "" };
+  await c.step(n + 1, async () => {
+    await 会員の送信履歴を開く(c, mail);
+    履歴 = await 先頭の件名を開く(c.page);
+  });
+  await c.expected(async () => {
+    expect(m, "確認メールが届いた").toBeDefined();
+    expect.soft(履歴.件名, "メール配信履歴の件名が受信した確認メールの件名と同じ").toBe(m!.件名);
+    expect.soft(本文の比べ用(履歴.本文), "メール配信履歴の本文が受信した確認メールの本文と同じ（空白・改行を除いて比べた）").toBe(本文の比べ用(m!.本文));
+  });
+  note(`${メールの注記(mail)}。手順7の「DBで…配信履歴を開く」は、管理画面の会員登録編集の「送信履歴」の件名リンクを開いて読んだ（管理者は全権限の管理者）。本文は改行・空白の違いを除いて比べた`);
+});
+
+caseTest("IT-F08-05-045", async (c) => {
+  const mail = 申込メール("f0805-045");
+  const 控え = await mailIds();
+  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: 申込者の("045"), メール: mail });
+  let m: Awaited<ReturnType<typeof 届くのを待つ>> | undefined;
+  await c.step(n, async () => { m = await 届くのを待つ(mail, 控え); });
+  let 送信日 = "";
+  await c.step(n + 1, async () => {
+    await 会員の送信履歴を開く(c, mail);
+    送信日 = await 先頭の送信日(c.page);
+  });
+  await c.expected(async () => {
+    expect(m, "確認メールが届いた").toBeDefined();
+    expect.soft(送信日, "メール配信履歴の送信日が受信した確認メールの送信日（日本時間）と同じ").toBe(日本時間の日付(m!.届いた日時));
+  });
+  note(`${メールの注記(mail)}。メール配信履歴の画面は送信日を「年/月/日」の日付だけで表示するので、日付で比べた（受信したメールの日時は日本時間の日付にした）`);
+});
+
+caseTest("IT-F08-05-083", async (c) => {
+  const who = 申込者の("CB083");
+  const mail = 申込メール("f0805-cb083");
+  const 控え = await mailIds();
+  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
+  let m: Awaited<ReturnType<typeof 届くのを待つ>> | undefined;
+  await c.step(n, async () => { m = await 届くのを待つ(mail, 控え); });
+  let 会員一覧: db.会員[] = [];
+  let 住所: db.住所帳[] = [];
+  let プレイヤー: db.プレイヤー[] = [];
+  let 申込み: db.査定申込み[] = [];
+  await c.step(n + 1, async () => {
+    会員一覧 = db.会員(mail);
+    住所 = 会員一覧[0] ? db.会員の住所帳(会員一覧[0].id) : [];
+    プレイヤー = db.プレイヤー(mail);
+    申込み = db.査定申込み(店舗ID(c, "CB083"), who.姓);
+  });
+  await c.expected(async () => {
+    expect.soft(m?.件数 ?? 0, `メールアドレス ${mail} 宛の確認メールの件数`).toBe(1);
+    expect.soft(会員一覧.length, "このメールアドレスの会員の件数").toBe(1);
+    const 既定 = 住所.filter((a) => a.名称 === "会員情報住所 / Membership Information Address" && a.既定);
+    expect.soft(既定.length, "会員の住所帳の、名称「会員情報住所 / Membership Information Address」の既定の住所の件数").toBe(1);
+    expect.soft(プレイヤー.length, "このメールアドレスのプレイヤーの件数").toBe(1);
+    expect.soft(プレイヤー[0]?.姓, "プレイヤーの姓").toBe(who.姓);
+    expect.soft(プレイヤー[0]?.名, "プレイヤーの名").toBe("太郎");
+    expect.soft(申込み.length, `氏名「${who.姓}太郎」の査定申込みの件数`).toBe(1);
+  });
+  note(`${メールの注記(mail)}。氏名・姓は正本の「査定F0805-CB083」に実行の印を付けた値（${who.姓}）`);
 });
