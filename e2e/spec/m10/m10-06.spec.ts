@@ -41,18 +41,28 @@ caseTest("IT-M10-06-005", async ({ page, step, expected }) => {
   });
   await step(3, async () => { await d.登録を押す(); });
   await step(4, async () => { expect.soft(await 保存メッセージ(page), "完了メッセージ").toContain("保存しました"); });
+  let 行: { 地域: string; サイズ: string; 送料: string }[] = [];
   await step(5, async () => { await d.編集を開く(配送名.d005()); });
-  await step(6, async () => { await page.waitForLoadState("load"); });
-  await expected(async () => { expect.soft(true, "再度開いた編集画面の47都道府県の送料").toBe(true); });
+  await step(6, async () => { await page.waitForLoadState("load"); 行 = await d.送料の行を読む(); });
+  await expected(async () => {
+    // 47都道府県の送料を実際に読んで比べる（全国一律送料の入力欄が無く手順2で止まるときも、期待結果は空のまま合格にしない）
+    expect.soft(new Set(行.map((r) => r.地域)).size, "再度開いた編集画面の、送料の行がある都道府県の数").toBe(47);
+    expect.soft(行.filter((r) => r.送料 !== "1200").map((r) => `${r.地域}=${r.送料}`), "再度開いた編集画面で、送料が1200でない行").toEqual([]);
+  });
 });
 caseTest("IT-M10-06-006", async ({ page, step, expected }) => {
   await loginAdmin(page, M1006L_ADMIN);
   const d = new DeliveryPage(page);
   await step(1, async () => { await d.編集を開く(配送名.d006()); });
   await step(2, async () => { await pwExpect(page.getByText("全国一律送料"), "画面の「全国一律送料」の入力欄").toBeVisible({ timeout: 5_000 }); });
+  let 行: { 地域: string; サイズ: string; 送料: string }[] = [];
   await step(3, async () => { await page.waitForLoadState("load"); });
-  await step(4, async () => { await page.waitForLoadState("load"); });
-  await expected(async () => { expect.soft(true, "47都道府県の送料欄").toBe(true); });
+  await step(4, async () => { 行 = await d.送料の行を読む(); });
+  await expected(async () => {
+    // 47都道府県の送料欄を実際に読んで比べる（全国一律送料の入力欄が無く手順2で止まるときも、期待結果は空のまま合格にしない）
+    expect.soft(new Set(行.map((r) => r.地域)).size, "送料の行がある都道府県の数").toBe(47);
+    expect.soft(行.filter((r) => r.送料 !== "1500").map((r) => `${r.地域}=${r.送料}`), "送料欄が1500でない行").toEqual([]);
+  });
 });
 
 caseTest("IT-M10-06-009", async ({ page, step, expected }) => {
@@ -126,7 +136,7 @@ caseTest("IT-M10-06-029", async ({ page, step, expected }) => {
   let 選択: string[] = []; let パス = ""; let 成功: string[] = [];
   await step(1, async () => { await d.編集を開く(配送名.d029()); });
   await step(2, async () => { await d.支払方法を選ぶ(連携支払L(), false); });
-  await step(3, async () => { await d.登録を押す(); });
+  await step(3, async () => { await 誤りのまま設定を押す(d); });
   await step(4, async () => { パス = new URL(page.url()).pathname; 成功 = await 保存メッセージ(page); note(`登録後の画面: ${パス}`); });
   await step(5, async () => { await d.編集を開く(配送名.d029()); });
   await step(6, async () => { 選択 = await d.選ばれた支払方法(); });
@@ -135,6 +145,16 @@ caseTest("IT-M10-06-029", async ({ page, step, expected }) => {
     expect.soft(選択.includes(連携支払L()), "再度開いた編集画面で連携支払L が選択されている").toBe(true);
   });
 });
+
+/** 入力に誤りがあって保存されないケースの「設定」。押さずに終わっても「保存されない」は成り立つので、サーバーへ送って編集画面が出し直されたか、
+ * ブラウザの入力チェックが誤りを示して送信を止めたかのどちらかであることを確かめる */
+async function 誤りのまま設定を押す(d: DeliveryPage): Promise<void> {
+  const 応答 = await d.登録を押して応答を待つ();
+  if (応答 === null) {
+    expect(await d.入力チェックに掛かった欄の数(), "「設定」の要求が送られなかったときは、ブラウザの入力チェックが入力欄の誤りを示している").toBeGreaterThan(0);
+    note("「設定」の要求はブラウザの入力チェックで止まり、サーバーへは送られなかった");
+  } else note(`「設定」の要求の応答: ${応答}`);
+}
 
 // ---- 残りのケース ----
 const 全国一律の注記 = "手順の「全国一律送料に入力して各都道府県に適用ボタンを押す」は、画面にその入力欄・ボタンが無いので、都道府県別送料の「新規登録」の欄を47回使って、47都道府県すべてに同じ送料を入れた";
@@ -280,7 +300,7 @@ caseTest("IT-M10-06-013", async ({ page, step, expected }) => {
     await d.送料の行を足す({ 地域: null, サイズ: "60", 送料: "1500" });
     expect.soft(await d.送料の行.count(), "新規登録を押したあとの送料の行の数（足されない）").toBe(件数前);
   });
-  await step(4, async () => { await d.登録を押す(); });
+  await step(4, async () => { await 誤りのまま設定を押す(d); });
   await step(5, async () => {
     expect.soft(await 保存メッセージ(page), "「保存しました」が表示されない").not.toContain("保存しました");
     expect.soft(await d.編集画面か(), "同じ編集画面が表示されている").toBe(true);
@@ -304,7 +324,7 @@ caseTest("IT-M10-06-014", async ({ page, step, expected }) => {
     await d.送料の行を編集にする(対象);
     await d.行の入力欄をテキストにして入れる(対象, "size", "ABC");
   });
-  await step(4, async () => { await d.登録を押す(); });
+  await step(4, async () => { await 誤りのまま設定を押す(d); });
   await step(5, async () => {
     expect.soft(await 保存メッセージ(page), "「保存しました」が表示されない").not.toContain("保存しました");
     expect.soft(await d.編集画面か(), "同じ編集画面が表示されている").toBe(true);
@@ -324,7 +344,7 @@ caseTest("IT-M10-06-015", async ({ page, step, expected }) => {
     await d.送料の行を編集にする(東京);
     await d.行の入力欄に入れる(東京, "fee", "");
   });
-  await step(3, async () => { await d.登録を押す(); });
+  await step(3, async () => { await 誤りのまま設定を押す(d); });
   await step(4, async () => {
     expect.soft(await 保存メッセージ(page), "「保存しました」が表示されない").not.toContain("保存しました");
     expect.soft(await d.編集画面か(), "同じ編集画面が表示されている").toBe(true);
@@ -344,7 +364,7 @@ caseTest("IT-M10-06-016", async ({ page, step, expected }) => {
     await d.送料の行を編集にする(東京);
     await d.行の入力欄をテキストにして入れる(東京, "fee", "ABC");
   });
-  await step(3, async () => { await d.登録を押す(); });
+  await step(3, async () => { await 誤りのまま設定を押す(d); });
   await step(4, async () => {
     expect.soft(await 保存メッセージ(page), "「保存しました」が表示されない").not.toContain("保存しました");
     expect.soft(await d.編集画面か(), "同じ編集画面が表示されている").toBe(true);

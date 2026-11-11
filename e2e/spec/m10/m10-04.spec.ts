@@ -355,7 +355,15 @@ const 表示順 = (名称: string) => Number(支払方法を読む(名称).表�
 const 全 = (方法: string, 英: string) => 新規入力(方法, 英, "100");
 /** 入力に誤りがあって登録されないケースの共通の動き（画面の操作と読み取りだけ。手順と期待結果の流れは各ケースに書く） */
 async function 登録を試す(p: PaymentPage, v: ReturnType<typeof 新規入力>, メール?: { 日: string | null; 英: string | null }): Promise<void> {
-  await p.入れる(v, メール); note(条件付き注記); note(共有の注記); await p.登録を押して応答を待つ();
+  await p.入れる(v, メール); note(条件付き注記); note(共有の注記);
+  const 応答 = await p.登録を押して応答を待つ();
+  // 登録が押されずに終わっても「増えていない」は成り立つので、登録の要求がサーバーで受け付けられなかったか、
+  // ブラウザの入力チェックが入力欄の誤りを示して送信を止めたかの、どちらかであることを確かめる
+  if (応答 === null) {
+    const 誤りの欄 = await p.page.locator("form#form1 :invalid").count();
+    expect(誤りの欄, "登録の要求が送られなかったときは、ブラウザの入力チェックが入力欄の誤りを示している").toBeGreaterThan(0);
+    note("登録の要求はブラウザの入力チェックで止まり、サーバーへは送られなかった");
+  } else note(`登録の要求の応答: ${応答}（入力の誤りで編集画面が出し直された）`);
 }
 async function 編集画面に留まって一覧へ戻る(p: PaymentPage): Promise<void> {
   expect.soft(new URL(p.page.url()).pathname, "登録を押したあとの画面（支払方法の編集画面・新規に留まる）").toMatch(/\/payment\/new$/);

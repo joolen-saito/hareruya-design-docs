@@ -69,7 +69,11 @@ caseTest("IT-F06-01-019", async ({ page, step, expected }) => {
   const v = jp("it-f0601-jp");
   await step(1, async () => { await e.open(); });
   await step(2, async () => { await e.fill({ ...v, パスワード確認: PW }); });
-  await step(3, async () => { const r = await e.同意する(); if (!r.sent) note(`「同意する」を押しても送信されなかった（ブラウザの入力チェック）: ${(await e.エラー文()).join(" / ")}`); });
+  await step(3, async () => {
+    const r = await e.同意する(); if (!r.sent) note(`「同意する」を押しても送信されなかった（ブラウザの入力チェック）: ${(await e.エラー文()).join(" / ")}`);
+    // 「同意する」は確認画面へ進むだけで、会員はまだ登録されない。期待結果の「登録されない」だけでは入力の誤りが止められたかが分からないので、押したあとの画面を残す
+    note(`「同意する」を押したあとの画面: ${await e.確認画面である() ? "会員登録確認画面へ進んだ（パスワード(確認)の不一致で止まらなかった）" : `会員登録画面に留まった（${(await e.エラー文()).join(" / ") || "エラー文なし"}）`}`);
+  });
   let found: 会員[] = [];
   await step(4, async () => { found = 会員(v.メール); });
   await expected(async () => {
@@ -88,7 +92,11 @@ caseTest("IT-F06-01-025", async ({ page, step, expected }) => {
     await page.evaluate(() => { document.querySelector('[name="entry[_token]"]')?.remove(); });
     expect(await page.locator('[name="entry[_token]"]').count(), "なりすまし対策の照合値を持つ入力要素の数").toBe(0);
   });
-  await step(4, async () => { await e.同意する(); });
+  await step(4, async () => {
+    await e.同意する();
+    // 「同意する」は確認画面へ進むだけで、会員はまだ登録されない。照合値が無いことで止められたかが分かるよう、押したあとの画面を残す
+    note(`「同意する」を押したあとの画面: ${await e.確認画面である() ? "会員登録確認画面へ進んだ（照合値が無くても止まらなかった）" : `会員登録画面に留まった（${(await e.エラー文()).join(" / ") || "エラー文なし"}）`}`);
+  });
   await step(5, async () => { found = 会員(v.メール); });
   await expected(async () => {
     expect.soft(found.length, `メールアドレス「${v.メール}」の会員の数（登録されない）`).toBe(0);

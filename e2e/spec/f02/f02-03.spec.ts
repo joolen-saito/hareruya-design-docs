@@ -186,10 +186,18 @@ caseTest("IT-F02-03-040", async ({ page, step, expected }) => {
 function フッタのリンク先(名前: string, 先: RegExp): import("../../lib/case").CaseBody {
   return async ({ page, step, expected }) => {
     const n = new BranchNavPage(page);
+    let 応答 = 0;
     await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
-    await step(2, async () => { await n.押して遷移する(n.フッタのリンク(名前)); });
+    await step(2, async () => {
+      // 移った先のアドレスが合っていても、画面が無い（404 など）なら遷移先の画面は表示されていないので、画面の応答も控える
+      const onResp = (r: import("@playwright/test").Response) => { if (r.request().isNavigationRequest() && r.request().frame() === page.mainFrame()) 応答 = r.status(); };
+      page.on("response", onResp);
+      try { await n.押して遷移する(n.フッタのリンク(名前)); } finally { page.off("response", onResp); }
+      note(`移った先の画面: アドレス「${new URL(page.url()).pathname}」・応答 ${応答}`);
+    });
     await expected(async () => {
       expect.soft(new URL(page.url()).pathname, `移った先の画面（${名前}）のアドレス`).toMatch(先);
+      expect.soft(応答 > 0 && 応答 < 400, `移った先の画面が表示された（応答 ${応答}。404 などのエラーの画面でない）`).toBe(true);
     });
   };
 }

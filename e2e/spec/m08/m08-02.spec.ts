@@ -292,7 +292,12 @@ caseTest("IT-M08-02-018", async (ctx) => {
   await step(1, async () => { 前 = 会員レコード全体(id); });
   await step(2, async () => { await 対象で入力画面を開く(ctx, 検索語("018"), [id]); });
   await step(3, async () => { await m.入力する("非更新Title", "非更新Body"); await m.送信内容を確認を押す(); });
-  await step(4, async () => { await m.メール送信を押す(); });
+  await step(4, async () => {
+    await m.メール送信を押す();
+    // 送信が行われずに終わっても「更新されていない」は成り立つので、送信が行われた（完了画面・送信履歴）ことを確かめる
+    expect(await m.完了画面である(), "メール一括送信完了画面が表示された（送信が行われた）").toBe(true);
+    expect(送信履歴の件数(id), "会員の送信履歴が1件登録された（送信が行われた）").toBe(1);
+  });
   await step(5, async () => { 後 = 会員レコード全体(id); });
   await expected(async () => {
     expect.soft(前.length > 0, "送信前の会員レコードを読めた").toBe(true);
