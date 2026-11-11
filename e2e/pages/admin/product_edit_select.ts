@@ -14,6 +14,9 @@ export type 商品の選ぶ欄 = {
   公開?: "公開" | "非公開";
   /** 支店の商品公開ステータス（表示名で選ぶ） */
   支店の公開?: "公開" | "非公開";
+  /** 付けるタグ・外すタグ（タグID）。タグの欄は画面では隠したチェックボックスで、タグのボタンを押すと切り替わる作り。チェックを直接切り替える */
+  タグを付ける?: string[];
+  タグを外す?: string[];
 };
 
 export async function 商品編集で選んで登録する(page: Page, productId: string, v: 商品の選ぶ欄, what: string, issue: (m: string) => void): Promise<void> {
@@ -33,6 +36,13 @@ export async function 商品編集で選んで登録する(page: Page, productId
   if (v.支店の公開) {
     // 支店の商品公開ステータスは、表示・非表示のラジオ（値 1＝表示・0＝非表示）
     await form.locator(`input[type="radio"][name="admin_product[isBranchPublished]"][value="${v.支店の公開 === "公開" ? "1" : "0"}"]`).check();
+  }
+  for (const [ids, on] of [[v.タグを付ける ?? [], true], [v.タグを外す ?? [], false]] as const) {
+    for (const id of ids) {
+      const box = form.locator(`input[type="checkbox"][name="admin_product[Tag][]"][value="${id}"]`);
+      await expect(box, `${what}: タグID ${id} のチェック`).toHaveCount(1);
+      await box.evaluate((el, c) => { (el as HTMLInputElement).checked = c; }, on);
+    }
   }
   // 必須で未選択の選ぶ欄に、先頭の選択肢を選ぶ
   const requiredRows = form.locator(".row").filter({ has: page.locator(":scope > .col-3 .badge", { hasText: "必須" }) });
@@ -54,5 +64,11 @@ export async function 商品編集で選んで登録する(page: Page, productId
   for (const w of await expectSaved(page, `${what}: 商品を登録`)) issue(w);
   if (v.カードセットID) {
     await expect(page.locator("select#admin_product_Cardset"), `${what}: 登録後のカードセット`).toHaveValue(v.カードセットID);
+  }
+  for (const [ids, on] of [[v.タグを付ける ?? [], true], [v.タグを外す ?? [], false]] as const) {
+    for (const id of ids) {
+      const checked = await page.locator(`form#form1 input[type="checkbox"][name="admin_product[Tag][]"][value="${id}"]`).isChecked();
+      if (checked !== on) throw new Error(`${what}: 登録後のタグID ${id} が${on ? "付いていない" : "外れていない"}`);
+    }
   }
 }
