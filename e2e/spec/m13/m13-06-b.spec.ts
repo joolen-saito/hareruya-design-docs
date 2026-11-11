@@ -4,6 +4,7 @@
  * 032（12001件の大量データ）は実装しない。
  */
 import { test } from "@playwright/test";
+import { 印店名 } from "../../pages/admin/m13_marked_shop";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
@@ -39,7 +40,7 @@ caseTest("IT-M13-06-005", async ({ page, step, expected }) => {
   await step(1, async () => { await list.開く(); await list.モーダルを開く(); });
   await step(2, async () => {
     await list.モーダルのイベント名.fill(n.語);
-    await list.モーダルの店舗.selectOption({ label: "新宿店" });
+    await list.モーダルの店舗.selectOption({ label: 印店名.新宿 });
     await list.日付を入れる(list.モーダルの開催日From, "2026/09/01");
     await list.日付を入れる(list.モーダルの開催日To, "2026/09/30");
     await list.モーダルで検索する();
@@ -79,7 +80,7 @@ caseTest("IT-M13-06-056", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.開く(); await list.モーダルを開く(); });
   await step(2, async () => {
     await list.モーダルのイベント名.fill(rc("M1306-056"));
-    await list.モーダルの店舗.selectOption({ label: "池袋店" });
+    await list.モーダルの店舗.selectOption({ label: 印店名.池袋 });
     await list.日付を入れる(list.モーダルの開催日From, "2026/09/01");
     await list.日付を入れる(list.モーダルの開催日To, "2026/09/30");
     await list.モーダルで検索する();
@@ -110,7 +111,7 @@ caseTest("IT-M13-06-023", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(件数 ?? rows.length, "該当件数").toBe(3);
     const a = 申込IDの行(rows, A)[0], b = 申込IDの行(rows, B)[0], c = 申込IDの行(rows, C)[0];
-    for (const [x, r, 店舗, 姓] of [["A", a, "新宿店", 申込023.姓("A")], ["C", c, "池袋店", 申込023.姓("C")]] as const) {
+    for (const [x, r, 店舗, 姓] of [["A", a, 印店名.新宿, 申込023.姓("A")], ["C", c, 印店名.池袋, 申込023.姓("C")]] as const) {
       expect.soft(r?.申込ID, `申込${x}の申込ID`).toBeTruthy();
       expect.soft(r?.プレイヤー欄 ?? "", `申込${x}のプレイヤー名、デッキ登録状況`).toContain(姓);
       expect.soft(r?.プレイヤー欄 ?? "", `申込${x}のデッキ登録状況`).toContain("デッキ未登録");

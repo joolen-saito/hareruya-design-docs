@@ -3,6 +3,7 @@
  * ケースの正本: integration_test/casegen/cases/M13-02_test_cases.tsv（手順・期待結果の文は正本から引く）
  */
 import { test } from "@playwright/test";
+import { 印店名 } from "../../pages/admin/m13_marked_shop";
 import { expect, CaseBody, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { openEventCreate, openEventEdit, EventForm } from "../../pages/admin/event";
@@ -46,7 +47,7 @@ caseTest("IT-M13-02-008", async ({ page, step, expected }) => {
   await step(2, async () => {
     await expect.soft(form.会場, "会場の入力項目が無く、会場A を入力できない").toBeVisible({ timeout: 2000 });
     await softly("イベント属性とイベント説明の入力", () => form.fill({
-      イベント名日: "結合試験イベント", イベント名英: "Integration Event", 店舗: "店舗A", フォーマット: ["スタンダード", "モダン"], ルール適用度: "初心者歓迎",
+      イベント名日: "結合試験イベント", イベント名英: "Integration Event", 店舗: 印店名.A, フォーマット: ["スタンダード", "モダン"], ルール適用度: "初心者歓迎",
       公開状態: "公開", イベント規模: "大型イベント", バナーURL日: "https://example.com/event-jp", バナーURL英: "https://example.com/event-en",
       定員: "16", チーム戦: true, 支払方法: ["クレジットカード決済"], 参加費: "500", 賞品日: "賞品A", 賞品英: "Prize A",
       フリー入力エリア: [area(1), area(2), area(3)],
@@ -59,7 +60,7 @@ caseTest("IT-M13-02-008", async ({ page, step, expected }) => {
     expect(found.length, "イベント名(日)「結合試験イベント」のイベントの件数").toBe(1);
     const { イベントID: _i, 登録者の管理者ID: _m, 更新日時: _u, ...got } = found[0];
     expect.soft(got).toEqual({
-      "イベント名(日)": "結合試験イベント", "イベント名(英)": "Integration Event", 店舗: "店舗A", フォーマット: ["スタンダード", "モダン"], ルール適用度: "初心者歓迎",
+      "イベント名(日)": "結合試験イベント", "イベント名(英)": "Integration Event", 店舗: 印店名.A, フォーマット: ["スタンダード", "モダン"], ルール適用度: "初心者歓迎",
       公開状態: "公開", イベント規模: "大型イベント", "バナーURL(日)": "https://example.com/event-jp", "バナーURL(英)": "https://example.com/event-en",
       定員: "16", チーム戦: "真", 支払方法: ["クレジットカード決済"], 参加費: "500", "賞品(日)": "賞品A", "賞品(英)": "Prize A",
       フリー入力エリア: [1, 2, 3].map((n) => ({ "項目名(日)": `案内${n}`, "項目名(英)": `Guide ${n}`, "内容(日)": `内容${n}`, "内容(英)": `Content ${n}`, 初期表示は閉じる: "偽" })),
@@ -72,7 +73,7 @@ caseTest("IT-M13-02-009", async ({ page, step, expected }) => {
   let form!: EventForm;
   await step(1, async () => { form = await openEventCreate(page); });
   await step(2, async () => {
-    await form.fill({ イベント名日: "正常登録イベント-009", イベント名英: "Valid Event 009", 店舗: "店舗A", フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500" });
+    await form.fill({ イベント名日: "正常登録イベント-009", イベント名英: "Valid Event 009", 店舗: 印店名.A, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500" });
   });
   await step(3, async () => { await form.submit(form.登録ボタン); });
   await expected(async () => {
@@ -115,7 +116,7 @@ caseTest("IT-M13-02-012", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1302_ADMIN);
   await step(1, async () => {
     const form = await openEventCreate(page);
-    await form.fill({ イベント名日: "登録者確認イベント", イベント名英: "Before Event-012", 店舗: "店舗A", フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500" });
+    await form.fill({ イベント名日: "登録者確認イベント", イベント名英: "Before Event-012", 店舗: 印店名.A, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500" });
     await form.submit(form.登録ボタン);
   });
   await step(2, async () => {
@@ -151,7 +152,7 @@ caseTest("IT-M13-02-013", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const { イベントID: _i, 登録者の管理者ID: _m, 更新日時: _u, イベント規模: _s, ...rest } = got;
     expect.soft(rest).toEqual({
-      "イベント名(日)": "編集前イベント-013", "イベント名(英)": "Before Event-013", 店舗: "店舗A", フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開",
+      "イベント名(日)": "編集前イベント-013", "イベント名(英)": "Before Event-013", 店舗: 印店名.A, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開",
       "バナーURL(日)": "", "バナーURL(英)": "", 定員: "16", チーム戦: "偽", 支払方法: [], 参加費: "500", "賞品(日)": "", "賞品(英)": "",
       フリー入力エリア: [1, 2, 3].map(() => ({ "項目名(日)": "", "項目名(英)": "", "内容(日)": "", "内容(英)": "", 初期表示は閉じる: "偽" })),
     });
@@ -296,7 +297,7 @@ caseTest("IT-M13-02-026", async ({ page, notes, step, expected }) => {
   let form!: EventForm;
   await step(1, async () => { form = await openEventCreate(page); });
   await step(2, async () => {
-    await form.fill({ イベント名日: "権限外登録イベント-026", イベント名英: "Unauthorized Event 026", 店舗: "店舗A", フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500" });
+    await form.fill({ イベント名日: "権限外登録イベント-026", イベント名英: "Unauthorized Event 026", 店舗: 印店名.A, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500" });
   });
   await step(3, async () => { await form.forceOption(form.店舗, notes.get("〔店舗ID-M1302-共有B〕")); });
   await step(4, async () => { await form.submit(form.登録ボタン); });
@@ -318,7 +319,7 @@ caseTest("IT-M13-02-027", async ({ page, notes, step, expected }) => {
   let got!: 保存イベント;
   await step(4, async () => { got = 必ずある(保存されているイベント(id), id); });
   await expected(async () => {
-    expect(got.店舗, "店舗").toBe("店舗A");
+    expect(got.店舗, "店舗").toBe(印店名.A);
   });
 });
 

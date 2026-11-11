@@ -14,6 +14,7 @@
  * - 作らないシード（ケースを実装しない）: MAX-032（申込12001件・デッキ12001件の大量登録）。
  */
 import { 申込日時と支払番号を設定する } from "../db/m13_06_prep";
+import { 印店名 } from "../pages/admin/m13_marked_shop";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
@@ -37,16 +38,16 @@ const 固定日程 = (開始時間: string, オンライン: boolean): ScheduleI
 defineSeed("S-M13-06-MODAL-005", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes }) => {
   const k = rc("M1306MODAL-005");
   await withAdminSession(browser, M1306_ADMIN, async (page) => {
-    const a = await registerEvent(page, イベント(`${k}-A`, 英名("005A"), "新宿店"));
+    const a = await registerEvent(page, イベント(`${k}-A`, 英名("005A"), 印店名.新宿));
     notes.set("〔イベントID-M1306-005A〕", a);
     notes.set("〔日程ID-M1306-005A〕", await registerSchedule(page, a, 固定日程("2026-09-10 10:00", true)));
-    const b = await registerEvent(page, イベント(`${k}-B`, 英名("005B"), "新宿店"));
+    const b = await registerEvent(page, イベント(`${k}-B`, 英名("005B"), 印店名.新宿));
     notes.set("〔イベントID-M1306-005B〕", b);
     notes.set("〔日程ID-M1306-005B〕", await registerSchedule(page, b, 固定日程("2026-09-11 10:00", false)));
   });
   await 池袋店の管理者を用意する(browser);
   await withAdminSession(browser, M1306_IKEBUKURO_ADMIN, async (page) => {
-    const c = await registerEvent(page, イベント(`${k}-C`, 英名("005C"), "池袋店"));
+    const c = await registerEvent(page, イベント(`${k}-C`, 英名("005C"), 印店名.池袋));
     notes.set("〔イベントID-M1306-005C〕", c);
     notes.set("〔日程ID-M1306-005C〕", await registerSchedule(page, c, 固定日程("2026-09-12 10:00", true)));
   });
@@ -62,7 +63,7 @@ defineSeed("S-M13-06-MODAL-006", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
   await withAdminSession(browser, M1306_ADMIN, async (page) => {
     for (let i = 1; i <= 11; i++) {
       const nn = String(i).padStart(2, "0");
-      const id = await registerEvent(page, イベント(`${k}-${nn}`, 英名(`006-${nn}`), "新宿店"));
+      const id = await registerEvent(page, イベント(`${k}-${nn}`, 英名(`006-${nn}`), 印店名.新宿));
       const 文字 = "ABCDEFGHIJKL";
       notes.set(`〔イベントID-M1306-006${文字[i - 1]}〕`, id);
       notes.set(`〔日程ID-M1306-006${文字[i - 1]}〕`, await registerSchedule(page, id, 日程("2026-09-10 10:00")));
@@ -74,7 +75,7 @@ defineSeed("S-M13-06-MODAL-006", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
 defineSeed("S-M13-06-MODAL-056", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes }) => {
   await 池袋店の管理者を用意する(browser);
   await withAdminSession(browser, M1306_IKEBUKURO_ADMIN, async (page) => {
-    const id = await registerEvent(page, イベント(rc("M1306-056"), 英名("056"), "池袋店"));
+    const id = await registerEvent(page, イベント(rc("M1306-056"), 英名("056"), 印店名.池袋));
     notes.set("〔イベントID-M1306-056〕", id);
     notes.set("〔日程ID-M1306-056〕", await registerSchedule(page, id, 固定日程("2026-09-15 10:00", true)));
   });
@@ -88,7 +89,7 @@ defineSeed("S-M13-06-FILTER-023", { needs: ["S-M13-06-ADM"] }, async ({ browser,
   開催日の読み替えを残す(seed.シードID, "2026-09-10 10:00");
   for (const x of ["A", "B", "C"] as const) await 会員を登録する(browser, 検証会員(申込023.姓(x)), `023-${x}`);
   await 池袋店の管理者を用意する(browser);
-  const 作る = async (account: typeof M1306_ADMIN, x: "A" | "B" | "C", 店舗: "新宿店" | "池袋店") =>
+  const 作る = async (account: typeof M1306_ADMIN, x: "A" | "B" | "C", 店舗: string) =>
     withAdminSession(browser, account, async (page) => {
       const 名日 = `${k}${x}`;
       const id = await registerEvent(page, イベント(名日, 英名(`023${x}`), 店舗));
@@ -97,7 +98,7 @@ defineSeed("S-M13-06-FILTER-023", { needs: ["S-M13-06-ADM"] }, async ({ browser,
       notes.set(`〔申込ID-M1306-023${x}〕`, e);
       return e;
     });
-  const ids = [await 作る(M1306_ADMIN, "A", "新宿店"), await 作る(M1306_ADMIN, "B", "新宿店"), await 作る(M1306_IKEBUKURO_ADMIN, "C", "池袋店")];
+  const ids = [await 作る(M1306_ADMIN, "A", 印店名.新宿), await 作る(M1306_ADMIN, "B", 印店名.新宿), await 作る(M1306_IKEBUKURO_ADMIN, "C", 印店名.池袋)];
   for (const [i, x] of (["A", "B", "C"] as const).entries()) 申込日時と支払番号を設定する(ids[i], null, 申込023.支払番号(x), RUN_MARK);
   reportSeedIssue(seed.シードID, "一覧に表示する支払番号（PAY-M1306-023A〜C）を、DBで印つきの申込に設定した（画面には設定する操作が無い）。イベント名は検索語に A・B・C を付けた3件");
 });

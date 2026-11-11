@@ -26,7 +26,7 @@
 import { Browser } from "@playwright/test";
 import { BASE_URL, MEMBER_NAMES, SETUP_ADMIN } from "../config/env";
 import { 申込に参加者を足す, 申込の申込履歴ID } from "../db/m13_10";
-import { rc, RUN_MARK } from "../lib/run_marker";
+import { rc, RUN_MARK, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed, reportCurrentSeedIssue } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
@@ -34,16 +34,17 @@ import { openEventCreate, registerEvent } from "../pages/admin/event";
 import { プレイヤーIDを読んで申込する, 会員IDを氏名から, 何も変えずに登録する } from "../pages/admin/m13_10_entry_edit";
 import { ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
-import { ensureTenant } from "../pages/admin/tenant";
+import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { FrontMember, registerFrontMember } from "../pages/front/member_entry";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";
 import { entryMemberNames } from "./members";
 import { customerStateByEmail } from "../pages/admin/customer";
 import { 管理画面で本会員にする, 管理画面で本会員にした注記, 本登録のメールを読める } from "../pages/admin/member_activate";
 
-export const M1310_ADMIN_A: Account = { loginId: "m1310_admin_a", password: "Passw0rd!M1310A" };
-export const M1310_ADMIN_B: Account = { loginId: "m1310_admin_b", password: "Passw0rd!M1310B" };
-export const M1310_ADMIN_DPA: Account = { loginId: "m1310_dp_admin_a", password: "Passw0rd!M1310DP" };
+// 店舗を決まった名前の試験店舗（m13_marked_shop.ts）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（同名の別の店舗に所属した前の管理者とぶつけない）
+export const M1310_ADMIN_A: Account = { loginId: rcFixed("m1310_admin_a").toLowerCase(), password: "Passw0rd!M1310A" };
+export const M1310_ADMIN_B: Account = { loginId: rcFixed("m1310_admin_b").toLowerCase(), password: "Passw0rd!M1310B" };
+export const M1310_ADMIN_DPA: Account = { loginId: rcFixed("m1310_dp_admin_a").toLowerCase(), password: "Passw0rd!M1310DP" };
 
 // ---- 店舗・マスタ・管理者 ----
 
@@ -52,8 +53,8 @@ const 店 = (n: string, kana: string, eng: string, url: string, ryaku: string) =
 defineSeed("S-M13-10-MASTER", async ({ browser, notes, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    notes.set("〔店舗ID-M1310-共有A〕", await ensureTenant(page, 店("A", "テンポエー", "Shop A", "m1302a", "テA"), issue));
-    notes.set("〔店舗ID-M1310-共有B〕", await ensureTenant(page, 店("B", "テンポビー", "Shop B", "m1302b", "テB"), issue));
+    notes.set("〔店舗ID-M1310-共有A〕", await ensureMarkedTenant(page, "A", issue));
+    notes.set("〔店舗ID-M1310-共有B〕", await ensureMarkedTenant(page, "B", issue));
     const form = await openEventCreate(page);
     const have = await form.options(form.フォーマット);
     if (!have.includes("スタンダード")) throw new Error(`${seed.シードID}: イベント登録画面のフォーマットに「スタンダード」が無い（ある選択肢: ${have.join("、")}）`);
@@ -61,7 +62,7 @@ defineSeed("S-M13-10-MASTER", async ({ browser, notes, seed }) => {
   issue("フォーマット「スタンダード」はイベント登録画面の選択肢にあることを確かめた。支払方法「管理画面登録」・申込状況6種はイベント申込詳細・編集画面にだけ出るので、ケースの画面で確かめる（DB へは書かない）");
 });
 
-type 管理者 = { 名前: string; account: Account; 店舗: "店舗A" | "店舗B"; メール: string };
+type 管理者 = { 名前: string; account: Account; 店舗: string; メール: string };
 
 function defineAdminSeed(seedId: string, v: 管理者): void {
   defineSeed(seedId, { needs: ["S-M13-10-MASTER"] }, async ({ browser, seed }) => {
@@ -76,9 +77,9 @@ function defineAdminSeed(seedId: string, v: 管理者): void {
     reportSeedIssue(seed.シードID, `管理者IDは画面が振る番号のまま。権限は「モールオペレーター」（編集可能店舗は${v.店舗}だけ）で代えた（「店舗オーナー」は所属店舗の申込しか見えない）`);
   });
 }
-defineAdminSeed("S-M13-10-ADM-A", { 名前: "M13-10店舗A管理者", account: M1310_ADMIN_A, 店舗: "店舗A", メール: "m1310_admin_a@example.test" });
-defineAdminSeed("S-M13-10-ADM-B", { 名前: "M13-10店舗B管理者", account: M1310_ADMIN_B, 店舗: "店舗B", メール: "m1310_admin_b@example.test" });
-defineAdminSeed("S-M13-10-ADM-DPA", { 名前: "M13-10追加ケース店舗A管理者", account: M1310_ADMIN_DPA, 店舗: "店舗A", メール: "m1310_dp_admin_a@example.test" });
+defineAdminSeed("S-M13-10-ADM-A", { 名前: rcFixed("M13-10店舗A管理者"), account: M1310_ADMIN_A, 店舗: 印店名.A, メール: "m1310_admin_a-e2e@example.test" });
+defineAdminSeed("S-M13-10-ADM-B", { 名前: rcFixed("M13-10店舗B管理者"), account: M1310_ADMIN_B, 店舗: 印店名.B, メール: "m1310_admin_b-e2e@example.test" });
+defineAdminSeed("S-M13-10-ADM-DPA", { 名前: rcFixed("M13-10追加ケース店舗A管理者"), account: M1310_ADMIN_DPA, 店舗: 印店名.A, メール: "m1310_dp_admin_a-e2e@example.test" });
 
 // ---- イベント・日程・申込 ----
 
@@ -144,7 +145,7 @@ function defineEntrySeed(seedId: string, v: 申込シード): void {
     const n = v.n; const account = v.account ?? M1310_ADMIN_A;
     const [氏名] = await entryMemberNames(browser, 1);
     const 名日 = イベント名(n);
-    const [e, d] = await イベントと日程を登録する(browser, account, { 名日, 名英: `M1310-${n} Event`, 店舗: "店舗A", 参加費: v.参加費 });
+    const [e, d] = await イベントと日程を登録する(browser, account, { 名日, 名英: `M1310-${n} Event`, 店舗: 印店名.A, 参加費: v.参加費 });
     notes.set(`〔イベントID-M1310-${n}〕`, e);
     notes.set(`〔イベント日程ID-M1310-${n}〕`, d);
     const 会員ID = await 会員IDを読む(browser, 氏名);
@@ -190,14 +191,14 @@ defineSeed("S-M13-10-DATA-005", async ({ seed }) => {
 defineSeed("S-M13-10-DATA-008", { needs: ["S-M13-10-ADM-A", "S-M13-10-ADM-B"] }, async ({ browser, notes, seed }) => {
   const [氏名A, 氏名B] = await entryMemberNames(browser, 2);
   const 名A = イベント名("008"); const 名B = rc("M1310-008店舗Bイベント");
-  const [ea, da] = await イベントと日程を登録する(browser, M1310_ADMIN_A, { 名日: 名A, 名英: "M1310-008 Event", 店舗: "店舗A" });
+  const [ea, da] = await イベントと日程を登録する(browser, M1310_ADMIN_A, { 名日: 名A, 名英: "M1310-008 Event", 店舗: 印店名.A });
   notes.set("〔店舗AイベントID-M1310-008〕", ea);
   notes.set("〔店舗Aイベント日程ID-M1310-008〕", da);
   notes.set("〔店舗A会員ID-M1310-008〕", await 会員IDを読む(browser, 氏名A));
   const a = await 申込する(browser, M1310_ADMIN_A, 名A, da, 氏名A);
   notes.set("〔店舗AプレイヤーID-M1310-008〕", a.プレイヤーID);
   notes.set("〔店舗Aイベント申込ID-M1310-008〕", a.申込ID);
-  const [eb, db] = await イベントと日程を登録する(browser, M1310_ADMIN_B, { 名日: 名B, 名英: "M1310-008 Shop B Event", 店舗: "店舗B" });
+  const [eb, db] = await イベントと日程を登録する(browser, M1310_ADMIN_B, { 名日: 名B, 名英: "M1310-008 Shop B Event", 店舗: 印店名.B });
   notes.set("〔店舗BイベントID-M1310-008〕", eb);
   notes.set("〔店舗Bイベント日程ID-M1310-008〕", db);
   notes.set("〔店舗B会員ID-M1310-008〕", await 会員IDを読む(browser, 氏名B));
@@ -211,7 +212,7 @@ defineSeed("S-M13-10-DATA-008", { needs: ["S-M13-10-ADM-A", "S-M13-10-ADM-B"] },
 defineSeed("S-M13-10-DATA-024", { needs: ["S-M13-10-ADM-A"] }, async ({ browser, notes, seed }) => {
   const [氏名1, 氏名2] = await entryMemberNames(browser, 2);
   const 名日 = イベント名("024");
-  const [e, d] = await イベントと日程を登録する(browser, M1310_ADMIN_A, { 名日, 名英: "M1310-024 Event", 店舗: "店舗A" });
+  const [e, d] = await イベントと日程を登録する(browser, M1310_ADMIN_A, { 名日, 名英: "M1310-024 Event", 店舗: 印店名.A });
   notes.set("〔イベントID-M1310-024〕", e);
   notes.set("〔イベント日程ID-M1310-024〕", d);
   const 会員1 = await 会員IDを読む(browser, 氏名1);
@@ -231,7 +232,7 @@ function defineDupSeed(seedId: string, n: string, 履歴2件: boolean): void {
   defineSeed(seedId, { needs: ["S-M13-10-ADM-A"] }, async ({ browser, notes, seed }) => {
     const [氏名1, 氏名2] = await entryMemberNames(browser, 2);
     const 名日 = イベント名(n);
-    const [e, d] = await イベントと日程を登録する(browser, M1310_ADMIN_A, { 名日, 名英: `M1310-${n} Event`, 店舗: "店舗A" });
+    const [e, d] = await イベントと日程を登録する(browser, M1310_ADMIN_A, { 名日, 名英: `M1310-${n} Event`, 店舗: 印店名.A });
     notes.set(`〔イベントID-M1310-${n}〕`, e);
     notes.set(`〔イベント日程ID-M1310-${n}〕`, d);
     notes.set(`〔編集中会員ID-M1310-${n}〕`, await 会員IDを読む(browser, 氏名1));
@@ -344,7 +345,7 @@ function defineMultiSeed(seedId: string, v: { n: string; 参加者: number; 追�
   defineSeed(seedId, { needs: [v.needs] }, async ({ browser, notes, seed }) => {
     const names = await 申込の会員(browser, v.参加者 + (v.追加検索 ? 1 : 0));
     const 名日 = イベント名(v.n);
-    const [e, d] = await イベントと日程を登録する(browser, v.account, { 名日, 名英: `M1310-${v.n} Event`, 店舗: "店舗A" });
+    const [e, d] = await イベントと日程を登録する(browser, v.account, { 名日, 名英: `M1310-${v.n} Event`, 店舗: 印店名.A });
     notes.set(`〔イベントID-M1310-${v.n}〕`, e);
     notes.set(`〔イベント日程ID-M1310-${v.n}〕`, d);
     const r = await 申込する(browser, v.account, 名日, d, names[0]);
@@ -382,7 +383,7 @@ defineSeed("S-M13-10-OTHERDATE-041", { needs: ["S-M13-10-ADM-DPA"] }, async ({ b
   const 名日 = イベント名("041");
   const [e, x, y] = await withAdminSession(browser, M1310_ADMIN_DPA, async (page) => {
     page.setDefaultTimeout(120_000);
-    const id = await registerEvent(page, { イベント名日: 名日, イベント名英: "M1310-041 Event", 店舗: "店舗A", フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0" });
+    const id = await registerEvent(page, { イベント名日: 名日, イベント名英: "M1310-041 Event", 店舗: 印店名.A, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0" });
     const dx = await registerSchedule(page, id, { 開始時間: "2026-09-10 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, 公開状態: "公開" });
     const dy = await registerSchedule(page, id, { 開始時間: "2026-09-11 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, 公開状態: "公開" });
     return [id, dx, dy];
