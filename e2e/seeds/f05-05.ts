@@ -7,8 +7,7 @@
  * - 商品（S-F05-05-CART-nnn・NOIMAGE・CBCART-nnn）: カード登録 → カード商品CSV登録 → 商品規格の商品コードと買取価格（F05-04 の部品）。
  * - 空のカート（EMPTY）: 作るものが無い。
  *
- * 作らないシード（理由は PM への報告に書いた）: S-F05-05-CUS-001・CART-001（001 は商品マスターの更新を DB で行う手順）、
- * CUS-022・CART-022・CUS-029・CART-029（共有の基本設定「まとめて買取商品ID」を書き換える）。
+ * 作らないシード（理由は PM への報告に書いた）: CUS-022・CART-022・CUS-029・CART-029（共有の基本設定「まとめて買取商品ID」を書き換える）。
  *
  * 決め打ちの識別の値（商品コード・商品名・メールアドレスの前半）には実行ごとの印を付ける（rc。依頼者決定 2026-10-28）。
  * シード表が値を定めないもの・値を代えたもので、ここで決めたこと:
@@ -49,6 +48,7 @@ function defineMemberSeed(seedId: string, 前半: string, パスワード: strin
     reportSeedIssue(seedId, `シード作成時の問題（読み替え）: 会員のメールアドレスは実行の印を付けた ${markedMail(前半)}。ログインID（DB直接の指定）は設定せず、メールアドレスでログインする。ログインと買取カートへの追加は、ケースの事前準備で行う`);
   });
 }
+defineMemberSeed("S-F05-05-CUS-001", "f0505-user-001", "F05CARTPW001!Aa");
 defineMemberSeed("S-F05-05-CUS-003", "f0505-user-003", "F05CARTPW003!Aa");
 defineMemberSeed("S-F05-05-CUS-004", "f0505-user-004", "F05CARTPW004!Aa");
 defineMemberSeed("S-F05-05-CUS-005", "f0505-user-005", "F05CARTPW005!Aa");
@@ -126,6 +126,7 @@ function defineABSeed(seedId: string, n: string): void {
     { キー: "B", コード: `F0505-B-001-${n}`, 名: `カードB-${n}`, 買取: 200, 数量: 3 },
   ]);
 }
+defineABSeed("S-F05-05-CART-001", "001");
 defineABSeed("S-F05-05-CART-004", "004");
 defineABSeed("S-F05-05-CART-005", "005");
 defineABSeed("S-F05-05-CART-006", "006");
