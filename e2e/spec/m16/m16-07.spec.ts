@@ -1,15 +1,28 @@
 /** M16-07 買取価格対応表（編集）。正本: cases/M16-07_test_cases.tsv */
-import { test } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
-import { loginAdmin } from "../../lib/session";
-import { BuyPriceEditPage } from "../../pages/admin/m16_07_buy_price";
+import { loginAdmin, withAdminSession } from "../../lib/session";
+import { registerRestore } from "../../lib/shared_restore";
+import { BuyPriceEditPage, 行を控える, 行を戻す, 行が元と同じか, 行の控え } from "../../pages/admin/m16_07_buy_price";
 import { M1607_ADMIN } from "../../seeds/m16-07";
 
-// 買取価格対応表は共有のマスタ。試験用の行（識別ID 1607xxxxx）は足さず、書き換えもしない。
+// 買取価格対応表は共有のマスタ。試験用の行（識別ID 1607xxxxx）は足さない。
+// 010・012・013・014 は、既存の行の更新を試みる（保存されないはずの操作）。万一保存されても戻せるよう、操作の前に画面から行の値を控え、
+// ケースの終わりに基盤（lib/shared_restore.ts）が画面で元の値に戻して確かめる（夜に1本だけで流す）。
 // 画面に既にある行を使い、値を変えない確かめ方（戻る・入力の誤り・不正な送信）のケースだけを書く。
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 行の注記 = "シード表の試験用の行（識別ID）は、共有のマスタに足さない決まりのため作らず、一覧にある既存の行を使った";
 const 画面で確認の注記 = "手順のDBでの確認は、編集画面を開き直して買取価格を読む形で行った";
+/** 共有の既存の行を触る 010・012・013・014 用。書き換える前に行の元の値を控え、ケースの終わりに画面で戻して確かめる登録をする */
+function 戻す登録(browser: Browser, 元: 行の控え): void {
+  registerRestore(
+    `買取価格対応表（識別ID ${元.id}）の行`,
+    元,
+    async () => { await withAdminSession(browser, M1607_ADMIN, async (page) => { await 行を戻す(new BuyPriceEditPage(page), 元); }); },
+    async () => withAdminSession(browser, M1607_ADMIN, async (page) => 行が元と同じか(new BuyPriceEditPage(page), 元)),
+  );
+}
+const 戻す注記 = "既存の行の買取価格を、操作の前に画面から控えた（表示項目も含む）。ケースの終わりに画面で元の値に戻し、同じことを確かめる（途中で更新されてしまった場合の備え）";
 const 別の値 = (前: string) => String(Number(前) === 850 ? 851 : 850);
 
 caseTest("IT-M16-07-003", async ({ page, step, expected }) => {
@@ -70,39 +83,39 @@ caseTest("IT-M16-07-008", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M16-07-010", async ({ page, step, expected }) => {
+caseTest("IT-M16-07-010", async ({ page, browser, step, expected }) => {
   await loginAdmin(page, M1607_ADMIN);
   const p = new BuyPriceEditPage(page);
   const id = await p.一覧の最初の行のID();
-  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); });
+  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 戻す登録(browser, await 行を控える(p, id)); });
   await step(2, async () => { await p.入力する(""); await p.更新を押す(); });
-  note(行の注記);
+  note(行の注記 + "。" + 戻す注記);
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "一覧へ遷移していない").not.toMatch(/\/data\/buy_price_list\/?$/);
     expect.soft(await p.編集画面か(), "買取価格対応表（編集）画面が表示されている").toBe(true);
   });
 });
 
-caseTest("IT-M16-07-012", async ({ page, step, expected }) => {
+caseTest("IT-M16-07-012", async ({ page, browser, step, expected }) => {
   await loginAdmin(page, M1607_ADMIN);
   const p = new BuyPriceEditPage(page);
   const id = await p.一覧の最初の行のID();
-  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); });
+  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 戻す登録(browser, await 行を控える(p, id)); });
   await step(2, async () => { await p.入力欄を文字列入力可能にする(); await p.入力する("abc"); });
   await step(3, async () => { await p.更新を押す(); });
-  note(行の注記);
+  note(行の注記 + "。" + 戻す注記);
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "一覧へ遷移していない").not.toMatch(/\/data\/buy_price_list\/?$/);
     expect.soft(await p.編集画面か(), "買取価格対応表（編集）画面が表示されている").toBe(true);
   });
 });
 
-caseTest("IT-M16-07-013", async ({ page, step, expected }) => {
+caseTest("IT-M16-07-013", async ({ page, browser, step, expected }) => {
   await loginAdmin(page, M1607_ADMIN);
   const p = new BuyPriceEditPage(page);
   const id = await p.一覧の最初の行のID();
   let 更新前 = "", 更新後 = "", 追加の応答 = 0;
-  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 更新前 = await p.買取価格(); });
+  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 更新前 = await p.買取価格(); 戻す登録(browser, await 行を控える(p, id)); });
   await step(2, async () => { await p.入力する(別の値(更新前)); });
   await step(3, async () => { await p.送信先のIDを変える(799999); });
   await step(4, async () => { await p.更新を押す(); });
@@ -111,24 +124,24 @@ caseTest("IT-M16-07-013", async ({ page, step, expected }) => {
     更新後 = await p.買取価格();
     追加の応答 = await p.開く(799999);
   });
-  note(行の注記 + "。" + 画面で確認の注記 + "。識別ID 799999 の行が無いことは、その編集画面が開けないことで確かめた");
+  note(行の注記 + "。" + 画面で確認の注記 + "。識別ID 799999 の行が無いことは、その編集画面が開けないことで確かめた。" + 戻す注記);
   await expected(async () => {
     expect.soft(更新後, "元の行の買取価格（更新前のまま）").toBe(更新前);
     expect.soft(追加の応答, "識別ID 799999 の編集画面の応答（行が追加されていない）").not.toBe(200);
   });
 });
 
-caseTest("IT-M16-07-014", async ({ page, step, expected }) => {
+caseTest("IT-M16-07-014", async ({ page, browser, step, expected }) => {
   await loginAdmin(page, M1607_ADMIN);
   const p = new BuyPriceEditPage(page);
   const id = await p.一覧の最初の行のID();
   let 更新前 = "", 更新後 = "";
-  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 更新前 = await p.買取価格(); });
+  await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 更新前 = await p.買取価格(); 戻す登録(browser, await 行を控える(p, id)); });
   await step(2, async () => { await p.入力する(別の値(更新前)); await p.トークンを変える("なし"); await p.更新を押す(); });
   await step(3, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); });
   await step(4, async () => { await p.入力する(別の値(更新前)); await p.トークンを変える("invalid-token"); await p.更新を押す(); });
   await step(5, async () => { await p.開く(id); 更新後 = await p.買取価格(); });
-  note(行の注記 + "。" + 画面で確認の注記);
+  note(行の注記 + "。" + 画面で確認の注記 + "。" + 戻す注記);
   await expected(async () => {
     expect.soft(更新後, "2回の送信後の買取価格（更新前のまま）").toBe(更新前);
   });

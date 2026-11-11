@@ -61,3 +61,26 @@ export class BuyPriceEditPage {
   /** 編集画面が出ている（買取価格の入力欄がある） */
   async 編集画面か(): Promise<boolean> { return (await this.買取価格欄.count()) > 0; }
 }
+
+/** 共有の買取価格対応表の1行を、画面から控えて・戻す・戻ったか確かめる（lib/shared_restore.ts の registerRestore に渡す） */
+export type 行の控え = { id: number; 買取価格: string; 表示項目: string[] };
+
+export async function 行を控える(p: BuyPriceEditPage, id: number): Promise<行の控え> {
+  const 価格 = await p.買取価格();
+  const 表示 = (await p.表示項目のセル.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+  return { id, 買取価格: 価格, 表示項目: 表示 };
+}
+
+/** 別のブラウザの画面で、控えた買取価格に戻す（今の値が同じなら何もしない） */
+export async function 行を戻す(p: BuyPriceEditPage, 元: 行の控え): Promise<void> {
+  await p.開く(元.id);
+  if ((await p.買取価格()) === 元.買取価格) return;
+  await p.入力する(元.買取価格);
+  await p.更新を押す();
+}
+
+export async function 行が元と同じか(p: BuyPriceEditPage, 元: 行の控え): Promise<boolean> {
+  await p.開く(元.id);
+  const 今 = await 行を控える(p, 元.id);
+  return JSON.stringify(今) === JSON.stringify(元);
+}

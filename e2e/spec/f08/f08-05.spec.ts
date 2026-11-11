@@ -6,13 +6,16 @@
  * - 申込者の姓とメールアドレスの前半には実行の印を付ける（「店舗の査定申込み」は、この店舗の、印つきの姓の申込みとして数える）。
  * - 受信箱は開発環境のメールの受け口（E2E_MAIL_URL）で読む。操作の前に控えたメールの番号より後に、申込者の（実行の印つきの）メールアドレスへ
  *   届いたメールだけを数える（ほかの人のメールを拾わない）。029・042・043・045・083 を実装した。
- * - 実装しない: 037〜041（共有のメールテンプレート・基本情報の送信元などを書き換える）・085（共有の仮会員設定を無効にする）。
+ * - 037〜041（共有のメールテンプレートの件名・基本情報の送信元などを書き換える）・085（共有の仮会員設定を無効にする）も実装した。
+ *   これらは共有のものを書き換えるため、夜に1本だけで流す（E2E_ALLOW_SHARED=1）。書き換える前に全項目を画面から控え、
+ *   ケースの終わりに基盤（lib/shared_restore.ts）が画面で元の値に戻して確かめる（seeds/f08-05.ts の冒頭）。
  */
 import { Page, test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
-import { mailIds, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
-import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
+import { mailIds, メールの見出しを読む, 宛先に届いたメール, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
+import { adminUrl, hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
+import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import * as db from "../../db/f08_05";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
 import { ステータス変更履歴, 会員IDで検索する, 履歴の行 } from "../../pages/admin/f08_05_otc_detail";
@@ -21,7 +24,7 @@ import { 会員登録編集の値, 先頭の件名を開く, 先頭の送信日,
 import { MemberApplyPage } from "../../pages/front/f08_05_apply";
 import { OtcApplyPage, 申込入力, 申込者 } from "../../pages/front/f08_05_confirm";
 import {
-  F0805_ADMIN, F0805_PASSWORD, PD_MEMBER_PASSWORD, PD_STORE, pdMemberEmail, サプライ複数の入力, 仮会員設定を戻す, 会員メール, 共通入力,
+  F0805_ADMIN, F0805_PASSWORD, 基本情報の値, PD_MEMBER_PASSWORD, PD_STORE, pdMemberEmail, サプライ複数の入力, 仮会員設定を戻す, 会員メール, 共通入力,
   申込メール, 申込者の, 拒否の氏名, 英語の入力, 英語の申込者, 英語の米国の入力, 米国の入力, 米国の郵便番号つき入力, 適格請求書の入力,
 } from "../../seeds/f08-05";
 
@@ -1262,4 +1265,129 @@ caseTest("IT-F08-05-083", async (c) => {
     expect.soft(申込み.length, `氏名「${who.姓}太郎」の査定申込みの件数`).toBe(1);
   });
   note(`${メールの注記(mail)}。氏名・姓は正本の「査定F0805-CB083」に実行の印を付けた値（${who.姓}）`);
+});
+
+// ================= 共有の設定を書き換えて戻すケース（夜に1本だけで流す） =================
+// シード（seeds/f08-05.ts）が、共有のメールテンプレート・店舗基本設定（基本情報・仮会員設定）を、書き換える前に全項目を画面から控え、
+// ケースの終わりに基盤（lib/shared_restore.ts）が画面で元の値に戻して確かめる。
+
+const 共有の注記 = "共有のメールテンプレート・基本情報・仮会員設定は、書き換える前に全項目を画面から控え、ケースの終わりに画面で元の値に戻して確かめる";
+
+/** 店舗基本設定の店名（確認メールの件名の頭に付く） */
+async function 基本情報の店名(c: CaseCtx): Promise<string> {
+  return withAdminSession(c.browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const p = new ShopBasicPage(page);
+    await p.open();
+    return await p.値("店名");
+  });
+}
+
+/** 申込んで、確認メールの件名と、基本情報の店名（件名の頭に付く）を読む（手順1〜6） */
+async function 確認メールの件名を読む(c: CaseCtx, n: string, 入力: 申込入力, 申込者: 申込者): Promise<{ mail: string; 件名: string; 店名: string }> {
+  const mail = 申込メール(`f0805-${n}`);
+  const 控え = await mailIds();
+  const { n: next } = await 申込む(c, { 入力, 申込者, メール: mail });
+  let 件名 = "";
+  let 店名 = "";
+  await c.step(next, async () => { 件名 = (await 届くのを待つ(mail, 控え)).件名; 店名 = await 基本情報の店名(c); });
+  return { mail, 件名, 店名 };
+}
+
+const 件名の注記 = (mail: string, 店名: string, 件名: string) =>
+  `${メールの注記(mail)}。${共有の注記}。確認メールの件名は、アプリの作りで基本情報の店名を「[店名] 」の形で頭に付けて送るため、「[${店名}] ${件名}」として確かめた（テンプレートの件名の部分が「${件名}」）`;
+
+caseTest("IT-F08-05-037", async (c) => {
+  const { mail, 件名, 店名 } = await 確認メールの件名を読む(c, "037", 共通入力, 申込者の("037"));
+  await c.expected(async () => {
+    expect.soft(件名, "確認メールの件名（日本語の仮会員登録のテンプレートの件名）").toBe(`[${店名}] F0805-JP 確認メール`);
+  });
+  note(件名の注記(mail, 店名, "F0805-JP 確認メール"));
+});
+
+caseTest("IT-F08-05-038", async (c) => {
+  const { mail, 件名, 店名 } = await 確認メールの件名を読む(c, "038", 英語の入力, 英語の申込者("038"));
+  await c.expected(async () => {
+    expect.soft(件名, "確認メールの件名（英語の仮会員登録のテンプレートの件名）").toBe(`[${店名}] F0805-EN Confirmation`);
+  });
+  note(件名の注記(mail, 店名, "F0805-EN Confirmation"));
+});
+
+/** 基本情報（送信元・店名・返信先・送信エラー受付）を書き換えた状態で申込み、申込者あての確認メールの番号を返す */
+async function 基本情報で申込む(c: CaseCtx, n: string): Promise<{ mail: string; 控え: Set<number>; 番号: number }> {
+  const mail = 申込メール(`f0805-${n}`);
+  const 控え = await mailIds();
+  const { n: next } = await 申込む(c, { 入力: 共通入力, 申込者: 申込者の(n), メール: mail });
+  let 番号 = 0;
+  await c.step(next, async () => {
+    await 届くのを待つ(mail, 控え);
+    番号 = (await 宛先に届いたメール(mail, 控え))[0].番号;
+  });
+  return { mail, 控え, 番号 };
+}
+
+caseTest("IT-F08-05-039", async (c) => {
+  const { mail, 番号 } = await 基本情報で申込む(c, "039");
+  const 見出し = await メールの見出しを読む(番号);
+  await c.expected(async () => {
+    expect.soft(見出し.送信元のアドレス, "確認メールの送信元のアドレス").toBe(基本情報の値.送信元);
+    expect.soft(見出し.送信元の表示名, "確認メールの送信元に併記された店舗名").toBe(基本情報の値.店名);
+  });
+  note(`${メールの注記(mail)}。${共有の注記}。送信元は、受け口の原文の送信元の見出し（符号化された文字は元に戻した）で確かめた`);
+});
+
+caseTest("IT-F08-05-040", async (c) => {
+  const mail = 申込メール("f0805-040");
+  const 控え = await mailIds();
+  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: 申込者の("040"), メール: mail });
+  let 件数 = 0;
+  await c.step(n, async () => {
+    await 届くのを待つ(mail, 控え);
+    // 基本情報のメールアドレス宛（Bcc）のメールのうち、この申込者あてに送られた確認メール（同じメールの宛先に申込者が入っているもの）を数える
+    件数 = (await 宛先に届いたメール(基本情報の値.送信元, 控え)).filter((x) => x.宛先.includes(mail.toLowerCase())).length;
+  });
+  await c.expected(async () => {
+    expect.soft(件数, `メールアドレス ${基本情報の値.送信元} 宛に届いた、この申込者への確認メールの件数`).toBe(1);
+  });
+  note(`${メールの注記(mail)}。${共有の注記}。受信箱は共有のため、基本情報のアドレス宛のメールのうち、申込者のアドレスも宛先に入っている確認メールだけを数えた`);
+});
+
+caseTest("IT-F08-05-041", async (c) => {
+  const { mail, 番号 } = await 基本情報で申込む(c, "041");
+  const 見出し = await メールの見出しを読む(番号);
+  await c.expected(async () => {
+    expect.soft(見出し.返信先, "確認メールの返信先").toBe(基本情報の値.返信先);
+    expect.soft(見出し.戻り先 || 見出し.封筒の送信元, "確認メールの送信エラーの戻り先").toBe(基本情報の値.送信エラー受付);
+  });
+  note(`${メールの注記(mail)}。${共有の注記}。返信先は原文の返信先の見出し、送信エラーの戻り先は原文の戻り先の見出し（無ければ受け口が控えた送信元のアドレス）で確かめた`);
+});
+
+caseTest("IT-F08-05-085", async (c) => {
+  const who = 申込者の("CB085");
+  const mail = 申込メール("f0805-cb085");
+  const 控え = await mailIds();
+  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
+  let 届いた: Awaited<ReturnType<typeof 待ってから数える>> = [];
+  let 会員一覧: db.会員[] = [];
+  let 住所: db.住所帳[] = [];
+  let プレイヤー: db.プレイヤー[] = [];
+  let 申込み: db.査定申込み[] = [];
+  await c.step(n, async () => { 届いた = await 待ってから数える(mail, 控え, 20_000); });
+  await c.step(n + 1, async () => {
+    会員一覧 = db.会員(mail);
+    住所 = 会員一覧[0] ? db.会員の住所帳(会員一覧[0].id) : [];
+    プレイヤー = db.プレイヤー(mail);
+    申込み = db.査定申込み(店舗ID(c, "CB085"), who.姓);
+  });
+  await c.expected(async () => {
+    expect.soft(届いた.length, `メールアドレス ${mail} 宛の受信メールの件数（仮会員設定が無効なので確認メールは届かない）`).toBe(0);
+    expect.soft(会員一覧.length, "このメールアドレスの会員の件数").toBe(1);
+    const 既定 = 住所.filter((a) => a.名称 === "会員情報住所 / Membership Information Address" && a.既定);
+    expect.soft(既定.length, "会員の住所帳の、名称「会員情報住所 / Membership Information Address」の既定の住所の件数").toBe(1);
+    expect.soft(プレイヤー.length, "このメールアドレスのプレイヤーの件数").toBe(1);
+    expect.soft(プレイヤー[0]?.姓, "プレイヤーの姓").toBe(who.姓);
+    expect.soft(プレイヤー[0]?.名, "プレイヤーの名").toBe("太郎");
+    expect.soft(申込み.length, `氏名「${who.姓}太郎」の査定申込みの件数`).toBe(1);
+  });
+  note(`${メールの注記(mail)}。${共有の注記}。届かないことは、確定のあと20秒待ってから数えて確かめた。氏名・姓は正本の「査定F0805-CB085」に実行の印を付けた値（${who.姓}）`);
 });
