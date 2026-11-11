@@ -95,7 +95,11 @@ caseTest("IT-M05-11-195", async ({ page, browser, notes, step, expected }) => {
   await step(2, async () => { await new OrderItemsEdit(page).削除を押す(code); });
   await step(3, async () => { await new OrderItemsEdit(page).削除を確定する(code); });
   await step(4, async () => { await p.登録を押す(onDialog); });
-  await step(5, async () => { rows = 受注明細(notes.get(key("195"))); });
+  await step(5, async () => {
+    rows = 受注明細(notes.get(key("195")));
+    // 登録を押したあとの画面は、明細を消したままの入力を表示する（保存はされない）。保存されている内容を画面でも残すため開き直す
+    await p.開き直す(notes.get(key("195")));
+  });
   await expected(async () => { expect.soft(rows.find((r) => r.商品コード === code)?.数量, "受注の商品の数量（更新前の2のまま）").toBe("2"); });
 });
 caseTest("IT-M05-11-133", async ({ page, browser, notes, step, expected }) => {
@@ -244,7 +248,7 @@ caseTest("IT-M05-11-239", async ({ page, browser, notes, step, expected }) => {
     expect.soft(r.受注ID !== undefined, "受注が保存された").toBe(true);
   });
 });
-caseTest("IT-M05-11-240", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-240", async ({ page, browser, notes, step, expected, capture }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
   const x = rc("CBM0511-240-X");
@@ -253,7 +257,13 @@ caseTest("IT-M05-11-240", async ({ page, browser, notes, step, expected }) => {
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("240"))); });
   await step(2, async () => { await new OrderItemsEdit(page).明細に入れる(x, { 数量: "5" }); });
   await step(3, async () => { await p.登録を押す(onDialog).catch(() => undefined); });
-  await step(4, async () => { rows = 受注明細(notes.get(key("240"))); na = await 在庫数(page, browser, x); });
+  await step(4, async () => {
+    rows = 受注明細(notes.get(key("240")));
+    // 登録を押したあとの画面は、差し戻された入力（数量5）を表示する（保存はされない）。保存されている内容を画面でも残すため開き直して撮る
+    await p.開き直す(notes.get(key("240")));
+    await capture("開き直した受注情報編集画面（保存されている数量）");
+    na = await 在庫数(page, browser, x);
+  });
   await expected(async () => {
     expect.soft(rows.find((y) => y.商品コード === x)?.数量, "受注数量（1のまま）").toBe("1");
     expect.soft(na, "商品の在庫（1のまま）").toBe(1);

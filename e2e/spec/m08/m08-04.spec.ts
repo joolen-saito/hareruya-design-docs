@@ -733,8 +733,14 @@ caseTest("IT-M08-04-070", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const f = e.f("Player][smaregiId");
     expect.soft(await f.inputValue(), "スマレジIDの表示").toBe("7080070");
-    expect.soft(await f.isEditable(), "スマレジIDは編集できない（編集用の入力欄ではなく表示だけ）").toBe(false);
-    note("スマレジIDの欄は、値が入った編集不可（disabled）の入力欄として表示される。「編集用の入力欄が表示されない」は「編集できる入力欄が無い」と解釈した");
+    expect.soft(await f.isEditable(), "スマレジIDは編集できない").toBe(false);
+    // 期待結果は「表示だけされ、編集用の入力欄が表示されない」。編集できない入力欄でも、入力欄の形で出ていれば期待どおりとしない（読み替えない）
+    const 入力欄 = await f.evaluateAll((els) => els.filter((el) => {
+      const r = (el as HTMLElement).getBoundingClientRect();
+      return ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) && (el as HTMLInputElement).type !== "hidden" && r.width > 0 && r.height > 0;
+    }).length);
+    expect.soft(入力欄, "スマレジIDの入力欄が表示されない（表示だけ）").toBe(0);
+    if (入力欄 > 0) note("スマレジIDの欄は、値が入った編集できない（灰色の）入力欄として表示される");
   });
 });
 

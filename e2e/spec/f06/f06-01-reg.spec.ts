@@ -7,6 +7,7 @@ import { Browser, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { 会員, 会員の住所, 会員の選手 } from "../../db/f06_01";
 import { EntryPage, 入力値 } from "../../pages/front/f06_01_entry";
+import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { mailOf, 仮会員機能を戻す } from "../../seeds/f06-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -137,6 +138,7 @@ caseTest("IT-F06-01-028", async ({ page, step, expected }) => {
   await step(4, async () => { await expect(e.パンくず現在地.first(), "パンくずリストの現在表示中ページ").toBeVisible({ timeout: 30_000 }); });
   await expected(async () => {
     expect.soft(await e.現在地がリンクか(), "現在表示中ページが押下可能なリンクになっている").toBe(false);
+    await 要素を撮る(e.パンくず現在地.first().locator("xpath=ancestor::nav[1]"), scene.expectedLabel("パンくずリスト（拡大）"));
   });
 });
 

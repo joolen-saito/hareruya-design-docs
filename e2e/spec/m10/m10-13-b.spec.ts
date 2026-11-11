@@ -4,6 +4,7 @@ import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin, adminUrl } from "../../lib/session";
 import { CustomCsvPage } from "../../pages/admin/m10_13_custom_csv";
+import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { 定義の状態を読む } from "../../db/m10_13";
 import { M1013_ADMIN } from "../../seeds/m10-13";
 import { 削除試験名 } from "../../seeds/m10-13-b";
@@ -42,6 +43,19 @@ caseTest("IT-M10-13-016", async ({ page, step, expected, notes }) => {
     設定 = 記録.find((r) => r.method === "POST");
     削除 = 記録.find((r) => /custom_csv\/delete\//.test(r.url));
     note(`記録した要求先: 参照 ${参照?.url ?? "なし"}／設定 ${設定?.url ?? "なし"}／削除 ${削除?.url ?? "なし"}`);
+    // ネットワーク記録の確認を画像に残す: 記録した要求の一覧を、別のタブに表として出す（開発者ツールのネットワーク記録に当たるもの。アプリの画面ではない）
+    const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+    const 行 = 記録.map((r) => {
+      const 種 = r === 参照 ? "画面参照" : r === 設定 ? "設定" : r === 削除 ? "削除" : "";
+      return `<tr${種 ? ' style="background:#fff3c4;font-weight:bold"' : ""}><td>${種}</td><td>${esc(r.method)}</td><td>${r.status ?? ""}</td><td>${esc(r.url)}</td></tr>`;
+    }).join("");
+    const t = await page.context().newPage();
+    await t.setContent(`<html lang="ja"><head><meta charset="utf-8"><title>ネットワーク記録</title></head><body style="font-family:sans-serif;padding:16px">
+      <h2>ネットワーク記録（E2E が手順1から記録した、カスタムCSV出力設定の要求）</h2>
+      <table border="1" cellpadding="6" style="border-collapse:collapse;font-size:14px"><tr><th>確認する要求</th><th>方法</th><th>応答</th><th>要求先URL</th></tr>${行}</table>
+      </body></html>`);
+    await 要素を撮る(t.locator("body"), scene.stepLabel(6, "ネットワーク記録（記録した要求の一覧）"));
+    await t.close();
   });
   await expected(async () => {
     expect.soft(!!参照 && !!設定 && !!削除, `画面参照・設定・削除の要求が記録されている（参照 ${参照?.url ?? "なし"}／設定 ${設定?.url ?? "なし"}／削除 ${削除?.url ?? "なし"}）`).toBe(true);
