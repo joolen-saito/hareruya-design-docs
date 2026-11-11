@@ -11,7 +11,7 @@
  */
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
-import { rc } from "../../lib/run_marker";
+import { rc, RUN_MARK } from "../../lib/run_marker";
 import { registerRestore } from "../../lib/shared_restore";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
@@ -51,7 +51,11 @@ export async function タグIDを読む(page: Page, 名称: string): Promise<str
 }
 
 /** 商品マスターを、タグを指定して公開状態の絞り込みなしで検索し、該当する商品のID（全件）を返す */
-export async function タグの対象の商品(page: Page, タグID: string): Promise<string[]> {
+export type 対象の商品 = { id: string; code: string };
+/** E2E が作った商品（商品コードの末尾が「-」＋実行の印: 英大文字・数字6〜10字）か */
+export const 印つきか = (code: string): boolean => /-[0-9A-Z]{6,10}$/.test(code) || code.endsWith(`-${RUN_MARK}`);
+
+export async function タグの対象の商品(page: Page, タグID: string): Promise<対象の商品[]> {
   const search = new ProductSearchPage(page);
   await search.open();
   await 既定の絞り込みを外す(search);
@@ -65,9 +69,41 @@ export async function タグの対象の商品(page: Page, タグID: string): Pr
   if (none) return [];
   const head = (await page.getByText(/^検索結果：\d+件が該当しました$/).first().innerText()).trim();
   const total = Number(/(\d+)/.exec(head)![1]);
-  const ids = await page.locator('tr[id^="ex-product-"]').evaluateAll((trs) => trs.map((tr) => (tr.querySelector("td:nth-child(2)")?.textContent ?? "").trim()));
+  const ids = await page.locator('tr[id^="ex-product-"]').evaluateAll((trs) => trs.map((tr) => ({ id: (tr.querySelector("td:nth-child(2)")?.textContent ?? "").trim(), code: (tr.querySelector("td:nth-child(4)")?.textContent ?? "").trim() })));
   if (ids.length !== total) throw new Error(`タグ ${タグID} の対象の商品が ${total} 件だが、検索結果の1ページには ${ids.length} 件しか出ない（全件を控えられない）`);
   return ids;
+}
+
+export type 編集内容 = Record<string, string>;
+/** 商品登録編集画面の全項目（入力欄・選択欄・チェックの状態。なりすまし対策のトークンとファイル欄を除く）を読む */
+export async function 商品の編集内容(page: Page, 商品ID: string): Promise<編集内容> {
+  await page.goto(adminUrl(`/product/product/${商品ID}/edit`));
+  await page.waitForLoadState("load");
+  const form = page.locator("form#form1");
+  await expect(form, `商品ID ${商品ID} の商品登録編集`).toBeVisible();
+  return form.evaluate((f) => {
+    const out: Record<string, string> = {};
+    const seen = new Map<string, number>();
+    for (const el of Array.from((f as HTMLFormElement).elements) as HTMLInputElement[]) {
+      const name = el.name;
+      if (!name || /_token/.test(name) || el.type === "file" || el.type === "submit" || el.type === "button") continue;
+      const n = seen.get(name) ?? 0;
+      seen.set(name, n + 1);
+      if (el.type === "checkbox" || el.type === "radio") out[`${name}=${el.value}`] = el.checked ? "1" : "0";
+      else if (el.type === "select-multiple") out[`${name}@${n}`] = Array.from((el as unknown as HTMLSelectElement).selectedOptions).map((o) => o.value).join(",");
+      else out[`${name}@${n}`] = el.value;
+    }
+    return out;
+  });
+}
+
+/** 保存しても値が変わらずに済むか（割引率が未選択・販売制限が未選択だと、保存で先頭の値が入り、画面では元に戻せない）。戻せない理由を返す（戻せるなら空） */
+export function 戻せない理由(内容: 編集内容): string {
+  const d = Object.entries(内容).find(([k]) => /^admin_product\[Discount\]@/.test(k));
+  if (d && d[1] === "") return "割引率が未選択";
+  const r = Object.entries(内容).filter(([k]) => /^admin_product\[RegionRestriction\]=/.test(k));
+  if (r.length > 0 && !r.some(([, v]) => v === "1")) return "販売制限が未選択";
+  return "";
 }
 
 /** 商品登録編集で、指定のタグを付ける／外して「商品を登録」する（割引率が未選択なら先頭を選ぶ）。変えたら true */
@@ -116,41 +152,71 @@ export async function 商品の公開状態を設定する(page: Page, 商品ID:
  */
 export async function 共有タグの対象を空にする(browser: Browser, seedId: string, 名称: 固定タグ名[], issue: Issue): Promise<Record<string, string>> {
   const ids: Record<string, string> = {};
-  const before = new Map<string, string[]>();
+  /** 戻す対象（E2E が作った印つきの商品を除く）と、外す対象（印つきを含む） */
+  const orig = new Map<string, string[]>();
+  const 外す = new Map<string, string[]>();
+  /** 書き換える前の、戻す対象の商品の編集画面の全項目 */
+  const 控え = new Map<string, 編集内容>();
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     for (const n of 名称) {
       const id = await タグIDを読む(page, n);
       const holders = await タグの対象の商品(page, id);
-      if (holders.length > 対象の上限) throw new Error(`${seedId}: 共有のタグ「${n}」の対象の商品が ${holders.length} 件あり、上限 ${対象の上限} 件を超える（書き換えずに止めた）`);
+      const 共有 = holders.filter((h) => !印つきか(h.code));
+      if (共有.length > 対象の上限) throw new Error(`${seedId}: 共有のタグ「${n}」の対象の商品（E2Eが作った印つきを除く）が ${共有.length} 件あり、上限 ${対象の上限} 件を超える（書き換えずに止めた）`);
       ids[n] = id;
-      before.set(n, holders);
+      orig.set(n, 共有.map((h) => h.id));
+      外す.set(n, holders.map((h) => h.id));
     }
+    // 保存すると値が変わってしまい、画面では元に戻せない商品が1件でもあれば、何も書き換えずに止める
+    const 戻せない: string[] = [];
+    for (const n of 名称) {
+      for (const p of orig.get(n)!) {
+        if (控え.has(p)) continue;
+        const c = await 商品の編集内容(page, p);
+        控え.set(p, c);
+        const why = 戻せない理由(c);
+        if (why) 戻せない.push(`商品ID ${p}（${why}）`);
+      }
+    }
+    if (戻せない.length) throw new Error(`${seedId}: 共有の商品が画面で戻せない状態（書き換えずに止めた。未判定）: ${戻せない.join("、")}`);
   });
+  let 最初 = true;
   for (const n of 名称) {
     const id = ids[n];
-    const orig = before.get(n)!;
+    const 元 = orig.get(n)!;
+    const 全部比べる = 最初; // 最後に確かめる（最初に登録した）対象で、他のタグも含めた全項目を比べる
+    最初 = false;
     // 書き換える前に、戻す処理を登録する（途中で落ちても戻る）
     registerRestore(
       `共有のタグ「${n}」(ID ${id})の対象の商品`,
-      { 元の対象の商品ID: orig },
+      { 元の対象の商品ID: 元 },
       async () => {
         await withAdminSession(browser, SETUP_ADMIN, async (page) => {
           page.setDefaultTimeout(60_000);
-          const now = await タグの対象の商品(page, id);
-          for (const p of now.filter((x) => !orig.includes(x))) await 商品のタグを設定する(page, p, id, false, `${seedId}: 戻す`, issue);
-          for (const p of orig.filter((x) => !now.includes(x))) await 商品のタグを設定する(page, p, id, true, `${seedId}: 戻す`, issue);
+          const now = (await タグの対象の商品(page, id)).map((h) => h.id);
+          for (const p of now.filter((x) => !元.includes(x))) await 商品のタグを設定する(page, p, id, false, `${seedId}: 戻す`, issue);
+          for (const p of 元.filter((x) => !now.includes(x))) await 商品のタグを設定する(page, p, id, true, `${seedId}: 戻す`, issue);
         });
       },
       async () => withAdminSession(browser, SETUP_ADMIN, async (page) => {
-        const now = (await タグの対象の商品(page, id)).sort();
-        return JSON.stringify(now) === JSON.stringify([...orig].sort());
+        page.setDefaultTimeout(60_000);
+        const now = (await タグの対象の商品(page, id)).map((h) => h.id).sort();
+        if (JSON.stringify(now) !== JSON.stringify([...元].sort())) return false;
+        // 戻した商品の編集画面の全項目が、書き換える前の控えと同じか（他のタグの戻しが残るときは、タグのチェックを除いて比べる）
+        for (const p of 元) {
+          const a = 控え.get(p)!;
+          const b = await 商品の編集内容(page, p);
+          const 比べる = (o: 編集内容) => Object.entries(o).filter(([k]) => 全部比べる || !k.startsWith("admin_product[Tag][]")).sort(([x], [y]) => x.localeCompare(y));
+          if (JSON.stringify(比べる(a)) !== JSON.stringify(比べる(b))) return false;
+        }
+        return true;
       }),
     );
   }
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    for (const n of 名称) for (const p of before.get(n)!) await 商品のタグを設定する(page, p, ids[n], false, `${seedId}: 「${n}」の対象を空にする`, issue);
+    for (const n of 名称) for (const p of 外す.get(n)!) await 商品のタグを設定する(page, p, ids[n], false, `${seedId}: 「${n}」の対象を空にする`, issue);
   });
   return ids;
 }
