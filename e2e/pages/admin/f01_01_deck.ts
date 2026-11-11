@@ -224,11 +224,15 @@ export async function 試験カードを作る(browser: Browser, seedId: string,
 // イベント（店舗を選べる管理者で登録する）
 // ---------------------------------------------------------------------------
 
-/** イベントを登録する試験の管理者（本店を編集できるシステム管理者。この実行だけの者）。全権限の管理者は編集可能店舗を持たず、イベントの店舗を選べない */
-const イベント登録者 = { 名前: `F0101イベント登録者-${RUN_MARK}`, account: { loginId: `f0101evt${RUN_MARK}`.toLowerCase(), password: "Passw0rd!F0101Event" } as Account };
+/**
+ * イベントの登録・在庫変更CSV登録に使う試験の管理者（本店を編集できるシステム管理者。この実行だけの者）。
+ * 全権限の管理者は編集可能店舗を持たず、イベントの店舗・在庫の店舗を選べない。
+ */
+export const イベント登録者 = { 名前: `F0101イベント登録者-${RUN_MARK}`, account: { loginId: `f0101evt${RUN_MARK}`.toLowerCase(), password: "Passw0rd!F0101Event" } as Account };
 let 登録者を用意した = false;
 
-async function イベント登録者を用意する(browser: Browser): Promise<string> {
+/** 試験の管理者（イベント登録者）を一度だけ用意し、本店の店名を返す */
+export async function イベント登録者を用意する(browser: Browser): Promise<string> {
   const shop = await 本店の店名(browser);
   if (登録者を用意した) return shop;
   await 管理画面(browser, (page) => ensureMember(page, {

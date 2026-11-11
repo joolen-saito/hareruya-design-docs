@@ -180,6 +180,28 @@ export class F0101TopPage {
   商品のカード(欄: Locator, 名前: string): Locator {
     return this.カード(欄).filter({ has: this.page.locator(".p-hareruya-product-card__name-text", { hasText: 名前 }) }).first();
   }
+  /** 欄の中の、slick の複製の枠の外にある（本物の）商品のカード */
+  本物のカード(欄: Locator): Locator {
+    return 欄.locator('xpath=.//div[contains(concat(" ",normalize-space(@class)," ")," p-hareruya-product-card ")][not(ancestor::*[contains(concat(" ",normalize-space(@class)," ")," slick-cloned ")])]');
+  }
+  /** 欄の中の、商品名に 名前 を含む本物の商品のカード */
+  本物の商品のカード(欄: Locator, 名前: string): Locator {
+    return this.本物のカード(欄).filter({ has: this.page.locator(".p-hareruya-product-card__name-text", { hasText: 名前 }) }).first();
+  }
+  /** 欄に出ている本物の商品の商品名（並びの順。空白は1つにそろえる） */
+  async 欄の商品名の並び(欄: Locator): Promise<string[]> {
+    return this.本物のカード(欄).locator(".p-hareruya-product-card__name-text").evaluateAll((ns) => ns.map((n) => (n.textContent ?? "").replace(/\s+/g, " ").trim()));
+  }
+  /** 欄の上部の「もっと見る」（見出しの横のリンク） */
+  欄の上部のもっと見る(欄: Locator): Locator { return 欄.locator("a.p-hareruya-heading--more-link"); }
+  /** 欄の下部の「もっと見る」（商品の並びの最後の画像のリンク。slick の複製の枠の外のもの） */
+  欄の下部のもっと見る(欄: Locator): Locator {
+    return 欄.locator('xpath=.//a[contains(concat(" ",normalize-space(@class)," ")," p-hareruya-more-slide ")][not(ancestor::*[contains(concat(" ",normalize-space(@class)," ")," slick-cloned ")])]');
+  }
+  /** リンクの表示名（文字。画像だけのリンクは画像の代わりの文字） */
+  async リンクの表示名(link: Locator): Promise<string[]> {
+    return link.evaluateAll((ns) => ns.map((n) => `${(n.textContent ?? "").trim()} ${Array.from(n.querySelectorAll("img")).map((i) => i.getAttribute("alt") ?? "").join(" ")}`.replace(/\s+/g, " ").trim()));
+  }
   カードの商品名(カード: Locator): Locator { return カード.locator(".p-hareruya-product-card__name-text").first(); }
   カードのカード言語(カード: Locator): Locator { return カード.locator(".p-hareruya-product-card__language-label"); }
   カードのSALEラベル(カード: Locator): Locator { return カード.locator(".p-hareruya-product-card__sale-label"); }

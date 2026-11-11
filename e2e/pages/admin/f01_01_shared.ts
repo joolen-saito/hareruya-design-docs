@@ -57,6 +57,9 @@ export type 対象の商品 = { id: string; code: string };
 export const 印つきか = (code: string): boolean => /-M[0-9A-Z]{7}$/.test(code) || code.endsWith(`-${RUN_MARK}`);
 
 export async function タグの対象の商品(page: Page, タグID: string): Promise<対象の商品[]> {
+  // 商品マスターの表示件数の初期値は10件。全件を1ページで読むため、表示件数（選択肢の 500）を先に指定しておく（画面はこの指定を覚えて検索に使う）
+  await page.goto(adminUrl("/product?page_count=500"));
+  await page.waitForLoadState("load");
   const search = new ProductSearchPage(page);
   await search.open();
   await 既定の絞り込みを外す(search);
