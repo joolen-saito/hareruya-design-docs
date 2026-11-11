@@ -280,10 +280,7 @@ async function 基本設定を控えて戻す登録(browser: Browser, 対象: st
     async () => {
       await withAdminSession(browser, SETUP_ADMIN, async (page) => {
         page.setDefaultTimeout(60_000);
-        const p = new ShopBasicPage(page);
-        await p.open();
-        await p.全部書く(控え);
-        await p.押して保存を確かめる(`${対象}を元の値へ戻す`);
+        await new ShopBasicPage(page).控えへ戻して保存する(控え, `${対象}を元の値へ戻す`);
       });
     },
     async () => withAdminSession(browser, SETUP_ADMIN, async (page) => {
@@ -364,12 +361,12 @@ defineSeed("S-F08-05-BASIC", async ({ browser, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const p = new ShopBasicPage(page);
-    await p.open();
-    await p.入れる("送信元メールアドレス", 基本情報の値.送信元);
-    await p.入れる("店名", 基本情報の値.店名);
-    await p.入れる("返信先メールアドレス", 基本情報の値.返信先);
-    await p.入れる("送信エラー通知メールアドレス", 基本情報の値.送信エラー受付);
-    await p.押して保存を確かめる("店舗基本設定（基本情報）の書き換え");
+    await p.入れて保存する("店舗基本設定（基本情報）の書き換え", async () => {
+      await p.入れる("送信元メールアドレス", 基本情報の値.送信元);
+      await p.入れる("店名", 基本情報の値.店名);
+      await p.入れる("返信先メールアドレス", 基本情報の値.返信先);
+      await p.入れる("送信エラー通知メールアドレス", 基本情報の値.送信エラー受付);
+    });
     await p.open();
     const 今 = [await p.値("送信元メールアドレス"), await p.値("店名"), await p.値("返信先メールアドレス"), await p.値("送信エラー通知メールアドレス")];
     if (今.join("|") !== [基本情報の値.送信元, 基本情報の値.店名, 基本情報の値.返信先, 基本情報の値.送信エラー受付].join("|")) {

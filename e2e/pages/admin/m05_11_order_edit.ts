@@ -191,6 +191,15 @@ export class OrderEditPage {
       }, cat);
     }
   }
+  /**
+   * 保存のあとに、同じ受注の受注情報編集画面を開き直す（保存されなかったとき、差し戻された入力のままの画面ではなく、
+   * 保存されている内容の画面をエビデンスに残すため）。操作はせず、開くだけ
+   */
+  async 開き直す(注文番号: string): Promise<void> {
+    await this.page.goto(adminUrl(`/order/${受注(注文番号).受注ID}/edit`), { timeout: 60_000 });
+    await this.page.waitForLoadState("load");
+    await expect(this.status, "開き直した受注情報編集画面の変更後のステータス").toBeVisible();
+  }
   async 現在のステータス(): Promise<string> {
     return ((await this.status.locator("option:checked").first().textContent()) ?? "").trim();
   }
