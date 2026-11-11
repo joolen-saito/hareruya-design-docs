@@ -264,16 +264,19 @@ caseTest("IT-F01-01-153", ランキング("F0101-CB153-FMT", (商品) => {
 
 caseTest("IT-F01-01-083", async ({ page, step, expected }) => {
   const top = new F0101TopPage(page);
-  let a = ""; let b = -1;
+  let a = ""; let b = -1; let bのカード = 0;
   await step(1, async () => { await top.本店TOPを開く("ja"); });
   await step(2, async () => {
     const 欄 = top.欄("最新入荷アイテム");
     await 欄.scrollIntoViewIfNeeded();
     a = ((await top.カードの状態(top.商品のカード(欄, 名("F0101-083-A"))).allInnerTexts()).join("")).trim();
+    bのカード = await top.商品のカード(欄, 名("F0101-083-B")).count();
     b = await top.カードの状態(top.商品のカード(欄, 名("F0101-083-B"))).count();
   });
   await expected(async () => {
     expect.soft(a, "カード商品 F0101-083-A の状態の表示").toBe("NM");
+    // 商品 B が欄に出ていないと「状態の表示が無い」は確かめにならないため、B の商品のカードがあることも確かめる
+    expect.soft(bのカード, "カード以外の商品 F0101-083-B が最新入荷アイテム欄に表示されている（商品のカードの数）").toBe(1);
     expect.soft(b, "カード以外の商品 F0101-083-B の状態の表示の数").toBe(0);
   });
 });

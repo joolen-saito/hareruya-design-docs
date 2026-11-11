@@ -188,9 +188,12 @@ caseTest("IT-F06-05-014", async ({ page, step, expected }) => {
   let 前: { 点: number | null; 履歴: string[] } = { 点: null, 履歴: [] };
   let 後: { 点: number | null; 履歴: string[] } = { 点: null, 履歴: [] };
   await step(1, async () => { 前 = { 点: 保有ポイント(m.会員ID), 履歴: ポイント履歴の行(m.会員ID) }; });
-  await step(2, async () => { await p.開く(); });
+  let 表示した = false;
+  await step(2, async () => { await p.開く(); 表示した = await p.マイページである(); });
   await step(3, async () => { 後 = { 点: 保有ポイント(m.会員ID), 履歴: ポイント履歴の行(m.会員ID) }; });
   await expected(async () => {
+    // マイページが表示されていないと「更新されない」は確かめにならないため、表示されたことも確かめる
+    expect.soft(表示した, "手順2でマイページが表示された").toBe(true);
     expect.soft(前.点, "表示前の保有ポイント").toBe(500);
     expect.soft(前.履歴.length, "表示前のポイント履歴の件数").toBe(3);
     expect.soft(後.点, "表示後の保有ポイント（更新されない）").toBe(前.点);
@@ -345,6 +348,7 @@ function 表示ケース(a: 表示の期待) {
     const m = 会員(a.seedId);
     const p = new MypagePage(page, a.言語);
     const v = {
+      マイページ: false,
       リンク: {} as Record<string, boolean>,
       近い: null as { ポイント: string; 期限の表示: string; 期限の日付: string } | null,
     };
@@ -352,13 +356,15 @@ function 表示ケース(a: 表示の期待) {
       await p.ログインする(m.メール, m.パスワード);
       expect(await p.ログイン画面である(), `会員 ${m.メール} でログインできた（ログイン画面のままではない）`).toBe(false);
     });
-    await step(2, async () => { await p.開く(); });
+    await step(2, async () => { await p.開く(); v.マイページ = await p.マイページである(); });
     await step(3, async () => {
       for (const n of ["買取一覧", "オンライン本人確認", "マイデッキ"] as メニュー名[]) v.リンク[n] = await p.メニューが見えているか(n);
       v.近い = await p.期限の近いポイント();
     });
     await expected(async () => {
       const 表示される = a.言語 === "ja";
+      // マイページが表示されていないと「リンク・ポイントが表示されない」は確かめにならないため、表示されたことも確かめる
+      expect.soft(v.マイページ, "マイページが表示された").toBe(true);
       for (const n of ["買取一覧", "オンライン本人確認", "マイデッキ"]) {
         expect.soft(v.リンク[n], `${a.言語 === "ja" ? "日本語版" : "英語版"}のマイページに「${n}」のリンクが${表示される ? "表示される" : "表示されない"}`).toBe(表示される);
       }

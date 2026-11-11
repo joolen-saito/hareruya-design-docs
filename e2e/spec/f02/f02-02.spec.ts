@@ -300,6 +300,8 @@ caseTest("IT-F02-02-059", async (ctx) => {
     note("メニューの項目を確かめるため、メニュー表示ボタンを押してメニューを開いた");
     await n.押す(n.メニュー表示ボタン(), "メニュー表示ボタン");
     await ctx.page.waitForTimeout(800);
+    // メニューが開いていないと「買取・デッキ構築の導線が表示されない」は確かめにならないため、開いたことを確かめてから読む
+    await expect(n.メニューの欄(), "メニュー表示ボタンで開いたメニュー").toBeVisible();
     見える = await ctx.page.locator("header a:visible, header button:visible, nav.p-hareruya-bottom-nav a:visible").evaluateAll((els) =>
       els.map((e) => `${(e.textContent ?? "").replace(/\s+/g, " ").trim()} ${(e as HTMLAnchorElement).getAttribute("href") ?? ""}`));
     note(`表示されているナビ・メニューの項目: ${見える.join(" / ")}`);

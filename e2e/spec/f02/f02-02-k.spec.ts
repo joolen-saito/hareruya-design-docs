@@ -81,15 +81,18 @@ function お気に入りの商品数(n: string, 期待: string | null): CaseBody
   return async ({ page, step, expected }) => {
     const nav = new SpNavPage(page);
     スマホの注記();
-    let 見えている = false, 値 = "";
+    let 見えている = false, 値 = "", 導線 = false;
     await step(1, async () => { await ログインする(page, n); });
     await step(2, async () => { await nav.ECTOPを開く(); });
     await step(3, async () => {
+      導線 = await nav.見えているか(nav.お気に入り());
       見えている = await nav.見えているか(nav.お気に入りの商品数());
       if (見えている) 値 = await nav.テキスト(nav.お気に入りの商品数());
     });
     await expected(async () => {
       note(会員識別子の注記(n));
+      // 画面下部のお気に入りが出ていないと「商品数が見えていない」は確かめにならないため、お気に入りが見えていることも確かめる
+      expect.soft(導線, "画面下部のお気に入りが見えている").toBe(true);
       if (期待 === null) {
         expect.soft(見えている, "お気に入りの商品数が見えていない").toBe(false);
       } else {
@@ -122,14 +125,17 @@ function カートの商品数(n: string, 期待: string | null): CaseBody {
   return async ({ page, step, expected }) => {
     const nav = new SpNavPage(page);
     スマホの注記();
-    let 見えている = false, 値 = "";
+    let 見えている = false, 値 = "", 導線 = false;
     await カートのブラウザにする(page, `S-F02-02-CART-${n}`);
     await step(1, async () => { await nav.ECTOPを開く(); });
     await step(2, async () => {
+      導線 = await nav.見えているか(nav.カート());
       見えている = await nav.見えているか(nav.カートの商品数());
       if (見えている) 値 = await nav.テキスト(nav.カートの商品数());
     });
     await expected(async () => {
+      // 画面下部のカートが出ていないと「商品数が見えていない」は確かめにならないため、カートが見えていることも確かめる
+      expect.soft(導線, "画面下部のカートが見えている").toBe(true);
       if (期待 === null) {
         expect.soft(見えている, "カートの商品数が見えていない").toBe(false);
       } else {
