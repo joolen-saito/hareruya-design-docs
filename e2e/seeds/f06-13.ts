@@ -10,7 +10,7 @@
  *   マスタは DB の参照で読み、シード表の8行と違えば注記に残す（止めない）。保存先と買取専用メールアドレスは今の環境の設定のまま使う（注記に残す）。
  * - テスト用カメラ入力（PHOTOS3・PHOTOS4）は、システムへ登録するデータではない。ブラウザのカメラ入力を差し替える（pages/front/f06_13_identification.ts）。
  * - PC版の管理者（PC-ADM-VIEW）は新しく作らず、全権限の管理者（SETUP_ADMIN）で代える。
- * - PC版の会員（PC-MEMBER）は、仮会員機能（共有の設定）を登録のあいだだけ有効にし、元へ戻す作り方（seeds/f06-member.ts の 仮登録から本会員にする）で作る。
+ * - PC版の会員（PC-MEMBER）は、仮会員機能（共有の設定）を書き換えず、他の会員と同じく本会員を作る（seeds/f06-member.ts の 本会員を作る）。シード表の「仮会員機能が有効であることを確かめる」は読み替え（登録後に本登録のメールのURLを開く／最初から本会員になる）。電話番号は指定の値を入れる。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
@@ -24,7 +24,7 @@ import { 身分証明書マスタ } from "../db/f06_13";
 import { openEditFromResult, searchCustomer } from "../pages/admin/f06_customer";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { defineSeed } from "./current_seed";
-import { 仮登録から本会員にする, 本会員を作る, markedMail } from "./f06-member";
+import { 本会員を作る, markedMail } from "./f06-member";
 
 export type 本人確認会員 = { メール: string; パスワード: string; 会員ID: string; 選手ID: string | null };
 /** シード表の番号（"001" など。"PC001"）→ 作った会員 */
@@ -110,11 +110,11 @@ defineSeed("S-F06-13-PARTIAL-048", 会員の作り方("048"));
 defineSeed("S-F06-13-CBPC-049", 会員の作り方("049"));
 
 
-// ---- PC版の会員（仮会員で登録し、管理画面で本会員にする） ----
+// ---- PC版の会員（共有の設定は書き換えず、本会員として登録する） ----
 function PC会員の作り方(n: string, 前半: string): SeedBuilder {
   return async ({ browser, notes, seed }) => {
     const パスワード = "Passw0rd-PC0613a";
-    const 会員ID = await 仮登録から本会員にする(browser, { 姓: "本人", 名: "確認", セイ: "ホンニン", メイ: "カクニン", 前半, パスワード, 電話番号: "0311112222" });
+    const 会員ID = await 本会員を作る(browser, { 姓: "本人", 名: "確認", セイ: "ホンニン", メイ: "カクニン", 前半, パスワード, 電話番号: "0311112222" });
     会員一覧.set(n, { メール: markedMail(前半), パスワード, 会員ID, 選手ID: null });
     控える(notes, seed.シードID, `〔会員ID-F0613-${n}〕`, 会員ID);
   };
@@ -150,4 +150,4 @@ defineSeed("S-F06-13-PHOTOS4", 注記だけ(カメラの注記));
 defineSeed("S-F06-13-PHOTOS3", 注記だけ(カメラの注記));
 defineSeed("S-F06-13-PC-PHOTOS4", 注記だけ(カメラの注記));
 defineSeed("S-F06-13-PC-ADM-VIEW", async ({ seed }) => reportSeedIssue(seed.シードID, "管理者を新しく作らず、全権限の管理者（SETUP_ADMIN）で代える"));
-defineSeed("S-F06-13-PC-ENV", async ({ seed }) => reportSeedIssue(seed.シードID, "仮会員機能（共有の設定）は、PC版の会員を作るあいだだけ有効にして元の値へ戻す。メールの受け口は開発環境のもの"));
+defineSeed("S-F06-13-PC-ENV", async ({ seed }) => reportSeedIssue(seed.シードID, "仮会員機能（共有の設定）は書き換えない。PC版の会員は本会員として登録して作る（開発環境のメールの受け口を使う）"));
