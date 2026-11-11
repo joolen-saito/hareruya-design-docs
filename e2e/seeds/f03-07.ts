@@ -37,6 +37,7 @@ import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_cs
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
 import { addClass, openClassList } from "../pages/admin/m03_30_products";
+import { 既存のカードを指定する } from "../pages/admin/f01_02_setup";
 import { ensureMember } from "../pages/admin/member";
 import { FrontRestock } from "../pages/front/f03_07_restock_notify";
 import { registerFrontMember } from "../pages/front/member_entry";
@@ -96,7 +97,11 @@ export type 規格の定義 = {
   /** 高額商品コード（正本の値。印は付けない） */
   highPrice?: string;
 };
-export type 商品の定義 = { name: string; classes: 規格の定義[] };
+export type 商品の定義 = {
+  name: string; classes: 規格の定義[];
+  /** 既存のカードを指定してカード商品にする。「まとめて入荷通知」（商品単位の依頼）のボタンは、カードを指定した商品の詳細にだけ出る（アプリの商品詳細のテンプレート） */
+  card?: boolean;
+};
 export type 作った商品 = { productId: string; classIds: string[] };
 
 /** 正本「商品規格…スライトリープレイド」「…モデレトリープレイド」の、画面の状態名 */
@@ -130,6 +135,7 @@ export async function createProducts(browser: Browser, tag: string, defs: 商品
         }, `${tag}: ${rc(extra.code)}`, issue);
         classIds.push(id);
       }
+      if (d.card) await 既存のカードを指定する(page, productId, { Foil: false, 商品名: rc(d.name) }, `${tag}: ${first}`, issue);
       d.classes.forEach((c, i) => classes.set(rc(c.code), { productId, classId: classIds[i] }));
       out.push({ productId, classIds });
     }
@@ -152,7 +158,7 @@ export async function requestAs(browser: Browser, m: 会員, items: 依頼の定
       await front.openDetail(it.product.productId);
       if ("bulk" in it) {
         if ((await front.bulkButton.count()) === 0) {
-          throw new Error(`${tag}: 商品ID ${it.product.productId} の商品詳細画面に「まとめて入荷通知」のボタンが無い（グッズ商品の詳細には出ない作り）。商品単位の入荷通知依頼を画面で作れない`);
+          throw new Error(`${tag}: 商品ID ${it.product.productId} の商品詳細画面に「まとめて入荷通知」のボタンが無い（カードを指定していない商品の詳細には出ない作り）`);
         }
         const r = await front.press(front.bulkButton);
         if (!r.通知が出た) throw new Error(`${tag}: 「まとめて入荷通知」を押しても完了の通知が出ない`);
@@ -221,7 +227,10 @@ function defineStandard(a: 標準): void {
       const local = a.member.local ?? `f0307-a-${/(\d+)$/.exec(a.sfx)![1]}`;
       mems.push(await createMember(browser, local, a.member.password ?? passwordOf(local), issue));
     }
-    const [product] = await createProducts(browser, seedId, [a.product], issue);
+    // 商品単位の依頼（まとめて入荷通知）は、カードを指定した商品の詳細にだけボタンが出るので、その商品はカード商品にする
+    const bulk = (a.request ?? []).some((r) => "bulk" in r);
+    const [product] = await createProducts(browser, seedId, [{ ...a.product, card: a.product.card || bulk }], issue);
+    if (bulk) issue("商品単位の入荷通知依頼（まとめて入荷通知）のボタンはカード商品の詳細にだけ出るので、既存のカードを指定してカード商品にした（シード表は商品の種類を決めていない）");
     const reqs: 依頼の定義[] = (a.request ?? []).map((r) => ("bulk" in r ? { product, bulk: true as const } : { product, classIndex: r.classIndex }));
     if (reqs.length) await requestAs(browser, mems[0], reqs, seedId, issue);
     noteLabels(seedId, notes, { members: mems, products: [product], requests: reqs });
@@ -260,7 +269,7 @@ for (const n of ["038", "039"]) {
   defineStandard({ sfx: `LISTDONE${n === "039" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧ログイン済み確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] } });
 }
 for (const n of ["040", "041"]) {
-  // 商品単位（まとめて入荷通知）の依頼が前提。グッズ商品の詳細に「まとめて入荷通知」が無いので、シードは画面で作れず止まる
+  // 商品単位（まとめて入荷通知）の依頼が前提。ボタンはカード商品の詳細にだけ出るので、商品は既存のカードを指定したカード商品にする（defineStandard）
   defineStandard({ sfx: `LISTCANCEL${n === "041" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧取消確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] }, request: [{ bulk: true }] });
 }
 defineStandard({ sfx: "LOGINCLOSE-044", member: false, product: { name: "ログインモーダル閉じる確認商品-044", classes: [S("F0307-044-NM")] } });

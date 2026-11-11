@@ -232,7 +232,14 @@ export async function 既存のカードを指定する(page: Page, 商品ID: st
     const hit = texts.findIndex((t) => t.card.startsWith("[Foil]") === v.Foil);
     if (hit >= 0) {
       chosen = `カード詳細ID ${texts[hit].id}「${texts[hit].card}」`;
-      await rows.nth(hit).getByRole("button", { name: "決定", exact: true }).click();
+      // 「決定」は、選んだカードの情報を読みに行く要求が返るとカード検索を閉じる。押したときに一覧の描き直しと重なると要求が出ず、
+      // カード検索が開いたままになる（2026-11-11 F01-02-007）。要求が出なければ押し直す
+      const decide = rows.nth(hit).getByRole("button", { name: "決定", exact: true });
+      for (let k = 0; k < 2; k++) {
+        const sent = page.waitForResponse((r) => r.url().includes("/product/detail/search/id"), { timeout: 15_000 }).then(() => true, () => false);
+        await decide.click();
+        if ((await sent) || !(await modal.isVisible())) break;
+      }
       break;
     }
     const next = modal.locator("#card_detail_pagination a").filter({ hasText: new RegExp(`^\\s*${p + 1}\\s*$`) }).first();
