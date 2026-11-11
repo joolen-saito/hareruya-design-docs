@@ -9,7 +9,7 @@
  */
 import { Locator, Page, expect } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved, setChecked } from "./common";
+import { chooseByLabel, expectSaved, setChecked, withoutEnvBanners } from "./common";
 
 export type アップロードの結果 = { 送った: boolean; 成功: string[]; エラー: string[]; 行き先: string };
 
@@ -101,7 +101,7 @@ export class BannerImagePage {
     return {
       送った,
       成功: await 文(this.page.locator(".alert-success")),
-      エラー: await 文(this.page.locator(".alert-danger, .invalid-feedback, .form-error-message, #upload_wrap .errormsg")),
+      エラー: withoutEnvBanners(await 文(this.page.locator(".alert-danger, .invalid-feedback, .form-error-message, #upload_wrap .errormsg"))), // 開発用の設定のときに常に出る帯は除く
       行き先: this.page.url(),
     };
   }

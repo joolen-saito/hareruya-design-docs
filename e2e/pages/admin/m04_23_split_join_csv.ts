@@ -14,7 +14,7 @@
  */
 import { expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel } from "./common";
+import { chooseByLabel, withoutEnvBanners } from "./common";
 
 export type SplitJoinCsvKind = "在庫分割CSV登録" | "在庫結合CSV登録";
 const MODAL_ID: Record<SplitJoinCsvKind, string> = { 在庫分割CSV登録: "#modalSplitCsv", 在庫結合CSV登録: "#modalJoinCsv" };
@@ -58,7 +58,7 @@ export const SPLIT_JOIN_LIST_PATH = LIST_PATH;
 /** 画面の上部のメッセージ（成功・誤り・注意） */
 export async function pageAlerts(page: Page): Promise<string[]> {
   const texts = await page.locator(".alert").allInnerTexts();
-  return [...new Set(texts.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean))];
+  return [...new Set(withoutEnvBanners(texts.map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean)))]; // 開発用の設定のときに常に出る帯は除く
 }
 
 export type MemberOption = { 名前: string; 選べる: boolean; 選択: boolean };

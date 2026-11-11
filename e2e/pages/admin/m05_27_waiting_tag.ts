@@ -1,7 +1,7 @@
 /** M05-27 店頭注文番号札管理（メニュー「受注管理」→「店頭注文番号札管理」）と、試験管理者の編集可能店舗の設定 */
 import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { expectSaved } from "./common";
+import { expectSaved, withoutEnvBanners } from "./common";
 import { findMemberId } from "./member";
 
 export class WaitingTagPage {
@@ -50,7 +50,7 @@ export class WaitingTagPage {
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), this.登録ボタン.first().click()]);
     await this.page.waitForLoadState("load");
     const ok = await this.page.locator(".alert-success").count();
-    const ng = (await this.page.locator(".alert-danger, .invalid-feedback, .form-error-message").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const ng = withoutEnvBanners((await this.page.locator(".alert-danger, .invalid-feedback, .form-error-message").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean)); // 開発用の設定のときに常に出る帯は除く
     return { 成功の表示: ok > 0, エラーの表示: ng };
   }
 
@@ -88,7 +88,7 @@ export class WaitingTagPage {
   }
   /** 画面上のメッセージ（成功・警告・エラー）の文 */
   async メッセージ(): Promise<string[]> {
-    return (await this.page.locator(".alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    return withoutEnvBanners((await this.page.locator(".alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean)); // 開発用の設定のときに常に出る帯は除く
   }
 
   /** 一覧の中に、並び順を選ぶ項目（選択欄・並び順の文字）があるか */

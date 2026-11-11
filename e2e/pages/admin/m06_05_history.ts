@@ -9,6 +9,7 @@
 import { Download, expect, Page } from "@playwright/test";
 import { csvRecords, decodeCsvBytes } from "../../lib/csv";
 import { adminUrl } from "../../lib/session";
+import { topErrorAlerts } from "./common";
 
 const OPEN = 30_000;
 
@@ -19,7 +20,7 @@ export class HistoryPage {
   readonly 結果の表の行 = () => this.page.locator("#result_list_main table tbody tr");
   readonly ページング = () => this.page.locator("#result_list ul.pagination");
   readonly 表示件数の選択 = () => this.page.locator("#page_count_pulldown");
-  readonly 上部のエラー = () => this.page.locator(".alert-danger");
+  readonly 上部のエラー = () => topErrorAlerts(this.page);
   /** 管理画面上部のエラーの帯。開発用の設定のときに常に出る「デバッグモードが有効になっています。」の帯は除く（それだけで「エラーが出た」にしない） */
   readonly 上部のエラーの帯 = () => this.page.locator(".alert-danger").filter({ hasNotText: "デバッグモード" });
   readonly 買取店舗の選択 = () => this.page.locator("#search_box__shop select");

@@ -6,6 +6,7 @@
 import { Dialog, Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { topErrorAlerts } from "../../pages/admin/common";
 import { adminUrl } from "../../lib/session";
 import { M08CustomerListPage } from "../../pages/admin/m08_customer_list";
 import { M08CustomerMailPage } from "../../pages/admin/m08_customer_mail";
@@ -230,7 +231,7 @@ function 会員削除(k: "054" | "055") {
         expect.soft(await list.form.isVisible(), "会員検索一覧の検索欄が表示されている").toBe(true);
         // 削除に失敗しても会員一覧へ戻る作りなので、「削除後に」遷移したことを、削除できた知らせで確かめる
         await expect.soft(page.locator(".alert-success"), "削除できた知らせ（削除に失敗して戻ったのではない）").toBeVisible();
-        await expect.soft(page.locator(".alert-danger"), "エラーの知らせが出ていない").toHaveCount(0);
+        await expect.soft(topErrorAlerts(page), "エラーの知らせが出ていない").toHaveCount(0);
       });
     }
   };

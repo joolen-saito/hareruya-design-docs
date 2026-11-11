@@ -8,6 +8,7 @@
 import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { topErrorAlerts } from "../../pages/admin/common";
 import { BuyListPage, PDFの行, 戻しリストを読む } from "../../pages/admin/m07_buy";
 import { M0709_ADMIN, 品名 } from "../../seeds/m07-09";
 import { 在庫数量 } from "../../db/m07";
@@ -114,8 +115,8 @@ caseTest("IT-M07-09-005", async ({ page, notes, step, expected }) => {
   await step(4, async () => { r = await l.ダウンロードを押す("戻しリストPDF"); });
   await step(5, async () => { await page.waitForLoadState("load"); });
   await expected(async () => {
-    const 文 = (await page.locator(".alert-danger").allInnerTexts()).join(" / ");
-    await expect.soft(page.locator(".alert-danger").first(), "買取一覧(検索結果)画面のエラー表示").toBeVisible();
+    const 文 = (await topErrorAlerts(page).allInnerTexts()).join(" / ");
+    await expect.soft(topErrorAlerts(page).first(), "買取一覧(検索結果)画面のエラー表示").toBeVisible();
     expect.soft(文, "エラーの文（入庫待ち・入庫済み以外が対象に選ばれた）").toMatch(/入庫待ち.*入庫済み.*以外|入庫待ち、入庫済み/);
     expect.soft((r as { popup: Page | null } | null)?.popup ?? null, "戻しリストPDFのポップアップ").toBeNull();
   });

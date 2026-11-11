@@ -5,7 +5,7 @@
  */
 import { Locator, Page, expect } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, topErrorAlerts, withoutEnvBanners } from "./common";
 import { EntryNewPage } from "./m13_12_entry_new";
 
 const T = 30_000;
@@ -23,7 +23,7 @@ export class EntryEditPage extends EntryNewPage {
   /** 送るイベント申込ID（画面に見えない欄） */
   get 送るイベント申込ID(): Locator { return this.page.locator('[name="admin_event_entry_detail[eventEntryId]"]'); }
   get 成功のメッセージ(): Locator { return this.page.locator(".alert-success"); }
-  get 失敗のメッセージ(): Locator { return this.page.locator(".alert-danger"); }
+  get 失敗のメッセージ(): Locator { return topErrorAlerts(this.page); } // 開発用の設定のときに常に出る帯は除く
 
   // ---- 参加プレイヤーの行（n 行目。画面の作りは 1 行だけのことがある） ----
   async 行の数(): Promise<number> { return this.プレイヤーの行.count(); }
@@ -107,7 +107,7 @@ export class EntryEditPage extends EntryNewPage {
 
   /** 画面上部のメッセージ（成功・失敗）の文 */
   async メッセージ(): Promise<string[]> {
-    return (await this.page.locator(".alert-success, .alert-danger").allInnerTexts()).map(整える).filter(Boolean);
+    return withoutEnvBanners((await this.page.locator(".alert-success, .alert-danger").allInnerTexts()).map(整える).filter(Boolean));
   }
 }
 

@@ -4,6 +4,7 @@
  */
 import { expect, Locator, Page, Response } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
+import { withoutEnvBanners } from "./common";
 
 export type 詳細の入力 = {
   コレクターNo?: string; 裏面カード詳細ID?: string; ルールテキスト日?: string; ルールテキスト英?: string; フレーバー日?: string; フレーバー英?: string;
@@ -177,7 +178,7 @@ export class CardEditPage {
 
   /** 保存後の画面の通知（成功・失敗のメッセージ） */
   async 通知(): Promise<string[]> {
-    return (await this.page.locator(".alert, .c-contentsArea .alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    return withoutEnvBanners((await this.page.locator(".alert, .c-contentsArea .alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean)); // 開発用の設定のときに常に出る帯は除く
   }
 
   // ---- 商品・デッキに紐づくカードの削除（M14-04 の 010・036〜039・063 で足した） ----

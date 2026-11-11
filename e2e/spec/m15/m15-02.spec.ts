@@ -5,6 +5,7 @@
 import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
+import { topErrorAlerts, withoutEnvBanners } from "../../pages/admin/common";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { M1502_ADMIN } from "../../seeds/m15-02";
@@ -37,7 +38,8 @@ async function 出力する(page: Page, l: デッキ一覧): Promise<{ 本文: s
   return { 本文: await 本文(dl), ファイル名: dl.suggestedFilename(), 応答: { disposition: h["content-disposition"] ?? "", type: h["content-type"] ?? "" } };
 }
 const 列を含む = (rows: string[][], id: string) => rows.slice(1).some((r) => r.includes(id));
-const 画面の文言 = async (page: Page) => (await page.locator(".alert").allInnerTexts()).join(" ").replace(/\s+/g, " ");
+/** 画面上部の帯の文（開発用の設定の帯は除く） */
+const 画面の文言 = async (page: Page) => withoutEnvBanners(await page.locator(".alert").allInnerTexts()).join(" ").replace(/\s+/g, " ");
 
 caseTest("IT-M15-02-001", async ({ page, notes, step, expected }) => {
   await login(page);
@@ -111,7 +113,7 @@ caseTest("IT-M15-02-006", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.evaluate(画面からの強制送信)]); });
   await expected(async () => {
     expect.soft((await 画面の文言(page)).length > 0, "管理画面上部のエラー表示").toBe(true);
-    expect.soft(await page.locator(".alert-danger").count(), "エラー（赤い帯）の数").toBeGreaterThan(0);
+    expect.soft(await topErrorAlerts(page).count(), "エラー（赤い帯）の数").toBeGreaterThan(0);
     expect.soft(一覧の画面(page), "デッキ検索・一覧画面へ戻った").toBe(true);
   });
 });
@@ -164,7 +166,7 @@ caseTest("IT-M15-02-017", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await page.locator("#csv_export_token_value").evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
   await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l!.CSV出力.click()]); });
   await expected(async () => {
-    expect.soft(await page.locator(".alert-danger").count(), "管理画面上部のエラー（赤い帯）の数").toBeGreaterThan(0);
+    expect.soft(await topErrorAlerts(page).count(), "管理画面上部のエラー（赤い帯）の数").toBeGreaterThan(0);
     expect.soft(一覧の画面(page), "デッキ検索・一覧画面へ遷移した").toBe(true);
   });
 });

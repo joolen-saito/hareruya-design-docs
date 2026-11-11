@@ -6,7 +6,7 @@
  */
 import { Locator, Page, expect } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved, setChecked } from "./common";
+import { chooseByLabel, expectSaved, setChecked, topErrorAlerts } from "./common";
 import { openEventEdit } from "./event";
 
 const OPEN = 30_000;
@@ -47,7 +47,7 @@ export class ScheduleFormPage {
   get イベントページURLのリンク() { return this.page.locator("a[target='_blank'][href*='/events/']").first(); }
   /** 定員の右の単位の文字（人・組） */
   get 定員の接尾辞() { return this.page.locator(".col-1 .text-muted").first(); }
-  get 画面エラー() { return this.page.locator(".alert-danger"); }
+  get 画面エラー() { return topErrorAlerts(this.page); } // 開発用の設定のときに常に出る帯は除く
 
   /** 画面上部のラベル（「イベントID」「イベント詳細ID」「イベント名（日）」）の値 */
   async ラベルの値(ラベル: string): Promise<string> {

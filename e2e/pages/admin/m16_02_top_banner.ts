@@ -11,7 +11,7 @@
  */
 import { Locator, Page, Response, expect } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, withoutEnvBanners } from "./common";
 import { tamperToken } from "./devtools";
 
 export const 全て = "全て";
@@ -100,7 +100,7 @@ export class TopBannerPage {
     return {
       送った, 応答,
       成功: 画面 ? await 文(this.page.locator(".alert-success")) : [],
-      エラー: 画面 ? await 文(this.page.locator(".alert-danger, .invalid-feedback, .form-error-message, #top-banner-upload-error")) : [],
+      エラー: 画面 ? withoutEnvBanners(await 文(this.page.locator(".alert-danger, .invalid-feedback, .form-error-message, #top-banner-upload-error"))) : [], // 開発用の設定のときに常に出る帯は除く
       行き先: this.page.url(),
     };
   }

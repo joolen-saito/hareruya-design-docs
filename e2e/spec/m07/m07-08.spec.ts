@@ -8,6 +8,7 @@
 import { Browser, Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { topErrorAlerts } from "../../pages/admin/common";
 import { BuyListPage, CSVを読む } from "../../pages/admin/m07_buy";
 import { M0708_ADMIN, カードスリーブ名, スリーブ016名, 閾値を戻す } from "../../seeds/m07-08";
 import { 棚戻し済みか } from "../../db/m07";
@@ -75,8 +76,8 @@ caseTest("IT-M07-08-007", async ({ page, step, expected }) => {
   await step(3, async () => { r = await l.ダウンロードを押す("戻しリストCSV"); });
   await expected(async () => {
     expect.soft(r?.file ?? null, "CSVのダウンロード").toBeNull();
-    const top = (await page.locator(".alert-danger").allInnerTexts()).join(" / ");
-    await expect.soft(page.locator(".alert-danger").first(), "管理画面上部のエラー表示").toBeVisible();
+    const top = (await topErrorAlerts(page).allInnerTexts()).join(" / ");
+    await expect.soft(topErrorAlerts(page).first(), "管理画面上部のエラー表示").toBeVisible();
     expect.soft(top, "エラーの文（買取注文が未選択）").toContain("選択");
     expect.soft(new URL(page.url()).pathname, "買取一覧(検索結果)画面").toMatch(/^\/admin\/purchase\/(list|page\/\d+)?$/);
     note(`操作の結果: 警告のダイアログ ${r?.ダイアログ.length ?? 0} 件（${(r?.ダイアログ ?? []).join(" / ")}）`);
@@ -101,8 +102,8 @@ caseTest("IT-M07-08-008", async ({ page, notes, step, expected }) => {
   await step(5, async () => { r = await l.ダウンロードを押す("戻しリストCSV"); });
   await expected(async () => {
     expect.soft(r?.file ?? null, "CSVのダウンロード").toBeNull();
-    const top = (await page.locator(".alert-danger").allInnerTexts()).join(" / ");
-    await expect.soft(page.locator(".alert-danger").first(), "管理画面上部のエラー表示").toBeVisible();
+    const top = (await topErrorAlerts(page).allInnerTexts()).join(" / ");
+    await expect.soft(topErrorAlerts(page).first(), "管理画面上部のエラー表示").toBeVisible();
     expect.soft(top, "エラーの文（選択した全件が存在しない）").toMatch(/存在しない|存在しません|見つかりません/);
     expect.soft(new URL(page.url()).pathname, "買取一覧(検索結果)画面").toMatch(/^\/admin\/purchase\/(list|page\/\d+)?$/);
   });
@@ -120,8 +121,8 @@ caseTest("IT-M07-08-009", async ({ page, notes, step, expected }) => {
   await step(5, async () => { r = await l.ダウンロードを押す("戻しリストCSV"); });
   await expected(async () => {
     expect.soft(r?.file ?? null, "CSVのダウンロード").toBeNull();
-    const top = (await page.locator(".alert-danger").allInnerTexts()).join(" / ");
-    await expect.soft(page.locator(".alert-danger").first(), "管理画面上部のエラー表示").toBeVisible();
+    const top = (await topErrorAlerts(page).allInnerTexts()).join(" / ");
+    await expect.soft(topErrorAlerts(page).first(), "管理画面上部のエラー表示").toBeVisible();
     expect.soft(top, "エラーの文（選択中に存在しない買取が含まれる）").toMatch(/存在しない|存在しません|見つかりません/);
     expect.soft(new URL(page.url()).pathname, "買取一覧(検索結果)画面").toMatch(/^\/admin\/purchase\/(list|page\/\d+)?$/);
   });
@@ -164,8 +165,8 @@ caseTest("IT-M07-08-019", async ({ page, notes, step, expected }) => {
   await step(4, async () => { r = await l.ダウンロードを押す("戻しリストCSV"); });
   await step(5, async () => { await page.waitForLoadState("load"); });
   await expected(async () => {
-    const top = (await page.locator(".alert-danger").allInnerTexts()).join(" / ");
-    await expect.soft(page.locator(".alert-danger").first(), "管理画面上部のエラー表示").toBeVisible();
+    const top = (await topErrorAlerts(page).allInnerTexts()).join(" / ");
+    await expect.soft(topErrorAlerts(page).first(), "管理画面上部のエラー表示").toBeVisible();
     expect.soft(top, "エラーに買取番号（7桁）").toContain(`買取番号: ${String(Number(B())).padStart(7, "0")}`);
     expect.soft(top, "エラーの文").toContain("出力対象に入庫待ち、入庫済み以外のステータスが設定されています。");
     expect.soft(new URL(page.url()).pathname, "買取一覧(検索結果)画面").toMatch(/^\/admin\/purchase\/(list|page\/\d+)?$/);

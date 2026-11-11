@@ -9,7 +9,7 @@
  */
 import { Download, expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
-import { expectSaved } from "./common";
+import { expectSaved, topErrorAlerts } from "./common";
 
 const OPEN = 30_000;
 const SEARCH = "/otcbuyorder";
@@ -25,7 +25,8 @@ export class OtcListPage {
   readonly ダウンロードのボタン = () => this.page.locator("#result_list__custom_csv_menu button.dropdown-toggle");
   readonly 表示件数の選択 = () => this.page.locator("#page_count_pulldown");
   readonly ページング = () => this.page.locator("#result_list ul.pagination");
-  readonly 上部のエラー = () => this.page.locator(".alert-danger");
+  /** 画面上部のエラーの帯。開発用の設定のときに常に出る帯は除く（それだけで「エラーが出た」にしない） */
+  readonly 上部のエラー = () => topErrorAlerts(this.page);
 
   /** 買取一覧(検索入力)画面を開く（メニューから開いたときの初期表示） */
   async open(): Promise<void> {

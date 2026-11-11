@@ -10,7 +10,7 @@ import { adminUrl, loginAdmin } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { デッキ一覧, デッキのタグ, 基線のアーキタイプ, 選んだ店舗 } from "../../pages/admin/m15_deck";
-import { chooseByLabel } from "../../pages/admin/common";
+import { chooseByLabel, withoutEnvBanners } from "../../pages/admin/common";
 import { デッキ一括編集, デッキIDで検索する } from "../../pages/admin/m15_04_bulk_edit";
 import { DeckSearchModal, DeckTopPage } from "../../pages/front/f09_01_deck_top";
 import { DeckResultPage } from "../../pages/front/f09_02_deck_result";
@@ -243,7 +243,7 @@ caseTest("IT-M15-01-036", async ({ page, step, expected }) => {
     await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.検索ボタン.click()]);
     不正後 = {
       結果あり: (await page.getByText(/検索結果：\d+件が該当しました/).count()) > 0,
-      異常表示: (await page.locator(".alert-danger, .invalid-feedback, .form-error-message, .text-danger").allInnerTexts()).map((t) => t.trim()).filter(Boolean).join(" / "),
+      異常表示: withoutEnvBanners((await page.locator(".alert-danger, .invalid-feedback, .form-error-message, .text-danger").allInnerTexts()).map((t) => t.trim()).filter(Boolean)).join(" / "),
     };
   });
   await step(4, async () => { await 日付をクリアして検索する(l); });

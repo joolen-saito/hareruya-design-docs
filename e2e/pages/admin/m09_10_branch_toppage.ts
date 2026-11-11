@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../../config/env";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, topErrorAlerts } from "./common";
 import { ensureTenant } from "./tenant";
 
 /** 画像の入力ファイル（fixtures/m09-10。中身の作りは同じ場所の README.md） */
@@ -47,7 +47,7 @@ export class 支店トップページ管理 {
   /** なりすまし対策トークンの入力要素 */
   get トークン(): Locator { return this.page.locator('input[name="branch_toppage_management[_token]"]'); }
   get 成功の表示(): Locator { return this.page.locator(".alert-success"); }
-  get エラーの表示(): Locator { return this.page.locator(".alert-danger"); }
+  get エラーの表示(): Locator { return topErrorAlerts(this.page); } // 開発用の設定のときに常に出る帯は除く
   get 画面の見出し(): Locator { return this.page.locator(".c-pageTitle, .c-pageTitle__title").first(); }
   /** 編集欄（トップページ設定のカード）。項目が無いことを数えるときの範囲 */
   get 編集欄(): Locator { return this.page.locator("form#branch_toppage_management_form"); }

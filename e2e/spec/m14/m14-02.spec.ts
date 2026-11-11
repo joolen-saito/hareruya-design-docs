@@ -4,6 +4,7 @@ import { caseTest, CaseBody, expect } from "../../lib/case";
 import { csvRecords } from "../../lib/csv";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
+import { exceptEnvBanners } from "../../pages/admin/common";
 import { CardSearchPage, downloadedText } from "../../pages/admin/m14_card";
 import { M1402_ADMIN, 詳細ID } from "../../seeds/m14-02";
 
@@ -80,7 +81,7 @@ caseTest("IT-M14-02-020", 出力して確かめる(rc("M1402-FG020"), "〔カー
 async function 未選択で出力(page: Page): Promise<{ ダウンロード: boolean; ダイアログ: string; 上部メッセージ: number }> {
   const r = await CSV出力を押す(page, 4_000);
   await page.waitForTimeout(500);
-  return { ダウンロード: r.行 !== null, ダイアログ: r.ダイアログ, 上部メッセージ: await page.locator(".alert:visible").count() };
+  return { ダウンロード: r.行 !== null, ダイアログ: r.ダイアログ, 上部メッセージ: await exceptEnvBanners(page.locator(".alert:visible")).count() };
 }
 
 caseTest("IT-M14-02-022", async ({ page, step, expected }) => {
@@ -134,7 +135,7 @@ caseTest("IT-M14-02-024", async ({ page, step, expected }) => {
     const rows = r.行 ?? [];
     expect.soft(rows.map((x) => x["card_detail_id"]), "CSVのカード詳細ID").toEqual([詳細ID("2402024001")]);
     expect.soft(rows.map((x) => x["name_en"]), "CSVのカード名(英語)").toEqual(["M1402-FG024-Card-A"]);
-    expect.soft(await page.locator(".alert-danger:visible").count(), "表示されたエラーのメッセージの数").toBe(0);
+    expect.soft(await exceptEnvBanners(page.locator(".alert-danger:visible")).count(), "表示されたエラーのメッセージの数").toBe(0);
   });
   await tab2.close();
 });
@@ -157,7 +158,7 @@ caseTest("IT-M14-02-025", async ({ page, step, expected }) => {
   await step(3, async () => { r = await CSV出力を押す(page, 8_000); await page.waitForTimeout(500); });
   await expected(async () => {
     expect.soft(r.行, "ダウンロードされたCSV").toBeNull();
-    expect.soft(await page.locator(".alert:visible").count(), "管理画面上部に表示されたメッセージの数").toBeGreaterThan(0);
+    expect.soft(await exceptEnvBanners(page.locator(".alert:visible")).count(), "管理画面上部に表示されたメッセージの数").toBeGreaterThan(0);
     expect.soft(await l.form.count(), "カード検索一覧画面の検索欄").toBe(1);
   });
   await tab2.close();

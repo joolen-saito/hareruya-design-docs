@@ -14,6 +14,7 @@
 import { test, Page } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin, Account } from "../../lib/session";
+import { topErrorAlerts } from "../../pages/admin/common";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { アーキタイプ一覧 } from "../../pages/admin/m15_09_archetype_edit";
 import { デッキCSV登録画面, 一覧からCSV登録を開く, CSV登録画面のパス, pathOf, 送信の結果 } from "../../pages/admin/m15_06_deck_csv";
@@ -116,7 +117,7 @@ caseTest("IT-M15-06-047", async ({ page, step, expected }) => {
     expect(r.送った, "ファイルを送った").toBe(true);
     expect.soft(pathOf(page.url()), "表示された画面（デッキ登録CSVアップロード画面）").toBe(CSV登録画面のパス());
     expect.soft(誤り.length, "入力チェックエラーのメッセージの数").toBeGreaterThan(0);
-    await expect.soft(page.locator(".alert-danger").first(), "入力チェックエラーのメッセージの表示").toBeVisible();
+    await expect.soft(topErrorAlerts(page).first(), "入力チェックエラーのメッセージの表示").toBeVisible();
   });
 });
 
