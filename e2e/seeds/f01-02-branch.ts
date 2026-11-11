@@ -101,16 +101,29 @@ export const 会員: Record<string, 試験会員> = {
   "082": { メール: markedMail("instore-f0102-082"), パスワード: "F0102Store082!" },
 };
 
-/** 顧客グループ管理で、既にある「支店店内アカウント」（支店店内注文専用アカウントの印つき）の顧客グループIDを読む。無ければ止める（共有のマスタに足さない） */
-async function 支店店内アカウントのID(browser: Browser): Promise<string> {
+/**
+ * 正本の顧客グループ「支店店内アカウント」に当たる名前。アプリの初期データの名前は「支店用店内アカウント」（支店店内注文専用アカウントの印つき）で、
+ * 開発環境には正本の名前の顧客グループが無い（2026-11-11 F01-02-082 が0件で止まっていた）。正本の名前が無ければ初期データの名前で読み替える。
+ */
+const 支店店内アカウントの名前 = ["支店店内アカウント", "支店用店内アカウント"];
+
+/** 顧客グループ管理で、既にある支店店内アカウント（支店店内注文専用アカウントの印つき）の顧客グループIDを読む。無ければ止める（共有のマスタに足さない） */
+async function 支店店内アカウントのID(browser: Browser, issue: (m: string) => void): Promise<string> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const g = new M08CustomerGroupPage(page);
     await g.open();
-    const n = await g.rowByName("支店店内アカウント").count();
-    if (n !== 1) throw new Error(`顧客グループ「支店店内アカウント」が顧客グループ管理に ${n} 件（1件のはず）。共有のマスタなので足さずに止める（判断待ち）`);
-    const id = await g.名称リンクを押してIDを読む("支店店内アカウント");
-    if (!(await g.branchFront.isChecked())) throw new Error(`顧客グループ「支店店内アカウント」（ID ${id}）に支店店内注文専用アカウントの印が無い。共有のマスタなので書き換えずに止める`);
-    return id;
+    const counts: string[] = [];
+    for (const name of 支店店内アカウントの名前) {
+      const n = await g.rowByName(name).count();
+      counts.push(`「${name}」${n}件`);
+      if (n === 0) continue;
+      if (n !== 1) throw new Error(`顧客グループ「${name}」が顧客グループ管理に ${n} 件（1件のはず）。共有のマスタなので足さずに止める（判断待ち）`);
+      const id = await g.名称リンクを押してIDを読む(name);
+      if (!(await g.branchFront.isChecked())) throw new Error(`顧客グループ「${name}」（ID ${id}）に支店店内注文専用アカウントの印が無い。共有のマスタなので書き換えずに止める`);
+      if (name !== 支店店内アカウントの名前[0]) issue(`正本の顧客グループ「支店店内アカウント」は開発環境に無いので、アプリの初期データの「${name}」（ID ${id}・支店店内注文専用アカウントの印つき）に読み替えた`);
+      return id;
+    }
+    throw new Error(`顧客グループ管理に支店店内アカウントが無い（${counts.join("・")}）。共有のマスタなので足さずに止める（判断待ち）`);
   });
 }
 
@@ -121,7 +134,7 @@ async function 会員つきの支店(browser: Browser, seedId: string, n: string
     支店IDを控える(notes, n, await withAdminSession(browser, SETUP_ADMIN, (page) => 支店を用意する(page, n, issue)));
     読み替えの注記(seedId, n);
   }
-  const groupId = 店内 ? await 支店店内アカウントのID(browser) : "";
+  const groupId = 店内 ? await 支店店内アカウントのID(browser, issue) : "";
   const m = 会員[n];
   const id = await 会員を登録して本会員にする(browser, { 姓: "F0102", 名: `会員${n}`, セイ: "シケン", メイ: "カイイン", メール: m.メール, パスワード: m.パスワード }, issue);
   notes.set(`〔会員ID-F0102-${n}〕`, id);
@@ -136,7 +149,7 @@ async function 会員つきの支店(browser: Browser, seedId: string, n: string
       issue(`会員 ${m.メール}（会員ID ${id}）の顧客グループを既存の「支店店内アカウント」（ID ${groupId}）にして登録した`);
     } else {
       const now = await ed.選択中("Player][CustomerGroup");
-      if (now === "支店店内アカウント") throw new Error(`会員ID ${id} の顧客グループが「支店店内アカウント」になっている（登録直後の既定の値）`);
+      if (支店店内アカウントの名前.includes(now)) throw new Error(`会員ID ${id} の顧客グループが「支店店内アカウント」になっている（登録直後の既定の値）`);
       issue(`会員 ${m.メール}（会員ID ${id}）の顧客グループは登録直後のまま「${now || "未選択"}」（支店店内アカウント以外）`);
     }
   });

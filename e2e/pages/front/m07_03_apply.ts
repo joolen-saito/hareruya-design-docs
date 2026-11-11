@@ -54,7 +54,8 @@ export async function 会員登録する(page: Page, v: 登録する会員): Pro
   if (errors.length) throw new Error(`会員「${v.姓} ${v.名}」の会員情報登録で入力エラー: ${errors.join(" / ")}`);
   const register = page.locator('button[name="mode"][value="complete"]');
   await expect(register, "確認画面の「登録する」").toBeVisible({ timeout: OPEN });
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), register.click()]);
+  // 登録の完了は、開発環境の遅い時間帯に1分を超えた（2026-11-11 14〜17時に25〜60秒・60秒で時間切れが10件）ので3分まで待つ
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), register.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   if (/\/entry\/regist_error/.test(page.url())) throw new Error(`会員「${v.姓} ${v.名}」を登録できない（${page.url()}）`);
   return /\/entry\/complete/.test(page.url()) ? "仮会員" : "本会員";

@@ -21,7 +21,8 @@ import { openProductEditByCode } from "./m03_23_seed_products";
 import { goodsCategoryIdForCsv } from "./m04_19_masters";
 import { registerStockChangeCsv } from "./m04_19_stock_change_csv";
 import { createMemberByStoreIds, expectMemberByStoreIds, M0424MemberInput } from "./m04_24_member";
-import { addToCart, checkout, clearCart, frontLogin } from "./m04_19_order_shortage";
+import { addToCart, checkout, clearCart } from "./m04_19_order_shortage";
+import { フロントにログインする } from "../front/login_without_top";
 import { OrderEditPage } from "./m05_11_order_edit";
 import { OrderSearchPage } from "./m05_01_order_search_k";
 import { loggedInMemberName, StockApprovalListPage } from "./stock_edit";
@@ -136,7 +137,8 @@ export async function 会員が商品を注文する(browser: Browser, 会員: F
     await hideDebugToolbar(context);
     const page = await context.newPage();
     page.setDefaultTimeout(60_000);
-    await frontLogin(page, 会員);
+    // ログイン後のトップ（/ja/）の表示は待たない（開発環境でトップだけ返らない時間帯がある）
+    await フロントにログインする(page, 会員);
     await clearCart(page, () => undefined);
     await addToCart(page, 商品ID, 1, what);
     return await checkout(page, ["代金引換", "郵便振替", "現金書留"], what);
