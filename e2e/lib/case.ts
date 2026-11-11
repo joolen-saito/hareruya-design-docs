@@ -18,10 +18,27 @@ import { test, expect, Browser, Page } from "@playwright/test";
 import { CaseRow, getCase, getSeed, seedIdsOf, stepsOf } from "./catalog";
 import { markedIn } from "./run_marker";
 import { Notes } from "./notes";
-import { buildSeeds, destructiveSeeds, seedIssues } from "./seeds";
+import { buildSeeds, destructiveSeeds, seedIssues, sharedSettingSeeds } from "./seeds";
 import * as dbm from "./db";
 import { assertRunnable, ENV_NAME, SHARED_ENV } from "../config/env";
 import { hideDebugToolbar } from "./session";
+import fs from "node:fs";
+import path from "node:path";
+
+/** config/solo_cases.tsv（共有の設定を書き換える・全体を数えるなどで1本だけで流すケース）の理由。行はテストIDか機能ID */
+let soloMap: Map<string, string> | undefined;
+function soloReason(testId: string): string {
+  if (!soloMap) {
+    soloMap = new Map();
+    const f = path.resolve(__dirname, "..", "config", "solo_cases.tsv");
+    for (const line of fs.readFileSync(f, "utf8").split("\n")) {
+      const [id, why] = line.split("\t");
+      if (id && !id.startsWith("#")) soloMap.set(id.trim(), (why || "").trim());
+    }
+  }
+  const fid = testId.replace(/^IT-/, "").replace(/-\d{3}$/, "");
+  return soloMap.get(testId) ?? soloMap.get(fid) ?? "";
+}
 import { EVIDENCE_PREFIX, EvidenceCamera, scene } from "./evidence";
 import { Check, startRecording, stopRecording } from "./evidence_expect";
 
@@ -64,6 +81,10 @@ export function caseTest(testId: string, body: CaseBody): void {
     test.skip(withDb && !dbm.available, `E2E_ENV=${ENV_NAME} はDB確認の接続先が無いので、「ブラウザ+DB確認」のケースは実行しない`);
     const destructive = SHARED_ENV ? destructiveSeeds(seedIdsOf(c)) : [];
     test.skip(destructive.length > 0, `E2E_ENV=${ENV_NAME} は複数人が使う環境。データを消すシード（${destructive.join("、")}）を使うケースは実行しない`);
+    const soloWhy = SHARED_ENV ? soloReason(c.テストID) : "";
+    test.skip(!!soloWhy, `E2E_ENV=${ENV_NAME} は複数人が使う環境。共有のデータを書き換える・全体を数えるケース（config/solo_cases.tsv: ${soloWhy}）は実行しない`);
+    const sharedSetting = SHARED_ENV ? sharedSettingSeeds(seedIdsOf(c)) : [];
+    test.skip(sharedSetting.length > 0, `E2E_ENV=${ENV_NAME} は複数人が使う環境。共有の設定を書き換えるシード（${sharedSetting.join("、")}）を使うケースは実行しない`);
     await hideDebugToolbar(page.context());
     const notes = new Notes();
     const camera = new EvidenceCamera(page, test.info());

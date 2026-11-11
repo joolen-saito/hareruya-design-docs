@@ -331,6 +331,25 @@ caseTest("IT-M07-03-123", async (ctx) => {
 
 // ---- 買取状況の変更と実在庫 ----
 
+caseTest("IT-M07-03-022", async (ctx) => {
+  const { 番号, e } = await 始める(ctx, "022", "〔買取番号-M0703-022A〕");
+  let csv!: Awaited<ReturnType<M0703EditPage["古物台帳CSV出力を押す"]>>;
+  await ctx.step(2, async () => { csv = await e.古物台帳CSV出力を押す(); });
+  await ctx.step(3, async () => { note(`ダウンロードされたCSVの見出し: ${csv.見出し.join("・")}（${csv.行.length}行）`); });
+  await ctx.expected(async () => {
+    expect.soft(csv.見出し, "CSVの項目構成（定義順）").toEqual(["日付", "受注番号", "氏名", "住所", "年齢", "職業", "電話番号", "身分証", "点数", "金額", "区別", "品目", "特徴", "利用回数", "前回利用日"]);
+    expect.soft(csv.行.length, "CSVのデータ行の数（当該買取だけ）").toBe(1);
+    const r = csv.行[0] ?? {};
+    const want: Record<string, string> = {
+      日付: "2026/08/10", 受注番号: String(Number(番号)), 氏名: "晴屋CSV", 住所: "東京都 千代田区 神田1-2-3",
+      年齢: String(new Date().getFullYear() - 1990), 職業: "会社員", 電話番号: "09012345678", 身分証: "自動車運転免許証",
+      点数: "3", 金額: "2400", 区別: "買受", 品目: "トレーディングカード", 特徴: "マジック・ザ・ギャザリング", 利用回数: "2", 前回利用日: "2026/07/01",
+    };
+    for (const [k, v] of Object.entries(want)) expect.soft(r[k] ?? "（列なし）", `CSVの「${k}」`).toBe(v);
+  });
+  note("CSVの値の取り方は機能設計書の「出力する列」に従った: 氏名は姓と名をスペースなしで連結（晴屋CSV）、住所は都道府県・住所1・住所2を半角スペースで連結、年齢は「サーバの現在の年」と生年（1990）の差なので、テストを流す端末の現在の年から1990を引いた値で比べた（サーバと端末の年が同じ前提）、受注番号は買取番号");
+});
+
 caseTest("IT-M07-03-048", async (ctx) => {
   const r = await 状況を変えて保存(ctx, "048", "振込完了", 実在庫を読む);
   await ctx.expected(async () => {

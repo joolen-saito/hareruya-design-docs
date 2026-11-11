@@ -11,6 +11,8 @@ import path from "node:path";
 type Profile = {
   /** フロントのURL。管理画面は <baseUrl>/<adminRoute>/ */
   baseUrl: string;
+  /** 管理画面のホスト（フロントと別のホストで動く環境）。無ければ baseUrl と同じ */
+  adminBaseUrl?: string;
   adminRoute: string;
   /** 複数人が使う環境か。画面からテストデータを作るので、共有環境では明示の同意を求める */
   shared: boolean;
@@ -20,7 +22,7 @@ type Profile = {
 
 const PROFILES: Record<string, Profile> = {
   local: { baseUrl: "http://localhost:8000", adminRoute: "admin", shared: false, db: "docker" },
-  dev: { baseUrl: "https://replace-dev.hareruyamtg.com:8443", adminRoute: "admin", shared: true, db: "none" },
+  dev: { baseUrl: "https://replace-dev.hareruyamtg.com:8443", adminBaseUrl: "https://replace-dev.admin.hareruyamtg.com:8443", adminRoute: "admin", shared: true, db: "none" },
 };
 
 export const ENV_NAME = process.env.E2E_ENV || "local";
@@ -31,9 +33,11 @@ const env = (k: string, d: string) => process.env[k] || d;
 
 export const BASE_URL = env("E2E_BASE_URL", profile.baseUrl).replace(/\/$/, "");
 export const ADMIN_ROUTE = env("E2E_ADMIN_ROUTE", profile.adminRoute);
+/** 管理画面のホスト。管理画面は <ADMIN_BASE_URL>/<ADMIN_ROUTE>/ */
+export const ADMIN_BASE_URL = env("E2E_ADMIN_BASE_URL", profile.adminBaseUrl || BASE_URL).replace(/\/$/, "");
 /** 手元（ループバック）以外へ向けたら、プロファイルが何であっても共有環境として扱う（E2E_BASE_URL の上書きで確認を素通りさせない） */
 const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/;
-export const SHARED_ENV = profile.shared || !LOOPBACK.test(BASE_URL);
+export const SHARED_ENV = profile.shared || !LOOPBACK.test(BASE_URL) || !LOOPBACK.test(ADMIN_BASE_URL);
 
 /**
  * シード（店舗・メンバーなど）を画面から作るための管理者。全権限を持つこと。ケースの操作には使わない。

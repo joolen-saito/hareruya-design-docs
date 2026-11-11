@@ -13,6 +13,7 @@
  * - 「会員詳細」（基本情報）と「詳細」（買取依頼者情報）は会員登録編集を別タブで開く。
  */
 import { Dialog, expect, Locator, Page } from "@playwright/test";
+import { decodeCsvBytes, csvRecords } from "../../lib/csv";
 import { adminUrl } from "../../lib/session";
 import { BuyEditPage, BuyListPage } from "./m07_buy";
 
@@ -192,6 +193,18 @@ export class M0703EditPage extends BuyEditPage {
     await expect(link, "「ネット買取一覧」のリンク").toBeVisible({ timeout: OPEN });
     await Promise.all([this.page.waitForLoadState("load"), link.click({ timeout: OPEN })]);
     await this.page.waitForLoadState("load");
+  }
+
+  /** 「古物台帳入力用CSV出力」を押して、ダウンロードされたCSVの本文を返す */
+  async 古物台帳CSV出力を押す(): Promise<{ 見出し: string[]; 行: Record<string, string>[] }> {
+    const button = this.page.locator("button#export_csv").filter({ hasText: "古物台帳入力用CSV出力" });
+    await expect(button, "「古物台帳入力用CSV出力」ボタン").toBeVisible({ timeout: OPEN });
+    const [download] = await Promise.all([this.page.waitForEvent("download", { timeout: 30_000 }), button.click({ timeout: OPEN })]);
+    const chunks: Buffer[] = [];
+    for await (const c of await download.createReadStream()) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
+    const text = decodeCsvBytes(Buffer.concat(chunks));
+    const 行 = csvRecords(text);
+    return { 見出し: 行.length ? Object.keys(行[0]) : [], 行 };
   }
 
   /** 画面下の「手動メール通知」を押す（確認のアラートが出れば OK で答え、文を返す） */

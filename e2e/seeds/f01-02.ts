@@ -73,12 +73,14 @@ async function セールの支店を作る(browser: Browser, seedId: string, n: 
       if (d.フラグ !== false) await 規格のセールを設定する(page, productId, rows[0].商品規格ID, { フラグ: true, 販売価格: d.販売価格 ?? "1" }, `${seedId}: ${code}`, issue);
       ids.set(code, { productId, classId: rows[0].商品規格ID });
     }
-    const 入れる = defs.filter((d) => (d.在庫 ?? 5) > 0);
+    // 在庫がある商品規格は廃止にできない（アプリの制約）ので、廃止する商品には在庫を入れない
+    const 在庫数 = (d: セール商品): number => d.在庫 ?? (d.廃止 ? 0 : 5);
+    const 入れる = defs.filter((d) => 在庫数(d) > 0);
     for (const d of 入れる) {
       const code = 商品コード(n, d.suffix);
       const stock = await searchStockByCode(page, { 商品コード: code, 店舗: 支店名(n), 在庫区分: "EC-CUBE" });
       await stock.openEdit(stock.row(code, 支店名(n), "EC-CUBE"));
-      await registerStockEdit(page, { changeType: "入庫/その他", reason: "F01-02試験データ", quantity: String(d.在庫 ?? 5), purchasePrice: "1", approverName: 管.承認者.名前 }, `${seedId}: ${code} の在庫編集`, issue);
+      await registerStockEdit(page, { changeType: "入庫/その他", reason: "F01-02試験データ", quantity: String(在庫数(d)), purchasePrice: "1", approverName: 管.承認者.名前 }, `${seedId}: ${code} の在庫編集`, issue);
     }
     await withAdminSession(browser, 管.承認者.account, async (ap) => {
       const list = new StockApprovalListPage(ap);

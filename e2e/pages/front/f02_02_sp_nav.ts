@@ -42,7 +42,7 @@ export class SpNavPage {
     return res?.status() ?? 0;
   }
   async 商品一覧を開く(): Promise<number> {
-    const res = await this.page.goto(`${BASE_URL}/ja/products/list`, { timeout: 60_000 });
+    const res = await this.page.goto(`${BASE_URL}/ja/products/search`, { timeout: 60_000 });
     await this.page.waitForLoadState("load");
     return res?.status() ?? 0;
   }

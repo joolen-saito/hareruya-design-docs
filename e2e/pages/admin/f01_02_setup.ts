@@ -71,8 +71,19 @@ export async function タグを用意する(page: Page, 名称: string, what: st
   const known = 作ったタグ.get(名称);
   if (known) return known;
   const tag = new TagPage(page);
-  await tag.openNew();
-  const id = await tag.register({ 名称日: 名称, 名称英: 名称, 並び順: "9999" }, `${what}: タグ管理で「${名称}」を登録`);
+  // 共有の開発環境では、同じ管理者で並べて実行するため、まれに画面の入力が受け付けられず「登録できませんでした。」と戻る
+  // （入力の誤りの表示は無い）。画面を開き直して入れ直せば通るので、3回まで試す。3回とも戻ったら、そのまま止める。
+  let id = "";
+  for (let attempt = 1; ; attempt++) {
+    await tag.openNew();
+    try {
+      id = await tag.register({ 名称日: 名称, 名称英: 名称, 並び順: "9999" }, `${what}: タグ管理で「${名称}」を登録`);
+      break;
+    } catch (e) {
+      if (attempt >= 3 || !String((e as Error).message).includes("登録できませんでした")) throw e;
+      await page.waitForTimeout(3000);
+    }
+  }
   作ったタグ.set(名称, id);
   return id;
 }

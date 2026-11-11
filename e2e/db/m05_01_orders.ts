@@ -16,7 +16,7 @@ export type 受注の状態 = {
 /** 受注IDの受注（論理削除された受注も含めて読む）。無ければ件数0 */
 export function 受注の状態(受注ID: string): 受注の状態 {
   const rows = query(
-    `select s.name as 対応状況, o.browser_print_flg::text as ブラウザ印刷フラグ, o.commit_date::text as 注文確定日,
+    `select s.name as 対応状況, o.browser_print_flg::text as ブラウザ印刷フラグ, o.confirm_date::text as 注文確定日,
             m.name as 担当者, o.deleted_at::text as 削除日時
        from dtb_order o
        left join mtb_order_status s on s.id = o.order_status_id

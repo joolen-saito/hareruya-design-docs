@@ -26,11 +26,18 @@ async function ログインしておく(page: Page, 番号: string): Promise<voi
 // 遷移の記録と確かめ
 // ---------------------------------------------------------------------------
 
+/** アドレスの「?」以降（アクセス解析の計測用の値など。設計書のアドレスは計測用の値つきで載っている）を除く */
+const クエリなし = (u: string): string => u.split(/[?#]/)[0];
+
 type 遷移 = { 名前: string; 新しいタブ: boolean; アドレス: string[]; 状態: number; 題名: string };
 
 /** リンクを押し、移った先（同じタブならアドレス・応答・題名、新しいタブならそのタブが移ったアドレスの並び）を控える */
-async function 押して遷移先を控える(n: MainNavPage, 名前: string, l: Locator): Promise<遷移> {
-  await expect(l, `「${名前}」のリンク`).toHaveCount(1);
+async function 押して遷移先を控える(n: MainNavPage, 名前: string, l0: Locator): Promise<遷移> {
+  await expect(l0.first(), `「${名前}」のリンク`).toBeVisible();
+  // 同じ名前の見えているリンクが複数あっても（パソコン用とスマートフォン用の並び など）、移り先が同じなら先頭を押す。移り先が違うときは止める
+  const 移り先 = [...new Set(await l0.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? "")))];
+  expect(移り先.length, `「${名前}」のリンクの移り先が1つに定まる（${移り先.join(" / ")}）`).toBe(1);
+  const l = l0.first();
   if ((await l.getAttribute("target")) === "_blank") {
     const r = await n.押して新しいタブのアドレスを読む(l);
     return { 名前, 新しいタブ: true, アドレス: r.アドレス, 状態: 0, 題名: "" };
@@ -72,7 +79,7 @@ function 遷移を確かめる(t: 遷移 | undefined, s: 先): void {
     expect.soft(new URL(t.アドレス[0] ?? BASE_URL).pathname, `${what}のアドレス`).toMatch(s.道筋);
     expect.soft(t.状態, `${what}の応答`).toBeLessThan(400);
   } else if ("アドレス" in s) {
-    expect.soft(t.アドレス, `${what}のアドレス`).toContain(s.アドレス);
+    expect.soft(t.アドレス.map(クエリなし), `${what}のアドレス（アクセス解析用の「?」以降は比べない）`).toContain(クエリなし(s.アドレス));
   } else if ("先頭" in s) {
     expect.soft(t.アドレス.some((u) => u.startsWith(s.先頭)), `${what}: ${s.先頭} で始まるアドレスへ移った（${t.アドレス.join(" → ")}）`).toBe(true);
   } else {
@@ -510,7 +517,7 @@ function 新しいタブで開く(移動先: "静的コンテンツ" | "お得�
     await step(3, async () => { r = await n.押して新しいタブのアドレスを読む(押す(n)); 元 = page.url(); });
     await expected(async () => {
       expect.soft(new URL(元).pathname, "元のタブの画面（ECTOP画面のまま）").toMatch(/^\/ja\/?$/);
-      expect.soft(r.アドレス, `新しいタブで開いたアドレス（${r.アドレス.join(" → ")}）`).toContain(アドレス);
+      expect.soft(r.アドレス.map(クエリなし), `新しいタブで開いたアドレス（${r.アドレス.join(" → ")}。アクセス解析用の「?」以降は比べない）`).toContain(クエリなし(アドレス));
     });
     note("新しいタブは、そのタブが移ったアドレス（リダイレクトを含む）のどれかが正本のアドレスと一致するかで見た。外のサイトの中身は確かめない");
   };
