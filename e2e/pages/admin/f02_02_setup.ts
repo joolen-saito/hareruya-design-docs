@@ -9,7 +9,7 @@
  */
 import { Browser, BrowserContext, Cookie, expect, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
-import { hideDebugToolbar, withAdminSession } from "../../lib/session";
+import { Account, hideDebugToolbar, withAdminSession } from "../../lib/session";
 import { FrontFavorite } from "../front/f03_08_favorite";
 import { カートに入れる } from "../front/f04_shopping";
 import { ポイントを付与する } from "./m05_11_order_edit";
@@ -117,16 +117,27 @@ export async function グッズ商品を登録する(browser: Browser, what: str
  * 承認通知先に全権限の管理者を選んで登録し、その管理者が在庫編集承認一覧で承認する。承認のあと在庫数を確かめる。
  */
 export async function 本店の在庫を入れる(browser: Browser, what: string, 商品コード: string[], 数: number, issue: Issue): Promise<void> {
+  await 店舗の在庫を入れる(browser, what, 商品コード, 数, issue, { 店舗ID: "1", 登録者: STOCK_ADMIN, 登録者を用意する: ensureStockAdmin });
+}
+
+/** 在庫を入れる店舗と、その店舗の在庫を編集できる登録者（承認者とは別の管理者） */
+export type 在庫の店舗 = { 店舗ID: string; 登録者: Account; 登録者を用意する: (page: Page) => Promise<void> };
+
+/**
+ * 指定の店舗の在庫を入れる（作り方は 本店の在庫を入れる と同じ）。
+ * 支店の商品詳細は、その支店の在庫を見て数量の欄を出す（アプリは商品規格の在庫を店舗ごとに持つ）。支店の画面でカートへ入れるシードは、支店の在庫を入れる。
+ */
+export async function 店舗の在庫を入れる(browser: Browser, what: string, 商品コード: string[], 数: number, issue: Issue, 店: 在庫の店舗): Promise<void> {
   const approverName = await withAdminSession(browser, SETUP_ADMIN, (page) => loggedInMemberName(page));
-  const shop = await withAdminSession(browser, SETUP_ADMIN, (page) => new StockListPage(page).shopNameById("1"));
-  await withAdminSession(browser, SETUP_ADMIN, (page) => ensureStockAdmin(page));
+  const shop = await withAdminSession(browser, SETUP_ADMIN, (page) => new StockListPage(page).shopNameById(店.店舗ID));
+  await withAdminSession(browser, SETUP_ADMIN, (page) => 店.登録者を用意する(page));
   // 登録の前に一覧に出ている行（承認済み・未承認とも）を控え、登録のあとに増えた行だけを承認する
   const before = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const list = new StockApprovalListPage(page);
     await list.open(shop);
     return new Set((await list.rowValues()).map((r) => r.id));
   });
-  const registeredBy = await withAdminSession(browser, STOCK_ADMIN, async (page) => {
+  const registeredBy = await withAdminSession(browser, 店.登録者, async (page) => {
     page.setDefaultTimeout(60_000);
     const registrant = await loggedInMemberName(page);
     if (registrant === approverName) throw new Error(`${what}: 在庫の登録者と承認者が同じ管理者になっている`);
@@ -149,7 +160,7 @@ export async function 本店の在庫を入れる(browser: Browser, what: string
     for (const code of 商品コード) {
       const after = await searchStockByCode(page, { 商品コード: code, 店舗: shop, 在庫区分: "EC-CUBE" });
       const n = await stockInRow(after.row(code, shop, "EC-CUBE"));
-      if (n !== 数) throw new Error(`${what}: ${code} の本店の在庫が ${n}（${数} のはず）`);
+      if (n !== 数) throw new Error(`${what}: ${code} の${shop}の在庫が ${n}（${数} のはず）`);
     }
   });
 }

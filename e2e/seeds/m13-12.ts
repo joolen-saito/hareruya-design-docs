@@ -28,7 +28,7 @@
 import { Browser, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 申込の申込選手ID } from "../db/f07_04";
-import { RUN_MARK, rc } from "../lib/run_marker";
+import { RUN_MARK, rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
@@ -43,8 +43,9 @@ import { ensureTenant } from "../pages/admin/tenant";
 import { registerFrontMember } from "../pages/front/member_entry";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";
 
-export const M1312_ADMIN: Account = { loginId: "m1312_admin", password: "Passw0rd!M1312" };
-const M1312_ADMIN_B: Account = { loginId: "m1312_admin_b", password: "Passw0rd!M1312B" };
+// 店舗を決まった名前（店舗A-E2E など）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（前の実行の印つきの店舗に所属した管理者とぶつけない）
+export const M1312_ADMIN: Account = { loginId: rcFixed("m1312_admin").toLowerCase(), password: "Passw0rd!M1312" };
+const M1312_ADMIN_B: Account = { loginId: rcFixed("m1312_admin_b").toLowerCase(), password: "Passw0rd!M1312B" };
 export const M1312_RI_ADMIN: Account = { loginId: "m1312_ri_admin", password: "Passw0rd-M1312RI" };
 const 会員のパスワード = "Passw0rd!M1312P";
 
@@ -77,7 +78,7 @@ defineSeed("S-M13-12-MASTER", async ({ browser, seed }) => {
 defineSeed("S-M13-12-ADM", { needs: ["S-M13-12-STORE-A", "S-M13-12-STORE-B"] }, async ({ browser }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await ensureMember(page, {
-      名前: "M13-12試験管理者", 所属店舗: 印店名.A, ログインID: M1312_ADMIN.loginId, メールアドレス: "m1312_admin@example.test",
+      名前: rcFixed("M13-12試験管理者"), 所属店舗: 印店名.A, ログインID: M1312_ADMIN.loginId, メールアドレス: `${M1312_ADMIN.loginId}@example.test`,
       パスワード: M1312_ADMIN.password, 権限: "モールオペレーター", デフォルト検索表示店舗: 印店名.A, 編集可能店舗: [印店名.A],
     });
   });
@@ -88,7 +89,7 @@ defineSeed("S-M13-12-ADM", { needs: ["S-M13-12-STORE-A", "S-M13-12-STORE-B"] }, 
 async function 店舗B管理者を用意する(browser: Browser): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await ensureMember(page, {
-      名前: "M13-12店舗B管理者", 所属店舗: 印店名.B, ログインID: M1312_ADMIN_B.loginId, メールアドレス: "m1312_admin_b@example.test",
+      名前: rcFixed("M13-12店舗B管理者"), 所属店舗: 印店名.B, ログインID: M1312_ADMIN_B.loginId, メールアドレス: `${M1312_ADMIN_B.loginId}@example.test`,
       パスワード: M1312_ADMIN_B.password, 権限: "店舗オーナー", デフォルト検索表示店舗: 印店名.B, 編集可能店舗: [印店名.B],
     });
   });

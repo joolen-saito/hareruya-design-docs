@@ -207,6 +207,11 @@ export async function 会員を用意する(browser: Browser, seedId: string, v:
     if (状態 === "仮会員") issue(`会員 ${v.メール} はフロントの登録で仮会員になった。本登録のメールは読まず、管理画面の会員登録編集で「本会員」にした`);
     await edit.選ぶ("status", "本会員");
     await edit.選ぶ("job", "会社員");
+    // 住所3は会員情報登録画面に出ない（国が日本のとき）ので、会員登録編集で入れる
+    if (v.住所3 !== undefined && (await edit.get("address][addr03")) !== v.住所3) {
+      await edit.set("address][addr03", v.住所3);
+      issue(`会員 ${v.メール} の住所3「${v.住所3}」は、会員情報登録画面に欄が無い（国が日本のときは出ない）ので、管理画面の会員登録編集で入れた`);
+    }
     if (v.本人確認) await edit.ラジオを選ぶ("Player][IdentityConfirmStatus", v.本人確認);
     await edit.登録する("続行");
     const ng = await edit.エラー文();

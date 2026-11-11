@@ -17,13 +17,15 @@ import { test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { BannerSettingPage, 枠の値 } from "../pages/admin/m13_14_banner_setting";
 import { registerRestore } from "../lib/shared_restore";
+import { rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { ensureMember } from "../pages/admin/member";
 
-export const M1314_ADMIN = (n: string): Account => ({ loginId: `m1314_admin-${n}`, password: `M1314Pass${n}X` });
+// 店舗を決まった名前（店舗A-E2E など）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（前の実行の印つきの店舗に所属した管理者とぶつけない）
+export const M1314_ADMIN = (n: string): Account => ({ loginId: rcFixed(`m1314_admin-${n}`).toLowerCase(), password: `M1314Pass${n}X` });
 
 defineSeed("S-M13-14-SHOPS", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {

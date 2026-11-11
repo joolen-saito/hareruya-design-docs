@@ -21,7 +21,7 @@ import { downloadGoodsCsvTemplate } from "./m03_01_goods_csv";
 import { registerGoodsCsv } from "./m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId } from "./m03_23_seed_products";
 import { assignCardOnProductEdit } from "./product_card_assign";
-import { 本店の在庫を入れる } from "./f02_02_setup";
+import { 在庫の店舗, 店舗の在庫を入れる, 本店の在庫を入れる } from "./f02_02_setup";
 
 type Issue = (m: string) => void;
 
@@ -45,7 +45,11 @@ let cardSeq = 0;
 const コレクターNo = () => `${RUN_MARK}${String(++cardSeq).padStart(2, "0")}`.slice(-16);
 
 /** 商品を作る（カード・グッズ商品CSV・カード指定・規格の公開）。そのあと在庫を入れる */
-export async function カート用商品を作る(browser: Browser, seedId: string, defs: カート商品の定義[], issue: Issue): Promise<作った商品[]> {
+/**
+ * 在庫の店舗（省略すると本店）。支店の商品詳細は、その支店の在庫を見て数量の欄を出すので、支店の画面でカートへ入れるときは支店を渡す
+ * （2026-11-12: 本店にだけ在庫を入れていたので、支店Aの商品詳細に数量の欄が出ず S-F02-03-CART-BASE が止まっていた）
+ */
+export async function カート用商品を作る(browser: Browser, seedId: string, defs: カート商品の定義[], issue: Issue, 在庫の店?: 在庫の店舗): Promise<作った商品[]> {
   const made: 作った商品[] = [];
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
@@ -87,7 +91,9 @@ export async function カート用商品を作る(browser: Browser, seedId: stri
   // 在庫: 数ごとにまとめて入庫する
   const 数 = [...new Set(defs.map((d) => d.在庫 ?? 0).filter((n) => n > 0))];
   for (const n of 数) {
-    await 本店の在庫を入れる(browser, seedId, defs.filter((d) => (d.在庫 ?? 0) === n).map((d) => d.商品コード), n, issue);
+    const codes = defs.filter((d) => (d.在庫 ?? 0) === n).map((d) => d.商品コード);
+    if (在庫の店) await 店舗の在庫を入れる(browser, seedId, codes, n, issue, 在庫の店);
+    else await 本店の在庫を入れる(browser, seedId, codes, n, issue);
   }
   return made;
 }
