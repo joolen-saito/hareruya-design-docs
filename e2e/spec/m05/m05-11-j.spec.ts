@@ -56,7 +56,11 @@ caseTest("IT-M05-11-027", async ({ page, browser, notes, step, expected }) => {
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("共有PICKUP"))); });
   await step(2, async () => { await new OrderItemsEdit(page).削除を押す(b); await new OrderItemsEdit(page).削除を確定する(b); });
   await step(3, async () => { await p.登録を押す(onDialog); });
-  await step(4, async () => { rows = 受注明細(notes.get(key("共有PICKUP"))); });
+  await step(4, async () => {
+    rows = 受注明細(notes.get(key("共有PICKUP")));
+    // 登録のあとの画面は、差し戻された入力（PICK-B を消したまま）を表示する。保存されている内容を画面でも残すため開き直す
+    await p.開き直す(notes.get(key("共有PICKUP")));
+  });
   await expected(async () => { expect.soft(rows.map((r) => r.商品コード).sort(), "受注明細（PICK-A・PICK-B の2明細がそのまま残る）").toEqual([a, b].sort()); });
 });
 
