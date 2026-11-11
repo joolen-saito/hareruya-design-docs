@@ -41,6 +41,16 @@ import { 既存のカードを指定する } from "../pages/admin/f01_02_setup";
 import { ensureMember } from "../pages/admin/member";
 import { FrontRestock } from "../pages/front/f03_07_restock_notify";
 import { registerFrontMember } from "../pages/front/member_entry";
+import { SHARED_ENV } from "../config/env";
+import { registerRestore } from "../lib/shared_restore";
+import { mailIds } from "../lib/mail";
+import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
+import { 依頼の登録日時を設定する } from "../db/f03_07_write";
+import {
+  入荷通知メールの許可を読む, 入荷通知メールの許可を設定する, 追加システム設定を全部読む, 追加システム設定を控えへ戻す,
+} from "../pages/admin/f03_07_restock";
+import { StockListPage } from "../pages/admin/stock_edit";
+import { InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, pressDiffConfirm, topMessages } from "../pages/admin/m04_31_inventory_plan";
 
 // ---- 実行中に控える対応（ケースの文の値 → 実際の値） ----
 
@@ -179,13 +189,14 @@ export async function requestAs(browser: Browser, m: 会員, items: 依頼の定
 type 控えの材料 = { members: 会員[]; products: 作った商品[]; requests: 依頼の定義[]; requestMember?: number[] };
 
 /** シード表の状態・属性・投入方法に出てくる呼び名を、作ったものから決めて控える */
-function noteLabels(seedId: string, notes: Notes, ctx: 控えの材料): void {
+function noteLabels(seedId: string, notes: Notes, ctx: 控えの材料, 控え済みの種類: string[] = []): void {
   const seed = getSeed(seedId);
   const letter = (suffix: string): number => (/[A-Z]$/.test(suffix) && !/^PF/.test(suffix) ? suffix.charCodeAt(suffix.length - 1) - 65 : 0);
   for (const label of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
     const m = /^〔(.+?)-F0307-(.+)〕$/.exec(label);
     if (!m) throw new Error(`${seedId}: 呼び名 ${label} の形が読めない`);
     const [, kind, suffix] = m;
+    if (控え済みの種類.includes(kind)) continue;
     const idx = letter(suffix);
     if (kind === "会員ID") notes.set(label, ctx.members[ctx.members.length > 1 ? idx : 0].id);
     else if (kind === "プレイヤーID") {
@@ -442,4 +453,229 @@ defineSeed("S-F03-07-CASE-017", { needs: ["S-F03-07-ARRIVAL-LIMIT"] }, async ({ 
     else if (mm[1] === "依頼ID") notes.set(label, mm[2] === "017A" || mm[2] === "A" ? idA : idB);
     else throw new Error(`${seedId}: 呼び名 ${label} の種類が未対応`);
   }
+});
+
+// =====================================================================================
+// 入荷通知メール（029〜035・042・043・053・057・058）と連携の集計（052）。2026-11-12 追加。
+// - 入荷通知メールの許可（追加システム設定。共有の設定）は、ケースの事前準備で前提の値にし、書き換える前に追加システム設定の全項目を
+//   画面から控え、ケースの終わりに画面で全項目を戻して確かめる（lib/shared_restore.ts）。共有の環境では夜の1本流し（E2E_ALLOW_SHARED=1）でだけ書き換える。
+// - 受信箱（MAILBOX）: 開発環境のメールの受け口（E2E_MAIL_URL）を読む。共有の受け口なので消さず、ケースの操作の前に控えたメールの番号より後に、
+//   そのケースの宛先（実行の印つきの会員のメールアドレス）に届いたメールだけを数えて「受信メール0件」に代える。
+// - 033 の依頼の登録日時は画面で指定できないので、印つきの会員の依頼に限って DB で設定する（db/f03_07_write.ts）。
+// =====================================================================================
+
+/** 試験管理者（S-F03-07-ADM）。パスワードはシード表に無いので、入力規則（12文字以上）に合う試験用の値にした */
+export const F0307_ADMIN: Account = { loginId: "f0307_admin", password: "Passw0rd!F0307ADM" };
+export const F0307_ADMIN_NAME = "F03-07試験管理者";
+/** 承認用管理者（S-F03-07-CBAPR） */
+export const CB_APPROVER: Account = { loginId: "f0307cb-apr", password: "Passw0rd-CBF0307A" };
+export const CB_APPROVER_NAME = "F03-07承認用管理者";
+
+/** 本店（店舗ID 1）の店名。在庫検索一覧の店舗の選択肢から読む（店舗一覧は本店を出さない） */
+export async function 本店の店名(page: Page): Promise<string> {
+  return new StockListPage(page).shopNameById("1");
+}
+
+async function 本店の管理者を用意する(browser: Browser, seedId: string, a: { 名前: string; account: Account; メール: string }): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const 本店 = await 本店の店名(page);
+    await page.goto(adminUrl("/setting/system/member/new"));
+    const stores = await page.locator('[name="admin_member[baseInfo]"] option').evaluateAll((os) => os
+      .map((o) => o as HTMLOptionElement).filter((o) => o.value !== "").map((o) => o.textContent?.trim() ?? "").filter(Boolean));
+    if (!stores.includes(本店)) throw new Error(`${seedId}: メンバー登録の所属店舗の選択肢に本店「${本店}」が無い`);
+    await ensureMember(page, {
+      名前: a.名前, 所属店舗: 本店, ログインID: a.account.loginId, メールアドレス: a.メール, パスワード: a.account.password,
+      権限: "システム管理者", デフォルト検索表示店舗: 本店, 編集可能店舗: [本店],
+    });
+  });
+  reportSeedIssue(seedId, `${a.名前}（ログインID ${a.account.loginId}）を、所属店舗・編集可能店舗を本店、権限を「システム管理者」（商品・在庫・棚卸・在庫編集承認を含む）で用意した（あれば内容を確かめて使った）`);
+}
+
+defineSeed("S-F03-07-ADM", async ({ browser, seed }) => {
+  await 本店の管理者を用意する(browser, seed.シードID, { 名前: F0307_ADMIN_NAME, account: F0307_ADMIN, メール: "f0307_admin@example.test" });
+  reportSeedIssue(seed.シードID, "シード表の管理者ID 730790001 は画面で指定できないので、登録で振られた番号を使った。パスワードはシード表に無いので試験用の値にした");
+});
+defineSeed("S-F03-07-CBAPR", async ({ browser, seed }) => {
+  await 本店の管理者を用意する(browser, seed.シードID, { 名前: CB_APPROVER_NAME, account: CB_APPROVER, メール: "f0307cb-apr@example.test" });
+});
+
+// ---- 入荷通知メールの許可（共有の設定） ----
+
+defineSeed("S-F03-07-MAIL-SETTING", async ({ browser, seed }) => {
+  const now = await withAdminSession(browser, SETUP_ADMIN, (page) => 入荷通知メールの許可を読む(page));
+  reportSeedIssue(seed.シードID, `追加システム設定の入荷通知メールの許可のいまの値は「${now}」。ケースの事前準備で前提の値にし、ケースの終わりに追加システム設定の全項目を元の値へ戻す`);
+});
+
+/**
+ * ケースの事前準備「開始時に入荷通知メールの許可を…に設定する」。いまの値が同じなら書き換えない。
+ * 書き換えるときは、先に追加システム設定の全項目を画面から控え、ケースの終わりに画面で戻して開き直して確かめる登録をする。
+ */
+export async function 入荷通知メールの許可をケースの間だけ設定する(browser: Browser, 値: "送信する" | "送信しない"): Promise<string> {
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const now = await 入荷通知メールの許可を読む(page);
+    if (now === 値) return `入荷通知メールの許可はすでに「${値}」だったので書き換えなかった`;
+    if (SHARED_ENV && process.env.E2E_ALLOW_SHARED !== "1") {
+      throw new Error(`共有の環境では入荷通知メールの許可（共有の設定。いまは「${now}」）を書き換えない。夜に1本だけで流す回でだけ書き換える`);
+    }
+    const 控え = await 追加システム設定を全部読む(page);
+    registerRestore("追加システム設定（全項目。入荷通知メールの許可を書き換える前）", 控え,
+      async () => { await withAdminSession(browser, SETUP_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 追加システム設定を控えへ戻す(p, 控え, "追加システム設定を元の値へ戻す"); }); },
+      async () => withAdminSession(browser, SETUP_ADMIN, async (p) => {
+        p.setDefaultTimeout(60_000);
+        const 今 = await 追加システム設定を全部読む(p);
+        return Object.keys(控え).every((k) => 今[k] === 控え[k]) && Object.keys(今).every((k) => k in 控え);
+      }));
+    await 入荷通知メールの許可を設定する(page, 値);
+    return `入荷通知メールの許可を「${now}」から「${値}」にした（共有の設定。追加システム設定の全項目を控え、ケースの終わりに画面で戻して確かめる）`;
+  });
+}
+
+defineSeed("S-F03-07-MAILBOX", async ({ seed }) => {
+  await mailIds(); // メールの受け口が読めること（読めなければここで止まる）
+  reportSeedIssue(seed.シードID, "メールの受け口（開発環境の受信環境）が読めることを確かめた。共有の受け口なので受信メールを消さず、ケースの操作の前に控えたメールの番号より後に、" +
+    "そのケースの宛先（実行の印つきの会員のメールアドレス）に届いたメールだけを数えて「宛先の受信メールを0件にする」に代えた。入荷通知メールのテンプレートと本店の送信元は環境に設定済みの値を使った");
+});
+
+// ---- 会員1人・商品1件・依頼1件の形 ----
+
+for (const n of ["029", "032", "034", "035"]) {
+  const code = n === "032" ? `MAIL-UPDATE-001-${n}` : `MAIL-ONE-001-${n}`;
+  defineStandard({ sfx: `CASE-${n}`, member: {}, product: { name: `入荷通知メール確認商品-${n}`, classes: [S(code)] }, request: [{ classIndex: 0 }] });
+}
+// 042・043: 一覧から押す（依頼は0件）。NM と SP の2規格。本店の商品一覧は検索サービス（ユニサーチ）の索引から描かれるので、
+// 商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待つ（依頼者の許可 2026-11-11 夜）
+for (const [sfx, n, name] of [["LISTNM-042", "042", "一覧NM入荷確認商品-042"], ["LISTSP-043", "043", "一覧非NM入荷確認商品-043"]] as const) {
+  defineSeed(`S-F03-07-${sfx}`, async ({ browser, notes }) => {
+    const seedId = `S-F03-07-${sfx}`;
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    const m = await createMember(browser, `f0307-a-${n}`, passwordOf(`f0307-a-${n}`), issue);
+    const [product] = await createProducts(browser, seedId, [{ name, classes: [S(`F0307-${n}-NM`), { code: `F0307-${n}-SP`, state: STATE_SP }] }], issue);
+    await フィードを送って反映を待つ(browser, async (ctx) => {
+      const front = new FrontRestock(await ctx.newPage());
+      await front.openList(rc(name));
+      const k = await front.listCard(rc(name)).count();
+      return { ok: k > 0, 様子: `本店の商品一覧（商品名「${rc(name)}」で絞り込み）の商品カード ${k} 件` };
+    }, `${seedId} の商品の本店の商品一覧への反映`);
+    issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待った");
+    noteLabels(seedId, notes, { members: [m], products: [product], requests: [] });
+  });
+}
+// 057: グッズ商品・NM の規格単位の依頼
+defineStandard({ sfx: "CBMAILNM-057", member: { local: "cbf0307-057", password: "Passw0rd-CBF0307057" }, product: { name: "F0307-CB057-GOODS", classes: [S("F0307-CB057-NM")] }, request: [{ classIndex: 0 }] });
+// 058: カード商品（既存のカードを指定）・NM と SP。SP の規格単位の依頼
+defineStandard({ sfx: "CBMAILSP-058", member: { local: "cbf0307-058", password: "Passw0rd-CBF0307058" },
+  product: { name: "F0307-CB058-CARD", classes: [S("F0307-CB058-NM"), { code: "F0307-CB058-SP", state: STATE_SP }], card: true }, request: [{ classIndex: 1 }] });
+
+// ---- 棚卸計画（030・053）: 本店・EC-CUBE、棚卸数量1・差異確認済み・在庫未反映 ----
+
+export type 作った棚卸計画 = { 計画ID: string; 明細ID: string[] };
+
+async function 棚卸計画を作る(browser: Browser, seedId: string, 棚卸名: string, 商品コード: string[], issue: (m: string) => void): Promise<作った棚卸計画> {
+  return withAdminSession(browser, F0307_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const 本店 = await 本店の店名(page);
+    const list = new InventoryPlanListPage(page);
+    await list.open();
+    await list.pressNew();
+    const form = new InventoryPlanNewPage(page);
+    await form.fill({ 棚卸名, 店舗: 本店, 在庫区分: "EC-CUBE" });
+    if ((await form.submit()) !== "送信") throw new Error(`${seedId}: 棚卸計画の登録がブラウザの入力チェックで止まった: ${(await form.invalidFields()).join(" / ")}`);
+    const edit = new InventoryPlanEditPage(page);
+    const 計画ID = edit.planIdInUrl();
+    const m = await topMessages(page);
+    if (!計画ID || m.エラー.length) throw new Error(`${seedId}: 棚卸計画を登録できない（${page.url()}・${m.エラー.join(" / ")}）`);
+    await edit.uploadCsv("商品登録", { name: `${seedId.toLowerCase()}-items-${Date.now()}.csv`, body: `商品コード\n${商品コード.join("\n")}\n` }, `${seedId} の棚卸商品CSV登録`, issue);
+    await edit.uploadCsv("数量登録", { name: `${seedId.toLowerCase()}-qty-${Date.now()}.csv`, body: `商品コード,棚卸数量\n${商品コード.map((c) => `${c},1`).join("\n")}\n` }, `${seedId} の棚卸商品数量CSV登録`, issue);
+    const 明細ID: string[] = [];
+    for (const c of 商品コード) {
+      await edit.openById(計画ID);
+      await edit.openDetail(c);
+      const d = /\/inventory_plan\/detail\/(\d+)$/.exec(page.url());
+      if (!d) throw new Error(`${seedId}: 棚卸在庫確認のアドレスから明細の番号を読めない（${page.url()}）`);
+      明細ID.push(d[1]);
+      await pressDiffConfirm(page, `${seedId}: ${c} の差異確認`);
+    }
+    await edit.openById(計画ID);
+    const rows = await edit.detailRows();
+    for (const c of 商品コード) {
+      const r = rows.find((x) => x["商品コード"] === c);
+      if (!r || r["棚卸数量"] !== "1" || r["差異確認"] !== "済") throw new Error(`${seedId}: 棚卸計画の ${c} の行が「棚卸数量1・差異確認済」でない: ${JSON.stringify(r)}`);
+    }
+    issue(`棚卸計画「${棚卸名}」（棚卸計画ID ${計画ID}・本店・EC-CUBE）を試験管理者で登録し、${商品コード.join("・")} を棚卸数量1・差異確認済みにした（在庫反映はしない）。` +
+      "棚卸数量は、棚卸在庫確認の画面で1件ずつ入れる代わりに、同じ画面の棚卸商品数量CSV登録で入れた（できる状態は同じ）");
+    return { 計画ID, 明細ID };
+  });
+}
+
+const 作った計画 = new Map<string, 作った棚卸計画>();
+/** シードが作った棚卸計画（正本の棚卸名 → 計画ID・明細ID） */
+export function 棚卸計画Of(正本の棚卸名: string): 作った棚卸計画 {
+  const p = 作った計画.get(正本の棚卸名);
+  if (!p) throw new Error(`棚卸計画「${正本の棚卸名}」はまだ作っていない`);
+  return p;
+}
+
+defineSeed("S-F03-07-CASE-030", { needs: ["S-F03-07-ADM"] }, async ({ browser, notes }) => {
+  const seedId = "S-F03-07-CASE-030";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const m = await createMember(browser, "f0307-a-030", passwordOf("f0307-a-030"), issue);
+  const [product] = await createProducts(browser, seedId, [{ name: "入荷通知メール確認商品-030", classes: [S("MAIL-ONE-001-030")] }], issue);
+  const reqs: 依頼の定義[] = [{ product, classIndex: 0 }];
+  await requestAs(browser, m, reqs, seedId, issue);
+  const plan = await 棚卸計画を作る(browser, seedId, rc("F0307棚卸-030"), [rc("MAIL-ONE-001-030")], issue);
+  作った計画.set("F0307棚卸-030", plan);
+  notes.set("〔棚卸計画ID-F0307-030〕", plan.計画ID);
+  notes.set("〔棚卸計画明細ID-F0307-030〕", plan.明細ID[0]);
+  noteLabels(seedId, notes, { members: [m], products: [product], requests: reqs }, ["棚卸計画ID", "棚卸計画明細ID"]);
+});
+
+defineSeed("S-F03-07-MAILTWO-053", { needs: ["S-F03-07-ADM"] }, async ({ browser, notes }) => {
+  const seedId = "S-F03-07-MAILTWO-053";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const m = await createMember(browser, "dpf0307-053", passwordOf("dpf0307-053"), issue);
+  const [a, b] = await createProducts(browser, seedId, [
+    { name: "同時入荷商品A-F0307-053", classes: [S("MAIL-TWO-A-F0307-053")] },
+    { name: "同時入荷商品B-F0307-053", classes: [S("MAIL-TWO-B-F0307-053")] },
+  ], issue);
+  const reqs: 依頼の定義[] = [{ product: a, classIndex: 0 }, { product: b, classIndex: 0 }];
+  await requestAs(browser, m, reqs, seedId, issue);
+  const plan = await 棚卸計画を作る(browser, seedId, rc("F0307棚卸-053"), [rc("MAIL-TWO-A-F0307-053"), rc("MAIL-TWO-B-F0307-053")], issue);
+  作った計画.set("F0307棚卸-053", plan);
+  // 呼び名の商品規格ID 053A・053B は2つの商品の規格（控えの材料では1つの商品の2規格として並べる）
+  noteLabels(seedId, notes, { members: [m], products: [{ productId: a.productId, classIds: [a.classIds[0], b.classIds[0]] }], requests: reqs });
+});
+
+// ---- 033: 会員3人の依頼と、登録日時（DB） ----
+
+defineSeed("S-F03-07-CASE-033", async ({ browser, notes }) => {
+  const seedId = "S-F03-07-CASE-033";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const ms: 会員[] = [];
+  for (const x of ["a", "b", "c"]) ms.push(await createMember(browser, `f0307-${x}-033`, passwordOf(`f0307-${x}-033`), issue));
+  const [product] = await createProducts(browser, seedId, [{ name: "入荷通知送信順確認商品-033", classes: [S("MAIL-ORDER-001-033")] }], issue);
+  for (const m of ms) await requestAs(browser, m, [{ product, classIndex: 0 }], seedId, issue);
+  const 日時 = ["2026-09-01 09:00:00", "2026-09-01 10:00:00", "2026-09-01 11:00:00"];
+  ms.forEach((m, i) => {
+    const id = 規格の依頼ID(m.id, product.classIds[0]);
+    if (!id) throw new Error(`${seedId}: 会員 ${m.mail} の依頼を画面で登録したのに、DBの参照で依頼IDが見つからない`);
+    依頼の登録日時を設定する(id, 日時[i]);
+  });
+  issue(`会員A・B・C の依頼の登録日時を、DBで ${日時.join("・")}（日本時間）に設定した（画面では登録日時を指定できない。印つきの会員の依頼だけ）`);
+  const reqs: 依頼の定義[] = ms.map(() => ({ product, classIndex: 0 }));
+  noteLabels(seedId, notes, { members: ms, products: [product], requests: reqs, requestMember: [0, 1, 2] });
+});
+
+// ---- 052: 連携の集計（カード商品の NM・SP に依頼0件） ----
+
+defineSeed("S-F03-07-PF-REQ-052", async ({ browser, notes }) => {
+  const seedId = "S-F03-07-PF-REQ-052";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await createMember(browser, "f0307-pf-002", "Passw0rd-PF002", issue);
+  const [p] = await createProducts(browser, seedId, [{ name: "連携入荷通知商品F0307PF002", classes: [S("F0307PF002-NM"), { code: "F0307PF002-SP", state: STATE_SP }], card: true }], issue);
+  notes.set("〔商品ID-F0307-PF002〕", p.productId);
+  notes.set("〔商品規格ID-F0307-PF002A〕", p.classIds[0]);
+  notes.set("〔商品規格ID-F0307-PF002B〕", p.classIds[1]);
+  issue("カード商品は、カード詳細の登録・カード商品CSV登録の代わりに、グッズ商品CSV登録で作った商品に既存のカードを指定し、NM の規格に SP（スライトリープレイド）の規格を足して作った（JP の規格は NM と SP の2件だけ。SP の販売価格は100円）");
 });

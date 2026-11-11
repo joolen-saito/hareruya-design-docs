@@ -66,3 +66,9 @@ export function 本登録の鍵(メール: string): string {
   const rows = query(`select secret_key as v from dtb_customer where email = $1 order by id desc limit 1`, [メール]);
   return String(rows[0]?.v ?? "");
 }
+
+/** 入荷通知依頼の登録日時（日本時間の「YYYY-MM-DD HH:MI:SS」） */
+export function 依頼の登録日時(依頼ID: string): string | null {
+  const r = query(`select to_char(create_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as d from dtb_product_request where id = $1::int`, [依頼ID]);
+  return r[0]?.d ?? null;
+}

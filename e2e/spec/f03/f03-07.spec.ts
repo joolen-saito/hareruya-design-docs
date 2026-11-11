@@ -13,7 +13,16 @@ import { EntryPage } from "../../pages/front/f06_01_entry";
 import { openRequestSearch, searchProductRequests, 依頼一覧の行 } from "../../pages/admin/f03_07_restock";
 import { FRONT, FrontRestock, 押した結果 } from "../../pages/front/f03_07_restock_notify";
 import { classOf, mailOf, memberOf, PF_ADMIN, restoreArrivalMax } from "../../seeds/f03-07";
-import { Page } from "@playwright/test";
+import { Browser, Page } from "@playwright/test";
+import { mailIds, mailsTo, mailText } from "../../lib/mail";
+import { 商品規格の在庫の欄 } from "../../pages/admin/f03_07_restock";
+import { 在庫を増減して承認する } from "../../pages/admin/f02_01_setup";
+import { InventoryPlanEditPage, pressReflectExecute } from "../../pages/admin/m04_31_inventory_plan";
+import { registerStockChangeCsv } from "../../pages/admin/m04_19_stock_change_csv";
+import { StockApprovalListPage } from "../../pages/admin/stock_edit";
+import { confirmApprove, listRows, openModalFromRow } from "../../pages/admin/m04_32_approval_list";
+import { searchStockByCode, stockInRow } from "../../pages/admin/m04_02_rc_stock";
+import { CB_APPROVER, CB_APPROVER_NAME, F0307_ADMIN, F0307_ADMIN_NAME, 入荷通知メールの許可をケースの間だけ設定する, 本店の店名, 棚卸計画Of } from "../../seeds/f03-07";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 /** 正本の外の補い（合否が補いの上に成り立つ。記録で条件付きに分ける） */
@@ -669,5 +678,294 @@ caseTest("IT-F03-07-024", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(landed[0], "手順4の後の画面（会員登録完了の画面ではなく、通知単位確認商品-024の商品詳細画面）").toBe(detailPath);
     expect.soft(landed[1], "手順5の後の画面（マイページ）").toMatch(/\/mypage\/?$/);
+  });
+});
+
+// =====================================================================================
+// 029〜035・042・043・053・057・058 入荷通知メール、052 連携の集計（2026-11-12 追加）
+// - 入荷通知メールの許可は共有の設定。事前準備で前提の値にし、ケースの終わりに追加システム設定の全項目を画面で戻して確かめる（seeds/f03-07.ts）。
+// - メールは開発環境のメールの受け口で、操作の前に控えた番号より後に、会員のメールアドレスあてに届いたものだけを数える。
+//   「届かない」を確かめるケース（029・043）は、在庫が実際に0から1になったこと（操作が行われたこと）も確かめ、届くまでの待ちと同じ時間（2分）待ってから数える。
+// - 「商品規格の登録更新で在庫を0から1へ変更する」: 商品規格登録編集画面の在庫数は表示だけで入力欄が無い（画面で確かめて注記に残す）。
+//   在庫の変更は、在庫編集（入庫/その他・1）とその承認で行った（正本の外の補い）。
+// =====================================================================================
+
+const メールの待ち = 120_000;
+
+/** 操作の前に控えた番号より後に、宛先あてに届いたメール（本文つき）。期待の通数が届くまで待つ。0通を確かめるときは待ちの時間いっぱい待つ */
+async function 届いたメール(宛先: string, before: Set<number>, 期待の通数: number): Promise<{ id: number; subject: string; 本文: string }[]> {
+  const deadline = Date.now() + メールの待ち;
+  for (;;) {
+    const got = await mailsTo(宛先, before);
+    if ((期待の通数 > 0 && got.length >= 期待の通数) || Date.now() > deadline) {
+      return Promise.all(got.map(async (m) => ({ ...m, 本文: await mailText(m.id) })));
+    }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+const メールの様子 = (ms: { id: number; subject: string }[]) => ms.map((m) => `#${m.id}「${m.subject}」`).join("、") || "なし";
+
+/** 商品規格の登録更新の画面で在庫を変えられるかを確かめ、変えられないので在庫編集（入庫/その他）と承認で本店のEC-CUBE在庫を 0→1 にする */
+async function 在庫を0から1にする(page: Page, browser: Browser, 正本の商品コード: string, caseId: string): Promise<void> {
+  const { productId, classId } = classOf(正本の商品コード);
+  const 欄 = await 商品規格の在庫の欄(page, productId, classId);
+  if (欄.入力欄 > 0) throw new Error(`商品規格登録編集画面に在庫の入力欄がある（${欄.入力欄}個）。この画面で在庫を変える作りを実装していない`);
+  supplement(`商品規格 ${rc(正本の商品コード)} の商品規格登録編集画面の在庫数は表示だけ（「${欄.表示}」）で入力欄が無い。在庫の変更は、在庫編集（入庫/その他・在庫増減数1・仕入単価0）を登録し、別の管理者が承認して本店のEC-CUBE在庫を0から1にした`);
+  await 在庫を増減して承認する(browser, caseId, [{ 商品コード: rc(正本の商品コード), 数: 1, 区分: "入庫/その他", 承認後の在庫: 1 }], (m) => note(m));
+}
+
+type 一通の形 = { n: string; local: string; code: string; 設定: "送信する" | "送信しない"; 期待: number; 商品名: string };
+
+/** 029・032: 登録更新で 0→1 にして、受信箱を確かめる */
+function 一通のケース(a: 一通の形): CaseBody {
+  return async ({ page, browser, step, expected }) => {
+    note(await 入荷通知メールの許可をケースの間だけ設定する(browser, a.設定));
+    await loginAdmin(page, F0307_ADMIN);
+    const 宛先 = memberOf(a.local).mail;
+    const before = await mailIds();
+    let 在庫を変えた = false;
+    let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+    await step(1, async () => { await 在庫を0から1にする(page, browser, a.code, `IT-F03-07-${a.n}`); 在庫を変えた = true; });
+    await step(2, async () => { ms = await 届いたメール(宛先, before, a.期待); note(`${宛先} あてに届いたメール: ${メールの様子(ms)}`); });
+    await expected(async () => {
+      expect.soft(在庫を変えた, `商品規格 ${rc(a.code)} の本店のEC-CUBE在庫を0から1にした（承認後の在庫1を在庫検索一覧で確かめた）`).toBe(true);
+      expect.soft(ms.length, `会員A（${宛先}）あてに届いた入荷通知メールの通数（入荷通知メールの許可「${a.設定}」）`).toBe(a.期待);
+      if (a.期待 > 0) expect.soft(ms[0]?.本文 ?? "", "入荷通知メールの本文に入荷した商品の商品名がある").toContain(rc(a.商品名));
+    });
+  };
+}
+caseTest("IT-F03-07-029", 一通のケース({ n: "029", local: "f0307-a-029", code: "MAIL-ONE-001-029", 設定: "送信しない", 期待: 0, 商品名: "入荷通知メール確認商品-029" }));
+caseTest("IT-F03-07-032", 一通のケース({ n: "032", local: "f0307-a-032", code: "MAIL-UPDATE-001-032", 設定: "送信する", 期待: 1, 商品名: "入荷通知メール確認商品-032" }));
+
+/** 030・053: 棚卸計画の在庫反映で 0→1 にする */
+async function 棚卸の在庫反映を実行する(page: Page, 正本の棚卸名: string): Promise<string[]> {
+  const plan = 棚卸計画Of(正本の棚卸名);
+  const edit = new InventoryPlanEditPage(page);
+  await edit.openById(plan.計画ID);
+  const 名 = await edit.name();
+  if (名 !== rc(正本の棚卸名)) throw new Error(`棚卸計画ID ${plan.計画ID} の棚卸名が「${名}」（「${rc(正本の棚卸名)}」のはず）`);
+  await edit.pressReflect();
+  const m = await pressReflectExecute(page);
+  if (m.エラー.length) throw new Error(`棚卸結果の在庫反映でエラー: ${m.エラー.join(" / ")}`);
+  return m.成功;
+}
+
+caseTest("IT-F03-07-030", async ({ page, browser, step, expected }) => {
+  note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
+  await loginAdmin(page, F0307_ADMIN);
+  const 宛先 = memberOf("f0307-a-030").mail;
+  const before = await mailIds();
+  let 反映: string[] = [];
+  let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+  await step(1, async () => {
+    反映 = await 棚卸の在庫反映を実行する(page, "F0307棚卸-030");
+    note(`棚卸結果の在庫反映の結果: ${反映.join(" / ") || "（成功の表示なし）"}`);
+  });
+  await step(2, async () => { ms = await 届いたメール(宛先, before, 1); note(`${宛先} あてに届いたメール: ${メールの様子(ms)}`); });
+  await expected(async () => {
+    expect.soft(反映.length, "棚卸結果の在庫反映が成功した（成功の表示）").toBeGreaterThan(0);
+    expect.soft(ms.length, `会員A（${宛先}）あてに届いた入荷通知メールの通数`).toBe(1);
+    expect.soft(ms[0]?.本文 ?? "", "入荷通知メールの本文に商品規格 MAIL-ONE-001-030 の商品の商品名がある").toContain(rc("入荷通知メール確認商品-030"));
+  });
+});
+
+caseTest("IT-F03-07-033", async ({ page, browser, step, expected }) => {
+  note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
+  await loginAdmin(page, F0307_ADMIN);
+  const 会員たち = ["f0307-a-033", "f0307-b-033", "f0307-c-033"].map((l) => memberOf(l).mail);
+  const before = await mailIds();
+  const 届いた: Record<string, { id: number; subject: string }[]> = {};
+  await step(1, async () => { await 在庫を0から1にする(page, browser, "MAIL-ORDER-001-033", "IT-F03-07-033"); });
+  await step(2, async () => {
+    for (const a of 会員たち) 届いた[a] = await 届いたメール(a, before, 1);
+    note(会員たち.map((a, i) => `会員${"ABC"[i]}（${a}）: ${メールの様子(届いた[a])}`).join("／"));
+  });
+  await expected(async () => {
+    会員たち.forEach((a, i) => expect.soft(届いた[a]?.length, `会員${"ABC"[i]}（${a}）あてに届いた入荷通知メールの通数`).toBe(1));
+    const 順 = 会員たち.map((a) => 届いた[a]?.[0]?.id ?? -1);
+    expect.soft(順[0] < 順[1] && 順[1] < 順[2], `送信順が依頼の登録日時の昇順（会員A→B→C）になっている（受け口の受信の番号 A=${順[0]}・B=${順[1]}・C=${順[2]}）`).toBe(true);
+  });
+});
+
+caseTest("IT-F03-07-034", async ({ page, browser, step, expected }) => {
+  note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
+  await loginAdmin(page, F0307_ADMIN);
+  const m = memberOf("f0307-a-034");
+  const { classId } = classOf("MAIL-ONE-001-034");
+  const before = await mailIds();
+  let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+  let 件数 = { 有効: -1, 削除済み: -1 };
+  await step(1, async () => { await 在庫を0から1にする(page, browser, "MAIL-ONE-001-034", "IT-F03-07-034"); });
+  await step(2, async () => {
+    ms = await 届いたメール(m.mail, before, 1);
+    note(`${m.mail} あてに届いたメール: ${メールの様子(ms)}`);
+    if (ms.length === 0) throw new Error("会員Aへの入荷通知メールが届かず、「送信された後」の DB の確かめに進めない");
+    件数 = 規格の依頼件数(m.id, classId);
+  });
+  await expected(async () => {
+    expect.soft(ms.length, "会員Aへの入荷通知メールが送信された（通数）").toBeGreaterThanOrEqual(1);
+    expect.soft(件数.有効, `DB: 会員A（会員ID ${m.id}）と商品規格（商品規格ID ${classId}）の入荷通知依頼のうち、削除日時の無い依頼の件数（メール送信後も残る）`).toBe(1);
+  });
+});
+
+caseTest("IT-F03-07-035", async ({ page, browser, step, expected }) => {
+  note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
+  await loginAdmin(page, F0307_ADMIN);
+  const 宛先 = memberOf("f0307-a-035").mail;
+  const code = "MAIL-ONE-001-035";
+  const before = await mailIds();
+  let 一通目: Awaited<ReturnType<typeof 届いたメール>> = [];
+  let 二通目まで: Awaited<ReturnType<typeof 届いたメール>> = [];
+  await step(1, async () => { await 在庫を0から1にする(page, browser, code, "IT-F03-07-035"); });
+  await step(2, async () => {
+    一通目 = await 届いたメール(宛先, before, 1);
+    note(`1回目の入荷のあと ${宛先} あてに届いたメール: ${メールの様子(一通目)}`);
+    expect(一通目.length, "1回目の入荷で会員Aへ入荷通知メールが1通届いている").toBe(1);
+  });
+  await step(3, async () => {
+    await 在庫を増減して承認する(browser, "IT-F03-07-035", [{ 商品コード: rc(code), 数: 1, 区分: "廃棄/廃棄(その他)", 承認後の在庫: 0 }], (m) => note(m));
+    note("在庫を0へ戻すのは、在庫編集（廃棄/廃棄(その他)・1）とその承認で行った（承認後の在庫0を在庫検索一覧で確かめた）");
+  });
+  await step(4, async () => { await 在庫を0から1にする(page, browser, code, "IT-F03-07-035"); });
+  await step(5, async () => { 二通目まで = await 届いたメール(宛先, before, 2); note(`2回目の入荷のあと ${宛先} あてに届いたメール: ${メールの様子(二通目まで)}`); });
+  await expected(async () => {
+    expect.soft(二通目まで.length, "会員Aあての入荷通知メールが、再入荷で2通目まで届いている（通数）").toBe(2);
+    expect.soft(二通目まで[1]?.本文 ?? "", "2通目の本文に商品の商品名がある").toContain(rc("入荷通知メール確認商品-035"));
+  });
+});
+
+/** 042・043: 一覧で「入荷時に通知」を押し、NM（042）・SP（043）の在庫を 0→1 にする */
+function 一覧から依頼するケース(a: { n: "042" | "043"; 入荷: "NM" | "SP"; 期待: number }): CaseBody {
+  return async ({ page, browser, step, expected }) => {
+    note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
+    const front = new FrontRestock(page);
+    const name = rc(a.n === "042" ? "一覧NM入荷確認商品-042" : "一覧非NM入荷確認商品-043");
+    const 宛先 = memberOf(`f0307-a-${a.n}`).mail;
+    const before = await mailIds();
+    let 押した!: 押した結果;
+    let 在庫を変えた = false;
+    let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+    await step(1, async () => { await loginAs(front, `f0307-a-${a.n}`); });
+    await step(2, async () => {
+      await front.openList(name);
+      await expect(front.listCard(name), "商品一覧に商品が表示されている").toHaveCount(1);
+    });
+    await step(3, async () => {
+      押した = await front.press(front.listNotify(name).first());
+      noteResult("一覧の「入荷時に通知」を押した", 押した);
+      expect(押した.通知が出た, "依頼の完了の通知が出た").toBe(true);
+    });
+    await step(4, async () => {
+      await page.context().clearCookies();
+      await loginAdmin(page, F0307_ADMIN);
+      await 在庫を0から1にする(page, browser, `F0307-${a.n}-${a.入荷}`, `IT-F03-07-${a.n}`);
+      在庫を変えた = true;
+    });
+    await step(5, async () => { ms = await 届いたメール(宛先, before, a.期待); note(`${宛先} あてに届いたメール: ${メールの様子(ms)}`); });
+    await expected(async () => {
+      expect.soft(押した.通知が出た, `手順3の依頼が登録された（通知「${押した.通知の文}」）`).toBe(true);
+      expect.soft(在庫を変えた, `商品規格 F0307-${a.n}-${a.入荷} の本店のEC-CUBE在庫を0から1にした`).toBe(true);
+      expect.soft(ms.length, `会員A（${宛先}）あてに届いた入荷通知メールの通数`).toBe(a.期待);
+    });
+  };
+}
+caseTest("IT-F03-07-042", 一覧から依頼するケース({ n: "042", 入荷: "NM", 期待: 1 }));
+caseTest("IT-F03-07-043", 一覧から依頼するケース({ n: "043", 入荷: "SP", 期待: 0 }));
+
+caseTest("IT-F03-07-053", async ({ page, browser, step, expected }) => {
+  note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
+  await loginAdmin(page, F0307_ADMIN);
+  const 宛先 = memberOf("dpf0307-053").mail;
+  const before = await mailIds();
+  let 反映: string[] = [];
+  let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+  await step(1, async () => { 反映 = await 棚卸の在庫反映を実行する(page, "F0307棚卸-053"); note(`棚卸結果の在庫反映の結果: ${反映.join(" / ") || "（成功の表示なし）"}`); });
+  await step(2, async () => { ms = await 届いたメール(宛先, before, 2); note(`${宛先} あてに届いたメール: ${メールの様子(ms)}`); });
+  await expected(async () => {
+    expect.soft(反映.length, "棚卸結果の在庫反映が成功した（成功の表示）").toBeGreaterThan(0);
+    expect.soft(ms.length, `会員A（${宛先}）あてに届いた入荷通知メールの通数（計2件）`).toBe(2);
+    expect.soft(ms.filter((m) => m.本文.includes(rc("同時入荷商品A-F0307-053"))).length, "商品規格 MAIL-TWO-A-F0307-053（同時入荷商品A）の入荷通知メールの通数").toBe(1);
+    expect.soft(ms.filter((m) => m.本文.includes(rc("同時入荷商品B-F0307-053"))).length, "商品規格 MAIL-TWO-B-F0307-053（同時入荷商品B）の入荷通知メールの通数").toBe(1);
+  });
+});
+
+/** 057・058: 在庫変更CSV登録 → 承認用管理者が在庫編集承認一覧でその行を開いて承認する */
+function CSVで入庫するケース(a: { n: "057" | "058"; local: string; code: string; 商品名: string }): CaseBody {
+  return async ({ page, browser, step, expected, capture }) => {
+    note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
+    const 宛先 = memberOf(a.local).mail;
+    const 本店 = await withAdminSession(browser, SETUP_ADMIN, (p) => 本店の店名(p));
+    const 前の行 = await withAdminSession(browser, CB_APPROVER, async (p) => {
+      const list = new StockApprovalListPage(p);
+      await list.open(本店);
+      return new Set((await list.rowValues()).map((r) => r.id));
+    });
+    await loginAdmin(page, F0307_ADMIN);
+    const before = await mailIds();
+    let 承認: { 成功: string[]; エラー: string[] } = { 成功: [], エラー: [] };
+    let 在庫 = -1;
+    let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+    await step(1, async () => {
+      await registerStockChangeCsv(page, {
+        店舗: 本店, 在庫区分: "EC-CUBE", 在庫変動区分: "入庫/その他", 在庫変動理由: `F0307-CB${a.n}試験`, 承認者: CB_APPROVER_NAME,
+        行: [{ 商品コード: rc(a.code), 在庫増減数: "1", 仕入単価: "1" }], ファイル名: `f0307-cb${a.n}-${Date.now()}.csv`,
+      }, `IT-F03-07-${a.n} の在庫変更CSV登録`, (w) => note(w));
+      note("在庫変動区分の「入庫の区分」は「入庫/その他」を選んだ");
+    });
+    await step(2, async () => {
+      await page.context().clearCookies();
+      await loginAdmin(page, CB_APPROVER);
+      const list = new StockApprovalListPage(page);
+      await list.open(本店);
+      const rows = (await listRows(page)).filter((r) => r.id && !前の行.has(r.id) && r.承認状態 === "未承認" && r.登録者 === F0307_ADMIN_NAME);
+      if (rows.length !== 1) throw new Error(`在庫編集承認一覧に、手順1で増えた未承認の行が ${rows.length} 件（1件のはず）`);
+      await openModalFromRow(page, rows[0]);
+      await capture("承認の確認モーダル");
+      承認 = (await confirmApprove(page)).メッセージ;
+      const s = await searchStockByCode(page, { 商品コード: rc(a.code), 店舗: 本店, 在庫区分: "EC-CUBE" });
+      在庫 = await stockInRow(s.row(rc(a.code), 本店, "EC-CUBE"));
+      note(`承認の結果: ${承認.成功.join(" / ") || "なし"}${承認.エラー.length ? `（エラー ${承認.エラー.join(" / ")}）` : ""}／承認後の本店のEC-CUBE在庫 ${在庫}`);
+    });
+    await step(3, async () => { ms = await 届いたメール(宛先, before, 1); note(`${宛先} あてに届いたメール: ${メールの様子(ms)}`); });
+    await expected(async () => {
+      expect.soft(承認.エラー, "承認でエラーが出ていない").toEqual([]);
+      expect.soft(在庫, `承認後の商品規格 ${rc(a.code)} の本店のEC-CUBE在庫（0から1）`).toBe(1);
+      expect.soft(ms.length, `会員A（${宛先}）あてに届いた入荷通知メールの通数`).toBe(1);
+      expect.soft(ms[0]?.本文 ?? "", "入荷通知メールの本文に商品の商品名がある").toContain(rc(a.商品名));
+    });
+  };
+}
+caseTest("IT-F03-07-057", CSVで入庫するケース({ n: "057", local: "cbf0307-057", code: "F0307-CB057-NM", 商品名: "F0307-CB057-GOODS" }));
+caseTest("IT-F03-07-058", CSVで入庫するケース({ n: "058", local: "cbf0307-058", code: "F0307-CB058-SP", 商品名: "F0307-CB058-CARD" }));
+
+caseTest("IT-F03-07-052", async ({ page, step, expected }) => {
+  const front = new FrontRestock(page);
+  const name = rc("連携入荷通知商品F0307PF002");
+  const { productId, classId: nm } = classOf("F0307PF002-NM");
+  const { classId: sp } = classOf("F0307PF002-SP");
+  const 押した: 押した結果[] = [];
+  let rows: 依頼一覧の行[] = [];
+  await step(1, async () => { await loginAs(front, "f0307-pf-002", "Passw0rd-PF002"); });
+  await step(2, async () => { await front.openDetail(productId); });
+  await step(3, async () => {
+    const r = await front.press(front.classButton(nm));
+    押した.push(r); noteResult("NM の行の「入荷時に通知」", r);
+    await closeByCloseButton(front, "NM の入荷通知完了");
+  });
+  await step(4, async () => {
+    const r = await front.press(front.classButton(sp));
+    押した.push(r); noteResult("SP の行の「入荷時に通知」", r);
+    await closeByCloseButton(front, "SP の入荷通知完了");
+  });
+  await step(5, async () => { await loginAdmin(page, PF_ADMIN); });
+  await step(6, async () => { await openRequestSearch(page); });
+  await step(7, async () => { rows = await searchProductRequests(page, name); note(`検索結果: ${JSON.stringify(rows)}`); });
+  await expected(async () => {
+    expect.soft(押した.map((r) => r.通知が出た), "NM・SP の2つの依頼の完了の通知が出た").toEqual([true, true]);
+    expect.soft(rows.length, "検索結果の行数").toBe(1);
+    expect.soft(rows[0]?.商品ID, "商品ID").toBe(productId);
+    expect.soft(rows[0]?.言語, "言語").toBe("日本語");
+    expect.soft(rows[0]?.商品名, "商品名").toBe(name);
+    expect.soft(rows[0]?.通知待ち, "通知待ち（同じ商品の2規格への依頼が1件として集計される）").toBe("1");
   });
 });
