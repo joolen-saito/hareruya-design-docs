@@ -68,10 +68,13 @@ function 削除(k: string, db確認: "消える" | "残る" | "なし", 行: "�
     const id = notes.get(`〔顧客グループID-M0812-${k}〕`);
     await step(1, async () => { await g.open(); });
     await step(2, async () => { await g.削除ボタンを押す(id); });
-    await step(3, async () => { note(MODAL注記); await g.モーダルで削除する(id); });
+    let 応答: number | null = null;
+    await step(3, async () => { note(MODAL注記); 応答 = await g.モーダルで削除する(id); });
     let n = -1;
     if (db確認 !== "なし") await step(4, async () => { n = 顧客グループの件数(id); });
     await expected(async () => {
+      // 要求が送られなければ「残る」は何もしなくても成り立つので、削除の要求が送られたことを確かめる
+      if (db確認 === "残る" || 行 === "残る") expect.soft(応答, "削除の要求が送られた（応答がある）").not.toBeNull();
       if (db確認 === "消える") expect.soft(n, `顧客グループID ${id} の件数（削除済みのレコードとしても残らない）`).toBe(0);
       if (db確認 === "残る") expect.soft(n, `顧客グループID ${id} の件数（削除されずDBに残る）`).toBe(1);
       if (行 !== "確認しない") {
@@ -100,7 +103,11 @@ function 登録トークン不正(db: boolean) {
     await step(5, async () => { note("開発者ツールのネットワーク情報の代わりに、登録要求の応答（HTTPステータス）を記録して確かめた"); if (db) n = 名称の顧客グループの件数("トークン不正追加"); });
     await expected(async () => {
       if (!db) expect.soft(status, "登録要求のHTTP応答ステータス").toBe(403);
-      else expect.soft(n, "名称が「トークン不正追加」の顧客グループの件数（追加されない）").toBe(0);
+      else {
+        // 要求が送られなければ「追加されない」は何もしなくても成り立つので、登録の要求が送られたことを確かめる
+        expect.soft(status, "登録の要求が送られた（応答がある）").not.toBeNull();
+        expect.soft(n, "名称が「トークン不正追加」の顧客グループの件数（追加されない）").toBe(0);
+      }
     });
   };
 }
@@ -127,7 +134,11 @@ function 削除トークン不正(db: boolean) {
     });
     await expected(async () => {
       if (!db) expect.soft(status, "削除要求のHTTP応答ステータス").toBe(403);
-      else expect.soft(n, `顧客グループID ${id} の件数（削除されずDBに残る）`).toBe(1);
+      else {
+        // 要求が送られなければ「残る」は何もしなくても成り立つので、削除の要求が送られたことを確かめる
+        expect.soft(status, "削除の要求が送られた（応答がある）").not.toBeNull();
+        expect.soft(n, `顧客グループID ${id} の件数（削除されずDBに残る）`).toBe(1);
+      }
     });
   };
 }
@@ -394,7 +405,11 @@ function 更新トークン不正(db: boolean, k: string) {
     });
     await expected(async () => {
       if (!db) expect.soft(status, "更新要求のHTTP応答ステータス").toBe(403);
-      else expect.soft(name, `顧客グループID ${id} の名称（「編集前顧客グループ-${k}」から更新されない）`).toBe(名称(`編集前顧客グループ-${k}`));
+      else {
+        // 要求が送られなければ「更新されない」は何もしなくても成り立つので、更新の要求が送られたことを確かめる
+        expect.soft(status, "更新の要求が送られた（応答がある）").not.toBeNull();
+        expect.soft(name, `顧客グループID ${id} の名称（「編集前顧客グループ-${k}」から更新されない）`).toBe(名称(`編集前顧客グループ-${k}`));
+      }
     });
   };
 }
@@ -528,7 +543,11 @@ caseTest("IT-M08-12-046", async ({ page, step, expected }) => {
   const m = OTC会員["046"];
   const 画面 = [["本店の配送先の新規登録画面", "/ja/shopping/shipping_edit/1"], ["本店の配送先の変更画面", "/ja/shopping/shipping_edit/1/1"]] as const;
   const 結果: 開いた画面[] = [];
-  await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf(m.前半), m.pw); });
+  await step(1, async () => {
+    await l.ログイン画面を開く(); await l.ログインする(mailOf(m.前半), m.pw);
+    // ログインできずにログイン画面へ戻されても「システムエラーが出ない」は成り立つので、ログインできたことを確かめる
+    expect(await l.ログイン画面である(), "会員でログインできた（ログイン画面のままでない）").toBe(false);
+  });
   for (let i = 0; i < 画面.length; i++) await step(i + 2, async () => {
     if (i === 0) note("注文の手続きが無い状態で開くため、対象画面そのものは表示されず別の画面へ移ることがある。判定は、システムエラーが出ないことと、利用制限のエラー画面（HTTP 403）でないことで行った");
     結果.push(await 新しいタブで開く(page, 画面[i][0], 画面[i][1]));

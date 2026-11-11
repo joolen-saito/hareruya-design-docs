@@ -360,10 +360,11 @@ function blockedCase(n: "025" | "026"): CaseBody {
     const { productId, classId } = classOf(n === "025" ? "UNIT-NM-025" : "EXIST-001-026");
     let before = { 依頼済み: false, 件数: { 有効: -1, 削除済み: -1 } };
     let after = { 依頼済み: false, パス: "", 件数: { 有効: -1, 削除済み: -1 } };
+    let 遮断した = 0;
     await step(1, async () => { await loginAs(front, `f0307-a-${n}`); });
     await step(2, async () => { await front.openDetail(productId); before.依頼済み = await front.依頼済み表示か(front.classButton(classId)); });
     await step(3, async () => {
-      await page.route(/\/cart\/push_receive/, (route) => route.abort());
+      await page.route(/\/cart\/push_receive/, (route) => { 遮断した++; return route.abort(); });
       note("開発者ツールのネットワーク遮断の代わりに、ブラウザの通信の中継で入荷通知の通信を遮断した");
     });
     await step(4, async () => { noteResult("通知ボタンを押した", await front.press(front.classButton(classId))); });
@@ -371,6 +372,8 @@ function blockedCase(n: "025" | "026"): CaseBody {
       after = { 依頼済み: await front.依頼済み表示か(front.classButton(classId)), パス: pathOf(page), 件数: 規格の依頼件数(m.id, classId) };
     });
     await expected(async () => {
+      // 押しても通信が出なければ「反映されない・保存されない／残る」は何もしなくても成り立つので、通信を実際に遮断したことを確かめる
+      expect.soft(遮断した, "遮断した入荷通知の通信の数（ボタンを押して通信が出た）").toBeGreaterThan(0);
       expect.soft(after.パス, "押した後の画面（商品詳細画面に留まる）").toBe(`/ja/products/detail/${productId}`);
       expect.soft(after.依頼済み, "ボタンの依頼済み表示（押す前と同じ。処理結果が反映されない）").toBe(before.依頼済み);
       if (n === "025") expect.soft(after.件数.有効, "商品規格UNIT-NM-025の入荷通知依頼の件数（保存されない）").toBe(0);
@@ -402,6 +405,10 @@ function listPressCase(a: { local?: string; name: string; expect: "login" | "noC
       if (a.expect === "done") expect.soft(r.通知が出た && /設定|完了/.test(r.通知の文), "入荷通知完了モーダルが表示された").toBe(true);
       if (a.expect === "cancelDone") expect.soft(r.通知が出た && /解除|キャンセル/.test(r.通知の文), "入荷通知キャンセル完了モーダルが表示された").toBe(true);
       if (a.expect === "noCancelConfirm") expect.soft(r.確認のモーダルが開いた, "入荷通知キャンセル確認モーダルが表示された").toBe(false);
+      // 押しても何も起きなければ「確認モーダルが出ない」は成り立つので、押したことに画面が応じた（通知・ログインモーダルのいずれか）ことを確かめる
+      if (a.expect === "noConfirm" || a.expect === "noCancelConfirm") {
+        expect.soft(r.通知が出た || r.ログインモーダルが開いた || r.確認のモーダルが開いた, `押したことに画面が応じた（通知「${r.通知の文}」・ログインモーダル・モーダルのいずれか）`).toBe(true);
+      }
     });
   };
 }

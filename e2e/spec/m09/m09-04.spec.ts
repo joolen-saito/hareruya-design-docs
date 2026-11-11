@@ -505,9 +505,12 @@ caseTest("IT-M09-04-043", async ({ page, notes, step, expected }) => {
   const pa = await ログインして(page);
   await step(1, async () => { await pa.編集を開く(id); });
   await step(2, async () => { await pa.入力する({ ページ名: "保存遷移確認ページ" }); });
-  await step(3, async () => { const r = await pa.登録して結果を読む(); if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });
+  let 成功 = false;
+  await step(3, async () => { const r = await pa.登録して結果を読む(); 成功 = r.成功; if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移後の画面のアドレス（保存したページの登録・編集画面）").toMatch(new RegExp(`/admin/content/page/${id}/edit$`));
+    // 保存に失敗しても同じ編集画面が出し直されるので、保存できたうえでの遷移であることを確かめる
+    expect.soft(成功, "保存できた知らせが表示された（保存に失敗して出し直されたのではない）").toBe(true);
   });
 });
 
@@ -642,6 +645,8 @@ caseTest("IT-M09-04-050", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移後の画面のアドレス（ページ管理(一覧)）").toMatch(/\/admin\/content\/page$/);
     await pwExpect.soft(pa.検索ボックス, "一覧の検索ボックス").toBeVisible();
+    // 削除に失敗しても一覧へ戻る作りなので、削除したうえでの遷移であることを、一覧から行が無くなったことで確かめる
+    await pwExpect.soft(pa.行(id), `削除したID ${id} の行が一覧に無い（削除が行われた）`).toHaveCount(0);
   });
 });
 

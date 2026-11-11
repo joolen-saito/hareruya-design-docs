@@ -331,12 +331,20 @@ caseTest("IT-F03-08-021", async ({ page, browser, step, expected }) => {
     noteResult("事前準備: ブラウザBで解除した", await fb.押す());
     expect(お気に入り件数(m.id, exist.productId, "JP"), "事前準備: ブラウザBの解除のあとのEXIST-001-021のお気に入りの件数").toBe(0);
     expect(お気に入り件数(m.id, other.productId, "JP"), "事前準備: OTHER-001-021のお気に入りの件数").toBe(1);
-    await step(1, async () => { noteResult("ブラウザAで表示済みの登録済み状態のボタンを押した", await a.押す()); });
+    let 解除の通信 = 0;
+    await step(1, async () => {
+      const 数える = (q: import("@playwright/test").Request) => { if (/remove_favorite|favorite\/\d+\/delete/.test(q.url())) 解除の通信++; };
+      page.on("request", 数える);
+      try { noteResult("ブラウザAで表示済みの登録済み状態のボタンを押した", await a.押す()); } finally { page.off("request", 数える); }
+      note(`ブラウザAでボタンを押したときのお気に入り解除の通信: ${解除の通信}件`);
+    });
     await step(2, async () => {
       got.対象 = お気に入り件数(m.id, exist.productId, "JP");
       got.対象外 = お気に入り件数(m.id, other.productId, "JP");
     });
     await expected(async () => {
+      // 押しても通信が出なければ「0件のまま」は何もしなくても成り立つので、解除の通信が出たことを確かめる
+      expect.soft(解除の通信, "ブラウザAでボタンを押したときのお気に入り解除の通信の数").toBeGreaterThan(0);
       expect.soft(got.対象, "商品EXIST-001-021のお気に入りの件数（0件のまま）").toBe(0);
       expect.soft(got.対象外, "対象外の商品OTHER-001-021のお気に入りの件数（1件残る）").toBe(1);
     });
@@ -424,9 +432,12 @@ caseTest("IT-F03-08-026", async ({ page, step, expected }) => {
   let r!: 押した結果;
   await step(1, async () => { await loginAs(front, "f0308-a-026"); });
   await step(2, async () => { await front.openDetail(productId); });
-  await step(3, async () => { await page.route("**/products/add_favorite/**", (route) => route.abort()); });
+  let 遮断した = 0;
+  await step(3, async () => { await page.route("**/products/add_favorite/**", (route) => { 遮断した++; return route.abort(); }); });
   await step(4, async () => { r = await front.押す(); noteResult("通信を遮断してお気に入りボタンを押した", r); });
   await expected(async () => {
+    // 押しても登録の通信が出なければ「未登録状態のまま」は何もしなくても成り立つので、登録の通信を実際に遮断したことを確かめる
+    expect.soft(遮断した, "遮断したお気に入り登録の通信の数（ボタンを押して通信が出た）").toBeGreaterThan(0);
     expect.soft(await front.登録済みの表示か(), "お気に入りボタンが登録済み状態（未登録状態に戻っているはず）").toBe(false);
     expect.soft(pathOf(page), "いまの画面のパス（商品詳細画面に留まる）").toBe(`/ja/products/detail/${productId}`);
   });
@@ -438,9 +449,12 @@ caseTest("IT-F03-08-027", async ({ page, step, expected }) => {
   let r!: 押した結果;
   await step(1, async () => { await loginAs(front, "f0308-a-027"); });
   await step(2, async () => { await front.openDetail(productId); });
-  await step(3, async () => { await page.route("**/products/remove_favorite/**", (route) => route.abort()); });
+  let 遮断した = 0;
+  await step(3, async () => { await page.route("**/products/remove_favorite/**", (route) => { 遮断した++; return route.abort(); }); });
   await step(4, async () => { r = await front.押す(); noteResult("通信を遮断して登録済み状態のボタンを押した", r); });
   await expected(async () => {
+    // 押しても解除の通信が出なければ「登録済み状態のまま」は何もしなくても成り立つので、解除の通信を実際に遮断したことを確かめる
+    expect.soft(遮断した, "遮断したお気に入り解除の通信の数（ボタンを押して通信が出た）").toBeGreaterThan(0);
     expect.soft(await front.登録済みの表示か(), "お気に入りボタンが登録済み状態").toBe(true);
     expect.soft(pathOf(page), "いまの画面のパス（商品詳細画面に留まる）").toBe(`/ja/products/detail/${productId}`);
   });
@@ -450,11 +464,12 @@ caseTest("IT-F03-08-028", async ({ page, step, expected }) => {
   const front = new FrontFavorite(page);
   const name = rc("EXIST-001-028");
   let names: string[] = [];
+  let 差し替えた = 0;
   await step(1, async () => { await loginAs(front, "f0308-a-028"); });
   await step(2, async () => { await front.openFavoriteList(); });
   await step(3, async () => {
     // 開発者ツールのローカルオーバーライドの代わりに、解除通信の応答を失敗状態（HTTP500）に差し替える
-    await page.route("**/mypage/favorite/*/delete/*", (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await page.route("**/mypage/favorite/*/delete/*", (route) => { 差し替えた++; return route.fulfill({ status: 500, contentType: "application/json", body: "{}" }); });
     supplement("ローカルオーバーライドは使わず、同じ効果のネットワークの差し替え（解除通信の応答をHTTP500にする）で行った");
   });
   await step(4, async () => {
@@ -464,6 +479,8 @@ caseTest("IT-F03-08-028", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     names = await front.一覧の商品名();
+    // 押しても解除の通信が出なければ「残っている」は何もしなくても成り立つので、解除の通信の応答を実際に差し替えたことを確かめる
+    expect.soft(差し替えた, "失敗の応答に差し替えた解除の通信の数（ボタンを押して通信が出た）").toBeGreaterThan(0);
     expect.soft(pathOf(page), "いまの画面のパス（お気に入り登録商品一覧に留まる）").toBe("/ja/mypage/favorite");
     expect.soft(names, "一覧に商品EXIST-001-028が残っている").toContain(name);
   });
@@ -648,6 +665,8 @@ caseTest("IT-F03-08-040", async ({ page, step, expected }) => {
   await step(4, async () => { await front.login(m.mail, m.password); });
   await step(5, async () => { await front.openFavoriteList(); names = await front.一覧の商品名(); });
   await expected(async () => {
+    // ログインできずにログイン画面へ戻されても「表示されていない」は成り立つので、お気に入り登録商品一覧が表示されていることを確かめる
+    expect.soft(pathOf(page), "いまの画面のパス（お気に入り登録商品一覧。ログインできている）").toBe("/ja/mypage/favorite");
     expect.soft(names, "一覧に商品CBF0308-040-P1が表示されていない").not.toContain(rc("CBF0308-040-P1"));
   });
 });
