@@ -154,6 +154,9 @@ caseTest("IT-M07-09-007", async ({ page, notes, step, expected }) => {
   await step(5, async () => { await pdf.popup?.close(); });
   await step(6, async () => { 数量 = 在庫数量(品名("007", "A")); });
   await expected(async () => {
+    // 戻しリストPDFが出ていないと「10のまま」は確かめにならないため、PDFが表示され対象の商品の行があったことも確かめる
+    expect.soft(pdf.popup !== null, "戻しリストPDFがポップアップで表示された").toBe(true);
+    expect.soft(名前を含む行(pdf, 品名("007", "A")).length, "戻しリストPDFに商品名「M0709-007-A」を含む行がある").toBeGreaterThan(0);
     expect.soft(数量, "DBの、商品コードM0709-007-Aの実在庫数量").toBe(10);
   });
 });

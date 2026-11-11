@@ -150,6 +150,7 @@ caseTest("IT-M06-09-011", async ({ page, browser, step, expected }) => {
   const sB = new SummaryPage(pageB);
   let 送信先 = "";
   let ダウンロードされた = false;
+  let 送信の応答 = 0;
   try {
     await step(1, async () => { await s.open(); });
     await step(2, async () => { await 検索する(s, ["2026-09-01", "2026-09-01"], 店名["011"], "カード"); });
@@ -157,11 +158,16 @@ caseTest("IT-M06-09-011", async ({ page, browser, step, expected }) => {
     await step(4, async () => { await loginAdmin(pageB, M0609_ADMIN); await sB.open(); });
     await step(5, async () => {
       const dl = pageB.waitForEvent("download", { timeout: 10_000 }).then(() => true, () => false);
+      const 応答 = pageB.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === new URL(送信先).pathname, { timeout: 60_000 }).then((r) => r.status(), () => 0);
       await pageB.evaluate((url) => { const f = document.createElement("form"); f.method = "post"; f.action = url; document.body.appendChild(f); f.submit(); }, 送信先);
+      送信の応答 = await 応答;
       await pageB.waitForLoadState("load");
       ダウンロードされた = await dl;
     });
     await expected(async () => {
+      // 送信されずに同じ画面に留まっていただけのときに合格にしないため、手順3の送信先へのPOSTに応答が返ったことを確かめる
+      expect.soft(送信の応答, `ブラウザBから手順3の送信先へPOSTが送られ、応答が返った（応答の状態: ${送信の応答}）`).toBeGreaterThan(0);
+      expect.soft(送信の応答, "POSTの応答がシステムエラー（500番台）でない").toBeLessThan(500);
       expect.soft(ダウンロードされた, "CSVがダウンロードされる（されない）").toBe(false);
       expect.soft(new URL(pageB.url()).pathname, "表示された画面（買取集計データ画面）").toMatch(/\/otcbuyorder\/summary$/);
       await expect.soft(pageB.locator('input[name="admin_otc_buy_order_summary[summary_date_from]"]'), "買取集計データ画面の集計日の入力欄が表示される").toBeVisible();
