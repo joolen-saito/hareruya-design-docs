@@ -53,6 +53,37 @@ export function 本文の比べ用(本文: string): string {
   return 本文.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, "");
 }
 
+/** メールの見出し（送信元・返信先・送信エラーの戻り先）。受け口の原文の見出しを読み、符号化された文字（=?utf-8?B?…?=）は元の文字にする */
+export type メールの見出し = { 送信元の表示名: string; 送信元のアドレス: string; 返信先: string; 戻り先: string; 封筒の送信元: string };
+
+function 見出しの値を読む(s: string): string {
+  return s.replace(/=\?([\w-]+)\?([BbQq])\?([^?]*)\?=/g, (_m, cs: string, enc: string, body: string) => {
+    const buf = enc.toUpperCase() === "B"
+      ? Buffer.from(body, "base64")
+      : Buffer.from(body.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16))), "latin1");
+    return new TextDecoder(cs).decode(buf);
+  }).replace(/\?=\s+=\?/g, "");
+}
+
+export async function メールの見出しを読む(番号: number): Promise<メールの見出し> {
+  const res = await fetch(`${MAIL_URL}/messages/${番号}.source`);
+  if (!res.ok) throw new Error(`メール ${番号} の原文を読めない（応答 ${res.status}）`);
+  const raw = await res.text();
+  const head = raw.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
+  const h = (name: string) => {
+    const m = new RegExp(`^${name}:[ \\t]*(.*)$`, "im").exec(head);
+    return m ? 見出しの値を読む(m[1].trim()) : "";
+  };
+  const アドレス = (s: string) => (/<([^>]*)>/.exec(s)?.[1] ?? s).trim().toLowerCase();
+  const 名前 = (s: string) => s.replace(/<[^>]*>/, "").replace(/^"|"\s*$/g, "").trim();
+  const from = h("From");
+  const meta = (await 一覧()).find((m) => m.id === 番号) as (Summary & { sender?: string }) | undefined;
+  return {
+    送信元の表示名: 名前(from), 送信元のアドレス: アドレス(from), 返信先: アドレス(h("Reply-To")), 戻り先: アドレス(h("Return-Path")),
+    封筒の送信元: アドレス(meta?.sender ?? ""),
+  };
+}
+
 /** 日時を日本時間の「YYYY/MM/DD」にする */
 export function 日本時間の日付(d: Date): string {
   const j = new Date(d.getTime() + 9 * 3600_000);

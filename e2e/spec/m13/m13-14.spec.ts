@@ -1,9 +1,9 @@
 /**
  * M13-14 バナー設定。正本: cases/M13-14_test_cases.tsv
  *
- * 識別番号1〜15のバナー設定は、全開発環境で共有する設定で、開発用の実データが入っている。保存すると全枠を書き換えて元に戻せないため、
- * 「開始時に15件だけ、画像URLを before-01〜に設定する」準備（S-M13-14-BANNERS）は行わず、保存が起きるケースは実装しない。
- * 実装するのは、保存が起きない 002（画像設定のリンク）、008・009・010（送信しても入力エラーで保存されない）、012・014（画面のアラートで送られない）の6件。
+ * 識別番号1〜15のバナー設定は、全開発環境で共有する設定。008・009・010・012・014 は、シード S-M13-14-BANNERS が全15枠の元の値を画面から控え、
+ * シード表の値（画像URL before-01〜…）で保存してから始め、ケースの終わりに基盤（lib/shared_restore.ts）が元の値へ戻して確かめる（共有の書き換え。夜に1本だけで流す）。
+ * 実装するのは、保存が起きない 002（画像設定のリンク。共有の設定は書き換えない）、008・009・010（送信しても入力エラーで保存されない）、012・014（画面のアラートで送られない）の6件。
  * 実装しない: 001（識別番号1〜15の並び順が1〜15であること。準備した15件の状態が前提）、003・004・005・006・007・019（保存して書き換える）、
  * 016（保存して画面へ戻る。保存を伴う）、020・021（QK連携店舗のバナー画像を用意・空にする。共有の設定の書き換え）、022（保存を2回行う）。
  *
@@ -43,6 +43,18 @@ caseTest("IT-M13-14-002", async ({ page, step, expected }) => {
 });
 
 
+/** 開始時の状態（シード表の値）が画面に出ていること。出ていなければ、準備が効いていないので止める */
+async function シード表の値か(p: BannerSettingPage): Promise<void> {
+  const 全 = await p.全枠を読む();
+  expect(全.length, "バナー設定の枠の数").toBe(15);
+  for (const x of 全) {
+    const nn = String(x.識別番号).padStart(2, "0");
+    expect(x.画像URL, `識別番号${x.識別番号}の画像URL（準備した値）`).toBe(`${URL先}before-${nn}.png`);
+    expect(x.画像alt属性, `識別番号${x.識別番号}の画像alt属性（準備した値）`).toBe(`変更前${nn}`);
+    expect(x.並び順, `識別番号${x.識別番号}の並び順（準備した値）`).toBe(String(x.識別番号));
+  }
+}
+
 type 流した結果 = { 前: string[]; 後: string[]; エラー: string[]; 出た: string[] };
 
 /** 008・009・010: 送信して入力エラーになり、保存されない */
@@ -50,7 +62,7 @@ async function 入力エラーを流す({ page, step }: CaseCtx, n: string, 内�
   await loginAdmin(page, M1314_ADMIN(n));
   const p = new BannerSettingPage(page);
   const r: 流した結果 = { 前: [], 後: [], エラー: [], 出た: [] };
-  await step(1, async () => { await p.開く(); r.前 = 内容の一覧(await p.全枠を読む()); });
+  await step(1, async () => { await p.開く(); r.前 = 内容の一覧(await p.全枠を読む()); await シード表の値か(p); });
   await step(2, async () => { await 内容(p); });
   await step(3, async () => { await p.入力する("image_alt", 2, 代替); });
   await step(4, async () => { await p.バナー設定ボタン.click(); await page.waitForLoadState("load"); r.エラー = await p.エラーの表示(); });
@@ -69,6 +81,7 @@ async function アラートを流す({ page, step }: CaseCtx, n: string, 並べ�
     const 全 = await p.全枠を読む();
     r.前 = 内容の一覧(全);
     枠 = 全.map((x) => x.識別番号);
+    await シード表の値か(p);
   });
   // 012 は手順2で並び順とalt属性をまとめて行う（5手順）。014 は手順2が並び順、手順3がalt属性（6手順）
   let s = 2;
