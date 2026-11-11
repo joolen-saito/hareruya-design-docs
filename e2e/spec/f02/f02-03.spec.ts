@@ -194,7 +194,21 @@ function フッタのリンク先(名前: string, 先: RegExp): import("../../li
   };
 }
 caseTest("IT-F02-03-041", フッタのリンク先("当サイトについて", /\/rules$/));
-caseTest("IT-F02-03-042", フッタのリンク先("プライバシーポリシー", /privacy/));
+// 042: プライバシーポリシー → 会員規約画面（設計書 13-2）。会員規約画面のアドレスは正本・設計書に無いので、
+// F02-02-048 と同じく、移った先の画面の見出しに「会員規約」を含むことで確かめる（アドレスは注記に残す）
+caseTest("IT-F02-03-042", async ({ page, step, expected }) => {
+  const n = new BranchNavPage(page);
+  let 見出し = "";
+  await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
+  await step(2, async () => {
+    await n.押して遷移する(n.フッタのリンク("プライバシーポリシー"));
+    見出し = ((await page.locator(".ec-pageHeader h1, main h1, h1:not(.p-hareruya-header__logo)").first().innerText({ timeout: 10_000 }).catch(() => "")) ?? "").trim();
+    note(`移った先の画面: アドレス「${new URL(page.url()).pathname}」・画面の見出し「${見出し}」`);
+  });
+  await expected(async () => {
+    expect.soft(見出し, "会員規約画面へ遷移した（画面の見出し）").toContain("会員規約");
+  });
+});
 caseTest("IT-F02-03-043", フッタのリンク先("特定商取引法に基づく表記", /transaction_notation$/));
 caseTest("IT-F02-03-044", フッタのリンク先("お問い合わせ", /\/contact$/));
 
