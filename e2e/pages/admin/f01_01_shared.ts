@@ -53,7 +53,8 @@ export async function タグIDを読む(page: Page, 名称: string): Promise<str
 /** 商品マスターを、タグを指定して公開状態の絞り込みなしで検索し、該当する商品のID（全件）を返す */
 export type 対象の商品 = { id: string; code: string };
 /** E2E が作った商品（商品コードの末尾が「-」＋実行の印: 英大文字・数字6〜10字）か */
-export const 印つきか = (code: string): boolean => /-[0-9A-Z]{6,10}$/.test(code) || code.endsWith(`-${RUN_MARK}`);
+// 実行の印は Date.now() の36進（2026年は M で始まる8字）。形だけで E2E の商品とみなすので、形をできるだけ狭くする
+export const 印つきか = (code: string): boolean => /-M[0-9A-Z]{7}$/.test(code) || code.endsWith(`-${RUN_MARK}`);
 
 export async function タグの対象の商品(page: Page, タグID: string): Promise<対象の商品[]> {
   const search = new ProductSearchPage(page);
