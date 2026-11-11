@@ -143,10 +143,10 @@ caseTest("IT-F03-02-008", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await fav.login(m.mail, m.password); });
   await step(2, async () => { await 開いて確かめる(d, 店.TC大阪支店, notes.get(BASE_ID), BASE_NAME); });
   await expected(async () => {
-    expect.soft(d.入荷通知のボタン, "入荷通知/通知待ち").toHaveCount(0);
-    expect.soft(d.お気に入り, "お気に入り").toHaveCount(0);
-    expect.soft(d.まとめて入荷通知, "まとめて入荷通知").toHaveCount(0);
-    expect.soft(d.SNSでシェア, "SNSでシェアする").toHaveCount(0);
+    await expect.soft(d.入荷通知のボタン, "入荷通知/通知待ち").toHaveCount(0);
+    await expect.soft(d.お気に入り, "お気に入り").toHaveCount(0);
+    await expect.soft(d.まとめて入荷通知, "まとめて入荷通知").toHaveCount(0);
+    await expect.soft(d.SNSでシェア, "SNSでシェアする").toHaveCount(0);
   });
 });
 

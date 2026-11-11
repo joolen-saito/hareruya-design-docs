@@ -208,9 +208,9 @@ caseTest("IT-M13-01-028", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 編集確認を検索(list); });
   await step(2, async () => { await list.編集ボタンを押す(id); });
   await expected(async () => {
-    expect.soft(list.メニュー項目(id, "編集"), "メニューの「編集」を選択できる").toBeVisible();
-    expect.soft(list.メニュー項目(id, "削除"), "メニューの「削除」を選択できる").toBeVisible();
-    expect.soft(list.メニュー項目(id, "削除"), "メニューの「削除」が有効").toBeEnabled();
+    await expect.soft(list.メニュー項目(id, "編集"), "メニューの「編集」を選択できる").toBeVisible();
+    await expect.soft(list.メニュー項目(id, "削除"), "メニューの「削除」を選択できる").toBeVisible();
+    await expect.soft(list.メニュー項目(id, "削除"), "メニューの「削除」が有効").toBeEnabled();
   });
 });
 

@@ -69,9 +69,9 @@ caseTest("IT-F03-07-002", async ({ page, step, expected }) => {
   await step(1, async () => { await loginAs(front, "f0307-a-002"); });
   await step(2, async () => { await front.openDetail(productId); });
   await expected(async () => {
-    expect.soft(front.classButton(classOf("STATE-NM-002").classId), "NMの通知ボタン").toBeVisible();
-    expect.soft(front.classButton(classOf("STATE-SP-002").classId), "SPの通知ボタン（SP以下）").toBeVisible();
-    expect.soft(front.classButton(classOf("STATE-SPLOW-002").classId), "モデレトリープレイドの通知ボタン（SP以下）").toBeVisible();
+    await expect.soft(front.classButton(classOf("STATE-NM-002").classId), "NMの通知ボタン").toBeVisible();
+    await expect.soft(front.classButton(classOf("STATE-SP-002").classId), "SPの通知ボタン（SP以下）").toBeVisible();
+    await expect.soft(front.classButton(classOf("STATE-SPLOW-002").classId), "モデレトリープレイドの通知ボタン（SP以下）").toBeVisible();
     expect.soft(await front.bulkButton.count(), "全状態の通知ボタン（まとめて入荷通知）の数").toBeGreaterThan(0);
   });
 });

@@ -132,15 +132,15 @@ caseTest("IT-F03-02-010", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
   await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get("〔商品ID-F0302-共有-SUPPLY〕"), "結合試験サプライ"); });
   await expected(async () => {
-    expect.soft(d.言語切替, "カード専用の言語切替").toHaveCount(0);
-    expect.soft(d.状態の列, "状態の欄").toHaveCount(0);
-    expect.soft(d.まとめて入荷通知, "まとめて入荷通知").toHaveCount(0);
-    expect.soft(d.使われているデッキのボタン, "使われているデッキのボタン").toHaveCount(0);
-    expect.soft(d.デッキの欄, "使われているデッキの欄").toHaveCount(0);
-    expect.soft(d.他のバージョンのボタン, "他のバージョンのボタン").toHaveCount(0);
-    expect.soft(d.他のバージョンの欄, "他のバージョンの欄").toHaveCount(0);
-    expect.soft(d.掲載記事一覧, "掲載記事一覧").toHaveCount(0);
-    expect.soft(d.カード情報, "カード情報").toHaveCount(0);
+    await expect.soft(d.言語切替, "カード専用の言語切替").toHaveCount(0);
+    await expect.soft(d.状態の列, "状態の欄").toHaveCount(0);
+    await expect.soft(d.まとめて入荷通知, "まとめて入荷通知").toHaveCount(0);
+    await expect.soft(d.使われているデッキのボタン, "使われているデッキのボタン").toHaveCount(0);
+    await expect.soft(d.デッキの欄, "使われているデッキの欄").toHaveCount(0);
+    await expect.soft(d.他のバージョンのボタン, "他のバージョンのボタン").toHaveCount(0);
+    await expect.soft(d.他のバージョンの欄, "他のバージョンの欄").toHaveCount(0);
+    await expect.soft(d.掲載記事一覧, "掲載記事一覧").toHaveCount(0);
+    await expect.soft(d.カード情報, "カード情報").toHaveCount(0);
   });
 });
 
@@ -154,8 +154,8 @@ caseTest("IT-F03-02-019", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(行数, "価格・在庫の表に規格の行が表示されている（表示されたうえで数える）").toBeGreaterThan(0);
-    expect.soft(d.数量の操作部, "商品数（数量）の操作部").toHaveCount(0);
-    expect.soft(d.カートに追加, "カートに追加のボタン").toHaveCount(0);
+    await expect.soft(d.数量の操作部, "商品数（数量）の操作部").toHaveCount(0);
+    await expect.soft(d.カートに追加, "カートに追加のボタン").toHaveCount(0);
   });
 });
 
@@ -169,7 +169,7 @@ caseTest("IT-F03-02-021", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(行数, "価格・在庫の表に規格の行が表示されている（表示されたうえで数える）").toBeGreaterThan(0);
-    expect.soft(d.入荷通知のボタン, "入荷通知/通知待ちの操作部").toHaveCount(0);
+    await expect.soft(d.入荷通知のボタン, "入荷通知/通知待ちの操作部").toHaveCount(0);
   });
 });
 
@@ -235,10 +235,10 @@ caseTest("IT-F03-02-121", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
   await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get("〔商品ID-F0302-121〕"), "裏面なしカード F0302-121-A"); });
   await expected(async () => {
-    expect.soft(d.カード情報, "カード情報の欄が表示されている（表示されたうえで数える）").toHaveCount(1);
-    expect.soft(d.裏面のカード画像, "裏面カード画像の表示").toHaveCount(0);
-    expect.soft(d.裏面へ切り替える操作, "カード説明を裏面に切り替える操作").toHaveCount(0);
-    expect.soft(d.裏面のカード説明, "裏面のカード説明").toHaveCount(0);
+    await expect.soft(d.カード情報, "カード情報の欄が表示されている（表示されたうえで数える）").toHaveCount(1);
+    await expect.soft(d.裏面のカード画像, "裏面カード画像の表示").toHaveCount(0);
+    await expect.soft(d.裏面へ切り替える操作, "カード説明を裏面に切り替える操作").toHaveCount(0);
+    await expect.soft(d.裏面のカード説明, "裏面のカード説明").toHaveCount(0);
   });
 });
 
@@ -321,7 +321,7 @@ caseTest("IT-F03-02-064", async ({ page, notes, step, expected }) => {
     note(`使われているデッキの欄のフォーマット: ${JSON.stringify(formats)}`);
   });
   await expected(async () => {
-    expect.soft(d.カード情報, "カード情報の欄が表示されている（表示されたうえで数える）").toHaveCount(1);
+    await expect.soft(d.カード情報, "カード情報の欄が表示されている（表示されたうえで数える）").toHaveCount(1);
     expect.soft(formats, "使われているデッキの欄のフォーマット（デッキの無いスタンダードが無い）").not.toContain("スタンダード");
   });
 });
@@ -388,17 +388,17 @@ function 支店で出ない(a: { 商品ID: string; 商品名: string; 高額商�
       本文 = await d.本文();
     });
     await expected(async () => {
-      expect.soft(d.入荷通知のボタン, "入荷通知/通知待ち").toHaveCount(0);
-      expect.soft(d.お気に入り, "お気に入り").toHaveCount(0);
-      expect.soft(d.まとめて入荷通知, "まとめて入荷通知").toHaveCount(0);
-      expect.soft(d.SNSでシェア, "SNSでシェアする").toHaveCount(0);
-      expect.soft(d.言語切替, "言語切替").toHaveCount(0);
-      expect.soft(d.状態の列, "状態").toHaveCount(0);
-      expect.soft(d.使われているデッキのボタン, "使われているデッキのボタン").toHaveCount(0);
-      expect.soft(d.デッキの欄, "使われているデッキの欄").toHaveCount(0);
-      expect.soft(d.他のバージョンのボタン, "他のバージョンのボタン").toHaveCount(0);
-      expect.soft(d.他のバージョンの欄, "他のバージョンの欄").toHaveCount(0);
-      expect.soft(d.掲載記事一覧, "掲載記事一覧").toHaveCount(0);
+      await expect.soft(d.入荷通知のボタン, "入荷通知/通知待ち").toHaveCount(0);
+      await expect.soft(d.お気に入り, "お気に入り").toHaveCount(0);
+      await expect.soft(d.まとめて入荷通知, "まとめて入荷通知").toHaveCount(0);
+      await expect.soft(d.SNSでシェア, "SNSでシェアする").toHaveCount(0);
+      await expect.soft(d.言語切替, "言語切替").toHaveCount(0);
+      await expect.soft(d.状態の列, "状態").toHaveCount(0);
+      await expect.soft(d.使われているデッキのボタン, "使われているデッキのボタン").toHaveCount(0);
+      await expect.soft(d.デッキの欄, "使われているデッキの欄").toHaveCount(0);
+      await expect.soft(d.他のバージョンのボタン, "他のバージョンのボタン").toHaveCount(0);
+      await expect.soft(d.他のバージョンの欄, "他のバージョンの欄").toHaveCount(0);
+      await expect.soft(d.掲載記事一覧, "掲載記事一覧").toHaveCount(0);
       if (a.高額商品コード) expect.soft(本文.includes(a.高額商品コード), `画面の文に高額商品コード ${a.高額商品コード} がある（表示されない）`).toBe(false);
     });
   };
