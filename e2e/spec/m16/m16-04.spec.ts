@@ -4,6 +4,7 @@ import { caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { MasterEntryLinks, MtgMasterEditPage,マスターデータ管理の選択肢 } from "../../pages/admin/m16_04_master";
 import { M1604_ADMIN } from "../../seeds/m16-04";
+import "../../seeds/m16-04-rows"; // S-M16-04-CARDTYPE（006・009・016）は、試験の行を足して終わりに戻す作り
 
 caseTest("IT-M16-04-001", async ({ page, step, expected }) => {
   await loginAdmin(page, M1604_ADMIN);
