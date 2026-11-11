@@ -16,7 +16,8 @@
  *
  * - 検索サービスの索引に載せる商品（SEARCH-007・L-CARDSET-031・L-PRODUCT-031）: 2つのケースの商品をまとめて1つの束（seeds/unisearch_batch.ts）で作り、
  *   フィードを1回だけ送って、支店Aの商品一覧（カードセット・商品名で絞った検索）に出るまで待つ（依頼者 2026-11-11「ユニサーチのフィード連携はしてもいい」）。
- *   商品はグッズ商品CSV登録（支店の商品公開ステータス=公開）→ 商品登録編集でカードセットを選び公開で登録 → 取り込みで作られた規格を公開。
+ *   商品はカードセットに詳細情報を持つカードを登録 → グッズ商品CSV登録（支店の商品公開ステータス=公開）→ 商品にカードを指定 → 取り込みで作られた規格を公開
+ *   （索引のカードセットは、商品に指定したカードの詳細情報のカードセットから作られる。pages/admin/unisearch_products.ts）。
  *   商品コード・商品名・カードセットの名称に実行の印を付ける。在庫10（007）は本店の在庫に入れる（カートのシードと同じ。支店Aの商品一覧に出る）。
  *   カードセットの表示用HTML（031）は、カードセット登録の画面に入力欄が無いので、この実行で作った印つきのカードセットの行にだけ DB で書く。
  *   L-ENV（ユニサーチ試験環境への接続）・L-BRANCH（テスト支店A）は、接続の設定を書き換えず、BRANCH-A と同じ支店を使う。
@@ -38,11 +39,8 @@ import { キャッシュを削除する } from "../pages/admin/f03_04_category";
 import { BranchSpPage } from "../pages/front/f02_04_branch_sp";
 import { 本会員を作る, markedMail } from "./f06-member";
 import { RUN_MARK } from "../lib/run_marker";
-import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
-import { classRowsFromProductEdit, productIdsByCode, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
-import { savePublishedClass } from "../pages/admin/f03_07_restock";
 import { 本店の在庫を入れる } from "../pages/admin/f02_02_setup";
-import { 商品編集で選んで登録する } from "../pages/admin/product_edit_select";
+import { 索引の商品を作る } from "../pages/admin/unisearch_products";
 import { FrontProductList } from "../pages/front/f03_01_product_list";
 import { 印つきのカードセットの表示用HTMLを書く } from "../db/unisearch_marked_rows";
 import { 索引の束, 束の注記 } from "./unisearch_batch";
@@ -296,26 +294,16 @@ const 索引の束F0204 = new 索引の束<F0204索引の商品>("F02-04（支�
     const n = 印つきのカードセットの表示用HTMLを書く(sets["031"], 連携の値.表示用HTML, `S-F02-04-L-CARDSET-031: カードセット「${連携の値.カードセット名}」の表示用HTML`);
     if (n !== 1) throw new Error(`カードセット「${連携の値.カードセット名}」の表示用HTMLを書いた行が ${n} 行（1行のはず）`);
     issue(`カードセット「${連携の値.カードセット名}」（ID ${sets["031"]}）の表示用HTML（フリーエリア(日)）に「${連携の値.表示用HTML}」を DB で書いた（カードセット登録の画面に入力欄が無い。この実行で作った印つきの行だけ）`);
-    const categoryId = await readGoodsRootCategoryId(page);
-    await registerGoodsCsv(page, {
-      what: "F02-04 の検索の商品のグッズ商品CSV登録", fileName: `f0204-search-${RUN_MARK}.csv`, categoryId, branchStatus: "公開",
-      common: { "地域別販売制限": "0", "スマレジ連携フラグ": "0", "原価単価": "10" },
-      lines: lines.map((l) => ({ code: l.code, nameJp: l.nameJp, nameEn: l.nameEn, values: { "基準価格": l.価格, "販売価格": l.価格, "買取価格": "100" } })),
-      onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 180_000,
-    });
-    for (const l of lines) {
-      const ids = await productIdsByCode(page, l.code);
-      if (ids.length !== 1) throw new Error(`商品コード ${l.code} の商品が ${ids.length} 件（1件のはず）`);
-      const id = ids[0];
-      (out as Record<string, unknown>)[l.key] = id;
-      await 商品編集で選んで登録する(page, id, { カードセットID: sets[l.set], 公開: "公開", 支店の公開: "公開" }, `${l.nameJp}（${l.code}）`, issue);
-      const rows = await classRowsFromProductEdit(page, id);
-      if (rows.length !== 1) throw new Error(`${l.code} の取込直後の商品規格が1件でない: ${JSON.stringify(rows)}`);
-      await savePublishedClass(page, { productId: id, classId: rows[0].商品規格ID }, `${l.nameJp} の取り込みで作られた規格`, issue);
-    }
+    // 索引のカードセットは、商品に指定したカードの詳細情報のカードセットから作られる（商品登録編集のカードセットの欄は索引に使われない）。
+    // そのため、カードセットに詳細情報を持つカードを登録し、取り込んだ商品にカードを指定する
+    const made = await 索引の商品を作る(page, lines.map((l) => ({
+      記号: l.key, 商品コード: l.code, 商品名: l.nameJp, 基準価格: l.価格, 販売価格: l.価格, 買取価格: "100", カードセットID: sets[l.set],
+    })), "F02-04 の検索の商品", `f0204-search-${RUN_MARK}.csv`, issue);
+    for (const m of made) (out as Record<string, unknown>)[m.記号] = m.商品ID;
+    issue("商品は、カードセットに詳細情報を持つカードを登録し、グッズ商品CSV登録で取り込んだ商品にカードを指定して作った（検索サービスの索引のカードセットは、指定したカードの詳細情報のカードセットから作られるため。正本の「商品をカードセットに紐付ける」の作り方）");
   });
   await 本店の在庫を入れる(pc, "F02-04 の検索の商品（007）", lines.filter((l) => l.set !== "031").map((l) => l.code), 10, issue);
-  issue(`007 の3商品は、商品登録編集でカードセット（テストセットA・B）を選び、本店の在庫に10を入れて承認した（正本の「テスト支店Aの在庫10」。カートのシードと同じく本店の在庫で、支店Aの商品一覧に出る）`);
+  issue(`007 の3商品は、本店の在庫に10を入れて承認した（正本の「テスト支店Aの在庫10」。カートのシードと同じく本店の在庫で、支店Aの商品一覧に出る）`);
   return out as F0204索引の商品;
 }, async (ctx, r) => {
   const list = new FrontProductList(await ctx.newPage());

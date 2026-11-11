@@ -6,8 +6,12 @@
  * - 既存データへの読み替え（依頼者の方針 2026-11-10）: 009・012・013〜018・030・031〜035・037・040・041・043。
  *   買取特集コーナー・目玉買取商品の商品は外部の検索サービスの索引から描かれ、画面で作った商品がすぐに出ないので、商品を登録せず、
  *   今ネット買取トップページに出ている既存の商品を使う（シードがその商品ID・規格IDを呼び名に控える）。
- * ほかのケースは実装しない（理由は報告）: 強化買取商品のコーナーが画面に無い、対象商品・優先表示商品が共有のタグの書き換えになる、
- * 商品を1件だけ・特定の状態で出す前提が索引の制約で作れない、DBで商品名を書き換えて索引の保持期間を見るケース など。
+ * 目玉買取商品・買取特集コーナーに印つきの商品を出すケース（共有の書き換えあり。夜の1本流しで1件ずつ）:
+ * 010・011・022〜024・028・029・038・039・042・048・049・052・053・058〜061・063〜068。作り方と戻し方は seeds/f05-01-index.ts。
+ * - 除外を確かめるケースは、同じケースの表示対象の商品がその枠に出ていること（除外の確かめが空振りでないこと）も確かめる。
+ * - 028・053 の「DBで対象商品の商品名を更新する」は、この実行で作った印つきの商品の行だけを DB で書き換える（db/unisearch_marked_rows.ts）。
+ * ほかのケースは実装しない（理由は報告）: 強化買取商品のコーナー（タグID 1000）が画面に無い（005・006・008・047・050・051・054〜056）、
+ * 目玉買取商品の枠にページ送りが無い（026）、目玉の0件は共有のタグから既存の商品を外す必要がある（027）。
  */
 import { Locator, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
@@ -20,6 +24,10 @@ import { 入口 } from "../../pages/front/f03_04_category_list";
 import { NetBuyCartPage } from "../../pages/front/f05_04_net_detail";
 import { PurchaseTopPage, ツリーの項目 } from "../../pages/front/f05_01_purchase_top";
 import { F0501_まとめて買取商品 } from "../../seeds/f05-01";
+import { f0501索引の商品, f0501商品名, 目玉, 特集の6タグ, 特集モダン } from "../../seeds/f05-01-index";
+import { 印つきの商品の商品名を書き換える } from "../../db/unisearch_marked_rows";
+import type { CaseCtx } from "../../lib/case";
+import type { カードの内容 } from "../../pages/front/f05_01_purchase_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -473,3 +481,189 @@ caseTest("IT-F05-01-043", async ({ page, browser, step, expected }) => {
     expect.soft(見出し.filter((t) => t === 店名), `店名「${店名}」の見出し`).toEqual([]);
   });
 });
+
+// ================================================================ 目玉買取商品・買取特集コーナーに印つきの商品を出すケース
+
+const 枠の名 = (枠: string) => (枠 === 目玉 ? "目玉買取商品枠" : `買取特集コーナーのタグID ${枠} の枠`);
+
+/** 枠の描画を待って商品カードを読む */
+async function 枠を読む(ctx: CaseCtx, 枠: string): Promise<カードの内容[]> {
+  const purchase = new PurchaseTopPage(ctx.page);
+  const 区画 = 枠 === 目玉 ? purchase.目玉の区画 : purchase.特集の枠(枠);
+  expect(await purchase.区画の描画を待つ(区画), `${枠の名(枠)}が画面にある`).toBe(true);
+  const cards = await purchase.カードを読む(purchase.カード(区画));
+  note(`${枠の名(枠)}の商品（上から）: ${cards.map((c) => `${c.商品名}（${c.商品ID}・買取${c.買取価格 ?? "—"}）`).join("、") || "なし"}`);
+  return cards;
+}
+
+/** 出る商品・出ない商品（記号）を、枠の商品カードで確かめる。前提は、除外の確かめが空振りでないための表示対象 */
+function 出る出ない(caseNo: string, 枠: string, v: { 出る?: string[]; 出ない?: string[]; 前提?: string[] }) {
+  return async (ctx: CaseCtx): Promise<void> => {
+    const purchase = new PurchaseTopPage(ctx.page);
+    const 品 = (x: string) => f0501索引の商品(caseNo, x);
+    let cards: カードの内容[] = [];
+    await ctx.step(1, async () => {
+      expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400);
+      await expect(purchase.画面の印, "ネット買取トップページの画面").toHaveCount(1);
+    });
+    await ctx.step(2, async () => { cards = await 枠を読む(ctx, 枠); });
+    await ctx.expected(async () => {
+      const ids = cards.map((c) => c.商品ID);
+      for (const x of v.前提 ?? []) expect.soft(ids.includes(品(x).商品ID), `同じケースの表示対象「${品(x).商品名}」（商品ID ${品(x).商品ID}）が${枠の名(枠)}に表示されている（除外の確かめの前提）`).toBe(true);
+      for (const x of v.出る ?? []) expect.soft(ids.includes(品(x).商品ID), `「${品(x).商品名}」（商品ID ${品(x).商品ID}）が${枠の名(枠)}に表示される`).toBe(true);
+      for (const x of v.出ない ?? []) expect.soft(ids.includes(品(x).商品ID), `「${品(x).商品名}」（商品ID ${品(x).商品ID}）が${枠の名(枠)}に表示されない`).toBe(false);
+    });
+  };
+}
+
+caseTest("IT-F05-01-010", 出る出ない("010", 特集モダン, { 前提: ["A"], 出ない: ["B", "C", "D", "E"] }));
+caseTest("IT-F05-01-022", 出る出ない("022", 目玉, { 出る: ["A", "B", "C"] }));
+caseTest("IT-F05-01-023", 出る出ない("023", 目玉, { 前提: ["A", "B", "C"], 出ない: ["D", "E", "F", "G"] }));
+caseTest("IT-F05-01-024", 出る出ない("024", 目玉, { 前提: ["A"], 出ない: ["B", "C", "D"] }));
+caseTest("IT-F05-01-048", 出る出ない("048", 特集モダン, { 出る: ["A"] }));
+caseTest("IT-F05-01-049", 出る出ない("049", 目玉, { 出る: ["A"] }));
+caseTest("IT-F05-01-058", 出る出ない("058", 特集モダン, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-059", 出る出ない("059", 特集モダン, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-060", 出る出ない("060", 特集モダン, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-061", 出る出ない("061", 特集モダン, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-063", 出る出ない("063", 目玉, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-064", 出る出ない("064", 目玉, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-065", 出る出ない("065", 目玉, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-066", 出る出ない("066", 目玉, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-067", 出る出ない("067", 目玉, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-068", 出る出ない("068", 目玉, { 出る: ["A"], 出ない: ["B"] }));
+
+caseTest("IT-F05-01-011", async (ctx) => {
+  const purchase = new PurchaseTopPage(ctx.page);
+  const 並び: Record<string, string[]> = {};
+  note(`各カテゴリ（買取特集コーナーのタグID ${特集の6タグ.join("・")} の枠）のコード末尾03・01・04 の商品は、発売日の新しい順が 03・01・04 になるカードセットで作り、優先表示商品の先頭に 03・01・04・02 を置いた`);
+  await ctx.step(1, async () => {
+    expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400);
+    await expect(purchase.画面の印, "ネット買取トップページの画面").toHaveCount(1);
+  });
+  await ctx.step(2, async () => { for (const t of 特集の6タグ) 並び[t] = (await 枠を読む(ctx, t)).map((c) => c.商品ID); });
+  await ctx.expected(async () => {
+    for (const t of 特集の6タグ) {
+      const want = ["03", "01", "04"].map((j) => f0501索引の商品("011", `${t}-${j}`).商品ID);
+      expect.soft(並び[t].slice(0, 3), `タグID ${t} の枠の商品の並び（先頭から 03・01・04 の商品ID）`).toEqual(want);
+    }
+  });
+});
+
+/** ネット買取トップを開き（手順1）、目玉買取商品枠の商品を読む（手順2） */
+function 目玉の一枚(caseNo: string, check: (c: カードの内容 | undefined, 名: string) => void) {
+  return async (ctx: CaseCtx): Promise<void> => {
+    const purchase = new PurchaseTopPage(ctx.page);
+    const A = f0501索引の商品(caseNo, "A");
+    let cards: カードの内容[] = [];
+    await ctx.step(1, async () => { expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400); });
+    await ctx.step(2, async () => { cards = await 枠を読む(ctx, 目玉); });
+    await ctx.expected(async () => {
+      const c = cards.find((x) => x.商品ID === A.商品ID);
+      expect.soft(c !== undefined, `「${A.商品名}」が目玉買取商品枠に表示される`).toBe(true);
+      check(c, A.商品名);
+    });
+  };
+}
+caseTest("IT-F05-01-029", 目玉の一枚("029", (c, 名) => { expect.soft(c?.買取価格 ?? null, `「${名}」の買取価格（円）`).toBe(777); }));
+caseTest("IT-F05-01-052", 目玉の一枚("052", (c, 名) => { expect.soft(c?.言語ラベル ?? null, `「${名}」のカード言語`).toBe("EN"); }));
+
+caseTest("IT-F05-01-038", async (ctx) => {
+  const purchase = new PurchaseTopPage(ctx.page);
+  let cards: カードの内容[] = [];
+  const A = f0501索引の商品("038", "A");
+  const B = f0501索引の商品("038", "B");
+  await ctx.step(1, async () => { expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400); });
+  await ctx.step(2, async () => { cards = await 枠を読む(ctx, 目玉); });
+  await ctx.expected(async () => {
+    const a = cards.find((x) => x.商品ID === A.商品ID);
+    const b = cards.find((x) => x.商品ID === B.商品ID);
+    expect.soft(a?.同名商品検索あり ?? null, `カード商品「${A.商品名}」に「同名商品検索」が表示される`).toBe(true);
+    expect.soft(b !== undefined, `カード以外の「${B.商品名}」が目玉買取商品枠に表示されている（操作部を確かめる前提）`).toBe(true);
+    expect.soft(b?.同名商品検索あり ?? null, `カード以外の「${B.商品名}」に「同名商品検索」が表示されない`).toBe(false);
+  });
+});
+
+caseTest("IT-F05-01-039", async (ctx) => {
+  const purchase = new PurchaseTopPage(ctx.page);
+  const [A, B, C] = ["A", "B", "C"].map((x) => f0501索引の商品("039", x));
+  let ids: string[] = [];
+  await ctx.step(1, async () => {
+    expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400);
+    await 枠を読む(ctx, 目玉);
+  });
+  await ctx.step(2, async () => {
+    const link = purchase.商品のカード(purchase.目玉の区画, A.商品ID).locator('a[href*="cardId="]').first();
+    await expect(link, `「${A.商品名}」の「同名商品検索」`).toBeVisible();
+    await purchase.押して移る(link);
+    ids = await purchase.一覧の商品IDs();
+    const u = new URL(ctx.page.url());
+    note(`移った先（${u.pathname}${u.search}）の商品ID: ${ids.join("、") || "なし"}`);
+  });
+  await ctx.expected(async () => {
+    await expect.soft(purchase.ネット買取商品一覧の印, "ネット買取商品一覧画面").toHaveCount(1);
+    expect.soft(ids.includes(A.商品ID), `同じカードの「${A.商品名}」が表示される`).toBe(true);
+    expect.soft(ids.includes(B.商品ID), `同じカードの「${B.商品名}」が表示される`).toBe(true);
+    expect.soft(ids.includes(C.商品ID), `別のカードの「${C.商品名}」が表示されない`).toBe(false);
+  });
+});
+
+caseTest("IT-F05-01-042", async (ctx) => {
+  const purchase = new PurchaseTopPage(ctx.page);
+  const A = f0501索引の商品("042", "A");
+  let c: カードの内容 | undefined;
+  await ctx.step(1, async () => { expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400); });
+  await ctx.step(2, async () => { await purchase.目玉の区画.scrollIntoViewIfNeeded(); await 枠を読む(ctx, 目玉); });
+  await ctx.step(3, async () => {
+    const card = purchase.商品のカード(purchase.目玉の区画, A.商品ID);
+    await card.scrollIntoViewIfNeeded().catch(() => undefined);
+    c = (await purchase.カードを読む(card))[0];
+  });
+  await ctx.expected(async () => {
+    expect.soft(c !== undefined, `「${A.商品名}」が目玉買取商品枠に表示されている`).toBe(true);
+    expect.soft(c?.画像なし ?? null, `「${A.商品名}」の商品画像の位置が、画像なしを表す代替画像`).toBe(true);
+  });
+});
+
+/** 028・053: 表示を確かめ → DBで商品名を書き換え → 再読み込み */
+function 保持(caseNo: string, 前の名: string, 後の名: string, 再読み込みまで: "30秒未満" | "30秒以上") {
+  return async (ctx: CaseCtx): Promise<void> => {
+    const purchase = new PurchaseTopPage(ctx.page);
+    const A = f0501索引の商品(caseNo, "A");
+    const 前 = f0501商品名(前の名);
+    let t0 = 0;
+    let 後: カードの内容[] = [];
+    await ctx.step(1, async () => {
+      expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400);
+      t0 = Date.now();
+      const cards = await 枠を読む(ctx, 目玉);
+      expect(cards.find((c) => c.商品ID === A.商品ID)?.商品名, `「${前}」が表示される`).toBe(前);
+    });
+    await ctx.step(2, async () => {
+      const n = 印つきの商品の商品名を書き換える(A.商品ID, 後の名, `IT-F05-01-${caseNo}: 対象商品の商品名を「${後の名}」にする`);
+      expect(n, "DBで書き換えた商品の行の数").toBe(1);
+      note(`DBで、この実行で作った商品（商品ID ${A.商品ID}・商品コード ${A.商品コード}）の商品名を「${後の名}」に書き換えた`);
+    });
+    await ctx.step(3, async () => {
+      if (再読み込みまで === "30秒以上") {
+        const rest = 31_000 - (Date.now() - t0);
+        if (rest > 0) await ctx.page.waitForTimeout(rest);
+      }
+      await ctx.page.reload({ waitUntil: "load" });
+      note(`最初の表示から ${Math.round((Date.now() - t0) / 1000)} 秒で再読み込みした`);
+      後 = await 枠を読む(ctx, 目玉);
+    });
+    await ctx.expected(async () => {
+      const names = 後.map((c) => c.商品名);
+      if (再読み込みまで === "30秒未満") {
+        expect.soft(names.includes(前), `再読み込み後も「${前}」が表示される`).toBe(true);
+        expect.soft(names.includes(後の名), `「${後の名}」が表示されない`).toBe(false);
+      } else {
+        expect.soft(names.includes(後の名), `再読み込み後に「${後の名}」が表示される`).toBe(true);
+        expect.soft(names.includes(前), `「${前}」が表示されない`).toBe(false);
+      }
+    });
+  };
+}
+caseTest("IT-F05-01-028", 保持("028", "キャッシュ更新前商品-028", "キャッシュ更新後商品", "30秒未満"));
+caseTest("IT-F05-01-053", 保持("053", "保持中商品-053", "保持終了後商品-053", "30秒以上"));
