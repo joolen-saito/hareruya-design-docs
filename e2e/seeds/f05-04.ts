@@ -446,7 +446,7 @@ export function f0504カテゴリID(正本の名: string): string {
 }
 
 defineSeed("S-F05-04-SEARCH-ENV", async () => {
-  reportSeedIssue("S-F05-04-SEARCH-ENV", "ネット買取の商品検索サービス接続先・商品フィード連携先（共有の設定）は書き換えず、何も設定していない。検索サービスの索引から出る一覧（他のバージョン商品・カテゴリ検索の一覧）は、画面で作った商品がすぐには出ないので、確かめる手順は実装していない");
+  reportSeedIssue("S-F05-04-SEARCH-ENV", "ネット買取の商品検索サービス接続先・商品フィード連携先（共有の設定）は書き換えず、何も設定していない。環境に設定済みの値を使う。索引から出る一覧（他のバージョン商品・カテゴリ検索の一覧）を確かめるケースの商品は、seeds/f05-04-index.ts が作ってユニサーチフィード作成で送る");
 });
 
 defineSeed("S-F05-04-CATEGORY", { needs: ["S-F05-01-CATEGORY-ROOTS"] }, async ({ browser, notes }) => {
