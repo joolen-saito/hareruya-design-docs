@@ -108,7 +108,61 @@ export function resetForCase(page: Page): void {
   marks = [];
   dialogs = [];
   dbNotes = [];
+  reads = [];
   mainPage = page;
+  hookReads(page);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 画面の要素から読んだ値の確かめ（expect(await locator.inputValue()) など）の、読んだ要素
+// ---------------------------------------------------------------------------------------------
+
+/** Playwright の要素を読む操作（Frame の呼び出しの名前）と、spec に書く名前 */
+const READ_METHODS: Record<string, string[]> = {
+  inputValue: ["inputValue"], textContent: ["textContent"], innerText: ["innerText"], innerHTML: ["innerHTML"], getAttribute: ["getAttribute"],
+  isVisible: ["isVisible"], isHidden: ["isHidden"], isChecked: ["isChecked"], isEnabled: ["isEnabled"], isDisabled: ["isDisabled"], isEditable: ["isEditable"],
+  queryCount: ["count"], evalOnSelectorAll: ["allInnerTexts", "allTextContents", "evaluateAll"],
+  // locator.evaluate は、要素を待つ呼び出し（waitForSelector）として記録される
+  waitForSelector: ["evaluate", "waitForSelector"],
+};
+type ReadNote = { serial: number; selector: string; method: string };
+let reads: ReadNote[] = [];
+const hookedInstr = new WeakSet<object>();
+
+/**
+ * 要素を読む操作（inputValue・textContent・count など）の、要素の指定（selector）を控える。
+ * Playwright の操作の記録の受け口（client の instrumentation）に聞くだけで、操作そのもの・スタック（失敗したときの行の表示）は変えない。
+ */
+function hookReads(page: Page): void {
+  if (!ANNOTATE) return;
+  const ins = (page as unknown as { _instrumentation?: { addListener?: (l: object) => void } })._instrumentation;
+  if (!ins || typeof ins.addListener !== "function" || hookedInstr.has(ins)) return;
+  hookedInstr.add(ins);
+  ins.addListener({
+    onApiCallBegin(_zone: unknown, call?: { type?: string; method?: string; params?: { selector?: unknown } }) {
+      try {
+        if (call?.type !== "Frame" || !call.method || !(call.method in READ_METHODS) || typeof call.params?.selector !== "string") return;
+        reads.push({ serial: ++serial, selector: call.params.selector, method: call.method });
+        if (reads.length > 200) reads.shift();
+      } catch { /* 控えられなくても動きは変えない */ }
+    },
+  });
+}
+
+/** 値の確かめの直前に読んだ要素。spec の書き方（originOf の readCalls）で、読んだ操作の名前が合うものだけ */
+function readLocatorFor(start: CheckStart, readCalls: string[]): Locator | undefined {
+  if (!mainPage || !readCalls.length) return undefined;
+  const ok = (r: ReadNote) => READ_METHODS[r.method].some((n) => readCalls.includes(n));
+  // 前の確かめのあとに読んだもの。無ければ、同じ名前の操作で最後に読んだもの（値を変数に入れてから確かめる書き方）
+  const recent = reads.filter((r) => r.serial > lastCheckEnd && r.serial < start.serial && ok(r));
+  const last = [...reads].reverse().find((r) => r.serial < start.serial && ok(r));
+  // 前の確かめのあとに読んだ要素がいくつかあれば全部（5つまで）。無ければ最後に読んだもの
+  const sels = [...new Set((recent.length ? recent : last ? [last] : []).map((r) => r.selector))].slice(-5);
+  if (!sels.length) return undefined;
+  try {
+    const page = mainPage;
+    return sels.slice(1).reduce((acc, sel) => acc.or(page.locator(sel)), page.locator(sels[0]));
+  } catch { return undefined; }
 }
 
 export type CheckStart = { serial: number; stack?: string };
@@ -160,7 +214,11 @@ export function noteCheck(start: CheckStart | undefined, c: CheckCall): string |
     } else {
       const o = originOf(start.stack);
       how = howOf(o, start, end);
-      target = { kind: "value", preds: ok && !o.origin ? predsOf(ci) : [], origin: o.origin, how };
+      // 画面の要素から読んだ値なら、その要素を囲む（DB などで確かめた値は帯に書く）
+      const readLoc = !o.origin ? readLocatorFor(start, o.readCalls ?? []) : undefined;
+      target = readLoc
+        ? { kind: "locator", locator: readLoc, page: readLoc.page(), negativeExistence: false }
+        : { kind: "value", preds: ok && !o.origin ? predsOf(ci) : [], origin: o.origin, how };
     }
     lastCheckEnd = end;
     marks.push({ ok, expect: text, actual, target });
@@ -356,14 +414,26 @@ export async function prepareShot(page: Page, sm: ShotMarks, isMain: boolean, fu
   const pr: Prepared = { page, full, frames: [], band: [], dpr: 1, restored: false, notes: [] };
   const why = await settle(page);
   if (why) pr.notes.push(why);
-  const mine = sm.marks.filter((m) => (m.target.kind === "value" ? isMain : m.target.page === page || (isMain && m.target.page.isClosed())));
-  const infos = new Map<Mark, ElementInfo | undefined>();
   const env = await withTimeout(page.evaluate(prepareInPage, { full, debugSelectors: DEBUG_SELECTORS, debugTexts: DEBUG_TEXTS, css: SHOT_CSS, leakPatterns: LEAK_PATTERNS, afterToolbarTexts: AFTER_TOOLBAR_TEXTS }), 5000) as PrepareResult | undefined;
   if (!env) { pr.notes.push("画面を整えられなかった（そのまま撮った）"); return pr; }
   if (env.leak) {
     pr.refuse = `サーバーの内部の情報（「${env.leak}」を含む例外の画面）が画面に出ているので撮らなかった（お客様への提出物に載せない）`;
     return pr;
   }
+  try {
+    await measure(pr, page, sm, isMain, env);
+  } catch (e) {
+    // 測れなくても、画面は finishShot で必ず元に戻す（ここで投げると戻せない）
+    pr.frames = [];
+    pr.band = [];
+    pr.notes.push(`確かめた所の位置を測れなかった（${(e as Error).message.split("\n")[0].slice(0, 100)}）`);
+  }
+  return pr;
+}
+
+async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean, env: PrepareResult): Promise<void> {
+  const mine = sm.marks.filter((m) => (m.target.kind === "value" ? isMain : m.target.page === page || (isMain && m.target.page.isClosed())));
+  const infos = new Map<Mark, ElementInfo | undefined>();
   pr.dpr = env.dpr;
   if (env.forceViewport) pr.full = false;
   // 位置は、撮る画像の座標（全体なら文書の頭から、見えている範囲なら画面の左上から）
@@ -431,7 +501,6 @@ export async function prepareShot(page: Page, sm: ShotMarks, isMain: boolean, fu
     if (!sm.marks.length && sm.sceneText) pr.band.unshift({ text: cut(sm.sceneText, 400), kind: "scene" });
   }
   pr.band.push({ text: `画面の URL：${cut(urlText(safe(() => page.url())), 300)}`, kind: "meta" });
-  return pr;
 }
 
 /** 撮ったら必ず呼ぶ。画面を元に戻し、画像に印を重ねて書き直す。失敗しても投げない（理由を返す） */
