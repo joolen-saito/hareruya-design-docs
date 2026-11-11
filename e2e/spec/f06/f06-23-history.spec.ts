@@ -35,7 +35,8 @@ async function 別のセッションで入る(browser: Browser, m: 資格): Prom
   return { h, 閉じる: () => context.close() };
 }
 async function 行の番号を読む(h: ContactDetailPage, 日時: string): Promise<string> {
-  const r = await h.日時の行(日時);
+  // 行は送信日時の数字で探す（日本語表示の一覧の日時の書式は 012 で確かめる。書式の違いで行を見失わないため）
+  const r = await h.日時の数字が合う行(日時);
   expect(r, `一覧に問い合わせ日時 ${日時} の行がある`).toBeDefined();
   return r!.番号;
 }
@@ -75,7 +76,8 @@ caseTest("IT-F06-23-007", async ({ page, step, expected }) => {
   await step(3, async () => { r = (await h.行の内容()).find((x) => x.番号 === 番号); });
   await expected(async () => {
     注記種別();
-    expect.soft(r?.日時, "一覧行の問い合わせ日時").toBe(日.履歴1);
+    // 書式（設計は「Y年m月d日 H:i」）は 012 で確かめる。ここでは送信日時が表示されていることを、日時の数字で確かめる
+    expect.soft((r?.日時 ?? "").replace(/\D/g, ""), `一覧行の問い合わせ日時（表示「${r?.日時 ?? ""}」）`).toBe("202608010905");
     expect.soft(r?.種別, "一覧行のお問い合わせ種別").toBe(種別の名称().日本語);
     expect.soft(r?.番号, "一覧行のお問い合わせ番号").toBe(番号);
   });
@@ -86,7 +88,8 @@ function 件数の確認(n: string, 言: 言語, 期待: string) {
     let 件数 = "";
     await step(1, async () => { await h.開く(); });
     await step(2, async () => { 件数 = await h.件数の表示(); });
-    await expected(async () => { expect.soft(件数, "問い合わせ件数の表示").toContain(期待); });
+    // 「13件」なども「3件」を含むので、件数の欄の文がちょうどその値であることを確かめる
+    await expected(async () => { expect.soft(件数, "問い合わせ件数の表示").toBe(期待); });
   };
 }
 caseTest("IT-F06-23-008", 件数の確認("008", "ja", "3件"));
@@ -95,7 +98,7 @@ caseTest("IT-F06-23-012", async ({ page, step, expected }) => {
   const h = await 会員で入る(page, 会員A("012"));
   let r: 行 | undefined;
   await step(1, async () => { await h.開く(); });
-  await step(2, async () => { r = await h.日時の行(日.履歴1); });
+  await step(2, async () => { r = await h.日時の数字が合う行(日.履歴1); });
   await expected(async () => {
     注記種別();
     expect.soft(r, "送信日時2026-08-01 09:05の一覧行がある").toBeDefined();
@@ -107,7 +110,7 @@ caseTest("IT-F06-23-013", async ({ page, step, expected }) => {
   const h = await 会員で入る(page, 会員A("013"), "en");
   let r: 行 | undefined;
   await step(1, async () => { await h.開く(); });
-  await step(2, async () => { r = await h.日時の行("08/01/2026 09:05"); });
+  await step(2, async () => { r = await h.日時の数字が合う行("08/01/2026 09:05"); });
   await expected(async () => {
     注記種別();
     expect.soft(r, "送信日時08/01/2026 09:05の一覧行がある").toBeDefined();
@@ -237,5 +240,5 @@ caseTest("IT-F06-23-025", async ({ page, step, expected }) => {
   let 件数 = "";
   await step(1, async () => { await h.開く(); });
   await step(2, async () => { 件数 = await h.件数の表示(); });
-  await expected(async () => { expect.soft(件数, "問い合わせ件数の表示").toContain("1件"); });
+  await expected(async () => { expect.soft(件数, "問い合わせ件数の表示（「11件」なども含まないよう、ちょうどの値）").toBe("1件"); });
 });

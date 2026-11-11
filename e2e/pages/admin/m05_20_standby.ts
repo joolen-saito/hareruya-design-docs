@@ -98,13 +98,13 @@ export class StandbyDetailPage {
   }
 
   /** 登録ボタンを押し、その要求の応答の状態と、押したあとの画面の見出しの文を返す */
-  async 登録を押す(): Promise<{ 応答: number; 画面の文: string }> {
+  async 登録を押す(): Promise<{ 応答: number; 画面の文: string; 送信先: string }> {
     const [res] = await Promise.all([
       this.page.waitForResponse((r: Response) => r.request().method() === "POST" && /\/standby\/\d+\/update/.test(r.url())),
       this.登録ボタン.click(),
     ]);
     await this.page.waitForLoadState("load");
-    return { 応答: res.status(), 画面の文: ((await this.page.locator("body").innerText()).replace(/\s+/g, " ")).slice(0, 200) };
+    return { 応答: res.status(), 画面の文: ((await this.page.locator("body").innerText()).replace(/\s+/g, " ")).slice(0, 200), 送信先: new URL(res.url()).pathname };
   }
 
   /** リスト削除ボタンを押す（確認のダイアログが出るまで待つ。OKは別の手順で押す） */
@@ -117,9 +117,9 @@ export class StandbyDetailPage {
   }
 
   /** 確認のダイアログでOKを押し、削除要求の応答の状態を返す */
-  async 確認ダイアログでOKを押す(): Promise<{ 応答: number | null }> {
+  async 確認ダイアログでOKを押す(): Promise<{ 応答: number | null; 送信先: string }> {
     const d = this.dialog as Dialog | null;
-    if (!d) return { 応答: null };
+    if (!d) return { 応答: null, 送信先: "" };
     const resP = this.page.waitForResponse((r: Response) => /\/standby\/(\d+\/)?delete/.test(r.url()), { timeout: 15_000 }).then((r) => r, () => null);
     await d.accept();
     await this.clicking;
@@ -127,7 +127,7 @@ export class StandbyDetailPage {
     // 削除が成功すると検索画面へ移る。移り終わるまで待つ（見つからない応答なら移らないので、短く待って先へ進む）
     await this.page.waitForURL(/\/standby\/search/, { timeout: 15_000 }).catch(() => undefined);
     await this.page.waitForLoadState("load");
-    return { 応答: res ? res.status() : null };
+    return { 応答: res ? res.status() : null, 送信先: res ? new URL(res.url()).pathname : "" };
   }
 
   /** 確認のダイアログでキャンセルを押す（削除要求は送られない） */

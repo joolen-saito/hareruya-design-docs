@@ -228,6 +228,9 @@ function 会員削除(k: "054" | "055") {
       await expected(async () => {
         expect.soft(isListPath(new URL(page.url()).pathname), `会員一覧画面へ遷移（${new URL(page.url()).pathname}）`).toBe(true);
         expect.soft(await list.form.isVisible(), "会員検索一覧の検索欄が表示されている").toBe(true);
+        // 削除に失敗しても会員一覧へ戻る作りなので、「削除後に」遷移したことを、削除できた知らせで確かめる
+        await expect.soft(page.locator(".alert-success"), "削除できた知らせ（削除に失敗して戻ったのではない）").toBeVisible();
+        await expect.soft(page.locator(".alert-danger"), "エラーの知らせが出ていない").toHaveCount(0);
       });
     }
   };
@@ -787,6 +790,8 @@ caseTest("IT-M08-01-053", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(isListPath(new URL(page.url()).pathname), `会員一覧画面へ遷移（${new URL(page.url()).pathname}）`).toBe(true);
     expect.soft(await list.form.isVisible(), "会員検索一覧の検索欄が表示されている").toBe(true);
+    // 「確認メール送信後に」遷移したことを、送信できた知らせで確かめる（押す前から会員一覧に居るので、遷移先のアドレスだけでは送信を確かめられない）
+    await expect.soft(page.locator(".alert-success"), "確認メールを送信できた知らせ").toBeVisible();
   });
 });
 

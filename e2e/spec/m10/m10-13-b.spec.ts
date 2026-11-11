@@ -100,6 +100,8 @@ function 書き換え削除(n: string, 書き換え: (a: import("@playwright/tes
     await expected(async () => {
       expect.soft(status !== null && status >= 400 || 期待 === "拒否と残る", `削除の要求の応答（${status}）がHTTPエラー`).toBe(true);
       if (期待 === "拒否と残る") {
+        // 要求が送られなければ「残る」は何もしなくても成り立つので、書き換えた削除の要求が送られたことを確かめる
+        expect.soft(status, "書き換えた削除の要求が送られた（応答がある）").not.toBeNull();
         expect.soft(db.定義の行数, "削除されていない定義の数").toBe(1);
         expect.soft(db.出力項目の関連数, "出力項目の関連の数").toBe(2);
       }

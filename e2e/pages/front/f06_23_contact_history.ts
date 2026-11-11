@@ -61,6 +61,14 @@ export class ContactHistoryPage {
   async 日時の行(日時: string): Promise<{ 日時: string; 種別: string; 番号: string } | undefined> {
     return (await this.行の内容()).find((r) => r.日時 === 日時);
   }
+  /**
+   * 一覧のうち、問い合わせ日時の数字の並び（年・月・日・時・分）が一致する行（無ければ undefined）。
+   * 日本語表示の一覧の日時の書式（設計は「Y年m月d日 H:i」）の違いを問わずに、送信日時で行を探すのに使う。書式そのものは呼び出し側で確かめる
+   */
+  async 日時の数字が合う行(日時: string): Promise<{ 日時: string; 種別: string; 番号: string } | undefined> {
+    const 数字 = (t: string) => t.replace(/\D/g, "");
+    return (await this.行の内容()).find((r) => 数字(r.日時) === 数字(日時));
+  }
   /** 番号の行の、押す対象（種別・番号） */
   番号の行(番号: string): Locator {
     return this.一覧の行.filter({ has: this.page.locator(".p-hareruya-contact-list__number", { hasText: new RegExp(`[：:]\\s*${番号}\\s*[）)]`) }) });

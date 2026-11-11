@@ -178,6 +178,8 @@ caseTest("IT-M16-03-005", async ({ page, browser, step, expected }) => {
     await expected(async () => {
       expect.soft(r.sent, "追加の要求が送られた").toBe(true);
       expect.soft(r.path, "表示された画面（祝日追加・削除画面）").toMatch(ここ);
+      // 追加に失敗しても同じ画面へ戻る作りなので、追加できたうえでの遷移であることを、登録できた知らせで確かめる
+      await expect.soft(page.locator(".alert-success"), "祝日を登録できた知らせ（追加に失敗して戻ったのではない）").toBeVisible();
     });
   } finally { await 片付け(browser, [同日(D.c005)]); }
 });
@@ -209,7 +211,10 @@ caseTest("IT-M16-03-010", async ({ page, browser, notes, step, expected, db }) =
     await step(1, async () => { await h.open(); });
     await step(2, async () => { await h.新規登録を押す(); });
     await step(3, async () => { await h.名称欄.fill("重複祝日"); await h.日付欄.fill(D.c010); });
-    await step(4, async () => { await h.送信する(h.追加ボタン); });
+    await step(4, async () => {
+      // 送られなければ「追加されない」は何もしなくても成り立つので、追加の要求が送られたことを確かめる
+      expect((await h.送信する(h.追加ボタン)).sent, "追加の要求が送られた").toBe(true);
+    });
     await step(5, async () => { 行 = db.query("select id, name from mtb_holiday where date = $1", [D.c010]); });
     await expected(async () => {
       expect.soft(行.length, "その日付の祝日の件数（シードの1件だけ）").toBe(1);
@@ -271,6 +276,8 @@ caseTest("IT-M16-03-022", async ({ page, browser, step, expected }) => {
     await expected(async () => {
       expect.soft(r.sent, "決定の要求が送られた").toBe(true);
       expect.soft(r.path, "表示された画面（祝日追加・削除画面）").toMatch(ここ);
+      // 取得・登録に失敗しても同じ画面へ戻る作りなので、登録できたうえでの遷移であることを、登録できた知らせで確かめる
+      await expect.soft(page.locator(".alert-success"), "祝日を登録できた知らせ（失敗して戻ったのではない）").toBeVisible();
     });
   } finally { await 片付け(browser, [[D.c022[0], D.c022[1]]]); }
 });
@@ -302,7 +309,10 @@ caseTest("IT-M16-03-025", async ({ page, browser, notes, step, expected, db }) =
   try {
     await step(1, async () => { await h.open(); });
     await step(2, async () => { await h.取得開始日.fill(D.c025); await h.取得終了日.fill(D.c025); });
-    await step(3, async () => { await h.送信する(h.決定ボタン); });
+    await step(3, async () => {
+      // 送られなければ「追加されない」は何もしなくても成り立つので、決定の要求が送られたことを確かめる
+      expect((await h.送信する(h.決定ボタン)).sent, "決定の要求が送られた").toBe(true);
+    });
     await step(4, async () => { 行 = db.query("select id, name from mtb_holiday where date = $1", [D.c025]); });
     await expected(async () => {
       expect.soft(行.length, "その日付の祝日の件数（シードの1件だけ）").toBe(1);
@@ -443,7 +453,10 @@ caseTest("IT-M16-03-035", async ({ page, browser, step, expected, db }) => {
     await step(2, async () => { await h.新規登録を押す(); });
     await step(3, async () => { await h.名称欄.fill("期限不正祝日"); await h.日付欄.fill(D.c035); });
     await step(4, async () => { await h.追加のトークン.evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
-    await step(5, async () => { await h.送信する(h.追加ボタン); });
+    await step(5, async () => {
+      // 送られなければ「追加されない」は何もしなくても成り立つので、追加の要求が送られたことを確かめる
+      expect((await h.送信する(h.追加ボタン)).sent, "追加の要求が送られた").toBe(true);
+    });
     await step(6, async () => { 行 = db.query("select id from mtb_holiday where name = $1", ["期限不正祝日"]); });
     await expected(async () => {
       expect.soft(行.length, "名称が「期限不正祝日」の祝日の件数").toBe(0);
@@ -478,7 +491,10 @@ caseTest("IT-M16-03-037", async ({ page, browser, notes, step, expected, db }) =
     await step(1, async () => { await h.open(); });
     await step(2, async () => { await h.削除要求のトークンを書き換える(id, "invalid-token"); });
     await step(3, async () => { dlg = await h.削除を選ぶ(id); });
-    await step(4, async () => { await h.ダイアログに答える(dlg, true); });
+    await step(4, async () => {
+      // 送られなければ「削除されない」は何もしなくても成り立つので、削除の要求が送られたことを確かめる
+      expect(await h.ダイアログに答える(dlg, true), "確認でOKを押したあと、削除の要求が送られた（応答がある）").not.toBeNull();
+    });
     await step(5, async () => { 行 = db.query("select id from mtb_holiday where id = $1", [id]); });
     await expected(async () => {
       expect.soft(行.length, `祝日ID ${id} の祝日の件数（残っている）`).toBe(1);
@@ -515,7 +531,11 @@ caseTest("IT-M16-03-043", async ({ page, browser, notes, step, expected, db }) =
   try {
     await step(1, async () => { await h.open(); await h2.open(); });
     await step(2, async () => { const d = await h.削除を選ぶ(idA); await h.ダイアログに答える(d, true); });
-    await step(3, async () => { const d = await h2.削除を選ぶ(idA); await h2.ダイアログに答える(d, true); });
+    await step(3, async () => {
+      const d = await h2.削除を選ぶ(idA);
+      // 2つ目のタブの削除の要求が送られなければ、何もしなくても B は残るので、要求が送られたことを確かめる
+      expect(await h2.ダイアログに答える(d, true), "2つ目のタブで、削除の要求が送られた（応答がある）").not.toBeNull();
+    });
     await step(4, async () => { 行 = db.query("select id, name, date from mtb_holiday where id = $1", [idB]); });
     await expected(async () => {
       expect.soft(行.length, `祝日ID ${idB} の祝日の件数（残っている）`).toBe(1);
