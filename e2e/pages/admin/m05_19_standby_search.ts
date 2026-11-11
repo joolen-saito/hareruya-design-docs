@@ -82,7 +82,8 @@ export class StandbySearchPage {
       表示件数: await p.locator("#page_count_pulldown").count(),
       ページング: await p.locator("#result_list_main nav.pagination, #result_list_main .pagination, #result_list .pagination").count(),
       結果なしの案内: await p.getByText("検索条件に合致するデータが見つかりませんでした", { exact: false }).count(),
-      エラー表示: (await p.locator(".alert-danger, .alert-warning").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean),
+      // デバッグモードの帯（「デバッグモードが有効になっています。」.alert-danger）はエラーの表示ではないので除く
+      エラー表示: (await p.locator(".alert-danger, .alert-warning").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && !t.includes("デバッグモードが有効")),
     };
   }
 
