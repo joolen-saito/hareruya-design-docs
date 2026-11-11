@@ -97,10 +97,10 @@ async function 書く(browser: Browser, v: 設定の値, 今: 設定の値, what
     page.setDefaultTimeout(60_000);
     if (v.金額 !== 今.金額 || v.数量 !== 今.数量) {
       const p = new ShopBasicPage(page);
-      await p.open();
-      await p.入れる("送料無料条件(金額)", v.金額);
-      await p.入れる("送料無料条件(数量)", v.数量);
-      await p.押して保存を確かめる(`${what}（送料無料条件 金額「${v.金額 || "設定なし"}」・数量「${v.数量 || "設定なし"}」）`);
+      await p.入れて保存する(`${what}（送料無料条件 金額「${v.金額 || "設定なし"}」・数量「${v.数量 || "設定なし"}」）`, async () => {
+        await p.入れる("送料無料条件(金額)", v.金額);
+        await p.入れる("送料無料条件(数量)", v.数量);
+      });
     }
     if (v.入荷通知上限 !== 今.入荷通知上限) await setArrivalMax(page, v.入荷通知上限);
   });
