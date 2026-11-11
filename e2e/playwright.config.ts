@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 import { BASE_URL } from "./config/env";
 
+// 「早く諦める」の回（lib/seed_give_up.ts）。tools/pw_run.sh が与えていなければ、この起動を1回とする。
+// 設定はワーカーでも読み直されるが、ワーカーは親の環境変数を受け継ぐので、同じ起動の中では同じ値になる
+process.env.E2E_SEED_RUN_ID ||= `pw-${new Date().toISOString().replace(/[-:.]/g, "")}-${process.pid}`;
+
 /**
  * 結合テストケース（integration_test/casegen/all_test_cases.tsv）を実行する。
  * テストデータは画面から作るので、1ケースの時間は長い。機能ごとに分けて流す（npx playwright test spec/m13）。

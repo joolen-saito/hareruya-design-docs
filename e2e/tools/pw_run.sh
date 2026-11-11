@@ -29,6 +29,8 @@ fi
 # 1本で流す回（PW_SLOTS=1）は、ほかの回と並べない（ほかの回が終わるのを待つ）。並べるのは PW_SLOTS を2以上にした回どうしだけ
 (( SLOTS == 1 )) && SOLO=1
 fid=$1; spec=$2; shift 2
+# 「早く諦める」の回（lib/seed_give_up.ts）: この呼び出しのまとまり全部で1回。同じ回で一度作れなかったシードは作り直さない
+export E2E_SEED_RUN_ID=${E2E_SEED_RUN_ID:-$fid-$(date +%Y%m%dT%H%M%S)-$$}
 tag=$(echo "$fid" | tr -d '-' | tr 'A-Z' 'a-z')
 mkdir -p "$OUT"
 # shellcheck source=pw_lock.sh

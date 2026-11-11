@@ -46,7 +46,7 @@ export async function registerFrontMember(page: Page, v: FrontMember): Promise<v
   if (v.MTG名 !== undefined) await f("Player][firstNameEn").fill(v.MTG名);
   await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.getByRole("button", { name: "同意して確認画面へ" }).click()]);
   await page.waitForLoadState("load");
-  const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+  const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error, .c-hareruya-form-input__field-error--server").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   if (errors.length) throw new Error(`会員「${v.姓} ${v.名}」の会員情報登録で入力エラー: ${errors.join(" / ")}`);
   const before = await mailIds();
   const register = page.locator('button[name="mode"][value="complete"]');

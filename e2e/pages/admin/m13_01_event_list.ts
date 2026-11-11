@@ -4,6 +4,12 @@ import { adminUrl } from "../../lib/session";
 import { EventInput, openEventEdit, registerEvent } from "./event";
 import { registerSchedule } from "./schedule";
 
+/**
+ * M13-01 の正本の「東京店」に当たる試験店舗の店名（決まった名前。無ければ1度だけ作り、以後は使い回す。依頼者決定 2026-11-11）。
+ * 開発環境には店名「東京店」の店舗が複数あり、店名で選べない（「どれを使うか決められない」で準備が止まっていた。2026-11-11 夜に27件）。
+ */
+export const M1301_東京店 = "M1301東京店";
+
 export class EventListPage {
   constructor(readonly page: Page) {}
 
@@ -121,7 +127,7 @@ export class EventListPage {
 
 /** シード用: 日程つきイベント。受付あり・デッキ登録ありは外す */
 export const 月次イベント = (名日: string, 名英: string, over: EventInput = {}): EventInput => ({
-  イベント名日: 名日, イベント名英: 名英, 店舗: "東京店", フォーマット: ["スタンダード"], ルール適用度: "一般", 公開状態: "公開", 定員: "1", 参加費: "0", ...over,
+  イベント名日: 名日, イベント名英: 名英, 店舗: M1301_東京店, フォーマット: ["スタンダード"], ルール適用度: "一般", 公開状態: "公開", 定員: "1", 参加費: "0", ...over,
 });
 
 export async function 日程を足す(page: Page, イベントID: string, 開始時間: string): Promise<void> {

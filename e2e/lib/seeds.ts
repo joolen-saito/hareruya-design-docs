@@ -8,9 +8,20 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { getSeed, SeedRow } from "./catalog";
 import { Notes } from "./notes";
+import { giveUpError, recordSeedFailure, seedFailedInThisRun } from "./seed_give_up";
+
+/** いま流しているケースのテストID（タイトルの「@IT-…」）。テストの外で呼ばれたら空 */
+function currentTestId(): string {
+  try {
+    const t = test.info();
+    return /@?(IT-[A-Z]\d{2}-\d{2}-\d{3})/.exec([t.title, ...(t.tags ?? [])].join(" "))?.[1] ?? t.title;
+  } catch {
+    return "";
+  }
+}
 
 export type SeedCtx = {
   browser: Browser;
@@ -75,8 +86,16 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
       notes.merge(sharedDone.get(id)!);
       continue;
     }
+    // 同じ回の中で一度作れなかったシードは作り直さず、すぐ同じ理由で落とす（lib/seed_give_up.ts）
+    const failed = seedFailedInThisRun(id);
+    if (failed) throw giveUpError(id, failed);
     const before = new Set(notes.entries().map(([k]) => k));
-    await registry.get(id)!.build({ browser, seed, notes });
+    try {
+      await registry.get(id)!.build({ browser, seed, notes });
+    } catch (e) {
+      recordSeedFailure(id, currentTestId(), e);
+      throw e;
+    }
     const added = notes.entries().filter(([k]) => !before.has(k));
     // シード表が「控える」と書いた呼び名を、作り方が実際に控えたか／シード表に無い呼び名を勝手に控えていないか
     // 〔カードID-M1209-…〕のように「…」を含む呼び名は、呼び名の書き方を説明する例示で、控える番号ではない

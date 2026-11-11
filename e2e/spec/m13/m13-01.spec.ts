@@ -6,7 +6,7 @@ import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
-import { EventListPage } from "../../pages/admin/m13_01_event_list";
+import { EventListPage, M1301_東京店 } from "../../pages/admin/m13_01_event_list";
 import { ページ表示件数マスタの既定値, 登録済みのイベントか } from "../../db/m13_01";
 import { M1301_ADMIN } from "../../seeds/m13-01";
 import { OSAKA } from "../../seeds/m13-01-b";
@@ -24,7 +24,7 @@ caseTest("IT-M13-01-001", async ({ page, step, expected }) => {
     const d = new Date(); d.setMonth(d.getMonth() - 3);
     const want = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
     expect.soft(from, "開催日(From)の初期値（実行日の3か月前）").toBe(want);
-    expect.soft(shops, "店舗の初期値（メンバーのデフォルト表示店舗）").toEqual(["東京店"]);
+    expect.soft(shops, "店舗の初期値（メンバーのデフォルト表示店舗）").toEqual([M1301_東京店]);
   });
 });
 
@@ -136,7 +136,7 @@ caseTest("IT-M13-01-004", async ({ page, step, expected }) => {
     await list.ルール適用度.selectOption({ label: "競技" });
     // 正本は店舗「東京店」と「大阪店」。大阪店は同名の店舗が複数あり選べないので、東京店だけを選ぶ
     note("店舗は「東京店」と「大阪店」を選ぶ手順だが、大阪店は手元のDBに同名の店舗が複数あるため、東京店だけを選んだ");
-    await list.店舗を選ぶ(["東京店"]);
+    await list.店舗を選ぶ([M1301_東京店]);
   });
   await step(3, async () => { await list.クリアを押す(); });
   await expected(async () => {
@@ -169,7 +169,7 @@ caseTest("IT-M13-01-025", async ({ page, notes, step, expected }) => {
   let 行 = "";
   await step(4, async () => { 行 = await list.行の文(notes.get("〔イベントID-M1301-共有-DISPLAY〕")); });
   await expected(async () => {
-    expect.soft(行, "開催店舗").toContain("東京店");
+    expect.soft(行, "開催店舗").toContain(M1301_東京店);
     expect.soft(行, "開催日時（同店舗で最も早い日時）").toContain("2026/09/01 09:00");
     expect.soft(行, "遅い日時は表示されない").not.toContain("2026/09/02 10:00");
   });
@@ -463,7 +463,7 @@ caseTest("IT-M13-01-011", async ({ page, notes, step, expected }) => {
   const list = new EventListPage(page);
   await step(1, async () => { await list.開く(); });
   await step(2, async () => { await list.クリアを押す(); });
-  await step(3, async () => { await list.名前略称.fill(rc("店舗複数確認")); await list.店舗を選ぶ(["東京店", OSAKA.店名]); });
+  await step(3, async () => { await list.名前略称.fill(rc("店舗複数確認")); await list.店舗を選ぶ([M1301_東京店, OSAKA.店名]); });
   await step(4, async () => { await list.検索する(); });
   await expected(async () => {
     const got = await list.結果のID();
@@ -483,7 +483,7 @@ caseTest("IT-M13-01-012", async ({ page, notes, step, expected }) => {
     await list.日付を入れる(list.開催日From, "2026/08/15");
     await list.日付を入れる(list.開催日To, "2026/08/15");
     await list.フォーマット.selectOption({ label: "スタンダード" });
-    await list.店舗を選ぶ(["東京店"]);
+    await list.店舗を選ぶ([M1301_東京店]);
     await list.ルール適用度.selectOption({ label: "競技" });
   });
   await step(4, async () => { await list.検索する(); });
@@ -512,7 +512,7 @@ caseTest("IT-M13-01-048", async ({ page, notes, step, expected }) => {
   const t = notes.get("〔イベントID-M1301-048T〕"), o = notes.get("〔イベントID-M1301-048O〕");
   await step(1, async () => { await list.開く(); });
   await step(2, async () => { await list.クリアを押す(); });
-  await step(3, async () => { await list.名前略称.fill(rc("M1301-048")); await list.店舗を選ぶ(["東京店", OSAKA.店名]); await list.検索する(); });
+  await step(3, async () => { await list.名前略称.fill(rc("M1301-048")); await list.店舗を選ぶ([M1301_東京店, OSAKA.店名]); await list.検索する(); });
   let 東京のメニュー: string[] = []; let 大阪のメニュー: string[] = [];
   await step(4, async () => { await list.編集ボタンを押す(t); 東京のメニュー = await list.メニューの項目(t); await page.keyboard.press("Escape"); });
   await step(5, async () => { await list.編集ボタンを押す(o); 大阪のメニュー = await list.メニューの項目(o); });

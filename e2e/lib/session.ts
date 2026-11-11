@@ -15,10 +15,26 @@ export async function hideDebugToolbar(context: BrowserContext): Promise<void> {
   await context.route("**/_wdt/**", (route) => route.abort());
 }
 
+/**
+ * ログインのあとに開くダッシュボードは、画面を出したあとに売上の集計（アドレスの末尾 /sale_chart）を裏で読みに行く。
+ * その応答が返る前に次の画面へ移ると、裏の要求が「次の画面が発行した送信用のトークン（CSRF）」の入る前のセッションを書き戻し、
+ * 次の画面の登録・検索の送信が、エラーの表示なしに同じ画面へ戻る（応答 200）。アプリのセッションの置き場（Redis）は要求ごとの排他をしない。
+ * 2026-11-12 の調べ（開発環境の事前準備で止まった未判定596件の trace）: 最後のブラウザでこの裏の要求が中断されていた回の多く（約190件）で、
+ * その直後の最初の登録・検索の送信が 200 で同じ画面に戻っていた。裏の要求が終わってから進んだブラウザでは、最初の登録の送信は266件中253件が成功（302）し、中断されたブラウザでは158件中109件が200で戻っていた。
+ * そこで、ダッシュボードに着いたら、裏の要求が終わるまで待ってから次へ進む（来なければ15秒で先へ進む）。
+ */
+function dashboardBackgroundDone(page: Page): Promise<unknown> {
+  return page
+    .waitForResponse((r) => new URL(r.url()).pathname.endsWith("/sale_chart"), { timeout: 15_000 })
+    .then((r) => r.finished())
+    .catch(() => null);
+}
+
 export async function loginAdmin(page: Page, account: Account): Promise<void> {
   await page.goto(adminUrl("/login"));
   await page.locator("#login_id").fill(account.loginId);
   await page.locator("#password").fill(account.password);
+  const background = dashboardBackgroundDone(page);
   const [res] = await Promise.all([
     page.waitForNavigation({ waitUntil: "domcontentloaded" }),
     page.getByRole("button", { name: "ログイン" }).click(),
@@ -28,6 +44,8 @@ export async function loginAdmin(page: Page, account: Account): Promise<void> {
   await expect(page, why).not.toHaveURL(/\/login/);
   // ログイン後の画面だけにある表示（画面上部の「○○ 様」）
   await expect(page.locator("header, nav").first(), why).toContainText("様");
+  // ダッシュボードに着いたときだけ、裏の売上の集計が終わるのを待つ（上の説明）
+  if (new RegExp(`/${ADMIN_ROUTE}/?$`).test(new URL(page.url()).pathname)) await background;
 }
 
 /**

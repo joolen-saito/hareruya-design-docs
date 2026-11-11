@@ -199,30 +199,43 @@ export function 明細を足す(受注ID: string): void {
  */
 export function 受注を複製する(基の受注ID: string, 注文番号: string): string {
   if (注文番号.length > 11) throw new Error(`注文番号は11文字まで（${注文番号}）`);
-  const oc = 列("dtb_order", ["id", "pre_order_id", "order_number"]);
-  const base = 受注の確かめ(基の受注ID);
+  // 会員の列を先頭に置く（書き込みの窓口は、足す行の列を前から見て、確かめの行の値に当たる最初の列を親の列とする）
+  const oc = ["customer_id", ...列("dtb_order", ["id", "pre_order_id", "order_number", "customer_id"])];
+  // 足す受注の持ち主の確かめ: 写す受注は「基の受注（印つきの商品の明細を持つ）と同じ会員」の受注として足す（会員の列で親を確かめる）。
+  // 以前は基の受注ID・商品コードだけを返していて、足す行のどの列も当たらず「足す行の親の列が…見つからない」で止まっていた（2026-11-12・M05-01 14件）
   writeTestData({
     理由: "基の受注を写して受注を足す",
     sql: `insert into dtb_order (${oc.join(", ")}, order_number) select ${oc.map((c) => `s.${c}`).join(", ")}, $2::text from dtb_order s where s.id = $1::int`,
-    params: [基の受注ID, 注文番号], ...base, 最大行数: 1,
+    params: [基の受注ID, 注文番号],
+    対象の確かめ: `select o.customer_id as 会員ID, i.product_code as 商品コード from dtb_order o join dtb_order_item i on i.order_id = o.id
+                    where o.id = $1::int and o.customer_id is not null and i.product_code like $2`,
+    確かめのparams: [基の受注ID, `%${印}%`], 印, 最大行数: 1,
   });
   const found = query(`select id from dtb_order where order_number = $1 and deleted_at is null order by id desc limit 1`, [注文番号]);
   if (found.length === 0) throw new Error(`写した受注（注文番号 ${注文番号}）が見つからない`);
   const 新 = String(found[0].id);
 
+  // 写した受注の配送先・明細の持ち主の確かめ: 写した受注が、基の受注（印つきの商品の明細を持つ）と同じ会員の受注であること
+  const 写し = {
+    対象の確かめ: `select n.id as 受注ID, i.product_code as 商品コード from dtb_order n
+                    join dtb_order b on b.id = $2::int and b.customer_id = n.customer_id
+                    join dtb_order_item i on i.order_id = b.id
+                    where n.id = $1::int and n.order_number = $3 and i.product_code like $4`,
+    確かめのparams: [新, 基の受注ID, 注文番号, `%${印}%`], 印,
+  };
   const sc = 列("dtb_shipping", ["id", "order_id"]);
   writeTestData({
     理由: "基の受注の配送先を写す",
-    sql: `insert into dtb_shipping (${sc.join(", ")}, order_id) select ${sc.map((c) => `s.${c}`).join(", ")}, $2::int from dtb_shipping s where s.order_id = $1::int`,
-    params: [基の受注ID, 新], ...base, 最大行数: 5,
+    sql: `insert into dtb_shipping (order_id, ${sc.join(", ")}) select $2::int, ${sc.map((c) => `s.${c}`).join(", ")} from dtb_shipping s where s.order_id = $1::int`,
+    params: [基の受注ID, 新], ...写し, 最大行数: 5,
   });
   const ic = 列("dtb_order_item", ["id", "order_id", "shipping_id"]);
   writeTestData({
     理由: "基の受注の明細を写す",
-    sql: `insert into dtb_order_item (${ic.join(", ")}, order_id, shipping_id) select ${ic.map((c) => `s.${c}`).join(", ")}, $2::int,
+    sql: `insert into dtb_order_item (order_id, ${ic.join(", ")}, shipping_id) select $2::int, ${ic.map((c) => `s.${c}`).join(", ")},
             case when s.shipping_id is null then null else (select sh.id from dtb_shipping sh where sh.order_id = $2::int order by sh.id limit 1) end
             from dtb_order_item s where s.order_id = $1::int`,
-    params: [基の受注ID, 新], ...base, 最大行数: 30,
+    params: [基の受注ID, 新], ...写し, 最大行数: 30,
   });
   return 新;
 }
