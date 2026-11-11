@@ -55,6 +55,27 @@ export class OtcListPage {
     }
   }
 
+  /**
+   * 査定申込日時・買取日時の From・To を入れる（M06-01 の 020・022 で足した）。欄は日時の入力欄（日付と時刻）。
+   * 値は「2026/08/10」の形の日付で受け、時刻は 00:00 として入れる（正本は日付だけを入れる定め）。null の欄は触らない。
+   */
+  async 日時の範囲を入れる(欄: "査定申込日時" | "買取日時", から: string | null, まで: string | null): Promise<void> {
+    const 名 = 欄 === "査定申込日時" ? "application_date" : "complete_date";
+    const 値 = (d: string) => `${d.replace(/\//g, "-")}T00:00`;
+    if (から !== null) await this.page.locator(`#otc_buy_order_${名}_from`).fill(値(から), { timeout: OPEN });
+    if (まで !== null) await this.page.locator(`#otc_buy_order_${名}_to`).fill(値(まで), { timeout: OPEN });
+  }
+  /** 買取金額の From・To を入れる（M06-01 の 024 で足した） */
+  async 買取金額の範囲を入れる(から: string, まで: string): Promise<void> {
+    await this.page.locator("#otc_buy_order_price_from").fill(から, { timeout: OPEN });
+    await this.page.locator("#otc_buy_order_price_to").fill(まで, { timeout: OPEN });
+  }
+  /** 日時の入力欄の値（確かめ用） */
+  async 欄の値(欄: "査定申込日時From" | "査定申込日時To" | "買取日時From" | "買取日時To" | "買取金額From" | "買取金額To"): Promise<string> {
+    const id = { 査定申込日時From: "application_date_from", 査定申込日時To: "application_date_to", 買取日時From: "complete_date_from", 買取日時To: "complete_date_to", 買取金額From: "price_from", 買取金額To: "price_to" }[欄];
+    return this.page.locator(`#otc_buy_order_${id}`).inputValue({ timeout: OPEN });
+  }
+
   async 戻し未完了のみ表示(on: boolean): Promise<void> {
     await this.box("restock_incomplete_only").locator('input[type="checkbox"]').setChecked(on, { timeout: OPEN });
   }

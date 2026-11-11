@@ -225,6 +225,14 @@ export class CardSearchPage {
     })));
   }
 
+  /** 検索結果の行のカード名のリンクを押して、カード詳細(編集・削除)画面を開く（M14-04 の 066 で足した） */
+  async カードを開く(カードID: string): Promise<void> {
+    const link = this.行.filter({ has: this.page.locator("td:nth-child(2)", { hasText: new RegExp(`^\\s*${カードID}\\s*$`) }) }).locator("td:nth-child(3) a");
+    await expect(link, `カード一覧(検索結果)のカードID ${カードID} の行のカード名のリンク`).toHaveCount(1);
+    await Promise.all([this.page.waitForURL((u) => u.pathname.endsWith(`/card/${カードID}/edit`)), link.click()]);
+    await this.page.waitForLoadState("load");
+  }
+
   async 表示中のカードID(): Promise<string[]> {
     return (await this.表示行()).map((r) => r.カードID);
   }

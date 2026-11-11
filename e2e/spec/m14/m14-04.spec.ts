@@ -9,6 +9,10 @@ import {
 import { CardSearchPage, select2に入れる } from "../../pages/admin/m14_card";
 import { CardEditPage } from "../../pages/admin/m14_04_card_edit";
 import { M1404_ADMIN, 必須 } from "../../seeds/m14-04";
+import { M1404_QL_ADMIN, M1404_RJ_ADMIN, RJ名 } from "../../seeds/m14-04-link";
+import { FrontDetail, 店 } from "../../pages/front/f03_02_detail";
+import { ProductSearchPage } from "../../pages/admin/product_search";
+import { 該当件数, 一覧の商品ID } from "../../pages/admin/m03_04_x";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 type 状態 = { card: ReturnType<typeof カードの値>; details: ReturnType<typeof カードの詳細>; legality: ReturnType<typeof カードのリーガリティ> };
@@ -786,5 +790,141 @@ caseTest("IT-M14-04-071", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(結果.card?.カード名日, "カード名(日)").toBe("編集後カード-M1404-071");
     expect.soft([詳細の件数("240401071"), 詳細の件数("240402071")], "ID 240401071・240402071のカード詳細が残る").toEqual([1, 1]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 商品・デッキに紐づくカード（010・036〜039・063）。シードは seeds/m14-04-link.ts
+// ---------------------------------------------------------------------------
+
+caseTest("IT-M14-04-010", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔カードID-M1404-010〕"), d = notes.get("〔カード詳細ID-M1404-010〕");
+  await loginAdmin(page, M1404_ADMIN);
+  const e = new CardEditPage(page);
+  await step(1, async () => { await e.open(id); });
+  await step(2, async () => {
+    await expect(e.詳細(d), `カード詳細ID ${d} の詳細情報のブロックが表示されている`).toHaveCount(1);
+    await e.詳細(d).scrollIntoViewIfNeeded();
+    note("「詳細情報を追加」は詳細情報のブロックの外（詳細情報の欄の下）にある画面のボタンなので、画面にそのボタンが表示されるかで確かめた");
+  });
+  await expected(async () => {
+    await expect.soft(e.詳細の削除不可の表示(d), `カード詳細ID ${d} の詳細情報に、詳細情報削除不可の表示がある`).toBeVisible();
+    await expect.soft(e.詳細の削除ボタン(d), `カード詳細ID ${d} の詳細情報に「この詳細情報を削除」が表示されない`).toHaveCount(0);
+    await expect.soft(e.詳細情報を追加ボタン, "「詳細情報を追加」が表示されない").toBeHidden();
+  });
+});
+
+caseTest("IT-M14-04-063", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔カードID-M1404-063〕"), a = notes.get("〔カード詳細ID-M1404-063A〕"), b = notes.get("〔カード詳細ID-M1404-063B〕");
+  await loginAdmin(page, M1404_ADMIN);
+  const e = new CardEditPage(page);
+  await step(1, async () => { await e.open(id); });
+  await step(2, async () => { await expect(e.詳細(a), `カード詳細ID ${a} の詳細情報のブロックが表示されている`).toHaveCount(1); await e.詳細(a).scrollIntoViewIfNeeded(); });
+  await step(3, async () => { await expect(e.詳細(b), `カード詳細ID ${b} の詳細情報のブロックが表示されている`).toHaveCount(1); await e.詳細(b).scrollIntoViewIfNeeded(); });
+  await expected(async () => {
+    await expect.soft(e.詳細の削除不可の表示(a), `カード詳細ID ${a}（商品に紐づく）に詳細情報削除不可の表示がある`).toBeVisible();
+    await expect.soft(e.詳細の削除ボタン(a), `カード詳細ID ${a}（商品に紐づく）に「この詳細情報を削除」が表示されない`).toHaveCount(0);
+    await expect.soft(e.詳細の削除ボタン(b), `カード詳細ID ${b}（紐づきなし）に「この詳細情報を削除」が表示される`).toBeVisible();
+    await expect.soft(e.詳細の削除不可の表示(b), `カード詳細ID ${b}（紐づきなし）に詳細情報削除不可の表示が無い`).toHaveCount(0);
+  });
+});
+
+/** 036〜039: 紐づきのあるカードを削除する。確認ポップアップの実行ボタンを押し、削除の要求が送られたことを手順の中で確かめる */
+function 紐づきカードを削除する(呼び名: string, DB確認: boolean): CaseBody {
+  return async ({ page, notes, step, expected }) => {
+    const id = notes.get(呼び名);
+    await loginAdmin(page, M1404_ADMIN);
+    const e = new CardEditPage(page);
+    let r: Awaited<ReturnType<CardEditPage["確認で実行して要求を見る"]>> | undefined;
+    let 件数 = -1;
+    await step(1, async () => { await e.open(id); });
+    await step(2, async () => { await e.削除を押す(); });
+    await step(3, async () => {
+      const label = ((await page.locator('#DeleteModal a[data-method="delete"]').innerText()) ?? "").trim();
+      if (label !== "実行") note(`確認ポップアップの実行ボタンの表示は「${label}」（正本の手順は「実行」）。そのボタンを押した`);
+      r = await e.確認で実行して要求を見る(id);
+      expect(r.送った, `カードID ${id} の削除の要求が送られた`).toBe(true);
+      note(`削除の要求: ${r.送り先}（応答 ${r.応答 ?? "なし"}）。移った先: ${r.移った先}。画面の通知: ${r.通知.join(" / ") || "なし"}`);
+    });
+    if (DB確認) await step(4, async () => { 件数 = カードの件数(id); });
+    await expected(async () => {
+      if (DB確認) {
+        expect.soft(件数, `カードID ${id} のカードの数（削除されない）`).toBe(1);
+      } else {
+        expect.soft(new URL(page.url()).pathname.replace(/\/$/, ""), `カードID ${id} のカード編集画面へ戻った`).toMatch(new RegExp(`/card/${id}/edit$`));
+      }
+    });
+  };
+}
+caseTest("IT-M14-04-036", 紐づきカードを削除する("〔カードID-M1404-036〕", true));
+caseTest("IT-M14-04-037", 紐づきカードを削除する("〔カードID-M1404-037〕", false));
+caseTest("IT-M14-04-038", 紐づきカードを削除する("〔カードID-M1404-038〕", true));
+caseTest("IT-M14-04-039", 紐づきカードを削除する("〔カードID-M1404-039〕", false));
+
+// ---------------------------------------------------------------------------
+// 商品詳細のカード情報への反映（059）
+// ---------------------------------------------------------------------------
+
+caseTest("IT-M14-04-059", async ({ page, notes, step, expected }) => {
+  const 商品ID = notes.get("〔商品ID-M1404-001〕"), カードID = notes.get("〔カードID-M1404-001〕"), d = notes.get("〔カード詳細ID-M1404-001〕");
+  const front = new FrontDetail(page);
+  const e = new CardEditPage(page);
+  let 前: Record<string, string> = {}; let 後: Record<string, string> = {};
+  await step(1, async () => {
+    const res = await front.open(店.本店, 商品ID);
+    expect(res?.status(), "本店の日本語ページの商品詳細画面が開く").toBe(200);
+  });
+  await step(2, async () => { await front.カード情報.first().scrollIntoViewIfNeeded(); 前 = await front.カード情報の項目(); note(`手順2のカード情報: カード名「${前["カード名"] ?? ""}」・フレーバーテキスト「${前["フレーバーテキスト"] ?? ""}」`); });
+  await step(3, async () => { await loginAdmin(page, M1404_QL_ADMIN); });
+  await step(4, async () => { await e.open(カードID); await expect(e.詳細(d), `カード詳細ID ${d} の詳細情報のブロック`).toHaveCount(1); });
+  await step(5, async () => {
+    await e.基本情報を入れる({ カード名日: "更新後カード-M1404QL001", カード名英: "更新後カード-M1404QL001" });
+    await e.詳細を入れる(e.詳細(d), { フレーバー日: "更新後フレーバー-M1404QL001", フレーバー英: "更新後フレーバー-M1404QL001" });
+    const r = await e.登録を押す();
+    expect(r.sent, "登録ボタンで保存の要求が送られた").toBe(true);
+    note(`登録のあとの画面の通知: ${(await e.通知()).join(" / ") || "なし"}`);
+  });
+  await step(6, async () => { const res = await front.open(店.本店, 商品ID); expect(res?.status(), "商品詳細画面を開き直せた").toBe(200); });
+  await step(7, async () => { await front.カード情報.first().scrollIntoViewIfNeeded(); 後 = await front.カード情報の項目(); });
+  await expected(async () => {
+    expect.soft(前["カード名"], "手順2で確認したカード名（更新前）").toBe("更新前カード-M1404QL001");
+    expect.soft(前["フレーバーテキスト"], "手順2で確認したフレーバーテキスト（更新前）").toBe("更新前フレーバー-M1404QL001");
+    expect.soft(後["カード名"], "開き直した商品詳細画面のカード名").toBe("更新後カード-M1404QL001");
+    expect.soft(後["フレーバーテキスト"], "開き直した商品詳細画面のフレーバーテキスト").toBe("更新後フレーバー-M1404QL001");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 商品マスターのカード名の検索への反映（066）
+// ---------------------------------------------------------------------------
+
+caseTest("IT-M14-04-066", async ({ page, notes, step, expected }) => {
+  const 商品ID = notes.get("〔商品ID-M1404-RJ001〕");
+  const 新名 = RJ名.新名(), 旧名 = RJ名.旧名(), 英名 = RJ名.英名();
+  note(`カード名は正本の値に実行の印を付けた値で検索・入力した（RJ1404-001-新名 → ${新名}、RJ1404-001-旧名 → ${旧名}、RJ1404-001-CardEn → ${英名}）`);
+  const s = new ProductSearchPage(page);
+  const list = new CardSearchPage(page);
+  const e = new CardEditPage(page);
+  const カード名で商品を検索 = async (): Promise<void> => { await s.open(); await s.ensureDetailVisible(); await s.field("card_name").fill(新名); await s.submitAndWaitForResult(); };
+  let 前の件数 = -1; let 後の件数 = -1; let 後のID: string[] = [];
+  await step(1, async () => { await loginAdmin(page, M1404_RJ_ADMIN); });
+  await step(2, async () => { await カード名で商品を検索(); });
+  await step(3, async () => { 前の件数 = await 該当件数(page); expect(前の件数, "変更前、カード名「新名」で該当する商品が無い").toBe(0); });
+  await step(4, async () => { await list.open(); await list.キーワードで検索する(英名); });
+  await step(5, async () => {
+    const rows = (await list.表示行()).filter((r) => r.カード名.includes(旧名));
+    expect(rows.length, `カード一覧(検索結果)にカード「${旧名}」の行が1件`).toBe(1);
+    await list.カードを開く(rows[0].カードID);
+  });
+  await step(6, async () => {
+    await e.基本情報を入れる({ カード名日: 新名 });
+    const r = await e.登録を押す();
+    expect(r.sent, "登録ボタンで保存の要求が送られた").toBe(true);
+    note(`登録のあとの画面の通知: ${(await e.通知()).join(" / ") || "なし"}`);
+  });
+  await step(7, async () => { await カード名で商品を検索(); 後の件数 = await 該当件数(page); 後のID = await 一覧の商品ID(page); });
+  await expected(async () => {
+    expect.soft(後のID, `商品マスター(検索結果)に表示された商品（商品ID ${商品ID} だけ）`).toEqual([商品ID]);
+    expect.soft(後の件数, "該当件数").toBe(1);
   });
 });

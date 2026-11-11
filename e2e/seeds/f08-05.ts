@@ -260,14 +260,14 @@ for (const [caseNo, 氏名, 住所3] of [["072", "査定一太郎", "PD0805-001�
 // ---- 仮会員設定（共有の設定） ----
 
 /** 共有の設定を書き換えてよいのは、夜に1本だけで流す回（tools/run_shared_solo.sh が E2E_ALLOW_SHARED=1 を付ける）だけ。ほかの共有の環境では止める */
-function 共有の書き換えを許す(対象: string): void {
+export function 共有の書き換えを許す(対象: string): void {
   if (SHARED_ENV && process.env.E2E_ALLOW_SHARED !== "1") {
     throw new Error(`共有の環境では${対象}（共有の設定）を書き換えない。夜に1本だけで流す回でだけ書き換える`);
   }
 }
 
 /** 店舗基本設定の全項目を画面から控え、ケースの終わりに画面で全項目を戻して、同じ値になったことを確かめる登録をする（書き換える前に呼ぶ） */
-async function 基本設定を控えて戻す登録(browser: Browser, 対象: string): Promise<void> {
+export async function 基本設定を控えて戻す登録(browser: Browser, 対象: string): Promise<void> {
   const 控え = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const p = new ShopBasicPage(page);
