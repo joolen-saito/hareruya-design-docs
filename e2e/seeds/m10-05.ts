@@ -15,14 +15,13 @@
  * - 会員・商品のメールアドレス・商品コードには実行の印を付ける。商品名は商品コードと同じ値。
  */
 import { Browser } from "@playwright/test";
-import { BASE_URL, SETUP_ADMIN } from "../config/env";
-import { registerRestore } from "../lib/shared_restore";
+import { BASE_URL } from "../config/env";
 import { rc } from "../lib/run_marker";
 import { defineSeed } from "../lib/seeds";
-import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
+import { Account, hideDebugToolbar } from "../lib/session";
 import { frontLogin } from "../pages/admin/m04_19_order_shortage";
 import { 商品を作って入庫する } from "../pages/admin/f04_setup";
-import { ShopBasicPage, 七つのトグル, 控え } from "../pages/admin/m10_01_shop";
+import { 本店の基本設定を控えて書き換える } from "./shop-restore";
 import { カートに入れる } from "../pages/front/f04_shopping";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { markedMail, 本会員を作る } from "./f06-member";
@@ -44,41 +43,9 @@ const 保存済み = (店名: string, コード: string, 金額: string, 数量:
   "送料無料条件(金額)": 金額, "送料無料条件(数量)": 数量,
 });
 
-async function 本店の基本設定を読む(browser: Browser): Promise<控え> {
-  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    page.setDefaultTimeout(60_000);
-    const p = new ShopBasicPage(page);
-    await p.open();
-    return p.全部読む();
-  });
-}
-/** 控えた全項目の値へ画面から戻す */
-async function 控えへ戻す(browser: Browser, 元: 控え): Promise<void> {
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    page.setDefaultTimeout(60_000);
-    const p = new ShopBasicPage(page);
-    await p.open();
-    await p.全部書く(元);
-    await p.押して保存を確かめる("本店の店舗基本設定を元の値へ戻す");
-  });
-}
-async function 控えと同じか(browser: Browser, 元: 控え): Promise<boolean> {
-  const 今 = await 本店の基本設定を読む(browser);
-  return Object.keys(元).every((k) => 元[k] === 今[k]);
-}
-
-/** 本店の店舗基本設定を正本の値にする。書き換える前に全項目を控えて、戻す手続きを基盤へ登録する */
+/** 本店の店舗基本設定を正本の値にする（トグルはすべて無効）。書き換える前に全項目を控えて、戻す手続きを基盤へ登録する */
 export async function 本店の基本設定を書き換える(browser: Browser, seedId: string, v: 値): Promise<void> {
-  const 元 = await 本店の基本設定を読む(browser);
-  registerRestore(`本店の店舗基本設定（${seedId}）`, 元, () => 控えへ戻す(browser, 元), () => 控えと同じか(browser, 元));
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    page.setDefaultTimeout(60_000);
-    const p = new ShopBasicPage(page);
-    await p.open();
-    for (const [k, val] of Object.entries(v)) await p.入れる(k, val);
-    for (const t of 七つのトグル) await p.トグルを(t, false);
-    await p.押して保存を確かめる(`${seedId} 店舗基本設定の保存`);
-  });
+  await 本店の基本設定を控えて書き換える(browser, seedId, v, false);
 }
 
 // ---- 会員・商品・在庫・カート ----
