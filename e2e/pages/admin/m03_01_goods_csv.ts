@@ -197,15 +197,23 @@ export function buildGoodsCsv(
 /**
  * waitMs を渡すと、取込の結果の画面へ移るまで最大その時間待つ（数千行の取込は保存の結果の既定の待ち時間を超えるため）。
  */
-export async function uploadGoodsCsv(page: Page, csv: Buffer, name: string, waitMs?: number): Promise<void> {
+export async function uploadGoodsCsv(page: Page, csv: Buffer, name: string, waitMs = 180_000): Promise<void> {
   await page.goto(adminUrl("/product/product_goods_csv_upload"));
+  await page.waitForLoadState("load");
   await page.locator("#upload-form input[type=file]").setInputFiles({ name, mimeType: "text/csv", buffer: csv });
-  if (waitMs === undefined) {
-    await page.locator("#upload-button").click();
-    return;
+  // アプリの 7197222c86（2026-11-11「確認モーダルを追加」）から、「CSVファイルをアップロード」は確認モーダル
+  // （#goodsProductCsvUploadConfirmModal）を出し、モーダルの「確定」（#goods-product-csv-upload-confirm）でフォームを送る。
+  // 以前は「アップロード」を押すだけで送られる前提で、モーダルが出たまま送られず「保存の結果が表示されない」で止まっていた
+  // （2026-11-12 開発環境の M07-03 のサプライ品の登録 27件ほか）。モーダルが出ない版（古い環境）でもそのまま進める。
+  const modal = page.locator("#goodsProductCsvUploadConfirmModal");
+  const navigated = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: waitMs }).then(() => "結果" as const);
+  const confirmShown = modal.waitFor({ state: "visible", timeout: waitMs }).then(() => "確認" as const);
+  navigated.catch(() => undefined);
+  confirmShown.catch(() => undefined);
+  await page.locator("#upload-button").click();
+  if ((await Promise.race([navigated, confirmShown])) === "確認") {
+    await page.locator("#goods-product-csv-upload-confirm").click();
+    await navigated;
   }
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: waitMs }),
-    page.locator("#upload-button").click(),
-  ]);
+  await page.waitForLoadState("load");
 }

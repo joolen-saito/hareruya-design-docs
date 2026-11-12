@@ -88,7 +88,12 @@ export class M0703EditPage extends BuyEditPage {
       振込依頼可能: await checked("canTransferRequestFlg"),
       振込失敗: await checked("transferFailedFlg"),
       事業者: issuerLabel,
-      登録番号: norm(await this.page.locator("#edit_basic_info_box .qualified-invoice-issuer-code").first().innerText().catch(() => "")),
+      // 登録番号の欄は、事業者でない買取では画面に無い。無い要素の innerText は試験の時間切れ（30分）まで待ち続けていた
+      // （2026-11-11 開発環境の 062・151 が「Test timeout of 1800000ms」で未判定）ので、有るときだけ読む
+      登録番号: await (async () => {
+        const code = this.page.locator("#edit_basic_info_box .qualified-invoice-issuer-code").first();
+        return (await code.count()) ? norm(await code.innerText({ timeout: OPEN })) : "";
+      })(),
       承諾方法: (await cells("買取の承諾方法")).join(" "),
       買取状況: norm(await this.買取状況の選択().locator("option:checked").innerText()),
     };

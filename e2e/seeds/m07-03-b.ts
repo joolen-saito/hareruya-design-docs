@@ -315,6 +315,10 @@ export function defineBuySeed(seedId: string, v: 買取の作り方, needs: stri
     for (const m of v.読み替え ?? []) issue(`シード作成時の問題: ${m}`);
     const text = seed["状態・属性"] + seed.投入方法;
     for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
+    // シード表が呼び名を書かず「買取ID=7004003」のように決め打ちの ID で書いたケース専用のシード（003・005 など）でも、
+    // ケースの手順は〔買取番号-M0703-NNN〕で開くので、ケース専用のシードはその呼び名で控える（2026-11-11 開発環境で 003・005 が「まだ控えていない」で未判定）
+    const 既定の呼び名 = `〔買取番号-M0703-${v.n}〕`;
+    if (seedId === `S-M07-03-CASE-${v.n}` && !notes.has(既定の呼び名)) notes.set(既定の呼び名, 番号);
     for (const l of new Set(text.match(/〔会員番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
   });
 }

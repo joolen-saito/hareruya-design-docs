@@ -601,9 +601,10 @@ caseTest("IT-M07-03-073", async (ctx) => {
 
 caseTest("IT-M07-03-104", async (ctx) => {
   const { e } = await 実在庫を登録する(ctx, "104", "M0703-104-IND");
-  let m!: { 成功: string[]; エラー: string[] };
-  await ctx.step(4, async () => { m = await e.画面上部のメッセージ(); });
+  let m: { 成功: string[]; エラー: string[] } = { 成功: [], エラー: [] };
+  // 正本の手順は3つ（手順3の登録の送信のあとの画面を、期待結果で見る）。以前は無い手順4で読んでいて未判定になっていた（2026-11-11 開発環境）
   await ctx.expected(async () => {
+    m = await e.画面上部のメッセージ();
     expect.soft(m.エラー.join(" / "), "管理画面上部のメッセージ").toContain("実在庫情報の登録は「査定内容承諾」〜「入庫待ち」のステータスの場合のみ可能です。");
   });
   note(`画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」`);
