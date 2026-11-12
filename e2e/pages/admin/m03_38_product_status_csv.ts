@@ -128,7 +128,8 @@ export class ProductCsvUploadScreen {
     ]);
     let confirmed = false;
     if (outcome === "modal") {
-      const ok = modal.getByRole("button", { name: /^(OK|はい|アップロード|登録|確定)$/ });
+      // 開発環境の商品公開CSVの確認モーダルは「キャンセル」「確認」の2つ（2026-11-13 の IT-F01-02-011 などの失敗時の画面）。「確認」も確定として押す
+      const ok = modal.getByRole("button", { name: /^(OK|はい|確認|アップロード|登録|確定)$/ });
       await expect(ok, "確認モーダルの確定ボタン").toHaveCount(1);
       await ok.click();
       confirmed = true;
