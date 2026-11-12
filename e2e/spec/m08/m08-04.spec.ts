@@ -868,7 +868,16 @@ caseTest("IT-M08-04-081", async ({ page, browser, notes, step, expected }) => {
 // ---- 買取情報・本人確認の連携（RH） ----
 async function 買取を検索する(page: Page, 番号: string): Promise<{ list: BuyListPage; 行: Awaited<ReturnType<BuyListPage["行"]>> }> {
   const list = new BuyListPage(page);
-  await list.open(); await list.買取番号を入れる(String(Number(番号))); await list.検索する();
+  await list.open(); await list.買取番号を入れる(String(Number(番号)));
+  // 画面の初期表示では買取依頼日(From)に約3か月前の日付が入る。シードの買取（依頼日はシード表の 2026-08-03）がその範囲から外れて0件になるため、日付の欄を空にして買取番号だけで探す
+  const 日付 = page.locator('form#search_form input[type="date"]');
+  const 入っていた: string[] = [];
+  for (let i = 0; i < (await 日付.count()); i++) {
+    const v = await 日付.nth(i).inputValue();
+    if (v) { 入っていた.push(`${(await 日付.nth(i).getAttribute("name")) ?? i}=${v}`); await 日付.nth(i).fill(""); }
+  }
+  if (入っていた.length > 0) note(`買取検索の日付の初期値（${入っていた.join("、")}）を空にして、買取番号だけで検索した（シードの買取の依頼日が初期の範囲から外れるため）`);
+  await list.検索する();
   return { list, 行: await list.行() };
 }
 caseTest("IT-M08-04-090", async ({ page, notes, step, expected }) => {
