@@ -9,15 +9,16 @@
 import { Locator, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest } from "../../lib/case";
-import { rc } from "../../lib/run_marker";
 import { NetBuyCartPage } from "../../pages/front/f05_04_net_detail";
 import { ネット買取の検索結果, 一覧の行 } from "../../pages/front/f05_purchase_results";
 import { F0503ページングの商品名, F0503作った, F0503販促バナーの文, f0503商品 } from "../../seeds/f05-03-index";
 import "../../seeds/f05-03"; // ENV・MASTER
 
+const 印 = (正本: string) => F0503作った.名(正本);
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 一覧 = "/ja/purchase/search";
 const 印の注記 = "カテゴリ名・タグ名・商品名・検索語の末尾の「-印」は実行ごとの印（シードが付けた値で開き、入れた）";
+const ページングの印の注記 = "ページング確認カテゴリと121商品（PAGE-001-F0503〜PAGE-121-F0503）の名前の末尾の「-E2E」は、実行をまたいで使い回す決まった印（1度だけ作り、2回目からは作り直さずに使う）";
 
 async function 開く(r: ネット買取の検索結果, path: string): Promise<void> {
   expect(await r.開く(path), "ネット買取商品一覧の応答").toBeLessThan(400);
@@ -31,7 +32,7 @@ async function 読む(r: ネット買取の検索結果, what: string): Promise<
   return rows;
 }
 const 名 = (rows: 一覧の行[]) => rows.map((x) => x.商品名);
-const 行の名 = (rows: 一覧の行[], 正本: string) => rows.find((x) => x.商品名 === rc(正本));
+const 行の名 = (rows: 一覧の行[], 正本: string) => rows.find((x) => x.商品名 === 印(正本));
 
 /** ページ送りの項目を押して、そのページへ移るのを待つ */
 async function ページを押す(r: ネット買取の検索結果, item: Locator, 先: string): Promise<void> {
@@ -73,7 +74,7 @@ caseTest("IT-F05-03-007", async ({ page, step, expected }) => {
   const r = new ネット買取の検索結果(page);
   let pages: string[][] = [];
   let 件数: string | null = null;
-  note(印の注記);
+  note(ページングの印の注記);
   note("各ページの商品は商品名（商品IDの文字列。シードが作った121商品は名前が重ならない）で記録した。ページは上部のページ送りの「次へ」で移った");
   await step(1, async () => { await 開く(r, カテゴリで("ページング確認カテゴリ-007")); 件数 = await r.商品数の値(); });
   await step(2, async () => { pages = await 全ページを読む(r); note(`各ページの商品数: ${pages.map((p) => p.length).join("、")}`); });
@@ -90,7 +91,7 @@ caseTest("IT-F05-03-008", async ({ page, step, expected }) => {
   const r = new ネット買取の検索結果(page);
   let pages: string[][] = [];
   let 既定 = 0;
-  note(印の注記);
+  note(ページングの印の注記);
   note("アドレスの引数 pageSize は、カテゴリの一覧のアドレスの後ろに「?pageSize=50」「?pageSize=0」として付けた");
   await step(1, async () => { await 開く(r, `${カテゴリで("ページング確認カテゴリ-008")}?pageSize=50`); });
   await step(2, async () => { pages = await 全ページを読む(r); note(`pageSize=50 の各ページの商品数: ${pages.map((p) => p.length).join("、")}`); });
@@ -180,7 +181,7 @@ caseTest("IT-F05-03-018", async ({ page, notes, step, expected }) => {
   let rows: 一覧の行[] = [];
   note(印の注記);
   note("表示された商品は、商品名のリンクの商品IDと言語（lang）で記録した。REL-NEW-200-JP-018・REL-NEW-200-EN-018 は同じ商品（〔商品レコードID-F0503-018A〕）の日本語と英語の規格");
-  await step(1, async () => { await 開く(r, 一覧); await r.ヘッダで検索する(rc("F0503-SORT-018")); await r.結果を待つ(); });
+  await step(1, async () => { await 開く(r, 一覧); await r.ヘッダで検索する(印("F0503-SORT-018")); await r.結果を待つ(); });
   await step(2, async () => { rows = await 読む(r, "検索結果"); note(`選ばれている並び順: ${(await r.選ばれている並び順()).join("、")}`); });
   await expected(async () => {
     const A = notes.get("〔商品レコードID-F0503-018A〕");
@@ -200,8 +201,8 @@ caseTest("IT-F05-03-019", async ({ page, step, expected }) => {
   note("左メニューのカテゴリツリーは、ネット買取商品一覧の左の欄のカテゴリ一覧。カテゴリ「F0503色順カテゴリ-019」はサプライ・グッズの子として作った");
   await step(1, async () => {
     await 開く(r, 一覧);
-    const link = page.locator(".p-hareruya-product-list__sidebar a").filter({ hasText: new RegExp(`^\\s*${rc("F0503色順カテゴリ-019")}\\s*$`) });
-    if ((await link.count()) === 0) throw new Error(`左メニューのカテゴリツリーに「${rc("F0503色順カテゴリ-019")}」が無い`);
+    const link = page.locator(".p-hareruya-product-list__sidebar a").filter({ hasText: new RegExp(`^\\s*${印("F0503色順カテゴリ-019")}\\s*$`) });
+    if ((await link.count()) === 0) throw new Error(`左メニューのカテゴリツリーに「${印("F0503色順カテゴリ-019")}」が無い`);
     await link.first().scrollIntoViewIfNeeded().catch(() => undefined);
     await Promise.all([page.waitForURL((u) => u.pathname.includes("/cate/"), { timeout: 120_000}), link.first().click({ noWaitAfter: true })]);
     await r.結果を待つ();
@@ -239,7 +240,7 @@ caseTest("IT-F05-03-024", async ({ page, step, expected }) => {
   const r = new ネット買取の検索結果(page);
   let rows: 一覧の行[] = [];
   note(印の注記);
-  await step(1, async () => { await 開く(r, 一覧); await r.ヘッダで検索する(rc("F0503-ELIGIBILITY-024")); await r.結果を待つ(); });
+  await step(1, async () => { await 開く(r, 一覧); await r.ヘッダで検索する(印("F0503-ELIGIBILITY-024")); await r.結果を待つ(); });
   await step(2, async () => { rows = await 読む(r, "検索結果"); });
   await expected(async () => {
     expect.soft(rows.map((x) => x.商品ID).sort(), "ELIGIBLE-NOSTOCK-024 と ELIGIBLE-STOCK-024 だけが表示された").toEqual([f0503商品("ELIGIBLE-NOSTOCK-024").商品ID, f0503商品("ELIGIBLE-STOCK-024").商品ID].sort());
@@ -252,7 +253,7 @@ caseTest("IT-F05-03-025", async ({ page, step, expected }) => {
   let price = "";
   note(印の注記);
   note("買取価格は「¥900」の形（円の記号と桁区切り）で表示されるので、記号と桁区切りを外した数で比べた");
-  await step(1, async () => { await 開く(r, 一覧); await r.ヘッダで検索する(rc("F0503-PRICE-025")); await r.結果を待つ(); });
+  await step(1, async () => { await 開く(r, 一覧); await r.ヘッダで検索する(印("F0503-PRICE-025")); await r.結果を待つ(); });
   await step(2, async () => { const row = 行の名(await 読む(r, "検索結果"), "PRICE-001-025"); price = row?.買取価格 ?? ""; note(`PRICE-001-025 の買取価格の表示: ${price || "（行が無い）"}`); });
   await expected(async () => {
     expect.soft(price.replace(/[¥,]/g, ""), "PRICE-001-025 に、ECCUBE に登録されている今の買取価格900円が表示された").toBe("900");
@@ -274,7 +275,7 @@ caseTest("IT-F05-03-026", async ({ page, step, expected }) => {
 // ---- 028・029・031（ページ送り） ----
 caseTest("IT-F05-03-028", async ({ page, step, expected }) => {
   const r = new ネット買取の検索結果(page);
-  note(印の注記);
+  note(ページングの印の注記);
   await step(1, async () => { await 開く(r, カテゴリで("ページング確認カテゴリ-028")); });
   await step(2, async () => { await ページを押す(r, r.ページ送りの項目("上部", "3"), "3"); });
   await expected(async () => {
@@ -286,7 +287,7 @@ caseTest("IT-F05-03-028", async ({ page, step, expected }) => {
 
 caseTest("IT-F05-03-029", async ({ page, step, expected }) => {
   const r = new ネット買取の検索結果(page);
-  note(印の注記);
+  note(ページングの印の注記);
   note("手順1の「3ページ目を開く」は、カテゴリの一覧のアドレスに ?pageno=3 を付けて開いた。「<」は上部のページ送りの前へ");
   await step(1, async () => { await 開く(r, `${カテゴリで("ページング確認カテゴリ-029")}?pageno=3`); expect(await r.現在のページ(), "開いたのは3ページ目").toBe("3"); });
   await step(2, async () => { await ページを押す(r, r.上部のページ送り.locator(".p-hareruya-pagination__item--prev"), "2"); });
@@ -298,7 +299,7 @@ caseTest("IT-F05-03-029", async ({ page, step, expected }) => {
 
 caseTest("IT-F05-03-031", async ({ page, step, expected }) => {
   const r = new ネット買取の検索結果(page);
-  note(印の注記);
+  note(ページングの印の注記);
   await step(1, async () => { await 開く(r, カテゴリで("ページング確認カテゴリ-031")); });
   await step(2, async () => { await ページを押す(r, r.ページ送りの項目("下部", "2"), "2"); });
   await expected(async () => {
@@ -540,8 +541,8 @@ function タグのケース(no: string, タグ数: 1 | 2, TARGET: boolean) {
         expect.soft(説明, `説明文「F0503-CB${no}-DESC-A」が表示されない`).not.toContain(`F0503-CB${no}-DESC-A`);
         expect.soft(説明, `説明文「F0503-CB${no}-DESC-B」が表示されない`).not.toContain(`F0503-CB${no}-DESC-B`);
       }
-      expect.soft(名(rows), `商品一覧に「F0503-CB${no}-BASE」が表示された`).toContain(rc(`F0503-CB${no}-BASE`));
-      if (TARGET) expect.soft(名(rows), `商品一覧に「F0503-CB${no}-TARGET」が表示されない`).not.toContain(rc(`F0503-CB${no}-TARGET`));
+      expect.soft(名(rows), `商品一覧に「F0503-CB${no}-BASE」が表示された`).toContain(印(`F0503-CB${no}-BASE`));
+      if (TARGET) expect.soft(名(rows), `商品一覧に「F0503-CB${no}-TARGET」が表示されない`).not.toContain(印(`F0503-CB${no}-TARGET`));
     });
   };
 }
@@ -568,7 +569,7 @@ caseTest("IT-F05-03-065", async ({ page, step, expected }) => {
   await expected(async () => {
     await expect.soft(page.locator("#purchase-search-form"), "検索フォームが表示されている").toBeVisible();
     expect.soft(await r.行.count(), "商品一覧（行）が表示されない").toBe(0);
-    expect.soft(((await page.locator("body").textContent()) ?? ""), `商品「F0503-CB065-BASE」が表示されない`).not.toContain(rc("F0503-CB065-BASE"));
+    expect.soft(((await page.locator("body").textContent()) ?? ""), `商品「F0503-CB065-BASE」が表示されない`).not.toContain(印("F0503-CB065-BASE"));
     expect.soft(((await page.locator("body").textContent()) ?? ""), "説明文「F0503-CB065-DESC-A」が表示されない").not.toContain("F0503-CB065-DESC-A");
   });
 });
