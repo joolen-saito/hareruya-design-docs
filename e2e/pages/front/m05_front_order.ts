@@ -80,7 +80,20 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
   await page.waitForLoadState("load");
   const toShopping = page.locator("a.p-hareruya-cart__checkout-btn");
   await expect(toShopping, `${what}: カートの「購入手続きへ」`).toHaveCount(1);
-  await Promise.all([page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded" }), toShopping.click({ noWaitAfter: true })]);
+  // 「購入手続きへ」はカートのロック（/cart/buystep/…）を経てご注文手続きへ移る。購入フローの警告があるとカートへ戻される（お知らせが出ないこともある）ので、
+  // その応答を読んで、戻されたら60秒待たずにその旨で止める（2026-11-13 の IT-F06-06-005・006 は waitForURL の時間切れだけが残った）
+  const buystep = page.waitForResponse((r) => /\/cart\/buystep\//.test(new URL(r.url()).pathname), { timeout: 60_000 });
+  const toShoppingUrl = page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded", timeout: 60_000 });
+  buystep.catch(() => undefined); toShoppingUrl.catch(() => undefined);
+  await toShopping.click({ noWaitAfter: true });
+  const bs = await Promise.race([buystep, toShoppingUrl.then(() => null)]);
+  const 戻り先 = bs?.headers()["location"] ?? "";
+  if (bs && bs.status() >= 300 && bs.status() < 400 && /\/cart\/?$/.test(new URL(戻り先, page.url()).pathname)) {
+    await page.waitForURL(/\/cart\/?$/, { waitUntil: "load" }).catch(() => undefined);
+    const msgs = (await page.locator(".p-hareruya-message-box, .ec-alert-warning, .alert, [role=alert]").allTextContents()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    throw new Error(`${what}: カートの「購入手続きへ」でカートへ戻された（購入フローの警告。${msgs.join(" / ") || "画面にお知らせなし"}）`);
+  }
+  await toShoppingUrl;
   await page.waitForLoadState("load");
 
   if (除外されない配送) {
