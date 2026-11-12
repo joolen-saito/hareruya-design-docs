@@ -37,6 +37,24 @@ export class DeckTopPage {
     return (await 文(this.メタゲームの区画.locator(".deckSearch-top__metagame-title"))).map((t) => t.replace(/メタゲーム.*$/, ""));
   }
 
+  /** フォーマット名の区画の見出し（区画の上の「<フォーマット名>メタゲーム」の行） */
+  区画の見出し(フォーマット名: string): Locator { return this.区画(フォーマット名).locator(".deckSearch-top__metagame-title"); }
+
+  /**
+   * フォーマット名の区画が、メタゲームの区画の並びの上から何番目か（1から。区画が1つに定まらなければ 0）。
+   * その区画の見出しだけを読む（エビデンスの赤枠が、確かめた区画の見出しだけに付く。区画のフォーマット名() は全部の見出しを読むので、全部に枠が付いた）。
+   */
+  async 区画の順番(フォーマット名: string): Promise<number> {
+    const head = this.区画の見出し(フォーマット名);
+    if ((await head.count()) !== 1) return 0;
+    return head.evaluate((el) => {
+      const w = el.closest(".deckSearch-top__metagame__wrapper");
+      const p = w?.parentElement;
+      if (!w || !p) return 0;
+      return [...p.children].filter((c) => c.matches(".deckSearch-top__metagame__wrapper")).indexOf(w) + 1;
+    });
+  }
+
   /** 区画に示されたアーキタイプ（上から順の、名前とデッキ数の文） */
   async アーキタイプ(フォーマット名: string): Promise<{ 名前: string; デッキ数: string }[]> {
     const items = this.区画(フォーマット名).locator("a.deckSearch-top__archetype__link");
