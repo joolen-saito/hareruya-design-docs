@@ -28,7 +28,7 @@ import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 管理者ID } from "../db/member";
 import { テンプレートを足す, テンプレートを消す as 足した行を消す, テンプレートがあるか as 足した行がある, 使われている番号, 自動送信の既存 } from "../db/m10_08_mail";
-import { テンプレートがある, 作ったテンプレートを消す, 更新日時を書く, 更新者を外す, 配信履歴の件数 } from "../db/m10_09_mail";
+import { テンプレートがある, 作ったテンプレートを消す, 手動メールの配信履歴, 更新日時を書く, 更新者を外す, 配信履歴の件名を書く, 配信履歴の件数 } from "../db/m10_09_mail";
 import { 受注IDの } from "../db/m05_09";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
@@ -38,7 +38,7 @@ import { defineSeed } from "./current_seed";
 import { markedMail, 本会員を作る } from "./f06-member";
 import { 商品を作って入庫する } from "../pages/admin/f04_setup";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
-import { メンバーを削除する } from "../pages/admin/m05_20_standby";
+import { メンバーの編集可能店舗を外す, メンバーを削除する } from "../pages/admin/m05_20_standby";
 import { CustomerManualMailPage } from "../pages/admin/m08_08_manual_mail";
 import { テンプレートを新規作成する } from "../pages/admin/m10_09_mall_mail";
 import { createMember, expectMember, MemberInput } from "../pages/admin/member";
@@ -210,10 +210,15 @@ async function 退任した担当者で作る(browser: Browser, seedId: string, 
   const account: Account = { loginId: `m1009-former${n}-${RUN_MARK.toLowerCase()}`, password: `Passw0rd!Former${n}` };
   const 管理者 = await 管理者を用意する(browser, account, 名前);
   const id = (await 画面で作る(browser, seedId, account, [定め])).get(定め.名前)!;
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await メンバーを削除する(page, 管理者); });
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    // 編集可能店舗のあるメンバーはアプリが削除できない（pages/admin/m05_20_standby.ts の メンバーの編集可能店舗を外す）ので、先に外す
+    await メンバーの編集可能店舗を外す(page, 管理者);
+    await メンバーを削除する(page, 管理者);
+  });
   if (管理者ID(account.loginId)) throw new Error(`${seedId}: 管理者「${名前}」（管理者ID ${管理者}）をメンバー管理で削除したが、まだいる`);
   更新日時を書く(seedId, id, "2026-07-15 14:30:00+09");
-  reportSeedIssue(seedId, `削除済み担当者は、印つきの管理者「${名前}」（管理者ID ${管理者}。正本の 80090${n.slice(1)} の代わり）をメンバー登録で作り、その管理者でテンプレートを作ってから、メンバー管理で削除した。最終更新日時は DB で 2026-07-15 14:30（日本時間）に書き換えた（E2E が作った行だけ）`);
+  reportSeedIssue(seedId, `削除済み担当者は、印つきの管理者「${名前}」（管理者ID ${管理者}。正本の 80090${n.slice(1)} の代わり）をメンバー登録で作り、その管理者でテンプレートを作ってから、メンバー管理で削除した（編集可能店舗のあるメンバーはアプリが「関連するデータがあるため…削除できませんでした」で削除できないため、削除の前にメンバー編集で編集可能店舗を外した。アプリの不具合の候補）。最終更新日時は DB で 2026-07-15 14:30（日本時間）に書き換えた（E2E が作った行だけ）`);
   return { id, 名前 };
 }
 defineSeed("S-M10-09-HIST-DELETED-021", async ({ browser, seed }) => {
@@ -277,7 +282,14 @@ defineSeed("S-M10-09-L-MEM-030", { needs: ["S-M10-09-L-ADM", "S-M10-09-L-TPL-030
     if (!(await m.確認画面か())) throw new Error(`${id}: 手動メール通知の確認画面へ移らない（応答 ${st}。お知らせ: ${(await m.お知らせ()).join(" / ")}）`);
     await m.送信を押す();
   });
+  // アプリは手動メールの履歴の件名を「[店名] 送信時件名-002」で残す（2026-11-13 の IT-M10-09-030 は完全一致で数えて 0 件で止まっていた）。
+  // シード表は送信時の件名「送信時件名-002」の履歴を DB で入れると定めるので、送って作った履歴の件名を、その値に DB で直す（E2E の会員の行だけ）
+  const 送った = 手動メールの配信履歴(会員ID, tpl, "送信時件名-002");
+  if (送った.length !== 1) throw new Error(`${id}: 会員 ${会員ID} への「送信時件名-002」の配信履歴が ${送った.length} 件（1件のはず。件名: ${送った.map((r) => r.件名).join(" / ") || "なし"}）`);
+  const 送った件名 = 送った[0].件名;
+  if (送った件名 !== "送信時件名-002") 配信履歴の件名を書く(`${id}: 送って作った配信履歴の件名をシード表の値にする`, 送った[0].id, "送信時件名-002");
   const n = 配信履歴の件数(会員ID, tpl, "送信時件名-002");
   if (n !== 1) throw new Error(`${id}: 会員 ${会員ID} への「送信時件名-002」の配信履歴が ${n} 件（1件のはず）`);
-  reportSeedIssue(id, `印つきの会員（${markedMail(前半)}）をフロントの会員登録で作り、メール配信履歴は DB で入れず、会員への手動メール通知の画面から「${印の名前("連携テンプレート-002")}」を選んで件名「送信時件名-002」・本文「送信時本文-002」で送って作った（処理日は送った日。正本の 2026/09/03 ではない）。送ったメールは開発環境のメールの受け口に届く`);
+  reportSeedIssue(id, `印つきの会員（${markedMail(前半)}）をフロントの会員登録で作り、メール配信履歴は DB で入れず、会員への手動メール通知の画面から「${印の名前("連携テンプレート-002")}」を選んで件名「送信時件名-002」・本文「送信時本文-002」で送って作った（処理日は送った日。正本の 2026/09/03 ではない）。` +
+    (送った件名 !== "送信時件名-002" ? `アプリは履歴の件名を「${送った件名}」で残すため、シード表の送信時の件名「送信時件名-002」に DB で直した（配信履歴ID ${送った[0].id}）。` : "") + "送ったメールは開発環境のメールの受け口に届く");
 });

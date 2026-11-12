@@ -201,7 +201,35 @@ export async function メンバーを削除する(page: Page, 管理者ID: strin
   await expect(ok).toBeVisible();
   await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), ok.click()]);
   await page.waitForLoadState("load");
+  // 断られたとき（「関連するデータがあるため「…」を削除できませんでした」）は、その文で止める（成功の帯を待って時間切れにしない）
+  const refused = page.locator(".alert-danger", { hasText: "削除できません" });
+  if (await refused.count()) throw new Error(`メンバー（管理者ID ${管理者ID}）の削除を画面が断った: ${(await refused.first().innerText()).replace(/\s+/g, " ").trim()}`);
   await expect(page.locator(".alert-success"), "メンバー削除の結果").toBeVisible();
+}
+
+/**
+ * メンバー編集画面で、編集可能店舗をすべて外して保存する。
+ * アプリのメンバー削除は、編集可能店舗の行（dtb_member_base_info。外部キーに削除時の指定が無い）を消さずにメンバーを消そうとするため、
+ * 編集可能店舗のあるメンバーは「関連するデータがあるため…削除できませんでした」で削除できない（開発環境 2026-11-13 の IT-M10-09-021・035。
+ * ec-cube-enterprise origin/develop の MemberRepository::delete・Entity/MemberBaseInfo.php）。削除の前にこれで外す
+ */
+export async function メンバーの編集可能店舗を外す(page: Page, 管理者ID: string): Promise<void> {
+  const res = await page.goto(adminUrl(`/setting/system/member/${管理者ID}/edit`));
+  if (!res || !res.ok()) throw new Error(`メンバー編集画面を開けない（管理者ID ${管理者ID}・応答 ${res?.status() ?? "なし"}）`);
+  const 編集可能店舗 = page.locator('[name="admin_member[editableBaseInfos][]"]');
+  await expect(編集可能店舗, "メンバー編集画面の「編集可能店舗」").toHaveCount(1);
+  await 編集可能店舗.selectOption([]);
+  // デフォルト検索表示店舗の選択肢は編集可能店舗に連動するので、未選択にする
+  const デフォルト = page.locator('[name="admin_member[defaultSearchBaseInfo]"]');
+  if (await デフォルト.locator('option[value=""]').count()) await デフォルト.selectOption({ value: "" });
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
+    page.getByRole("button", { name: "登録", exact: true }).click({ noWaitAfter: true }),
+  ]);
+  await page.waitForLoadState("load");
+  await expect(page.locator(".alert-success"), "編集可能店舗を外したメンバーの保存の結果").toBeVisible();
+  const 残り = await page.locator('[name="admin_member[editableBaseInfos][]"] option:checked').allInnerTexts();
+  if (残り.length) throw new Error(`メンバー（管理者ID ${管理者ID}）の編集可能店舗を外して保存したが、まだ残っている（${残り.join("、")}）`);
 }
 
 /** 受注情報検索 一覧(検索入力)で、店舗に全店を選び、注文番号を入れて（対応状況はすべて選んで）検索する */
