@@ -359,6 +359,14 @@ export default class EvidenceReporter implements Reporter {
       自動判定 = "不合格"; 落ちた場面 = "期待結果";
     } else { 自動判定 = "未判定"; 落ちた場面 = cursor === 0 ? "手順1の前（ログイン・画面を開く など）" : `手順${cursor}のあと`; }
     if (result.status === "timedOut" && 自動判定 === "不合格") 自動判定 = "未判定"; // 時間切れは環境の遅さのことが多い。人が判定する
+    // 手順の中の操作（click・goto・waitForNavigation など）の時間切れは、期待の不一致ではない。アプリの不合格として数えず人が判定する
+    // （2026-11-13 不合格の見直しで、こうした「止まった」不合格が46件あり、誤った起票の元になっていた）
+    if (自動判定 === "不合格" && failedScene && failedScene.種類 === "手順") {
+      const msg = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/TimeoutError|Timeout \d+ms exceeded|Target page, context or browser has been closed/.test(msg) && !/expect\(/.test(msg)) {
+        自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（操作の時間切れ）`;
+      }
+    }
     const 時間切れ = result.status === "timedOut";
 
     const 実際の状態 = summarize(自動判定, 落ちた場面, checks, scenes, result.errors.map((e) => clean(e.message ?? e.value ?? "")), pick0(result));
