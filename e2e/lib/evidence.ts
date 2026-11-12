@@ -16,6 +16,8 @@
  * 環境変数
  *   E2E_EVIDENCE=full（既定）  ページ全体を撮る。縦に長すぎる画面（E2E_EVIDENCE_MAX_HEIGHT、既定 8000px 超）は見えている範囲だけ
  *   E2E_EVIDENCE=viewport       見えている範囲だけ撮る
+ *   見えている範囲を撮るときも、確かめた要素が画面の外にあれば、写る位置まで画面を動かして撮る（縦に散らばっていれば全部が入る範囲を撮る）。
+ *   撮ったらスクロールの位置は元に戻す（lib/annotate.ts の fit）。
  *   E2E_EVIDENCE=off            撮らない（キャプチャが動きに影響していないかを切り分けるとき）
  *   E2E_EVIDENCE_FORMAT=png（既定）| jpeg
  *   E2E_ANNOTATE=0              確かめた所の赤い枠・文字を書かず、撮る前に画面を整えもしない（lib/annotate.ts。既定は書く）
@@ -90,14 +92,16 @@ export class EvidenceCamera {
           const tall = full;
           if (pr) full = pr.full;
           if (tall && !full) annotateNote = "画面を覆う表示（ダイアログ・モーダル）が開いているので、見えている範囲を撮った";
-          await p.screenshot({ path: file, fullPage: full, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
+          // 確かめた所が縦に散らばっていて見えている範囲に入らないときは、全部が入る範囲を撮る（lib/annotate.ts の fit）
+          const clip = pr?.clip;
+          await p.screenshot({ path: file, fullPage: full || !!clip, clip, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
           shot = true;
         } finally {
           if (pr) annotateNote = [annotateNote, await finishShot(pr, shot ? file : undefined, FORMAT)].filter(Boolean).join("／") || undefined;
         }
         await this.info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
         await this.info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
-        const longNote = MODE === "full" && height > MAX_HEIGHT ? `画面が縦に長い（${MAX_HEIGHT}px 超）ので、見えている範囲だけ撮った` : undefined;
+        const longNote = MODE === "full" && height > MAX_HEIGHT ? `画面が縦に長い（${MAX_HEIGHT}px 超）ので、${pr?.clip ? "確かめた所が入る範囲" : "見えている範囲"}だけ撮った` : undefined;
         const note = [longNote, annotateNote].filter(Boolean).join("／");
         if (note) await this.info.attach(`${name}:注記`, { body: note, contentType: "text/plain" });
       } catch (e) {

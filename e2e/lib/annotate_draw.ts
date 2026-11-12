@@ -5,6 +5,7 @@
  *
  *   prepareInPage / restoreInPage   撮る直前に画面を整え（デバッグの表示を隠す、全体を撮るときは固定の表示を外し、
  *                                   見えていない部品が撮影中に写り込まないようにする）、撮ったら元に戻す。ケースの画面で動く。
+ *   scrollInPage                    見えている範囲を撮るときに、確かめた要素が写る位置まで画面を動かす（restoreInPage で戻す）
  *   rectsOfElements                 確かめた要素の位置（画面の座標。iframe の中なら外の画面の座標に直す）
  *   findByValue                     画面の要素でない確かめの値を、画面の中でただ1つの要素として探す
  *   renderComposite                 撮った画像に、赤い枠・赤い文字・上の帯を重ねる。別の作業用の画面で動く（ケースの画面には描かない）
@@ -29,6 +30,8 @@ export type PrepareOpts = {
 
 export type PrepareResult = {
   sx: number; sy: number; dpr: number; vw: number; vh: number;
+  /** 文書の幅・高さ（撮る範囲を決めるため） */
+  docW: number; docH: number;
   /** 画面を覆う大きな固定の表示（開いたダイアログ・モーダル）があるので、全体でなく見えている範囲を撮る */
   forceViewport: boolean;
   /** 隠したもの（エビデンスの注記用） */
@@ -54,6 +57,8 @@ export function prepareInPage(o: PrepareOpts): PrepareResult {
     for (const x of w.__e2eShot.saved.reverse()) back(x);
     for (const sh of (w.__e2eShot as { sheets?: CSSStyleSheet[] }).sheets ?? []) sh.disabled = false;
     w.__e2eShot.style?.remove();
+    const sc = (w.__e2eShot as { scroll?: { x: number; y: number } }).scroll;
+    if (sc) window.scrollTo({ left: sc.x, top: sc.y, behavior: "instant" as ScrollBehavior });
   }
   const st: { style?: HTMLStyleElement; saved: Saved[] } = { saved: [] };
   w.__e2eShot = st;
@@ -162,11 +167,24 @@ export function prepareInPage(o: PrepareOpts): PrepareResult {
     const hitp = o.leakPatterns.find((x) => t.includes(x));
     if (hitp && n.parentElement && visible(n.parentElement)) leak = hitp;
   }
-  return { sx: scrollX, sy: scrollY, dpr: devicePixelRatio || 1, vw, vh, forceViewport, hidden: [...new Set(hidden)], leak };
+  const docW = Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0);
+  const docH = Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0);
+  return { sx: scrollX, sy: scrollY, dpr: devicePixelRatio || 1, vw, vh, docW, docH, forceViewport, hidden: [...new Set(hidden)], leak };
+}
+
+/**
+ * 見えている範囲を撮るときに、確かめた要素が画面の外にあれば、画面を動かす（prepareInPage のあとに呼ぶ）。
+ * 元の位置は控えて、restoreInPage で戻す。なめらかに動かす指定（scroll-behavior: smooth）があっても、すぐに動かす。
+ */
+export function scrollInPage(o: { x: number; y: number }): { sx: number; sy: number } {
+  const w = window as unknown as { __e2eShot?: { scroll?: { x: number; y: number } } };
+  if (w.__e2eShot && !w.__e2eShot.scroll) w.__e2eShot.scroll = { x: scrollX, y: scrollY };
+  window.scrollTo({ left: o.x, top: o.y, behavior: "instant" as ScrollBehavior });
+  return { sx: scrollX, sy: scrollY };
 }
 
 export function restoreInPage(): void {
-  const w = window as unknown as { __e2eShot?: { style?: HTMLStyleElement; saved: { el: HTMLElement; css: string | null }[]; sheets?: CSSStyleSheet[] } };
+  const w = window as unknown as { __e2eShot?: { style?: HTMLStyleElement; saved: { el: HTMLElement; css: string | null }[]; sheets?: CSSStyleSheet[]; scroll?: { x: number; y: number } } };
   const st = w.__e2eShot;
   if (!st) return;
   for (const sh of st.sheets ?? []) sh.disabled = false;
@@ -174,6 +192,8 @@ export function restoreInPage(): void {
   // Chromium は element.style で変えた style 属性を遅れて書き戻すので、読んで書き戻しを済ませてから消す（そうしないと style="" が残る）
   for (const x of st.saved.reverse()) { x.el.getAttribute("style"); if (x.css === null) x.el.removeAttribute("style"); else x.el.setAttribute("style", x.css); }
   st.style?.remove();
+  // 確かめた要素を写すために動かした画面の位置を戻す（scrollInPage）
+  if (st.scroll) window.scrollTo({ left: st.scroll.x, top: st.scroll.y, behavior: "instant" as ScrollBehavior });
   delete w.__e2eShot;
 }
 
@@ -198,11 +218,13 @@ export function settledInPage(o: { loading: string[]; ignore: string[] }): boole
   return true;
 }
 
-export type ElementInfo = { rects: (Rect | null)[]; cross: boolean; options?: { texts: string[]; selected: string[] } };
+/** fixed: 要素が固定の表示（position: fixed・sticky）の中にあるか（rects と同じ並び。画面を動かしても位置が変わらない） */
+export type ElementInfo = { rects: (Rect | null)[]; cross: boolean; fixed?: boolean[]; options?: { texts: string[]; selected: string[] } };
 
 /** 確かめた要素の位置（いまの画面の座標）。見えない要素は null。iframe が別の出どころで座標を直せないときは cross */
 export function rectsOfElements(els: Element[]): ElementInfo {
   const out: (Rect | null)[] = [];
+  const fixed: boolean[] = [];
   let cross = false;
   let options: ElementInfo["options"];
   for (const e0 of els.slice(0, 30)) {
@@ -214,6 +236,9 @@ export function rectsOfElements(els: Element[]): ElementInfo {
     }
     const cs = getComputedStyle(e);
     const r = e.getBoundingClientRect();
+    let fx = false;
+    for (let a: Element | null = e; a && !fx; a = a.parentElement) { const p = getComputedStyle(a).position; fx = p === "fixed" || p === "sticky"; }
+    fixed.push(fx);
     if (cs.display === "none" || cs.visibility === "hidden" || r.width < 1 || r.height < 1) { out.push(null); continue; }
     let x1 = r.left, y1 = r.top, x2 = r.right, y2 = r.bottom;
     // はみ出しを隠す枠（overflow）の外は見えないので切る
@@ -244,7 +269,7 @@ export function rectsOfElements(els: Element[]): ElementInfo {
     }
     out.push({ x: x1 + ox, y: y1 + oy, w: x2 - x1, h: y2 - y1 });
   }
-  return { rects: out, cross, options };
+  return { rects: out, cross, fixed, options };
 }
 
 export type ValuePred = { kind: "eq" | "inc"; s: string } | { kind: "options"; items: string[] };

@@ -9,8 +9,10 @@
  *      - フロントの詳細検索のパネル（開いていないのに、全体を撮ると半透明で写る）を写さない。本当に開いたパネルはそのまま写す。
  *      - 全体を撮るときは、固定の表示（ヘッダー・メニュー・画面下の操作バー）をページの頭・終わりに置き直す
  *        （撮る間だけ。途中に貼り付いて値を隠さない）。画面を覆うモーダルが開いているときは、見えている範囲を撮る。
+ *      - 見えている範囲を撮るとき（E2E_EVIDENCE=viewport・縦に長すぎる画面）は、確かめた要素がすべて写る範囲を決める（fit）。
+ *        見えている範囲に入る大きさなら画面を動かし（要素が1つなら scrollIntoView と同じ）、縦に散らばっていれば全部が入る範囲を撮る（clip）。
  *      - 確かめた要素の位置を測る。
- *   3. 撮ったあと（finishShot）: 画面を必ず元に戻し、撮った画像に印を重ねて、同じファイルに書き直す。
+ *   3. 撮ったあと（finishShot）: 画面を必ず元に戻し（動かしたスクロールの位置も）、撮った画像に印を重ねて、同じファイルに書き直す。
  *      印は別の作業用の画面（同じブラウザの別のコンテキスト）で描く。ケースの画面には描かない。
  *
  * 画像に書くもの
@@ -33,7 +35,7 @@ import type { Check } from "./evidence_expect";
 import { actualText, CheckInfo, expectationText, Origin, originOf, valueText } from "./annotate_text";
 import {
   BandLine, ElementInfo, findByValue, FramePlan, prepareInPage, PrepareResult, Rect, rectsOfElements, renderComposite,
-  restoreInPage, settledInPage, ValuePred,
+  restoreInPage, scrollInPage, settledInPage, ValuePred,
 } from "./annotate_draw";
 
 export const ANNOTATE = !/^(0|off|false|no)$/i.test((process.env.E2E_ANNOTATE ?? "").trim());
@@ -78,6 +80,10 @@ export const LOADING_SELECTORS = [
 
 const WAIT_NETWORK_MS = Number(process.env.E2E_ANNOTATE_WAIT_MS || 3000);
 const WAIT_LOADING_MS = Number(process.env.E2E_ANNOTATE_WAIT_LOADING_MS || 5000);
+/** 全体を撮る高さの上限（lib/evidence.ts と同じ）。確かめた所が縦に散らばっているときに撮る範囲（clip）も、この高さまで */
+const MAX_HEIGHT = Number(process.env.E2E_EVIDENCE_MAX_HEIGHT || 8000);
+/** 確かめた所のまわりに残す余白（px） */
+const FIT_MARGIN = 80;
 
 // ---------------------------------------------------------------------------------------------
 // 確かめの記録（lib/evidence_expect.ts から）
@@ -364,6 +370,10 @@ export type Prepared = {
   page: Page;
   /** 全体を撮ってよいか（画面を覆うモーダルがあれば false） */
   full: boolean;
+  /** 撮る範囲（文書の座標）。確かめた所が縦に散らばっていて見えている範囲に入らないとき。あれば fullPage と一緒に渡す */
+  clip?: { x: number; y: number; width: number; height: number };
+  /** 確かめた所を写すために画面を動かした（撮ったら restoreInPage で戻す） */
+  scrolled?: boolean;
   frames: FramePlan[];
   band: BandLine[];
   dpr: number;
@@ -421,7 +431,10 @@ export async function prepareShot(page: Page, sm: ShotMarks, isMain: boolean, fu
     return pr;
   }
   try {
-    await measure(pr, page, sm, isMain, env);
+    if (env.forceViewport) pr.full = false;
+    // 見えている範囲を撮るときは、確かめた所がすべて写る範囲を先に決める（画面を動かす、または撮る範囲を決める）
+    const fitted = pr.full ? env : await fit(pr, page, sm, isMain, env);
+    await measure(pr, page, sm, isMain, fitted);
   } catch (e) {
     // 測れなくても、画面は finishShot で必ず元に戻す（ここで投げると戻せない）
     pr.frames = [];
@@ -431,14 +444,16 @@ export async function prepareShot(page: Page, sm: ShotMarks, isMain: boolean, fu
   return pr;
 }
 
-async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean, env: PrepareResult): Promise<void> {
-  const mine = sm.marks.filter((m) => (m.target.kind === "value" ? isMain : m.target.page === page || (isMain && m.target.page.isClosed())));
+/** この画面で書く印 */
+function marksOf(page: Page, sm: ShotMarks, isMain: boolean): Mark[] {
+  return sm.marks.filter((m) => (m.target.kind === "value" ? isMain : m.target.page === page || (isMain && m.target.page.isClosed())));
+}
+
+type ValueMark = Mark & { target: { kind: "value"; preds: ValuePred[] } };
+
+/** 確かめた要素と、値を表示している要素の位置（いまの画面の座標） */
+async function locate(page: Page, mine: Mark[]): Promise<{ infos: Map<Mark, ElementInfo | undefined>; valueMarks: ValueMark[]; found: ({ rect: Rect; options?: { texts: string[]; selected: string[] } } | null)[] }> {
   const infos = new Map<Mark, ElementInfo | undefined>();
-  pr.dpr = env.dpr;
-  if (env.forceViewport) pr.full = false;
-  // 位置は、撮る画像の座標（全体なら文書の頭から、見えている範囲なら画面の左上から）
-  const ox = pr.full ? env.sx : 0, oy = pr.full ? env.sy : 0;
-  const inShot = (r: Rect) => pr.full || (r.x + r.w > 0 && r.y + r.h > 0 && r.x < env.vw && r.y < env.vh);
   for (const m of mine) {
     if (m.target.kind === "locator" && m.target.page === page) {
       let info = await withTimeout(m.target.locator.evaluateAll(rectsOfElements), 3000);
@@ -455,6 +470,81 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
       infos.set(m, info);
     }
   }
+  const valueMarks = mine.filter((m) => m.target.kind === "value" && m.target.preds.length) as ValueMark[];
+  const found = valueMarks.length ? (await withTimeout(page.evaluate(findByValue, valueMarks.map((m) => m.target.preds[0])), 5000)) ?? [] : [];
+  return { infos, valueMarks, found };
+}
+
+/**
+ * 見えている範囲を撮るとき（E2E_EVIDENCE=viewport・縦に長すぎる画面）に、確かめた所がすべて写るようにする。
+ * - 見えている範囲に入る大きさなら、その真ん中に来るように画面を動かす（要素が1つなら scrollIntoView と同じ）。
+ * - 縦に散らばっていて入らなければ、全部が入る範囲（上限 MAX_HEIGHT）を撮る（fullPage と clip。固定の表示は全体を撮るときと同じに整える）。
+ * - 画面を覆うモーダルが開いているときは動かさない（確かめた所はモーダルの中にあり、裏の画面を動かしても変わらない）。
+ * 動かした位置は finishShot（restoreInPage）で戻す。戻り値は、測り直すときに使う画面の様子。
+ */
+async function fit(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean, env: PrepareResult): Promise<PrepareResult> {
+  if (env.forceViewport) return env;
+  const mine = marksOf(page, sm, isMain).filter((m) => m.target.kind !== "page" && (m.target.kind === "value" || m.target.page === page));
+  if (!mine.length) return env;
+  const { infos, valueMarks, found } = await locate(page, mine);
+  // 画面を動かすと位置が変わる要素だけ（固定の表示の中の要素は、いつも見えている）
+  const rects: Rect[] = [];
+  for (const info of infos.values()) (info?.rects ?? []).forEach((r, i) => { if (r && !info?.fixed?.[i]) rects.push(r); });
+  valueMarks.forEach((_, i) => { const h = found[i]; if (h) rects.push(h.rect); });
+  if (!rects.length) return env;
+  const inView = (r: Rect) => r.y >= 0 && r.y + r.h <= env.vh && r.x + r.w > 0 && r.x < env.vw;
+  if (rects.every(inView)) return env;
+  // 文書の座標での、全部を囲む範囲
+  const top = Math.min(...rects.map((r) => r.y)) + env.sy, bottom = Math.max(...rects.map((r) => r.y + r.h)) + env.sy;
+  const left = Math.min(...rects.map((r) => r.x)) + env.sx, right = Math.max(...rects.map((r) => r.x + r.w)) + env.sx;
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  if (bottom - top + FIT_MARGIN * 2 <= env.vh) {
+    const y = clamp(Math.round((top + bottom) / 2 - env.vh / 2), 0, Math.max(0, env.docH - env.vh));
+    const x = right - left <= env.vw && (left < env.sx || right > env.sx + env.vw) ? clamp(Math.round((left + right) / 2 - env.vw / 2), 0, Math.max(0, env.docW - env.vw)) : env.sx;
+    const moved = await withTimeout(page.evaluate(scrollInPage, { x, y }), 3000);
+    if (!moved) { pr.notes.push("確かめた所まで画面を動かせなかった（そのまま撮った）"); return env; }
+    if (moved.sx === env.sx && moved.sy === env.sy) { pr.notes.push("確かめた所まで画面を動かせなかった（画面の中の枠でスクロールする作り など。そのまま撮った）"); return env; }
+    pr.scrolled = true;
+    pr.notes.push("確かめた所が見えている範囲の外にあったので、画面を動かして撮った（撮ったあと元の位置に戻した）");
+    // 動かして見えた画像（遅れて読む画像 など）を、上限つきで待つ
+    await withTimeout(page.waitForFunction(settledInPage, { loading: LOADING_SELECTORS, ignore: DEBUG_SELECTORS }, { timeout: 2000, polling: 200 }), 2500);
+    return { ...env, sx: moved.sx, sy: moved.sy };
+  }
+  // 縦に散らばっている: 全体を撮るときと同じに画面を整え直して、全部が入る範囲を撮る
+  await withTimeout(page.evaluate(restoreInPage), 5000);
+  const env2 = await withTimeout(page.evaluate(prepareInPage, { full: true, debugSelectors: DEBUG_SELECTORS, debugTexts: DEBUG_TEXTS, css: SHOT_CSS, leakPatterns: LEAK_PATTERNS, afterToolbarTexts: AFTER_TOOLBAR_TEXTS }), 5000) as PrepareResult | undefined;
+  if (!env2 || env2.forceViewport || env2.leak) {
+    // 整え直せない・モーダルが開いている: 見えている範囲を撮る形に戻す
+    await withTimeout(page.evaluate(restoreInPage), 5000);
+    const env3 = await withTimeout(page.evaluate(prepareInPage, { full: false, debugSelectors: DEBUG_SELECTORS, debugTexts: DEBUG_TEXTS, css: SHOT_CSS, leakPatterns: LEAK_PATTERNS, afterToolbarTexts: AFTER_TOOLBAR_TEXTS }), 5000) as PrepareResult | undefined;
+    if (!env3) throw new Error("画面を整え直せなかった");
+    if (env3.leak) pr.refuse = `サーバーの内部の情報（「${env3.leak}」を含む例外の画面）が画面に出ているので撮らなかった（お客様への提出物に載せない）`;
+    return env3;
+  }
+  // 固定の表示を置き直したので、測り直して範囲を決める（sticky を外すと位置がずれることがある）
+  const again = await locate(page, mine);
+  const r2: Rect[] = [];
+  for (const info of again.infos.values()) (info?.rects ?? []).forEach((r, i) => { if (r && !info?.fixed?.[i]) r2.push(r); });
+  again.valueMarks.forEach((_, i) => { const h = again.found[i]; if (h) r2.push(h.rect); });
+  const all = r2.length ? r2 : rects;
+  const t2 = Math.min(...all.map((r) => r.y)) + env2.sy, b2 = Math.max(...all.map((r) => r.y + r.h)) + env2.sy;
+  const y0 = clamp(Math.floor(t2 - FIT_MARGIN), 0, env2.docH);
+  const y1 = clamp(Math.ceil(b2 + FIT_MARGIN), y0 + 1, Math.min(env2.docH, y0 + MAX_HEIGHT));
+  pr.clip = { x: 0, y: y0, width: Math.max(1, env2.vw), height: Math.max(1, y1 - y0) };
+  pr.notes.push(`確かめた所が縦に散らばっていたので、全部が入る範囲（縦 ${y1 - y0}px）を撮った`);
+  return env2;
+}
+
+async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean, env: PrepareResult): Promise<void> {
+  const mine = marksOf(page, sm, isMain);
+  pr.dpr = env.dpr;
+  // 位置は、撮る画像の座標（全体なら文書の頭から、範囲を決めたならその範囲の左上から、見えている範囲なら画面の左上から）
+  const c = pr.clip;
+  const ox = c ? env.sx - c.x : pr.full ? env.sx : 0, oy = c ? env.sy - c.y : pr.full ? env.sy : 0;
+  const inShot = (r: Rect) => c
+    ? r.x + ox + r.w > 0 && r.y + oy + r.h > 0 && r.x + ox < c.width && r.y + oy < c.height
+    : pr.full || (r.x + r.w > 0 && r.y + r.h > 0 && r.x < env.vw && r.y < env.vh);
+  const { infos, valueMarks, found } = await locate(page, mine);
   const byKey = new Map<string, FramePlan>();
   const addFrame = (rects: Rect[], line: { text: string; fail: boolean }, sub?: string[]) => {
     const key = rects.map((r) => `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.w)},${Math.round(r.h)}`).join("|");
@@ -469,9 +559,6 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
     ? [`選択肢：${o.texts.length ? o.texts.map((t) => cut(t, 30) || "（空）").slice(0, 40).join("／") : "（無い）"}${o.texts.length > 40 ? ` ほか（全${o.texts.length}件）` : ""}`,
       ...(o.selected.length ? [`選んでいる値：${o.selected.map((t) => cut(t, 30) || "（空）").join("／")}`] : [])]
     : undefined;
-  // 値を表示している要素を探す
-  const valueMarks = mine.filter((m) => m.target.kind === "value" && m.target.preds.length) as (Mark & { target: { kind: "value"; preds: ValuePred[] } })[];
-  const found = valueMarks.length ? (await withTimeout(page.evaluate(findByValue, valueMarks.map((m) => m.target.preds[0])), 5000)) ?? [] : [];
   for (const m of mine) {
     const t = m.target;
     const bandOf = (tag?: string) => pr.band.push({ text: `${lineOf(m).text}${tag ? `（${tag}）` : ""}`, kind: m.ok ? "check" : "fail" });
