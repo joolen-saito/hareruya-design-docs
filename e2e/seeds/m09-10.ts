@@ -23,7 +23,7 @@ import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { writeTestData } from "../db/write_adapter";
 import { available as DBがある } from "../lib/db";
-import { RUN_MARK, rc } from "../lib/run_marker";
+import { FIXED_MARK, RUN_MARK, rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Notes } from "../lib/notes";
@@ -168,8 +168,9 @@ defineSeed("S-M09-10-IMAGES", async () => {
 defineSeed("S-M09-10-QI-BROWSER", async () => { /* 公開側は、ケースのページ（管理画面とは別の、ログインしていない新しいブラウザの状態）を日本語のURL /ja/ で、幅1280pxで開く */ });
 
 /** 連携試験の管理者（登録者）と承認者。支店ごとに編集可能店舗を足していくので、実行の印つきのメンバーにする（前の実行の編集可能店舗と食い違わないように） */
-export const QI管理者 = { 名前: () => 印("M09-10連携試験管理者"), account: (): Account => ({ loginId: `m0910qi${RUN_MARK.toLowerCase()}`, password: "Passw0rd-M0910QI" }) };
-export const QI承認者 = { 名前: () => 印("M09-10連携試験承認者"), account: (): Account => ({ loginId: `m0910qiap${RUN_MARK.toLowerCase()}`, password: "Passw0rd-M0910QIAP" }) };
+// 連携試験の管理者・承認者は決まった印で1度だけ作り、実行をまたいで使い回す（依頼者の指示 2026-11-12「毎回作らずに1個でいけるやつは使い回す」。シード表も「共有可」）
+export const QI管理者 = { 名前: () => rcFixed("M09-10連携試験管理者"), account: (): Account => ({ loginId: `m0910qi${FIXED_MARK.toLowerCase()}`, password: "Passw0rd-M0910QI" }) };
+export const QI承認者 = { 名前: () => rcFixed("M09-10連携試験承認者"), account: (): Account => ({ loginId: `m0910qiap${FIXED_MARK.toLowerCase()}`, password: "Passw0rd-M0910QIAP" }) };
 const QIのID = new Map<string, string>();
 
 async function QIメンバーを用意する(browser: Browser, who: typeof QI管理者, key: string): Promise<void> {
@@ -380,9 +381,10 @@ async function 商品と在庫を用意する(browser: Browser, seedId: string, 
     await withAdminSession(browser, a.承認者, async (ap) => {
       const list = new StockApprovalListPage(ap);
       await list.open(a.支店名);
-      // 新しく登録した支店なので、この登録者の未承認の申請は、いま入れた分だけ
+      // 登録者は E2E の決まった管理者なので、前の回に承認されずに残った行（どれも E2E の印つきの商品）があれば合わせて承認する
       const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant);
-      if (rows.length !== a.商品.length) throw new Error(`${seedId}: 在庫編集の未承認の行が ${rows.length} 件（${a.商品.length} 件のはず）`);
+      if (rows.length < a.商品.length) throw new Error(`${seedId}: 在庫編集の未承認の行が ${rows.length} 件（${a.商品.length} 件はあるはず）`);
+      if (rows.length > a.商品.length) issue(`在庫編集承認一覧に、同じ登録者の前の回の未承認の行が ${rows.length - a.商品.length} 件あり、合わせて承認した（どれも E2E の印つきの商品）`);
       await list.approve(rows.map((r) => r.id), `${seedId}: 在庫編集の承認`, issue);
       await list.open(a.支店名);
       const after = (await list.rowValues()).filter((r) => rows.some((x) => x.id === r.id));

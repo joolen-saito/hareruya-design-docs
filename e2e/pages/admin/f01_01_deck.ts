@@ -18,7 +18,7 @@
  */
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
-import { rc, RUN_MARK } from "../../lib/run_marker";
+import { FIXED_MARK, rc, RUN_MARK } from "../../lib/run_marker";
 import { registerRestore } from "../../lib/shared_restore";
 import { Account, withAdminSession } from "../../lib/session";
 import { deleteEvent, registerEvent } from "./event";
@@ -225,10 +225,11 @@ export async function 試験カードを作る(browser: Browser, seedId: string,
 // ---------------------------------------------------------------------------
 
 /**
- * イベントの登録・在庫変更CSV登録に使う試験の管理者（本店を編集できるシステム管理者。この実行だけの者）。
+ * イベントの登録・在庫変更CSV登録に使う試験の管理者（本店を編集できるシステム管理者。決まった印で1度だけ作り、実行をまたいで使い回す。
+ * 依頼者の指示 2026-11-12「毎回作らずに1個でいけるやつは使い回す」）。
  * 全権限の管理者は編集可能店舗を持たず、イベントの店舗・在庫の店舗を選べない。
  */
-export const イベント登録者 = { 名前: `F0101イベント登録者-${RUN_MARK}`, account: { loginId: `f0101evt${RUN_MARK}`.toLowerCase(), password: "Passw0rd!F0101Event" } as Account };
+export const イベント登録者 = { 名前: `F0101イベント登録者-${FIXED_MARK}`, account: { loginId: `f0101evt${FIXED_MARK}`.toLowerCase(), password: "Passw0rd!F0101Event" } as Account };
 let 登録者を用意した = false;
 
 /** 試験の管理者（イベント登録者）を一度だけ用意し、本店の店名を返す */

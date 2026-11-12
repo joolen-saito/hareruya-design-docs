@@ -35,7 +35,7 @@ import { Browser, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
-import { rc, RUN_MARK } from "../lib/run_marker";
+import { FIXED_MARK, rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl as adminUrlOf, withAdminSession } from "../lib/session";
@@ -89,7 +89,8 @@ async function 共通の値(browser: Browser, seedId: string): Promise<共通> {
   if (common) return common;
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const 本店 = await 本店の店名(browser);
-  const 管理者 = (役: string, 表示: string): 管理者 => ({ 名前: `F0908${表示}-${RUN_MARK}`, account: { loginId: `f0908${役}${RUN_MARK}`.toLowerCase(), password: F0908の共通パスワード } });
+  // 在庫の登録者・承認者は決まった印で1度だけ作り、実行をまたいで使い回す（依頼者の指示 2026-11-12「毎回作らずに1個でいけるやつは使い回す」）
+  const 管理者 = (役: string, 表示: string): 管理者 => ({ 名前: `F0908${表示}-${FIXED_MARK}`, account: { loginId: `f0908${役}${FIXED_MARK}`.toLowerCase(), password: F0908の共通パスワード } });
   const 登録者 = 管理者("reg", "在庫登録者"), 承認者 = 管理者("apr", "在庫承認者");
   const v = await 管理画面(browser, SETUP_ADMIN, async (page) => {
     for (const a of [登録者, 承認者]) {
