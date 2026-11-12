@@ -227,3 +227,8 @@ export async function フォーマットのランキング表示とイベント�
   await page.locator("#admin_format_rankingFlg").setChecked(true);
   await page.locator("#admin_format_isShownInEvent").setChecked(true);
 }
+
+/** フォーマット詳細(編集)で、「ランキング表示」と「イベントに表示」の両方にチェックが付いているか */
+export async function フォーマットのランキング表示とイベントに表示が付いている(page: Page): Promise<boolean> {
+  return (await page.locator("#admin_format_rankingFlg").isChecked()) && (await page.locator("#admin_format_isShownInEvent").isChecked());
+}

@@ -3,8 +3,8 @@ import { test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { EventTopPage, 店舗クッキーの値, 店舗クッキーを設定する } from "../../pages/front/f07_01_event_top";
-import { 支店URLを作る, 実行日から } from "../../pages/admin/f07_01_setup";
-import { 店名, 店名F } from "../../seeds/f07-01";
+import { 実行日から } from "../../pages/admin/f07_01_setup";
+import { 店の支店URL, 店名, 店名F } from "../../seeds/f07-01";
 import "../../seeds/f07-01";
 import { EventDetailPage } from "../../pages/front/f07_03_event_detail";
 
@@ -74,7 +74,7 @@ caseTest("IT-F07-01-007", async ({ page, notes, step, expected }) => {
     await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.店舗ページリンク.click({ timeout: 20_000 })]);
   });
   await expected(async () => {
-    expect.soft(new URL(page.url()).pathname, "遷移先のアドレス（店舗の詳細ページ）").toContain(`/${支店URLを作る("007")}`);
+    expect.soft(new URL(page.url()).pathname, "遷移先のアドレス（店舗の詳細ページ）").toContain(`/${店の支店URL(店名("007"))}`);
     expect.soft(await page.locator("body").innerText(), "遷移先の画面に出る店名").toContain(店名("007"));
   });
 });
