@@ -23,6 +23,21 @@ function 戻す登録(browser: Browser, 元: 行の控え): void {
   );
 }
 const 戻す注記 = "既存の行の買取価格を、操作の前に画面から控えた（表示項目も含む）。ケースの終わりに画面で元の値に戻し、同じことを確かめる（途中で更新されてしまった場合の備え）";
+/** 「更新」を押し、更新の要求を送ったかと、その応答を控える（ブラウザの入力チェックで送られなかった場合と、サーバーが出し直した場合を見分ける） */
+async function 更新を押して控える(page: import("@playwright/test").Page, p: BuyPriceEditPage): Promise<{ 送った: boolean; 応答: number | null }> {
+  let 送った = false;
+  let 応答: number | null = null;
+  const onReq = (r: import("@playwright/test").Request) => { if (r.method() === "POST" && /\/data\/buy_price_list\/\d+\/update/.test(r.url())) 送った = true; };
+  const onRes = (r: import("@playwright/test").Response) => { if (r.request().method() === "POST" && /\/data\/buy_price_list\/\d+\/update/.test(r.url()) && 応答 === null) 応答 = r.status(); };
+  page.on("request", onReq);
+  page.on("response", onRes);
+  try { await p.更新を押す(); } finally { page.off("request", onReq); page.off("response", onRes); }
+  if (!送った) {
+    const msg = await p.買取価格欄.evaluate((e) => (e as HTMLInputElement).validationMessage).catch(() => "");
+    note(`「更新」を押したが、更新の要求は送られなかった（ブラウザの入力チェック: ${msg || "読めない"}）`);
+  } else note(`更新の要求を送った。応答 ${応答 ?? "なし"}、表示中の画面 ${new URL(page.url()).pathname}`);
+  return { 送った, 応答 };
+}
 const 別の値 = (前: string) => String(Number(前) === 850 ? 851 : 850);
 
 caseTest("IT-M16-07-003", async ({ page, step, expected }) => {
@@ -88,10 +103,14 @@ caseTest("IT-M16-07-010", async ({ page, browser, step, expected }) => {
   const p = new BuyPriceEditPage(page);
   const id = await p.一覧の最初の行のID();
   await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 戻す登録(browser, await 行を控える(p, id)); });
-  await step(2, async () => { await p.入力する(""); await p.更新を押す(); });
+  let r = { 送った: false, 応答: null as number | null };
+  await step(2, async () => { await p.入力する(""); r = await 更新を押して控える(page, p); });
   note(行の注記 + "。" + 戻す注記);
   await expected(async () => {
-    expect.soft(new URL(page.url()).pathname, "一覧へ遷移していない").not.toMatch(/\/data\/buy_price_list\/?$/);
+    // 「再表示される」は、送った更新の要求にサーバーが編集画面を出し直すこと。送られずに元の画面のままの場合を合格にしない
+    expect.soft(r.送った, "更新の要求を送った（ブラウザの入力チェックで止まっていない）").toBe(true);
+    expect.soft(r.応答, "更新の要求への応答（転送されずに画面が出し直される）").toBe(200);
+    expect.soft(new URL(page.url()).pathname, `識別ID ${id} の買取価格対応表（編集）画面のアドレス`).toMatch(new RegExp(`/data/buy_price_list/${id}/(edit|update)$`));
     expect.soft(await p.編集画面か(), "買取価格対応表（編集）画面が表示されている").toBe(true);
   });
 });
@@ -102,10 +121,13 @@ caseTest("IT-M16-07-012", async ({ page, browser, step, expected }) => {
   const id = await p.一覧の最初の行のID();
   await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 戻す登録(browser, await 行を控える(p, id)); });
   await step(2, async () => { await p.入力欄を文字列入力可能にする(); await p.入力する("abc"); });
-  await step(3, async () => { await p.更新を押す(); });
+  let r = { 送った: false, 応答: null as number | null };
+  await step(3, async () => { r = await 更新を押して控える(page, p); });
   note(行の注記 + "。" + 戻す注記);
   await expected(async () => {
-    expect.soft(new URL(page.url()).pathname, "一覧へ遷移していない").not.toMatch(/\/data\/buy_price_list\/?$/);
+    expect.soft(r.送った, "更新の要求を送った").toBe(true);
+    expect.soft(r.応答, "更新の要求への応答（転送されずに画面が出し直される）").toBe(200);
+    expect.soft(new URL(page.url()).pathname, `識別ID ${id} の買取価格対応表（編集）画面のアドレス`).toMatch(new RegExp(`/data/buy_price_list/${id}/(edit|update)$`));
     expect.soft(await p.編集画面か(), "買取価格対応表（編集）画面が表示されている").toBe(true);
   });
 });
