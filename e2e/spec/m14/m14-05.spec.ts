@@ -103,12 +103,19 @@ function 取込<T>(o: {
     let after = before;
     await step(1, async () => { await u.open(); });
     await step(2, async () => { r = await u.選んで押す(f); });
-    if (o.二度) await step(3, async () => { await u.open(); r = await u.選んで押す(f); });
+    if (o.二度) await step(3, async () => {
+      // 正本: 取込完了後にカード登録CSVアップロード画面へ戻ったら、同じファイルをもう一度選んで押す（開き直さない）
+      expect(new URL(r.url).pathname, "1回目の取込後に、カード登録CSVアップロード画面へ戻っている").toMatch(/\/card\/csv_upload$/);
+      r = await u.選んで押す(f);
+    });
     if (o.読む) await step(o.二度 ? 4 : 3, async () => { after = o.読む!(n); });
     await expected(async () => {
+      // 取込の操作が行われ、終わったこと（終わる前にDBを読んで「登録されない」を合格にしない）
+      note(`取込の結果のメッセージ: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」 警告「${r.警告.join(" / ")}」（戻った画面 ${new URL(r.url).pathname}）`);
+      expect.soft(r.送信した, "アップロードの要求が送られた").toBe(true);
+      expect.soft([...r.成功, ...r.エラー, ...r.警告].length, "取込の結果のメッセージが表示された（取込が終わった）").toBeGreaterThan(0);
       if (o.戻る) {
         expect.soft(new URL(r.url).pathname, "取込後の画面（カード登録CSVアップロード）").toMatch(/\/card\/csv_upload$/);
-        expect.soft(r.送信した, "アップロードの要求が送られた").toBe(true);
       }
       if (o.確かめ) o.確かめ(after, before, r, n);
     });
