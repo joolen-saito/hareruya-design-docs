@@ -77,14 +77,27 @@ function decodeTemplate(bytes: Buffer): string[] {
 /** 正本どおり、管理画面の雛形を毎回ダウンロードして全列・列順を確定する。 */
 export async function downloadGoodsCsvTemplate(page: Page): Promise<GoodsCsvTemplate> {
   await page.goto(adminUrl("/product/product_goods_csv_upload"));
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.locator("#download-template-button").click(),
-  ]);
-  const stream = await download.createReadStream();
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  const headers = decodeTemplate(Buffer.concat(chunks));
+  const button = page.locator("#download-template-button");
+  let body: Buffer;
+  try {
+    const [download] = await Promise.all([
+      page.waitForEvent("download", { timeout: 30_000 }),
+      button.click({ timeout: 30_000 }),
+    ]);
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    body = Buffer.concat(chunks);
+  } catch (e) {
+    // 開発環境では、取込履歴の表が長い画面で「雛形ファイルダウンロード」の上にほかの要素が重なり続け、押せないことがあった（2026-11-12・F02-02 7件）。
+    // そのときは、同じリンク先（画面に出ている href）を、同じログインのまま取りに行く（雛形を毎回画面から取ることは変えない）
+    const href = await button.getAttribute("href");
+    if (!href) throw e;
+    const res = await page.request.get(href, { timeout: 60_000 });
+    if (!res.ok()) throw new Error(`グッズ商品 CSV 雛形を、画面のリンク先から取れない（応答 ${res.status()}。押せなかった理由: ${(e as Error).message.split("\n")[0]}）`);
+    body = await res.body();
+  }
+  const headers = decodeTemplate(body);
   const columns = await page.locator("table.table-striped.table-bordered:not(#csv_import_history_table) tbody tr").evaluateAll((rows) => rows.map((row) => {
     const cells = row.querySelectorAll("td");
     if (cells.length !== 2) throw new Error("グッズ商品 CSV の画面列定義を読めない");

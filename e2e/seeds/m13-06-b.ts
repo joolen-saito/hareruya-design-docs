@@ -65,8 +65,13 @@ defineSeed("S-M13-06-MODAL-006", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
       const nn = String(i).padStart(2, "0");
       const id = await registerEvent(page, イベント(`${k}-${nn}`, 英名(`006-${nn}`), 印店名.新宿));
       const 文字 = "ABCDEFGHIJKL";
-      notes.set(`〔イベントID-M1306-006${文字[i - 1]}〕`, id);
-      notes.set(`〔日程ID-M1306-006${文字[i - 1]}〕`, await registerSchedule(page, id, 日程("2026-09-10 10:00")));
+      // シード表は「〔イベントID-M1306-006A〕〜〔イベントID-M1306-006K〕」「〔日程ID-M1306-006A〕〜〔日程ID-M1306-006L〕」と範囲で書く。
+      // 控えの確かめ（lib/seeds.ts）は書かれた呼び名（両端）だけを数えるので、両端だけを控え、間は控えない（ケースは間の番号を使わない。
+      // 以前は全部を控えて「シード表に無い呼び名 〔イベントID-M1306-006B〕 を控えた」で止まっていた。2026-11-12・M13-06-006）
+      const 両端 = (c: string, 末: string) => c === "A" || c === 末;
+      if (両端(文字[i - 1], "K")) notes.set(`〔イベントID-M1306-006${文字[i - 1]}〕`, id);
+      const 日程ID = await registerSchedule(page, id, 日程("2026-09-10 10:00"));
+      if (両端(文字[i - 1], "L")) notes.set(`〔日程ID-M1306-006${文字[i - 1]}〕`, 日程ID);
       if (i === 11) notes.set("〔日程ID-M1306-006L〕", await registerSchedule(page, id, 日程("2026-09-11 10:00")));
     }
   });

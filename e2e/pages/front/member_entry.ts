@@ -44,23 +44,24 @@ export async function registerFrontMember(page: Page, v: FrontMember): Promise<v
   await f("tel][tel03").fill(d.電話[2]);
   if (v.MTG姓 !== undefined) await f("Player][lastNameEn").fill(v.MTG姓);
   if (v.MTG名 !== undefined) await f("Player][firstNameEn").fill(v.MTG名);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.getByRole("button", { name: "同意して確認画面へ" }).click()]);
+  // 開発環境では会員登録の送信の応答に17〜73秒かかった（2026-11-12 の trace）ので、送信を伴う操作は2分まで待つ
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.getByRole("button", { name: "同意して確認画面へ" }).click({ timeout: 120_000 })]);
   await page.waitForLoadState("load");
   const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error, .c-hareruya-form-input__field-error--server").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   if (errors.length) throw new Error(`会員「${v.姓} ${v.名}」の会員情報登録で入力エラー: ${errors.join(" / ")}`);
   const before = await mailIds();
   const register = page.locator('button[name="mode"][value="complete"]');
-  await expect(register, "確認画面の「登録する」").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), register.click()]);
+  await expect(register, "確認画面の「登録する」").toBeVisible({ timeout: 30_000 });
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), register.click({ timeout: 120_000 })]);
   await page.waitForLoadState("load");
   if (/\/entry\/complete/.test(page.url())) {
     // 仮会員になった。届いた本登録のメールのURLを開く
     const mail = await waitForMailTo(v.メール, before);
     const url = /https?:\/\/[^\s"'<>]+\/entry\/activate\/[^\s"'<>]+/.exec(mail.text)?.[0];
     if (!url) throw new Error(`会員「${v.姓} ${v.名}」の本登録のメール（${mail.subject}）に本登録のURLが無い`);
-    await page.goto(url.replace(/&amp;/g, "&"));
+    await page.goto(url.replace(/&amp;/g, "&"), { timeout: 120_000 });
     await page.waitForLoadState("load");
   }
-  await expect(page.locator(".p-hareruya-entry-complete__message-text").first(), `会員「${v.姓} ${v.名}」の本登録の完了の表示`).toBeVisible();
+  await expect(page.locator(".p-hareruya-entry-complete__message-text").first(), `会員「${v.姓} ${v.名}」の本登録の完了の表示`).toBeVisible({ timeout: 30_000 });
   if (/\/entry\/(complete|regist_error)/.test(page.url())) throw new Error(`会員「${v.姓} ${v.名}」が本会員にならない（${page.url()}）`);
 }

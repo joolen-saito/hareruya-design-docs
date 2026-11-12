@@ -47,7 +47,8 @@ async function create(page: Page, v: 支店の入力): Promise<void> {
     // 画像の送信が済むと、画面の仕掛けが隠し項目へファイル名を入れる
     await expect(page.locator("#mall_tenant_shop_master_add_local_hareruyakun_image"), `店舗「${v.店名}」の画像の送信`).not.toHaveValue("", { timeout: 60_000 });
   }
-  await page.getByRole("button", { name: "登録", exact: true }).click();
+  // 店舗の登録は店舗別の在庫の行（開発環境で約36万行）を作るので、送信の応答に1分を超える（2026-11-12・押したあとの画面の移動を待つ間に押す操作の60秒が切れていた）。5分まで待つ
+  await page.getByRole("button", { name: "登録", exact: true }).click({ timeout: 300_000 });
   await expectSaved(page, `店舗「${v.店名}」の登録`);
 }
 

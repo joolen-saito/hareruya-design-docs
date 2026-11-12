@@ -14,7 +14,7 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { EventInput, openEventCreate, registerEvent } from "../pages/admin/event";
 import { ensureMember } from "../pages/admin/member";
-import { ensureTenant } from "../pages/admin/tenant";
+import { ensureFixedTenant } from "../pages/admin/tenant";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { M1301_東京店, 余りを削除する, 日程を足す, 月次イベント } from "../pages/admin/m13_01_event_list";
 
@@ -26,7 +26,8 @@ defineSeed("S-M13-01-ADM", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const issue = (m: string) => reportSeedIssue(seed.シードID, m);
     void notes;
-    await ensureTenant(page, { 店名: M1301_東京店, 店名カナ: "エムトウキョウテン", 店名英語: "M Tokyo", 支店URL: "m1301tokyoe2e", 店名略称3文字: "M1T", ショップ名略称: "M1301東京" }, issue);
+    // 店名略称「M1T」はほかの店舗（東京店）と重なって登録できなかった（2026-11-12・M13-01-032）。重なれば略称を変えて登録し直す（略称は正本の指定が無い任意の値）
+    await ensureFixedTenant(page, { 店名: M1301_東京店, 店名カナ: "エムトウキョウテン", 店名英語: "M Tokyo", 支店URL: "m1301tokyoe2e", 店名略称3文字: "M1T", ショップ名略称: "M1301東京" }, issue, (i) => `Q${i}T`);
     await ensureMember(page, {
       名前: rcFixed("M13-01試験管理者"), 所属店舗: M1301_東京店, ログインID: M1301_ADMIN.loginId, メールアドレス: `${M1301_ADMIN.loginId}@example.test`,
       パスワード: M1301_ADMIN.password, 権限: "店舗オーナー", デフォルト検索表示店舗: M1301_東京店, 編集可能店舗: [M1301_東京店],

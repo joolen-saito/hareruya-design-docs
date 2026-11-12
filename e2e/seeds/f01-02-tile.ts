@@ -10,7 +10,6 @@ import { RUN_MARK, rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
-import { ensureTenant } from "../pages/admin/tenant";
 import { createTopByCsv } from "../pages/admin/category";
 import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -21,27 +20,14 @@ import { タグを付けて商品を登録する, タグを用意する, 支店�
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
-import { 支店URL, 支店名 } from "./f01-02";
+import { 支店URL, 支店名, 決まった支店を用意する } from "./f01-02";
 
-const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
 
 /** 取込で作られる規格（言語日本語・状態NM）に足す規格。コードは「<商品コード><suffix>」 */
 
-/** 支店を登録する。店名略称（3文字）が、ほかの店舗と重なって登録できなかったら、略称を変えて作り直す（略称は正本の指定が無い任意の値） */
+/** 支店を用意する（決まった名前で無ければ1度だけ作り、あれば使い回す。店名略称が重なれば変えて作り直す。seeds/f01-02.ts の 決まった支店を用意する） */
 export async function 支店を用意する(page: import("@playwright/test").Page, n: string, issue: (m: string) => void, 他: { 公開?: "公開" | "非公開"; X公式アカウントURL?: string } = {}): Promise<string> {
-  let last = "";
-  for (let salt = 0; salt < 6; salt++) {
-    try {
-      return await ensureTenant(page, {
-        店名: 支店名(n), 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL: 支店URL(n), 店名略称3文字: 略称(`${支店URL(n)}${salt || ""}`), ショップ名略称: 支店名(n), ...他,
-      }, issue);
-    } catch (e) {
-      last = (e as Error).message;
-      if (!/略称/.test(last)) throw e;
-      issue(`店名略称が重なって登録できなかったので、略称を変えて登録し直した（${last.split("\n")[0]}）`);
-    }
-  }
-  throw new Error(`店名略称を変えても支店を登録できない: ${last}`);
+  return 決まった支店を用意する(page, n, issue, 他);
 }
 
 export type 足す規格 = { suffix: string; 言語: "日本語" | "英語"; 状態: "NM" | "SP" | "MP" | "HP"; 価格: string; 在庫?: number; セール?: boolean; 非公開?: boolean };

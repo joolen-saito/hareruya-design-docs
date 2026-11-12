@@ -139,7 +139,8 @@ export async function 条件つきで申込む(page: Page, 商品: { 商品ID: s
   await expect(submit, "買取手続き画面の「申込み」ボタン").toBeEnabled({ timeout: OPEN });
   await submit.click({ timeout: OPEN });
   const modalSubmit = page.locator("#purchase-confirm-modal [data-js-confirm-modal-submit]");
-  await expect(modalSubmit, "確認モーダルの「申込み」ボタン").toBeVisible({ timeout: OPEN });
+  // 「申込み」を押すと確認の送信（/purchase/confirm）を待ってからモーダルが出る。開発環境ではその送信が30秒を超えた（2026-11-12・F06-11-026）ので2分まで待つ
+  await expect(modalSubmit, "確認モーダルの「申込み」ボタン").toBeVisible({ timeout: 120_000 });
   await Promise.all([page.waitForURL(/\/purchase\/complete/, { timeout: 90_000 }), modalSubmit.click({ timeout: OPEN })]);
   await page.waitForLoadState("load");
   const body = (await page.locator("body").innerText({ timeout: OPEN })).replace(/\s+/g, " ");

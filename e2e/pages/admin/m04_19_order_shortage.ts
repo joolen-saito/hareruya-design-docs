@@ -37,11 +37,15 @@ export async function frontLogin(page: Page, m: 購入会員): Promise<void> {
   await expect(form, "フロントのログイン画面").toBeVisible();
   await form.locator('input[name="login_email"]').fill(m.メール);
   await form.locator('input[name="login_pass"]').fill(m.パスワード);
-  // ログインのボタンは動きのある表示で位置が定まらないことがあるので、押す操作をボタンに直接送る
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    form.locator('button[type="submit"]').dispatchEvent("click"),
-  ]);
+  // ログインのボタンは動きのある表示で位置が定まらないことがあるので、押す操作をボタンに直接送る。
+  // ログインの成否は、送信の応答（移動先）で決める。開発環境では、ログイン後に移るトップページが60秒たっても返らないことがあった
+  // （2026-11-12・M05-01 など。送信は302で済んでいた）ので、トップページが開き終わるのは待たない（呼び出し側は次の画面を開き直す）
+  const posted = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/mypage/login"), { timeout: 120_000 });
+  await form.locator('button[type="submit"]').dispatchEvent("click");
+  const res = await posted;
+  const to = res.headers()["location"] ?? "";
+  if (res.status() >= 300 && res.status() < 400 && to && !/\/mypage\/login/.test(to)) return;
+  await page.waitForLoadState("domcontentloaded", { timeout: 120_000 });
   if (/\/mypage\/login/.test(page.url())) {
     const why = (await page.locator(".p-hareruya-login__form-error").allTextContents()).map((t) => t.trim()).filter(Boolean);
     throw new Error(`フロントにログインできない（${m.メール}）: ${why.join(" / ") || "ログイン画面のまま"}`);
@@ -98,7 +102,8 @@ export async function checkout(page: Page, prefer: string[], what: string): Prom
   await page.waitForLoadState("load");
   const toShopping = page.locator("a.p-hareruya-cart__checkout-btn");
   await expect(toShopping, `${what}: カートの「購入手続きへ」`).toHaveCount(1);
-  await Promise.all([page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded" }), toShopping.click()]);
+  // 開発環境ではご注文手続きの画面が出るまで1分を超えることがあった（2026-11-12・M05-01）ので、3分まで待つ
+  await Promise.all([page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded", timeout: 180_000 }), toShopping.click()]);
   await page.waitForLoadState("load");
 
   const radios = page.locator('input[name="_shopping_order[Payment]"]');
@@ -113,7 +118,7 @@ export async function checkout(page: Page, prefer: string[], what: string): Prom
   if (!pick.checked) {
     // 選ぶと画面のスクリプトが送信して画面を作り直す
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }),
       page.locator(`input[name="_shopping_order[Payment]"][value="${pick.value}"]`).check({ force: true }),
     ]);
     await page.waitForLoadState("load");

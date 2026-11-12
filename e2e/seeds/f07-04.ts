@@ -17,7 +17,7 @@ import { Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 会員の選手ID, 申込の申込選手ID, 申込の登録時履歴ID } from "../db/f07_04";
 import { Notes } from "../lib/notes";
-import { rc } from "../lib/run_marker";
+import { rc, rcFixed } from "../lib/run_marker";
 import { query } from "../lib/db";
 import { reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
@@ -25,7 +25,7 @@ import { Account, withAdminSession } from "../lib/session";
 import { RUN_MARK } from "../lib/run_marker";
 import { createMember } from "../pages/admin/member";
 import { FormatPage } from "../pages/admin/f03_03_masters";
-import { 試験店舗を登録する } from "../pages/admin/f07_01_setup";
+import { 決まった試験店舗を用意する } from "../pages/admin/f07_01_setup";
 import {
   デッキ登録締切を直す, フォーマットのランキング表示とイベントに表示を付ける, 会員を作る, 会員IDをメールから, 申込登録で選手を読む, 大会を登録する, 日程の設定, 試験会員, 大会,
 } from "../pages/admin/f07_04_setup";
@@ -177,9 +177,10 @@ const 締切前 = "2099-12-19 23:59";
 
 // ---- 管理画面のイベント申込一覧への連携（059〜062） ----
 // 会員は、シード表は管理画面の会員登録だが、フロントの新規会員登録で作る（依頼者決定 2026-10-31）。メール・名には実行の印を付ける。
-// 店舗・フォーマットは共有シード PE-REF が作る（名前に実行の印）。管理者のログインIDは英数字（実行の印つき）。
+// 店舗は共有シード PE-REF が決まった名前（「連携店F07-04-E2E」）で無ければ1度だけ作り、使い回す（依頼者決定 2026-11-11「試験用の店舗は決まった名前で1度だけ作る」）。
+// フォーマットは PE-REF が作る（名前に実行の印）。管理者のログインIDは英数字（実行の印つき）。
 // イベント登録画面の「店舗」には編集できる店舗だけが並ぶので、大会と日程は、連携店を編集できる PE-REF の管理者で登録する。
-export const 連携店名 = (): string => rc("連携店F07-04");
+export const 連携店名 = (): string => rcFixed("連携店F07-04");
 export const 連携形式名 = (): string => rc("連携形式F07-04");
 export let PE管理者: Account = { loginId: "", password: "" };
 const PE管理者のパスワード = "Passw0rd-PE";
@@ -187,7 +188,7 @@ const PE管理者のパスワード = "Passw0rd-PE";
 defineSeed("S-F07-04-PE-REF", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    notes.set("〔店舗ID-F0704-共有〕", await 試験店舗を登録する(page, 連携店名(), "pe0704", (m) => reportSeedIssue(seed.シードID, m)));
+    notes.set("〔店舗ID-F0704-共有〕", await 決まった試験店舗を用意する(page, 連携店名(), "pe0704", (m) => reportSeedIssue(seed.シードID, m)));
     const f = new FormatPage(page);
     await f.openNew();
     await f.fill({ 名称日: 連携形式名(), 名称英: `Link Format ${RUN_MARK}`, 並び順: "1" });

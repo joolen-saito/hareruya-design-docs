@@ -3,6 +3,7 @@ import { Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { guardStoreCreate } from "./store_once";
+import { withCreateOnceLock } from "../../lib/create_once_lock";
 
 export type TenantInput = {
   店名: string; 店名カナ: string; 店名英語: string; 支店URL: string; 店名略称3文字: string; ショップ名略称: string;
@@ -45,7 +46,8 @@ export async function createTenant(page: Page, v: TenantInput): Promise<void> {
   await f("short_name_jp").fill(v.ショップ名略称);
   await f("rank").fill("0");
   if (v.X公式アカウントURL !== undefined) await f("x_account_url").fill(v.X公式アカウントURL);
-  await page.getByRole("button", { name: "登録", exact: true }).click();
+  // 店舗の登録は店舗別の在庫の行（開発環境で約36万行）を作るので、送信の応答に1分を超える（2026-11-12・押したあとの画面の移動を待つ間に押す操作の60秒が切れていた）。5分まで待つ
+  await page.getByRole("button", { name: "登録", exact: true }).click({ timeout: 300_000 });
   await expectSaved(page, `店舗「${v.店名}」の登録`);
 }
 
@@ -66,4 +68,45 @@ export async function ensureTenant(page: Page, v: TenantInput, onIssue: (message
   if (!id) throw new Error(`店舗「${v.店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
   if (failure) onIssue(`店舗登録画面で「${v.店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
   return id;
+}
+
+/**
+ * 決まった名前の試験用の店舗を、無ければ1度だけ作り、あれば使い回す（依頼者決定 2026-11-11「試験用の店舗は決まった名前で1度だけ作って使い回す」）。
+ * 店名には実行の印を入れない（lib/run_marker.ts の rcFixed などで決まった名前にする。実行の印が入っていれば店舗登録の守り store_once.ts が止める）。
+ * 並べて流している回どうしが同時に作らないように鍵（lib/create_once_lock.ts）を取り、鍵を取ったらもう一度あるかを確かめてから作る。
+ * 店名略称（3文字）がほかの店舗と重なって登録できなければ、略称候補(i) の略称で作り直す（略称は正本の指定が無い任意の値）。
+ * 使い回した・作ったことは onIssue で残す（エビデンスのシード作成時の問題）。
+ */
+export async function ensureFixedTenant(page: Page, v: TenantInput, onIssue: (message: string) => void, 略称候補?: (i: number) => string): Promise<string> {
+  const note = (id: string, 作った: boolean) => onIssue(`試験用の店舗は、決まった名前の店舗「${v.店名}」（店舗ID ${id}）を${作った ? "この回で1度だけ作って" : "前の回に作ったものを使い回して"}使った（依頼者決定 2026-11-11「試験用の店舗は決まった名前で1度だけ作って使い回す」）`);
+  const exist = await findTenantId(page, v.店名);
+  if (exist) { note(exist, false); return exist; }
+  return withCreateOnceLock(`store-${v.店名}`, async () => {
+    const again = await findTenantId(page, v.店名);
+    if (again) { note(again, false); return again; }
+    let failure = "";
+    for (let i = 0; i < 6; i++) {
+      const input: TenantInput = i === 0 || !略称候補 ? v : { ...v, 店名略称3文字: 略称候補(i) };
+      failure = "";
+      try {
+        await createTenant(page, input);
+      } catch (e) {
+        failure = (e as Error).message.split("\n")[0];
+      }
+      let id = await findTenantId(page, v.店名);
+      // 画面が結果を出さずに終わった（応答の時間切れなど）ときは、登録がまだ裏で続いていることがある。3分まで店舗一覧に出るのを待つ（同じ店舗を2つ作らない。鍵が古いとみなされる10分より短く）
+      for (let t = 0; !id && failure && !/略称/.test(failure) && t < 6; t++) {
+        await page.waitForTimeout(30_000);
+        id = await findTenantId(page, v.店名);
+      }
+      if (id) {
+        if (failure) onIssue(`店舗登録画面で「${v.店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
+        note(id, true);
+        return id;
+      }
+      if (!略称候補 || !/略称/.test(failure)) break;
+      onIssue(`店名略称「${input.店名略称3文字}」がほかの店舗と重なって登録できなかったので、略称を変えて登録し直した（${failure}）`);
+    }
+    throw new Error(`店舗「${v.店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
+  });
 }

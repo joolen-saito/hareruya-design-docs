@@ -1,15 +1,17 @@
 /**
  * F01-02 支店ECTOP のシード（支店だけを作るもの）。正本: cases/F01-02_seed_data.tsv
- * 管理画面の店舗登録で支店を作り、店舗一覧のIDを控える。支店URLは正本の例の値に実行ごとの印（小文字）を足した半角英数字。
+ * 管理画面の店舗登録で支店を作り、店舗一覧のIDを控える。
+ * 支店は決まった名前（「F0102-<番号>支店-E2E」・支店URL「f0102c<番号>e2e」）で1度だけ作り、2回目からは使い回す（依頼者決定 2026-11-11
+ * 「試験用の店舗は決まった名前で1度だけ作って使い回す」。以前は実行の印つきで毎回作っていたが、店舗は消せず在庫の行も増えるので、店舗登録の守りが止める）。
  * 店舗登録は保存されたうえでシステムエラーの画面になることがある（店舗一覧に出ていれば先へ進み、報告する）。
  */
 import { SETUP_ADMIN } from "../config/env";
-import { RUN_MARK, rc } from "../lib/run_marker";
+import { FIXED_MARK, RUN_MARK, rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
-import { ensureTenant } from "../pages/admin/tenant";
-import { Browser } from "@playwright/test";
+import { ensureFixedTenant } from "../pages/admin/tenant";
+import { Browser, Page } from "@playwright/test";
 import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
@@ -18,18 +20,23 @@ import { タグを付けて商品を登録する, 規格のセールを設定す
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
 
-export const 支店URL = (n: string): string => `f0102c${n.toLowerCase()}${RUN_MARK.toLowerCase()}`;
+export const 支店URL = (n: string): string => `f0102c${n.toLowerCase()}${FIXED_MARK.toLowerCase()}`;
 const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
-export const 支店名 = (n: string): string => rc(`F0102-${n}支店`);
+export const 支店名 = (n: string): string => rcFixed(`F0102-${n}支店`);
+
+/** 番号 n の支店を、決まった名前で無ければ1度だけ作り、あれば使い回す。店舗一覧の店舗IDを返す（店名略称が重なれば変えて作り直す） */
+export async function 決まった支店を用意する(page: Page, n: string, issue: (m: string) => void, 他: { 公開?: "公開" | "非公開"; X公式アカウントURL?: string } = {}): Promise<string> {
+  const url = 支店URL(n);
+  return ensureFixedTenant(page, {
+    店名: 支店名(n), 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL: url, 店名略称3文字: 略称(url), ショップ名略称: 支店名(n), ...他,
+  }, issue, (i) => 略称(`${url}${i}`));
+}
 
 defineSeed("S-F01-02-BROWSER", async () => { /* ブラウザの言語・ログイン状態は各ケースが開始時に設定する（フロントは日本語表示のURL /ja/ を開く） */ });
 
 for (const n of ["009", "021", "057"]) {
   defineSeed(`S-F01-02-CASE-${n}`, async ({ browser, notes, seed }) => {
-    const url = 支店URL(n);
-    const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureTenant(page, {
-      店名: 支店名(n), 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL: url, 店名略称3文字: 略称(url), ショップ名略称: 支店名(n),
-    }, (m) => reportSeedIssue(seed.シードID, m)));
+    const id = await withAdminSession(browser, SETUP_ADMIN, (page) => 決まった支店を用意する(page, n, (m) => reportSeedIssue(seed.シードID, m)));
     notes.set(`〔支店ID-F0102-${n}〕`, id);
   });
 }
@@ -47,9 +54,7 @@ async function セールの支店を作る(browser: Browser, seedId: string, n: 
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const url = 支店URL(n);
   const 本店名 = await withAdminSession(browser, SETUP_ADMIN, (page) => storeNameById(page, "1"));
-  const 支店ID = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureTenant(page, {
-    店名: 支店名(n), 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL: url, 店名略称3文字: 略称(url), ショップ名略称: 支店名(n),
-  }, issue));
+  const 支店ID = await withAdminSession(browser, SETUP_ADMIN, (page) => 決まった支店を用意する(page, n, issue));
   notes.set(`〔支店ID-F0102-${n}〕`, 支店ID);
   const 管: { 登録者: 管理者; 承認者: 管理者 } = await withAdminSession(browser, SETUP_ADMIN, (page) => 支店の管理者を用意する(page, n, RUN_MARK, 支店名(n), 本店名));
   const ids = new Map<string, { productId: string; classId: string }>();
