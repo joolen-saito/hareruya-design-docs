@@ -51,15 +51,25 @@ const コレクターNo = () => `${RUN_MARK}${String(++cardSeq).padStart(2, "0")
  */
 export async function カート用商品を作る(browser: Browser, seedId: string, defs: カート商品の定義[], issue: Issue, 在庫の店?: 在庫の店舗): Promise<作った商品[]> {
   const made: 作った商品[] = [];
+  const cards = new Map<number, { 名: string; 詳細ID: string; カードID: string }>();
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    const cards = new Map<number, { 名: string; 詳細ID: string; カードID: string }>();
     for (const [i, d] of defs.entries()) {
       if (!d.カード) continue;
       const 名 = `F0203カード-${d.商品コード}`;
       const c = await カードを登録する(page, { カード名: 名, コレクターNo: コレクターNo(), Foil: d.カード.Foil }, `${seedId}: ${d.商品名} のカード`, issue);
       cards.set(i, { 名, 詳細ID: c.カード詳細ID, カードID: c.カードID });
     }
+    if (在庫の店) await 在庫の店.登録者を用意する(page);
+  });
+  /*
+   * グッズ商品CSV登録は、取り込んだ管理者の所属店舗の EC-CUBE 在庫の行だけを作る（アプリ origin/develop:
+   * Controller/Admin/Product/Csv/CsvImportController.php の TenantInfo = ログイン中の管理者の店舗・persistProductStock）。
+   * 店舗の登録より後に作った商品には、ほかの店舗の在庫の行が無く、在庫編集（在庫の行が要る）で支店の在庫を入れられない。
+   * 支店の在庫を入れるときは、その支店に所属する在庫の登録者で取り込み、支店の在庫の行を作る。
+   */
+  await withAdminSession(browser, 在庫の店 ? 在庫の店.登録者 : SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
     const categoryId = await readGoodsRootCategoryId(page);
     const 言語ID = defs.some((d) => d.言語) ? await 言語IDの一覧(page) : new Map<string, string>();
     const template = await downloadGoodsCsvTemplate(page);
@@ -74,6 +84,10 @@ export async function カート用商品を作る(browser: Browser, seedId: stri
       onWarning: (w) => issue(`${seedId}: グッズ商品CSV登録の警告「${w}」`),
       uploadWaitMs: 120_000,
     });
+    if (在庫の店) issue(`${seedId}: グッズ商品CSV登録は、在庫を入れる店舗（店舗ID ${在庫の店.店舗ID}）に所属する管理者 ${在庫の店.登録者.loginId} で行った（取り込みはその管理者の店舗の在庫の行だけを作るため）`);
+  });
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
     for (const [i, d] of defs.entries()) {
       const what = `${seedId}: ${d.商品名}（${d.商品コード}）`;
       const 商品ID = await openProductEditByCode(page, d.商品コード);

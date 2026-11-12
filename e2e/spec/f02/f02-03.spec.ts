@@ -309,13 +309,16 @@ const 検索の注記 = () => note("検索は外部の検索索引（ユニサ�
 
 /** 支店Aの商品一覧（カードセット指定は任意）の先頭の商品の表示名（既存の商品。ユニサーチにすでに載っているもの） */
 async function 既存の商品名(page: Page, カードセットID?: string): Promise<string> {
+  const name = await 既存の商品名か空(page, カードセットID);
+  if (!name) throw new Error(`支店Aの商品一覧${カードセットID ? `（カードセット ${カードセットID}）` : ""}に、検索語に使える既存の商品が出ていない`);
+  return name;
+}
+async function 既存の商品名か空(page: Page, カードセットID?: string): Promise<string | undefined> {
   const list = new FrontProductList(page);
   await list.open(`/ja/${支店A.支店URL}`, `/products/search${カードセットID ? `?cardset=${カードセットID}` : ""}`);
   await list.結果を待つ();
   const cards = await list.カードを読む();
-  const name = cards.map((c) => c.表示名).find((t) => t !== "" && t.length <= 40);
-  if (!name) throw new Error(`支店Aの商品一覧${カードセットID ? `（カードセット ${カードセットID}）` : ""}に、検索語に使える既存の商品が出ていない`);
-  return name;
+  return cards.map((c) => c.表示名).find((t) => t !== "" && t.length <= 40);
 }
 
 caseTest("IT-F02-03-005", async ({ page, step, expected }) => {
@@ -334,9 +337,19 @@ caseTest("IT-F02-03-006", async ({ page, step, expected }) => {
   const n = new BranchNavPage(page);
   検索の注記();
   await n.支店トップを開く(支店A.支店URL);
-  const セット = (await n.カードセットの選択肢())[0];
-  if (!セット) throw new Error("カードセット選択メニューに選択肢が無い");
-  const 商品名 = await 既存の商品名(page, セット.値);
+  // 先頭のカードセット（最新のセット）は、支店Aの商品一覧に商品がまだ出ていないことがある（2026-11-12 開発環境の 006 はカードセット 100000338 で0件）。
+  // 選択肢の先頭から順に、支店Aの商品一覧に検索語に使える商品が出ているカードセットを使う（最大10件まで見る）
+  const 選択肢 = await n.カードセットの選択肢();
+  if (選択肢.length === 0) throw new Error("カードセット選択メニューに選択肢が無い");
+  let セット: (typeof 選択肢)[number] | undefined;
+  let 商品名 = "";
+  const 見た: string[] = [];
+  for (const c of 選択肢.slice(0, 10)) {
+    const name = await 既存の商品名か空(page, c.値);
+    見た.push(`${c.名前}（${c.値}）`);
+    if (name) { セット = c; 商品名 = name; break; }
+  }
+  if (!セット) throw new Error(`カードセット選択メニューの先頭から10件（${見た.join("、")}）のどれも、支店Aの商品一覧に検索語に使える既存の商品が出ていない`);
   note(`カードセットは既存の「${セット.名前}」、検索語は、そのカードセットで支店Aの商品一覧に出ている既存の商品「${商品名}」で代えた`);
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
   await step(2, async () => { await n.カードセットを選ぶ(セット.値); });
