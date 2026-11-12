@@ -375,9 +375,13 @@ caseTest("IT-M14-04-021", async ({ page, step, expected }) => {
   await step(3, async () => { await e.必須を入れる(await e.詳細情報を追加する(), 必須); });
   await step(4, async () => { r = await e.登録を押す(); });
   await expected(async () => {
-    const id = カード名英でカードID(英)[0];
-    expect.soft(id, "保存された「NewTransitionCard」のカードID").toBeTruthy();
-    expect.soft(new URL(r.url).pathname.endsWith(`/card/${id}/edit`), "遷移先が新しく保存されたカードの編集画面").toBe(true);
+    // 実行区分は「ブラウザのみ」なので DB は見ない。遷移先の URL がカードIDつきの編集画面で、画面に入力したカードの内容が出ていることで確かめる
+    // （カード名(英)は実行ごとの印つきで、前の実行のカードとは重ならない＝この名前のカードは今登録した1件だけ）
+    expect.soft(r.sent, "登録要求が送られた").toBe(true);
+    const id = /\/card\/(\d+)\/edit$/.exec(new URL(r.url).pathname)?.[1] ?? "";
+    expect.soft(id, "遷移先がカードIDつきのカード詳細(編集・削除)画面（/card/{カードID}/edit）").toMatch(/^\d+$/);
+    await expect.soft(e.field("nameEn"), "遷移先の画面のカード名(英)が、新しく保存した「NewTransitionCard」").toHaveValue(英);
+    await expect.soft(e.field("cmc"), "遷移先の画面の点数で見たマナ・コストが、入力した「1」").toHaveValue("1");
   });
 });
 
