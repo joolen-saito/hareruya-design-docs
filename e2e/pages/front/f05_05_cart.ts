@@ -39,7 +39,7 @@ export class NetBuyCart05Page {
     await this.page.locator("#login_pass").fill(パスワード);
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
-      this.page.locator("form#login_mypage button[type=submit]").click(),
+      this.page.locator("form#login_mypage button[type=submit]").click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     expect(this.パス, "ログイン後の画面（ログイン画面のままではない）").not.toMatch(/\/login/);
@@ -180,7 +180,7 @@ export class NetBuyCart05Page {
   async 知らせからカートへ進む(): Promise<void> {
     const link = this.知らせ.locator("a.p-hareruya-cart-popup__link");
     await expect(link, "知らせのカートへのリンク").toBeVisible();
-    await Promise.all([this.page.waitForURL(/\/purchase\/cart(\?.*)?$/, { timeout: 60_000, waitUntil: "load" }), link.click()]);
+    await Promise.all([this.page.waitForURL(/\/purchase\/cart(\?.*)?$/, { timeout: 60_000, waitUntil: "load" }), link.click({ noWaitAfter: true })]);
     await expect(this.page.locator("#purchase-cart-form"), "ネット買取カートの画面").toBeVisible();
   }
 

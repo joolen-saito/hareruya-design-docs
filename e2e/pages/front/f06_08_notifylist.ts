@@ -20,7 +20,7 @@ export class NotifyListPage {
     const form = this.page.locator("form#login_mypage");
     await form.locator("#login_email").fill(メール, { timeout: T });
     await form.locator("#login_pass").fill(パスワード, { timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), form.locator("button[type=submit]").click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), form.locator("button[type=submit]").click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   async ログアウトする(): Promise<void> {

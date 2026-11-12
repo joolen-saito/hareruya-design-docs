@@ -64,14 +64,14 @@ export class FrontCategoryListMore extends FrontCategoryList {
   async 第一階層のリンクを押す(名称: string): Promise<void> {
     const link = this.項目(名称).locator(":scope > a.p-hareruya-category-button--link").first();
     await link.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click({ timeout: 30_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click({ timeout: 30_000, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   /** 展開した枠の中の子のリンクを押して、遷移を待つ */
   async 子のリンクを押す(accordion: Locator, 名称: string): Promise<void> {
     const link = this.子のリンク(accordion, 名称);
     await link.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click({ timeout: 30_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click({ timeout: 30_000, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 

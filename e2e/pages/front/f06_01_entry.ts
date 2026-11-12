@@ -110,11 +110,11 @@ export class EntryPage {
   async 登録する(): Promise<void> {
     await expect(this.登録するボタン, "確認画面の「登録する」").toBeVisible({ timeout: TIMEOUT });
     // 開発環境では登録の送信の応答に17〜73秒かかった（2026-11-12 の trace。押したあとの画面の移動を待つ間に、押す操作の30秒が切れていた）ので、2分まで待つ
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.登録するボタン.click({ timeout: 120_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.登録するボタン.click({ timeout: 120_000, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   async 戻る(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.戻るボタン.click({ timeout: TIMEOUT })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.戻るボタン.click({ timeout: TIMEOUT, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 

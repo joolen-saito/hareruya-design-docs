@@ -146,7 +146,7 @@ export class BranchNavPage {
 
   /** リンクを押して遷移する（同じタブ） */
   async 押して遷移する(l: Locator): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   /** 新しいタブで開くリンクを押し、開いたタブを返す */

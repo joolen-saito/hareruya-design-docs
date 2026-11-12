@@ -93,7 +93,7 @@ export class DeliveryPage {
   get パンくずの現在地(): Locator { return this.page.locator(".p-hareruya-breadcrumb__current").first(); }
   async 押して遷移する(l: Locator): Promise<void> {
     await expect(l, "押す対象").toBeVisible({ timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAV }), l.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAV }), l.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   /** 押しても遷移しないもの（現在地）を押し、遷移したかを返す */
@@ -187,7 +187,7 @@ export class DeliveryPage {
   get 登録する(): Locator { return this.page.getByRole("button", { name: "登録する" }); }
   async 登録するを押す(): Promise<void> {
     await expect(this.登録する, "確認画面の「登録する」").toBeVisible({ timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAV }), this.登録する.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAV }), this.登録する.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -211,7 +211,7 @@ export class DeliveryPage {
     const l = this.削除ボタン(名称);
     await expect(l, `配送先名称「${名称}」の削除ボタン`).toBeVisible({ timeout: T });
     if (OK) {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAV }).catch(() => undefined), l.click({ timeout: T })]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAV }).catch(() => undefined), l.click({ timeout: T, noWaitAfter: true })]);
       await this.page.waitForLoadState("load");
     } else {
       await l.click({ timeout: T });
