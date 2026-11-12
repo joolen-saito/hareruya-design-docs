@@ -98,6 +98,31 @@ export class EventListPage {
     return m ? Number(m[1]) : 1;
   }
 
+  // ---- 2026-11-12 追加（既存の操作は変えない） ----
+  /** ページ送りの番号を押し、画面の移動を待つ（ページを選ぶ は読み込み済みの画面の load を待つだけで、移動を待たない） */
+  async ページを選んで待つ(n: number): Promise<void> {
+    await Promise.all([
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }),
+      this.page.locator(".pagination").getByRole("link", { name: String(n), exact: true }).click({ timeout: 30_000 }),
+    ]);
+  }
+  /**
+   * 画面に表示中のページ番号（ページ送りの選ばれている番号）。ページ送りが無い（1ページだけ）なら 1、結果の表も無ければ null。
+   * 削除のあとはアドレスが /event/page/2 のままでも、表示は1ページ目へ補正されることがあるので、アドレスでなく画面で読む。
+   */
+  async 表示中のページ(): Promise<number | null> {
+    const active = this.page.locator(".pagination .page-item.active");
+    if ((await active.count()) > 0) return Number((await active.first().innerText()).trim());
+    return (await this.結果の表が表示されている()) ? 1 : null;
+  }
+  /** 画面のエラーの表示（警告の帯・入力欄のエラー）の文。無ければ空 */
+  async エラーの文(): Promise<string> {
+    const t = await this.page.locator(".alert-danger, .invalid-feedback, .form-error-message, span.text-danger, p.text-danger").allInnerTexts();
+    return t.map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean).join(" / ");
+  }
+  /** 成功の帯（「削除しました」など） */
+  get 成功の表示(): Locator { return this.page.locator(".alert-success"); }
+
   /** 行の操作ボタンを押してメニューを開く */
   async 編集ボタンを押す(id: string): Promise<void> {
     await this.行(id).locator("button.dropdown-menu-toggle").click({ timeout: 30_000 });

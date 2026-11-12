@@ -245,8 +245,13 @@ caseTest("IT-M13-01-031", async ({ page, notes, step, expected }) => {
   const list = new EventListPage(page); const id = notes.get("〔イベントID-M1301-031〕");
   await step(1, async () => { await list.開く(); await list.開催日From.fill(""); await list.名前略称で検索する(rc("削除遷移確認")); });
   await step(2, async () => { await list.編集ボタンを押す(id); });
-  await step(3, async () => { await list.削除して確認する(id); });
+  let r = { 選べた: false, 確認が出た: false };
+  await step(3, async () => { r = await list.削除して確認する(id); });
   await expected(async () => {
+    // 削除を押す前もイベント一覧の画面なので、アドレスだけでは移ったことにならない。削除を押したこと・「削除しました」・一覧から消えたことも見る
+    expect.soft(r.確認が出た, "削除を選び、確認画面で削除を押した").toBe(true);
+    await expect.soft(list.成功の表示, "削除成功の表示").toContainText("削除しました");
+    expect.soft(await list.結果のID(), "遷移後の一覧に削除したイベントが無い").not.toContain(id);
     expect(new URL(page.url()).pathname, "削除成功後の画面（イベント一覧）").toMatch(/\/event(\/page\/\d+)?$/);
   });
 });
@@ -321,7 +326,7 @@ caseTest("IT-M13-01-017", async ({ page, notes, step, expected }) => {
   let p1: string[] = [];
   await step(5, async () => { p1 = await list.結果のID(); });
   let p2: string[] = [];
-  await step(6, async () => { await list.ページを選ぶ(2); p2 = await list.結果のID(); });
+  await step(6, async () => { await list.ページを選んで待つ(2); p2 = await list.結果のID(); });
   await expected(async () => {
     expect.soft(await list.名前略称.inputValue(), "検索条件「ページ対象」が復元される").toBe(rc("ページ対象"));
     expect.soft([...p1, ...p2].sort(), "2ページを通して11件が重複・欠落なく1回ずつ表示される").toEqual([...全部].sort());
@@ -396,8 +401,9 @@ caseTest("IT-M13-01-022", async ({ page, step, expected }) => {
     ]);
   });
   await expected(async () => {
-    const text = (await page.locator("body").innerText()).replace(/\s+/g, " ");
-    expect.soft(text, "並び順のエラーが表示される").toMatch(/並び|ソート|不正|正しくない/);
+    // 画面の見出し・メニューにも「並び替え」などの文字があるので、エラーの表示（警告の帯・入力欄のエラー）の文だけを見る
+    const text = await list.エラーの文();
+    expect.soft(text, "並び順のエラーが表示される（エラーの表示の文）").toMatch(/並び|ソート|不正|正しくない/);
     expect.soft(await list.結果の表が表示されている(), "検索結果の表が表示されない初期表示へ戻る").toBe(false);
   });
 });
@@ -407,11 +413,17 @@ caseTest("IT-M13-01-024", async ({ page, notes, step, expected }) => {
   const list = new EventListPage(page); const id = notes.get("〔イベントID-M1301-024〕");
   await step(1, async () => { await list.開く(); await list.クリアを押す(); await list.名前略称で検索する(rc("ページ対象")); });
   await step(2, async () => { await list.件数を選ぶ(10); });
-  await step(3, async () => { await list.ページを選ぶ(2); });
-  await step(4, async () => { await list.編集ボタンを押す(id); await list.削除して確認する(id); });
+  let 二ページ目 = 0;
+  await step(3, async () => { await list.ページを選んで待つ(2); 二ページ目 = (await list.表示中のページ()) ?? 0; });
+  let r = { 選べた: false, 確認が出た: false };
+  await step(4, async () => { await list.編集ボタンを押す(id); r = await list.削除して確認する(id); });
   await step(5, async () => { await page.waitForLoadState("load"); /* 確認画面の「OK」は手順4で押した */ });
   await expected(async () => {
-    expect.soft(await list.現在のページ(), "ページ番号（1へ補正される）").toBe(1);
+    expect.soft(二ページ目, "削除の前は2ページ目を表示していた").toBe(2);
+    expect.soft(r.確認が出た, "削除を選び、確認画面で削除を押した").toBe(true);
+    await expect.soft(list.成功の表示, "削除しましたの表示").toContainText("削除しました");
+    // 削除のあとのアドレスは /event/page/2 のままのことがあるので、画面のページ送りの選ばれている番号で見る
+    expect.soft(await list.表示中のページ(), "ページ番号（1へ補正される）").toBe(1);
     expect.soft((await list.結果のID()).length, "1ページ目に検索結果が表示される").toBeGreaterThan(0);
   });
 });
@@ -424,7 +436,8 @@ caseTest("IT-M13-01-046", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await list.名前略称で検索する(rc("M1301-046")); });
   await step(4, async () => { await list.件数を選ぶ(10); });
   await step(5, async () => {
-    await list.ページを選ぶ(2);
+    await list.ページを選んで待つ(2);
+    expect.soft(await list.表示中のページ(), "2ページ目を表示している").toBe(2);
     expect.soft(await list.結果のID(), "2ページ目にID 〔イベントID-M1301-046A〕が表示される").toContain(a);
   });
   await step(6, async () => { await list.開く(); });
@@ -432,7 +445,7 @@ caseTest("IT-M13-01-046", async ({ page, notes, step, expected }) => {
   await step(8, async () => { await list.名前略称で検索する(rc("M1301-046")); });
   await expected(async () => {
     const got = await list.結果のID();
-    expect.soft(await list.現在のページ(), "表示中のページ（1ページ目）").toBe(1);
+    expect.soft(await list.表示中のページ(), "表示中のページ（1ページ目）").toBe(1);
     expect.soft(got.length, "1ページ目の件数").toBe(10);
     expect.soft(got, "ID 〔イベントID-M1301-046A〕が表示されない").not.toContain(a);
   });
@@ -445,11 +458,15 @@ caseTest("IT-M13-01-047", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await list.クリアを押す(); });
   await step(3, async () => { await list.名前略称で検索する(rc("M1301-047")); });
   await step(4, async () => { await list.件数を選ぶ(10); });
-  await step(5, async () => { await list.ページを選ぶ(2); });
-  await step(6, async () => { await list.編集ボタンを押す(b); await list.削除して確認する(b); });
+  await step(5, async () => { await list.ページを選んで待つ(2); });
+  let r = { 選べた: false, 確認が出た: false };
+  await step(6, async () => { await list.編集ボタンを押す(b); r = await list.削除して確認する(b); });
   await step(7, async () => { await page.waitForLoadState("load"); /* 確認画面の「OK」は手順6で押した */ });
   await expected(async () => {
-    expect.soft(await list.現在のページ(), "ページ番号（2ページ目のまま）").toBe(2);
+    expect.soft(r.確認が出た, "削除を選び、確認画面で削除を押した").toBe(true);
+    await expect.soft(list.成功の表示, "削除しましたの表示").toContainText("削除しました");
+    // アドレスでなく、画面のページ送りの選ばれている番号で見る
+    expect.soft(await list.表示中のページ(), "ページ番号（2ページ目のまま）").toBe(2);
     expect.soft(await list.結果のID(), "表示されるイベント（ID 〔イベントID-M1301-047A〕だけ）").toEqual([a]);
   });
 });
@@ -500,7 +517,10 @@ caseTest("IT-M13-01-032", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await list.編集ボタンを押す(id); });
   await expected(async () => {
     expect.soft(await list.結果のID(), "権限外店舗のイベントが検索結果に表示される").toContain(id);
-    expect.soft(await list.メニューの項目(id), "ポップアップメニューの選択肢（「削除」が無い）").not.toContain("削除");
+    const 項目 = await list.メニューの項目(id);
+    // メニューが開いていることを「編集」で見てから、「削除」が無いことを確かめる
+    expect.soft(項目, "ポップアップメニューが開いている（「編集」が表示される）").toContain("編集");
+    expect.soft(項目, "ポップアップメニューの選択肢（「削除」が無い）").not.toContain("削除");
     await expect.soft(list.メニュー項目(id, "削除"), "メニューの「削除」が表示されない").toHaveCount(0);
   });
   note("シード表の権限外店舗「大阪店」は、このシードの前例（M13-02 の店舗B管理者が登録した店舗B）に読み替えた。東京店の管理者は店舗Bの編集権限を持たない");
@@ -518,6 +538,7 @@ caseTest("IT-M13-01-048", async ({ page, notes, step, expected }) => {
   await step(5, async () => { await list.編集ボタンを押す(o); 大阪のメニュー = await list.メニューの項目(o); });
   await expected(async () => {
     expect.soft(東京のメニュー, "東京店のID Tのメニューの選択肢（「削除」が表示される）").toContain("削除");
+    expect.soft(大阪のメニュー, "大阪店のID Oのメニューが開いている（「編集」が表示される）").toContain("編集");
     expect.soft(大阪のメニュー, "大阪店のID Oのメニューの選択肢（「削除」が表示されない）").not.toContain("削除");
   });
   note(店舗の読み替え);

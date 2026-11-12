@@ -217,6 +217,9 @@ caseTest("IT-M12-03-006", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(入力後.キーワード, "クリアの前は入力した条件が入っている（手順2・3）").toBe("クリア確認");
+    // 入れた条件が初期値と違う値になっていたこと（同じままだと「初期値へ戻る」の確かめにならない）
+    const 入れた項目 = ["キーワード", "集計日From", "集計日To", "集計日対象項目", "集計単位", "カテゴリ", "状態", "売上分析タグ", "カードセット", "平均単価From", "平均単価To", "数量From", "数量To"];
+    expect.soft(入れた項目.filter((k) => 入力後[k] === 初期[k]), "クリアの前に、初期値と同じままの項目が無い（手順2・3で入れた項目）").toEqual([]);
     expect.soft(クリア後, "識別ID 1・3～18の全項目が手順1で記録した初期値へ戻る").toEqual(初期);
   });
 });
@@ -318,7 +321,8 @@ caseTest("IT-M12-03-029", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(page.url(), "受注売上分析 集計一覧表示画面に留まる").toContain("/analysis/sales");
-    await expect.soft(p.検索結果の件数, "検索結果0件の表示").toContainText("0件");
+    // 「10件」などでも通らないよう、「検索結果：0件が該当しました」の件数の部分を見る
+    await expect.soft(p.検索結果の件数, "検索結果0件の表示").toContainText(/：0件/);
     expect.soft(await p.結果の表.count(), "結果の表は出ない").toBe(0);
   });
 });
@@ -336,7 +340,8 @@ caseTest("IT-M12-03-030", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(page.url(), "受注売上分析 集計一覧表示画面に留まる").toContain("/analysis/sales");
-    await expect.soft(p.検索結果の件数, "検索結果件数が1件").toContainText("1件");
+    // 「11件」などでも通らないよう、「検索結果：1件が該当しました」の件数の部分を見る
+    await expect.soft(p.検索結果の件数, "検索結果件数が1件").toContainText(/：1件/);
   });
 });
 
@@ -588,6 +593,7 @@ caseTest("IT-M12-03-039", async ({ page, step, expected }) => {
   note(店の注記);
   await expected(async () => {
     expect.soft(状態[TC東京], "「TC東京」にチェックが入っている").toBe(true);
+    expect.soft(Object.entries(状態).filter(([, v]) => v).map(([k]) => k), "チェックが入っているのは「TC東京」だけ").toEqual([TC東京]);
     expect.soft(状態[大阪店], `「大阪店」（${大阪店}）にチェックが入っていない`).toBe(false);
     expect.soft(状態[名古屋店], `「名古屋店」（${名古屋店}）にチェックが入っていない`).toBe(false);
   });

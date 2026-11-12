@@ -34,6 +34,7 @@ caseTest("IT-M12-01-001", async ({ page, step, expected }) => {
     expect.soft(await p.集計日To.isVisible(), "集計日(To)が表示されている").toBe(true);
     expect.soft(await p.通販.isVisible(), "集計対象(通販)が表示されている").toBe(true);
     expect.soft(文字, "集計対象の「店舗売上」の見出し").toContain("店舗売上");
+    expect.soft(await p.各店舗.count(), "集計対象(各店舗)のチェック欄の数（1以上）").toBeGreaterThan(0);
     expect.soft(await p.店舗全選択.isVisible(), "店舗全選択/全解除が表示されている").toBe(true);
     expect.soft(await p.検索ボタン.isVisible(), "検索ボタンが表示されている").toBe(true);
     expect.soft(await p.検索枠ボタン.isVisible(), "検索枠表示・非表示ボタンが表示されている").toBe(true);
@@ -89,6 +90,7 @@ caseTest("IT-M12-01-033", async ({ page, step, expected }) => {
     expect.soft(await p.集計日To.isVisible(), "集計月(To)が表示されている").toBe(true);
     expect.soft(await p.通販.isVisible(), "集計対象(通販)が表示されている").toBe(true);
     expect.soft(文字, "集計対象の「店舗売上」の見出し").toContain("店舗売上");
+    expect.soft(await p.各店舗.count(), "集計対象(各店舗)のチェック欄の数（1以上）").toBeGreaterThan(0);
     expect.soft(await p.店舗全選択.isVisible(), "店舗全選択/全解除が表示されている").toBe(true);
     expect.soft(await p.検索ボタン.isVisible(), "検索ボタンが表示されている").toBe(true);
     expect.soft(await p.検索枠ボタン.isVisible(), "検索枠表示・非表示ボタンが表示されている").toBe(true);
@@ -102,6 +104,8 @@ caseTest("IT-M12-01-034", async ({ page, step, expected }) => {
   await step(1, async () => { await p.open("monthly"); });
   await step(2, async () => { 文字 = await p.検索フォームの文字(); });
   await expected(async () => {
+    // 月別の検索枠が開いていることを見てから「表示されない」を確かめる
+    expect.soft(文字, "月別の検索枠（集計月の見出し）が開いている").toContain("集計月");
     expect.soft(文字, "利用端末が表示されない").not.toContain("利用端末");
     expect.soft(文字, "表示項目が表示されない（表示項目(注文)・表示項目(詳細)）").not.toContain("表示項目");
   });
@@ -190,7 +194,8 @@ caseTest("IT-M12-01-017", async ({ page, step, expected }) => {
   await step(3, async () => { await p.集計対象を選ぶ(false, [名.大阪, 名.東京]); await p.検索する(); });
   await step(4, async () => { const r = (await p.結果の行()).find((x) => x.日 === "総合計"); 総合計 = r ? 数(r) : []; });
   await expected(async () => {
-    expect.soft(総合計.slice(1), "総合計行の総売上・原価・粗利益高・販売点数・取引数・取引単価(平均)・買取件数・買取金額・廃棄・欠品").toEqual([300, 70, 230, 5, 3, 200, 3, 70, 10, 12]);
+    // 総合計の行の値は、店舗名の空欄を除いた10個（結果の行() が日付と店舗名の欄を外してある）
+    expect.soft(総合計, "総合計行の総売上・原価・粗利益高・販売点数・取引数・取引単価(平均)・買取件数・買取金額・廃棄・欠品").toEqual([300, 70, 230, 5, 3, 200, 3, 70, 10, 12]);
   });
 });
 
@@ -234,11 +239,15 @@ caseTest("IT-M12-01-045", async ({ page, step, expected }) => {
   await loginAdmin(page, M1201_ADMIN);
   const p = new SummaryPage(page);
   let 総合計: number[] = [];
+  let 表示: string[] = [];
   await step(1, async () => { await p.open("monthly"); });
   await step(2, async () => { note(印の注記); await p.期間を入れる("2025-11", "2025-11"); });
   await step(3, async () => { await p.集計対象を選ぶ(false, [名.大阪, 名.東京]); await p.検索する(); });
-  await step(4, async () => { const r = (await p.結果の行()).find((x) => x.日 === "総合計"); 総合計 = r ? 数(r) : []; });
+  await step(4, async () => { const r = (await p.結果の行()).find((x) => x.日 === "総合計"); 総合計 = r ? 数(r) : []; 表示 = r ? r.値 : []; });
   await expected(async () => {
-    expect.soft(総合計.slice(1), "総合計行の総売上・原価・粗利益高・販売点数・取引数・取引単価(平均)・買取件数・買取金額・廃棄・欠品（整数）").toEqual([405, 105, 300, 10, 5, 160, 3, 60, 8, 6]);
+    expect.soft(総合計, "総合計行の総売上・原価・粗利益高・販売点数・取引数・取引単価(平均)・買取件数・買取金額・廃棄・欠品（整数）").toEqual([405, 105, 300, 10, 5, 160, 3, 60, 8, 6]);
+    // 数に直すと「160.0」も 160 になるので、画面の表示が整数の形（小数点なし）であることを文字で見る
+    expect.soft(表示.filter((v) => !/^-?[\d,]+$/.test(v)), "総合計行に整数でない表示が無い").toEqual([]);
+    expect.soft(表示.length, "総合計行の値の数").toBe(10);
   });
 });
