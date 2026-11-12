@@ -120,19 +120,25 @@ export async function 本店の在庫を入れる(browser: Browser, what: string
   await 店舗の在庫を入れる(browser, what, 商品コード, 数, issue, { 店舗ID: "1", 登録者: STOCK_ADMIN, 登録者を用意する: ensureStockAdmin });
 }
 
-/** 在庫を入れる店舗と、その店舗の在庫を編集できる登録者（承認者とは別の管理者） */
-export type 在庫の店舗 = { 店舗ID: string; 登録者: Account; 登録者を用意する: (page: Page) => Promise<void> };
+/**
+ * 在庫を入れる店舗と、その店舗の在庫を編集できる登録者（承認者とは別の管理者）。
+ * 承認者を省略すると、準備用の管理者（SETUP_ADMIN）が承認する。承認通知先に選べて承認できるのは、在庫の店舗を編集できる承認の権限を持つ管理者だけ
+ * （アプリ origin/develop: StockApprovalType の getMemberChoices・MemberRepository::canApprove。どちらも dtb_member_base_info で店舗に紐づくこと）。
+ * E2E が登録した支店は準備用の管理者の編集可能店舗に入っていないので、支店の在庫は、その支店を編集できる承認者を渡す（登録者を用意する で一緒に用意する）。
+ */
+export type 在庫の店舗 = { 店舗ID: string; 登録者: Account; 登録者を用意する: (page: Page) => Promise<void>; 承認者?: Account };
 
 /**
  * 指定の店舗の在庫を入れる（作り方は 本店の在庫を入れる と同じ）。
  * 支店の商品詳細は、その支店の在庫を見て数量の欄を出す（アプリは商品規格の在庫を店舗ごとに持つ）。支店の画面でカートへ入れるシードは、支店の在庫を入れる。
  */
 export async function 店舗の在庫を入れる(browser: Browser, what: string, 商品コード: string[], 数: number, issue: Issue, 店: 在庫の店舗): Promise<void> {
-  const approverName = await withAdminSession(browser, SETUP_ADMIN, (page) => loggedInMemberName(page));
   const shop = await withAdminSession(browser, SETUP_ADMIN, (page) => new StockListPage(page).shopNameById(店.店舗ID));
   await withAdminSession(browser, SETUP_ADMIN, (page) => 店.登録者を用意する(page));
+  const approver = 店.承認者 ?? SETUP_ADMIN;
+  const approverName = await withAdminSession(browser, approver, (page) => loggedInMemberName(page));
   // 登録の前に一覧に出ている行（承認済み・未承認とも）を控え、登録のあとに増えた行だけを承認する
-  const before = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  const before = await withAdminSession(browser, approver, async (page) => {
     const list = new StockApprovalListPage(page);
     await list.open(shop);
     return new Set((await list.rowValues()).map((r) => r.id));
@@ -149,7 +155,7 @@ export async function 店舗の在庫を入れる(browser: Browser, what: string
     }
     return registrant;
   });
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  await withAdminSession(browser, approver, async (page) => {
     page.setDefaultTimeout(60_000);
     const list = new StockApprovalListPage(page);
     await list.open(shop);

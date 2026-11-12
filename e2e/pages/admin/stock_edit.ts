@@ -94,17 +94,22 @@ export async function fillStockEdit(page: Page, v: StockEditInput): Promise<void
   const departments = await department.locator("option").evaluateAll((nodes) => nodes
     .map((n) => ({ value: (n as HTMLOptionElement).value, label: n.textContent?.trim() ?? "" })).filter((o) => o.value));
   let found = false;
+  const seen = new Set<string>();
   for (const d of departments) {
     await department.selectOption(d.value);
     // メンバーの選択肢は、部署を選ぶと画面のスクリプトが取り直す。開発環境では遅いので、選択肢が出るまで少し待って読む（最大5秒）
     for (let i = 0; i < 10; i++) {
-      const names = (await members.locator("option").allTextContents()).map((t) => t.trim());
+      const names = (await members.locator("option").allTextContents()).map((t) => t.trim()).filter(Boolean);
+      names.forEach((n) => seen.add(n));
       if (names.includes(v.approverName)) { found = true; break; }
       await page.waitForTimeout(500);
     }
     if (found) break;
   }
-  if (!found) throw new Error(`承認通知先のメンバーに「${v.approverName}」がいる部署が無い`);
+  // 選択肢に出るのは、在庫の店舗を編集できる（店舗に紐づく）承認の権限を持つメンバーだけ（アプリ origin/develop: StockApprovalType の
+  // getMemberChoices → MemberRepository::getApprovalAuthorityMembers($BaseInfo)）。部署の選択肢は、その店舗に所属するメンバーの部署
+  if (!found) throw new Error(`承認通知先のメンバーに「${v.approverName}」がいる部署が無い（部署: ${departments.map((d) => d.label).join("、") || "なし"}／出たメンバー: ${[...seen].join("、") || "なし"}。`
+    + `承認通知先に出るのは、在庫の店舗を編集できる承認の権限を持つメンバーだけ）`);
   await form.locator("#admin_stock_approval_new_approval_notification_target_members + span.select2 .select2-selection").click();
   const option = page.locator(".select2-container--open .select2-results__option").filter({ hasText: new RegExp(`^\\s*${v.approverName}\\s*$`) });
   await expect(option, `承認通知先の候補「${v.approverName}」`).toHaveCount(1);

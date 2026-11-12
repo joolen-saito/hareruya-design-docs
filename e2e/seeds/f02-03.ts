@@ -111,10 +111,21 @@ function 控える(seedId: string, notes: Notes, made: 作った商品[], 割当
 
 /** 支店Aの在庫を入れる管理者（支店Aだけを編集できる。承認は別の管理者）。決まった印で1度だけ作って使い回す */
 const 支店A在庫登録者: Account = { loginId: rcFixed("f0203_branch_stock").toLowerCase(), password: "Passw0rd!F0203BS" };
+/**
+ * 支店Aの在庫の入庫を承認する管理者。決まった印で1度だけ作って使い回す。
+ * 承認通知先に選べて承認できるのは、在庫の店舗（支店A）を編集できる承認の権限を持つ管理者だけで（アプリ origin/develop:
+ * StockApprovalType::getMemberChoices・MemberRepository::canApprove）、準備用の管理者（SETUP_ADMIN）の編集可能店舗に支店Aは無い
+ * （2026-11-13 07時台、承認通知先のメンバーが登録者1人だけで「『管理者』がいる部署が無い」で止まった）。共有の管理者の編集可能店舗は書き換えない。
+ */
+const 支店A在庫承認者: Account = { loginId: rcFixed("f0203_branch_appr").toLowerCase(), password: "Passw0rd!F0203BA" };
 async function 支店A在庫登録者を用意する(page: import("@playwright/test").Page): Promise<void> {
   await ensureMember(page, {
     名前: rcFixed("F02-03支店A在庫登録者"), 所属店舗: 支店A.店名, ログインID: 支店A在庫登録者.loginId, メールアドレス: `${支店A在庫登録者.loginId}@example.test`,
     パスワード: 支店A在庫登録者.password, 権限: "システム管理者", デフォルト検索表示店舗: 支店A.店名, 編集可能店舗: [支店A.店名],
+  });
+  await ensureMember(page, {
+    名前: rcFixed("F02-03支店A在庫承認者"), 所属店舗: 支店A.店名, ログインID: 支店A在庫承認者.loginId, メールアドレス: `${支店A在庫承認者.loginId}@example.test`,
+    パスワード: 支店A在庫承認者.password, 権限: "システム管理者", デフォルト検索表示店舗: 支店A.店名, 編集可能店舗: [支店A.店名],
   });
 }
 
@@ -126,8 +137,8 @@ function defineCartSeed(seedId: string, items: カートの商品[], opt: { 割�
     // 支店Aの商品詳細は支店Aの在庫を見るので、在庫は支店Aに入れる
     const 支店AのID = notes.get("〔店舗ID-F0203-共有A〕");
     const made = await カート用商品を作る(browser, seedId, items.map((i) => ({ ...i.定義, 商品コード: rc(i.定義.コード) })), issue,
-      { 店舗ID: 支店AのID, 登録者: 支店A在庫登録者, 登録者を用意する: 支店A在庫登録者を用意する });
-    issue(`在庫数は、カートへ入れる支店A（${支店A.店名}・店舗ID ${支店AのID}）に入れた（シード表は在庫の店舗を決めていない。支店の商品詳細は、その支店の在庫で数量の欄を出す）`);
+      { 店舗ID: 支店AのID, 登録者: 支店A在庫登録者, 登録者を用意する: 支店A在庫登録者を用意する, 承認者: 支店A在庫承認者 });
+    issue(`在庫数は、カートへ入れる支店A（${支店A.店名}・店舗ID ${支店AのID}）に入れた（シード表は在庫の店舗を決めていない。支店の商品詳細は、その支店の在庫で数量の欄を出す）。在庫編集の登録は ${支店A在庫登録者.loginId}、承認は ${支店A在庫承認者.loginId}（どちらも支店Aだけを編集できる E2E の管理者。支店Aの在庫を承認できるのは支店Aを編集できる管理者だけ）`);
     const cart = await 支店のゲストカートを作る(browser, seedId, 支店A.支店URL, items.map((i, k) => ({ 商品ID: made[k].商品ID, 数量: i.数量 })));
     const 合計 = items.reduce((a, i) => a + i.数量, 0);
     if (cart.商品数 !== 合計) throw new Error(`${seedId}: カートへ入れたあとの支店トップのカートの商品数が ${cart.商品数}（${合計} のはず）`);
