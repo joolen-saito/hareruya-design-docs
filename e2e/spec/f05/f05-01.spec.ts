@@ -18,7 +18,8 @@ import { SETUP_ADMIN } from "../../config/env";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { withAdminSession } from "../../lib/session";
-import { まとめて買取商品IDを設定する, 店名を読む } from "../../pages/admin/f05_01_setup";
+import { 店名を読む } from "../../pages/admin/f05_01_setup";
+import { 追加システム設定の表示値, 追加システム設定を控えて書き換える } from "../../seeds/add-system-restore";
 import { BranchTopPage } from "../../pages/front/f01_02_branch";
 import { 入口 } from "../../pages/front/f03_04_category_list";
 import { NetBuyCartPage } from "../../pages/front/f05_04_net_detail";
@@ -84,11 +85,13 @@ caseTest("IT-F05-01-003", async ({ page, step, expected }) => {
 caseTest("IT-F05-01-004", async ({ page, browser, notes, step, expected }) => {
   const purchase = new PurchaseTopPage(page);
   const 商品ID = notes.get("〔商品ID-F0501-004〕");
-  // 事前準備②: 開始時にまとめて買取商品IDを設定する（S-F05-01-BULK-SETTING）
-  await withAdminSession(browser, SETUP_ADMIN, async (admin) => {
-    for (const w of await まとめて買取商品IDを設定する(admin, 商品ID)) note(`まとめて買取商品IDの登録の警告「${w}」`);
-  });
-  note(`事前準備: 追加システム設定のまとめて買取商品IDを ${商品ID} にした（元に戻さない。シード表に戻す操作が無い）`);
+  // 事前準備②: 開始時にまとめて買取商品IDを設定する（S-F05-01-BULK-SETTING）。
+  // 共有の設定なので、書き換える前に画面で全項目を控え、ケースの終わりに基盤が画面で元の値へ戻して確かめる（seeds/add-system-restore.ts。F05-06 と同じ部品）
+  const 無い = await 追加システム設定を控えて書き換える(browser, "IT-F05-01-004", { まとめて買取商品ID: 商品ID });
+  expect(無い, "追加システム設定にまとめて買取商品IDの欄がある").toEqual([]);
+  const 表示 = await 追加システム設定の表示値(browser, ["まとめて買取商品ID"]);
+  expect(表示["まとめて買取商品ID"], "書き換えたあとの追加システム設定のまとめて買取商品ID").toBe(商品ID);
+  note(`事前準備: 共有の追加システム設定は、画面で全項目の元の値を控えて（元の値のまま保存できることも確かめて）から、まとめて買取商品IDだけを ${商品ID} にした。ケースの終わりに基盤が画面で元の値へ戻し、開き直して確かめる`);
   await step(1, async () => {
     expect(await purchase.開く(), "ネット買取トップページの応答").toBeLessThan(400);
     await expect(purchase.画面の印, "ネット買取トップページの画面").toHaveCount(1);
