@@ -47,12 +47,14 @@ type Zone = "EC-CUBE" | "スマレジ";
 
 /** 事前準備①のログインのあと、一覧を開いてボタンを押し、押したボタンのモーダルが表示されることを確かめる */
 function opensModal(kind: SplitJoinCsvKind): CaseBody {
-  return async ({ page, step, expected }) => {
+  return async ({ page, step, expected, capture }) => {
     await loginAdmin(page, m0423Admin());
     await step(1, () => openSplitJoinList(page));
     const { modal, title } = splitJoinCsvModal(page, kind);
     await step(2, async () => {
-      await expect(modal, "ボタンを押す前はモーダルが表示されていない").toBeHidden();
+      await expect(modal, "ボタンを押す前はモーダルが表示されない").toBeHidden();
+      // 手順のあとの画像は押したあとの画面なので、押す前の確かめはここで撮る
+      await capture("ボタンを押す前");
       await pressSplitJoinCsvButton(page, kind);
     });
     await expected(async () => {

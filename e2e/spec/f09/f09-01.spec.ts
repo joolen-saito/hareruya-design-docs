@@ -51,8 +51,8 @@ caseTest("IT-F09-01-003", async ({ page, step, expected }) => {
   await step(2, async () => { 並び = await top.区画のフォーマット名(); });
   await expected(async () => {
     const a = 並び.indexOf(N("003", "Fa")), b = 並び.indexOf(N("003", "Fb"));
-    expect.soft(a, "フォーマットF0901-003-Faの区画の位置（上から。0始まり）").toBeGreaterThanOrEqual(0);
-    expect.soft(b, "フォーマットF0901-003-Fbの区画の位置（上から。0始まり）").toBeGreaterThanOrEqual(0);
+    expect.soft(a, `フォーマットF0901-003-Faの区画が表示されている（上から${a + 1}番目）`).toBeGreaterThanOrEqual(0);
+    expect.soft(b, `フォーマットF0901-003-Fbの区画が表示されている（上から${b + 1}番目）`).toBeGreaterThanOrEqual(0);
     expect.soft(a < b, `Fa（${a + 1}番目）が Fb（${b + 1}番目）より上に並ぶ`).toBe(true);
   });
 });
