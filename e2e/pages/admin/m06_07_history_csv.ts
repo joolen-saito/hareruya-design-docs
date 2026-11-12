@@ -27,6 +27,17 @@ export async function 選択した履歴のCSVを取る(page: Page, 待ち = 30_
   return 読む(file);
 }
 
+/**
+ * 「選択した商品履歴取得」を選び、CSV出力の要求（POST …/otcbuyorder/history/export）が送られたかと、その応答の状態も返す。
+ * 選んだ行が無いときに同じ一覧へ戻る作りなので、「戻った」を見るケースは、要求が送られたことを合わせて確かめる。
+ */
+export async function 選択した履歴のCSVを押して応答も見る(page: Page, 待ち = 30_000): Promise<{ csv: 生のCSV | null; 要求の応答: number | null }> {
+  const res = page.waitForResponse((r) => r.request().method() === "POST" && /\/otcbuyorder\/history\/export$/.test(new URL(r.url()).pathname), { timeout: 60_000 }).catch(() => null);
+  const csv = await 選択した履歴のCSVを取る(page, 待ち);
+  const r = await res;
+  return { csv, 要求の応答: r ? r.status() : null };
+}
+
 async function 読む(file: Download): Promise<生のCSV> {
   const chunks: Buffer[] = [];
   for await (const c of await file.createReadStream()) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));

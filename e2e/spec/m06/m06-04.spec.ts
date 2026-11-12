@@ -130,9 +130,18 @@ async function 変更画面を開く(page: Page, 受注ID: string): Promise<OtcS
   return s;
 }
 
-/** 保存を押した結果を注記に残す（送信されなかった・応答の状態） */
-function 保存の結果を残す(r: { sent: boolean; 応答の状態: number | null; 止めた理由: string }, url: string): void {
+/**
+ * 保存を押した結果を注記に残す（送信されなかった・応答の状態）。
+ * 送られたことを確かめる（送られていなければ「変わらない」「遷移する」は確かめにならない）。開き直しを見るケース（032・034）は false で、期待結果の中で確かめる。
+ */
+function 保存の結果を残す(r: { sent: boolean; 応答の状態: number | null; 止めた理由: string }, url: string, 送られたことを確かめる = true): void {
   note(r.sent ? `保存の送信の応答 ${r.応答の状態}。保存のあとの画面 ${new URL(url).pathname}` : `ブラウザの入力チェックが保存の送信を止めた（${r.止めた理由}）`);
+  if (送られたことを確かめる) expect(r.sent, `「保存」で変更の要求が送られた（${r.sent ? `応答 ${r.応答の状態}` : `ブラウザの入力チェックが止めた: ${r.止めた理由}`}）`).toBe(true);
+}
+
+/** 「経理払い出し済」「入庫済みにする」の要求が送られたことの確かめ（送られていなければ「変わらない」「戻る」は確かめにならない） */
+function 押した要求が送られた(r: { status(): number } | null, 何: string): void {
+  expect(r, `「${何}」の要求が送られた（送信の応答がある）`).not.toBeNull();
 }
 
 /**
@@ -292,6 +301,7 @@ function 経理払い出し済を押してDBで見る(no: string, account: Accou
       if (!ask!.ダイアログ) note("確認のダイアログが出なかった（押したまま送信された）");
       const r = await ask!.確認に答える(true);
       note(`確認のダイアログ「${ask!.ダイアログ?.message() ?? "なし"}」でOK。送信の応答 ${r?.status() ?? "なし"}・上部のメッセージ「${(await d.上部のメッセージ()).join(" / ")}」`);
+      押した要求が送られた(r, "経理払い出し済");
     });
     await step(4, async () => { after = 店頭買取の状態(id); });
     await expected(async () => {
@@ -315,6 +325,7 @@ caseTest("IT-M06-04-012", async ({ page, notes, step, expected }) => {
     if (!ask!.ダイアログ) note("確認のダイアログが出なかった（押したまま送信された）");
     const r = await ask!.確認に答える(true);
     note(`送信の応答 ${r?.status() ?? "なし"}・上部のメッセージ「${(await d.上部のメッセージ()).join(" / ")}」`);
+    押した要求が送られた(r, "経理払い出し済");
   });
   await expected(async () => {
     expect.soft(d.開いている(id), `査定ID ${査定(notes, "012")} の買取詳細へ戻った（${new URL(page.url()).pathname}）`).toBe(true);
@@ -336,6 +347,7 @@ function 入庫済みを押してDBで見る(固定: string, account: Account, �
     await step(2, async () => {
       const res = await d.入庫済みにするを押す();
       note(`正本の「入庫済み」ボタンは、画面の「入庫済みにする」を押した。送信の応答 ${res?.status() ?? "なし"}・上部のメッセージ「${(await d.上部のメッセージ()).join(" / ").slice(0, 200)}」`);
+      押した要求が送られた(res, "入庫済みにする");
     });
     await step(3, async () => { after = 店頭買取の状態(r.受注ID); });
     await expected(async () => {
@@ -404,6 +416,7 @@ function 成立日が変わらない(no: string, 変更後: string, 前: string,
       expect.soft(時刻(after.買取成立日), "保存のあとの買取成立日（変更の前の値のまま）").toBe(時刻(before.買取成立日));
     });
     note(`正本の決め打ちの買取成立日はDBでしか入らないので、シードで一度「買取成立」にしたときの日時（${時刻(before.買取成立日)}）に読み替え、その値から書き換わらないことを見た`);
+    note(`保存のあとのステータスは「${after.ステータス}」（変更の前は「${before.ステータス}」）`);
   };
 }
 caseTest("IT-M06-04-022", 成立日が変わらない("022", "買取成立", "管理者取消", false));
@@ -490,9 +503,9 @@ function 開き直される(no: string, 選択肢を足す: boolean): CaseBody {
     await step(1, async () => { s = await 変更画面を開く(page, id); });
     if (選択肢を足す) {
       await step(2, async () => { await s!.選択肢を足して選ぶ("999999", "存在しないステータス"); note("変更後のステータスに値999999の選択肢を足して選んだ（開発者ツールの操作の代わりに画面のスクリプトで行った）"); });
-      await step(3, async () => { r = await s!.保存を押す(); 保存の結果を残す(r, page.url()); });
+      await step(3, async () => { r = await s!.保存を押す(); 保存の結果を残す(r, page.url(), false); });
     } else {
-      await step(2, async () => { r = await s!.保存を押す(); 保存の結果を残す(r, page.url()); });
+      await step(2, async () => { r = await s!.保存を押す(); 保存の結果を残す(r, page.url(), false); });
     }
     await expected(async () => {
       expect.soft(r.sent, `保存が送信され、画面が開き直された（${r.sent ? `応答 ${r.応答の状態}` : `ブラウザの入力チェックが止めた: ${r.止めた理由}`}）`).toBe(true);
@@ -643,6 +656,7 @@ caseTest("IT-M06-04-049", async ({ page, notes, step, expected }) => {
     if (!ask!.ダイアログ) note("確認のダイアログが出なかった（押したまま送信された）");
     const r = await ask!.確認に答える(true);
     note(`送信の応答 ${r?.status() ?? "なし"}・上部のメッセージ「${(await d.上部のメッセージ()).join(" / ")}」`);
+    押した要求が送られた(r, "経理払い出し済");
   });
   await step(5, async () => { 終 = いま(); });
   await step(6, async () => { after = ステータス変更履歴(id); });
@@ -671,6 +685,7 @@ caseTest("IT-M06-04-050", async ({ page, notes, step, expected }) => {
     if (!ask!.ダイアログ) note("確認のダイアログが出なかった（押したまま送信された）");
     const r = await ask!.確認に答える(true);
     note(`送信の応答 ${r?.status() ?? "なし"}・上部のメッセージ「${(await d.上部のメッセージ()).join(" / ")}」`);
+    押した要求が送られた(r, "経理払い出し済");
   });
   await step(5, async () => { after = 店頭買取の状態(id); });
   await expected(async () => {

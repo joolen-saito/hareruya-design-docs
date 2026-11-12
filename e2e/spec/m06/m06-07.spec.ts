@@ -3,7 +3,7 @@ import { Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { HistoryPage } from "../../pages/admin/m06_05_history";
-import { 生のCSV, 選択した履歴のCSVを取る, 商品コードの行にチェックを付ける } from "../../pages/admin/m06_07_history_csv";
+import { 生のCSV, 選択した履歴のCSVを取る, 選択した履歴のCSVを押して応答も見る, 商品コードの行にチェックを付ける } from "../../pages/admin/m06_07_history_csv";
 import { M0607_ADMIN, コード, 二十番の商品コード, 会員IDの, 査定IDの } from "../../seeds/m06-07";
 
 // 買取・商品・実在庫履歴は、シード（seeds/m06-07.ts）が画面で申込んだ実行の印つきの買取に、DBで足したもの。
@@ -206,8 +206,12 @@ caseTest("IT-M06-07-020", async ({ page, step, expected }) => {
   await step(4, async () => { await h!.ページへ移る(2); });
   await step(5, async () => {
     await expect(page.locator('#result_list_main input[type="checkbox"]:checked'), "チェックの付いた行").toHaveCount(0);
-    csv = await 選択した履歴のCSVを取る(page, 15_000);
+    const r = await 選択した履歴のCSVを押して応答も見る(page, 15_000);
+    csv = r.csv;
     if (csv) note("選択した商品履歴取得でCSVがダウンロードされた");
+    note(`CSV出力の要求の応答 ${r.要求の応答 ?? "なし"}`);
+    // 押したあとも同じ2ページ目へ戻る作りなので、要求が送られていなければ「2ページ目が表示される」は確かめにならない
+    expect(r.要求の応答, "「選択した商品履歴取得」でCSV出力の要求が送られた（応答がある）").not.toBeNull();
   });
   note(査定IDの注記("70607020", id));
   await expected(async () => {
