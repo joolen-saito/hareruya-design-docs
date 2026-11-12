@@ -169,6 +169,7 @@ caseTest("IT-M06-08-015", async ({ page, step, expected }) => {
 caseTest("IT-M06-08-017", async ({ page, step, expected }) => {
   const s = await 開く(page, "017");
   let 日付 = { from: "x", to: "x" }; let 部門: string[] = []; let 店: string[] = [];
+  let 検証 = { ブラウザの入力チェック: "", 画面のエラー文: [] as string[] };
   await step(1, async () => { await s.open(); });
   await step(2, async () => {
     await s.集計日を入れる("", "2026-09-01");
@@ -176,9 +177,13 @@ caseTest("IT-M06-08-017", async ({ page, step, expected }) => {
     await s.買取店舗を未選択にする();
     await s.買取店舗を選ぶ(店名("017", "B"));
     await s.検索するを押すだけ();
+    検証 = await s.検証エラーの表示();
+    note(`検索するを押したあとの検証エラーの表示: ブラウザの入力チェック「${検証.ブラウザの入力チェック || "なし"}」・画面のエラー文「${検証.画面のエラー文.join(" / ") || "なし"}」`);
   });
   await step(3, async () => { 日付 = await s.集計日(); 部門 = await s.選択中の部門(); 店 = await s.選択中の店舗(); });
   await expected(async () => {
+    // 「検証エラー後も保持」なので、検証エラーが起きたこと（ブラウザの入力チェックか画面のエラー文）を合わせて見る。起きていなければ保持は確かめにならない
+    expect.soft(検証.ブラウザの入力チェック !== "" || 検証.画面のエラー文.length > 0, "検証エラーが起きた（ブラウザの入力チェックか、画面の項目のエラー文）").toBe(true);
     expect.soft(日付, "集計日(From)の空値と集計日(To)の2026/09/01が検索欄に保持される").toEqual({ from: "", to: "2026-09-01" });
     expect.soft(部門, "選択されている部門（カード）").toEqual(["カード"]);
     expect.soft(店, "選択されている買取店舗（大阪店の役）").toEqual([店名("017", "B")]);
@@ -215,9 +220,15 @@ caseTest("IT-M06-08-023", async ({ page, browser, step, expected }) => {
     await step(4, async () => { await loginAdmin(pageB, M0608_ADMIN("023")); await sB.open(); });
     await step(5, async () => {
       const dl = pageB.waitForEvent("download", { timeout: 10_000 }).then(() => true, () => false);
+      const 送信先のパス = new URL(送信先).pathname;
+      const res = pageB.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === 送信先のパス, { timeout: 60_000 }).catch(() => null);
       await pageB.evaluate((url) => { const f = document.createElement("form"); f.method = "post"; f.action = url; document.body.appendChild(f); f.submit(); }, 送信先);
       await pageB.waitForLoadState("load");
       ダウンロードされた = await dl;
+      const r = await res;
+      note(`ブラウザBから送信先へ POST を送った応答 ${r?.status() ?? "なし"}・そのあとの画面 ${new URL(pageB.url()).pathname}`);
+      // 送ったあとも同じ買取集計データ画面にいる作りなので、POST が送られていなければ「画面が表示される」は確かめにならない
+      expect(r, "ブラウザBから手順3の送信先へ POST が送られた（応答がある）").not.toBeNull();
     });
     await expected(async () => {
       expect.soft(ダウンロードされた, "CSVがダウンロードされる（されない）").toBe(false);

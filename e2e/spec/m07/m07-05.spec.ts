@@ -65,6 +65,11 @@ async function Consoleで送信する(page: Page): Promise<void> {
   await page.waitForTimeout(2_000);
 }
 
+/** 入金CSVの出力の要求が送られたことの確かめ（送られていなければ「ダウンロードされない」「同じ2ページ目へ戻る」は確かめにならない） */
+function 出力の要求が送られた(応答: number | null): void {
+  expect(応答, "入金CSVの出力の要求が送られた（送信の応答がある）").not.toBeNull();
+}
+
 async function 現在のページ(page: Page): Promise<string> {
   return ((await page.locator("ul.pagination li.active").first().innerText().catch(() => "")) || "").trim();
 }
@@ -186,6 +191,7 @@ caseTest("IT-M07-05-009", async ({ page, notes, step, expected }) => {
   await step(5, async () => {
     const r = await l.ダウンロードを押す("入金CSV");
     note(`入金CSVを押した結果: ファイル ${r.file ? "あり" : "なし"}・応答 ${r.応答}・警告 ${r.ダイアログ.join(" / ") || "なし"}`);
+    出力の要求が送られた(r.応答);
   });
   await step(6, async () => { await page.waitForTimeout(1_000); });
   await expected(async () => {
@@ -207,6 +213,7 @@ caseTest("IT-M07-05-010", async ({ page, step, expected }) => {
   await step(3, async () => {
     const r = await l.ダウンロードを押す("入金CSV");
     note(`入金CSVを押した結果: ファイル ${r.file ? "あり" : "なし"}・応答 ${r.応答}・警告 ${r.ダイアログ.join(" / ") || "なし"}`);
+    出力の要求が送られた(r.応答);
   });
   await expected(async () => {
     expect.soft(await 現在のページ(page), "押した後に開いている買取一覧(検索結果)のページ（2ページ目）").toBe("2");
@@ -226,6 +233,7 @@ caseTest("IT-M07-05-011", async ({ page, notes, step, expected }) => {
   await step(5, async () => {
     const r = await l.ダウンロードを押す("入金CSV");
     note(`入金CSVを押した結果: ファイル ${r.file ? "あり" : "なし"}・応答 ${r.応答}・警告 ${r.ダイアログ.join(" / ") || "なし"}`);
+    出力の要求が送られた(r.応答);
   });
   await step(6, async () => { await page.waitForTimeout(1_000); });
   await expected(async () => {

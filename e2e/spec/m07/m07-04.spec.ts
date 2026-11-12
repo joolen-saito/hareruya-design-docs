@@ -97,6 +97,12 @@ caseTest("IT-M07-04-012", async ({ page, notes, step, expected }) => {
 const 編集のパス = (番号: string) => new RegExp(`/purchase/${Number(番号)}/edit$`);
 const 入力のパス = (番号: string) => new RegExp(`/purchase/${Number(番号)}/mail$`);
 
+/** 「確認」を押して、手動メール通知(確認画面)が表示されたことを確かめる（確認画面での操作を行う手順の前提） */
+async function 確認画面へ進む(m: ManualMailPage): Promise<void> {
+  await m.確認を押す();
+  expect(await m.確認画面を表示中か(), "手動メール通知(確認画面)が表示された").toBe(true);
+}
+
 caseTest("IT-M07-04-003", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0704_ADMIN);
   const m = new ManualMailPage(page);
@@ -143,7 +149,7 @@ caseTest("IT-M07-04-011", async ({ page, notes, step, expected }) => {
   const 番号 = notes.get("〔買取番号-M0704-011〕");
   await step(1, async () => { await m.開く(番号); });
   await step(2, async () => { await m.テンプレを選ぶ("02査定テンプレ"); });
-  await step(3, async () => { await m.確認を押す(); });
+  await step(3, async () => { await 確認画面へ進む(m); });
   await step(4, async () => { await m.買取編集画面へ戻る(); });
   await expected(async () => { expect.soft(m.パス, "遷移先のパス").toMatch(編集のパス(番号)); });
 });
@@ -195,7 +201,7 @@ caseTest("IT-M07-04-018", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await m.開く(番号); });
   await step(2, async () => { await m.テンプレを選ぶ("02査定テンプレ"); });
   await step(3, async () => { await m.件名と本文を入れる("履歴件名Ａ1", "履歴本文Ｂ2"); });
-  await step(4, async () => { await m.確認を押す(); });
+  await step(4, async () => { await 確認画面へ進む(m); });
   await step(5, async () => { await m.送信を押す(); });
   await step(6, async () => { 履歴 = 通知送信履歴を読む(番号); });
   await expected(async () => {
@@ -218,7 +224,7 @@ caseTest("IT-M07-04-019", async ({ page, notes, step, expected }) => {
   await step(1, async () => { 前 = 買取受注レコード(番号); });
   await step(2, async () => { await m.開く(番号); });
   await step(3, async () => { await m.テンプレを選ぶ("02査定テンプレ"); });
-  await step(4, async () => { await m.確認を押す(); });
+  await step(4, async () => { await 確認画面へ進む(m); });
   await step(5, async () => { await m.送信を押す(); });
   await step(6, async () => { 後 = 買取受注レコード(番号); });
   await expected(async () => { expect.soft(後, "買取受注レコードの全項目が送信前から変更されない").toBe(前); });
@@ -230,7 +236,7 @@ caseTest("IT-M07-04-020", async ({ page, notes, step, expected }) => {
   const 番号 = notes.get("〔買取番号-M0704-020〕");
   await step(1, async () => { await m.開く(番号); });
   await step(2, async () => { await m.テンプレを選ぶ("02査定テンプレ"); });
-  await step(3, async () => { await m.確認を押す(); });
+  await step(3, async () => { await 確認画面へ進む(m); });
   await step(4, async () => { await m.送信を押す(); });
   await expected(async () => { expect.soft(m.パス, "メール送信完了後の遷移先のパス").toMatch(編集のパス(番号)); });
 });
@@ -251,7 +257,7 @@ caseTest("IT-M07-04-022", async ({ page, notes, step, expected }) => {
   const 番号 = notes.get("〔買取番号-M0704-022〕");
   await step(1, async () => { await m.開く(番号); });
   await step(2, async () => { await m.テンプレを選ぶ("02査定テンプレ"); });
-  await step(3, async () => { await m.確認を押す(); });
+  await step(3, async () => { await 確認画面へ進む(m); });
   await step(4, async () => { await m.入力画面へ戻る(); });
   await expected(async () => {
     expect.soft(m.パス, "遷移先のパス").toMatch(入力のパス(番号));

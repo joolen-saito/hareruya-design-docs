@@ -58,6 +58,11 @@ async function 一件を出す(ctx: CaseCtx, ラベル: string, 五手順目あ�
   return { 番号, csv: () => csv, 行: () => 買取番号の行(csv, 番号) ?? {} };
 }
 
+/** 出力の要求が送られたことの確かめ（送られていなければ「ダウンロードされない」「同じ画面へ戻る」は確かめにならない） */
+function 出力の要求が送られた(応答: number | null): void {
+  expect(応答, "古物台帳入力用CSVの出力の要求が送られた（送信の応答がある）").not.toBeNull();
+}
+
 const 取り方の注記 = "CSVの列は、見出し「利用回数」「前回利用日」「点数」などで読んだ。買取番号の行は、見出し「受注番号」が買取番号（先頭の0を除いた数）の行";
 
 caseTest("IT-M07-02-003", async (ctx) => {
@@ -109,7 +114,7 @@ caseTest("IT-M07-02-007", async (ctx) => {
   let 前 = 0;
   await ctx.step(1, async () => { await 結果画面を開く(l); });
   await ctx.step(2, async () => { 前 = 0; note("買取情報を選択せず、ダウンロードの記録を始めた（この画面で起きたダウンロードの数を数える。記録開始時は0件）"); });
-  await ctx.step(3, async () => { 結果 = await コンソールで送る(ctx.page); note(`Consoleで実行したスクリプト: ${開発者ツールのスクリプト}（送信の応答 ${結果.応答}）`); });
+  await ctx.step(3, async () => { 結果 = await コンソールで送る(ctx.page); note(`Consoleで実行したスクリプト: ${開発者ツールのスクリプト}（送信の応答 ${結果.応答}）`); 出力の要求が送られた(結果.応答); });
   await ctx.step(4, async () => { note(`ダウンロードの数: ${結果.ダウンロード数}`); });
   await ctx.expected(async () => {
     expect.soft(結果.ダウンロード数 - 前, "新しく追加されたCSVファイルの数").toBe(0);
@@ -131,7 +136,7 @@ caseTest("IT-M07-02-008", async (ctx) => {
   expect(await ctx.page.locator('#result_list_main input[type="checkbox"]:checked').count(), "選択されている買取情報の数").toBe(0);
   let 結果!: Awaited<ReturnType<typeof コンソールで送る>>;
   await ctx.step(1, async () => { await 結果画面を開く(l); note("2ページ目で、買取情報を選択していない"); });
-  await ctx.step(2, async () => { 結果 = await コンソールで送る(ctx.page); note(`Consoleで実行したスクリプト: ${開発者ツールのスクリプト}（送信の応答 ${結果.応答}）`); });
+  await ctx.step(2, async () => { 結果 = await コンソールで送る(ctx.page); note(`Consoleで実行したスクリプト: ${開発者ツールのスクリプト}（送信の応答 ${結果.応答}）`); 出力の要求が送られた(結果.応答); });
   await ctx.expected(async () => {
     expect.soft(new URL(ctx.page.url()).pathname, "戻った画面（買取一覧(検索結果)の2ページ目）").toMatch(/\/purchase\/page\/2$/);
     await expect.soft(l.結果の欄(), "買取一覧(検索結果)の結果").toBeVisible();
@@ -149,7 +154,11 @@ async function 値を書き換えて押す(ctx: CaseCtx, ラベル: string, 値:
   await ctx.step(n++, async () => { await l.対象にする(番号); });
   await ctx.step(n++, async () => { await チェックの値を変える(l, 番号, 値); note(`買取番号 ${番号} のチェックボックスの値を、開発者ツールと同じに ${値} へ書き換えた`); });
   if (手順.記録あり) await ctx.step(n++, async () => { note("この画面で起きたダウンロードを数え始めた（記録開始時は0件）"); });
-  await ctx.step(n++, async () => { 結果 = await l.ダウンロードを押す(古物台帳); });
+  await ctx.step(n++, async () => {
+    結果 = await l.ダウンロードを押す(古物台帳);
+    if (!手順.記録あり) note(`送信の応答 ${結果.応答}、警告 ${結果.ダイアログ.join(" / ") || "なし"}`);
+    出力の要求が送られた(結果.応答);
+  });
   if (手順.記録あり) await ctx.step(n++, async () => { note(`ダウンロードの数: ${結果.file ? 1 : 0}（送信の応答 ${結果.応答}、警告 ${結果.ダイアログ.join(" / ") || "なし"}）`); });
   return { l, 結果 };
 }

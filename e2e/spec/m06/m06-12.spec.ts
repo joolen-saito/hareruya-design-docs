@@ -91,7 +91,11 @@ caseTest("IT-M06-12-009", async ({ page, step, expected }) => {
   const id = 査定IDの("009");
   const list = new OtcListPage(page);
   let r: Awaited<ReturnType<OtcListPage["ダウンロードを押す"]>> | null = null;
-  await step(1, async () => { await 査定IDで検索する(list, id); });
+  await step(1, async () => {
+    await 査定IDで検索する(list, id);
+    // チェックを付けずに押すことの確かめになるよう、対象の買取が検索結果に出ている（チェックを付けられた）ことを見る
+    expect((await list.行()).map((x) => x.査定ID), `検索結果に査定ID ${id} の買取がある`).toContain(id);
+  });
   await step(2, async () => {
     await expect(page.locator('#result_list_main input[type="checkbox"]:checked'), "チェックの付いた買取情報").toHaveCount(0);
     r = await list.ダウンロードを押す("買取商品一覧CSV");
