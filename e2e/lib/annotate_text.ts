@@ -75,9 +75,15 @@ export function regexReadable(re: RegExp): { mode: "eq" | "inc"; s: string } | u
   return { mode: head && tail ? "eq" : "inc", s: out };
 }
 
+/** パーセント符号で書いた文字（%E5%A4%A7…）を読める文字に戻す（URL など）。戻せなければそのまま */
+export function decodePct(s: string): string {
+  if (!/%[0-9A-Fa-f]{2}/.test(s)) return s;
+  try { return decodeURI(s).replace(/%(2[0-9A-F]|3[A-F]|40)/gi, (m) => { try { return decodeURIComponent(m); } catch { return m; } }); } catch { return s; }
+}
+
 /** 値を、読める言葉にする（文の中に埋める形） */
 export function valueText(v: unknown, n = 60): string {
-  if (typeof v === "string") return v === "" ? "空" : `「${cut(v.replace(/\s+/g, " "), n)}」`;
+  if (typeof v === "string") return v === "" ? "空" : `「${cut(decodePct(v).replace(/\s+/g, " "), n)}」`;
   if (typeof v === "number" || typeof v === "bigint" || typeof v === "boolean") return String(v);
   if (v === null) return "空（null）";
   if (v === undefined) return "未定義";
@@ -89,7 +95,8 @@ export function valueText(v: unknown, n = 60): string {
   if (v instanceof Date) return v.toLocaleString("ja-JP");
   if (Array.isArray(v)) {
     if (!v.length) return "無し（0件）";
-    const head = v.slice(0, 6).map((x) => valueText(x, 30)).join("・");
+    const objs = v.some((x) => !!x && typeof x === "object" && !(x instanceof RegExp) && !(x instanceof Date) && !isAsym(x));
+    const head = v.slice(0, 6).map((x) => valueText(x, 30)).join(objs ? "／" : "・");
     return v.length > 6 ? `${head} ほか（全${v.length}件）` : head;
   }
   if (isAsym(v)) {
@@ -99,11 +106,18 @@ export function valueText(v: unknown, n = 60): string {
     if (/Any/.test(name)) return "何らかの値";
     return "条件に合う値";
   }
-  try {
-    return cut(JSON.stringify(v), n);
-  } catch {
-    return cut(String(v), n);
+  // DB の行など（{"商品コード":"…","数量":1}）: JSON の書き方のまま出さず「商品コード「…」・数量 1」の形にする
+  if (v && typeof v === "object") {
+    const ents = Object.entries(v as Record<string, unknown>);
+    if (!ents.length) return "空";
+    const one = ([k, x]: [string, unknown]) => {
+      const t = x && typeof x === "object" && !(x instanceof Date) && !(x instanceof RegExp) ? "（項目の組）" : valueText(x, 30);
+      return `${k}${/^[「（]/.test(t) ? "" : " "}${t}`;
+    };
+    const parts = ents.slice(0, 10).map(one);
+    return cut(`${parts.join("・")}${ents.length > 10 ? ` ほか（全${ents.length}項目）` : ""}`, Math.max(n, 160));
   }
+  return cut(String(v), n);
 }
 
 /** 値そのものの文字（メッセージにもう書いてあるかを調べるため） */
@@ -144,6 +158,9 @@ export function negateStatement(core: string): string | undefined {
     [/できる$/, "できないこと"], [/される$/, "されないこと"], [/れる$/, "れないこと"], [/する$/, "しないこと"], [/いる$/, "いないこと"],
     [/開く$/, "開かないこと"], [/付く$/, "付かないこと"], [/届く$/, "届かないこと"], [/残る$/, "残らないこと"], [/変わる$/, "変わらないこと"],
     [/移る$/, "移らないこと"], [/戻る$/, "戻らないこと"], [/入る$/, "入らないこと"], [/なる$/, "ならないこと"],
+    // 過去の形（「経由した」「表示された」「開いた」「残った」）
+    [/された$/, "されていないこと"], [/した$/, "していないこと"], [/れた$/, "れていないこと"], [/いた$/, "いていないこと"], [/った$/, "っていないこと"],
+    [/んだ$/, "んでいないこと"], [/きた$/, "きていないこと"],
   ];
   for (const [re, to] of rules) if (re.test(core)) return core.replace(re, to);
   return undefined;
@@ -250,7 +267,7 @@ function phraseOf(ci: CheckInfo): Phrase | undefined {
     case "toHaveValues": return { subj: (s) => `${s}で${P(`${vt}を選んでいる`, `${vt}を選んでいない`)}`, alone: P(`${vt}を選んでいる`, `${vt}を選んでいない`), detail: vt, key };
     case "toHaveCount": {
       const n = Number(v);
-      if (n === 0 && !neg) return { subj: (s) => `${s}が表示されないこと（0件）`, alone: "表示されないこと（0件）", detail: "0件", key: "0件", mech: true };
+      if (n === 0 && !neg) return { subj: (s) => `${s}が表示されないこと`, alone: "表示されないこと", detail: "0件", key: "0件", mech: true };
       return { subj: (s) => `${s}が${P(`${n}件`, `${n}件でない`)}`, alone: `件数が${P(`${n}件`, `${n}件でない`)}`, detail: P(`${n}件`, `${n}件でない`), key: `${n}件` };
     }
     case "toHaveAttribute": {
@@ -288,12 +305,12 @@ function phraseOf(ci: CheckInfo): Phrase | undefined {
       }
       // 形が複雑な正規表現は、正規表現そのものは書かない。合格なら実際の値を見せる（その値が期待の形に合った）
       const shown = typeof ci.value === "string" && ci.value.length <= 80 ? `「${ci.value}」` : undefined;
-      const d = shown && !neg ? `${shown}（期待の形に合う）` : P("期待の形に合う", "期待の形に合わないこと");
+      const d = shown && !neg ? shown : P("決まった書式の値", "決まった書式の値ではないこと");
       return { subj: (s) => `${s}が${d}`, alone: `値が${d}`, detail: d, mech: true };
     }
     case "toHaveLength": {
       const unit = Array.isArray(ci.value) ? "件" : typeof ci.value === "string" ? "文字" : "";
-      if (unit === "件" && Number(v) === 0 && !neg) return { subj: (s) => `${s}が無いこと`, alone: "無いこと（0件）", detail: "0件", key: "0件", mech: true };
+      if (unit === "件" && Number(v) === 0 && !neg) return { subj: (s) => `${s}が無いこと`, alone: "無いこと", detail: "0件", key: "0件", mech: true };
       const d = P(`${String(v)}${unit}`, `${String(v)}${unit}でない`);
       return { subj: (s) => (unit ? `${s}が${sp(d)}` : `${s}の長さが${sp(d)}`), alone: unit === "件" ? `件数が${sp(d)}` : `長さが${sp(d)}`, detail: d, key: String(v) };
     }
@@ -329,7 +346,7 @@ function countPhrase(ci: CheckInfo, core: string): string | undefined {
   const n = Number(ci.args[0]);
   if (!Number.isFinite(n) || typeof ci.args[0] !== "number") return undefined;
   switch (ci.matcher) {
-    case "toBe": case "toEqual": case "toStrictEqual": case "toHaveLength": return n === 0 ? `${base}が無いこと（0件）` : `${base}が${n}件`;
+    case "toBe": case "toEqual": case "toStrictEqual": case "toHaveLength": return n === 0 ? `${base}が無いこと` : `${base}が${n}件`;
     case "toBeGreaterThan": return n === 0 ? `${base}が1件以上ある` : `${base}が${n}件より多い`;
     case "toBeGreaterThanOrEqual": return n <= 1 ? (n === 1 ? `${base}が1件以上ある` : undefined) : `${base}が${n}件以上`;
     case "toBeLessThanOrEqual": return `${base}が${n}件以下`;
@@ -348,7 +365,8 @@ function wantBool(ci: CheckInfo): boolean | undefined {
 
 /** 期待結果の文（「期待結果：」は付けない） */
 export function expectationText(ci: CheckInfo, fallback: string): { text: string; boolForm?: "stmt" | "not" | "noun"; generic?: (s: string) => string } {
-  const msg = ci.message?.replace(/[。．\s]+$/, "").trim() || undefined;
+  // 「（押せずに変わらなかったのではない）」のような二重否定の注記は、読みにくいので落とす
+  const msg = ci.message?.replace(/[。．\s]+$/, "").replace(/（[^（）]*のではない）|\([^()]*のではない\)/g, "").trim() || undefined;
   const wb = wantBool(ci);
   if (wb !== undefined) {
     if (!msg) return { text: wb ? "条件を満たしている" : "条件を満たさないこと" };
@@ -356,14 +374,15 @@ export function expectationText(ci: CheckInfo, fallback: string): { text: string
     // 「（閉じて表示されなくなるはず）」のような、期待の説明のかっこ書きは、否定の文に直したら落とす（逆の意味に読めるので）
     const keepTail = /はず/.test(tail) ? "" : tail;
     const stmt = isStatement(msg);
-    if (wb) return stmt ? { text: withKoto(msg), boolForm: "stmt" } : { text: `${msg}：はい`, boolForm: "noun" };
+    // 名詞のメッセージ（「依頼済み状態」）は「〜であること」の肯定の文にする（「：はい」「：いいえ」と書かない）
+    if (wb) return stmt ? { text: withKoto(msg), boolForm: "stmt" } : { text: `${core}であること${keepTail}`, boolForm: "noun" };
     if (NEGATIVE_END.test(core)) return { text: withKoto(msg), boolForm: "stmt" };
     if (stmt) {
       const neg = negateStatement(core);
       if (neg) return { text: `${neg}${keepTail}`, boolForm: "stmt" };
     }
     if (NEGATIVE_HINT.test(tail)) return { text: msg, boolForm: "stmt" };
-    return stmt ? { text: `「${msg}」ではないこと`, boolForm: "not" } : { text: `${msg}：いいえ`, boolForm: "noun" };
+    return stmt ? { text: `次のとおりではないこと：${msg}`, boolForm: "not" } : { text: `${core}ではないこと${keepTail}`, boolForm: "noun" };
   }
   const ph = phraseOf(ci);
   // 照合の種類が分からないときは、メッセージだけ（照合の名前・引数の書き方は出さない）
@@ -376,7 +395,9 @@ export function expectationText(ci: CheckInfo, fallback: string): { text: string
     return { text: ph.alone, generic: ci.locatorDesc ? ph.subj : undefined };
   }
   if (isStatement(msg)) {
-    if (!ph.detail || ph.mech || (ph.key && msg.includes(ph.key))) return { text: withKoto(msg) };
+    // 「〜ないこと」の文に 0 を添えると「（0）」の機械的な書き方になるので添えない
+    const negZero = NEGATIVE_END.test(splitTail(msg).core) && (Number(ci.args[0]) === 0 || ci.value === 0);
+    if (!ph.detail || ph.mech || negZero || (ph.key && msg.includes(ph.key))) return { text: withKoto(msg) };
     return { text: `${msg}（${ph.detail}）` };
   }
   const { core, tail } = splitTail(msg);
@@ -385,7 +406,7 @@ export function expectationText(ci: CheckInfo, fallback: string): { text: string
   const dropTail = !tail || (ph.key !== undefined && tail === `（${ph.key}）`) || (zero && NEGATIVE_HINT.test(tail));
   const tl = dropTail ? "" : tail;
   const cnt = ci.isValue ? countPhrase(ci, core) : undefined;
-  if (cnt) return { text: `${ci.screen ? cnt.replace(/が無いこと（0件）$/, "が表示されないこと（0件）") : cnt}${tl}` };
+  if (cnt) return { text: `${ci.screen ? cnt.replace(/が無いこと$/, "が表示されないこと") : cnt}${tl}` };
   // 「検索店舗が試験本店」「国の初期値が Japan」のように、メッセージが「〜が〜」と期待を言い切っている（文末が名詞）: 「が」を重ねない
   const scalarEq = ["toBe", "toEqual", "toStrictEqual", "toHaveValue", "toHaveValues", "toHaveText"].includes(ci.matcher) && (typeof ci.args[0] !== "object" || ci.args[0] instanceof RegExp);
   if (scalarEq && /[^\s「]が[^\s]/.test(core.replace(/「[^」]*」/g, "「」"))) {
@@ -399,7 +420,7 @@ export function expectationText(ci: CheckInfo, fallback: string): { text: string
 export function actualText(ci: CheckInfo, observed: string, boolForm?: "stmt" | "not" | "noun"): string {
   let s = observed.replace(/（繰り返し確かめた）$/, "").trim();
   if (boolForm && typeof ci.value === "boolean") {
-    if (boolForm === "noun") return ci.value ? "はい" : "いいえ";
+    if (boolForm === "noun") return ci.value ? "そうなっていた" : "そうなっていなかった";
     return boolForm === "not" ? "そうなっている" : "そうなっていない";
   }
   s = s
@@ -408,7 +429,8 @@ export function actualText(ci: CheckInfo, observed: string, boolForm?: "stmt" | 
     .replace(/^0件（画面に無い）$/, "画面に無い（0件）")
     .replace(/^入力値「(.*)」$/s, "入力値が「$1」")
     .replace(/^URL (\S+)$/, "開いている画面の URL が「$1」");
-  return cut(s, 160);
+  // パーセント符号のままの URL は読める文字に戻す
+  return cut(decodePct(s), 160);
 }
 
 // ---------------------------------------------------------------------------------------------

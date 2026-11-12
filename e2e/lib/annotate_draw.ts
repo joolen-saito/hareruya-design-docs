@@ -228,7 +228,7 @@ export type ElementInfo = { rects: (Rect | null)[]; cross: boolean; fixed?: bool
  *   - 確かめた文字（hint）があれば、その文字を表示している一番小さい要素
  *   - 画面を覆う入れ物（モーダルの外枠 など）なら、見えている子が1つだけの間は中へ（モーダルの本体）
  */
-export function rectsOfElements(els: Element[], o?: { hint?: string }): ElementInfo {
+export function rectsOfElements(els0: Element[], o?: { hint?: string; want?: string }): ElementInfo {
   const out: (Rect | null)[] = [];
   const fixed: boolean[] = [];
   let cross = false;
@@ -237,6 +237,22 @@ export function rectsOfElements(els: Element[], o?: { hint?: string }): ElementI
   const norm = (s: string) => s.replace(/\s+/g, " ").trim();
   const seen = (x: Element) => { const r = x.getBoundingClientRect(); const s = getComputedStyle(x); return r.width >= 1 && r.height >= 1 && s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity) > 0.01; };
   const big = (x: Element) => { const r = x.getBoundingClientRect(); return r.width * r.height > innerWidth * innerHeight * 0.25; };
+  // 値の確かめ（読んだ値）: いくつもの要素を読んだときは、確かめた値を表示している要素だけにする（ほかの欄に札を付けない）
+  const shownOf = (x: Element) => x instanceof HTMLInputElement || x instanceof HTMLTextAreaElement ? (x.type === "password" ? "" : x.value)
+    : x instanceof HTMLSelectElement ? Array.from(x.selectedOptions).map((op) => `${op.text} ${op.value}`).join(" ")
+    : (x as HTMLElement).innerText ?? x.textContent ?? "";
+  const plainNum = (s: string) => s.replace(/[\s,¥円]/g, "");
+  const wantOk = (x: Element) => {
+    const w = norm(o?.want ?? "");
+    if (!w) return true;
+    const t = norm(shownOf(x));
+    if (/^[\d,.\-¥円\s]+$/.test(w)) return plainNum(t) === plainNum(w) || t.split(/[\s/／:：]+/).some((p) => plainNum(p) === plainNum(w));
+    return t.includes(w);
+  };
+  // 値と同じ文字の要素を先に（「晴」を確かめたとき「晴屋テスト」の欄を含めない）。無ければ値を含む要素
+  const exact = o?.want && els0.length > 1 ? els0.filter((x) => norm(shownOf(x)) === norm(o.want ?? "")) : [];
+  const matched = exact.length ? exact : o?.want && els0.length > 1 ? els0.filter(wantOk) : [];
+  const els = matched.length ? matched : els0;
   const narrow = (x: Element): Element => {
     if (!big(x)) return x;
     const hint = norm(o?.hint ?? "");
@@ -250,6 +266,9 @@ export function rectsOfElements(els: Element[], o?: { hint?: string }): ElementI
       }
       if (best) return best;
     }
+    // 画面の本文全体のような入れ物（「〜画面が表示される」の確かめ）: 見出しを囲む（本文全体を囲むと何を示すか分からない）
+    const head = Array.from(x.querySelectorAll("h1, h2")).find((h) => seen(h) && norm((h as HTMLElement).innerText ?? "").length > 0);
+    if (head) return head;
     let cur = x;
     for (let i = 0; i < 6; i++) {
       const kids = Array.from(cur.children).filter(seen);
@@ -261,17 +280,22 @@ export function rectsOfElements(els: Element[], o?: { hint?: string }): ElementI
     }
     return cur;
   };
+  // 選択欄の札（選んでいる値）は、確かめた要素がただ1つの選択欄（select）のときだけ付ける（ほかの欄に付けない）
+  const asSel = (x: Element) => (x.tagName === "OPTION" || x.tagName === "OPTGROUP" ? (x.closest("select") ?? x) : x);
+  const distinct = [...new Set(els.slice(0, 30).map(asSel))];
+  const oneSelect = distinct.length === 1 && distinct[0].tagName === "SELECT";
   for (const e0 of els.slice(0, 30)) {
     // 選択肢（option）は、選択欄（select）を囲む
-    const e1 = e0.tagName === "OPTION" || e0.tagName === "OPTGROUP" ? (e0.closest("select") ?? e0) : e0;
+    const e1 = asSel(e0);
     const e = e1.tagName === "SELECT" || e1.tagName === "INPUT" ? e1 : narrow(e1);
     if (label === undefined) {
       const h = e1 as HTMLInputElement;
+      // パスワードの欄の値は呼び名にしない（伏せ字でない値を画像に書かない）
       const t = h.getAttribute?.("aria-label") || h.getAttribute?.("placeholder") || h.getAttribute?.("title") || h.getAttribute?.("alt")
-        || norm(((e1 as HTMLElement).innerText ?? e1.textContent ?? "").split("\n").find((l) => l.trim()) ?? "") || (typeof h.value === "string" ? h.value : "");
+        || norm(((e1 as HTMLElement).innerText ?? e1.textContent ?? "").split("\n").find((l) => l.trim()) ?? "") || (typeof h.value === "string" && h.type !== "password" ? h.value : "");
       label = t ? norm(t).slice(0, 40) : "";
     }
-    if (e.tagName === "SELECT" && !options) {
+    if (oneSelect && e.tagName === "SELECT" && !options) {
       const s = e as HTMLSelectElement;
       options = { texts: Array.from(s.options).map((x) => x.text.replace(/\s+/g, " ").trim()), selected: Array.from(s.selectedOptions).map((x) => x.text.replace(/\s+/g, " ").trim()) };
     }
@@ -280,7 +304,8 @@ export function rectsOfElements(els: Element[], o?: { hint?: string }): ElementI
     let fx = false;
     for (let a: Element | null = e; a && !fx; a = a.parentElement) { const p = getComputedStyle(a).position; fx = p === "fixed" || p === "sticky"; }
     fixed.push(fx);
-    if (cs.display === "none" || cs.visibility === "hidden" || r.width < 1 || r.height < 1) { out.push(null); continue; }
+    // 見た目を隠した元の選択欄（select2 などの 1px の要素）は、囲まない（小さな点の枠になり、何を示すか分からない）
+    if (cs.display === "none" || cs.visibility === "hidden" || r.width < 4 || r.height < 4) { out.push(null); continue; }
     let x1 = r.left, y1 = r.top, x2 = r.right, y2 = r.bottom;
     // はみ出しを隠す枠（overflow）の外は見えないので切る
     for (let a = e.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
@@ -361,8 +386,32 @@ export function findByValue(preds: ValuePred[]): ({ rect: Rect; options?: { text
   });
 }
 
+/**
+ * 「無い」ことの確かめ（0件・表示されない）や、エラーの画面を確かめたときに、画面に出ている案内の文言（「〜はありません。」「404 Page Not Found」
+ * 「お探しのページが見つかりません」など）を探す。見つかれば、その要素を囲む（上の帯だけでは、画面のどこを見ればよいか分からない）。
+ * 文言の短い、いちばん内側の見えている要素。いくつもあれば最初（画面の上）のもの。
+ */
+export function findNotice(): { rect: Rect; text: string } | null {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const RE = /(ありません|見つかりません|見つかりませんでした|該当.{0,10}(ありません|なし)|Not Found|\b40[34]\b|システムエラー|No .{1,40}\.?$|You have no|There (is|are) no|not found)/i;
+  const vis = (e: Element) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width >= 4 && r.height >= 4 && cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.01; };
+  const skip = "script,style,noscript,template,header,footer,nav,[data-e2e-evidence],select,option,input,textarea";
+  for (const e of Array.from(document.body?.querySelectorAll("*") ?? [])) {
+    if (e.matches(skip) || e.closest("header,footer,nav")) continue;
+    const t = norm((e as HTMLElement).innerText ?? "");
+    if (!t || t.length > 80 || !RE.test(t) || !vis(e)) continue;
+    // より内側に同じ文言の要素があれば、そちら
+    if (Array.from(e.children).some((c) => RE.test(norm((c as HTMLElement).innerText ?? "")) && vis(c))) continue;
+    const r = e.getBoundingClientRect();
+    if (r.width * r.height > innerWidth * innerHeight * 0.2) continue;
+    return { rect: { x: r.left, y: r.top, w: r.width, h: r.height }, text: t };
+  }
+  return null;
+}
+
 export type FramePlan = { rects: Rect[]; lines: { text: string; fail: boolean }[]; sub?: string[] };
-export type BandLine = { text: string; kind: "check" | "fail" | "meta" | "dialog" | "scene" };
+/** prior: この画像より前の画面（操作の前）で確かめたこと。この画像の画面のことではないので、赤でなく灰色で分けて書く */
+export type BandLine = { text: string; kind: "check" | "fail" | "meta" | "dialog" | "scene" | "prior" };
 export type RenderInput = { src: string; dpr: number; frames: FramePlan[]; band: BandLine[] };
 
 /** 撮った画像に印を重ねる（作業用の画面で動く）。描き終えた大きさ（CSS の px）を返す */
@@ -494,9 +543,16 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
     const tag = makeTag(n);
     stage.appendChild(tag);
     const tw = tag.offsetWidth, th = 22;
-    const cands: [number, number][] = [[U.x, U.y - th - 2], [U.x - tw - 3, U.y], [U.x + U.w + 3, U.y], [U.x, U.y + U.h + 2]];
-    const free = (x: number, y: number) => { const r = { x, y, w: tw, h: th }; return inside(r) && !obstacles.some((o) => hit(r, o, 0)) && !placed.some((p) => hit(r, p, 1)); };
-    const [x, y] = cands.find(([cx, cy]) => free(cx, cy)) ?? [Math.min(Math.max(2, U.x + 3), W - tw - 2), Math.min(Math.max(2, U.y + 3), H - th - 2)];
+    const cands: [number, number][] = [
+      [U.x, U.y - th - 2], [U.x - tw - 3, U.y], [U.x + U.w + 3, U.y], [U.x, U.y + U.h + 2],
+      [U.x + U.w - tw, U.y - th - 2], [U.x + U.w - tw, U.y + U.h + 2], [U.x - tw - 3, U.y + U.h - th], [U.x + U.w + 3, U.y + U.h - th],
+    ];
+    const rr = (x: number, y: number) => ({ x, y, w: tw, h: th });
+    const free = (x: number, y: number) => { const r = rr(x, y); return inside(r) && !obstacles.some((o) => hit(r, o, 0)) && !placed.some((p) => hit(r, p, 1)); };
+    // 画面の文字に重ならない所を先に（番号の丸が文字を隠して読み違えないように）。無ければ、枠の線に掛かってもよいので文字の少ない所
+    const quiet = cands.filter(([cx, cy]) => free(cx, cy) && busy(rr(cx, cy)) < 0.05);
+    const loose = cands.filter(([cx, cy]) => inside(rr(cx, cy)) && !placed.some((p) => hit(rr(cx, cy), p, 1))).sort((a, b) => busy(rr(a[0], a[1])) - busy(rr(b[0], b[1])));
+    const [x, y] = quiet[0] ?? cands.find(([cx, cy]) => free(cx, cy) && busy(rr(cx, cy)) < 0.15) ?? loose[0] ?? [Math.min(Math.max(2, U.x + 3), W - tw - 2), Math.min(Math.max(2, U.y + 3), H - th - 2)];
     tag.style.left = `${x}px`;
     tag.style.top = `${y}px`;
     placed.push({ x, y, w: tw, h: th });
@@ -504,7 +560,9 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
   const order = [...frames].sort((a, b) => a.U.y - b.U.y || a.U.x - b.U.x);
   const GAPL = 6;
   for (const f of order) {
-    const U = f.U;
+    // 離れた所にある要素をまとめて囲んだ枠（同じ確かめで読んだ要素が散らばっている）: 札は一番上の要素の近くに置き、ほかの要素には番号を付ける
+    const sumArea = f.boxes.reduce((a, b) => a + b.w * b.h, 0);
+    const U = f.boxes.length > 1 && f.U.w * f.U.h > sumArea * 2.5 ? [...f.boxes].sort((a, b) => a.y - b.y || a.x - b.x)[0] : f.U;
     let best: { r: Rect; score: number; el: HTMLDivElement; far: boolean } | undefined;
     // 1行で収まるならその幅（折り返さない）、長ければ 440・300・220 px で折り返す
     const natural = (() => { const el = makeLabel(f.plan, 4000); el.style.whiteSpace = "nowrap"; const w0 = el.offsetWidth + 2; el.remove(); return w0; })();
@@ -565,7 +623,8 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
           }
         }
       }
-      best = far ?? near;
+      // 近くに空いた所が無く、すぐ横に置くと画面の値・文字を隠す: 札は置かず、枠に番号を付けて上の帯に書く
+      best = far ?? (near && busy(near.r) <= 0.08 ? near : undefined);
     }
     for (const t of tried) if (t !== best?.el) t.remove();
     if (!best) { overflow.push({ n: ++tagNo, f }); continue; }
@@ -575,10 +634,12 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
     b.el.style.visibility = "visible";
     placed.push(b.r);
     // 札が枠から離れたら、線で結ばず、枠と札に同じ番号を付ける（線が画面の文字の上を通って隠さないように）
-    const dx = Math.max(0, U.x - (b.r.x + b.r.w), b.r.x - (U.x + U.w)), dy = Math.max(0, U.y - (b.r.y + b.r.h), b.r.y - (U.y + U.h));
-    if (Math.hypot(dx, dy) > GAPL + 3) {
+    // 札から離れた要素（枠の中の要素のどれか）があれば、その要素ごとに同じ番号を付ける
+    const dist = (B: Rect) => Math.hypot(Math.max(0, B.x - (b.r.x + b.r.w), b.r.x - (B.x + B.w)), Math.max(0, B.y - (b.r.y + b.r.h), b.r.y - (B.y + B.h)));
+    const farBoxes = f.boxes.filter((B) => dist(B) > GAPL + 3 + SW + GAP);
+    if (farBoxes.length) {
       const n = ++tagNo;
-      putTag(n, U);
+      for (const B of farBoxes.slice(0, 10)) putTag(n, B);
       const t2 = makeTag(n);
       t2.style.left = `${Math.max(0, b.r.x - 11)}px`;
       t2.style.top = `${Math.max(0, b.r.y - 11)}px`;
@@ -588,7 +649,9 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
   // 置き場の無い札は、枠に番号を付けて、上の帯に書く
   const bandLines = [...inp.band];
   for (const o of overflow) {
-    putTag(o.n, o.f.U);
+    const sumA = o.f.boxes.reduce((a, b) => a + b.w * b.h, 0);
+    if (o.f.boxes.length > 1 && o.f.U.w * o.f.U.h > sumA * 2.5) for (const B of o.f.boxes.slice(0, 10)) putTag(o.n, B);
+    else putTag(o.n, o.f.U);
     o.f.plan.lines.forEach((l, i) => bandLines.push({ text: `${i === 0 ? num(o.n) : "　"}${l.text}`, kind: l.fail ? "fail" : "check" }));
     for (const s of o.f.plan.sub ?? []) bandLines.push({ text: `　${s}`, kind: "meta" });
   }
@@ -598,6 +661,8 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
       const p = document.createElement("div");
       p.textContent = l.text;
       p.style.cssText = l.kind === "scene" ? "color:#111;font-size:14px;line-height:1.55;font-weight:700;word-break:break-all"
+        : l.kind === "prior"
+        ? "color:#555;font-size:13px;line-height:1.55;font-weight:600;word-break:break-all"
         : l.kind === "meta"
         ? "color:#333;font-size:12.5px;line-height:1.55;word-break:break-all"
         : `color:${RED};font-size:14px;line-height:1.55;font-weight:${l.kind === "fail" ? 700 : 600};word-break:break-all`;
