@@ -244,6 +244,8 @@ caseTest("IT-F08-05-050", async (c) => {
   await c.expected(async () => {
     for (const k of ["お名前", "住所", "職業"]) {
       expect.soft(r[k].欄, `確認画面の${k}の枠の中の入力欄の数`).toBe(0);
+      // 「変わらない」を、値が読めなかった（空のまま）だけで合格にしない
+      expect.soft(r[k].前, `確認画面の${k}の値が表示されている（打つ前）`).not.toBe("");
       expect.soft(r[k].後, `確認画面の${k}の値（文字を打ったあとも変わらない）`).toBe(r[k].前);
     }
   });
@@ -574,14 +576,18 @@ caseTest("IT-F08-05-013", async (c) => {
 caseTest("IT-F08-05-028", async (c) => {
   const who = 申込者の("028", { 姓の頭: "拒否", 名: "対象" });
   const mail = 申込メール("f0805-028");
-  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
-  const r = { 会員: -1, プレイヤー: -1, 住所帳: -1 };
+  const { n, r: 確定 } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
+  const r = { 会員: -1, プレイヤー: -1, 住所帳: -1, 申込み: -1 };
   await c.step(n, async () => {
     r.会員 = db.会員(mail).length;
     r.プレイヤー = db.プレイヤー(mail).length;
     r.住所帳 = db.姓の住所帳の数(who.姓);
+    r.申込み = db.査定申込み(店舗ID(c, "028"), who.姓).length;
   });
   await c.expected(async () => {
+    // 「会員が0件」を、申込みが確定されなかっただけで合格にしない。申込み自体は受け付けられる（会員登録だけを行わない）
+    expect.soft(確定.完了画面, `「会員登録して申込み」を押したあと完了画面へ移った（${確定.パス}）`).toBe(true);
+    expect.soft(r.申込み, "店舗の、この申込者の査定申込みの件数（申込みは受け付けられた）").toBe(1);
     expect.soft(r.会員, "このメールアドレスの会員の件数").toBe(0);
     expect.soft(r.プレイヤー, "このメールアドレスのプレイヤーの件数").toBe(0);
     expect.soft(r.住所帳, "この氏名(姓)の住所帳の件数").toBe(0);
@@ -623,10 +629,15 @@ caseTest("IT-F08-05-047", async (c) => {
 
 caseTest("IT-F08-05-048", async (c) => {
   const who = 申込者の("048");
-  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: who });
-  let 件数 = -1;
-  await c.step(n, async () => { 件数 = db.姓の会員数(who.姓); });
-  await c.expected(async () => { expect(件数, "この姓の会員の件数").toBe(0); });
+  const { n, r: 確定 } = await 申込む(c, { 入力: 共通入力, 申込者: who });
+  let 件数 = -1, 申込み = -1;
+  await c.step(n, async () => { 件数 = db.姓の会員数(who.姓); 申込み = db.査定申込み(店舗ID(c, "048"), who.姓).length; });
+  await c.expected(async () => {
+    // 「会員が0件」を、申込みが確定されなかっただけで合格にしない（会員登録をせずに申込んだ後であることを確かめる）
+    expect.soft(確定.完了画面, `「査定申込み」を押したあと完了画面へ移った（${確定.パス}）`).toBe(true);
+    expect.soft(申込み, "店舗の、この申込者の査定申込みの件数（申込んだ）").toBe(1);
+    expect(件数, "この姓の会員の件数").toBe(0);
+  });
   note(`${店舗の読み替え}。姓「査定F0805-048」の会員を0件にする事前準備（あれば削除）は、姓に実行の印を付けて代えた（${who.姓}）`);
 });
 
@@ -645,12 +656,14 @@ caseTest("IT-F08-05-049", async (c) => {
 
 caseTest("IT-F08-05-055", async (c) => {
   const who = 申込者の("055");
-  const { a, n } = await 申込む(c, { 入力: 共通入力, 申込者: who });
+  const { a, n, r: 一回目 } = await 申込む(c, { 入力: 共通入力, 申込者: who });
+  let 二回目を押した = false;
   await c.step(n, async () => {
     await c.page.goBack({ waitUntil: "load" }).catch((e) => note(`ブラウザの「戻る」で読み込みが終わらなかった（${(e as Error).message.split("\n")[0]}）`));
     const path = new URL(c.page.url()).pathname;
     if (await a.確定ボタン().isVisible()) {
       const r = await a.確定する();
+      二回目を押した = true;
       note(`「戻る」で ${path} に戻り、もう一度確定のボタンを押した。移った先は ${r.パス}`);
     } else {
       note(`「戻る」で戻った画面（${path}）に確定のボタンが無く、押せなかった`);
@@ -658,7 +671,12 @@ caseTest("IT-F08-05-055", async (c) => {
   });
   let 件数 = -1;
   await c.step(n + 1, async () => { 件数 = db.査定申込み(店舗ID(c, "055"), who.姓).length; });
-  await c.expected(async () => { expect(件数, "店舗の、この申込者の査定申込みの件数（2件目が登録されない）").toBe(1); });
+  await c.expected(async () => {
+    expect.soft(一回目.完了画面, `1回目の「査定申込み」のあと完了画面へ移った（${一回目.パス}）`).toBe(true);
+    // 「2件目が登録されない」を、2回目の確定を押せなかっただけで合格にしない
+    expect.soft(二回目を押した, "「戻る」で戻った確認画面で、もう一度「査定申込み」を押せた").toBe(true);
+    expect(件数, "店舗の、この申込者の査定申込みの件数（2件目が登録されない）").toBe(1);
+  });
   note(店舗の読み替え);
 });
 
@@ -1175,10 +1193,12 @@ caseTest("IT-F08-05-029", async (c) => {
   const who = 申込者の("029", { 姓の頭: "拒否", 名: "対象" });
   const mail = 申込メール("f0805-029");
   const 控え = await mailIds();
-  const { n } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
+  const { n, r: 確定 } = await 申込む(c, { 入力: 共通入力, 申込者: who, メール: mail });
   let 届いた: Awaited<ReturnType<typeof 待ってから数える>> = [];
   await c.step(n, async () => { 届いた = await 待ってから数える(mail, 控え, 20_000); });
   await c.expected(async () => {
+    // 「届いていない」を、申込みが確定されなかっただけで合格にしない
+    expect.soft(確定.完了画面, `「会員登録して申込み」を押したあと完了画面へ移った（${確定.パス}）`).toBe(true);
     expect(届いた.length, `メールアドレス ${mail} 宛の受信メールの件数（確認メールが届いていない）`).toBe(0);
   });
   note(`${メールの注記(mail)}。ブラックリストの氏名は ${拒否の氏名("029")}。届かないことは、確定のあと20秒待ってから数えて確かめた`);
