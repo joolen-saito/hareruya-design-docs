@@ -38,7 +38,7 @@ import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products
 import "./f05-01"; // CATEGORY が使う共有シード S-F05-01-CATEGORY-ROOTS（最新セットの第一階層）を登録する
 import {
   F0504カードの入力, F0504カードを登録する, カード商品CSVの見出し, カード商品CSVを登録する, 商品IDで公開状態すべてを検索した件数, 商品名で商品IDを読む,
-  商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, 登録済みの割引率ID, 査定例ページの行数, 規格IDを選ぶ,
+  商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, シングルカードのカテゴリ, 登録済みの割引率ID, 査定例ページの行数, 規格IDを選ぶ,
 } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -87,7 +87,7 @@ async function readCommon(page: Page, seedId: string): Promise<共通の値> {
   const cardset = await ensureCardset(page, "F0504試験カードセット", "F0504 Test Set", "F0504S", issue);
   const 見出し = await カード商品CSVの見出し(page);
   common = { 見出し, 日本語: lang.日本語, 英語: lang.英語, カテゴリ: cat.id, 購入グループ: sellGroup, 割引率: discount.id, カードセット: cardset };
-  issue(`単体カード配下のカテゴリは「シングルカード」配下の先頭「${cat.名称}」（ID ${cat.id}）、購入グループ名称は「${sellGroup}」、割引率は「${discount.名称}」（ID ${discount.id}）を使った（シード表は「登録済みの」とだけ定める）`);
+  issue(`単体カード配下のカテゴリは「${cat.名称}」（ID ${cat.id}）、購入グループ名称は「${sellGroup}」、割引率は「${discount.名称}」（ID ${discount.id}）を使った（シード表は「登録済みの」とだけ定める）`);
   return common;
 }
 
@@ -452,11 +452,13 @@ defineSeed("S-F05-04-SEARCH-ENV", async () => {
 defineSeed("S-F05-04-CATEGORY", { needs: ["S-F05-01-CATEGORY-ROOTS"] }, async ({ browser, notes }) => {
   const seedId = "S-F05-04-CATEGORY";
   const issue = (m: string) => reportSeedIssue(seedId, m);
+  let singleCat = { id: "", 名称: "" };
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
+    // 「シングルカード」は手元は最上位、開発環境はセットの下にある（pages/admin/f05_04_products.ts のシングルカードのカテゴリ）
+    singleCat = await シングルカードのカテゴリ(page);
+    const single = singleCat.id;
     const category = new CategoryPage(page);
-    await category.openTop();
-    const single = await category.idOf("シングルカード");
     const make = async (親: string, 名: string, 英名: string): Promise<string> => category.createChild(親, { nameJp: rc(名), nameEn: 英名, frontHide: false }, issue);
     categoryIds.set(F0504カテゴリ.単体, await make(single, F0504カテゴリ.単体, "Tarkir Dragonstorm F0504 single"));
     const latest = notes.get("〔カテゴリID-F0501-共有A〕");
@@ -464,7 +466,7 @@ defineSeed("S-F05-04-CATEGORY", { needs: ["S-F05-01-CATEGORY-ROOTS"] }, async ({
     categoryIds.set(F0504カテゴリ.最新セットの親, parent);
     categoryIds.set(F0504カテゴリ.最新セットの子, await make(parent, F0504カテゴリ.最新セットの子, "Tarkir Dragonstorm F0504 B"));
   });
-  issue(`シード表の共有カテゴリ「タルキール：龍嵐録」（DBでの販促バナーの設定を含む）は、共有のカテゴリを書き換えないため、実行の印つきのカテゴリを画面で作って代えた: シングルカード配下に「${rc(F0504カテゴリ.単体)}」、最新セットの下に「${rc(F0504カテゴリ.最新セットの親)}」とその子「${rc(F0504カテゴリ.最新セットの子)}」。販促バナーはDBで設定していない`);
+  issue(`シード表の共有カテゴリ「タルキール：龍嵐録」（DBでの販促バナーの設定を含む）は、共有のカテゴリを書き換えないため、実行の印つきのカテゴリを画面で作って代えた: 「${singleCat.名称}」（ID ${singleCat.id}）の配下に「${rc(F0504カテゴリ.単体)}」、最新セットの下に「${rc(F0504カテゴリ.最新セットの親)}」とその子「${rc(F0504カテゴリ.最新セットの子)}」。販促バナーはDBで設定していない`);
 });
 
 defineSeed("S-F05-04-CARD-002", { needs: ["S-F05-04-CATEGORY"] }, async ({ browser, notes }) => {

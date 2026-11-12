@@ -139,7 +139,8 @@ function 採用情報(n: string, 幅: keyof typeof 画面幅, 出る: boolean): 
     await step(1, async () => { await top.open(支店URL(n)); await top.開いている(); });
     await step(2, async () => {
       await expect(top.注文方法欄.first(), "支店ECTOPの区画（注文方法欄）が描かれた").toBeAttached({ timeout: 30_000 });
-      if (await top.採用情報.count()) await top.採用情報.first().scrollIntoViewIfNeeded().catch(() => undefined);
+      // 見えない（スマートフォン幅で隠れる）ときは scrollIntoViewIfNeeded が見えるまで待ち続け、試験の時間切れ（30分）まで止まった（2026-11-11 の 079）ので5秒で見切る
+      if (await top.採用情報.count()) await top.採用情報.first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => undefined);
       見える = await top.採用情報.first().isVisible().catch(() => false);
     });
     await expected(async () => { expect.soft(見える, `${幅}幅で、QRコード & 採用情報欄の採用情報が見える`).toBe(出る); });

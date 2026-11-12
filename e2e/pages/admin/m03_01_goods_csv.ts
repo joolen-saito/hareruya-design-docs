@@ -136,9 +136,17 @@ export async function readExistingGoodsChildCategoryId(page: Page): Promise<stri
   await expectOnGoodsRootCategoryPage(page, goodsName);
   const children = page.locator('li.sortable-item[data-id][id^="ex-category-"]');
   if (await children.count() === 0) throw new Error("グッズ配下の既存カテゴリが画面に無い");
-  const id = await children.first().getAttribute("data-id");
-  if (!id || !/^\d+$/.test(id)) throw new Error("グッズ子カテゴリの ID を画面から読めない");
-  return id;
+  // 一覧は並び順の降順で、先頭はいちばん新しく足されたカテゴリになる。開発環境では、ほかの試験（M03-11 の削除の試験）が
+  // 番号2の下に作った「削除試験親-036」（ID 3259。英語名を空にしたもの）が先頭になり、そのカテゴリを指定したグッズ商品CSV登録が
+  // システムエラー（応答 500）になった（2026-11-12〜13 の F06-06・F02-01・F02-03 ほか。同じ時間帯に番号2そのものを指定した取込は通っている）。
+  // そこで、試験が足したカテゴリではなく、もとから登録されているカテゴリ（番号のいちばん小さいもの。編集中の印の無いもの）を使う。
+  const rows = await children.evaluateAll((items) => items.map((li) => ({
+    id: (li as HTMLElement).dataset.id ?? "",
+    editing: li.querySelector(".badge") !== null, // 編集中の印（pages/admin/category.ts の rowValues と同じ読み方）
+  })));
+  const usable = rows.filter((r) => /^\d+$/.test(r.id) && !r.editing).sort((a, b) => Number(a.id) - Number(b.id));
+  if (usable.length === 0) throw new Error(`グッズ子カテゴリの ID を画面から読めない（${JSON.stringify(rows.slice(0, 5))}）`);
+  return usable[0].id;
 }
 
 /** 購入グループは CSV 取込の照合キーである日本語名称を画面から読む。 */
