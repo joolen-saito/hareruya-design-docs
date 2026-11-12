@@ -397,8 +397,8 @@ caseTest("IT-F09-06-040", async (ctx) => {
 /** 日本時間の今日の6か月前の日付「yyyy/mm/dd」（画面の開催日時の初期値の書式） */
 function 六か月前(): string {
   const [y, m, d] = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date()).split("-").map(Number);
+  // 6か月前の月に無い日（例: 8/31 の6か月前）は、画面の日付の計算と同じく翌月へ繰り越す（F09-03・F09-04 と同じ）
   const t = new Date(Date.UTC(y, m - 1 - 6, d));
-  if (t.getUTCDate() !== d) t.setUTCDate(0); // 月末の繰り上がりは前の月の末日
   return t.toISOString().slice(0, 10).replace(/-/g, "/");
 }
 

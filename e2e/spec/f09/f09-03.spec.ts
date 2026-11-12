@@ -81,6 +81,8 @@ caseTest("IT-F09-03-002", async ({ page, notes, step, expected }) => {
     note(`数字以外の識別子で開いたときの応答は ${status}`);
   });
   await expected(async () => {
+    // 画面を開けずに「表示されない」とならないよう、アドレスを開いた応答が返ったことを先に確かめる
+    expect(status, "数字以外の識別子で開いたときに、画面の応答が返る").toBeGreaterThan(0);
     await expect.soft(mg.見出し.filter({ hasText: "メタゲーム" }), "メタゲーム一覧の見出しが表示されない").toHaveCount(0);
     await expect.soft(mg.一覧の項目, "メタゲーム一覧の一覧の行が表示されない").toHaveCount(0);
     await expect.soft(page.locator(".deckSearch-metaList__list__item__name", { hasText: N("002", "A") }), `${前印("002", "A")} の行が表示されない`).toHaveCount(0);
@@ -97,6 +99,8 @@ caseTest("IT-F09-03-033", async ({ page, step, expected }) => {
     note(`識別子 903033 で開いたときの応答は ${status}`);
   });
   await expected(async () => {
+    // 画面を開けずに「表示されない」とならないよう、アドレスを開いた応答が返ったことを先に確かめる
+    expect(status, "識別子 903033 で開いたときに、画面の応答が返る").toBeGreaterThan(0);
     await expect.soft(page.locator("ul.deckSearch-metaList__list"), "アーキタイプの一覧が表示されない").toHaveCount(0);
     await expect.soft(mg.一覧の項目, "アーキタイプの行が表示されない").toHaveCount(0);
   });
