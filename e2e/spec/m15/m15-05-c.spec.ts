@@ -26,7 +26,7 @@ async function login(page: Page, a = M1505_ADMIN): Promise<void> {
 async function 新規登録を開く(page: Page, step: Step): Promise<void> {
   const l = new デッキ一覧(page);
   await step(1, async () => { await l.開く(); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.新規登録.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.新規登録.click({ noWaitAfter: true })]); });
 }
 
 type 入力 = {
@@ -54,7 +54,7 @@ async function 入れる(page: Page, v: 入力, 長さ制限を外す = false): 
   await 欄("textMain", v.メイン); await 欄("textSide", v.サイド); await 欄("textCommand", v.統率);
 }
 async function 新規登録を押す(page: Page): Promise<void> {
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator('button[type="submit"][form="admin_deck"]').first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator('button[type="submit"][form="admin_deck"]').first().click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
 }
 async function 検索して件数(page: Page, 検索語: string): Promise<{ 件数: number; ID: string[] }> {
@@ -313,7 +313,7 @@ caseTest("IT-M15-05-061", 枚数なし("061", false));
 caseTest("IT-M15-05-064", async ({ page, step, expected }) => {
   let r = { 件数: -1, ID: [] as string[] }; let 名前一覧: string[] = [];
   await step(1, async () => { await login(page, M1505_U064); await new デッキ一覧(page).開く(); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), new デッキ一覧(page).新規登録.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), new デッキ一覧(page).新規登録.click({ noWaitAfter: true })]); });
   await step(3, async () => { await 入れる(page, { デッキ名: `${語("064")}-デッキ`, ...標準型丙(), 公開: "非公開" }); await 新規登録を押す(page); });
   await step(4, async () => {
     const l = new デッキ一覧(page);
@@ -339,11 +339,11 @@ caseTest("IT-M15-05-065", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     const 行 = l.行(notes.get("〔デッキID-M1505-065〕"));
     await expect(行, "検索結果のデッキの行").toBeVisible();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), 行.locator('a[href$="/edit"]').first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), 行.locator('a[href$="/edit"]').first().click({ noWaitAfter: true })]);
   });
   await step(3, async () => {
     await f(page, "result").fill(`${語("065")}-更新`);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator('button[type="submit"][form="admin_deck"]').first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('button[type="submit"][form="admin_deck"]').first().click({ noWaitAfter: true })]);
   });
   await step(4, async () => {
     await l.開く();

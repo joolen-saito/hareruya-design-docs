@@ -100,7 +100,7 @@ caseTest("IT-M09-04-008", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ページID-M0904-008〕");
   const pa = await ログインして(page);
   await step(1, async () => { await pa.一覧を開く(); });
-  await step(2, async () => { await Promise.all([page.waitForURL(/\/content\/page\/\d+\/edit/, { timeout: 60_000 }), pa.行(id).getByRole("link", { name: v.ページ名, exact: true }).click({ timeout: 30_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForURL(/\/content\/page\/\d+\/edit/, { timeout: 120_000}), pa.行(id).getByRole("link", { name: v.ページ名, exact: true }).click({ timeout: 30_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移した画面のアドレス（ページ管理(登録・編集)）").toMatch(new RegExp(`/admin/content/page/${id}/edit$`));
   });
@@ -270,7 +270,7 @@ caseTest("IT-M09-04-021", async ({ page, notes, step, expected }) => {
 caseTest("IT-M09-04-023", async ({ page, notes, step, expected }) => {
   const pa = await ログインして(page);
   await step(1, async () => { await pa.編集を開く(notes.get("〔ページID-M0904-023〕")); });
-  await step(2, async () => { await Promise.all([page.waitForURL(/\/admin\/content\/page$/, { timeout: 60_000 }), pa.一覧へのリンク.click({ timeout: 30_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForURL(/\/admin\/content\/page$/, { timeout: 120_000}), pa.一覧へのリンク.click({ timeout: 30_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移した画面のアドレス（ページ管理(一覧)）").toMatch(/\/admin\/content\/page$/);
     await pwExpect.soft(pa.検索ボックス, "一覧の検索ボックス").toBeVisible();

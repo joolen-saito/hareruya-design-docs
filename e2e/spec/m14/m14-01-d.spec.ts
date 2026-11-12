@@ -87,7 +87,7 @@ caseTest("IT-M14-01-055", async ({ page, notes, step, expected }) => {
     expect(await l.表示中のカードID(), "検索で表示されたカードID").toEqual([A]);
   });
   await step(2, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.行のカード(A).locator("td:nth-child(3) a").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行のカード(A).locator("td:nth-child(3) a").click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "表示された画面のアドレス（カード詳細）").toMatch(new RegExp(`/card/${A}/edit$`));

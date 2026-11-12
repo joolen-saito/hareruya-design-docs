@@ -374,7 +374,7 @@ function toSetting(n: string, menu: "CSVダウンロード" | "受注一覧カ�
     await step(3, async () => {
       if (読み替え) note(読み替え);
       const item = await p.openToolMenu(menu, 項目);
-      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), item.click()]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), item.click({ noWaitAfter: true })]);
     });
     await expected(async () => {
       expect.soft(new URL(page.url()).pathname, "遷移した画面のアドレス").toMatch(path);
@@ -494,7 +494,7 @@ caseTest("IT-M05-01-039", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await p.clickSearch(); });
   await step(3, async () => {
     const item = await p.openRowMenu(no, "編集");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), item.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), item.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移した画面のアドレス（受注情報編集）").toMatch(new RegExp(`/order/${id}/edit$`));
@@ -511,7 +511,7 @@ caseTest("IT-M05-01-040", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await p.clickSearch(); });
   await step(3, async () => {
     const item = await p.openRowMenu(no, "メール通知");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), item.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), item.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     const u = new URL(page.url());

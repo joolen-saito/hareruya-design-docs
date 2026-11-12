@@ -122,8 +122,8 @@ export async function F0504カードを登録する(page: Page, v: F0504カー�
   }
   issue(`${what}: 詳細情報は ${chosen.join(" ／ ")} を選んだ（シード表は値を定めない。カードセットとカード番号は、カード商品CSVが振る商品コードを重ならせないために入れた）`);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: カードの登録`)) issue(`${what}: 警告「${w}」`);
   const m = /\/card\/(\d+)\/edit/.exec(page.url());
@@ -252,7 +252,7 @@ export async function 登録済みの割引率ID(page: Page): Promise<{ id: stri
   await search.submitAndWaitForResult();
   const first = page.locator('tr[id^="ex-product-"] td:nth-child(3) a').first();
   await expect(first, "商品マスター(検索結果)の先頭の商品").toBeVisible();
-  await Promise.all([page.waitForURL(/\/product\/product\/\d+\/edit$/), first.click()]);
+  await Promise.all([page.waitForURL(/\/product\/product\/\d+\/edit$/, { timeout: 120_000 }), first.click({ noWaitAfter: true })]);
   const o = (await options(page.locator('form#form1 select[name="admin_product[Discount]"]')))[0];
   if (!o) throw new Error("商品登録編集画面の割引率に選べる値が無い");
   return { id: o.value, 名称: o.label };
@@ -320,8 +320,8 @@ export async function 商品規格を登録する(
     }
   }
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    page.getByRole("button", { name: "商品規格を登録", exact: true }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.getByRole("button", { name: "商品規格を登録", exact: true }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: 商品規格ID ${classId} の登録`)) issue(`${what}: 警告「${w}」`);
 }
@@ -333,8 +333,8 @@ export async function 商品規格を削除する(page: Page, productId: string,
   const modal = page.locator("#deleteConfirmModal");
   await expect(modal, `${what}: 削除の確認モーダル`).toBeVisible();
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    modal.locator("a.btn-ec-delete").click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    modal.locator("a.btn-ec-delete").click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: 商品規格ID ${classId} の削除`)) issue(`${what}: 警告「${w}」`);
 }

@@ -98,7 +98,7 @@ export async function pressStockListAction(page: Page, which: "在庫移動登�
   try {
     const moved = await Promise.all([
       page.waitForURL(waitForPath, { waitUntil: "load", timeout: 60_000 }).then(() => true).catch(() => false),
-      button.click(),
+      button.click({ noWaitAfter: true }),
     ]).then(([m]) => m);
     return { moved, dialogs: dialogs.messages };
   } finally {
@@ -128,7 +128,7 @@ export async function registerStockIn(page: Page, s: 入庫, reason: string, app
   }
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-    page.locator('button[type="submit"][form="stock_approval_form"]').click(),
+    page.locator('button[type="submit"][form="stock_approval_form"]').click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${s.code}（${s.store}・${s.zone}）の在庫編集（入庫 ${s.qty}・仕入単価 ${s.unit}）`)) onWarning(w);
 }
@@ -194,7 +194,7 @@ export async function approveStockIns(page: Page, store: 店, ins: 入庫[], reg
   const ok = modal.locator('.modal-footer-confirm button[type="submit"]');
   await expect(ok, "最終確認の「OK」").toBeVisible();
   const updated = page.waitForResponse((r) => r.request().method() === "POST" && /\/approval_list\/updated$/.test(new URL(r.url()).pathname), { timeout: 180_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click({ noWaitAfter: true })]);
   const res = await updated;
   if (res.status() !== 302) throw new Error(`在庫編集の承認: 承認の要求の応答が ${res.status()}（一覧へ戻る302ではない）`);
   for (const w of await expectSaved(page, `在庫編集の承認（${ids.length}件）`)) onIssue(w);
@@ -247,7 +247,7 @@ export class MoveNewPage {
     const modal = this.page.locator("#stockMoveConfirmModal");
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-      modal.locator('button[type="submit"]').click(),
+      modal.locator('button[type="submit"]').click({ noWaitAfter: true }),
     ]);
   }
   /** 確認モーダルの「キャンセル」を押す */
@@ -419,7 +419,7 @@ export async function requestOutbound(page: Page, id: string, v: { 所属: strin
   await p.submit.click();
   const modal = page.locator("#stockMoveConfirmModalInterStore");
   await expect(modal, `${what}: 承認申請の確認モーダル`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, what)) onWarning(w);
   if (!outboundApprovalPath(id).test(new URL(page.url()).pathname)) throw new Error(`${what}: 承認申請のあと、出庫承認画面へ移らない（${page.url()}）`);
 }
@@ -433,7 +433,7 @@ export async function confirmInStore(page: Page, id: string, v: { shortages?: { 
   await p.submit.click();
   const modal = page.locator("#stockMoveConfirmModalSameStore");
   await expect(modal, `${what}: 入庫確定の確認モーダル`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, what)) onWarning(w);
 }
 
@@ -454,7 +454,7 @@ export class MoveTransferList {
   async pressSearch(): Promise<void> {
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-      this.form.locator('button[type="submit"]').first().click(),
+      this.form.locator('button[type="submit"]').first().click({ noWaitAfter: true }),
     ]);
   }
   /** 在庫移動・振替IDだけを入れて検索する */
@@ -502,7 +502,7 @@ export class MoveTransferList {
     try {
       const moved = await Promise.all([
         this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).then(() => true).catch(() => false),
-        this.page.locator("#stockMoveTransferCreateInstruction").click(),
+        this.page.locator("#stockMoveTransferCreateInstruction").click({ noWaitAfter: true }),
       ]).then(([m]) => m);
       return { moved, dialogs: dialogs.messages, url: this.page.url() };
     } finally {
@@ -517,7 +517,7 @@ export async function pressApprove(page: Page, buttonId: string): Promise<void> 
   await page.locator(`#${buttonId}`).click();
   const modal = page.locator("#approveConfirmModal");
   await expect(modal, "承認の確認モーダル").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator("#approve_confirm_submit_btn").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator("#approve_confirm_submit_btn").click({ noWaitAfter: true })]);
 }
 
 /** 出庫承認画面・在庫振替承認画面で、却下理由を入れて「却下」→ 確認モーダルの却下。確認モーダルが出なければ false（入力チェックで止まった） */
@@ -530,7 +530,7 @@ export async function pressReject(page: Page, buttonId: string, reason: string |
   const shown = await modal.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
   const invalid = shown ? [] : await memo.evaluate((e) => (e as HTMLTextAreaElement).validity.valid ? [] : [(e as HTMLTextAreaElement).validationMessage]);
   if (!shown) return { modal: false, invalid };
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator("#reject_confirm_submit_btn").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator("#reject_confirm_submit_btn").click({ noWaitAfter: true })]);
   return { modal: true, invalid };
 }
 
@@ -603,7 +603,7 @@ export async function requestInbound(page: Page, id: string, v: { 所属: string
   await p.submit.click();
   const modal = page.locator("#stockMoveInboundConfirmModal");
   await expect(modal, `${what}: 承認申請の確認モーダル`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, what)) onWarning(w);
   if (!inboundApprovalPath(id).test(new URL(page.url()).pathname)) throw new Error(`${what}: 承認申請のあと、入庫承認画面へ移らない（${page.url()}）`);
 }
@@ -642,7 +642,7 @@ export class TransferNewPage {
       .map((e) => `${(e as HTMLInputElement).name}: ${(e as HTMLInputElement).validationMessage}`));
     const moved = await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 30_000 }).then(() => true).catch(() => false),
-      this.form.locator('.c-conversionArea button[type="submit"]').click(),
+      this.form.locator('.c-conversionArea button[type="submit"]').click({ noWaitAfter: true }),
     ]).then(([m]) => m);
     return { moved, invalid: invalidBefore };
   }

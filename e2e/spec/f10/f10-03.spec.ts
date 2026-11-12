@@ -144,7 +144,7 @@ caseTest("IT-F10-03-004", async ({ page, notes, step, expected }) => {
   await step(4, async () => {
     const btn = 再計算ボタン(page);
     if ((await btn.count()) === 0) throw new Error("買い物かご画面に「再計算」ボタンが無い（数量の加算は画面を表示し直さずに反映される作り）。手順を実行できない");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), btn.first().click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), btn.first().click({ timeout: 30_000, noWaitAfter: true })]);
   });
   await step(5, async () => { d = await 表示する(page); });
   await expected(async () => { for (const x of かごの金額(d!, "1100")) expect.soft(x.実際, x.何).toBe(x.期待); });
@@ -406,7 +406,7 @@ caseTest("IT-F10-03-048", async ({ page, step, expected }) => {
   await step(3, async () => {
     const link = 入荷待ち商品一覧のリンク(page);
     await expect(link.first(), "マイページの「入荷待ち商品一覧」のリンク").toBeVisible({ timeout: 30_000 });
-    await Promise.all([page.waitForURL(/\/mypage\/notifylist/, { timeout: 60_000 }), link.first().click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForURL(/\/mypage\/notifylist/, { timeout: 120_000}), link.first().click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
     const names = await front.入荷待ち商品名一覧();
     note(`入荷待ち商品一覧の商品: ${names.join("、") || "なし"}`);

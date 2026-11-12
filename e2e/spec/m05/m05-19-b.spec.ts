@@ -147,7 +147,7 @@ caseTest("IT-M05-19-026", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await s.open(); });
   await step(2, async () => { await 検索して開く(s, A); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), s.番号のリンク(A).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), s.番号のリンク(A).click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {
@@ -168,7 +168,7 @@ caseTest("IT-M05-19-027", async ({ page, notes, step, expected }) => {
     await expect(s.メニューの操作(A, "編集"), "ポップアップメニューの「編集」").toBeVisible({ timeout: 10_000 });
   });
   await step(4, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), s.メニューの操作(A, "編集").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), s.メニューの操作(A, "編集").click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {

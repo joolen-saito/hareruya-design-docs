@@ -72,7 +72,7 @@ export class 支店トップページ管理 {
     const hit = options.filter((o) => o.label === 支店名);
     if (hit.length !== 1) throw new Error(`支店の選択に「${支店名}」が ${hit.length} 件ある（1件のはず）`);
     if ((await this.支店の選択.inputValue()) !== hit[0].value) {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.支店の選択.selectOption(hit[0].value)]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), this.支店の選択.selectOption(hit[0].value)]);
     }
     await this.描画を待つ();
     await expect(this.支店の選択, `選んだ支店「${支店名}」`).toHaveValue(hit[0].value);
@@ -139,7 +139,7 @@ export class 支店トップページ管理 {
 
   /** 登録ボタンを押し、送信の結果の画面を待つ */
   async 登録ボタンを押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 

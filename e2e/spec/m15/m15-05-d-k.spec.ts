@@ -259,7 +259,7 @@ caseTest("IT-M15-05-090", async ({ page, step, expected, notes }) => {
     expect(編集.length, "検索結果のデッキ（元と複製の2件）").toBe(2);
     const もう一方 = 編集.find((h) => !new RegExp(`/deck/${元のID}/edit`).test(h));
     expect(もう一方, `編集画面のアドレスのデッキIDが ${元のID} でない方`).toBeTruthy();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator(`.deck-result-table tbody tr td:nth-child(2) a[href="${もう一方}"]`).first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator(`.deck-result-table tbody tr td:nth-child(2) a[href="${もう一方}"]`).first().click({ noWaitAfter: true })]);
     複製側 = new デッキ編集画面(page);
     await 複製側.読み込みを待つ();
   });

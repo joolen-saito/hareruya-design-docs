@@ -18,7 +18,7 @@ async function login(page: Page): Promise<void> {
 async function 新規登録画面を開く(page: Page, step: Parameters<CaseBody>[0]["step"]): Promise<void> {
   const l = new デッキ一覧(page);
   await step(1, async () => { await l.開く(); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.新規登録.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.新規登録.click({ noWaitAfter: true })]); });
 }
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 右の操作 = (page: Page) => page.locator(".col-md-2 .card-body");

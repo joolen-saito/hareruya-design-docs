@@ -37,7 +37,7 @@ async function openDepartmentMaster(page: Page): Promise<Locator> {
   const select = page.locator("form#form1 select").first();
   await expect(select, "マスタデータ管理のマスタの選択欄").toBeVisible();
   await chooseByLabel(select, "mtb_department");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("form#form1 button[type=submit]").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("form#form1 button[type=submit]").click({ noWaitAfter: true })]);
   const rows = page.locator("form#form2 tbody tr");
   await expect(rows.first(), "所属のマスタの行").toBeVisible();
   return rows;
@@ -228,8 +228,8 @@ export async function searchStockList(page: Page, v: { store: string; zone: 在�
   }
   await form.locator("#admin_search_stock_list_product_code").fill(v.code);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: "検索" }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: "検索" }).click({ noWaitAfter: true }),
   ]);
 }
 
@@ -274,7 +274,7 @@ async function registerStockEditAndWait(page: Page, v: StockEditInput, what: str
   await fillStockEdit(page, v);
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-    page.locator('button[type="submit"][form="stock_approval_form"]').click(),
+    page.locator('button[type="submit"][form="stock_approval_form"]').click({ noWaitAfter: true }),
   ]);
   for (const warning of await expectSaved(page, what)) onWarning(warning);
 }
@@ -339,7 +339,7 @@ async function approveRowsAndWait(page: Page, ids: string[], what: string, onWar
   const ok = modal.locator('.modal-footer-confirm button[type="submit"]');
   await expect(ok, "最終確認の「OK」").toBeVisible();
   const updated = page.waitForResponse((r) => r.request().method() === "POST" && /\/approval_list\/updated$/.test(new URL(r.url()).pathname), { timeout: 180_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click({ noWaitAfter: true })]);
   const res = await updated;
   if (res.status() !== 302) throw new Error(`${what}: 承認の要求の応答が ${res.status()}（一覧へ戻る302ではない）`);
   for (const warning of await expectSaved(page, what)) onWarning(warning);

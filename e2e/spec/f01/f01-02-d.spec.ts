@@ -64,7 +64,7 @@ caseTest("IT-F01-02-052", async ({ page, notes, step, expected }) => {
   const タグ名 = タイルのタグ名("テストタイルA-052");
   const card = () => top.タイルの商品(タグ名, rc("テストタイル商品-052")).first();
   await step(1, async () => { await top.open(支店URL("052")); await top.開いている(); await expect(card()).toBeVisible({ timeout: 30_000 }); });
-  await step(2, async () => { await Promise.all([page.waitForURL(/\/products\/detail\/\d+/, { timeout: 30_000 }).catch(() => undefined), card().locator("a.p-hareruya-product-card__name").first().click({ timeout: 20_000 })]); await page.waitForLoadState("load"); });
+  await step(2, async () => { await Promise.all([page.waitForURL(/\/products\/detail\/\d+/, { timeout: 30_000 }).catch(() => undefined), card().locator("a.p-hareruya-product-card__name").first().click({ timeout: 20_000, noWaitAfter: true })]); await page.waitForLoadState("load"); });
   await expected(async () => {
     const id = notes.get("〔商品ID-F0102-052〕");
     expect.soft(new URL(page.url()).pathname, "遷移先（商品詳細画面）").toMatch(new RegExp(`/products/detail/${id}$`));

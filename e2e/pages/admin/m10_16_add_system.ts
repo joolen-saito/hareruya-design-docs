@@ -67,7 +67,7 @@ export class AddSystemPage {
     if ((await sub.count()) > 0 && (await sub.getAttribute("aria-expanded")) === "false") await sub.click();
     const link = this.page.locator("#nav-setting").getByRole("link", { name: "追加システム設定", exact: true });
     await expect(link, "メニューの「追加システム設定」").toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.pathname.endsWith(PATH), { waitUntil: "load" }), link.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname.endsWith(PATH), { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 

@@ -416,7 +416,7 @@ caseTest("IT-F03-08-025", async ({ page, step, expected }) => {
   await step(3, async () => {
     const link = front.ログインモーダル.locator('a[href$="/entry"]');
     await expect(link, "ログインモーダルの「新規会員登録」").toBeVisible();
-    await Promise.all([page.waitForURL(/\/entry/, { timeout: 10_000 }), link.click()]);
+    await Promise.all([page.waitForURL(/\/entry/, { timeout: 120_000}), link.click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {

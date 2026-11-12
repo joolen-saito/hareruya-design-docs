@@ -684,7 +684,7 @@ caseTest("IT-M16-01-023", async ({ page, step, expected }) => {
     try {
       await Promise.all([
         page.waitForURL(/example\.com\/m16-01/, { timeout: 60_000, waitUntil: "commit" }).catch(() => undefined),
-        表示(page).スライドのリンク(値[1].画像URL!).click(),
+        表示(page).スライドのリンク(値[1].画像URL!).click({ noWaitAfter: true }),
       ]);
     } finally { page.off("request", onReq); }
     着いた = page.url();

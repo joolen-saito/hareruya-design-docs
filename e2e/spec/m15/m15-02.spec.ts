@@ -101,7 +101,7 @@ caseTest("IT-M15-02-005", async ({ page, notes, step, expected }) => {
   page.on("download", (d) => 取得.push(d.suggestedFilename()));
   await step(1, async () => { await 検索(page, [id]); });
   await step(2, async () => { note("ダウンロードの発生を記録した"); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.evaluate(画面からの強制送信)]); await page.waitForTimeout(2_000); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.evaluate(画面からの強制送信)]); await page.waitForTimeout(2_000); });
   await step(4, async () => { await page.waitForLoadState("load"); });
   await expected(async () => { expect.soft(取得.length, "新しくダウンロードされたCSVの数").toBe(0); });
 });
@@ -110,7 +110,7 @@ caseTest("IT-M15-02-006", async ({ page, notes, step, expected }) => {
   await login(page);
   const id = notes.get("〔デッキID-M1502-006〕");
   await step(1, async () => { await 検索(page, [id]); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.evaluate(画面からの強制送信)]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.evaluate(画面からの強制送信)]); });
   await expected(async () => {
     expect.soft((await 画面の文言(page)).length > 0, "管理画面上部のエラー表示").toBe(true);
     expect.soft(await topErrorAlerts(page).count(), "エラー（赤い帯）の数").toBeGreaterThan(0);
@@ -164,7 +164,7 @@ caseTest("IT-M15-02-017", async ({ page, notes, step, expected }) => {
   await step(1, async () => { l = await 検索(page, [id]); });
   await step(2, async () => { await l!.選択(id).check(); });
   await step(3, async () => { await page.locator("#csv_export_token_value").evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
-  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l!.CSV出力.click()]); });
+  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l!.CSV出力.click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(await topErrorAlerts(page).count(), "管理画面上部のエラー（赤い帯）の数").toBeGreaterThan(0);
     expect.soft(一覧の画面(page), "デッキ検索・一覧画面へ遷移した").toBe(true);

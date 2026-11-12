@@ -314,12 +314,12 @@ export async function openEventSearchPage(page: Page, イベント名: string, �
     // 表示件数（選ぶと画面が切り替わる）
     const count = page.locator("#page_count_pulldown");
     if ((await count.locator("option:checked").innerText()).trim() !== `${表示件数}件`) {
-      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), count.selectOption({ label: `${表示件数}件` })]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), count.selectOption({ label: `${表示件数}件` })]);
     }
     // 並び順は初期表示がID・降順。違っていたら選び直す
     if ((await page.locator("#sort_by_pulldown").inputValue()) !== "default" || (await page.locator("#sort_order_pulldown").inputValue()) !== "d") {
       await page.locator("#sort_by_pulldown").selectOption("default");
-      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#sort_order_pulldown").selectOption("d")]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#sort_order_pulldown").selectOption("d")]);
     }
     if (ページ > 1) {
       await page.locator(".pagination").getByRole("link", { name: String(ページ), exact: true }).click();

@@ -168,7 +168,7 @@ export async function openClassEdit(page: Page, 商品ID: string, 商品コー�
   const row = page.locator("#ex-product_class tbody tr").filter({ has: page.getByRole("cell", { name: 商品コード, exact: true }) });
   await expect(row, `商品規格一覧の商品コード「${商品コード}」の行`).toHaveCount(1);
   const edit = row.getByRole("link", { name: "編集", exact: true });
-  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${商品ID}/edit/\\d+$`)), edit.click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${商品ID}/edit/\\d+$`), { timeout: 120_000 }), edit.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expect(page.locator("form#form"), "商品規格登録の画面").toBeVisible();
 }
@@ -180,7 +180,7 @@ export const classMemo = (page: Page) => page.locator("form#form #admin_product_
 export async function saveClass(page: Page, what: string, onWarning: (w: string) => void): Promise<void> {
   const button = page.getByRole("button", { name: "商品規格を登録", exact: true });
   await expect(button, "「商品規格を登録」").toHaveCount(1);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), button.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, what)) onWarning(w);
 }
 

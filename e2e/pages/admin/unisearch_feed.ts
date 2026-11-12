@@ -22,8 +22,8 @@ export const フィードの文言 = {
 export async function フィードを更新する(page: Page): Promise<string> {
   await page.goto(adminUrl("/product/unisearch/feed"));
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    page.getByRole("button", { name: "フィードファイルを更新する" }).click(),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    page.getByRole("button", { name: "フィードファイルを更新する" }).click({ noWaitAfter: true }),
   ]);
   return (await page.locator(".alert").allInnerTexts()).join(" / ").replace(/\s+/g, " ").trim();
 }

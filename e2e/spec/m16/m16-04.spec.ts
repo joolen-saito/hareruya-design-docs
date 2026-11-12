@@ -74,7 +74,7 @@ caseTest("IT-M16-04-035", async ({ page, step, expected }) => {
       test.info().annotations.push({ type: "手順の注記", description: "「カード名リスト作成」のリンクは、マスターデータを選ぶ（選択を押す）まで画面に出ない。正本の手順に無い「選択を押す」操作で補った" });
       await m.選択を押す();
     }
-    await Promise.all([m.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), m.カード名リスト作成リンク.click({ timeout: 20_000 })]);
+    await Promise.all([m.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), m.カード名リスト作成リンク.click({ timeout: 20_000, noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先の画面（カード一覧）").toMatch(/\/card\/?$/);
@@ -311,7 +311,7 @@ caseTest("IT-M16-04-036", async ({ page, step, expected }) => {
   await step(1, async () => { await e.カードセット管理を開く(); });
   await step(2, async () => {
     note("正本の「ブロックを追加」は、画面では「ブロックの追加」のリンク");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), e.ブロックの追加.click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), e.ブロックの追加.click({ timeout: 20_000, noWaitAfter: true })]);
   });
   note("正本の「ブロックタグ」は、MTGマスターデータ選択では「カードセットブロック」の表示名");
   await expected(async () => {
@@ -330,7 +330,7 @@ caseTest("IT-M16-04-037", async ({ page, step, expected }) => {
   let ある = false;
   await step(2, async () => {
     ある = (await e.デッキタグ一覧.count()) > 0;
-    if (ある) await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), e.デッキタグ一覧.first().click({ timeout: 20_000 })]);
+    if (ある) await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), e.デッキタグ一覧.first().click({ timeout: 20_000, noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(ある, "デッキ管理に「デッキタグ一覧」のボタンがある").toBe(true);

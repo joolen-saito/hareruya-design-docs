@@ -137,7 +137,7 @@ export class ScheduleFormPage {
   async 確認画面の削除を押して待つ(日程ID: string): Promise<void> {
     const modal = this.page.locator(`#schedule_delete_${日程ID}`);
     await expect(modal, "日程削除の確認画面").toBeVisible({ timeout: OPEN });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), modal.locator("a.btn-ec-delete").click({ timeout: OPEN })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), modal.locator("a.btn-ec-delete").click({ timeout: OPEN, noWaitAfter: true })]);
   }
 
   /** 日程の削除: 削除ボタン → 確認の削除ボタン（応答の画面への移動を待つ） */

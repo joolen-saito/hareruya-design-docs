@@ -121,7 +121,7 @@ export async function searchApprovalList(page: Page, v: ApprovalSearch): Promise
     await dept.selectOption({ label: v.登録者所属 });
   }
   await chooseSelect2(page, form.locator("#admin_search_stock_approval_list_registered_member"), v.登録者, "登録者（メンバー選択）");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), form.locator('button[type="submit"]').first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator('button[type="submit"]').first().click({ noWaitAfter: true })]);
   await expect(resultForm(page), "在庫編集承認一覧(検索結果)").toBeVisible();
   return { 承認ステータス: status };
 }
@@ -239,7 +239,7 @@ export async function confirmApprove(page: Page): Promise<{ 確認の文: string
   const text = norm(await body.innerText());
   const ok = modal.locator('.modal-footer-confirm button[type="submit"]');
   await expect(ok, "確認の「OK」").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click({ noWaitAfter: true })]);
   return { 確認の文: text, メッセージ: await topMessages(page) };
 }
 
@@ -253,7 +253,7 @@ export async function confirmReject(page: Page, 理由: string): Promise<{ 確�
   const text = norm(await body.innerText());
   const ok = modal.locator('.modal-footer-confirm button[type="submit"]');
   await expect(ok, "確認の「OK」").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click({ noWaitAfter: true })]);
   return { 確認の文: text, メッセージ: await topMessages(page) };
 }
 

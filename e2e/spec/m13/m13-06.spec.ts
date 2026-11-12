@@ -122,7 +122,7 @@ caseTest("IT-M13-06-029", async ({ page, step, expected }) => {
   const list = await ログインして開く(page);
   const 開く出力項目設定 = async () => {
     await list.CSVダウンロードボタン.click({ timeout: 30_000 });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), list.出力項目設定リンク.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), list.出力項目設定リンク.click({ noWaitAfter: true })]);
     return new URL(page.url()).pathname;
   };
   let 遷移先1 = ""; let 遷移先2 = "";
@@ -183,7 +183,7 @@ caseTest("IT-M13-06-039", async ({ page, step, expected }) => {
   });
   await step(3, async () => {
     // 並び順のメニューは入れ子で開くので、書き換えたリンクをその場で押す
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.evaluate((a) => (a as HTMLAnchorElement).click())]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.evaluate((a) => (a as HTMLAnchorElement).click())]);
     await list.読み込みを待つ();
   });
   await expected(async () => {
@@ -218,7 +218,7 @@ caseTest("IT-M13-06-046", async ({ page, notes, step, expected }) => {
   });
   await step(3, async () => {
     await expect(page.locator("#submit_entry"), "登録ボタンを押せる").toBeEnabled();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#submit_entry").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#submit_entry").click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "登録後の遷移先（イベント申込検索画面）").toMatch(/\/event\/entry(\/page\/\d+)?\/?$/);

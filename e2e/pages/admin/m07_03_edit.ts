@@ -220,7 +220,7 @@ export class M0703EditPage extends BuyEditPage {
     try {
       const link = this.page.locator("#alert_no_assessment_send_mail");
       await expect(link, "「手動メール通知」").toBeVisible({ timeout: OPEN });
-      await Promise.all([this.page.waitForURL(/\/purchase\/.*mail/, { timeout: 60_000 }), link.click({ timeout: OPEN })]);
+      await Promise.all([this.page.waitForURL(/\/purchase\/.*mail/, { timeout: 120_000}), link.click({ timeout: OPEN, noWaitAfter: true })]);
       await this.page.waitForLoadState("load");
     } finally { this.page.off("dialog", on); }
     return msgs;

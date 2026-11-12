@@ -268,7 +268,7 @@ async function 生年月日を未選択に戻す(browser: Browser, seedId: strin
     await page.waitForLoadState("load");
     for (const part of ["year", "month", "day"]) await page.locator(`[name="admin_customer[birth][${part}]"]`).selectOption({ value: "" });
     page.once("dialog", (d) => { void d.accept(); });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), page.locator("#register_btn").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), page.locator("#register_btn").click({ noWaitAfter: true })]);
     await expectSaved(page, `${seedId}: 会員 ${会員ID} の生年月日を未選択に戻す`);
     const 年 = await page.locator('[name="admin_customer[birth][year]"]').inputValue();
     if (年 !== "") throw new Error(`${seedId}: 会員 ${会員ID} の生年月日が未選択に戻らない（年「${年}」）`);

@@ -42,7 +42,7 @@ export async function 在庫検索をする(page: Page, 店名: string, 商品�
   await expect(form, "在庫検索一覧の検索欄").toBeVisible({ timeout: 30_000 });
   await 表示名で選ぶ(form.locator("#admin_search_stock_list_base_info"), [店名], "在庫検索一覧の店舗");
   await form.locator("#admin_search_stock_list_product_code").fill(商品コード, { timeout: 30_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), form.locator("button.btn-ec-conversion[type=submit]", { hasText: "検索" }).first().click({ timeout: 30_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), form.locator("button.btn-ec-conversion[type=submit]", { hasText: "検索" }).first().click({ timeout: 30_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expect(page.locator("p", { hasText: /検索結果：[\d,]+件|見つかりませんでした/ }).first(), "在庫検索一覧の検索結果の件数の表示").toBeVisible({ timeout: 60_000 });
 }

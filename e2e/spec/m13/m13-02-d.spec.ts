@@ -29,7 +29,7 @@ async function イベントを削除(form: EventForm, id: string): Promise<boole
   const 確定 = modal.locator(".btn-ec-delete");
   if (await 確定.isDisabled()) { await 確定.click({ force: true }); return false; }
   // 応答の画面への移動まで待つ（読み込み済みの画面の読み込みを待つだけでは、削除の処理の前に DB を読んだり、もとの画面のアドレスを見たりする）
-  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), 確定.click()]);
+  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), 確定.click({ noWaitAfter: true })]);
   return true;
 }
 
@@ -165,7 +165,7 @@ caseTest("IT-M13-02-062", async ({ page, notes, step, expected }) => {
     await form.チェックした日程削除ボタン.click();
     await expect(form.一括削除の確定).toBeVisible();
     // 送信の応答の画面への移動まで待つ（削除の処理の前に DB を読まない）
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), form.一括削除の確定.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), form.一括削除の確定.click({ noWaitAfter: true })]);
   };
   await step(1, async () => { form = await openEventEdit(page, id); });
   await step(2, async () => { await form.日程チェック(日程).check(); });

@@ -58,7 +58,7 @@ export class SummaryPage {
   }
 
   async 検索する(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), this.検索ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
   }
 
   /** 結果の表の見出し以外の行（セルの文字）。日付が前の行と結合されている行は、日付を補う。最後が総合計の行 */

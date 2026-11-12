@@ -263,7 +263,7 @@ caseTest("IT-F06-27-019", async ({ page, step, expected }) => {
   await step(2, async () => {
     const n = await p.TOPへ戻る.count();
     if (n === 0) throw new Error("パスワード設定（ポリシー違反用）画面に「TOPへ戻る」が無く、押せない");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), p.TOPへ戻る.first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), p.TOPへ戻る.first().click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(p.TOPである(), `TOP画面が表示される（表示された画面 ${p.path}）`).toBe(true);

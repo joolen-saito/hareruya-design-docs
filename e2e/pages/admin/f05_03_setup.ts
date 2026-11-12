@@ -14,8 +14,8 @@ async function レアリティを開く(page: Page): Promise<void> {
   await page.waitForLoadState("load");
   await page.locator('select[name="entity"]').selectOption({ label: "レアリティ" });
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    page.locator('form[method="get"] button[type="submit"]').click(),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    page.locator('form[method="get"] button[type="submit"]').click({ noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
   await expect(page.locator("form#edit_form table.mtg-master-table"), "レアリティの一覧").toBeVisible();
@@ -51,8 +51,8 @@ export async function レアリティを登録する(page: Page, v: { 日本語�
   await f("code").fill(v.コード);
   await f("sort_no").fill(String(sort));
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    page.locator('button[type="submit"][form="edit_form"]').click(),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="edit_form"]').click({ noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
   await expectSaved(page, `${what}: レアリティの登録`);

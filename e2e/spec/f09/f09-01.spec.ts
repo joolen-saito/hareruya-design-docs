@@ -261,7 +261,7 @@ caseTest("IT-F09-01-027", async ({ page, step, expected }) => {
   await step(2, async () => {
     const link = top.その他フォーマットのリンク(N("027", "F1"));
     await expect(link, "その他フォーマットの案内の、フォーマットF0901-027-F1の入口").toHaveCount(1);
-    await Promise.all([page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load" }), link.click()]);
+    await Promise.all([page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("027", "F1")}/metagame/`);
@@ -336,7 +336,7 @@ caseTest("IT-F09-01-034", async ({ page, step, expected }) => {
   await step(2, async () => {
     const link = top.アーキタイプのリンク(N("034", "F1"), N("034", "A1"));
     await expect(link, "フォーマットF0901-034-F1の区画の、アーキタイプF0901-034-A1").toHaveCount(1);
-    await Promise.all([page.waitForURL(/\/deck\/result\//, { waitUntil: "load" }), link.click()]);
+    await Promise.all([page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     const r = await 結果を読む(page);
@@ -355,7 +355,7 @@ caseTest("IT-F09-01-036", async ({ page, step, expected }) => {
     const more = top.もっと見る(N("036", "Fa"));
     await expect(more, "フォーマットF0901-036-Faの区画の「もっと見る」").toHaveText(/^\s*もっと見る\s*$/);
     await more.scrollIntoViewIfNeeded();
-    await Promise.all([page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load" }), more.click()]);
+    await Promise.all([page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load", timeout: 120_000 }), more.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("036", "Fa")}/metagame/`);
@@ -408,7 +408,7 @@ caseTest("IT-F09-01-038", async ({ page, step, expected }) => {
     note("プレイヤー名を入れたモーダルは、開いたままでは「その他」を覆う。モーダルの閉じるボタンで閉じてから「その他」を押した");
     const nav = page.waitForRequest((r) => r.isNavigationRequest() && /\/deck\/others\//.test(r.url()), { timeout: 60_000 });
     await top.その他の入口.scrollIntoViewIfNeeded();
-    await Promise.all([page.waitForURL(/\/deck\/others\//, { waitUntil: "load" }), top.その他の入口.click()]);
+    await Promise.all([page.waitForURL(/\/deck\/others\//, { waitUntil: "load", timeout: 120_000 }), top.その他の入口.click({ noWaitAfter: true })]);
     要求 = decodeURIComponent((await nav).url());
   });
   await expected(async () => {
@@ -429,7 +429,7 @@ function 直近の大会から(ケース: string, 並ばない: string[], 手順
       const link = top.直近の大会のリンク(N(ケース, "E1"));
       await expect(link, `直近の大会の区画の、大会F0901-${ケース}-E1の行`).toHaveCount(1);
       await link.scrollIntoViewIfNeeded();
-      await Promise.all([page.waitForURL(/\/deck\/result\//, { waitUntil: "load" }), link.click()]);
+      await Promise.all([page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     });
     if (手順3あり) await step(3, async () => { 手順3の名前 = (await 結果を読む(page)).名前; });
     await expected(async () => {

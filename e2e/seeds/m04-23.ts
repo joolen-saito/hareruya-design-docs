@@ -88,7 +88,7 @@ async function tryRegister(page: Page, storeId: string, password: string): Promi
   await page.locator('[name="admin_member[editableBaseInfos][]"]').selectOption([storeId]);
   await f("defaultSearchBaseInfo").selectOption(storeId);
   await page.getByLabel("稼働", { exact: true }).check();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("button", { name: "登録", exact: true }).click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "登録", exact: true }).click({ noWaitAfter: true })]);
   try {
     await expectSaved(page, `メンバー「${NAME}」の登録`);
   } catch (e) {

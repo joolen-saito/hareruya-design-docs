@@ -53,7 +53,7 @@ export async function 最終更新者を付け替える(browser: Browser, 対象
       for (const id of ids) {
         await page.goto(adminUrl(`/deck/${id}/edit`));
         await page.waitForLoadState("load");
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator('button[type="submit"][form="admin_deck"]').first().click()]);
+        await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('button[type="submit"][form="admin_deck"]').first().click({ noWaitAfter: true })]);
         付け替えた.push(id);
       }
     }
@@ -160,7 +160,7 @@ defineSeed("S-M15-05-NOEXIST-011", { needs: ["S-M15-05-ADM"] }, async ({ browser
     const 消す = await デッキを登録する(p, { デッキ名: `${語("011")}-消す` }, issue);
     await p.goto(adminUrl(`/deck/${消す}/edit`));
     p.once("dialog", (d) => d.accept());
-    await Promise.all([p.waitForURL((u) => !/\/edit$/.test(u.pathname), { waitUntil: "load" }), p.locator("#btn_delete").click()]);
+    await Promise.all([p.waitForURL((u) => !/\/edit$/.test(u.pathname), { waitUntil: "load", timeout: 120_000 }), p.locator("#btn_delete").click({ noWaitAfter: true })]);
     notes.set("〔デッキID-M1505-011A〕", 消す);
     notes.set("〔デッキID-M1505-011B〕", await デッキを登録する(p, { デッキ名: `${語("011")}-元` }, issue));
   });

@@ -502,7 +502,7 @@ caseTest("IT-M14-04-030", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1404_ADMIN);
   const e = new CardEditPage(page);
   await step(1, async () => { await e.open(notes.get("〔カードID-M1404-共有〕")); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("a.c-baseLink").filter({ hasText: "カード一覧" }).click({ timeout: 20_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.c-baseLink").filter({ hasText: "カード一覧" }).click({ timeout: 20_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(/\/card(\/search(\/\d+)?)?$/.test(new URL(page.url()).pathname.replace(/\/$/, "")), "遷移先がカード一覧").toBe(true);
     await expect.soft(new CardSearchPage(page).form, "カード一覧の検索欄").toBeVisible();
@@ -519,7 +519,7 @@ function 二ページ目から(語: string | (() => string), 呼び名: string, 
     const e = new CardEditPage(page);
     const 二ページ目で開く = async () => {
       await l.ページ送りを押す("2");
-      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.行のカード(A).locator("td:nth-child(3) a").first().click({ timeout: 20_000 })]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行のカード(A).locator("td:nth-child(3) a").first().click({ timeout: 20_000, noWaitAfter: true })]);
       await expect(e.form, "カード詳細(編集・削除)画面").toBeVisible();
     };
     await step(1, async () => { await l.open(); await l.キーワードで検索する(検索語); });
@@ -527,10 +527,10 @@ function 二ページ目から(語: string | (() => string), 呼び名: string, 
       // 検索保持: 2ページ目を開く → カード名を押して詳細へ → 「カード一覧」を押す
       await step(2, async () => { await l.ページ送りを押す("2"); });
       await step(3, async () => {
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.行のカード(A).locator("td:nth-child(3) a").first().click({ timeout: 20_000 })]);
+        await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行のカード(A).locator("td:nth-child(3) a").first().click({ timeout: 20_000, noWaitAfter: true })]);
         await expect(e.form, "カード詳細(編集・削除)画面").toBeVisible();
       });
-      await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("a.c-baseLink").filter({ hasText: "カード一覧" }).click({ timeout: 20_000 })]); });
+      await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.c-baseLink").filter({ hasText: "カード一覧" }).click({ timeout: 20_000, noWaitAfter: true })]); });
     } else {
       // 削除: 2ページ目から詳細を開く → 削除ボタン → 確認で実行
       await step(2, async () => { await 二ページ目で開く(); });

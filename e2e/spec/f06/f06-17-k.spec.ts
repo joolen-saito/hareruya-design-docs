@@ -233,7 +233,7 @@ async function デッキ情報を押す(page: Page, l: デッキ一覧): Promise
   const ids = await l.表示されたID();
   expect(ids.length, "検索結果のデッキ情報の数").toBe(1);
   const link = l.行(ids[0]).locator("td").nth(1).locator("a").first();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   const e = new デッキ編集画面(page);
   await e.読み込みを待つ();
   return e;

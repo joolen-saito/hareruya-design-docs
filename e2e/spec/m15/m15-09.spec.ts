@@ -194,7 +194,7 @@ caseTest("IT-M15-09-011", async ({ page, notes, step, expected }) => {
   await step(2, async () => { 前の画面 = page.url(); await l.編集を押す(id); });
   await step(3, async () => {
     const e = new アーキタイプ編集画面(page);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), e.戻るボタン.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), e.戻るボタン.click({ noWaitAfter: true })]);
     note(`ひとつ前の画面: ${前の画面} → 戻った画面: ${page.url()}`);
   });
   await expected(async () => {

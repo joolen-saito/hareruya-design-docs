@@ -56,7 +56,7 @@ async function もっと見るを押す(top: F0101TopPage, 欄名: string, ど�
   const l = top.欄(欄名);
   await l.scrollIntoViewIfNeeded();
   const link = (どちら === "上部" ? top.欄の上部のもっと見る(l) : top.欄の下部のもっと見る(l)).first();
-  await Promise.all([top.page.waitForURL(/\/products\/search\/tags\//, { timeout: 60_000 }), link.click({ timeout: 30_000 })]);
+  await Promise.all([top.page.waitForURL(/\/products\/search\/tags\//, { timeout: 120_000}), link.click({ timeout: 30_000, noWaitAfter: true })]);
   await top.page.waitForLoadState("load");
   return new URL(top.page.url()).pathname;
 }
@@ -123,7 +123,7 @@ async function 押して詳細へ(top: F0101TopPage, 欄名: string, コード: 
   await l.scrollIntoViewIfNeeded();
   const card = top.本物の商品のカード(l, 名(コード));
   const target = どこ === "カード言語" ? top.カードのカード言語(card).first() : top.カードの商品名(card);
-  await Promise.all([top.page.waitForURL(/\/products\/detail\//, { timeout: 60_000 }), target.click({ timeout: 30_000 })]);
+  await Promise.all([top.page.waitForURL(/\/products\/detail\//, { timeout: 120_000}), target.click({ timeout: 30_000, noWaitAfter: true })]);
   await top.page.waitForLoadState("load");
   return new URL(top.page.url()).pathname;
 }

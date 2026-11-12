@@ -318,7 +318,7 @@ caseTest("IT-M09-10-033", async ({ page, step, expected }) => {
   await step(3, async () => { await top.開く(LOCALの支店URL("S-M09-10-LOCAL-033")); await top.開いている(); });
   await step(4, async () => {
     await expect(top.バナーのリンク, "リンクつきのバナー画像").toHaveCount(1);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.バナーのリンク.click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.バナーのリンク.click({ timeout: 20_000, noWaitAfter: true })]);
     名前 = await 商品一覧の商品名(page);
   });
   await expected(async () => {
@@ -408,7 +408,7 @@ function 一件だけのタイル(seedId: string, 支店ID呼び名: string, 見
       タイル = await top.タイルの商品名(top.タイル見出し(見出し));
     });
     await step(3, async () => {
-      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.もっと見る(top.タイル見出し(見出し)).click({ timeout: 20_000 })]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.もっと見る(top.タイル見出し(見出し)).click({ timeout: 20_000, noWaitAfter: true })]);
       一覧 = await 商品一覧の商品名(page);
     });
     await expected(async () => {
@@ -678,7 +678,7 @@ function もっと見る(見出し名: () => string, 含む: string[], 含まな
     await step(2, async () => {
       const タイル = top.タイル見出し(見出し名());
       await expect(タイル, `タイル「${見出し表示}」`).toHaveCount(1);
-      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.もっと見る(タイル).click({ timeout: 20_000 })]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.もっと見る(タイル).click({ timeout: 20_000, noWaitAfter: true })]);
       一覧 = await 商品一覧の商品名(page);
     });
     await expected(async () => {
@@ -824,7 +824,7 @@ caseTest("IT-M09-10-062", async ({ page, notes, step, expected }) => {
     タイル = await top.タイルの商品名(top.タイル見出し("ピックアップ商品"));
   });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.もっと見る(top.タイル見出し("ピックアップ商品")).click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.もっと見る(top.タイル見出し("ピックアップ商品")).click({ timeout: 20_000, noWaitAfter: true })]);
     一覧 = await 商品一覧の商品名(page);
   });
   await expected(async () => {

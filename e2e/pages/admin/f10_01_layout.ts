@@ -52,7 +52,7 @@ export async function 先頭部へブロックを置く(page: Page, レイアウ
   }
   await Promise.all([
     page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
-    page.locator("#form1 button[type=submit]").filter({ hasText: "登録" }).click({ timeout: T }),
+    page.locator("#form1 button[type=submit]").filter({ hasText: "登録" }).click({ timeout: T, noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
   await expect(page.locator(".alert-success"), `${what}: レイアウトの登録結果`).toBeVisible({ timeout: 60_000 });

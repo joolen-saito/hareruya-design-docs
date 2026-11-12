@@ -126,7 +126,7 @@ export async function registerMoveByCsv(page: Page, v: MoveCsvInput, what: strin
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), modal.locator("#stockMoveCsvModalFileSelectBtn").click()]);
   await chooser.setFiles({ name: v.ファイル名, mimeType: "text/csv", buffer: csv });
   await expect(modal.locator("#stockMoveCsvModalFileName"), `${what}: 選んだファイル名`).toHaveText(exact(v.ファイル名));
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator("#stockMoveCsvModalSubmitBtn").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator("#stockMoveCsvModalSubmitBtn").click({ noWaitAfter: true })]);
   await expectSaved(page, what);
   const m = /\/product\/stock\/move\/outbound_approval_request\/(\d+)/.exec(page.url());
   if (!m) throw new Error(`${what}: 登録のあと、ピック・出庫承認申請画面へ移らない（${page.url()}）`);
@@ -239,7 +239,7 @@ export class InstructionDetailPage {
   async pressRegister(id: string): Promise<number> {
     await expect(this.登録ボタン, "「登録」が押せる").toBeEnabled();
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && pathOf(r.url()) === pathOf(instructionDetailUrl(id)));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return (await response).status();
   }
 
@@ -281,7 +281,7 @@ export async function requestInboundApproval(page: Page, 在庫移動ID: string,
   await page.locator("#stock_move_inbound_approval_request_submit_btn").click();
   const modal = page.locator("#stockMoveInboundConfirmModal");
   await expect(modal, `${what}: 承認申請の確認`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click({ noWaitAfter: true })]);
   await expectSaved(page, what);
   if (!new RegExp(`/product/stock/move/inbound_approval/${在庫移動ID}$`).test(pathOf(page.url()))) {
     throw new Error(`${what}: 承認申請のあと、入庫承認画面へ移らない（${page.url()}）`);

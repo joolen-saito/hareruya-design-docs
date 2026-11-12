@@ -217,7 +217,7 @@ export async function デッキをCSVで登録する(page: Page, rows: CSVデッ
   await page.locator("#admin_csv_import_import_file").setInputFiles({ name: "f0901_decks.csv", mimeType: "text/csv", buffer: Buffer.from(text, "utf-8") });
   const upload = page.locator("#upload-button");
   await expect(upload, `${what}: 「CSVファイルをアップロード」が押せる`).toBeEnabled();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), upload.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), upload.click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: デッキ登録CSVアップロード`)) issue(w);
 }
 
@@ -229,7 +229,7 @@ export async function プレイヤー名でデッキを探す(page: Page, プレ
   await page.locator('[name="admin_search_deck[event_date_from]"]').fill("");
   await page.locator('[name="admin_search_deck[event_date_to]"]').fill("");
   await page.locator('[name="admin_search_deck[player_name]"]').fill(プレイヤー名);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator('#admin_search_deck button[type="submit"]').first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('#admin_search_deck button[type="submit"]').first().click({ noWaitAfter: true })]);
   await expect(page.getByText(/検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした/).first(), "デッキ一覧の検索結果").toBeVisible({ timeout: 60_000 });
   return page.locator("input.searched_deck_id").evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
 }
@@ -279,7 +279,7 @@ export async function デッキタグの番号(page: Page, 日本語名: string)
   await page.goto(adminUrl("/data/mtg_master_data"));
   await page.waitForLoadState("load");
   await page.locator('select[name="entity"]').selectOption({ label: "デッキタグ" });
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator('form[method="get"] button[type="submit"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator('form[method="get"] button[type="submit"]').click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const id = await page.locator("form#edit_form table.mtg-master-table tbody tr").evaluateAll((trs, name) => {
     for (const tr of trs) {

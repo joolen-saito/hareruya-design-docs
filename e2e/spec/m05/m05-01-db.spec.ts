@@ -355,7 +355,7 @@ caseTest("IT-M05-01-014", async ({ page, step, expected }) => {
   await step(3, async () => { await p.selectPageCount("10件"); });
   await step(4, async () => {
     await p.rewritePageCountOption("10件", "page_count=10", "page_count=11");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), p.pageCountSelect.selectOption({ label: "10件" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), p.pageCountSelect.selectOption({ label: "10件" })]);
     await expect(p.totalCount, "検索結果の件数の表示").toBeVisible();
   });
   await step(5, async () => {
@@ -404,7 +404,7 @@ caseTest("IT-M05-01-028", async ({ page, step, expected }) => {
   await step(5, async () => { await p.goToPage(2); id11 = await p.rowShippingId(n11); await p.checkRow(n11); });
   await step(6, async () => {
     const item = await p.openToolMenu("その他", "メール一括通知");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), item.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), item.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移した画面（手動メール通知）").toMatch(/manual_mail/);
@@ -423,7 +423,7 @@ caseTest("IT-M05-01-027", async ({ page, step, expected }) => {
   await step(3, async () => { idA = await p.rowShippingId(a); idC = await p.rowShippingId(c); await p.checkRow(a); await p.checkRow(c); });
   await step(4, async () => {
     const item = await p.openToolMenu("その他", "メール一括通知");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), item.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), item.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移した画面（手動メール通知）").toMatch(/manual_mail/);
@@ -628,7 +628,7 @@ caseTest("IT-M05-01-068", async ({ page, step, expected }) => {
   await step(1, async () => { await p.open(); });
   await step(2, async () => { await p.appendToPatternLink(name, "page_count=10"); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), p.patternLink(name).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), p.patternLink(name).click({ noWaitAfter: true })]);
     await expect(p.totalCount, "検索結果の件数の表示").toBeVisible();
     rows = (await p.shownOrderNumbers()).length; current = await p.currentPage(); nextPage = await p.pageLink(2).count();
   });

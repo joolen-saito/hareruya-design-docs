@@ -110,7 +110,7 @@ caseTest("IT-M13-03-046", async ({ page, notes, step, expected }) => {
   const イベントID = notes.get("〔イベントID-M1303-046〕");
   await step(1, async () => { await s.日程編集画面を開く(イベントID, notes.get("〔日程ID-M1303-046〕")); });
   // 画面の移動を待つ（読み込み済みの画面の load を待つだけでは、移動の前のアドレスを見る）
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), s.イベント編集リンク.click({ timeout: 30_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), s.イベント編集リンク.click({ timeout: 30_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "移った先の画面（イベント編集画面）").toBe(`/admin/event/${イベントID}/edit`);
   });

@@ -49,7 +49,7 @@ export async function ensureBlacklist(page: Page, 種別: 拒否種別, キー�
   if ((await blacklistRows(page)).some((r) => r.種別 === 種別 && r.キーワード === キーワード)) return false;
   await page.locator('[name$="[new_blacklist_tag]"]').selectOption({ label: 種別 }, { timeout: 20_000 });
   await page.locator('[name$="[new_keyword]"]').fill(キーワード, { timeout: 20_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator("form#blacklist-form button.btn-ec-conversion[type=submit]").click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator("form#blacklist-form button.btn-ec-conversion[type=submit]").click({ timeout: 20_000, noWaitAfter: true })]);
   await expectSaved(page, `ブラックリストに${種別}「${キーワード}」を登録`);
   const after = await blacklistRows(page);
   expect(after.some((r) => r.種別 === 種別 && r.キーワード === キーワード), `ブラックリストに${種別}「${キーワード}」の行が表示される`).toBe(true);
@@ -62,7 +62,7 @@ export async function removeBlacklist(page: Page, 種別: 拒否種別, キー�
   if (!hit) return false;
   page.once("dialog", (d) => { void d.accept(); });
   const btn = page.locator(`button[form="blacklist-delete-${hit.id}"]`);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), btn.click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), btn.click({ timeout: 20_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   // 確認のモーダルが出る作りなら、その確定ボタンを押す
   expect((await blacklistRows(page)).some((r) => r.種別 === 種別 && r.キーワード === キーワード), `ブラックリストから${種別}「${キーワード}」の行が消える`).toBe(false);

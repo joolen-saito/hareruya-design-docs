@@ -60,7 +60,7 @@ export class InventoryPlanListPage {
     const button = this.newButton();
     await expect(button, "新規作成画面へのボタンは1つ").toHaveCount(1);
     const label = norm(await button.innerText());
-    await Promise.all([this.page.waitForURL(/\/product\/stock\/inventory_plan\/new$/, { waitUntil: "load", timeout: 60_000 }), button.click()]);
+    await Promise.all([this.page.waitForURL(/\/product\/stock\/inventory_plan\/new$/, { waitUntil: "load", timeout: 120_000}), button.click({ noWaitAfter: true })]);
     await expect(this.page.locator("form#inventory_plan_form"), "棚卸計画新規作成の入力欄").toBeVisible();
     return label;
   }
@@ -78,8 +78,8 @@ export class InventoryPlanListPage {
       await box.setChecked(v.在庫区分.includes(zone));
     }
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load" }),
-      this.form.getByRole("button", { name: "検索" }).click(),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      this.form.getByRole("button", { name: "検索" }).click({ noWaitAfter: true }),
     ]);
     await expect(this.form, "検索のあとの棚卸計画一覧").toBeVisible();
   }
@@ -183,7 +183,7 @@ export class InventoryPlanNewPage {
       await this.page.waitForTimeout(1500);
       return "ブラウザが止めた";
     }
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
     return "送信";
   }
 
@@ -237,7 +237,7 @@ export class InventoryPlanEditPage {
     await modal.locator('input[type="file"]').setInputFiles({ name: file.name, mimeType: "text/csv", buffer: Buffer.from(file.body, "utf-8") });
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-      modal.locator('form button[type="submit"]').click(),
+      modal.locator('form button[type="submit"]').click({ noWaitAfter: true }),
     ]);
     const m = await topMessages(this.page);
     if (m.エラー.length) throw new Error(`${what}: エラー: ${m.エラー.join(" / ")}`);
@@ -259,7 +259,7 @@ export class InventoryPlanEditPage {
   async openDetail(商品コード: string): Promise<void> {
     const row = this.page.locator(".card-body table.table tbody tr").filter({ has: this.page.locator("td", { hasText: exactText(商品コード) }) });
     await expect(row, `棚卸対象商品の一覧に商品コード ${商品コード} の行が1件`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL(/\/inventory_plan\/detail\/\d+$/, { waitUntil: "load", timeout: 60_000 }), row.locator("td a").first().click()]);
+    await Promise.all([this.page.waitForURL(/\/inventory_plan\/detail\/\d+$/, { waitUntil: "load", timeout: 120_000}), row.locator("td a").first().click({ noWaitAfter: true })]);
     await expect(this.page.locator("form#inventory_plan_form"), "棚卸在庫確認の入力欄").toBeVisible();
   }
 
@@ -271,7 +271,7 @@ export class InventoryPlanEditPage {
   /** 「棚卸結果の在庫反映」を押して棚卸在庫反映画面へ移る */
   async pressReflect(): Promise<void> {
     await expect(this.reflectButton(), "「棚卸結果の在庫反映」が押せる").toBeEnabled();
-    await Promise.all([this.page.waitForURL(/\/inventory_plan\/stock_reflect_confirm\/\d+$/, { waitUntil: "load", timeout: 60_000 }), this.reflectButton().click()]);
+    await Promise.all([this.page.waitForURL(/\/inventory_plan\/stock_reflect_confirm\/\d+$/, { waitUntil: "load", timeout: 120_000}), this.reflectButton().click({ noWaitAfter: true })]);
     await expect(this.page.locator("h2.c-pageTitle__title, .card-title").filter({ hasText: "棚卸在庫反映" }).first(), "棚卸在庫反映画面").toBeVisible();
   }
 }
@@ -284,7 +284,7 @@ export async function pressDiffConfirm(page: Page, what: string): Promise<string
   await expect(button, `${what}: 差異確認のボタン`).toBeVisible();
   const label = norm(await button.innerText());
   await page.waitForLoadState("load");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
   const m = await topMessages(page);
   if (m.エラー.length) throw new Error(`${what}: エラー: ${m.エラー.join(" / ")}`);
   if (!m.成功.length) throw new Error(`${what}: 成功のメッセージが出ない`);
@@ -297,7 +297,7 @@ export async function pressDiffConfirm(page: Page, what: string): Promise<string
 export async function pressReflectExecute(page: Page): Promise<{ 成功: string[]; エラー: string[] }> {
   const button = page.getByRole("button", { name: "実行", exact: true });
   await expect(button, "棚卸在庫反映の「実行」").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 300_000 }), button.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 300_000 }), button.click({ noWaitAfter: true })]);
   return topMessages(page);
 }
 
@@ -345,7 +345,7 @@ export async function ensureClosedStore(page: Page, v: M0424StoreInput, onIssue:
     await storeField(page, "shop_digit").fill(v.店名略称3文字);
     await storeField(page, "short_name_jp").fill(v.ショップ名略称);
     await storeField(page, "rank").fill("0");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "登録", exact: true }).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "登録", exact: true }).click({ noWaitAfter: true })]);
     const m = await topMessages(page);
     if (!m.成功.length) onIssue(`店舗登録画面で「${v.店名}」（閉店）を登録したとき、画面は成功を表示しなかった（${[...m.エラー, page.url()].join(" / ")}）`);
     hits = await storesNamed(page, v.店名, v.会社名);

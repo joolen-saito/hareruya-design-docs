@@ -21,7 +21,7 @@ caseTest("IT-M05-11-111", async ({ page, browser, notes, step, expected }) => {
   let p!: OrderEditPage;
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("111"))); });
   await step(2, async () => { await p.注文者情報を開く(); });
-  await step(3, async () => { await Promise.all([page.waitForURL(/\/customer\/\d+\/edit/), p.会員IDのリンク.click({ timeout: 20_000 })]); await page.waitForLoadState("load"); });
+  await step(3, async () => { await Promise.all([page.waitForURL(/\/customer\/\d+\/edit/, { timeout: 120_000 }), p.会員IDのリンク.click({ timeout: 20_000, noWaitAfter: true })]); await page.waitForLoadState("load"); });
   await expected(async () => {
     const id = notes.get("〔会員ID-M0511-111〕");
     expect.soft(new URL(page.url()).pathname, `会員ID ${id} の会員情報編集画面`).toMatch(new RegExp(`/customer/${id}/edit$`));

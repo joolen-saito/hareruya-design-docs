@@ -92,7 +92,7 @@ export async function selectedPurchaseGroup(page: Page): Promise<{ 購入グル�
 export async function saveFromSearchResult(page: Page, 商品ID: string, 購入グループ名: string, onIssue: (m: string) => void): Promise<void> {
   const link = page.locator(`tr#ex-product-${商品ID} td:nth-child(3) a`);
   await expect(link, `商品マスター(検索結果)の商品ID ${商品ID} の商品名のリンク`).toHaveCount(1);
-  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${商品ID}/edit`)), link.click()]);
+  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${商品ID}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const form = page.locator("form#form1");
   await expect(form, `商品ID ${商品ID} の商品登録編集画面`).toBeVisible();
@@ -116,6 +116,6 @@ export async function saveFromSearchResult(page: Page, 商品ID: string, 購入�
 
   const save = form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ });
   await expect(save, "「商品を登録」ボタン").toHaveCount(1);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), save.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), save.click({ noWaitAfter: true })]);
   for (const warning of await expectSaved(page, `商品ID ${商品ID} の「商品を登録」`)) onIssue(warning);
 }

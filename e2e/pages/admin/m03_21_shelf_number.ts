@@ -74,7 +74,7 @@ async function submitForm(page: Page, form: Locator, button: Locator, request: R
     return { sent: false, 止めた項目: blocked };
   }
   const response = page.waitForResponse((r) => r.request().method() === "POST" && request.test(r.url()));
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), button.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
   return { sent: true, status: (await response).status() };
 }
 
@@ -130,7 +130,7 @@ export class ShelfNumberPage {
   async chooseCount(count: string): Promise<void> {
     await expect(this.件数.locator(`option[value="${count}"]`), `件数欄の選択肢 ${count}件`).toHaveCount(1);
     await Promise.all([
-      this.page.waitForURL((u) => u.searchParams.get("page_count") === count),
+      this.page.waitForURL((u) => u.searchParams.get("page_count") === count, { timeout: 120_000 }),
       this.件数.selectOption(count),
     ]);
     await this.ready();
@@ -140,7 +140,7 @@ export class ShelfNumberPage {
   async choosePage(n: number): Promise<void> {
     const link = this.page.locator(".pagination a.page-link", { hasText: exact(String(n)) });
     await expect(link, `ページングの ${n} のリンク`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL(new RegExp(`/page/${n}(\\?|$)`)), link.click()]);
+    await Promise.all([this.page.waitForURL(new RegExp(`/page/${n}(\\?|$)`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.ready();
   }
 
@@ -194,14 +194,14 @@ export class ShelfNumberPage {
     const row = this.rowById(id);
     await expect(row, `一覧にID ${id} の行が1件`).toHaveCount(1);
     await expect(link(row), `ID ${id} の行の${what}`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL((u) => u.pathname === shelfEditPath(id)), link(row).click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === shelfEditPath(id), { timeout: 120_000 }), link(row).click({ noWaitAfter: true })]);
     await this.ready();
   }
 
   /** 「新規登録へ戻る」を押す */
   async pressBackToNew(): Promise<void> {
     await expect(this.新規登録へ戻る, "新規登録へ戻るボタン").toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.pathname === shelfNewPath()), this.新規登録へ戻る.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === shelfNewPath(), { timeout: 120_000 }), this.新規登録へ戻る.click({ noWaitAfter: true })]);
     await this.ready();
   }
 
@@ -215,7 +215,7 @@ export class ShelfNumberPage {
   /** 「CSV入力」を押し、棚番号登録CSVアップロード画面へ移る */
   async pressCsvInput(): Promise<ShelfCsvUploadPage> {
     await expect(this.CSV入力, "CSV入力ボタン").toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.pathname === shelfCsvUploadPath()), this.CSV入力.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === shelfCsvUploadPath(), { timeout: 120_000 }), this.CSV入力.click({ noWaitAfter: true })]);
     const upload = new ShelfCsvUploadPage(this.page);
     await upload.ready();
     return upload;

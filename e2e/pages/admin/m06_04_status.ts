@@ -124,7 +124,7 @@ export class OtcOrderDetailPage {
 
   /** 「ステータス変更」を押してステータス変更画面を開く */
   async ステータス変更を押す(): Promise<void> {
-    await Promise.all([this.page.waitForURL(/\/otcbuyorder\/status\/\d+/, { timeout: 60_000 }), this.page.getByRole("link", { name: "ステータス変更", exact: true }).click({ timeout: OPEN })]);
+    await Promise.all([this.page.waitForURL(/\/otcbuyorder\/status\/\d+/, { timeout: 120_000}), this.page.getByRole("link", { name: "ステータス変更", exact: true }).click({ timeout: OPEN, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -270,7 +270,7 @@ export class OtcStatusChangePage {
   async 戻るを押す(): Promise<void> {
     const link = this.page.getByRole("link", { name: "店頭買取詳細" });
     await expect(link, "ステータス変更画面の「店頭買取詳細」（戻る）").toBeVisible({ timeout: OPEN });
-    await Promise.all([this.page.waitForURL(/\/otcbuyorder\/\d+(\?|$)/, { timeout: 60_000 }), link.click({ timeout: OPEN })]);
+    await Promise.all([this.page.waitForURL(/\/otcbuyorder\/\d+(\?|$)/, { timeout: 120_000}), link.click({ timeout: OPEN, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 

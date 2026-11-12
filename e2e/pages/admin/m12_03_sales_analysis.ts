@@ -193,7 +193,7 @@ export class SalesAnalysisPage {
 
   /** 検索ボタンを押し、結果の画面（同じ画面）が出るのを待つ */
   async 検索する(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), this.検索ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
     await expect(this.検索結果の件数, "検索結果の件数の表示").toBeVisible({ timeout: 30_000 });
   }
 

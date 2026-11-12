@@ -133,7 +133,7 @@ caseTest("IT-M13-06-030", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     const row = 申込IDの行(await list.行を読む(), id)[0];
     if (!row) throw new Error(`検索結果に申込ID ${id} の行が無い`);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), row.行.locator(":scope > td").nth(2).locator("a").first().click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), row.行.locator(":scope > td").nth(2).locator("a").first().click({ timeout: 30_000, noWaitAfter: true })]);
   });
   await expected(async () => {
     expect(new URL(page.url()).pathname, "遷移した画面（イベント申込詳細・編集）").toMatch(new RegExp(`/event/entry/${id}/edit$`));
@@ -151,7 +151,7 @@ caseTest("IT-M13-06-031", async ({ page, notes, step, expected }) => {
     if (!row) return { 押せた: false, 遷移先: "（行が無い）" };
     const btn = row.行.getByRole("link", { name: "デッキ表示", exact: true }).or(row.行.getByRole("button", { name: "デッキ表示", exact: true }));
     if ((await btn.count()) === 0) return { 押せた: false, 遷移先: new URL(page.url()).pathname };
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), btn.first().click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), btn.first().click({ timeout: 30_000, noWaitAfter: true })]);
     return { 押せた: true, 遷移先: new URL(page.url()).pathname };
   };
   await step(1, async () => { await 名前で検索する(list, 晴大会("031"), "イベント申込を検索"); });

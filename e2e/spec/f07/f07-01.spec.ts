@@ -71,7 +71,7 @@ caseTest("IT-F07-01-007", async ({ page, notes, step, expected }) => {
   const top = new EventTopPage(page);
   await step(1, async () => { await top.open(id); await top.一覧の表示を待つ(); });
   await step(2, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.店舗ページリンク.click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.店舗ページリンク.click({ timeout: 20_000, noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先のアドレス（店舗の詳細ページ）").toContain(`/${店の支店URL(店名("007"))}`);

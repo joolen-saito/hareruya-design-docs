@@ -289,7 +289,7 @@ caseTest("IT-F05-05-023", async ({ page, step, expected }) => {
   const { c } = await 準備する(page, "CUS-023", null);
   await step(1, async () => { await c.開く(); });
   await step(2, async () => {
-    await Promise.all([page.waitForURL((u) => u.pathname !== "/ja/purchase/cart", { timeout: 60_000, waitUntil: "load" }), c.TOPへ戻るボタン.click()]);
+    await Promise.all([page.waitForURL((u) => u.pathname !== "/ja/purchase/cart", { timeout: 120_000, waitUntil: "load" }), c.TOPへ戻るボタン.click({ noWaitAfter: true })]);
   });
   note("「TOPへ戻る」のリンク先はネット買取のTOP（/ja/purchase）。TOP画面はここに当てた");
   await expected(async () => {

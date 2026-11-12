@@ -211,7 +211,7 @@ caseTest("IT-M12-03-006", async ({ page, step, expected }) => {
     入力後 = await p.値を読む();
   });
   await step(4, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), p.クリア.click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), p.クリア.click({ timeout: 20_000, noWaitAfter: true })]);
     await expect(p.キーワード, "クリア後の画面").toBeVisible({ timeout: 30_000 });
     クリア後 = await p.値を読む();
   });

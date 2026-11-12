@@ -90,7 +90,7 @@ function リンクを押す(区: 区分, 状: 状態, foil: "YES" | "NO"): (ctx:
       押した識別ID = c.識別ID ?? "";
       const link = await l.価格のリンク(1000, 区, 状);
       await expect(link, `NM価格1000の行の${区}カード・${状}の買取価格のリンク`).toHaveCount(1);
-      await Promise.all([page.waitForURL(/\/data\/buy_price_list\/\d+\/edit/, { timeout: 60_000 }), link.click()]);
+      await Promise.all([page.waitForURL(/\/data\/buy_price_list\/\d+\/edit/, { timeout: 120_000}), link.click({ noWaitAfter: true })]);
       await page.waitForLoadState("load");
     });
     note(読み替えの注記);

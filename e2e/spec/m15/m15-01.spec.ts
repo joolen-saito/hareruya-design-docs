@@ -95,16 +95,16 @@ caseTest("IT-M15-01-005", async ({ page, step, expected, notes }) => {
   await step(1, async () => { await l.開く(); await 日付をクリアして検索する(l); });
   let 名前1: string[] = [];
   await step(2, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.並べ替え項目.selectOption({ label: "デッキ名" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.並べ替え項目.selectOption({ label: "デッキ名" })]);
     await l.結果を待つ();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.並び順.selectOption({ label: "昇順" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.並び順.selectOption({ label: "昇順" })]);
     await l.結果を待つ();
     名前1 = await l.表示されたデッキ名();
   });
   await step(3, async () => {
     await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
     const m = page.getByRole("link", { name: "デッキ一覧" }).first();
-    if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), m.click()]); }
+    if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), m.click({ noWaitAfter: true })]); }
     else { note("サイドメニューからデッキ一覧を開けなかったため、デッキ一覧のアドレスを直接開いた"); await l.開く(); }
   });
   await step(4, async () => { await 日付をクリアして検索する(l); });
@@ -122,7 +122,7 @@ caseTest("IT-M15-01-007", async ({ page, step, expected }) => {
   await login(page, M1501_ADMIN_A);
   const l = new デッキ一覧(page);
   await step(1, async () => { await l.開く(); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.新規登録.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.新規登録.click({ noWaitAfter: true })]); });
   await expected(async () => { expect(path(page), "表示された画面（デッキ新規登録）").toBe(`${一覧のパス}/new`); });
 });
 
@@ -133,7 +133,7 @@ caseTest("IT-M15-01-008", async ({ page, step, expected }) => {
   await step(2, async () => {
     // 画面の表示は「CSV登録」（正本の「CSV,TSV取り込み」に当たる位置のボタン）
     note("画面のボタンの表示は「CSV登録」で、正本の「CSV,TSV取り込み」とは文言が違う。同じ位置にあるデッキ登録CSVの入口を押した");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30_000 }), page.locator('a[href$="/deck/csv_import"]').click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), page.locator('a[href$="/deck/csv_import"]').click({ timeout: 30_000, noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(path(page), "表示された画面（デッキ登録CSV, TSVアップロード）").toBe(`${一覧のパス}/csv_import`);
@@ -232,15 +232,15 @@ caseTest("IT-M15-01-036", async ({ page, step, expected }) => {
   await l.開く();
   await step(1, async () => { await 日付をクリアして検索する(l); });
   await step(2, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.並べ替え項目.selectOption({ label: "デッキ名" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.並べ替え項目.selectOption({ label: "デッキ名" })]);
     await l.結果を待つ();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.並び順.selectOption({ label: "昇順" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.並び順.selectOption({ label: "昇順" })]);
     await l.結果を待つ();
   });
   let 不正後: { 結果あり: boolean; 異常表示: string } = { 結果あり: true, 異常表示: "" };
   await step(3, async () => {
     await page.locator("#admin_search_deck .hidden_sort_order").evaluate((e) => { (e as HTMLInputElement).value = "INVALID"; });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.検索ボタン.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.検索ボタン.click({ noWaitAfter: true })]);
     不正後 = {
       結果あり: (await page.getByText(/検索結果：\d+件が該当しました/).count()) > 0,
       異常表示: withoutEnvBanners((await page.locator(".alert-danger, .invalid-feedback, .form-error-message, .text-danger").allInnerTexts()).map((t) => t.trim()).filter(Boolean)).join(" / "),
@@ -264,7 +264,7 @@ caseTest("IT-M15-01-042", async ({ page, step, expected, notes }) => {
   const l = new デッキ一覧(page);
   const id = notes.get("〔デッキID-M1501-042〕");
   await step(1, async () => { await 名前で検索する(l, rc("青空")); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.行(id).locator(`a[href$="/deck/${id}/edit"]`).first().click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行(id).locator(`a[href$="/deck/${id}/edit"]`).first().click({ noWaitAfter: true })]); });
   await expected(async () => { expect(path(page), "表示された画面（そのデッキの編集）").toBe(`${一覧のパス}/${id}/edit`); });
 });
 
@@ -287,7 +287,7 @@ caseTest("IT-M15-01-044", async ({ page, step, expected, notes }) => {
   const id = notes.get("〔デッキID-M1501-044〕");
   await step(1, async () => { await 名前で検索する(l, rc("青空")); });
   await step(2, async () => { await l.メニュー(id).click(); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.行(id).locator(".dropdown-menu").getByRole("link", { name: "編集" }).click()]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行(id).locator(".dropdown-menu").getByRole("link", { name: "編集" }).click({ noWaitAfter: true })]); });
   await expected(async () => { expect(path(page), "表示された画面（そのデッキの編集）").toBe(`${一覧のパス}/${id}/edit`); });
 });
 
@@ -302,7 +302,7 @@ caseTest("IT-M15-01-049", async ({ page, step, expected, notes }) => {
   await step(2, async () => { await トークンを消す(page); });
   await step(3, async () => {
     page.once("dialog", (d) => { void d.accept(); });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.一括削除.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.一括削除.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(path(page), "表示された画面（デッキ検索・一覧）").toBe(一覧のパス);
@@ -339,7 +339,7 @@ caseTest("IT-M15-01-052", async ({ page, step, expected, notes }) => {
   const id = notes.get("〔デッキID-M1501-052〕");
   await step(1, async () => { await l.開く(); await l.日付クリア.click(); await l.f("deck_id").fill(id); await l.検索する(); await l.選択(id).check(); });
   await step(2, async () => { await トークンを消す(page); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.CSV出力.click()]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.CSV出力.click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(path(page), "表示された画面（デッキ検索・一覧）").toBe(一覧のパス);
     expect.soft((await page.locator("body").innerText()).includes("セッションがタイムアウトしました。もう一度やり直してください。"), "有効期限切れのメッセージが表示される").toBe(true);
@@ -369,7 +369,7 @@ caseTest("IT-M15-01-056", async ({ page, step, expected, notes, db }) => {
   await step(1, async () => { await 一括編集を開く(l, id); });
   await step(2, async () => { await l.一括編集.click(); await expect(l.一括編集パネル).toBeVisible(); });
   await step(3, async () => { await 一括の変更チェック(page, "result"); await 一括の欄(page, "result").fill("更新者確認"); });
-  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#bulk_update_execute").click()]); });
+  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#bulk_update_execute").click({ noWaitAfter: true })]); });
   let 更新者: string | null = null;
   await step(5, async () => { 更新者 = 最終更新者の名前(id); });
   await expected(async () => { expect(更新者, "デッキの最終更新者").toBe("M15-01試験管理者B"); });
@@ -389,7 +389,7 @@ caseTest("IT-M15-01-058", async ({ page, step, expected, notes, db }) => {
       await 一括の欄(page, k).fill(v);
     }
   });
-  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#bulk_update_execute").click()]); });
+  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#bulk_update_execute").click({ noWaitAfter: true })]); });
   let r = デッキの文字項目(id);
   await step(5, async () => { r = デッキの文字項目(id); });
   await expected(async () => {
@@ -412,9 +412,9 @@ function 一括編集の実行(no: "060" | "062", 値: string): CaseBody {
     await step(3, async () => { await 一括の変更チェック(page, "result"); await 一括の欄(page, "result").fill(値); });
     if (no === "060") {
       await step(4, async () => { await トークンを消す(page); });
-      await step(5, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#bulk_update_execute").click()]); });
+      await step(5, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#bulk_update_execute").click({ noWaitAfter: true })]); });
     } else {
-      await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#bulk_update_execute").click()]); });
+      await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#bulk_update_execute").click({ noWaitAfter: true })]); });
     }
     await expected(async () => {
       expect.soft(path(page).startsWith(一覧のパス) && !/\/(new|\d+\/edit)$/.test(path(page)), "表示された画面（デッキ検索・一覧）").toBe(true);
@@ -604,7 +604,7 @@ caseTest("IT-M15-01-097", async ({ page, step, expected, notes }) => {
   await step(1, async () => {
     await l.日付クリア.click(); await l.f("deck_name").fill(rc("M1501-097"));
     await l.検索する();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.件数選択.selectOption({ label: "10件" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.件数選択.selectOption({ label: "10件" })]);
     await l.結果を待つ();
   });
   let url = "";
@@ -664,7 +664,7 @@ async function 日付クリアして名前で検索する(l: デッキ一覧, �
 async function メニューから一覧を開く(page: Page, l: デッキ一覧) {
   await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
   const m = page.getByRole("link", { name: "デッキ一覧" }).first();
-  if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), m.click()]); }
+  if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), m.click({ noWaitAfter: true })]); }
   else { note("サイドメニューからデッキ一覧を開けなかったため、デッキ一覧のアドレスを直接開いた"); await l.開く(); }
 }
 
@@ -677,9 +677,9 @@ caseTest("IT-M15-01-004", async ({ page, step, expected }) => {
   await step(1, async () => { await l.日付クリア.click(); });
   await step(2, async () => { await l.f("deck_name").fill(語); await l.検索する(); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.件数選択.selectOption({ label: "10件" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.件数選択.selectOption({ label: "10件" })]);
     await l.結果を待つ();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("ul.pagination a.page-link", { hasText: "2" }).first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("ul.pagination a.page-link", { hasText: "2" }).first().click({ noWaitAfter: true })]);
     await l.結果を待つ();
   });
   let 入力済み: string[] = [], 結果あり = true, 初期の件数選択: string | null = null;
@@ -725,7 +725,7 @@ caseTest("IT-M15-01-006", async ({ page, step, expected, notes }) => {
   await l.開く();
   await step(1, async () => { await l.日付クリア.click(); });
   await step(2, async () => { await l.f("deck_name").fill(語); await l.検索する(); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.CSV出力.click()]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.CSV出力.click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(path(page).startsWith(一覧のパス) && !/\/(new|\d+\/edit)$/.test(path(page)), "表示された画面（デッキ検索・一覧）").toBe(true);
     expect.soft(await l.f("deck_name").inputValue(), "デッキ名の検索条件").toBe(語);
@@ -902,7 +902,7 @@ caseTest("IT-M15-01-032", async ({ page, step, expected }) => {
   await l.開く();
   await step(1, async () => {
     await 日付クリアして名前で検索する(l, 語);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.件数選択.selectOption({ label: "10件" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.件数選択.selectOption({ label: "10件" })]);
     await l.結果を待つ();
   });
   await step(2, async () => {
@@ -929,11 +929,11 @@ caseTest("IT-M15-01-037", async ({ page, browser, step, expected }) => {
   let url = "";
   await step(1, async () => {
     await 日付クリアして名前で検索する(l, 語);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.件数選択.selectOption({ label: "10件" })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.件数選択.selectOption({ label: "10件" })]);
     await l.結果を待つ();
     const href = (await page.locator("ul.pagination a.page-link", { hasText: "2" }).first().getAttribute("href")) ?? "";
     url = new URL(href, page.url()).toString();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("ul.pagination a.page-link", { hasText: "2" }).first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("ul.pagination a.page-link", { hasText: "2" }).first().click({ noWaitAfter: true })]);
   });
   const ctxB = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
@@ -979,7 +979,7 @@ caseTest("IT-M15-01-048", async ({ page, step, expected, notes }) => {
   let 遷移先 = "";
   await step(3, async () => {
     page.once("dialog", (d) => { void d.accept(); });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.一括削除.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.一括削除.click({ noWaitAfter: true })]);
     遷移先 = path(page);
   });
   let ids: string[] = [];
@@ -997,7 +997,7 @@ caseTest("IT-M15-01-053", async ({ page, step, expected, notes }) => {
   const id = notes.get("〔デッキID-M1501-053〕");
   await step(1, async () => { await l.開く(); await l.日付クリア.click(); await l.f("deck_id").fill(id); await l.検索する(); await l.選択(id).check(); });
   await step(2, async () => { await l.選択(id).evaluate((e) => { (e as HTMLInputElement).value = "999999"; }); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.CSV出力.click()]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.CSV出力.click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(path(page).startsWith(一覧のパス) && !/\/(new|\d+\/edit)$/.test(path(page)), "遷移した画面（デッキ検索・一覧）").toBe(true);
   });

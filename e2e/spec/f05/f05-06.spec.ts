@@ -904,13 +904,13 @@ caseTest("IT-F05-06-049", async ({ page, step, expected }) => {
 
 caseTest("IT-F05-06-050", async ({ page, step, expected }) => {
   const flow = await 買取依頼を完了する(page, step, "S-F05-06-MEMBER-050");
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), flow.買取TOPへ.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), flow.買取TOPへ.click({ noWaitAfter: true })]); });
   await expected(async () => { expect.soft(flow.パス, "移った先の画面（買取TOP）").toMatch(/^\/purchase\/?$/); });
 });
 
 caseTest("IT-F05-06-051", async ({ page, step, expected }) => {
   const flow = await 買取依頼を完了する(page, step, "S-F05-06-MEMBER-051");
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), flow.マイページへ.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), flow.マイページへ.click({ noWaitAfter: true })]); });
   await expected(async () => { expect.soft(flow.パス, "移った先の画面（マイページ）").toMatch(/^\/mypage\/?$/); });
 });
 

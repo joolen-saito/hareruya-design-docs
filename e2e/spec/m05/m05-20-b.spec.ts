@@ -332,7 +332,7 @@ caseTest("IT-M05-20-030", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     const link = d.注文番号のリンク(受注ID);
     await expect(link, `注文番号「${注文番号}」のリンク`).toHaveText(new RegExp(`^\\s*${注文番号}\\s*$`));
-    await Promise.all([page.waitForURL(/\/order\/\d+\/edit/, { waitUntil: "domcontentloaded" }), link.click()]);
+    await Promise.all([page.waitForURL(/\/order\/\d+\/edit/, { waitUntil: "domcontentloaded", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {

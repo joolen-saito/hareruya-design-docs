@@ -260,8 +260,8 @@ function 分析日数(n: string, ランキングも: boolean): CaseBody {
         // デッキ検索のトップから、メタゲームの画面を経て採用枚数ランキングへ
         await page.goto(前面("/deck/"), { timeout: 60_000 });
         await page.waitForLoadState("load");
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator(`a[href$="/deck/${id}/metagame/"]:visible`).first().click({ timeout: 30_000 })]);
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator(`a[href$="/deck/${id}/usage_ranking/"]`).first().click({ timeout: 30_000 })]);
+        await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator(`a[href$="/deck/${id}/metagame/"]:visible`).first().click({ timeout: 30_000, noWaitAfter: true })]);
+        await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator(`a[href$="/deck/${id}/usage_ranking/"]`).first().click({ timeout: 30_000, noWaitAfter: true })]);
         応答 = 200;
       } else {
         応答 = await ランキングを開く(page, id);

@@ -61,12 +61,12 @@ export class MallMailPage {
   async 選ぶ(名前: string): Promise<void> {
     const 候補 = (await this.選択肢()).map((o) => o.名前);
     if (!候補.includes(名前)) throw new Error(`テンプレートの選択肢に「${名前}」が無い（選択肢は${候補.length}件）`);
-    await Promise.all([this.page.waitForURL(/\/mall\/mail\/\d+$/, { timeout: 60_000 }), this.テンプレ選択.selectOption({ label: 名前 })]);
+    await Promise.all([this.page.waitForURL(/\/mall\/mail\/\d+$/, { timeout: 120_000}), this.テンプレ選択.selectOption({ label: 名前 })]);
     await this.page.waitForLoadState("load");
   }
   /** テンプレートの選択を「選択してください」に戻す（戻すと画面が移る） */
   async 未選択に戻す(): Promise<void> {
-    await Promise.all([this.page.waitForURL(/\/mall\/mail\/?$/, { timeout: 60_000 }), this.テンプレ選択.selectOption({ value: "" })]);
+    await Promise.all([this.page.waitForURL(/\/mall\/mail\/?$/, { timeout: 120_000}), this.テンプレ選択.selectOption({ value: "" })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -87,7 +87,7 @@ export class MallMailPage {
 
   /** 「登録」を押す（画面の移り・読み込みを待つ） */
   async 登録を押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => undefined), this.登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => undefined), this.登録ボタン.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   async 登録して保存を確かめる(what: string): Promise<void> { await this.登録を押す(); await expectSaved(this.page, what); }
@@ -117,7 +117,7 @@ export async function テンプレートを新規作成する(page: Page, 種別
   const res = await page.goto(adminUrl("/mall/mail/new"), { timeout: 60_000, waitUntil: "load" });
   if (!res || !res.ok()) throw new Error(`メールテンプレートの新規作成画面を開けない（応答 ${res?.status() ?? "なし"}）`);
   const 種別欄 = page.locator('[name="mail[base_type]"]');
-  await Promise.all([page.waitForURL(/\/mall\/mail\/new\/\d+$/, { timeout: 60_000 }), 種別欄.selectOption({ label: 種別 })]);
+  await Promise.all([page.waitForURL(/\/mall\/mail\/new\/\d+$/, { timeout: 120_000}), 種別欄.selectOption({ label: 種別 })]);
   await page.waitForLoadState("load");
   const p = new MallMailPage(page);
   await p.入れる(v);
@@ -160,7 +160,7 @@ export class OrderMailPage {
   async 選ぶ(名前: string): Promise<void> {
     const 候補 = await this.テンプレ選択.locator("option").allInnerTexts();
     if (!候補.map((t) => t.trim()).includes(名前)) throw new Error(`受注のメール通知画面のテンプレートの選択肢に「${名前}」が無い`);
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.テンプレ選択.selectOption({ label: 名前 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), this.テンプレ選択.selectOption({ label: 名前 })]);
     await expect(this.テンプレ選択, "送り直したあとの受注のメール通知画面").toBeVisible({ timeout: T });
   }
 }

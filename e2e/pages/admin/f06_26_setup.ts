@@ -57,7 +57,7 @@ export async function 接続元IPを読む(page: Page, ログインID: string): 
   await page.goto(adminUrl("/setting/system/login_history"));
   await page.waitForLoadState("load");
   await page.locator('[name="admin_search_login_history[multi]"]').fill(ログインID);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("form#search_form button[type=submit]").first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("form#search_form button[type=submit]").first().click({ noWaitAfter: true })]);
   const rows = await page.locator("table tbody tr").evaluateAll((trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => (td.textContent ?? "").replace(/\s+/g, " ").trim())));
   const ok = rows.filter((r) => r.length >= 5 && r[1] === ログインID && /成功/.test(r[4]) && r[2]).sort((a, b) => Number(b[0]) - Number(a[0]));
   if (ok.length === 0) throw new Error(`ログイン履歴に、ログインID ${ログインID} の成功の行が無い（${rows.length} 行）`);
@@ -94,7 +94,7 @@ export async function 店舗登録を全部読む(page: Page, 店舗ID: string):
 
 async function 店舗登録の登録を押す(page: Page, what: string): Promise<void> {
   const btn = page.locator(TENANT_FORM).locator("button[type=submit]", { hasText: /^\s*登録\s*$/ }).first();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), btn.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), btn.click({ noWaitAfter: true })]);
   await expectSaved(page, what);
 }
 

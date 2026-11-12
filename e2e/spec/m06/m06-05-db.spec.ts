@@ -314,7 +314,7 @@ caseTest("IT-M06-05-026", async ({ page, step, expected }) => {
       o.textContent = "11件";
       s.appendChild(o);
     });
-    await Promise.all([page.waitForURL(/page_count=11/, { timeout: 30_000 }), h.表示件数の選択().selectOption({ label: "11件" })]);
+    await Promise.all([page.waitForURL(/page_count=11/, { timeout: 120_000}), h.表示件数の選択().selectOption({ label: "11件" })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {

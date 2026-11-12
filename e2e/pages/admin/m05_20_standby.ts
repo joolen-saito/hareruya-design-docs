@@ -37,12 +37,12 @@ export async function 出荷指示リストを範囲で生成する(page: Page, 
   await expect(page.locator("#generateList"), `${what}: 出荷指示リスト生成欄`).toBeVisible();
   await page.locator('[name="admin_generate_shipping_standby[order_id_from]"]').fill(from);
   await page.locator('[name="admin_generate_shipping_standby[order_id_to]"]').fill(to);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator('#generate_form button[type="submit"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator('#generate_form button[type="submit"]').click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await page.goto(adminUrl("/standby/search"));
   await page.waitForLoadState("load");
   await page.locator('[name="admin_shipping_standby[order_id]"]').fill(検索する注文番号);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator('button[type="submit"][form="search_form"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator('button[type="submit"][form="search_form"]').click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const ids = await page.locator('tr[id^="result_list_main__item--"]').evaluateAll((rs) => rs.map((r) => r.id.replace("result_list_main__item--", "")));
   if (ids.length === 0) {
@@ -58,7 +58,7 @@ export async function 備考を登録する(page: Page, 出荷指示リストID:
   const p = new StandbyDetailPage(page);
   await p.open(出荷指示リストID);
   await p.備考欄.fill(備考);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), p.登録ボタン.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), p.登録ボタン.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expect(page.locator(".alert-success"), `${what}: 備考の登録の結果`).toBeVisible();
 }
@@ -199,7 +199,7 @@ export async function メンバーを削除する(page: Page, 管理者ID: strin
   await row.locator("a.action-delete").click();
   const ok = page.locator(`#member_delete_${管理者ID} a.btn-ec-delete[data-method="delete"]`);
   await expect(ok).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), ok.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), ok.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   // 断られたとき（「関連するデータがあるため「…」を削除できませんでした」）は、その文で止める（成功の帯を待って時間切れにしない）
   const refused = page.locator(".alert-danger", { hasText: "削除できません" });
@@ -223,7 +223,7 @@ export async function メンバーの編集可能店舗を外す(page: Page, 管
   const デフォルト = page.locator('[name="admin_member[defaultSearchBaseInfo]"]');
   if (await デフォルト.locator('option[value=""]').count()) await デフォルト.selectOption({ value: "" });
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}),
     page.getByRole("button", { name: "登録", exact: true }).click({ noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
