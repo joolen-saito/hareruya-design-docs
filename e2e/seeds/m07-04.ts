@@ -95,7 +95,12 @@ defineSeed("S-M07-04-AUTOPLAIN", { needs: ["S-M07-04-TEMPLATES"] }, async ({ see
 defineSeed("S-M07-04-SHOP", { needs: ["S-M07-04-TEMPLATES"] }, async ({ browser, seed }) => {
   await 本店の基本設定を控えて書き換える(browser, seed.シードID, { 店名: "晴れる屋テスト店", 送信エラー通知メールアドレス: "purchase-error@example.test" }, false);
   const 元 = await withAdminSession(browser, SETUP_ADMIN, (page) => 追加システム設定を読む(page));
-  const 戻す = () => withAdminSession(browser, SETUP_ADMIN, (page) => 追加システム設定を書く(page, 元, "追加システム設定を元の値へ戻す"));
+  // 戻すのは、いまの値が元と違う項目だけ（全項目を書き戻すと、触っていない項目まで書くことになる）
+  const 戻す = () => withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const 今 = await 追加システム設定を読む(page);
+    const 差 = Object.fromEntries(Object.entries(元).filter(([k, v]) => 今[k] !== v));
+    if (Object.keys(差).length) await 追加システム設定を書く(page, 差, "追加システム設定を元の値へ戻す");
+  });
   const 同じか = async () => { const 今 = await withAdminSession(browser, SETUP_ADMIN, (page) => 追加システム設定を読む(page)); return Object.keys(元).every((k) => 元[k] === 今[k]); };
   registerRestore(`追加システム設定（${seed.シードID}）`, 元, 戻す, 同じか);
   await withAdminSession(browser, SETUP_ADMIN, (page) => 追加システム設定を書く(page, { [買取用メール送信元の項目]: "purchase-mail@example.test" }, `${seed.シードID} 買取用メール送信元の設定`));
