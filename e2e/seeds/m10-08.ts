@@ -10,26 +10,33 @@
  *   足すテンプレートは、既存の自動送信メールと同じ側（同じ店舗・同じ本文の雛形）に足す。画面の一覧にはほかの共有のテンプレートも並ぶ。
  * - 「店舗に紐づくテンプレートは0件／4件だけ」は成り立たない（共有の一覧）。ケースが確かめる名前・番号の行について確かめる。
  * - 固定本文と本文上部・本文下部の差込位置は、既存の自動送信メールの本文の雛形を使う（雛形はファイルで決まり、シードでは作れない）。
- * - 最終更新者「試験 太郎」はこの機能の試験管理者（ログインID m1008_admin）。管理者ID 10880001・10880002 は画面が振るので固定にしない。
+ * - 最終更新者「試験 太郎」はこの機能の試験管理者。開発環境には、ほかの方の試験や前の実行の「試験 太郎」が複数いて名前では1人に決められない
+ *   （2026-11-13 に準備が止まった）ので、決まった印を付けた名前「試験 太郎-E2E」・ログインID「m1008_admin-e2e」で1度だけ作り、ログインIDで選ぶ。
+ *   画面の最終更新者の表示も「試験 太郎-E2E」と読み替える（エビデンスの「控えた番号」に正本の値との対応が残る）。退任 花子も同じ。
+ *   管理者ID 10880001・10880002 は画面が振るので固定にしない。
  * - 退任 花子（削除済みの管理者）は、削除済みにできないため、通常の管理者として作る（031 は更新者が自分以外であることだけを使う）。
  * 作らないシード: HIST-DELETED（009）・BODY（013・014）。本文が雛形のファイルで決まる・削除済みの管理者を作れないため、そのケースは実装しない。
  */
 import { SETUP_ADMIN } from "../config/env";
-import { テンプレートがあるか, テンプレートを消す, テンプレートを足す, 名前の管理者の番号, 管理者の番号, 自動送信の既存, 使われている番号, 足すテンプレート } from "../db/m10_08_mail";
+import { テンプレートがあるか, テンプレートを消す, テンプレートを足す, 管理者の番号, 自動送信の既存, 使われている番号, 足すテンプレート } from "../db/m10_08_mail";
 import { registerRestore } from "../lib/shared_restore";
+import { rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
 import { 本店の店名 } from "../pages/admin/f04_setup";
 import { ensureAnalysisAdmin } from "./m12-common";
 
-export const M1008_ADMIN: Account = { loginId: "m1008_admin", password: "Passw0rd!M1008" };
-const 太郎 = "試験 太郎";
+/** 正本の「試験 太郎」（ログインID m1008_admin）。名前が開発環境で重なるので、名前・ログインIDに決まった印を付けて1度だけ作る */
+export const M1008_ADMIN: Account = { loginId: rcFixed("m1008_admin").toLowerCase(), password: "Passw0rd!M1008" };
+/** 画面に出る最終更新者の名前（正本の「試験 太郎」の読み替え） */
+export const M1008_太郎 = rcFixed("試験 太郎");
 const 通常日時 = "2026-08-01 09:10:11+09";
 const 旧日時 = "2018-12-31 23:59:59+09";
 
-defineSeed("S-M10-08-ADM", async ({ browser }) => {
-  await ensureAnalysisAdmin(browser, { 名前: 太郎, account: M1008_ADMIN, メール: "m1008_admin@example.test" });
+defineSeed("S-M10-08-ADM", async ({ browser, seed }) => {
+  await ensureAnalysisAdmin(browser, { 名前: M1008_太郎, account: M1008_ADMIN, メール: `${M1008_ADMIN.loginId}@example.test` });
+  reportSeedIssue(seed.シードID, `管理者「試験 太郎」（ログインID m1008_admin）は、名前「${M1008_太郎}」・ログインID「${M1008_ADMIN.loginId}」で作った（開発環境に同じ名前のメンバーが複数いて、名前で1人に決められないため。ログインIDで選ぶ）。最終更新者の表示も「${M1008_太郎}」と読み替える`);
 });
 defineSeed("S-M10-08-TARGET", async ({ seed }) => {
   reportSeedIssue(seed.シードID, "アプリの自動送信メール画面には、対象店舗を店舗IDで切り替える仕組みが無く、モール共有の自動送信メールのテンプレートだけを扱う。店舗IDの指定・反映はしていない");
@@ -63,14 +70,14 @@ defineSeed("S-M10-08-NOHIST", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
 defineSeed("S-M10-08-OLD-DATE", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
   用意する(seed.シードID, [{ id: 10807, 名称: "G旧更新日テンプレート", 件名: "G更新前件名", 本文上部: "G保存済み上部", 本文下部: "G保存済み下部", 自動送信: true, 更新者ID: 管理者の番号(M1008_ADMIN.loginId), 更新日時: 旧日時 }]);
 });
-const FORMER = { 名前: "退任 花子", loginId: "m1008_former", password: "Passw0rd!M1008F" };
+const FORMER = { 名前: rcFixed("退任 花子"), loginId: rcFixed("m1008_former").toLowerCase(), password: "Passw0rd!M1008F" };
 defineSeed("S-M10-08-FORMER-ADM", async ({ browser, seed }) => {
   const 店名 = await 本店の店名(browser);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    await ensureMember(page, { 名前: FORMER.名前, 所属店舗: 店名, ログインID: FORMER.loginId, メールアドレス: "m1008_former@example.test", パスワード: FORMER.password, 権限: "システム管理者", デフォルト検索表示店舗: 店名, 編集可能店舗: [店名] });
+    await ensureMember(page, { 名前: FORMER.名前, 所属店舗: 店名, ログインID: FORMER.loginId, メールアドレス: `${FORMER.loginId}@example.test`, パスワード: FORMER.password, 権限: "システム管理者", デフォルト検索表示店舗: 店名, 編集可能店舗: [店名] });
   });
-  reportSeedIssue(seed.シードID, "管理者を削除済みにする操作は行わず、通常の管理者として作った（最終更新者が自分以外であることだけに使う）");
+  reportSeedIssue(seed.シードID, `管理者を削除済みにする操作は行わず、通常の管理者として作った（最終更新者が自分以外であることだけに使う）。名前「${FORMER.名前}」・ログインID「${FORMER.loginId}」で作り、ログインIDで選ぶ`);
 });
 
 // ケース専用: B自動テンプレート-nnn（番号 108010nn）
@@ -84,7 +91,7 @@ defineSeed("S-M10-08-DP-030", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
   用意する(seed.シードID, [{ id: 10801130, 名称: "D通常テンプレート-030", 件名: "D更新前件名-030", 自動送信: false }]);
 });
 defineSeed("S-M10-08-DP-031", { needs: ["S-M10-08-ADM", "S-M10-08-FORMER-ADM"] }, async ({ seed }) => {
-  const 花子ID = 名前の管理者の番号(FORMER.名前);
+  const 花子ID = 管理者の番号(FORMER.loginId);
   用意する(seed.シードID, [{ id: 10801131, 名称: "B自動テンプレート-031", 件名: "B更新前件名-031", 本文上部: "B保存済み上部-031", 本文下部: "B保存済み下部-031", 自動送信: true, 更新者ID: 花子ID, 更新日時: "2026-07-15 14:30:25+09" }]);
 });
 defineSeed("S-M10-08-DP-032", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
