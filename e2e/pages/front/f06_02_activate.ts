@@ -31,7 +31,8 @@ export class ActivatePage {
   /** 「トップページへ」を押して遷移する */
   async トップページへを押す(): Promise<void> {
     await expect(this.トップページへ, "エラー画面の「トップページへ」ボタン").toBeVisible({ timeout: TIMEOUT });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.トップページへ.click({ timeout: TIMEOUT })]);
+    // 押す操作だけを待ち（noWaitAfter）、ECTOP へ移るのは waitForNavigation で待つ（重い ECTOP で click の待ちが時間切れにならないようにする）
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 90_000 }), this.トップページへ.click({ timeout: TIMEOUT, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 }

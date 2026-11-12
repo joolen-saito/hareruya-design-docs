@@ -44,7 +44,8 @@ async function 押して遷移先を控える(n: MainNavPage, 名前: string, l0
     const r = await n.押して新しいタブのアドレスを読む(l);
     return { 名前, 新しいタブ: true, アドレス: r.アドレス, 状態: 0, 題名: "" };
   }
-  const [res] = await Promise.all([n.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: 30_000 })]);
+  // 押す操作だけを待ち（noWaitAfter）、移るのは waitForNavigation で待つ。重い ECTOP（同じ /ja/ へ移る「ショップ」など）で、押せているのに click の待ちが時間切れにならないようにする
+  const [res] = await Promise.all([n.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 90_000 }), l.click({ timeout: 30_000, noWaitAfter: true })]);
   await n.page.waitForLoadState("load");
   return { 名前, 新しいタブ: false, アドレス: [n.page.url()], 状態: res?.status() ?? 0, 題名: (await n.page.title()).trim() };
 }
