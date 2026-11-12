@@ -291,13 +291,19 @@ caseTest("IT-M10-08-024", async ({ page, step, expected }) => {
 caseTest("IT-M10-08-025", async ({ page, step, expected }) => {
   await loginAdmin(page, M1008_ADMIN);
   const p = new AutoMailPage(page);
-  let 文 = "";
+  let r = { 送った: -1, 文: "" };
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.入れる({ 名称: "新規作成試行", 件名: "新規作成試行件名" }); });
-  await step(3, async () => { 文 = await p.未選択で送信を試みる(); note(`画面の警告: ${文 || "（出なかった）"}`); });
+  await step(3, async () => {
+    r = await p.未選択で設定を押す();
+    // 正本の期待結果は「送信されず、未選択の画面に留まる」だけ。警告の有無は確かめない（記録だけ残す）
+    note(`設定ボタンを押したあとの送信（POST） ${r.送った} 件・画面の警告: ${r.文 || "（出なかった）"}`);
+  });
   await expected(async () => {
-    expect.soft(文 !== "", "送信されず警告が出る").toBe(true);
-    expect.soft(p.パス.endsWith("/mall/auto_mail"), `テンプレート未選択の画面に留まる（${p.パス}）`).toBe(true);
+    expect.soft(r.送った, "設定ボタンを押しても送信（POST）されない").toBe(0);
+    expect.soft(p.パス, "テンプレート未選択の自動送信メールテンプレート編集画面（/mall/auto_mail）に留まる").toMatch(/\/mall\/auto_mail\/?$/);
+    await expect.soft(p.テンプレ選択, "テンプレートは未選択のまま").toHaveValue("");
+    await expect.soft(p.名称, "入力したテンプレ名称が残っている（画面が送られず留まった）").toHaveValue("新規作成試行");
   });
 });
 

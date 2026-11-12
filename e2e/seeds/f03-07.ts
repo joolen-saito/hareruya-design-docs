@@ -229,7 +229,24 @@ type 標準 = {
   product: 商品の定義;
   /** 作った会員が依頼を登録する規格の番号（商品の規格の並びの何番目か）。bulk は商品単位 */
   request?: ({ classIndex: number } | { bulk: true })[];
+  /**
+   * 本店の商品一覧に出ることが前提のシード。本店の商品一覧は検索サービス（ユニサーチ）の索引から描かれ、画面で作った商品は
+   * フィードを送るまで一覧に出ない（2026-11-13 の 003・012 は一覧が0点で前提が成り立たなかった）。商品管理「ユニサーチフィード作成」で
+   * フィードを送り、本店の商品一覧に商品のカードが出るまで待つ（出なければシードで落ち、ケースは事前準備で止まって未判定になる）
+   */
+  listed?: boolean;
 };
+
+/** 本店の商品一覧（商品名で絞り込み）に商品のカードが出るまで、フィードを送って待つ */
+async function 本店の一覧に出るまで待つ(browser: Browser, seedId: string, name: string, issue: (m: string) => void): Promise<void> {
+  await フィードを送って反映を待つ(browser, async (ctx) => {
+    const front = new FrontRestock(await ctx.newPage());
+    await front.openList(name);
+    const k = await front.listCard(name).count();
+    return { ok: k > 0, 様子: `本店の商品一覧（商品名「${name}」で絞り込み）の商品カード ${k} 件` };
+  }, `${seedId} の商品の本店の商品一覧への反映`);
+  issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待った");
+}
 
 function defineStandard(a: 標準): void {
   const seedId = `S-F03-07-${a.sfx}`;
@@ -246,6 +263,7 @@ function defineStandard(a: 標準): void {
     if (bulk) issue("商品単位の入荷通知依頼（まとめて入荷通知）のボタンはカード商品の詳細にだけ出るので、既存のカードを指定してカード商品にした（シード表は商品の種類を決めていない）");
     const reqs: 依頼の定義[] = (a.request ?? []).map((r) => ("bulk" in r ? { product, bulk: true as const } : { product, classIndex: r.classIndex }));
     if (reqs.length) await requestAs(browser, mems[0], reqs, seedId, issue);
+    if (a.listed) await 本店の一覧に出るまで待つ(browser, seedId, rc(a.product.name), issue);
     noteLabels(seedId, notes, { members: mems, products: [product], requests: reqs });
   });
 }
@@ -257,7 +275,7 @@ defineStandard({ sfx: "CASE-001", member: {}, product: { name: "通知単位確�
 // 002 状態別の表示（NM・SP・SP以下）
 defineStandard({ sfx: "CASE-002", member: {}, product: { name: "状態別通知確認商品-002", classes: [S("STATE-NM-002"), { code: "STATE-SP-002", state: STATE_SP }, { code: "STATE-SPLOW-002", state: STATE_SP_BELOW }] } });
 // 003 高額商品
-defineStandard({ sfx: "CASE-003", member: {}, product: { name: "高額商品確認商品-003", classes: [{ code: "HIGH-NM-003", highPrice: "HP-F0307-003" }] } });
+defineStandard({ sfx: "CASE-003", member: {}, product: { name: "高額商品確認商品-003", classes: [{ code: "HIGH-NM-003", highPrice: "HP-F0307-003" }] }, listed: true });
 // 005 未ログインで通知ボタンを押す
 defineStandard({ sfx: "CASE-005", member: false, product: { name: "通知単位確認商品-005", classes: [S("UNIT-NM-005"), { code: "UNIT-SP-005", state: STATE_SP }] } });
 for (const n of ["006", "007", "025"]) {
@@ -266,8 +284,9 @@ for (const n of ["006", "007", "025"]) {
 for (const n of ["008", "009", "010", "026"]) {
   defineStandard({ sfx: `CASE-${n}`, member: {}, product: { name: `既存依頼商品-${n}`, classes: [S(`EXIST-001-${n}`)] }, request: [{ classIndex: 0 }] });
 }
-defineStandard({ sfx: "CASE-011", member: {}, product: { name: "まとめて通知確認商品-011", classes: [S("BULK-NM-011"), { code: "BULK-SP-011", state: STATE_SP }] } });
-defineStandard({ sfx: "CASE-012", member: {}, product: { name: "一覧SOLDOUT商品-012", classes: [S("LISTSO-NM-012"), { code: "LISTSO-SP-012", state: STATE_SP }] } });
+// 011: 手順で「まとめて入荷通知」を押す。ボタンはカードを指定した商品の詳細にだけ出る（アプリの Product/detail.twig の Product.CardDetail の条件）ので、カード商品にする
+defineStandard({ sfx: "CASE-011", member: {}, product: { name: "まとめて通知確認商品-011", classes: [S("BULK-NM-011"), { code: "BULK-SP-011", state: STATE_SP }], card: true } });
+defineStandard({ sfx: "CASE-012", member: {}, product: { name: "一覧SOLDOUT商品-012", classes: [S("LISTSO-NM-012"), { code: "LISTSO-SP-012", state: STATE_SP }] }, listed: true });
 for (const n of ["020", "021"]) {
   defineStandard({ sfx: `CASE-${n}`, member: false, product: { name: `通知単位確認商品-${n}`, classes: [S(`UNIT-NM-${n}`)] } });
 }
