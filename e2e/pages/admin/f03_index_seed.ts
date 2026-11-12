@@ -229,6 +229,8 @@ export async function 索引の商品を作る(browser: Browser, what: string, i
         productStatus: it.本店 ?? "公開", branchStatus: it.支店 ?? "公開",
         values: {
           ...(it.価格 ? { "基準価格": it.価格, "販売価格": it.価格 } : {}),
+          // 販売価格は買取価格より大きくなければ取り込めない（グッズ商品CSV登録の入力チェック）。正本の価格が100円以下（F03-03 の031 の50円など）のときだけ、買取価格を販売価格より1円低くする
+          ...(it.価格 && Number(it.価格) <= 100 ? { "買取価格": String(Math.max(0, Number(it.価格) - 1)) } : {}),
           ...(it.カテゴリID ? { "商品カテゴリ(ID)": it.カテゴリID } : {}),
           ...(langId(it.言語) ? { "言語(ID)": langId(it.言語)! } : {}),
           ...(it.検索ワード !== undefined ? { "検索ワード": it.検索ワード } : {}),
@@ -237,7 +239,7 @@ export async function 索引の商品を作る(browser: Browser, what: string, i
       })),
       onWarning: (w) => issue(`${what}: グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 180_000,
     });
-    issue(`${what}: グッズ商品CSVの購入グループ名称は既存の購入グループ、そのほか正本が定めない列（買取価格100・原価単価10・サイズ1・重量1）は試験用の値を入れた`);
+    issue(`${what}: グッズ商品CSVの購入グループ名称は既存の購入グループ、そのほか正本が定めない列（買取価格100（販売価格が100円以下の商品は販売価格より1円低い値）・原価単価10・サイズ1・重量1）は試験用の値を入れた`);
     for (const it of items) {
       const productId = await openProductEditByCode(page, it.商品コード);
       const card = cards.get(it.商品コード) ?? it.既存のカード;

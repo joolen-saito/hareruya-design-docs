@@ -166,7 +166,8 @@ caseTest("IT-F02-03-039", async ({ page, step, expected }) => {
     for (const [k, s] of [["A", 支店A], ["B", 支店B]] as const) {
       expect.soft(r[`${k}郵便`], `支店${k}の郵便番号`).toContain(s.郵便番号);
       expect.soft(r[`${k}住所`], `支店${k}の住所`).toContain(`${s.都道府県}${s.住所1}${s.住所2}`);
-      expect.soft(r[`${k}電話`], `支店${k}の電話番号`).toContain(s.電話番号);
+      // 店舗登録の電話番号の欄は数字だけを受け付け、シードも数字だけで登録している（pages/admin/f02_03_store.ts）。画面は登録した値をそのまま出すので、登録した値（数字だけ）と比べる
+      expect.soft(r[`${k}電話`], `支店${k}の電話番号`).toContain(s.電話番号.replace(/-/g, ""));
       expect.soft(r[`${k}営業`], `支店${k}の営業時間`).toContain(s.営業時間);
     }
   });
@@ -601,8 +602,8 @@ caseTest("IT-F02-03-034", async ({ page, step, expected }) => {
   await step(2, async () => {
     await カテゴリを開く(n, "all");
     一列目 = await n.カテゴリの項目の名前("all", 1);
-    // 子を持つ最初の第一階層にマウスを乗せて、子のツリーを出す
-    await n.マウスオーバーする(n.カテゴリの項目("all", 1).locator('a[data-has-children="true"]').first());
+    // 子を持つ最初の第一階層にマウスを乗せて、子のツリーを出す（子を持つかの印は項目の a 要素そのものに付く。項目の中の要素ではない）
+    await n.マウスオーバーする(n.カテゴリの項目("all", 1).and(page.locator('[data-has-children="true"]')).first());
     await expect(n.カテゴリの項目("all", 2).first(), "子カテゴリの列").toBeVisible({ timeout: 30_000 });
     二列目 = await n.カテゴリの項目の名前("all", 2);
   });
@@ -626,7 +627,7 @@ caseTest("IT-F02-03-035", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(一列目.length, "最新セットのカテゴリ（1件）").toBe(1);
     expect.soft(二列目.length, "最新セットの子カテゴリの数（1件以上）").toBeGreaterThan(0);
-    const 孫あり = n.カテゴリの項目("latest-set", 2).locator('a[data-has-children="true"]').first();
+    const 孫あり = n.カテゴリの項目("latest-set", 2).and(page.locator('[data-has-children="true"]')).first();
     if (await 孫あり.count()) {
       await n.マウスオーバーする(孫あり);
       await expect.soft(n.カテゴリの項目("latest-set", 3).first(), "子カテゴリの子カテゴリ（ツリーの3列目）").toBeVisible({ timeout: 30_000 });

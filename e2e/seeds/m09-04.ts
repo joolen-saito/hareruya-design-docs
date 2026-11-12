@@ -95,6 +95,11 @@ for (const [key, n] of 通常) {
   });
 }
 
+/** 056: 一覧のレイアウト名欄を見るページ。PCのレイアウトに試験PCレイアウトを選び、モバイルは「---」のまま登録する（シード表の投入方法どおり） */
+defineSeed("S-M09-04-LAYPAGE-056", { needs: ["S-M09-04-ADM", "S-M09-04-LAYOUT"] }, async ({ browser, notes }) => {
+  notes.set("〔ページID-M0904-056〕", await シードのページを作る(browser, "S-M09-04-LAYPAGE-056", { PC: 試験PCレイアウト(), モバイル: null }));
+});
+
 /** 検索に当たる行が一覧に1件も無いこと（シード表の「確かめる」）。見えている行の数は、一覧を読み込んだあとで数える */
 async function 一覧に無いことを確かめる(browser: import("@playwright/test").Browser, 語: string[]): Promise<void> {
   await withAdminSession(browser, M0904_ADMIN, async (page) => {
