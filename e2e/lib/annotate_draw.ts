@@ -219,17 +219,58 @@ export function settledInPage(o: { loading: string[]; ignore: string[] }): boole
 }
 
 /** fixed: 要素が固定の表示（position: fixed・sticky）の中にあるか（rects と同じ並び。画面を動かしても位置が変わらない） */
-export type ElementInfo = { rects: (Rect | null)[]; cross: boolean; fixed?: boolean[]; options?: { texts: string[]; selected: string[] } };
+/** label: 1つ目の要素の呼び名（aria-label・placeholder・見えている文字の1行目など。確かめの文の主語を補うため） */
+export type ElementInfo = { rects: (Rect | null)[]; cross: boolean; fixed?: boolean[]; options?: { texts: string[]; selected: string[] }; label?: string };
 
-/** 確かめた要素の位置（いまの画面の座標）。見えない要素は null。iframe が別の出どころで座標を直せないときは cross */
-export function rectsOfElements(els: Element[]): ElementInfo {
+/**
+ * 確かめた要素の位置（いまの画面の座標）。見えない要素は null。iframe が別の出どころで座標を直せないときは cross。
+ * 大きな要素（画面の4分の1を超える）は、囲む所を絞る（枠が画面の半分を覆って、何を示すか分からなくならないように）:
+ *   - 確かめた文字（hint）があれば、その文字を表示している一番小さい要素
+ *   - 画面を覆う入れ物（モーダルの外枠 など）なら、見えている子が1つだけの間は中へ（モーダルの本体）
+ */
+export function rectsOfElements(els: Element[], o?: { hint?: string }): ElementInfo {
   const out: (Rect | null)[] = [];
   const fixed: boolean[] = [];
   let cross = false;
   let options: ElementInfo["options"];
+  let label: string | undefined;
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  const seen = (x: Element) => { const r = x.getBoundingClientRect(); const s = getComputedStyle(x); return r.width >= 1 && r.height >= 1 && s.display !== "none" && s.visibility !== "hidden" && Number(s.opacity) > 0.01; };
+  const big = (x: Element) => { const r = x.getBoundingClientRect(); return r.width * r.height > innerWidth * innerHeight * 0.25; };
+  const narrow = (x: Element): Element => {
+    if (!big(x)) return x;
+    const hint = norm(o?.hint ?? "");
+    if (hint) {
+      let best: Element | undefined;
+      const walker = document.createTreeWalker(x, NodeFilter.SHOW_ELEMENT);
+      for (let n = walker.nextNode() as Element | null; n; n = walker.nextNode() as Element | null) {
+        if (!seen(n) || !norm((n as HTMLElement).innerText ?? "").includes(hint)) continue;
+        const r = n.getBoundingClientRect();
+        if (!best || r.width * r.height <= best.getBoundingClientRect().width * best.getBoundingClientRect().height) best = n;
+      }
+      if (best) return best;
+    }
+    let cur = x;
+    for (let i = 0; i < 6; i++) {
+      const kids = Array.from(cur.children).filter(seen);
+      if (kids.length !== 1) break;
+      const r0 = cur.getBoundingClientRect(), r1 = kids[0].getBoundingClientRect();
+      if (r1.width * r1.height > r0.width * r0.height * 0.85) { cur = kids[0]; continue; }
+      cur = kids[0];
+      break;
+    }
+    return cur;
+  };
   for (const e0 of els.slice(0, 30)) {
     // 選択肢（option）は、選択欄（select）を囲む
-    const e = e0.tagName === "OPTION" || e0.tagName === "OPTGROUP" ? (e0.closest("select") ?? e0) : e0;
+    const e1 = e0.tagName === "OPTION" || e0.tagName === "OPTGROUP" ? (e0.closest("select") ?? e0) : e0;
+    const e = e1.tagName === "SELECT" || e1.tagName === "INPUT" ? e1 : narrow(e1);
+    if (label === undefined) {
+      const h = e1 as HTMLInputElement;
+      const t = h.getAttribute?.("aria-label") || h.getAttribute?.("placeholder") || h.getAttribute?.("title") || h.getAttribute?.("alt")
+        || norm(((e1 as HTMLElement).innerText ?? e1.textContent ?? "").split("\n").find((l) => l.trim()) ?? "") || (typeof h.value === "string" ? h.value : "");
+      label = t ? norm(t).slice(0, 40) : "";
+    }
     if (e.tagName === "SELECT" && !options) {
       const s = e as HTMLSelectElement;
       options = { texts: Array.from(s.options).map((x) => x.text.replace(/\s+/g, " ").trim()), selected: Array.from(s.selectedOptions).map((x) => x.text.replace(/\s+/g, " ").trim()) };
@@ -269,7 +310,7 @@ export function rectsOfElements(els: Element[]): ElementInfo {
     }
     out.push({ x: x1 + ox, y: y1 + oy, w: x2 - x1, h: y2 - y1 });
   }
-  return { rects: out, cross, fixed, options };
+  return { rects: out, cross, fixed, options, label: label || undefined };
 }
 
 export type ValuePred = { kind: "eq" | "inc"; s: string } | { kind: "options"; items: string[] };
@@ -439,6 +480,27 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
   };
   const placed: Rect[] = [];
   const overflow: { n: number; f: F }[] = [];
+  // 番号の印（枠と、離れた札・上の帯の行を結ぶ）
+  let tagNo = 0;
+  const num = (n: number) => (n <= 20 ? String.fromCharCode(0x2460 + n - 1) : `(${n})`);
+  const makeTag = (n: number) => {
+    const tag = document.createElement("div");
+    tag.textContent = num(n);
+    tag.style.cssText = `position:absolute;min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:11px;background:${RED};color:#fff;font-size:14px;line-height:22px;text-align:center;font-weight:700;border:1px solid #fff`;
+    return tag;
+  };
+  /** 枠の外側（左上・左・右・左下の順で、画像に入り、ほかの枠・札に掛からない所）に番号を置く。どこも無ければ枠の左上の内側 */
+  const putTag = (n: number, U: Rect) => {
+    const tag = makeTag(n);
+    stage.appendChild(tag);
+    const tw = tag.offsetWidth, th = 22;
+    const cands: [number, number][] = [[U.x, U.y - th - 2], [U.x - tw - 3, U.y], [U.x + U.w + 3, U.y], [U.x, U.y + U.h + 2]];
+    const free = (x: number, y: number) => { const r = { x, y, w: tw, h: th }; return inside(r) && !obstacles.some((o) => hit(r, o, 0)) && !placed.some((p) => hit(r, p, 1)); };
+    const [x, y] = cands.find(([cx, cy]) => free(cx, cy)) ?? [Math.min(Math.max(2, U.x + 3), W - tw - 2), Math.min(Math.max(2, U.y + 3), H - th - 2)];
+    tag.style.left = `${x}px`;
+    tag.style.top = `${y}px`;
+    placed.push({ x, y, w: tw, h: th });
+  };
   const order = [...frames].sort((a, b) => a.U.y - b.U.y || a.U.x - b.U.x);
   const GAPL = 6;
   for (const f of order) {
@@ -506,37 +568,27 @@ export async function renderComposite(inp: RenderInput): Promise<{ w: number; h:
       best = far ?? near;
     }
     for (const t of tried) if (t !== best?.el) t.remove();
-    if (!best) { overflow.push({ n: overflow.length + 1, f }); continue; }
+    if (!best) { overflow.push({ n: ++tagNo, f }); continue; }
     const b = best;
     b.el.style.left = `${b.r.x}px`;
     b.el.style.top = `${b.r.y}px`;
     b.el.style.visibility = "visible";
     placed.push(b.r);
-    // 札が枠から離れたら、線で結ぶ
-    const px = Math.min(Math.max(U.x + U.w / 2, b.r.x), b.r.x + b.r.w), py = Math.min(Math.max(U.y + U.h / 2, b.r.y), b.r.y + b.r.h);
-    const qx = Math.min(Math.max(px, U.x), U.x + U.w), qy = Math.min(Math.max(py, U.y), U.y + U.h);
-    if (Math.hypot(px - qx, py - qy) > GAPL + 3) {
-      const ln = document.createElementNS(svgNS, "line");
-      ln.setAttribute("x1", String(qx)); ln.setAttribute("y1", String(qy));
-      ln.setAttribute("x2", String(px)); ln.setAttribute("y2", String(py));
-      ln.setAttribute("stroke", RED); ln.setAttribute("stroke-width", "2");
-      svg.appendChild(ln);
+    // 札が枠から離れたら、線で結ばず、枠と札に同じ番号を付ける（線が画面の文字の上を通って隠さないように）
+    const dx = Math.max(0, U.x - (b.r.x + b.r.w), b.r.x - (U.x + U.w)), dy = Math.max(0, U.y - (b.r.y + b.r.h), b.r.y - (U.y + U.h));
+    if (Math.hypot(dx, dy) > GAPL + 3) {
+      const n = ++tagNo;
+      putTag(n, U);
+      const t2 = makeTag(n);
+      t2.style.left = `${Math.max(0, b.r.x - 11)}px`;
+      t2.style.top = `${Math.max(0, b.r.y - 11)}px`;
+      stage.appendChild(t2);
     }
   }
   // 置き場の無い札は、枠に番号を付けて、上の帯に書く
-  const num = (n: number) => (n <= 20 ? String.fromCharCode(0x2460 + n - 1) : `(${n})`);
   const bandLines = [...inp.band];
   for (const o of overflow) {
-    const U = o.f.U;
-    const tag = document.createElement("div");
-    tag.textContent = num(o.n);
-    tag.style.cssText = `position:absolute;min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:11px;background:${RED};color:#fff;font-size:14px;line-height:22px;text-align:center;font-weight:700`;
-    stage.appendChild(tag);
-    const tw = tag.offsetWidth;
-    const x = Math.min(Math.max(2, U.x), W - tw - 2);
-    const y = U.y - 24 >= 2 ? U.y - 24 : Math.min(Math.max(2, U.y + 4), H - 24);
-    tag.style.left = `${x}px`;
-    tag.style.top = `${y}px`;
+    putTag(o.n, o.f.U);
     o.f.plan.lines.forEach((l, i) => bandLines.push({ text: `${i === 0 ? num(o.n) : "　"}${l.text}`, kind: l.fail ? "fail" : "check" }));
     for (const s of o.f.plan.sub ?? []) bandLines.push({ text: `　${s}`, kind: "meta" });
   }

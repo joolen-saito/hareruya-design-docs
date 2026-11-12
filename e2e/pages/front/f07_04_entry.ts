@@ -168,8 +168,8 @@ export async function 無料申込を完了する(page: Page, 日程ID: string):
   const e = new EventEntryPage(page);
   await e.申込確認を開く(日程ID);
   await e.同意して支払いへ進む();
-  expect(await e.申込確定画面か(), "申込確定画面へ進んだ").toBe(true);
+  expect(await e.申込確定画面か(), "別のブラウザで申込確定画面へ進んだ").toBe(true);
   const r = await e.申込するを押す();
-  expect(r.status, "申込登録の応答").toBeLessThan(400);
+  expect(r.status, "別のブラウザでの申込登録の応答").toBeLessThan(400);
   await e.申込完了画面を待つ();
 }

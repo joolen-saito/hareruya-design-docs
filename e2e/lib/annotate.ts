@@ -18,11 +18,15 @@
  * 画像に書くもの
  *   - 合格: 確かめた要素を赤い枠で囲み、近くの空いている所に「期待結果：…」。
  *   - 不合格: 「期待結果：…／実行結果：…」。要素が画面に無ければ、上の帯に書く。
- *   - 画面の要素でない確かめ（DB・メール・URL・Cookie・HTTP の応答・新しいタブ・ダウンロード・読み取った値）:
- *     上の帯に「期待結果：…（DB で確認：照会の要約 → 結果）」。値が画面の中のただ1つの要素に出ていれば、その要素を囲む。
- *   - 選択欄（select）を確かめたときは、選択肢の一覧を枠の札に添える。
+ *     手順が確かめ（expect）以外で止まったとき（押す要素が見つからない・画面が移らない など）も、止まった画面に書く（failedStepMark）。
+ *   - 画面の要素でない確かめ（DB・メール・URL・Cookie・HTTP の応答・新しいタブ・ダウンロード）:
+ *     上の帯に「期待結果：…（DB で確認：照会の要約 → 読み取った値：…）」。値が画面の中のただ1つの要素に出ていれば、その要素を囲む。
+ *   - 画面から読んだ値の確かめは、値を作った行で読んだ要素を囲む（同じ手順で読んだほかの要素と取り違えない）。
+ *   - 確かめのあとに画面を変える操作（押す など）をしてから撮ったときは「（操作の前に確認）」と添える。
+ *   - 選択欄（select）を確かめたときは、選んでいる値だけを札に添える（選択肢の一覧は書かない）。
+ *   - 正規表現・class の名前・セレクタは書かない（lib/annotate_text.ts）。
  *   - ブラウザの確認ダイアログ（confirm・alert・prompt）の文言と押したボタン。
- *   - 画面の URL。確かめの無い手順は「手順N：正本の手順の文」。
+ *   - 画面の URL と「手順N：正本の手順の文」（確かめがあっても書く）。
  *
  * 環境変数
  *   E2E_ANNOTATE=0   書き込みも画面を整えることもしない（これまでと全く同じ撮り方）。既定は書き込む。
@@ -32,7 +36,7 @@
 import fs from "node:fs";
 import type { BrowserContext, Locator, Page, TestInfo } from "@playwright/test";
 import type { Check } from "./evidence_expect";
-import { actualText, CheckInfo, expectationText, Origin, originOf, valueText } from "./annotate_text";
+import { actualText, CheckInfo, expectationText, Origin, originOf, subjectOfLocator, valueText } from "./annotate_text";
 import {
   BandLine, ElementInfo, findByValue, FramePlan, prepareInPage, PrepareResult, Rect, rectsOfElements, renderComposite,
   restoreInPage, scrollInPage, settledInPage, ValuePred,
@@ -93,7 +97,12 @@ type Target =
   | { kind: "locator"; locator: Locator; page: Page; negativeExistence: boolean }
   | { kind: "page"; page: Page; what: "URL" | "画面の題" }
   | { kind: "value"; preds: ValuePred[]; origin?: Origin; how?: string };
-type Mark = { ok: boolean; expect: string; actual?: string; target: Target };
+/**
+ * at: 確かめた時点（serial）。あとに画面を変える操作があれば「操作の前の画面で確認」と添える。
+ * generic: 要素の呼び名が分からない文（「表示されている」だけ）。撮るときに要素の文字で主語を補う。
+ * hint: 確かめた文字（大きな要素を確かめたとき、その文字の所だけを囲むため）。
+ */
+type Mark = { ok: boolean; expect: string; actual?: string; target: Target; at?: number; generic?: (s: string) => string; hint?: string };
 
 type DbNote = { serial: number; params: unknown[]; rows: number };
 type DialogNote = { type: string; message: string; result: unknown };
@@ -131,12 +140,16 @@ const READ_METHODS: Record<string, string[]> = {
   // locator.evaluate は、要素を待つ呼び出し（waitForSelector）として記録される
   waitForSelector: ["evaluate", "waitForSelector"],
 };
-type ReadNote = { serial: number; selector: string; method: string };
+/** sites: 読んだ操作を呼んだ行（spec・画面の部品のファイルと行。node_modules は除く） */
+type ReadNote = { serial: number; selector: string; method: string; sites: string[] };
 let reads: ReadNote[] = [];
 const hookedInstr = new WeakSet<object>();
+/** 画面を変える操作（押す・入れる・開く など）。確かめのあとに操作があれば、その確かめは「操作の前の画面で確認」 */
+const ACTION_METHODS = new Set(["click", "dblclick", "tap", "fill", "type", "press", "check", "uncheck", "setChecked", "selectOption", "setInputFiles", "hover", "dragAndDrop", "dispatchEvent", "goto", "reload", "goBack", "goForward"]);
+let lastAction = 0;
 
 /**
- * 要素を読む操作（inputValue・textContent・count など）の、要素の指定（selector）を控える。
+ * 要素を読む操作（inputValue・textContent・count など）の、要素の指定（selector）と呼んだ行を控える。画面を変える操作の時点も控える。
  * Playwright の操作の記録の受け口（client の instrumentation）に聞くだけで、操作そのもの・スタック（失敗したときの行の表示）は変えない。
  */
 function hookReads(page: Page): void {
@@ -145,25 +158,44 @@ function hookReads(page: Page): void {
   if (!ins || typeof ins.addListener !== "function" || hookedInstr.has(ins)) return;
   hookedInstr.add(ins);
   ins.addListener({
-    onApiCallBegin(_zone: unknown, call?: { type?: string; method?: string; params?: { selector?: unknown } }) {
+    onApiCallBegin(zone: { frames?: { file?: string; line?: number }[] } | undefined, call?: { type?: string; method?: string; params?: { selector?: unknown } }) {
       try {
-        if (call?.type !== "Frame" || !call.method || !(call.method in READ_METHODS) || typeof call.params?.selector !== "string") return;
-        reads.push({ serial: ++serial, selector: call.params.selector, method: call.method });
-        if (reads.length > 200) reads.shift();
+        if (!call?.method) return;
+        if (ACTION_METHODS.has(call.method) && (call.type === "Frame" || call.type === "ElementHandle" || call.type === "Page")) { lastAction = ++serial; return; }
+        if (call.type !== "Frame" || !(call.method in READ_METHODS) || typeof call.params?.selector !== "string") return;
+        const sites = (zone?.frames ?? []).filter((f) => f.file && !/node_modules/.test(f.file)).slice(0, 12).map((f) => `${f.file}:${f.line}`);
+        reads.push({ serial: ++serial, selector: call.params.selector, method: call.method, sites });
+        if (reads.length > 400) reads.shift();
       } catch { /* 控えられなくても動きは変えない */ }
     },
   });
 }
 
-/** 値の確かめの直前に読んだ要素。spec の書き方（originOf の readCalls）で、読んだ操作の名前が合うものだけ */
-function readLocatorFor(start: CheckStart, readCalls: string[]): Locator | undefined {
-  if (!mainPage || !readCalls.length) return undefined;
-  const ok = (r: ReadNote) => READ_METHODS[r.method].some((n) => readCalls.includes(n));
-  // 前の確かめのあとに読んだもの。無ければ、同じ名前の操作で最後に読んだもの（値を変数に入れてから確かめる書き方）
-  const recent = reads.filter((r) => r.serial > lastCheckEnd && r.serial < start.serial && ok(r));
-  const last = [...reads].reverse().find((r) => r.serial < start.serial && ok(r));
-  // 前の確かめのあとに読んだ要素がいくつかあれば全部（5つまで）。無ければ最後に読んだもの
-  const sels = [...new Set((recent.length ? recent : last ? [last] : []).map((r) => r.selector))].slice(-5);
+/**
+ * 値の確かめの元になった、画面から読んだ要素。
+ * 1. 確かめの式・値を作った右辺の行（originOf の sites）から呼んだ読み取りがあれば、それだけ（同じ手順でいくつも読んだとき、取り違えない）。
+ * 2. 無ければ、spec の書き方（originOf の readCalls）で、読んだ操作の名前が合うもの。
+ */
+function readLocatorFor(start: CheckStart, readCalls: string[], sites: { file: string; from: number; to: number }[] = []): Locator | undefined {
+  if (!mainPage) return undefined;
+  let sels: string[] = [];
+  if (sites.length) {
+    const hitSite = (r: ReadNote) => r.sites.some((s) => {
+      const i = s.lastIndexOf(":");
+      const file = s.slice(0, i), line = Number(s.slice(i + 1));
+      return sites.some((x) => x.file === file && line >= x.from && line <= x.to);
+    });
+    const hits = reads.filter((r) => r.serial < start.serial && hitSite(r));
+    sels = [...new Set(hits.map((r) => r.selector))].slice(-30);
+  }
+  if (!sels.length && readCalls.length) {
+    const ok = (r: ReadNote) => READ_METHODS[r.method].some((n) => readCalls.includes(n));
+    // 前の確かめのあとに読んだもの。無ければ、同じ名前の操作で最後に読んだもの（値を変数に入れてから確かめる書き方）
+    const recent = reads.filter((r) => r.serial > lastCheckEnd && r.serial < start.serial && ok(r));
+    const last = [...reads].reverse().find((r) => r.serial < start.serial && ok(r));
+    // 前の確かめのあとに読んだ要素がいくつかあれば全部（5つまで）。無ければ最後に読んだもの
+    sels = [...new Set((recent.length ? recent : last ? [last] : []).map((r) => r.selector))].slice(-5);
+  }
   if (!sels.length) return undefined;
   try {
     const page = mainPage;
@@ -206,10 +238,15 @@ export function noteCheck(start: CheckStart | undefined, c: CheckCall): string |
       locatorDesc: loc ? safe(() => String(loc)) : undefined,
       isPage: !!pg,
     };
-    const { text, boolForm } = expectationText(ci, c.check.期待);
+    // 値の確かめは、先に出どころを決める（画面から読んだ値なら、0件を「表示されないこと」と書く）
+    const o = !loc && !pg ? originOf(start.stack) : undefined;
+    const readLoc = o && !o.origin ? readLocatorFor(start, o.readCalls ?? [], o.sites) : undefined;
+    ci.screen = !!readLoc;
+    const { text, boolForm, generic } = expectationText(ci, c.check.期待);
     const actual = ok ? undefined : actualText(ci, c.check.実際, boolForm);
     let how: string | undefined;
     let target: Target;
+    const hint = (c.matcher === "toContainText" || c.matcher === "toHaveText") && typeof c.args[0] === "string" ? c.args[0] : undefined;
     if (loc) {
       const m = c.matcher, neg = c.negated;
       const negativeExistence = (m === "toBeHidden" && !neg) || (m === "toBeVisible" && neg) || (m === "toBeAttached" && neg) || (m === "toHaveCount" && !neg && Number(c.args[0]) === 0);
@@ -218,16 +255,15 @@ export function noteCheck(start: CheckStart | undefined, c: CheckCall): string |
       target = { kind: "page", page: pg, what: c.matcher === "toHaveTitle" ? "画面の題" : "URL" };
       how = c.matcher === "toHaveTitle" ? "画面の題で確認" : `URL で確認（開いていた画面：${urlText(safe(() => pg.url()))}）`;
     } else {
-      const o = originOf(start.stack);
-      how = howOf(o, start, end);
-      // 画面の要素から読んだ値なら、その要素を囲む（DB などで確かめた値は帯に書く）
-      const readLoc = !o.origin ? readLocatorFor(start, o.readCalls ?? []) : undefined;
+      how = howOf(o!, start, end, ci.value);
+      // 画面の要素から読んだ値なら、その要素を囲む（DB などで確かめた値は帯に書く）。数が 0・偽の確かめは「画面に無い」側
+      const zeroOrFalse = (typeof ci.value === "number" && ci.value === 0) || ci.value === false;
       target = readLoc
-        ? { kind: "locator", locator: readLoc, page: readLoc.page(), negativeExistence: false }
-        : { kind: "value", preds: ok && !o.origin ? predsOf(ci) : [], origin: o.origin, how };
+        ? { kind: "locator", locator: readLoc, page: readLoc.page(), negativeExistence: ok && zeroOrFalse }
+        : { kind: "value", preds: ok && !o!.origin ? predsOf(ci) : [], origin: o!.origin, how };
     }
     lastCheckEnd = end;
-    marks.push({ ok, expect: text, actual, target });
+    marks.push({ ok, expect: text, actual, target, at: end, generic, hint });
     if (marks.length > 300) marks.shift();
     return how;
   } catch {
@@ -246,16 +282,19 @@ function safe<T>(f: () => T): T | undefined {
 }
 
 /** 画面の要素でない確かめの、確かめ方の要約 */
-function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number): string | undefined {
+function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, value?: unknown): string | undefined {
   const fn = o.fn ? `「${o.fn}」` : "";
+  // 画面に写らない値は、読み取った値を帯に書く（DB の件数など。画像だけで確かめた値が分かるように）
+  const got = value === undefined || typeof value === "function" ? "" : ` → 読み取った値：${typeof value === "boolean" ? (value ? "はい" : "いいえ") : valueText(value, 80)}`;
   switch (o.origin) {
     case "DB": {
       // 照合の間か、前の確かめのあとに読んだ照会の条件
       const q = dbNotes.filter((d) => d.serial > start.serial && d.serial < end).pop() ?? dbNotes.filter((d) => d.serial > lastCheckEnd && d.serial < start.serial).pop();
       const cond = q && q.params.length ? `（条件：${q.params.map((p) => cut(String(p), 40)).join("・")}）` : "";
-      return `DB で確認${fn || cond ? `：${fn ? `${fn}の照会` : "照会"}${cond}` : ""}`;
+      return `DB で確認${fn || cond ? `：${fn ? `${fn}の照会` : "照会"}${cond}` : ""}${got}`;
     }
-    case "メール": return `メールで確認${fn ? `：${fn}` : ""}`;
+    case "メール": return `メールで確認${fn ? `：${fn}` : ""}${got}`;
+    case "Cookie": case "HTTP の応答": case "ダウンロードしたファイル": return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認${got}`;
     case "URL": return `URL で確認（開いていた画面：${urlText(safe(() => mainPage?.url()))}）`;
     case undefined: return undefined;
     default: return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認`;
@@ -338,10 +377,81 @@ export type ShotMarks = { marks: Mark[]; dialogs: DialogNote[]; scene: string; s
 /** 撮影のはじめに、たまった印を受け取る（以後の確かめは次の撮影に回る） */
 export function takeMarks(sceneName: string, info: TestInfo): ShotMarks | undefined {
   if (!ANNOTATE) return undefined;
+  // 手順・期待結果が確かめ（expect）以外で止まった（押す要素が見つからない・画面が移らない など）なら、止まった画面に期待結果／実行結果を書く
+  const failed = failedStepMark(sceneName, info, marks);
+  if (failed) marks.push(failed);
   const out: ShotMarks = { marks, dialogs, scene: sceneName, sceneText: sceneTextOf(sceneName, info) };
   marks = [];
   dialogs = [];
   return out;
+}
+
+type StepLike = { category?: string; title?: string; error?: { message?: string }; endWallTime?: number; steps?: StepLike[] };
+const reportedSteps = new WeakSet<object>();
+
+/**
+ * いま終わった手順（caseTest の test.step）が失敗していて、その失敗を確かめ（expect）の印で書いていなければ、失敗の印を作る。
+ * Playwright の手順の記録（TestInfo の _steps。読むだけ）から、最後の test.step の失敗を読む。
+ */
+function failedStepMark(sceneName: string, info: TestInfo, current: Mark[]): Mark | undefined {
+  try {
+    const sm = sceneName.match(/^手順(\d+)$/);
+    if (!sm && sceneName !== "期待結果") return undefined;
+    const steps = (info as unknown as { _steps?: StepLike[] })._steps ?? [];
+    const st = [...steps].reverse().find((s) => s.category === "test.step");
+    if (!st || !st.endWallTime || !st.error || reportedSteps.has(st)) return undefined;
+    reportedSteps.add(st);
+    if (current.some((m) => !m.ok)) return undefined; // 確かめの不合格として書いてある
+    const e = errorText(st.error.message ?? "");
+    const what = sm ? `手順${sm[1]}の操作が最後までできる` : "期待結果の確かめが最後までできる";
+    return { ok: false, expect: e.expect ?? `${what}${e.subject ? `（${e.subject}）` : ""}`, actual: e.actual, target: { kind: "value", preds: [], how: undefined }, at: ++serial };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Playwright のエラーの文を、お客様に読める「実行結果」の文にする（セレクタ・正規表現・英語の文はそのまま出さない） */
+export function errorText(raw: string): { expect?: string; subject?: string; actual: string } {
+  // eslint-disable-next-line no-control-regex
+  const msg = raw.replace(/\u001b\[[0-9;]*m/g, "").replace(/^Error:\s*/, "");
+  const first = msg.split("\n")[0] ?? "";
+  const sec = Number(msg.match(/Timeout (\d+)ms exceeded/)?.[1] ?? msg.match(/Timeout:\s*(\d+)ms/)?.[1] ?? NaN);
+  const wait = Number.isFinite(sec) ? `${Math.round(sec / 1000)}秒待っても` : "";
+  // 要素の呼び名（getByRole('link', { name: 'ホーム' }) など）。読めなければ「画面の要素」
+  const locLine = msg.match(/(?:waiting for|Locator:)\s*(.+)/)?.[1] ?? "";
+  const sub = locLine ? subjectOfLocator(locLine)?.subject : undefined;
+  const thing = sub ?? "画面の要素";
+  // expect（画面の部品の中の確かめ）のメッセージ: 「<メッセージ>\n\nexpect(...)」の形
+  const custom = msg.match(/^(.+?)\n\s*\nexpect\(/s)?.[1]?.trim();
+  if (/expect\(.+\)\.\w+\(.*\) failed|expect\(received\)/.test(msg) || custom) {
+    const received = msg.match(/Received(?: string| value)?:\s*(.+)/)?.[1]?.trim();
+    const notFound = /element\(s\) not found|not found/.test(msg);
+    const actual = notFound ? `${wait}${thing}が画面に出なかった` : received ? `実際は ${cut(received.replace(/^"|"$/g, ""), 80)}` : `${wait}期待どおりにならなかった`;
+    return { expect: custom && !/^expect\(/.test(custom) ? custom : undefined, subject: sub, actual };
+  }
+  const verbs: [RegExp, string][] = [
+    [/\.(click|dblclick|tap)\b/, "押せなかった"], [/\.(fill|type|pressSequentially)\b/, "入力できなかった"], [/\.press\b/, "キーを押せなかった"],
+    [/\.(check|uncheck|setChecked)\b/, "チェックを変えられなかった"], [/\.selectOption\b/, "選べなかった"], [/\.hover\b/, "マウスを乗せられなかった"],
+    [/\.setInputFiles\b/, "ファイルを選べなかった"], [/\.(textContent|innerText|inputValue|getAttribute|waitFor|evaluate|boundingBox)\b/, "読めなかった"],
+  ];
+  if (/waitForURL|waiting for navigation|waitForNavigation|waiting for URL/i.test(msg)) return { subject: sub, actual: `${wait}次の画面に移らなかった` };
+  if (/waitForResponse|waitForRequest/.test(msg)) return { subject: sub, actual: `${wait}サーバーの応答が来なかった` };
+  if (/waitForLoadState/.test(msg)) return { subject: sub, actual: `${wait}画面の読み込みが終わらなかった` };
+  if (/net::ERR_|ECONNREFUSED|ECONNRESET/.test(msg)) return { subject: sub, actual: "画面を開けなかった（通信のエラー）" };
+  if (/\b50[234]\b|Gateway Time-?out|Bad Gateway/i.test(msg)) return { subject: sub, actual: "サーバーが時間内に応答しなかった（開発環境のエラー）" };
+  if (/has been closed|Target closed/.test(msg)) return { subject: sub, actual: "画面が閉じられて続けられなかった" };
+  if (/strict mode violation/.test(msg)) return { subject: sub, actual: `${thing}が画面に複数あり、1つに決められなかった` };
+  if (/intercepts pointer events/.test(msg)) return { subject: sub, actual: `${thing}がほかの表示に覆われていて${wait ? `、${wait}` : ""}押せなかった` };
+  for (const [re, v] of verbs) {
+    if (re.test(first)) {
+      const notVisible = /not visible|element is not attached|not stable|outside of the viewport/.test(msg);
+      return { subject: sub, actual: `${wait}${thing}を${v}${notVisible ? "（見えない・動いている状態のまま）" : !/waiting for/.test(msg) ? "" : "（画面に見つからなかった）"}` };
+    }
+  }
+  if (Number.isFinite(sec)) return { subject: sub, actual: `${wait}次の操作に進めなかった（時間切れ）` };
+  // そのほか: 英語・セレクタを含む文は出さず、日本語の文（spec が投げたエラー）だけ出す
+  const ja = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(first) && !/locator\(|getBy|=>/.test(first);
+  return { subject: sub, actual: ja ? cut(first, 160) : "手順の途中でエラーになった（詳しくはエビデンスの記録）" };
 }
 
 /** 正本の手順の文（確かめの無い手順の画像に書く）。手順の中で控えた呼び名は、控えた値に置き換える */
@@ -456,7 +566,7 @@ async function locate(page: Page, mine: Mark[]): Promise<{ infos: Map<Mark, Elem
   const infos = new Map<Mark, ElementInfo | undefined>();
   for (const m of mine) {
     if (m.target.kind === "locator" && m.target.page === page) {
-      let info = await withTimeout(m.target.locator.evaluateAll(rectsOfElements), 3000);
+      let info = await withTimeout(m.target.locator.evaluateAll(rectsOfElements, { hint: m.hint }), 3000);
       if (info?.cross) {
         // 別の出どころの iframe の中: Playwright の位置（外の画面の座標）を使う
         const n = Math.min(await withTimeout(m.target.locator.count(), 2000) ?? 0, 30);
@@ -554,23 +664,41 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
     byKey.set(key, nf);
     pr.frames.push(nf);
   };
-  const lineOf = (m: Mark) => ({ text: m.ok ? `期待結果：${m.expect}` : `期待結果：${m.expect}／実行結果：${m.actual ?? "期待と違った"}`, fail: !m.ok });
-  const optionsLine = (o?: { texts: string[]; selected: string[] }) => o
-    ? [`選択肢：${o.texts.length ? o.texts.map((t) => cut(t, 30) || "（空）").slice(0, 40).join("／") : "（無い）"}${o.texts.length > 40 ? ` ほか（全${o.texts.length}件）` : ""}`,
-      ...(o.selected.length ? [`選んでいる値：${o.selected.map((t) => cut(t, 30) || "（空）").join("／")}`] : [])]
+  // 確かめのあとに画面を変える操作（押す・入れる など）をしてから撮った: この画像は確かめた時点の画面ではない
+  const beforeOp = (m: Mark) => m.at !== undefined && lastAction > m.at;
+  const lineOf = (m: Mark, info?: ElementInfo) => {
+    // 要素の呼び名が分からない文（「表示されている」だけ）は、要素の文字で主語を補う
+    const exp = m.generic && info?.label ? m.generic(`「${cut(info.label, 30)}」`) : m.expect;
+    const op = beforeOp(m) ? "（操作の前に確認）" : "";
+    return { text: m.ok ? `期待結果：${exp}${op}` : `期待結果：${exp}${op}／実行結果：${m.actual ?? "期待と違った"}`, fail: !m.ok };
+  };
+  // 選択欄は、選んでいる値だけを書く（選択肢の一覧は札が大きくなって入力欄を隠すので書かない）
+  const optionsLine = (o?: { texts: string[]; selected: string[] }) => o && o.selected.length
+    ? [`選んでいる値：${o.selected.map((t) => cut(t, 30) || "（空）").join("／")}`]
     : undefined;
+  // 画面のほとんど全部を囲む枠は、何を示すか分からないので描かない（上の帯に書く）
+  const wholeScreen = (rs: Rect[]) => {
+    const x1 = Math.min(...rs.map((r) => r.x)), y1 = Math.min(...rs.map((r) => r.y));
+    const x2 = Math.max(...rs.map((r) => r.x + r.w)), y2 = Math.max(...rs.map((r) => r.y + r.h));
+    return x2 - x1 >= env.vw * 0.95 && y2 - y1 >= env.vh * 0.9;
+  };
   for (const m of mine) {
     const t = m.target;
-    const bandOf = (tag?: string) => pr.band.push({ text: `${lineOf(m).text}${tag ? `（${tag}）` : ""}`, kind: m.ok ? "check" : "fail" });
+    const info = t.kind === "locator" ? infos.get(m) : undefined;
+    const bandOf = (tag?: string) => pr.band.push({ text: `${lineOf(m, info).text}${tag ? `（${tag}）` : ""}`, kind: m.ok ? "check" : "fail" });
     if (t.kind === "locator") {
       if (t.page !== page) { bandOf("別の画面で確認"); continue; }
-      const info = infos.get(m);
       const rects = (info?.rects ?? []).filter((r): r is Rect => !!r).filter(inShot).map((r) => ({ x: r.x + ox, y: r.y + oy, w: r.w, h: r.h }));
-      if (rects.length) { addFrame(rects, lineOf(m), optionsLine(info?.options)); continue; }
+      // 「表示されない」ことを確かめたあとに操作して、いまは表示されている: 確かめた時点の画面ではないので、枠は描かない
+      if (rects.length && !(t.negativeExistence && beforeOp(m))) {
+        if (wholeScreen(rects)) { bandOf("画面全体で確認"); continue; }
+        addFrame(rects, lineOf(m, info), optionsLine(info?.options));
+        continue;
+      }
       if (!m.ok) bandOf();
-      else if (t.negativeExistence) bandOf("画面に無いことを確認");
+      else if (t.negativeExistence) bandOf(beforeOp(m) ? undefined : "画面に無いことを確認");
       else if ((info?.rects ?? []).some((r) => r && !inShot(r))) bandOf("撮った範囲の外");
-      else bandOf("撮影の前の画面で確認");
+      else bandOf(beforeOp(m) ? undefined : "この画面になる前に確認");
       const o = optionsLine(info?.options);
       if (o) o.forEach((s) => pr.band.push({ text: `　${s}`, kind: "meta" }));
       continue;
@@ -581,11 +709,13 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
     if (hit && inShot(hit.rect)) { addFrame([{ x: hit.rect.x + ox, y: hit.rect.y + oy, w: hit.rect.w, h: hit.rect.h }], lineOf(m), optionsLine(hit.options)); continue; }
     // 開いていた画面の URL は、この画像の URL と同じなら書かない（下の「画面の URL」と重ねない）
     const shotUrl = urlText(safe(() => page.url()));
-    bandOf((t.how ?? "読み取った値で確認").replace(`（開いていた画面：${shotUrl}）`, ""));
+    const how = t.how?.replace(`（開いていた画面：${shotUrl}）`, "");
+    bandOf(how || undefined);
   }
   if (isMain) {
     for (const d of sm.dialogs) pr.band.unshift({ text: dialogLine(d), kind: "dialog" });
-    if (!sm.marks.length && sm.sceneText) pr.band.unshift({ text: cut(sm.sceneText, 400), kind: "scene" });
+    // 手順・期待結果の見出し（正本の文）は、確かめがあってもいつも書く（どの手順の画像かが分かるように）
+    if (sm.sceneText) pr.band.unshift({ text: cut(sm.sceneText, 400), kind: "scene" });
   }
   pr.band.push({ text: `画面の URL：${cut(urlText(safe(() => page.url())), 300)}`, kind: "meta" });
 }

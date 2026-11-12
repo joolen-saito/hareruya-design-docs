@@ -44,7 +44,7 @@ caseTest("IT-M05-27-025", async ({ page, browser, notes, step, expected, capture
   await step(1, async () => {
     await w.open();
     expect.soft(await w.検索店舗の店名(), "検索店舗が試験本店").toBe(A);
-    expect.soft(await w.登録ボタン.count(), "登録ボタンが表示されている（件数）").toBeGreaterThan(0);
+    expect.soft(await w.登録ボタン.count(), "登録ボタンが表示されている").toBeGreaterThan(0);
   });
   await step(2, async () => { await w.検索店舗の選択値を書き換える(店舗C); await capture("検索店舗の選択値を権限外店舗の店舗IDに書き換えた画面"); });
   await step(3, async () => {

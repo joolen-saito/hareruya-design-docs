@@ -29,7 +29,7 @@ caseTest("IT-F07-04-002", async ({ page, notes, step, expected }) => {
   const cb = e.日程チェック(id);
   await step(1, async () => { await e.申込確認を開く(id); });
   let 選択済み = false, 無効 = false;
-  await step(2, async () => { await expect(cb).toBeAttached(); 選択済み = await cb.isChecked(); 無効 = await cb.isDisabled(); });
+  await step(2, async () => { await expect(cb, "日程B1のチェック欄が申込確認画面にある").toBeAttached(); 選択済み = await cb.isChecked(); 無効 = await cb.isDisabled(); });
   await step(3, async () => {
     // 変更できない（無効の）チェック欄を、利用者が押そうとする（ラベルを押す）。押せなければ、押せなかったことを注記に残す
     await page.locator(`label[for="event-${id}"]`).click({ timeout: 3_000 }).catch(() => note("日程B1のチェック欄は無効で、押せなかった（操作を受け付けない）"));
@@ -49,11 +49,11 @@ caseTest("IT-F07-04-003", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await e.申込確認を開く(ids[0]); });
   let 別日程: string[] = [];
   await step(2, async () => {
-    await expect(e.日程チェック(ids[0])).toBeAttached();
+    await expect(e.日程チェック(ids[0]), "日程C1のチェック欄が申込確認画面にある").toBeAttached();
     別日程 = await page.locator('input[id^="alternative-event-"]').evaluateAll((os) => os.map((o) => (o as HTMLInputElement).value));
   });
   await expected(async () => {
-    expect.soft(別日程, "別日程の同イベントとして表示された日程（日程C2だけ）").toEqual([ids[1]]);
+    expect.soft(別日程, "別日程の同イベントとして、日程C2だけが表示される").toEqual([ids[1]]);
     for (const [i, 名] of [[2, "受付開始前の日程C3"], [3, "受付終了後の日程C4"], [4, "定員到達済みの日程C5"], [5, "申込済みの日程C6"]] as const) {
       expect.soft(別日程.includes(ids[i]), `${名}は表示されない`).toBe(false);
     }
@@ -140,10 +140,10 @@ caseTest("IT-F07-04-024", async ({ page, browser, notes, step, expected }) => {
 });
 
 /** 申込確定画面まで進む（申込確認 → 同意して支払いへ進む） */
-async function 確定画面まで進む(e: EventEntryPage, id: string): Promise<void> {
+async function 確定画面まで進む(e: EventEntryPage, id: string, 誰 = ""): Promise<void> {
   await e.申込確認を開く(id);
   await e.同意して支払いへ進む();
-  expect(await e.申込確定画面か(), "申込確定画面へ進んだ").toBe(true);
+  expect(await e.申込確定画面か(), `${誰}申込確定画面へ進んだ`).toBe(true);
 }
 
 caseTest("IT-F07-04-025", async ({ page, notes, step, expected }) => {
@@ -233,7 +233,7 @@ caseTest("IT-F07-04-036", async ({ page, browser, notes, step, expected }) => {
   const B = await 別のブラウザで会員としてログインする(browser, 会員("036B"));
   try {
     const a = new EventEntryPage(page), b = new EventEntryPage(B.page);
-    await step(1, async () => { await 確定画面まで進む(a, id); await 確定画面まで進む(b, id); });
+    await step(1, async () => { await 確定画面まで進む(a, id, "ブラウザAで"); await 確定画面まで進む(b, id, "ブラウザBで"); });
     let ra = 0, rb = 0;
     await step(2, async () => {
       const wa = a.申込登録の応答を待ち受ける(), wb = b.申込登録の応答を待ち受ける();
@@ -256,7 +256,7 @@ caseTest("IT-F07-04-037", async ({ page, browser, notes, step, expected }) => {
   const B = await 別のブラウザで会員としてログインする(browser, 会員("037B"));
   try {
     const a = new EventEntryPage(page), b = new EventEntryPage(B.page);
-    await step(1, async () => { await 確定画面まで進む(a, id); await 確定画面まで進む(b, id); });
+    await step(1, async () => { await 確定画面まで進む(a, id, "ブラウザAで"); await 確定画面まで進む(b, id, "ブラウザBで"); });
     await step(2, async () => {
       const wa = a.申込登録の応答を待ち受ける(), wb = b.申込登録の応答を待ち受ける();
       await Promise.all([a.申込するボタン.click({ timeout: 20_000 }), b.申込するボタン.click({ timeout: 20_000 })]);
@@ -382,7 +382,7 @@ function デッキ登録ボタン(n: string, 表示される: boolean): CaseBody
     await step(4, async () => { await expect(e.完了メッセージ, "申込完了画面").toBeVisible(); });
     await expected(async () => {
       // 完了画面の「イベント一覧へ戻る」が出ている（画面の描画が済んでいる）状態で数える
-      await expect.soft(e.イベント一覧に戻るボタン, "完了画面の描画が済んでいる").toBeVisible();
+      await expect.soft(e.イベント一覧に戻るボタン, "申込完了画面の「イベント一覧へ戻る」ボタンが表示されている（画面の表示が終わっている）").toBeVisible();
       expect.soft(await e.デッキ登録ボタン.count(), "デッキ登録のボタンの数").toBe(表示される ? 1 : 0);
     });
   };
@@ -506,7 +506,7 @@ caseTest("IT-F07-04-001", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await e.申込確認を開く(a); });
   let 選択済み = false, 選択カード = "", 別カード = "", 別数 = 0, 選択肢: string[] = [];
   await step(2, async () => {
-    await expect(e.日程チェック(a)).toBeAttached();
+    await expect(e.日程チェック(a), "申し込む日程のチェック欄が申込確認画面にある").toBeAttached();
     選択済み = await e.日程チェック(a).isChecked();
     選択カード = (await e.選択済みのカード(a).innerText()).replace(/\s+/g, " ");
     別数 = await page.locator(`#alternative-event-${b}`).count();
