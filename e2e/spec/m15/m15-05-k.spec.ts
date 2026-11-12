@@ -350,6 +350,8 @@ caseTest("IT-M15-05-137", async ({ page, step, expected, notes }) => {
     const info = await 情報欄(page);
     note(`更新前のデッキリスト詳細（HTTP ${st}）: デッキ名「${info["デッキ名"]}」・大会名「${info["大会名"]}」・成績「${info["成績"]}」`);
     expect.soft(info["デッキ名"], "更新前の情報欄のデッキ名").toBe(QM名("QM1505-002-デッキ旧"));
+    expect.soft(info["大会名"], "更新前の情報欄の大会名").toBe(QM名("QM1505-002-大会旧"));
+    expect.soft(info["成績"], "更新前の情報欄の成績").toContain(QM名("QM1505-002-成績旧"));
   });
   await step(2, async () => { await login(page, M1505_QM); });
   const e = await デッキIDで開く(page, step, id, 3);

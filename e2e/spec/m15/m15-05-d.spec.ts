@@ -434,7 +434,13 @@ caseTest("IT-M15-05-103", async ({ page, notes, step, expected, db }) => {
   await login(page);
   const id = デッキID("103", notes);
   await 編集画面を開く(page, step, `${語("103")}-デッキ`, id);
-  await step(3, async () => { await 削除を押す(page); });
+  await step(3, async () => {
+    // 前提②「デッキカードが2件ある」を削除の前に確かめる（カード名が引けずに0件で作られていると、削除後の0件が削除の効果を示さない）
+    const 前 = デッキに紐づくデッキカードの数(id);
+    note(`削除の前に、デッキ〔デッキID-M1505-103〕に紐づくデッキカードを数えた: ${前}件（前提は2件）`);
+    expect(前, "前提: 削除の前に、デッキに紐づくデッキカードが2件ある").toBe(2);
+    await 削除を押す(page);
+  });
   let 数 = -1;
   await step(4, async () => { 数 = デッキに紐づくデッキカードの数(id); });
   await expected(async () => { expect.soft(数, `削除したデッキ〔デッキID-M1505-103〕に紐づくデッキカードの数`).toBe(0); });

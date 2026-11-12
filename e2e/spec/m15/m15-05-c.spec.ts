@@ -129,8 +129,41 @@ caseTest("IT-M15-05-042", async ({ page, step, expected }) => {
   await step(3, async () => {
     await 入れる(page, { デッキ名: `${語("042")}-デッキ` });
     const 可 = await f(page, "Archetype").isEnabled();
-    if (!可) note("フォーマットを選ばないとアーキタイプの選択欄は無効のままで、「デッキ試験型丙」を選べない。選ばないまま次の手順へ進んだ");
-    else await f(page, "Archetype").selectOption({ label: 名("型丙") });
+    if (!可) {
+      // フォーマット未選択ではアーキタイプの欄が無効で、無効の欄は送られない（アーキタイプも未選択の検査になってしまう）。
+      // 開発者ツールで欄を有効にして選ぶのと同じ操作で、「デッキ試験型丙」を選んだ状態にしてから送る
+      const 選んだ = await f(page, "Archetype").evaluate((el, label) => {
+        const sel = el as HTMLSelectElement;
+        sel.disabled = false;
+        const all = Array.from(document.querySelectorAll<HTMLOptionElement>("#admin_deck_Archetype option, option[data-format-id]"));
+        let opt = Array.from(sel.options).find((o) => o.text.trim() === label);
+        if (!opt) {
+          // 画面の作りが、フォーマットに合わない選択肢を消している。元の選択肢（画面の読み込み時の写し）が無ければ、値の分からない選択肢は足せない
+          const src = all.find((o) => o.text.trim() === label);
+          if (src) { opt = src.cloneNode(true) as HTMLOptionElement; sel.appendChild(opt); }
+        }
+        if (!opt) return false;
+        sel.value = opt.value;
+        return sel.value !== "";
+      }, 名("型丙"));
+      if (!選んだ) {
+        // フォーマットを一度選んで値を知り、フォーマットを戻してから、欄を有効にして値を入れる
+        await f(page, "Format").selectOption({ label: 名("標準") });
+        const 値 = await f(page, "Archetype").locator("option").filter({ hasText: 名("型丙") }).first().getAttribute("value");
+        await f(page, "Format").selectOption({ value: "" });
+        await f(page, "Archetype").evaluate((el, v) => {
+          const sel = el as HTMLSelectElement;
+          sel.disabled = false;
+          if (!Array.from(sel.options).some((o) => o.value === v)) { const o = document.createElement("option"); o.value = v; o.text = "型丙"; sel.appendChild(o); }
+          sel.value = v;
+        }, 値 ?? "");
+      }
+      const 値 = await f(page, "Archetype").inputValue();
+      const 形 = await f(page, "Format").inputValue();
+      note(`フォーマットを選ばないとアーキタイプの選択欄は無効で「デッキ試験型丙」を選べないため、開発者ツールで欄を有効にして選ぶのと同じ操作で選んだ（アーキタイプの値 ${値 || "なし"}、フォーマットの値 ${形 || "未選択"}）`);
+      expect(値, "アーキタイプ「デッキ試験型丙」を選んだ状態（送る値がある）").not.toBe("");
+      expect(形, "フォーマットは未選択のまま").toBe("");
+    } else await f(page, "Archetype").selectOption({ label: 名("型丙") });
   });
   await step(4, async () => { await 新規登録を押す(page); });
   await step(5, async () => { r = await 検索して件数(page, `${語("042")}-デッキ`); });
@@ -293,7 +326,7 @@ caseTest("IT-M15-05-064", async ({ page, step, expected }) => {
     expect.soft(名前一覧, "検索結果のデッキ名").toEqual([`${語("064")}-デッキ`]);
     expect.soft(r.件数, "最終更新者が m1505_u064 のデッキの件数").toBe(1);
   });
-  note("最終更新者のアカウントは、前の実行の残りと混ざらないよう末尾に実行の印を付けて作った");
+  note("最終更新者のアカウントは決まった名前で使い回す。前の実行でこのアカウントが最終更新者になったデッキは、シードで試験管理者が開いて「更新」を押し、最終更新者を付け替えた（シードの報告に出る）");
 });
 
 caseTest("IT-M15-05-065", async ({ page, notes, step, expected }) => {
@@ -322,5 +355,5 @@ caseTest("IT-M15-05-065", async ({ page, notes, step, expected }) => {
     expect.soft(名前一覧, "検索結果のデッキ名").toEqual([`${語("065")}-デッキ`]);
     expect.soft(r.件数, "最終更新者が m1505_u065 のデッキの件数").toBe(1);
   });
-  note("最終更新者のアカウントは、前の実行の残りと混ざらないよう末尾に実行の印を付けて作った");
+  note("最終更新者のアカウントは決まった名前で使い回す。前の実行でこのアカウントが最終更新者になったデッキは、シードで試験管理者が開いて「更新」を押し、最終更新者を付け替えた（シードの報告に出る）");
 });
