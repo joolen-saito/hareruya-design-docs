@@ -43,9 +43,28 @@ async function 既定の絞り込みを外す(search: ProductSearchPage): Promis
   }
 }
 
-/** タグ登録/編集画面の一覧で、名称（日または英）がちょうど 名称 のタグのID（1件のはず） */
+/**
+ * 本店TOPの欄が使うタグのID（アプリの決め打ち。src/Eccube/Entity/Tag.php の定数）。
+ *   最新入荷アイテム = NEW_ITEMS_ID(1)（Service/Block/NewItemsBlockPayloadBuilder.php。英語の Trending Now だけは追加システム設定の slider_en_only_tag_id）
+ *   補充しました = RECOMMEND_ID(2)（RestockedBlockPayloadBuilder.php）・値下げ = PRICE_DOWN_ID(4)（PriceDownBlockPayloadBuilder.php）
+ *   SALE開催中 = SALE_ID(8)（SaleBlockPayloadBuilder.php・Controller/Block/SaleTwoRowController.php）
+ * 開発環境には同じ名称のタグが2行ずつある（例: ID 1 と 50000001 がどちらも「最新入荷アイテム」）。名称で1件に決めず、欄が使う方のIDを使う。
+ * 正本の「セール」タグは、名称が「セール」のタグが無い（SALE開催中の欄は ID 8 のタグを出す）。欄が使う ID 8 を「セール」タグとして読み替える。
+ */
+const 欄が使うタグID: Partial<Record<string, string>> = { [固定タグ.最新入荷]: "1", [固定タグ.補充]: "2", [固定タグ.値下げ]: "4", [固定タグ.セール]: "8" };
+
+/** 本店TOPの欄が使うタグのID。決め打ちのIDが無いタグ（Trending Now）は、タグ登録/編集画面の一覧で名称（日または英）がちょうど 名称 のタグ（1件のはず） */
 export async function タグIDを読む(page: Page, 名称: string): Promise<string> {
-  const rows = (await allTagRows(page)).filter((r) => r.名称日 === 名称 || r.名称英 === 名称);
+  const all = await allTagRows(page);
+  const 決め打ち = 欄が使うタグID[名称];
+  if (決め打ち) {
+    const row = all.find((r) => r.ID === 決め打ち);
+    if (!row) throw new Error(`タグ登録の一覧に、本店TOPの欄が使うタグ（ID ${決め打ち}・正本の「${名称}」）が無い`);
+    // セール（ID 8）は名称が「セール」でないため、名称は比べない（読み替え）。ほかは名称も合うことを確かめる
+    if (名称 !== 固定タグ.セール && row.名称日 !== 名称) throw new Error(`タグ登録の一覧で、本店TOPの欄が使うタグ ID ${決め打ち} の名称が「${row.名称日}」（「${名称}」のはず）`);
+    return row.ID;
+  }
+  const rows = all.filter((r) => r.名称日 === 名称 || r.名称英 === 名称);
   if (rows.length !== 1) throw new Error(`タグ登録の一覧に、名称が「${名称}」のタグが ${rows.length} 件ある（1件のはず）`);
   return rows[0].ID;
 }
