@@ -5,7 +5,7 @@
  * - カード商品CSV登録（画面の雛形の見出しで行を組み、「CSVファイルをアップロード」→確認モーダルの「確定」）
  * - 商品マスター(検索結果)で商品名から商品IDを読む／商品IDで検索して0件を確かめる
  * - 商品規格登録編集（商品コード・買取価格・代表画像を入れて「商品規格を登録」／「商品規格を削除」）
- * - 単体カード（管理画面の最上位カテゴリ「シングルカード」）配下のカテゴリのID、登録済みの割引率のID
+ * - 単体カード（カテゴリ「シングルカード」。手元は最上位、開発環境はセットの下）配下のカテゴリのID、登録済みの割引率のID
  * - ページ管理で査定例ページがあることの確かめ
  *
  * 画面の作り（アプリの実ソースで確かめた）:
@@ -208,12 +208,38 @@ export async function 商品IDで公開状態すべてを検索した件数(page
   return m ? Number(m[1]) : 0;
 }
 
-/** 管理画面の最上位カテゴリ「シングルカード」（シード表の「単体カード」）の配下の、先頭のカテゴリのID */
-export async function 単体カード配下のカテゴリID(page: Page): Promise<{ id: string; 名称: string }> {
+/**
+ * シード表の「単体カード」にあたる、名称（日）が「シングルカード」のカテゴリ。
+ * 手元（アプリの初期データ）は最上位に「シングルカード」（ID 1）があるが、開発環境のカテゴリツリーは最上位が「最新セット」「スタンダード」…
+ * （セット別）で、「シングルカード」は各セットの下にある（2026-11-13 の F05-04 の事前準備で、最上位に0件だった）。
+ * 最上位に1件あればそれを、無ければ商品マスターの検索欄のカテゴリの選択肢で、先頭の「シングルカード」を使う（読むだけ。カテゴリは書き換えない）。
+ */
+export async function シングルカードのカテゴリ(page: Page): Promise<{ id: string; 名称: string; 最上位: boolean }> {
   const category = new CategoryPage(page);
   await category.openTop();
-  const top = await category.idOf("シングルカード");
-  await category.openChildrenOf(top);
+  const top = (await category.rowValues()).filter((r) => r.nameJp === "シングルカード");
+  if (top.length > 1) throw new Error(`最上位のカテゴリに「シングルカード」が ${top.length} 件ある（1件のはず）`);
+  if (top.length === 1) return { id: top[0].id, 名称: "シングルカード", 最上位: true };
+  const search = new ProductSearchPage(page);
+  await search.open();
+  const opts = await page.locator("select#admin_search_product_category_id option").evaluateAll((os) =>
+    os.map((o) => ({ value: (o as HTMLOptionElement).value, label: o.textContent ?? "" })));
+  const depth = (label: string): number => (/^[\s　]*/.exec(label)?.[0].length ?? 0);
+  const i = opts.findIndex((o) => /^\d+$/.test(o.value) && o.label.trim() === "シングルカード");
+  if (i < 0) throw new Error("カテゴリに「シングルカード」が無い（最上位にも、商品マスターの検索欄のカテゴリの選択肢にも無い）");
+  const parent = opts.slice(0, i).reverse().find((o) => depth(o.label) < depth(opts[i].label));
+  return { id: opts[i].value, 名称: parent ? `${parent.label.trim()}＞シングルカード` : "シングルカード", 最上位: false };
+}
+
+/**
+ * シード表の「単体カード配下のカテゴリ」のID。
+ * 最上位に「シングルカード」があれば（手元）その配下の先頭のカテゴリ、無ければ（開発環境）セットの下の「シングルカード」そのもの。
+ */
+export async function 単体カード配下のカテゴリID(page: Page): Promise<{ id: string; 名称: string }> {
+  const single = await シングルカードのカテゴリ(page);
+  if (!single.最上位) return { id: single.id, 名称: single.名称 };
+  const category = new CategoryPage(page);
+  await category.openChildrenOf(single.id);
   const rows = await category.rowValues();
   if (rows.length === 0 || !/^\d+$/.test(rows[0].id)) throw new Error("「シングルカード」の配下にカテゴリが無い");
   return { id: rows[0].id, 名称: rows[0].nameJp };

@@ -16,9 +16,17 @@ export type FrontMember = { 姓: string; 名: string; セイ: string; メイ: st
  * そのほかの必須項目（生年月日・住所・電話番号）は登録できる任意の値を入れる。
  */
 export async function registerFrontMember(page: Page, v: FrontMember): Promise<void> {
-  await page.goto(`${BASE_URL}/ja/entry`);
-  await page.waitForLoadState("load");
   const form = page.locator("form#entry_form");
+  // 開発環境では会員登録の画面が 502・500 を返すことがあり、そのまま入力欄を待つと（シードのブラウザには操作の時間切れが無いので）
+  // 試験の時間切れ（30分）まで止まっていた（2026-11-12 の IT-F06-06-006・020・025）。5xx は少し置いて開き直し、入力欄は60秒で見切る
+  let res: Awaited<ReturnType<Page["goto"]>> = null;
+  for (let i = 1; i <= 3; i++) {
+    res = await page.goto(`${BASE_URL}/ja/entry`, { timeout: 120_000 }).catch(() => null);
+    if (res && res.status() < 500) break;
+    if (i < 3) await page.waitForTimeout(15_000);
+  }
+  await page.waitForLoadState("load");
+  await expect(form, `会員登録の画面（/ja/entry・応答 ${res?.status() ?? "なし"}）の入力欄`).toBeVisible({ timeout: 60_000 });
   const f = (name: string) => form.locator(`[name="entry[${name}]"]`);
   await f("name][name01").fill(v.姓);
   await f("name][name02").fill(v.名);

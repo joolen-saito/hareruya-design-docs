@@ -110,7 +110,7 @@ async function 共通の値(browser: Browser, seedId: string): Promise<共通> {
     };
   });
   common = { 本店, 登録者, 承認者, ...v };
-  issue(`単体カードのカテゴリは「シングルカード」配下の先頭「${common.単体カードのカテゴリ.名称}」（ID ${common.単体カードのカテゴリ.id}）、`
+  issue(`単体カードのカテゴリは「${common.単体カードのカテゴリ.名称}」（ID ${common.単体カードのカテゴリ.id}）、`
     + `割引率は「${common.割引率.名称}」（ID ${common.割引率.id}）、在庫の登録者・承認者は本店のシステム管理者「${登録者.名前}」「${承認者.名前}」を使った（シード表は値を定めない）`);
   return common;
 }
