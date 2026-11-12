@@ -44,5 +44,9 @@ caseTest("IT-M14-08-047", async ({ page, notes, step, expected }) => {
   });
   await step(7, async () => { await menu.開く(); });
   await step(8, async () => { await menu.メニューを押す(); 削除後 = await menu.選択肢(); });
-  await expected(async () => { expect.soft(削除後.includes(名), "削除したカードセットが選択肢に含まれない（含まれるのは不合格）").toBe(false); });
+  await expected(async () => {
+    // メニューが読み込めず選択肢が空のときに「含まれない」で合格にしない（見出しの行のほかに、ほかのカードセットの選択肢が出ていること）
+    expect.soft(削除後.length, "削除後: カードセット選択メニューの選択肢が読み込まれている（見出しのほかに選択肢がある）").toBeGreaterThan(1);
+    expect.soft(削除後.includes(名), "削除したカードセットが選択肢に含まれない（含まれるのは不合格）").toBe(false);
+  });
 });

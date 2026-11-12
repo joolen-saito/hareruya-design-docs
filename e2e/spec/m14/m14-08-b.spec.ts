@@ -429,6 +429,7 @@ caseTest("IT-M14-08-039", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先（カードセット一覧）").toMatch(/\/cardset(\/page\/\d+)?$/);
+    expect.soft(await page.locator("#page_count_pulldown").count(), "カードセット一覧の表示件数の選択欄").toBe(1);
   });
 });
 
