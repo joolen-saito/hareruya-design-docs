@@ -1,6 +1,6 @@
 /** メンバー管理・メンバー登録（メニュー「システム設定」→「メンバー管理」） */
 import { expect, Page } from "@playwright/test";
-import { 名前のメンバーID } from "../../db/member";
+import { 管理者ID as ログインIDの管理者ID, 名前のメンバーID } from "../../db/member";
 import { available as dbAvailable } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
@@ -98,9 +98,28 @@ export async function changeMemberAuthority(page: Page, 管理者ID: string, 権
   await expectSaved(page, `管理者ID ${管理者ID} の権限の変更（「${now}」→「${権限}」）`);
 }
 
-/** あれば内容を確かめて使い、無ければ登録する */
+/**
+ * ログインIDのメンバーの管理者IDを読む。無ければ null。ログインIDはメンバーの間で重ならない（登録画面が重複を受け付けない）。
+ * 名前は重なりうる（開発環境には、ほかの方の試験や前の実行の「試験 太郎」などが複数いる。2026-11-13 に M10-08 の準備が名前で決められず止まった）ので、
+ * E2E が作るメンバーは、名前でなくログインIDで1人に決める。
+ * DB を使えない環境では、一覧で名前の行を探し、その中からメンバー編集画面のログインIDが一致するものを選ぶ。
+ */
+export async function findMemberIdByLoginId(page: Page, ログインID: string, 名前: string): Promise<string | null> {
+  if (dbAvailable) return ログインIDの管理者ID(ログインID);
+  const res = await page.goto(adminUrl("/setting/system/member"));
+  if (!res || !res.ok()) throw new Error(`メンバー一覧を開けない（応答 ${res?.status() ?? "なし"}）。ログインID「${ログインID}」のメンバーがいるかを確かめられない`);
+  const rows = page.locator('tr[id^="ex-member-"]').filter({ has: page.locator("td").first().getByText(名前, { exact: true }) });
+  const ids = (await rows.evaluateAll((trs) => trs.map((tr) => tr.id))).map((id) => id.replace("ex-member-", ""));
+  for (const id of ids) {
+    await page.goto(adminUrl(`/setting/system/member/${id}/edit`));
+    if ((await page.locator('[name="admin_member[login_id]"]').inputValue()) === ログインID) return id;
+  }
+  return null;
+}
+
+/** あれば内容を確かめて使い、無ければ登録する。あるかどうかは、名前でなくログインIDで決める（名前は重なりうる） */
 export async function ensureMember(page: Page, v: MemberInput): Promise<string> {
-  const found = await findMemberId(page, v.名前);
+  const found = await findMemberIdByLoginId(page, v.ログインID, v.名前);
   if (!found) return createMember(page, v);
   await expectMember(page, found, v);
   return found;
