@@ -7,6 +7,7 @@
  * 実装しないケース:
  * - 保管先に大量の画像が要るもの: 003・004（バナー用フォルダ直下に2001件。画面に店舗を選ばないアップロードが無く、直下を空にすることもできない）
  */
+import fs from "node:fs";
 import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
@@ -40,6 +41,33 @@ async function 中身の種別(page: Page, url: string): Promise<画像の種別
   return 画像の種別を見る(await res.body());
 }
 
+type 結果 = Awaited<ReturnType<TopBannerPage["アップロードを押す"]>>;
+
+/** 追加された画像のうち、中身が選んだファイルとバイト単位で同じもの（同じ試験店舗へほかのケースが並べて上げた画像と見分ける） */
+async function 同じ中身の画像(page: Page, urls: string[], file: string): Promise<string[]> {
+  const want = fs.readFileSync(file);
+  const out: string[] = [];
+  for (const u of urls) {
+    const res = await page.context().request.get(u).catch(() => null);
+    if (res && res.ok() && Buffer.from(await res.body()).equals(want)) out.push(u);
+  }
+  return out;
+}
+
+/** アップロードが通ったこと（転送の応答 303 と「アップロードしました」） */
+function 通ったことを確かめる(r: 結果 | undefined, 何を: string): void {
+  expect.soft(r?.送った, `${何を}: 要求を送った`).toBe(true);
+  expect.soft(r?.応答, `${何を}: アップロードが受け付けられて転送される（応答 303）`).toBe(303);
+  expect.soft((r?.成功 ?? []).join(" "), `${何を}: 「アップロードしました」の表示`).toContain("アップロードしました");
+}
+
+/** アップロードがはじかれたこと（送ったが、転送されずに出し直され、「アップロードしました」が出ない） */
+function はじかれたことを確かめる(r: 結果 | undefined, 何を: string): void {
+  expect.soft(r?.送った, `${何を}: 要求を送った`).toBe(true);
+  expect.soft(r?.応答, `${何を}: 転送されずに画面が出し直される（応答 303 でない）`).not.toBe(303);
+  expect.soft(r?.成功 ?? [], `${何を}: 「アップロードしました」が出ない`).toEqual([]);
+}
+
 const 確認の注記 = "「削除」を押すと確認ポップアップが出る。押す操作と OK は、次の手順の1回の操作で行った";
 
 // ---- 002 店舗を指定して開く ----
@@ -63,16 +91,24 @@ caseTest("IT-M16-01-027", async ({ page, step, expected }) => {
   let 後: string[] = [];
   await step(1, async () => { await p.開く(); await p.絞り込みを選ぶ(店舗A.店名); });
   await step(2, async () => { 前 = await p.画像のURL(); note(`店舗Aの画像件数: ${前.length}`); });
+  let r: 結果 | undefined;
+  let 自分の: string[] = [];
   await step(3, async () => {
     await p.アップロード欄の店舗を選ぶ(店舗A.店名);
     await p.ファイルを選ぶ(入力ファイル("m1602-520000.png"));
-    結果の注記("アップロード", await p.アップロードを押す());
+    r = await p.アップロードを押す();
+    結果の注記("アップロード", r);
   });
-  await step(4, async () => { await p.読み込みを待つ(); 後 = await p.画像のURL(); });
+  await step(4, async () => {
+    await p.読み込みを待つ(); 後 = await p.画像のURL();
+    自分の = await 同じ中身の画像(page, 追加分(前, 後), 入力ファイル("m1602-520000.png"));
+    note(`追加された画像 ${追加分(前, 後).length}件のうち、中身が 520000 バイトの limit.png と同じもの: ${自分の.join("、") || "なし"}（同じ試験店舗へほかのケースが上げた画像と見分けるため、中身で数えた）`);
+  });
   await expected(async () => {
-    const 追加 = 追加分(前, 後);
-    expect.soft(追加.length, "店舗Aの画像一覧に追加された画像の数").toBe(1);
-    expect.soft(追加.every((u) => /\.(png|gif|jpe?g)$/i.test(URLのパス(u))), "追加された画像のファイル名が拡張子付き").toBe(true);
+    通ったことを確かめる(r, "520000バイトの画像のアップロード");
+    expect.soft(fs.statSync(入力ファイル("m1602-520000.png")).size, "選んだファイルの大きさ（520000バイト）").toBe(520000);
+    expect.soft(自分の.length, "店舗Aの画像一覧に追加された、選んだ 520000 バイトの画像の数").toBe(1);
+    expect.soft(自分の.every((u) => /\.(png|gif|jpe?g)$/i.test(URLのパス(u))), "追加された画像のファイル名が拡張子付き").toBe(true);
   });
 });
 
@@ -84,11 +120,15 @@ caseTest("IT-M16-01-032", async ({ page, step, expected }) => {
   let 前: string[] = [];
   let 後: string[] = [];
   const 種別: string[] = [];
+  const 結果たち: { name: string; r: 結果 }[] = [];
   const 送る = async (name: string) => {
     await p.アップロード欄の店舗を選ぶ(店舗A.店名);
     await p.ファイルを選ぶ(入力ファイル(name));
-    結果の注記(`「${name}」のアップロード`, await p.アップロードを押す());
+    const r = await p.アップロードを押す();
+    結果たち.push({ name, r });
+    結果の注記(`「${name}」のアップロード`, r);
   };
+  const 自分の: { name: string; urls: string[] }[] = [];
   await step(1, async () => { await p.開く(); await p.絞り込みを選ぶ(店舗A.店名); });
   await step(2, async () => { 前 = await p.画像のURL(); note(`店舗Aの画像件数: ${前.length}`); });
   await step(3, async () => { await 送る("m1602-valid.gif"); });
@@ -96,13 +136,19 @@ caseTest("IT-M16-01-032", async ({ page, step, expected }) => {
   await step(5, async () => { await 送る("m1602-valid.png"); });
   await step(6, async () => {
     後 = await p.画像のURL();
-    for (const u of 追加分(前, 後)) 種別.push(await 中身の種別(page, u));
+    for (const name of ["m1602-valid.gif", "m1602-valid.jpeg", "m1602-valid.png"]) 自分の.push({ name, urls: await 同じ中身の画像(page, 追加分(前, 後), 入力ファイル(name)) });
+    for (const u of 自分の.flatMap((x) => x.urls)) 種別.push(await 中身の種別(page, u));
+    note(`追加された画像のうち、中身が選んだファイルと同じもの: ${自分の.map((x) => `${x.name}→${x.urls.join("、") || "なし"}`).join("／")}（同じ試験店舗へほかのケースが上げた画像と見分けるため、中身で数えた）`);
   });
   await expected(async () => {
-    const 追加 = 追加分(前, 後);
-    expect.soft(追加.length, "店舗Aの画像一覧に追加された画像の数").toBe(3);
-    expect.soft(追加.every((u) => /\.(png|gif|jpe?g)$/i.test(URLのパス(u))), "追加された画像のファイル名が拡張子付き").toBe(true);
-    expect.soft([...種別].sort().join("・"), "追加された画像の中身の種別（GIF・JPEG・PNG）").toBe("GIF・JPEG・PNG");
+    for (const { name, r } of 結果たち) 通ったことを確かめる(r, `「${name}」のアップロード`);
+    const 拡張子 = { "m1602-valid.gif": /\.gif$/i, "m1602-valid.jpeg": /\.jpe?g$/i, "m1602-valid.png": /\.png$/i } as Record<string, RegExp>;
+    for (const { name, urls } of 自分の) {
+      expect.soft(urls.length, `店舗Aの画像一覧に追加された「${name}」と同じ中身の画像の数`).toBe(1);
+      expect.soft(urls.every((u) => 拡張子[name].test(URLのパス(u))), `「${name}」の画像のファイル名が、中身の種別に合う拡張子付き`).toBe(true);
+    }
+    expect.soft(自分の.reduce((a, x) => a + x.urls.length, 0), "店舗Aの画像一覧に追加された、選んだ3ファイルの画像の数（合計3件）").toBe(3);
+    expect.soft([...種別].sort().join("・"), "追加された（選んだ3ファイルの）画像の中身の種別（GIF・JPEG・PNG）").toBe("GIF・JPEG・PNG");
   });
 });
 
@@ -143,33 +189,46 @@ caseTest("IT-M16-01-035", async ({ page, step, expected }) => {
     前 = await p.画像のURL();
     note(`店舗Aの画像件数: ${前.length}`);
   });
+  let r: 結果 | undefined;
+  let 自分の: string[] = [];
   await step(3, async () => {
     await p.アップロード欄の店舗を選ぶ(店舗A.店名);
     await p.ファイルを選ぶ(入力ファイル("m1602-valid.png"));
-    結果の注記("アップロード", await p.アップロードを押す());
+    r = await p.アップロードを押す();
+    結果の注記("アップロード", r);
   });
   await step(4, async () => {
     await p.開く();
     await p.絞り込みを選ぶ(店舗A.店名);
     後 = await p.画像のURL();
-    note(`アップロードのあとの店舗Aの画像件数: ${後.length}`);
+    自分の = await 同じ中身の画像(page, 追加分(前, 後), 入力ファイル("m1602-valid.png"));
+    note(`アップロードのあとの店舗Aの画像件数: ${後.length}（増えた画像 ${追加分(前, 後).length}件。うち選んだ valid.png と同じ中身: ${自分の.length}件。同じ試験店舗へはほかのケースも同じ画像を上げるので、増えた分は注記に残し、はじかれたことは画面の応答でも確かめた）`);
   });
   await expected(async () => {
-    expect.soft(後.length, "店舗Aの画像件数が増加しない（アップロード前の件数以下）").toBeLessThanOrEqual(前.length);
+    // 件数の比較だけでは、同じ時間にほかのケースが同じ試験店舗の画像を消すと増加が打ち消される。アップロードがはじかれたことも確かめる
+    はじかれたことを確かめる(r, "編集権限の無い店舗Aへのアップロード");
+    expect.soft(追加分(前, 後), "店舗Aの画像一覧に増えた画像（増加しない）").toEqual([]);
   });
 });
 
 caseTest("IT-M16-01-036", async ({ page, step, expected }) => {
   const p = await 開く(page, M1601_NOEDIT);
   let 画像設定画面 = false;
+  let r: 結果 | undefined;
+  let 印 = "";
   await step(1, async () => { await p.開く(); });
   await step(2, async () => {
     await p.アップロード欄の店舗を選ぶ(店舗A.店名);
     await p.ファイルを選ぶ(入力ファイル("m1602-valid.png"));
-    結果の注記("アップロード", await p.アップロードを押す());
+    r = await p.アップロードを押す();
+    結果の注記("アップロード", r);
     画像設定画面 = await p.画像設定画面か();
+    印 = p.位置の印();
   });
   await expected(async () => {
+    // アップロードが通っても同じトップバナー管理画面（店舗の絞り込み・#upload_wrap）へ移るため、はじかれて出し直されたことも確かめる
+    はじかれたことを確かめる(r, "編集権限の無い店舗Aへのアップロード");
+    expect.soft(印, "アップロード完了の移り先（#upload_wrap）へ移っていない").not.toBe("#upload_wrap");
     expect.soft(画像設定画面, "トップバナー管理画面に留まっている").toBe(true);
   });
 });
@@ -436,13 +495,23 @@ caseTest("IT-M16-01-010", async ({ page, step, expected }) => {
   let 一覧: string[] = [];
   await step(1, async () => { await p.開く(); await p.絞り込みを選ぶ(店舗A.店名); });
   await step(2, async () => { await s.行に入れる(1, { 画像URL: 長いURL(256) }); });
-  await step(3, async () => { 設定の注記(await s.設定を押す()); });
+  let 入力エラーの数 = -1, 成功の数 = -1;
+  await step(3, async () => {
+    const r = await s.設定を押す();
+    設定の注記(r);
+    入力エラーの数 = r.エラー.length;
+    成功の数 = r.成功.length;
+  });
   await step(4, async () => {
     await p.読み込みを待つ();
     一覧 = await p.画像のURL();
     note(`再表示された画像一覧: ${一覧.length}件（「アップロードした店舗」の表示: ${await p.絞り込みの値()}）。正本の m1601c010-store.png は準備で店舗Aへアップロードした ${店舗の画像} にあたる。バナー用フォルダ直下の m1601c010-root.png は画面から置けないので置いていない`);
   });
   await expected(async () => {
+    // 入力エラーで出し直された画面であることを確かめる（保存されて移った画面の一覧を見て合格にしない）
+    expect.soft(入力エラーの数, "画像URLの入力エラーの表示").toBeGreaterThan(0);
+    expect.soft(成功の数, "保存の成功の表示が出ない").toBe(0);
+    note("正本の「バナー用フォルダ直下のファイルが表示されること」の側は、直下へ画面から画像を置けないので確かめていない（表示されないことの側だけを確かめた）");
     expect.soft(一覧, "店舗Aのファイルが画像一覧に表示されない").not.toContain(店舗の画像);
     expect.soft(一覧.filter((u) => !/\/banner\/top\/[^/]+$/.test(URLのパス(u))), "画像一覧のうち、バナー用フォルダ直下でないファイル").toEqual([]);
   });
@@ -677,14 +746,18 @@ caseTest("IT-M16-01-033", async ({ page, step, expected }) => {
   let 一: ReturnType<typeof DBの行> = null;
   let 二: ReturnType<typeof DBの行> = null;
   await step(1, async () => { await p.開く(); });
+  let r: 結果 | undefined;
   await step(2, async () => {
     await p.アップロード欄の店舗を選ぶ(店舗A.店名);
     await p.ファイルを選ぶ(入力ファイル("m1602-valid.png"));
-    結果の注記("アップロード", await p.アップロードを押す());
+    r = await p.アップロードを押す();
+    結果の注記("アップロード", r);
     note("正本の「店舗Aのフォルダは0件」は、E2E の試験店舗の前の実行の画像を消していない（期待結果はバナーの値だけを見る）");
   });
   await step(3, async () => { 一 = DBの行(1); 二 = DBの行(2); });
   await expected(async () => {
+    // アップロードが失敗していればバナーは当然そのままなので、アップロードが通ったことも確かめる
+    通ったことを確かめる(r, "店舗Aへの valid.png のアップロード");
     expect.soft(一, "DBのID 1（画像URL・リンク先URL・表示タイプ・言語・画像alt属性が保存前の値のまま）").toEqual(期待の行(値[1]));
     expect.soft(二, "DBのID 2（画像URL・リンク先URL・表示タイプ・言語・画像alt属性が保存前の値のまま）").toEqual(期待の行(値[2]));
   });
