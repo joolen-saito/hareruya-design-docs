@@ -7,6 +7,7 @@ import { expect, caseTest } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
+import { 上部のメッセージ } from "../../pages/admin/m15_02_deck_csv_export";
 import { M1502_ADMIN } from "../../seeds/m15-02";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -110,8 +111,9 @@ caseTest("IT-M15-02-006", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 検索(page, [id]); });
   await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.evaluate(画面からの強制送信)]); });
   await expected(async () => {
-    expect.soft((await 画面の文言(page)).length > 0, "管理画面上部のエラー表示").toBe(true);
-    expect.soft(await page.locator(".alert-danger").count(), "エラー（赤い帯）の数").toBeGreaterThan(0);
+    // デバッグモードの帯（赤い帯）は除いて数える（その帯だけで通らないように）
+    const m = await 上部のメッセージ(page);
+    expect.soft(m.エラー.length, `管理画面上部のエラー表示（${m.エラー.join(" / ")}）`).toBeGreaterThan(0);
     expect.soft(一覧の画面(page), "デッキ検索・一覧画面へ戻った").toBe(true);
   });
 });
@@ -164,7 +166,9 @@ caseTest("IT-M15-02-017", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await page.locator("#csv_export_token_value").evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
   await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l!.CSV出力.click()]); });
   await expected(async () => {
-    expect.soft(await page.locator(".alert-danger").count(), "管理画面上部のエラー（赤い帯）の数").toBeGreaterThan(0);
+    // デバッグモードの帯（赤い帯）は除いて数える（その帯だけで通らないように）
+    const m = await 上部のメッセージ(page);
+    expect.soft(m.エラー.length, `管理画面上部のエラー表示（${m.エラー.join(" / ")}）`).toBeGreaterThan(0);
     expect.soft(一覧の画面(page), "デッキ検索・一覧画面へ遷移した").toBe(true);
   });
 });
