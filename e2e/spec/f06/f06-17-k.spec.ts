@@ -121,9 +121,15 @@ caseTest("IT-F06-17-012", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     expect(await 送信先のイベント詳細IDを書き換える(d, "61749012"), "書き換えたフォームの送信先").toBe("/ja/deckentry/61749012/update");
   });
-  await step(3, async () => { await 入力する(d, `1 ${名日.A}`, `1 ${名日.B}`); await 提出する(d); note(`送信後の画面のアドレス: ${d.path}`); });
+  let sent = false;
+  await step(3, async () => { await 入力する(d, `1 ${名日.A}`, `1 ${名日.B}`); sent = (await d.提出する()).sent; note(`送信後の画面のアドレス: ${d.path}${sent ? "" : "（送信されなかった）"}`); });
   await step(4, async () => { n = 日程のデッキ件数("61749012"); });
-  await expected(async () => { expect.soft(n, "イベント詳細ID 61749012 のデッキの件数").toBe(0); });
+  await expected(async () => {
+    // 「登録されない」を、送信されなかっただけで合格にしない。書き換えた送信先へ送られたことも見る
+    expect.soft(sent, "送信された（画面が移った）").toBe(true);
+    expect.soft(d.path, "送信先の画面のアドレス（書き換えたイベント詳細ID）").toBe("/ja/deckentry/61749012/update");
+    expect.soft(n, "イベント詳細ID 61749012 のデッキの件数").toBe(0);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -154,6 +160,9 @@ caseTest("IT-F06-17-026", async ({ page, step, expected }) => {
     note(`開いたときの応答は ${status}`);
     expect.soft(await c.完了画面である(), "デッキ登録完了画面が表示されているか").toBe(false);
     expect.soft(await c.見出し.count(), "デッキ登録完了画面の見出しの数").toBe(0);
+    // 画面が開けなかった（ログインが切れた・通信の誤り）だけで合格にしない。画面は「見つからない」（404）を返す
+    expect.soft(new URL(page.url()).pathname, "会員ログイン画面へ戻されていない（ログインしたまま開いた）").not.toMatch(/\/mypage\/login$/);
+    expect.soft(status, "応答の状態（見つからない）").toBe(404);
   });
 });
 
@@ -166,6 +175,9 @@ caseTest("IT-F06-17-028", async ({ page, notes, step, expected }) => {
     note(`開いたときの応答は ${status}`);
     expect.soft(await c.完了画面である(), "デッキ登録完了画面が表示されているか").toBe(false);
     expect.soft(await c.見出し.count(), "デッキ登録完了画面の見出しの数").toBe(0);
+    // 画面が開けなかった（ログインが切れた・通信の誤り）だけで合格にしない。画面は「見つからない」（404）を返す
+    expect.soft(new URL(page.url()).pathname, "会員ログイン画面へ戻されていない（ログインしたまま開いた）").not.toMatch(/\/mypage\/login$/);
+    expect.soft(status, "応答の状態（見つからない）").toBe(404);
   });
 });
 
