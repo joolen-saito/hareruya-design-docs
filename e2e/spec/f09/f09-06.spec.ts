@@ -2,9 +2,10 @@
  * F09-06 デッキリスト詳細（フロント・デッキ検索）。正本: cases/F09-06_test_cases.tsv
  *
  * 実装しないケース（理由）:
- * - 026・027: 手順の中で、DBの画像の候補の特殊セットを書き換える（DB への書き込み）
  * - 029: デッキのフォーマットを未設定にする準備をDBへ直接行う（デッキ編集画面ではフォーマットが必須）
  * - 051・054・063・064: 旧デッキIDをDBへ直接設定する準備（画面で指定できない）
+ *
+ * 026・027 は、手順の「DBで候補Wの特殊セットを更新する」を管理画面のカードセット管理の編集に読み替えて実装した（下の キャッシュ()）。
  *
  * どのケースも、シード表の「敗数『未設定』をDBへ直接設定する」は行わずに作ったデッキで確かめる（seeds/f09-06.ts の冒頭。判定は条件付き）。
  * 決め打ちの名前（デッキ名・カード名など）は実行の印つきの値（seeds/f09-06.ts の N()）で読む。
@@ -15,7 +16,9 @@ import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { DeckShowPage, 一括購入のカードリスト, 検索条件の選択, 結果のデッキID } from "../../pages/front/f09_06_deck_show";
 import { 情報欄 } from "../../pages/front/m15_05_deck_show";
 import { DeckSearchModal } from "../../pages/front/f09_01_deck_top";
-import { 画像のファイル名 } from "../../pages/admin/f09_06_setup";
+import { カードセットの特殊セットフラグを変える, 画像のファイル名 } from "../../pages/admin/f09_06_setup";
+import { SETUP_ADMIN } from "../../config/env";
+import { withAdminSession } from "../../lib/session";
 import { 行数と更新日時 } from "../../db/f09_06";
 import { アリーナ対応, N } from "../../seeds/f09-06";
 import "../../seeds/f09-06";
@@ -269,6 +272,64 @@ caseTest("IT-F09-06-065", async (ctx) => {
     expect.soft(名, "言語が英語の候補の画像（使われない）").not.toBe("f0906-065-x");
   });
 });
+
+/**
+ * 026・027: 画像の選択結果のキャッシュ（保持600秒）。手順1で開いてから、決めた秒数だけ待って開き直す。
+ * 手順2の「DBで候補Wの特殊セットを『はい』に更新する」は、管理画面のカードセット管理の編集で、候補Wのカードセット
+ * （このケースのためだけに作ったもの）の特殊セットフラグにチェックを入れて登録する操作に読み替える（DB への書き込みはしない）。
+ * カードセットの編集の保存は、画像の選択結果のキャッシュを消さない作り（アプリの CardsetController・CardsetSaveAction を確認）。
+ */
+function キャッシュ(ケース: string, 待つ秒: number, 保持内: boolean) {
+  return async (ctx: CaseCtx) => {
+    test.setTimeout(40 * 60_000);
+    const v = new DeckShowPage(ctx.page);
+    const 名 = 画像の名(ケース);
+    let 前 = "";
+    let 起点 = 0;
+    await ctx.step(1, async () => {
+      // 保持内（026）は開く前、保持外（027）は開き終えた後を起点にして、どちらも判定に不利な側へ寄せて待つ
+      if (保持内) 起点 = Date.now();
+      await v.開く(デッキID(ctx, ケース));
+      if (!保持内) 起点 = Date.now();
+      前 = 画像のファイル名((await v.画像の状態(名)).取得元);
+      note(`手順1で控えた画像のファイル名: ${前}`);
+      expect(前, `手順1の画面のカード『${N(ケース, "術")}』の画像のファイル名（前提: 詳細IDの小さい候補W）`).toBe(`f0906-${ケース}-w`);
+    });
+    await ctx.step(2, async () => {
+      const セット = ctx.notes.get(`〔カードセットID-F0906-${ケース}W〕`);
+      note(`「DBで候補Wの特殊セットを『はい』に更新する」は、管理画面のカードセット管理の編集で、候補Wのカードセット（番号 ${セット}・${N(ケース, "SET-W")}）の特殊セットフラグにチェックを入れて登録する操作に読み替えた（DB への書き込みはしない）`);
+      const 特殊 = await withAdminSession(ctx.browser, SETUP_ADMIN, (page) => カードセットの特殊セットフラグを変える(page, セット, true));
+      expect(特殊, `候補Wのカードセット（${N(ケース, "SET-W")}）の特殊セットフラグが「はい」で保存された`).toBe(true);
+    });
+    await ctx.step(3, async () => {
+      const 残り = 起点 + 待つ秒 * 1000 - Date.now();
+      if (残り > 0) await ctx.page.waitForTimeout(残り);
+      note(`手順1で画面を${保持内 ? "開き始めて" : "開き終えて"}から ${Math.round((Date.now() - 起点) / 1000)} 秒待った（${待つ秒}秒、${保持内 ? "600秒に満たない" : "600秒を超える"}時間）`);
+    });
+    let 後 = { 数: 0, 取得元: "", 入口: "" };
+    await ctx.step(4, async () => {
+      await v.開く(デッキID(ctx, ケース));
+      if (保持内) {
+        const 経過 = (Date.now() - 起点) / 1000;
+        note(`開き直し終えたのは、手順1で開き始めてから ${Math.round(経過)} 秒後`);
+        expect(経過, "開き直したのは、手順1で開いてから600秒以内（キャッシュの保持時間内）").toBeLessThan(600);
+      }
+      後 = await v.画像の状態(名);
+    });
+    await ctx.expected(async () => {
+      const ファイル名 = 画像のファイル名(後.取得元);
+      expect.soft(後.数, `開き直した画面のカード『${N(ケース, "術")}』の画像の数`).toBeGreaterThan(0);
+      if (保持内) {
+        expect.soft(ファイル名, `開き直した画面のカード『${N(ケース, "術")}』の画像の取得元のファイル名（${後.取得元}）`).toBe(`f0906-${ケース}-w`);
+        expect.soft(ファイル名, "候補Xの画像に変わらない").not.toBe(`f0906-${ケース}-x`);
+      } else {
+        expect.soft(ファイル名, `開き直した画面のカード『${N(ケース, "術")}』の画像の取得元のファイル名（${後.取得元}）`).toBe(`f0906-${ケース}-x`);
+      }
+    });
+  };
+}
+caseTest("IT-F09-06-026", キャッシュ("026", 540, true));
+caseTest("IT-F09-06-027", キャッシュ("027", 660, false));
 
 // ---------------------------------------------------------------------------
 // 情報欄
