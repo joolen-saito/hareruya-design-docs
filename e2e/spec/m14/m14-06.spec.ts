@@ -465,8 +465,10 @@ function 二つのセットを選ぶ(n: string): CaseBody {
       expect.soft(r.順, `一覧の並びが SET-A-${n}, SET-B-${n} の順`).toBe(true);
       expect.soft(r.ダウンロード, "ZIPファイルがダウンロードされた").toBe(false);
       expect.soft(r.エラー.length, "エラーメッセージの数").toBeGreaterThan(0);
+      // 033 も、ZIP が出ない理由が SET-B のカード0件であることを確かめる（SET-A の画像は取得できない画像への読み替えなので、
+      // 「画像が無い」のエラーでも ZIP は出ない。それでは正本の「SET-A の画像があっても出ない」を確かめたことにならない）
+      expect.soft(r.エラー.join(" "), `SET-B-${n} にカードがない旨のエラーメッセージ`).toContain("カードがありません");
       if (n === "034") {
-        expect.soft(r.エラー.join(" "), "カードがない旨のエラーメッセージ").toContain("カードがありません");
         expect.soft(r.前, "押す前に表示していたページ（2ページ目以降）").toBeGreaterThanOrEqual(2);
         expect.soft(r.後, "エラー後に戻ったページ（保持していたページ）").toBe(r.前);
       }
