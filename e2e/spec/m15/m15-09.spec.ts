@@ -13,7 +13,7 @@ import { test, Page, Request } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin, withAdminSession, Account } from "../../lib/session";
 import {
-  アーキタイプ一覧, アーキタイプ編集画面, アーキタイプ一覧のパス, 新規登録画面のパス, 編集画面のパス, pathOf,
+  アーキタイプ一覧, アーキタイプ編集画面, アーキタイプ一覧のパス, 新規登録画面のパス, 編集画面のパス, pathOf, 送信の結果,
 } from "../../pages/admin/m15_09_archetype_edit";
 import { アーキタイプの保存内容, アーキタイプ名日のID, 四項目の一致するアーキタイプのID } from "../../db/m15_09_archetype";
 import { DeckSearchModal, DeckTopPage } from "../../pages/front/f09_01_deck_top";
@@ -296,8 +296,17 @@ caseTest("IT-M15-09-016", async ({ page, notes, step, expected }) => {
   let e!: アーキタイプ編集画面;
   await step(1, async () => { e = await 編集を開く(page, id); });
   await step(2, async () => { await e.名日.fill("更新遷移アーキタイプ"); });
-  await step(3, async () => { await e.送信する(e.更新ボタン); });
+  let r!: 送信の結果;
+  let 成功: string[] = [];
+  await step(3, async () => {
+    r = await e.送信する(e.更新ボタン);
+    成功 = await e.成功の帯();
+    note(`更新の要求の応答 ${r.要求の応答}、移った画面 ${r.最後の画面}、メッセージ: ${[...成功, ...await e.エラーの帯()].join(" / ") || "なし"}`);
+  });
   await expected(async () => {
+    // 入力エラーで同じアドレスに出し直されても URL・入力値は同じになるため、更新が通って転送されたこと（応答 302 と保存の帯）も確かめる
+    expect.soft(r.要求の応答, "更新の要求が受け付けられて編集画面へ転送される（応答 302）").toBe(302);
+    expect.soft(成功.some((t) => t.includes("保存しました")), `画面上部の「保存しました」（表示: ${成功.join(" / ") || "なし"}）`).toBe(true);
     expect.soft(パス(page), "移った画面").toBe(編集画面のパス(id));
     await expect.soft(e.名日, "移った編集画面のアーキタイプ名(日)").toHaveValue("更新遷移アーキタイプ");
   });
@@ -616,8 +625,17 @@ caseTest("IT-M15-09-040", async ({ page, notes, step, expected }) => {
   await step(1, async () => { e = await 編集を開く(page, id); });
   await step(2, async () => { await e.名日.fill("不明画像更新"); });
   await step(3, async () => { await e.代表カードIDを書き換える("999999"); });
-  await step(4, async () => { await e.送信する(e.更新ボタン); note(`更新後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`); });
+  let r!: 送信の結果;
+  let 成功: string[] = [];
+  await step(4, async () => {
+    r = await e.送信する(e.更新ボタン);
+    成功 = await e.成功の帯();
+    note(`更新の要求の応答 ${r.要求の応答}、更新後の表示: ${[...成功, ...await e.エラーの帯()].join(" / ") || "なし"}`);
+  });
   await expected(async () => {
+    // 保存が通っても同じ編集画面のアドレスへ転送されるため、「留まる」＝保存されずに出し直されたこと（転送されない・保存の帯が無い）も確かめる
+    expect.soft(r.要求の応答, "更新の要求が転送されずに編集画面が出し直される（応答 302 でない）").not.toBe(302);
+    expect.soft(成功, "画面上部に保存の成功の帯が出ない").toEqual([]);
     expect.soft(パス(page), "表示中の画面").toBe(編集画面のパス(id));
     await expect.soft(e.更新ボタン, "アーキタイプ編集画面の「更新」ボタン").toBeVisible();
   });
