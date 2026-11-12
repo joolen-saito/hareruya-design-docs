@@ -97,6 +97,22 @@ export class ShopBasicPage {
     await this.page.waitForLoadState("load");
   }
   /**
+   * 「設定」を押し、送信の応答（POST）と、応答の画面への移動を待つ。応答の状態コードを返す（送られなかったときは null）。
+   * 押す は読み込み済みの画面の load を待つだけで画面の移動を待たないので、「再表示された」「更新されない」「エラーが出ない」を確かめる手順はこちらを使う。
+   */
+  async 押して送信を待つ(): Promise<number | null> {
+    const path = new URL(adminUrl(SHOP)).pathname;
+    const 応答 = this.page
+      .waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === path, { timeout: 90_000 })
+      .catch(() => null);
+    const 移動 = this.page.waitForNavigation({ waitUntil: "load", timeout: 90_000 }).catch(() => null);
+    await this.設定ボタン.click({ timeout: 30_000 });
+    const res = await 応答;
+    await 移動;
+    await this.page.waitForLoadState("load");
+    return res ? res.status() : null;
+  }
+  /**
    * 「設定」を押し、保存されたこと（「保存しました」）を確かめる。
    * 保存に成功すると画面が移る（302）。同じ画面に戻った（200）ときは、成功の表示を60秒待たずに、保存されなかった理由を出す:
    * 項目の誤り（項目名つき）／送信の印が無効（送信の印が無効 で投げる）／画面に出ない誤り。
