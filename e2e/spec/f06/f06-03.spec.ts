@@ -363,6 +363,48 @@ caseTest("IT-F06-03-054", async ({ page, step, expected }) => {
   });
 });
 
+// ---- 031 ログイン不可の30分の境目（同じ送信元から。待ちを含めて約31分かかる） ----
+const 分 = 60_000;
+async function その時刻まで待つ(page: import("@playwright/test").Page, 時刻: number): Promise<void> {
+  const rest = 時刻 - Date.now();
+  if (rest > 0) await page.waitForTimeout(rest);
+}
+caseTest("IT-F06-03-031", async ({ page, step, expected }) => {
+  test.setTimeout(50 * 分);
+  supplement(IP補足);
+  const l = new LoginPage(page);
+  const mail = mailOf("f0603-throttle-a-031");
+  // 事前準備④: 5回続けて誤ったパスワードでログインし、5回目の時刻を控えてから29分待つ
+  await l.ログイン画面を開く();
+  await 誤りを重ねる(l, mail, 5);
+  const 五回目 = Date.now();
+  note(`事前準備④の5回目の誤ったログインの時刻: ${new Date(五回目).toISOString()}。この時刻から29分たってから手順1へ進んだ`);
+  await その時刻まで待つ(page, 五回目 + 29 * 分);
+  const 成立: boolean[] = [];
+  let 二十九分のエラー = "";
+  await step(1, async () => { await l.ログイン画面を開く(); });
+  await step(2, async () => {
+    note(`手順2のログインの時刻: ログイン不可開始から ${((Date.now() - 五回目) / 分).toFixed(1)} 分後`);
+    await l.ログインする(mail, "ThrottleA!603");
+    成立.push(!(await l.ログイン画面である()));
+    二十九分のエラー = await l.認証エラー();
+  });
+  await step(3, async () => {
+    // 30分の境目ちょうどを避け、5秒の余裕をおく
+    await その時刻まで待つ(page, 五回目 + 30 * 分 + 5_000);
+    note(`手順3の待ちの終わり: ログイン不可開始から ${((Date.now() - 五回目) / 分).toFixed(1)} 分後（30分の境目ちょうどを避けて5秒の余裕をおいた）`);
+  });
+  await step(4, async () => {
+    await l.ログイン画面を開く();
+    await l.ログインする(mail, "ThrottleA!603");
+    成立.push(!(await l.ログイン画面である()));
+  });
+  await expected(async () => {
+    expect.soft(成立[0], `ログイン不可開始から29分経過時はログイン画面に留まる（表示された認証エラー: ${二十九分のエラー || エラーなし文}）`).toBe(false);
+    expect.soft(成立[1], `ログイン不可開始から30分経過後は認証が成立する（実際 ${l.path()}）`).toBe(true);
+  });
+});
+
 // ---- 034〜039 パスワードのポリシーに合わない会員 ----
 function ポリシー違反のログイン(前半: string, pw: string) {
   return async ({ page, step, expected }: CaseCtx): Promise<void> => {

@@ -5,7 +5,8 @@
  * S-F05-06-SETTINGS はまとめて買取商品ID（追加システム設定。共有の開発環境で全員が使う1件の設定）を書き換えるので、夜の1本流しだけで流す
  * （config/solo_cases.tsv）。書き換える前に画面で全項目を控え、ケースの終わりに基盤が画面で元へ戻して確かめる（seeds/f05-06.ts）。
  * 実装しない: 003（自動ログイン機能の店舗設定の書き換えと自動ログイン記憶のCookieの作り分けが要る。判断待ち）・010（DB で会員・口座・過去の買取を登録する）、
- * 006・007・074・075（購入上限の画面が無い）・008（買取価格の無い商品は DB での準備）・071（ログイン状態だけの失効）・072・083〜087（PD 連携。別途）など
+ * 006・007・074・075（購入上限の画面が無い）・008（買取価格の無い商品は DB での準備）・071（ログイン状態だけの失効）・072・084〜087（生年月日なしの会員）など。
+ * 077・083 は 2026-11-13 に足した（このファイルの末尾）
  *
  * 試験用ブラウザごとの準備（ログインと買取カートへの追加）は、ケースの事前準備としてケースの冒頭で行う（カートはブラウザのセッションに紐づく）。
  */
@@ -911,4 +912,56 @@ caseTest("IT-F05-06-051", async ({ page, step, expected }) => {
   const flow = await 買取依頼を完了する(page, step, "S-F05-06-MEMBER-051");
   await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), flow.マイページへ.click()]); });
   await expected(async () => { expect.soft(flow.パス, "移った先の画面（マイページ）").toMatch(/^\/mypage\/?$/); });
+});
+
+// =====================================================================================================
+// 2026-11-13 追加: 077（カード詳細のある商品とない商品が混ざるカートのメモ）・083（完了後に同じ会員でもう一度申し込む）。
+// どちらも S-F05-06-SETTINGS（共有の設定）を使わない。
+// =====================================================================================================
+
+caseTest("IT-F05-06-077", async ({ page, step, expected }) => {
+  const flow = await 正常申込で記入画面へ(page, step, "S-F05-06-DP-MEMBER-077", [["L", 1], ["D", 2]]);
+  const 番号 = await 申込んで完了まで(flow, step, { 入力: 2, 押す: 2, モーダル: 3 }, () => flow.入力する(通常申込入力値));
+  let メモ = "";
+  await step(4, async () => { メモ = 買取受注を読む(番号).メモ; });
+  note("商品名には実行の印を付けてあるので、メモの「ITパックx2」も印を付けた商品名で比べた。結合連携カードA（カード詳細あり）も印を付けた商品名で探した");
+  await expected(async () => {
+    expect.soft(メモ.split(/\r?\n/).filter((x) => x !== ""), "登録された買取受注のメモ（ITパックx2 だけ）").toEqual([`${f0506商品("D").商品名}x2`]);
+    expect.soft(メモ.includes(f0506商品("L").商品名), "メモに結合連携カードA（カード詳細のある商品）が含まれる").toBe(false);
+  });
+});
+
+caseTest("IT-F05-06-083", async ({ page, browser, step, expected }) => {
+  const キー = "PD";
+  const p = f0506商品(キー);
+  const flow = await 準備する(page, "S-F05-06-DP-MEMBER-083", [[キー, 1]]);
+  await 記入画面へ(flow, step, 1);
+  const 一回目 = await 申込んで完了まで(flow, step, { 入力: 2, 押す: 2, モーダル: 3 }, () => flow.入力する(通常申込入力値));
+  await step(4, async () => {
+    note("買取価格が500円未満の商品は買取商品詳細に「カートに追加」ボタンが出ない（画面の作り）ので、買取商品詳細を開き、ボタンが送る追加の要求（同じ宛先・同じ値）を画面のスクリプトから送った（事前準備と同じ）");
+    await flow.カートへ追加する(p.商品ID, p.規格ID, 1);
+    await flow.カートを開く();
+    await expect(flow.数量欄(p.商品名), "買取カートの商品の数量").toHaveValue("1");
+    await flow.買取手続きへを押す();
+    await expect(flow.記入画面の印, "買取依頼内容の記入画面").toBeVisible();
+  });
+  const 二回目 = await 申込んで完了まで(flow, step, { 入力: 5, 押す: 5, モーダル: 6 }, () => flow.入力する(通常申込入力値));
+  note("共有の開発環境には前の実行の同じ氏名（重ね 買取）の買取が残るので、検索結果の行は、2回の完了画面に出た買取番号で見分けた（検索は正本のとおり注文者名「重ね」で行った）");
+  let 番号の並び: string[] = [];
+  await ブラウザBで(browser, F0506_PD_ADMIN, async (admin) => {
+    const list = new M0701ListPage(admin);
+    await step(7, async () => { await loginAdmin(admin, F0506_PD_ADMIN); await list.open(); });
+    await step(8, async () => {
+      await list.注文者名を入れる("重ね");
+      await list.検索する();
+      番号の並び = (await list.行()).map((r) => r.番号);
+    });
+  });
+  note(`完了画面の買取番号: 1回目 ${一回目}・2回目 ${二回目}。検索結果の行の買取番号: ${番号の並び.join("、") || "（なし）"}`);
+  await expected(async () => {
+    const 今回 = 番号の並び.filter((n) => n === 一回目 || n === 二回目);
+    expect.soft(今回.length, "注文者名に「重ね」を含む買取受注のうち、今回の2回の申込みの行の数").toBe(2);
+    expect.soft(new Set(今回).size, "2行の買取番号が互いに異なる").toBe(2);
+    expect.soft(一回目 !== 二回目, "1回目と2回目の完了画面の買取番号が異なる").toBe(true);
+  });
 });
