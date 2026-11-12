@@ -185,3 +185,132 @@ export function 会員IDを調べる(受注ID: string): string | null {
   const r = query("select customer_id as id from dtb_otc_buy_order where id = $1::int", [数字(受注ID)]);
   return r[0]?.id ?? null;
 }
+
+// ---------------------------------------------------------------- 2026-11-12 追加（残りのケース）
+
+/** 印つきの買取に、ダブルチェック者（既存のメンバー。ログインIDで指す）を1件足す */
+export function ダブルチェック者を足す(受注ID: string, ログインID: string): void {
+  一件(writeTestData({
+    理由: `買取 ${受注ID} にダブルチェック者（ログインID ${ログインID} のメンバー）を足す`,
+    sql: `insert into dtb_otc_buy_order_approver (otc_buy_order_id, approver_id, role)
+          select o.id, $2::int, 'double_check' from dtb_otc_buy_order o where o.id = $1::int`,
+    params: [数字(受注ID), 数字(ログインIDのメンバーID(ログインID))],
+    対象の確かめ: 親の確かめ, 確かめのparams: [数字(受注ID)], 印, 最大行数: 1,
+  }), "ダブルチェック者");
+}
+
+/** 部門のID。望むIDの部門があればそれ、無ければ既存の部門の先頭（共有のマスタは変えない） */
+export function 部門のID(望むID: string): { ID: string; 望んだとおり: boolean } {
+  if (query("select id from mtb_section where id = $1::int", [数字(望むID)]).length === 1) return { ID: 望むID, 望んだとおり: true };
+  const r = query("select min(id) as id from mtb_section");
+  if (!r[0]?.id) throw new Error("部門が1件も無い");
+  return { ID: String(r[0].id), 望んだとおり: false };
+}
+
+const 店舗在庫の確かめ = `select ps.id, pc.product_code from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id where ps.id = $1::int`;
+
+/** 商品コードの、店舗の EC-CUBE 在庫の行（無ければ null） */
+export function 店舗在庫を調べる(商品コード: string, 店舗ID: string): { ID: string; 在庫: number; 総原価: number } | null {
+  const r = query(
+    `select ps.id, coalesce(ps.stock, 0)::text as stock, ps.total_cost::text as total from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id
+      where pc.product_code = $1 and ps.base_info_id = $2::int and ps.stock_location_id = 1`, [商品コード, 数字(店舗ID)]);
+  if (r.length > 1) throw new Error(`商品 ${商品コード} の店舗 ${店舗ID} の EC-CUBE 在庫が ${r.length} 行`);
+  return r.length ? { ID: String(r[0].id), 在庫: Number(r[0].stock), 総原価: Number(r[0].total) } : null;
+}
+
+/** 印つきの商品の店舗在庫の、在庫数と総原価を設定する */
+export function 店舗在庫を設定する(店舗在庫ID: string, 在庫: number, 総原価: number): void {
+  一件(writeTestData({
+    理由: `店舗在庫 ${店舗在庫ID} を在庫 ${在庫}・総原価 ${総原価} にする`,
+    sql: "update dtb_product_stock set stock = $2::numeric, total_cost = $3::numeric where id = $1::int",
+    params: [数字(店舗在庫ID), 在庫, 総原価],
+    対象の確かめ: 店舗在庫の確かめ, 確かめのparams: [数字(店舗在庫ID)], 印, 最大行数: 1,
+  }), "店舗在庫の設定");
+}
+
+/** 印つきの商品の店舗在庫の、在庫履歴をすべて消す（準備の操作で作られた履歴を消して0件にする）。消した件数を返す */
+export function 店舗在庫の履歴を消す(店舗在庫ID: string): number {
+  const n = Number(query("select count(*)::text as n from dtb_stock_history where product_stock_id = $1::int", [数字(店舗在庫ID)])[0].n);
+  if (n === 0) return 0;
+  const k = writeTestData({
+    理由: `店舗在庫 ${店舗在庫ID} の在庫履歴 ${n} 件を消す（準備の入庫で作られた履歴）`,
+    sql: "delete from dtb_stock_history where product_stock_id = $1::int",
+    params: [数字(店舗在庫ID)],
+    対象の確かめ: 店舗在庫の確かめ, 確かめのparams: [数字(店舗在庫ID)], 印, 最大行数: 20,
+  });
+  if (k !== n) throw new Error(`店舗在庫 ${店舗在庫ID} の在庫履歴を ${k} 件消した（${n} 件のはず）`);
+  return k;
+}
+
+/** 商品コードの規格の、全店舗・全在庫区分の在庫の合計（総在庫） */
+export function 総在庫(商品コード: string): number {
+  return Number(query(`select coalesce(sum(ps.stock), 0)::text as n from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id where pc.product_code = $1`, [商品コード])[0].n);
+}
+
+export type 在庫履歴の行 = {
+  変更前在庫: number; 変更後在庫: number; 増減数: number | null; 変更前総原価: number | null; 変更後総原価: number | null;
+  在庫変動区分: string; 在庫変動理由: string; 登録元: string; 登録元ID: string;
+};
+
+/** 店舗在庫の在庫履歴（古い順） */
+export function 店舗在庫の履歴(店舗在庫ID: string): 在庫履歴の行[] {
+  return query(
+    `select h.old_stock::text as b, h.stock::text as a, h.stock_change_quantity::text as q, h.total_cost_price_before::text as tb, h.total_cost_price_after::text as ta,
+            concat_ws('/', t.name, d.child_name) as ty, h.stock_change_reason as reason, s.source_name as src, h.history_source_id::text as sid
+       from dtb_stock_history h
+       left join mtb_stock_change_type_detail d on d.id = h.stock_change_type_detail_id left join mtb_stock_change_type t on t.id = d.stock_change_type_id
+       left join mtb_stock_history_source_type s on s.id = h.history_source_type
+      where h.product_stock_id = $1::int order by h.id`, [数字(店舗在庫ID)])
+    .map((r) => ({
+      変更前在庫: Number(r.b), 変更後在庫: Number(r.a), 増減数: r.q === null ? null : Number(r.q),
+      変更前総原価: r.tb === null ? null : Number(r.tb), 変更後総原価: r.ta === null ? null : Number(r.ta),
+      在庫変動区分: r.ty ?? "", 在庫変動理由: r.reason ?? "", 登録元: r.src ?? "", 登録元ID: r.sid ?? "",
+    }));
+}
+
+export type 個別入力商品の詳細 = { 名前: string; 商品コード: string | null; 部門ID: string | null; 販売金額: number | null; 買取金額: number | null; 数量: number | null };
+
+/** 買取の個別入力商品（登録の順） */
+export function 個別入力商品の詳細(受注ID: string): 個別入力商品の詳細[] {
+  return query(
+    `select p.name as n, pc.product_code as c, p.section_id::text as s, p.sell_price::text as sp, p.price::text as pr, p.quantity::text as q
+       from dtb_otc_buy_order_indivisual_input_product p left join dtb_product_class pc on pc.id = p.product_class_id
+      where p.otc_buy_order_id = $1::int order by p.id`, [数字(受注ID)])
+    .map((r) => ({ 名前: r.n ?? "", 商品コード: r.c, 部門ID: r.s, 販売金額: r.sp === null ? null : Number(r.sp), 買取金額: r.pr === null ? null : Number(r.pr), 数量: r.q === null ? null : Number(r.q) }));
+}
+
+/** 買取の実在庫情報の全部（商品コード・数量・小計。商品規格の番号の順） */
+export function 実在庫の全部(受注ID: string): { 商品コード: string; 数量: number; 小計: number }[] {
+  return query(
+    `select pc.product_code as c, s.quantity::text as q, s.subtotal::text as t from dtb_otc_buy_order_stock s join dtb_product_class pc on pc.id = s.product_class_id
+      where s.otc_buy_order_id = $1::int order by pc.id`, [数字(受注ID)])
+    .map((r) => ({ 商品コード: r.c ?? "", 数量: Number(r.q), 小計: Number(r.t) }));
+}
+
+/** 買取の、商品コードの買取明細の件数 */
+export function 買取明細の件数(受注ID: string, 商品コード: string): number {
+  return Number(query(
+    `select count(*)::text as n from dtb_otc_buy_order_detail d join dtb_product_class pc on pc.id = d.product_class_id where d.otc_buy_order_id = $1::int and pc.product_code = $2`,
+    [数字(受注ID), 商品コード])[0].n);
+}
+
+/** 買取の査定合計金額（買取合計金額） */
+export function 買取の合計金額(受注ID: string): number | null {
+  const r = query("select total_price::text as t from dtb_otc_buy_order where id = $1::int", [数字(受注ID)]);
+  return r[0]?.t === null || r[0]?.t === undefined ? null : Number(r[0].t);
+}
+
+/** 査定番号の買取の件数（無いことの確かめ） */
+export function 査定番号の買取の件数(査定番号: string): number {
+  return Number(query("select count(*)::text as n from dtb_otc_buy_order where assessment_id = $1", [査定番号])[0].n);
+}
+
+/** 商品規格の番号の行があるか（無いことの確かめ） */
+export function 商品規格がある(商品規格ID: string): boolean {
+  return query("select id from dtb_product_class where id = $1::int", [数字(商品規格ID)]).length > 0;
+}
+
+/** 商品コードの商品規格の番号 */
+export function 規格IDを調べる(商品コード: string): string {
+  return 規格と商品のID(商品コード).規格ID;
+}
