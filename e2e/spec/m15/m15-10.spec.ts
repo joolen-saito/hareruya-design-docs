@@ -170,7 +170,8 @@ caseTest("IT-M15-10-016", async ({ page, step, expected }) => {
     const 文言 = await new アーキタイプCSV取込(page).文言();
     expect.soft(new URL(page.url()).pathname, "アップロード画面へ戻った").toMatch(/\/archetype\/csv_import$/);
     expect.soft(文言, "エラーの文言（項目名「色」）").toContain("色");
-    expect.soft(文言, "エラーの文言（CSVの2行目）").toMatch(/2\s*行目|2行|行目.*2/);
+    expect.soft(文言, "エラーの文言（CSVの2行目）").toMatch(/(^|[^0-9])2\s*行目/);
+    expect.soft(登録完了(文言), "登録完了の表示が出ない").toBe(false);
   });
 });
 
@@ -189,10 +190,15 @@ caseTest("IT-M15-10-018", async ({ page, step, expected, db }) => {
   void db;
   await login(page); 値の注記();
   const 日 = 印("未登録フォーマットJP-018");
-  await 取り込む(page, step, "format-unknown-018.csv", csvの文面([行(日, 印("Unknown Format EN-018"), "", "", "UnknownFormat")]));
+  const 結果 = await 取り込む(page, step, "format-unknown-018.csv", csvの文面([行(日, 印("Unknown Format EN-018"), "", "", "UnknownFormat")]));
   let n = -1;
-  await step(4, async () => { n = アーキタイプを探す(日).length; });
-  await expected(async () => { expect.soft(n, "「未登録フォーマットJP-018」のアーキタイプの数").toBe(0); });
+  await step(4, async () => { n = アーキタイプを探す(日).length; note(`アップロードへの応答 ${結果.応答}、画面上部の表示: ${結果.文言 || "なし"}`); });
+  await expected(async () => {
+    // 送れなかった・別の理由ではじかれた場合の0件を合格にしないよう、フォーマットの誤りで取込がはじかれたことも確かめる
+    expect.soft(登録完了(結果.文言), "登録完了の表示が出ない").toBe(false);
+    expect.soft(結果.文言, "フォーマットについての誤りの表示").toContain("フォーマット");
+    expect.soft(n, "「未登録フォーマットJP-018」のアーキタイプの数").toBe(0);
+  });
 });
 
 // ---- 文字の正規化・取り消し ----
@@ -217,6 +223,9 @@ caseTest("IT-M15-10-028", async ({ page, step, expected, db }) => {
   await step(4, async () => { n = アーキタイプを探す(日1).length; 文言 = await new アーキタイプCSV取込(page).文言(); });
   await expected(async () => {
     expect.soft(文言.length > 0, "エラーが表示された（取り込みが失敗した）").toBe(true);
+    // 別の理由の失敗と見分けるため、英語名が空の行（CSVの3行目）の誤りであることも確かめる
+    expect.soft(文言, `誤りの表示がCSVの3行目を示す（${文言}）`).toMatch(/(^|[^0-9])3\s*行目/);
+    expect.soft(登録完了(文言), "登録完了の表示が出ない").toBe(false);
     expect.soft(n, "エラーより前の行「取消確認1行目JP」のアーキタイプの数").toBe(0);
   });
 });
@@ -240,10 +249,16 @@ caseTest("IT-M15-10-030", async ({ page, step, expected, db }) => {
   await step(1, async () => { await 画面.開く(); });
   await step(2, async () => { await 画面.ファイルを選ぶ("csrf-tamper.csv", csvの文面([行(日, 印("Tampered Token EN"))])); });
   await step(3, async () => { await 画面.トークン欄().evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
-  await step(4, async () => { await 画面.アップロードを押す(); });
+  let 応答 = 0, 文言 = "";
+  await step(4, async () => { 応答 = await 画面.アップロードを押す(); 文言 = await 画面.文言(); note(`アップロードへの応答 ${応答}、画面上部の表示: ${文言 || "なし"}`); });
   let n = -1;
   await step(5, async () => { n = アーキタイプを探す(日).length; });
-  await expected(async () => { expect.soft(n, "「トークン改ざんJP」のアーキタイプの数").toBe(0); });
+  await expected(async () => {
+    // 送った要求がトークンの誤りではじかれたこと（取込が完了していない）も確かめる
+    expect.soft(応答, "アップロードの要求に応答があった").toBeGreaterThan(0);
+    expect.soft(登録完了(文言), "登録完了の表示が出ない").toBe(false);
+    expect.soft(n, "「トークン改ざんJP」のアーキタイプの数").toBe(0);
+  });
 });
 
 // ---- 機能間のつながり ----
@@ -310,7 +325,11 @@ caseTest("IT-M15-10-036", async ({ page, step, expected }) => {
     await page.locator('[name="admin_search_archetype[multi]"]').first().fill(日);
     await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#admin_search_archetype button[type=submit]").click()]);
   });
+  let 該当行の数 = -1;
   await step(7, async () => {
+    // 取込で既存が更新されず新しく登録されると、同じ名前の行が2つになり、先頭の新しい行で合格してしまう。該当行の数を控える
+    該当行の数 = await page.locator(".archetype-result-table tbody tr", { hasText: 日 }).count();
+    note(`検索結果の「${日}」の行の数: ${該当行の数}（シードで登録した既存の1件が更新されるなら1）`);
     const リンク = page.locator(".archetype-result-table tbody tr", { hasText: 日 }).first().locator(`a[href$="/edit"]`).first();
     await expect(リンク, "検索結果の該当行").toBeVisible();
     await Promise.all([page.waitForNavigation({ waitUntil: "load" }), リンク.click()]);
@@ -319,6 +338,7 @@ caseTest("IT-M15-10-036", async ({ page, step, expected }) => {
     const f = (n: string) => page.locator(`[name="admin_archetype[${n}]"]`);
     const チェック = async (c: string) => page.locator(".archetype-colors .form-check", { hasText: c }).locator("input[type=checkbox]").isChecked();
     expect.soft(完了, "登録完了メッセージが表示された").toBe(true);
+    expect.soft(該当行の数, `検索結果の「${日}」のアーキタイプの数（既存が更新され、新しく増えない）`).toBe(1);
     expect.soft((await f("Disp").locator("option:checked").innerText()).trim(), "公開状態").toBe("公開");
     expect.soft(await チェック("青"), "カラー「青」のチェック").toBe(true);
     expect.soft(await チェック("白"), "カラー「白」のチェック").toBe(true);
@@ -347,8 +367,11 @@ caseTest("IT-M15-10-040", async ({ page, step, expected, db }) => {
   const 日 = 印("重ね取込JP-M1510-040"), 英 = 印("Twice-EN-M1510-040");
   const 画面 = new アーキタイプCSV取込(page);
   const 中身 = csvの文面([行(日, 英)]);
-  await 取り込む(page, step, "dpm1510-040-twice.csv", 中身);
-  await step(4, async () => { await 画面.開く(); await 画面.ファイルを選ぶ("dpm1510-040-twice.csv", 中身); });
+  const 一回目 = await 取り込む(page, step, "dpm1510-040-twice.csv", 中身);
+  await step(4, async () => {
+    expect(登録完了(一回目.文言), `1回目の取込で登録完了メッセージが表示された（${一回目.文言 || "なし"}）`).toBe(true);
+    await 画面.開く(); await 画面.ファイルを選ぶ("dpm1510-040-twice.csv", 中身);
+  });
   await step(5, async () => { await 画面.アップロードを押す(); });
   let r: ReturnType<typeof アーキタイプを探す> = [];
   await step(6, async () => { r = アーキタイプを探す(日, 英, PIONEER); });

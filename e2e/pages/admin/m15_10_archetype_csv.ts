@@ -373,8 +373,9 @@ export async function アーキタイプを登録する(page: Page, v: 登録内
 }
 
 /**
- * シード: 検索入力画面でアーキタイプ名を入れて「検索する」を押し、該当する行があれば、その行のアーキタイプ名を押して
- * アーキタイプ編集画面を開き、「削除」→確認ダイアログの「OK」（該当する行が無くなるまで繰り返す）。消した件数を返す。
+ * シード: 検索入力画面でアーキタイプ名を入れて「検索する」を押し、アーキタイプ名(日)か(英)が語と完全に一致する行があれば、
+ * その行のアーキタイプ名を押してアーキタイプ編集画面を開き、「削除」→確認ダイアログの「OK」（一致する行が無くなるまで繰り返す）。消した件数を返す。
+ * 検索は部分一致なので、名前の一部が同じほかの方のアーキタイプ（共有の環境）は消さない。
  */
 export async function 名前で探して消す(page: Page, 語: string, what: string): Promise<number> {
   const s = new ArchetypeSearchPage(page);
@@ -387,8 +388,14 @@ export async function 名前で探して消す(page: Page, 語: string, what: st
       if ((await s.該当件数()) === 0 || (await s.該当なしの表示.count()) > 0) return n;
       throw new Error(`${what}: 「${語}」の検索結果が読めない（${page.url()}）`);
     }
-    await s.名前を押す(rows[0].ID);
-    await 編集画面で削除する(page, `${what}: アーキタイプID ${rows[0].ID}（${rows[0].名日}）`);
+    const 一致 = rows.filter((r) => r.名日 === 語 || r.名英 === 語);
+    if (一致.length === 0) {
+      const 件数 = (await s.該当件数()) ?? 0;
+      if (件数 > rows.length) throw new Error(`${what}: 「${語}」の検索結果が1ページに収まらず、名前の一致する行が無いことを確かめられない（${件数}件）`);
+      return n;
+    }
+    await s.名前を押す(一致[0].ID);
+    await 編集画面で削除する(page, `${what}: アーキタイプID ${一致[0].ID}（${一致[0].名日}）`);
     n++;
   }
   throw new Error(`${what}: 「${語}」の該当を100件消しても0件にならない`);
