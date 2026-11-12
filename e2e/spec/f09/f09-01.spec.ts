@@ -46,14 +46,17 @@ caseTest("IT-F09-01-002", async ({ page, step, expected }) => {
 
 caseTest("IT-F09-01-003", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
-  let 並び: string[] = [];
+  let Fa番目 = 0, Fb番目 = 0;
   await step(1, async () => { await top.開く(); });
-  await step(2, async () => { 並び = await top.区画のフォーマット名(); });
+  await step(2, async () => {
+    // 確かめる Fa・Fb の区画の見出しだけを読む（全部の見出しを読むと、エビデンスの赤枠が全部の区画に付き、どれを確かめたか分からない）
+    Fa番目 = await top.区画の順番(N("003", "Fa"));
+    Fb番目 = await top.区画の順番(N("003", "Fb"));
+  });
   await expected(async () => {
-    const a = 並び.indexOf(N("003", "Fa")), b = 並び.indexOf(N("003", "Fb"));
-    expect.soft(a, `フォーマットF0901-003-Faの区画が表示されている（上から${a + 1}番目）`).toBeGreaterThanOrEqual(0);
-    expect.soft(b, `フォーマットF0901-003-Fbの区画が表示されている（上から${b + 1}番目）`).toBeGreaterThanOrEqual(0);
-    expect.soft(a < b, `Fa（${a + 1}番目）が Fb（${b + 1}番目）より上に並ぶ`).toBe(true);
+    expect.soft(Fa番目, `フォーマットF0901-003-Faの区画が表示されている（上から${Fa番目}番目）`).toBeGreaterThan(0);
+    expect.soft(Fb番目, `フォーマットF0901-003-Fbの区画が表示されている（上から${Fb番目}番目）`).toBeGreaterThan(0);
+    expect.soft(Fa番目 > 0 && Fb番目 > 0 && Fa番目 < Fb番目, `Fa（${Fa番目}番目）が Fb（${Fb番目}番目）より上に並ぶ`).toBe(true);
   });
 });
 
@@ -369,10 +372,16 @@ caseTest("IT-F09-01-037", async ({ page, step, expected }) => {
   const meta = new MetagameView(page);
   await step(1, async () => { await top.開く(); });
   await step(2, async () => {
-    const head = top.見出しのリンク(N("037", "Fa"));
-    await expect(head, "フォーマットF0901-037-Faの区画の見出しのリンク").toHaveCount(1);
-    await head.scrollIntoViewIfNeeded();
-    await Promise.all([page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load" }), head.click()]);
+    // 利用者と同じく、画面に見えている見出し（フォーマット名）を押す。見出しの中のリンク（a.deckSearch-top__metagame-title__link）は
+    // 画面の CSS で表示されない（display:none）ため、そのリンクを押そうとすると見えるまで待ち続け、30分の時間切れで止まっていた（2026-11-12）
+    const head = top.区画の見出し(N("037", "Fa"));
+    await expect(head, "フォーマットF0901-037-Faの区画の見出し").toBeVisible();
+    if (!(await top.見出しのリンク(N("037", "Fa")).isVisible())) note("見出しの中のメタゲーム一覧へのリンクは画面に表示されていない（CSS で非表示）。見えている見出しの文字を押した");
+    await head.scrollIntoViewIfNeeded({ timeout: 30_000 });
+    // 押しても画面が移らないことがある（期待結果のアドレスの確かめで判定する）ので、移るのを待つのは60秒までにし、移らなくても止めない
+    const moved = page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load", timeout: 60_000 }).then(() => true, () => false);
+    await head.click({ timeout: 30_000 });
+    if (!(await moved)) note("見出しを押してから60秒待っても、メタゲーム一覧へ移らなかった");
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("037", "Fa")}/metagame/`);
