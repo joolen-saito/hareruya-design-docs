@@ -9,19 +9,20 @@ import { Browser, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
-import { RUN_MARK } from "../lib/run_marker";
+import { RUN_MARK, rcFixed } from "../lib/run_marker";
 import { ensureM05Admin, 本店の店名 } from "../pages/admin/m05_admin_member";
 import { ensureMember } from "../pages/admin/member";
 import { ensureBranch, 支店の入力 } from "../pages/admin/f02_03_store";
 import { イベントと日程を用意する, デッキを登録する, デッキ登録内容 } from "../pages/admin/m15_deck";
 import { 名 } from "../pages/admin/m15_05_master";
 import { M1505_ADMIN } from "./m15-05";
-import { 語 } from "./m15-05-b";
+import { 語, 最終更新者を付け替える } from "./m15-05-b";
 
 export const M1505_EVT107: Account = { loginId: "m1505_evt107", password: M1505_ADMIN.password };
 export const M1505_EVT126: Account = { loginId: "m1505_evt126", password: M1505_ADMIN.password };
 
-export const M1505_U098: Account = { loginId: `m1505_u098_${RUN_MARK}`, password: M1505_ADMIN.password };
+/** 最終更新者を確かめる管理者。決まった名前で1度だけ作って使い回す（前の実行の残りのデッキは、シードで最終更新者を付け替える） */
+export const M1505_U098: Account = { loginId: rcFixed("m1505_u098").toLowerCase(), password: M1505_ADMIN.password };
 
 const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, 管理者: Account = SETUP_ADMIN) =>
   withAdminSession(browser, 管理者, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
@@ -68,6 +69,7 @@ defineSeed("S-M15-05-DECK12-108", { needs: マスタ }, async ({ browser, notes 
 
 defineSeed("S-M15-05-ADM2-098", { needs: ["S-M15-05-ADM"] }, async ({ browser }) => {
   await ensureM05Admin(browser, { 名前: M1505_U098.loginId, account: M1505_U098, メール: `${M1505_U098.loginId}@example.test` });
+  await 最終更新者を付け替える(browser, M1505_U098, (m) => reportSeedIssue("S-M15-05-ADM2-098", m));
 });
 
 // ---- 新規登録の入力だけで成り立つもの（登録前の状態） ----

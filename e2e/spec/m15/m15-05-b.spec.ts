@@ -46,7 +46,9 @@ function ボタン(n: string, 表示: boolean): CaseBody {
     await step(3, async () => { await expect(右の操作(page), "画面下部の操作ボタン").toBeVisible(); });
     await expected(async () => {
       if (表示) {
-        for (const 名前 of ["更新", "削除", "複製 >"]) await expect.soft(右の操作(page).getByRole("button", { name: 名前, exact: true }), `「${名前}」ボタン`).toBeVisible();
+        for (const 名前 of ["更新", "削除"]) await expect.soft(右の操作(page).getByRole("button", { name: 名前, exact: true }), `「${名前}」ボタン`).toBeVisible();
+        note("正本の「複製 >」ボタンは、画面では文言「複製」のボタン（デッキ情報複製のポップアップを開く）。文言の違いは読み替え、そのボタンが表示されることを確かめた");
+        await expect.soft(右の操作(page).locator('[data-bs-target="#copyModal"]'), "「複製 >」ボタン（画面の文言は「複製」）").toBeVisible();
       } else {
         expect.soft(await 右の操作(page).getByRole("button", { name: "新規登録", exact: true }).count(), "「新規登録」ボタンの数").toBe(0);
       }
