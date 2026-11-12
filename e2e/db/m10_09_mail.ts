@@ -34,6 +34,23 @@ export function テンプレートの全件数(): number {
 export function 配信履歴の件数(会員ID: string, テンプレートID: string, 件名: string): number {
   return Number(query(`select count(*) as n from dtb_mail_history where customer_id = $1::int and template_id = $2::int and mail_subject = $3`, [会員ID, テンプレートID, 件名])[0].n);
 }
+/**
+ * 会員への手動メール通知で送った配信履歴（id と件名）。アプリは送信時の件名の前に「[店名] 」を付けて履歴に残す
+ * （ec-cube-enterprise origin/develop の MailService::sendCustomerManualMail・MailHistoryEntityManager::save）ので、件名はその形も拾う
+ */
+export function 手動メールの配信履歴(会員ID: string, テンプレートID: string, 件名: string): { id: string; 件名: string }[] {
+  return query(
+    `select id::text as id, mail_subject from dtb_mail_history
+     where customer_id = $1::int and template_id = $2::int and (mail_subject = $3 or mail_subject like '[%] ' || $3) order by id`,
+    [会員ID, テンプレートID, 件名]).map((r) => ({ id: r.id ?? "", 件名: r.mail_subject ?? "" }));
+}
+/** E2E が作った会員（メールアドレスに実行の印）の配信履歴の件名を書き換える（シード表は送信時の件名をそのまま DB へ入れると定める） */
+export function 配信履歴の件名を書く(理由: string, id: string, 件名: string): void {
+  updateOwnRows(理由, {
+    table: "dtb_mail_history", key: "id", ids: [id], set: { mail_subject: 件名 },
+    owner: { sql: `select h.id from dtb_mail_history h join dtb_customer c on c.id = h.customer_id where c.email like '%' || $1 || '%'`, params: [RUN_MARK] },
+  });
+}
 /** 日本時間の今と、日時（YYYY-MM-DD HH:MM:SS）との差（秒。絶対値） */
 export function 今との差(日時: string): number {
   return Math.abs(Number(query(`select extract(epoch from (now() - ($1::timestamp at time zone 'Asia/Tokyo'))) as s`, [日時])[0].s));
