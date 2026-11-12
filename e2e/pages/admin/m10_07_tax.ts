@@ -103,6 +103,32 @@ export class TaxPage {
   }
   async 決定して保存を確かめる(id: string, what: string): Promise<void> { await this.決定を押す(id); await expectSaved(this.page, what); }
 
+  // ---- 送信を待つ（ケースの手順用。押す系は読み込み済みの画面の load を待つだけで、画面の移動を待たない） ----
+  /**
+   * ボタン（リンク）を押し、税率設定への送信（POST）の応答と、応答の画面への移動を待つ。
+   * 送られなかったときは 応答 が null で、ブラウザの入力チェックで止まった欄の名前を 入力チェックで止まった に返す。
+   */
+  async 押して送信を待つ(ボタン: Locator): Promise<{ 応答: number | null; 入力チェックで止まった: string[] }> {
+    const 応答 = this.page
+      .waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.includes(TAX), { timeout: 30_000 })
+      .catch(() => null);
+    const 移動 = this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null);
+    await ボタン.click({ timeout: 30_000 });
+    const res = await 応答;
+    if (res) await 移動;
+    await this.page.waitForLoadState("load");
+    const 止まった = res ? [] : await ボタン.evaluate((b) => {
+      const f = (b as HTMLButtonElement).form;
+      if (!f) return [];
+      return Array.from(f.elements).filter((e) => !(e as HTMLInputElement).checkValidity()).map((e) => (e as HTMLInputElement).name);
+    }).catch(() => [] as string[]);
+    return { 応答: res ? res.status() : null, 入力チェックで止まった: 止まった };
+  }
+  async 登録を押して待つ() { return this.押して送信を待つ(this.新規行.locator('button[type="submit"]')); }
+  async 決定を押して待つ(id: string) { return this.押して送信を待つ(this.行(id).locator(".edit button[type=submit]")); }
+  async モーダルで削除して待つ(id: string) { return this.押して送信を待つ(this.page.locator(`#DeleteModal_${id} a.btn-ec-delete`)); }
+  get 成功の表示(): Locator { return this.page.locator(".alert-success"); }
+
   // ---- 削除 ----
   async 削除のモーダルを開く(id: string): Promise<void> {
     await this.行(id).locator(`a[data-bs-target="#DeleteModal_${id}"]`).click({ timeout: 30_000 });

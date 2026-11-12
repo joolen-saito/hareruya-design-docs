@@ -48,7 +48,9 @@ async function 入れられるだけ入れる(p: AddSystemPage, 値: Record<stri
 
 /** 「登録」を押す。ブラウザの入力チェックで送信が止まったら注記に残す */
 async function 登録(p: AddSystemPage): Promise<登録の結果> {
-  const r = await p.登録する();
+  const r = await p.登録して移るまで待つ();
+  // 送信が送られたか、ブラウザの入力チェックで止まったかのどちらか。何も起きずに「更新されない」では確かめにならない
+  expect(r.送った || r.止めた項目.length > 0, "保存の要求が送られたか、ブラウザの入力チェックで止まった").toBe(true);
   if (!r.送った) note(`ブラウザの入力チェックが送信を止めた（${r.止めた項目.join(" / ")}）。保存の要求は送られていない`);
   else if (r.応答 !== null && r.応答 < 300) note(`保存の応答は ${r.応答}（保存できなかったときは、入力の誤りを出した同じ画面が返る）`);
   return r;
@@ -173,7 +175,8 @@ caseTest("IT-M10-16-011", async ({ page, step, expected }) => {
   const 前 = 設定の行を読む(["入荷通知最大数"])["入荷通知最大数"];
   await step(2, async () => {
     expect(await p.値("入荷通知最大数"), "入荷通知最大数の表示値（6 のまま変えない）").toBe("6");
-    await 登録(p);
+    const r = await 登録(p);
+    expect(r.送った, "保存の要求が送られた（送られずに「更新されない」では確かめにならない）").toBe(true);
   });
   let 後: 設定の行 | null = null;
   await step(3, async () => { 後 = 設定の行を読む(["入荷通知最大数"])["入荷通知最大数"]; });
@@ -403,7 +406,10 @@ caseTest("IT-M10-16-040", async ({ page, step, expected }) => {
   const p = await 開く(page, step, "040");
   await step(2, async () => { await p.入れる("入荷通知最大数", "8"); });
   await step(3, async () => { await p.トークンを書き換える("invalid-token"); });
-  await step(4, async () => { await 登録(p); });
+  await step(4, async () => {
+    const r = await 登録(p);
+    expect(r.送った, "保存の要求が送られた（送られずに「更新されない」では確かめにならない）").toBe(true);
+  });
   let 後: 設定の行 | null = null;
   await step(5, async () => { 後 = 設定の行を読む(["入荷通知最大数"])["入荷通知最大数"]; });
   await expected(async () => { expect.soft(後?.値, "入荷通知最大数の設定値（6 のまま）").toBe("6"); });

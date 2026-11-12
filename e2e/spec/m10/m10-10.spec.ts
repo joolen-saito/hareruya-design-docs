@@ -68,7 +68,11 @@ caseTest("IT-M10-10-004", async ({ page, step, expected }) => {
   await loginAdmin(page, M1010_ADMIN);
   const p = new CsvSettingPage(page);
   await step(1, async () => { await 開いて選ぶ(p, "004"); });
-  await step(2, async () => { await p.左で選ぶ("非出力列A"); await p.出力するへ移す(); });
+  await step(2, async () => {
+    await p.左で選ぶ("非出力列A"); await p.出力するへ移す();
+    // 移したこと（画面の並びが変わったこと）を見る。移っていなければ「保存済みの順序で再表示」は確かめにならない
+    expect((await p.表示名の並び()).出力する, "「非出力列A」が出力する項目へ移った").toContain("非出力列A");
+  });
   await step(3, async () => { await p.種別を選ぶ(種別名("切替確認CSV")); });
   await step(4, async () => { await p.種別を選ぶ(種別名("受注CSV-M1010-004")); });
   await expected(async () => {
@@ -136,8 +140,15 @@ caseTest("IT-M10-10-009", async ({ page, step, expected }) => {
   await loginAdmin(page, M1010_ADMIN);
   const p = new CsvSettingPage(page);
   await step(1, async () => { await 開いて選ぶ(p, "009"); });
-  await step(2, async () => { await p.左で選ぶ("非出力列A"); await p.出力するへ移す(); });
-  await step(3, async () => { await p.右で選ぶ("出力列A"); await p.ひとつ下へ(); });
+  await step(2, async () => {
+    await p.左で選ぶ("非出力列A"); await p.出力するへ移す();
+    expect((await p.表示名の並び()).出力する, "「非出力列A」が出力する項目へ移った").toContain("非出力列A");
+  });
+  await step(3, async () => {
+    await p.右で選ぶ("出力列A"); await p.ひとつ下へ();
+    // 並びが変わったことを見る。変わっていなければ「再読み込みで保存済みの順序に戻る」は確かめにならない
+    expect((await p.表示名の並び()).出力する.indexOf("出力列A"), "「出力列A」が1つ下がった（上から2番目）").toBe(1);
+  });
   await step(4, async () => { await page.reload({ waitUntil: "load" }); });
   await expected(async () => {
     const 並び = await p.表示名の並び();

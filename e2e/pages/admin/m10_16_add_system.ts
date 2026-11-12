@@ -146,6 +146,19 @@ export class AddSystemPage {
     return { 送った: true, 応答: status, 止めた項目: [] };
   }
 
+  /**
+   * 「登録」を押し、送信されたときは応答の画面への移動まで待つ（ケースの手順用）。
+   * 登録する は、保存できて同じアドレスへ移し直されるとき、押す前の画面のアドレスで待ちが済んでしまう（画面の移動を待たない）ので、
+   * 押す前から画面の移動を待ち受けておく。送られなかったとき（ブラウザの入力チェック）は待たない。
+   */
+  async 登録して移るまで待つ(): Promise<登録の結果> {
+    const 移動 = this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).then(() => true, () => false);
+    const r = await this.登録する();
+    if (r.送った) await 移動;
+    await this.page.waitForLoadState("load");
+    return r;
+  }
+
   /** 「登録」を押して、保存できたこと（「保存しました」）を確かめる */
   async 登録して保存を確かめる(what: string): Promise<void> {
     const r = await this.登録する();

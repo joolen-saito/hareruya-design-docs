@@ -32,6 +32,13 @@ const 日時をそろえる = (s: string): string => {
   const m = /(\d{4})\D(\d{1,2})\D(\d{1,2})\D+(\d{1,2}):(\d{2})/.exec(s);
   return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")} ${m[4].padStart(2, "0")}:${m[5]}` : s;
 };
+/** 未選択の画面で登録を押す: 送信が送られて応答の画面へ移ったか、ブラウザの入力チェック（件名は必須の欄）で止まったかを確かめる */
+async function 押して送信か入力チェックを見る(p: MallMailPage): Promise<void> {
+  const st = await p.登録を押して応答を見る();
+  const 止まった = st === null ? await p.件名.evaluate((e) => !(e as HTMLInputElement).checkValidity()).catch(() => false) : false;
+  note(`登録の送信の応答: ${st ?? "なし"}${止まった ? "（件名の欄のブラウザの入力チェックで送信が止まった）" : ""}・登録のあとのお知らせ: ${JSON.stringify(await p.お知らせ())}`);
+  expect(st !== null || 止まった, "登録の送信が送られたか、ブラウザの入力チェックで止まった").toBe(true);
+}
 const 日時の注記 = "最終更新日時は、画面の表示（年月日の区切り・時の桁）を「YYYY-MM-DD HH:MM」にそろえて比べた";
 
 // ---- 001・002 テンプレートの選択肢 ----
@@ -149,8 +156,10 @@ caseTest("IT-M10-09-009", async ({ page, step, expected }) => {
   await step(1, async () => { await p.開く(id); 対応(S, "Bテンプレート-009"); });
   await step(2, async () => { await p.入れる({ 件名: "遷移確認件名", ヘッダー: "遷移確認本文" }); note(本文の読み替え); });
   await step(3, async () => {
-    await p.登録を押す();
-    note(`登録のあとのお知らせ: ${JSON.stringify(await p.お知らせ())}`);
+    // 押す前も同じアドレスの画面なので、送信が送られ、応答の画面へ移ったことを見る（送られずに「再表示」では確かめにならない）
+    const st = await p.登録を押して応答を見る();
+    note(`登録の送信の応答: ${st ?? "なし"}・登録のあとのお知らせ: ${JSON.stringify(await p.お知らせ())}`);
+    expect(st, "登録の送信が送られた（送信の応答がある）").not.toBeNull();
     編集画面 = await p.編集画面である();
     if (編集画面) 選択 = await p.選ばれている();
   });
@@ -205,7 +214,10 @@ caseTest("IT-M10-09-015", async ({ page, step, expected }) => {
   let 後 = -1;
   note("「店舗 9100015 のメールテンプレートの件数」は、店舗ごとに分かれないモール共有の一覧なので、メールテンプレートの全件数に読み替えた（ほかの回とぶつからないよう1本だけで流す）");
   await step(1, async () => { await p.開く(); 前 = テンプレートの全件数(); note(`登録ボタンを押す前の件数: ${前}`); });
-  await step(2, async () => { await p.登録を押す(); note(`登録のあとのお知らせ: ${JSON.stringify(await p.お知らせ())}`); });
+  await step(2, async () => {
+    // 送信が送られたか、ブラウザの入力チェックで止まったかを見る（何も起きずに「増えない」では確かめにならない）
+    await 押して送信か入力チェックを見る(p);
+  });
   await step(3, async () => { 後 = テンプレートの全件数(); });
   await expected(async () => {
     expect(後, `メールテンプレートの件数（押す前 ${前} 件から増えない）`).toBeLessThanOrEqual(前);
@@ -218,8 +230,8 @@ caseTest("IT-M10-09-016", async ({ page, step, expected }) => {
   let 選択 = "（読めない）";
   await step(1, async () => { await p.開く(); });
   await step(2, async () => {
-    await p.登録を押す();
-    note(`登録のあとのお知らせ: ${JSON.stringify(await p.お知らせ())}`);
+    // 押す前も同じアドレスの画面なので、送信が送られ応答の画面へ移ったか、ブラウザの入力チェックで止まったかを見る（何も起きずに「再表示」では確かめにならない）
+    await 押して送信か入力チェックを見る(p);
     編集画面 = await p.編集画面である();
     if (編集画面) 選択 = await p.選ばれている();
   });

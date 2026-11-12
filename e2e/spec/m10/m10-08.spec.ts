@@ -15,6 +15,12 @@ import { AutoMailPage, 並べる, 日時の数字 } from "../../pages/admin/m10_
 import { M1008_ADMIN } from "../../seeds/m10-08";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+/** 設定ボタンを押し、送信が送られて応答の画面へ移ったことを確かめる（送られずに「更新されない」「戻る」では確かめにならない） */
+async function 設定を送る(p: AutoMailPage): Promise<number> {
+  const st = await p.設定を押して待つ();
+  expect(st, "設定ボタンの送信が送られた（送信の応答がある）").not.toBeNull();
+  return st ?? 0;
+}
 const 四項目 = ["最終更新者", "最終更新日", "本文上部", "本文下部"];
 
 // ---- 表示 ----
@@ -141,7 +147,7 @@ caseTest("IT-M10-08-015", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート-015"); });
   await step(2, async () => { await p.入れる({ 名称: "更新後テンプレートＡ1", 件名: "更新後Subject123", 本文上部: "更新後本文上部123", 本文下部: "更新後本文下部123" }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801015); });
   await expected(async () => {
     expect.soft(r?.名称, "テンプレ名称").toBe("更新後テンプレートＡ1");
@@ -157,8 +163,12 @@ caseTest("IT-M10-08-016", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート-016"); });
   await step(2, async () => { await p.入れる({ 件名: "遷移確認件名" }); });
-  await step(3, async () => { await p.設定を押す(); });
-  await expected(async () => { expect.soft(p.パス.endsWith("/mall/auto_mail/10801016"), `識別子10801-016の編集画面へ戻る（${p.パス}）`).toBe(true); });
+  await step(3, async () => { await 設定を送る(p); });
+  await expected(async () => {
+    expect.soft(p.パス.endsWith("/mall/auto_mail/10801016"), `識別子10801-016の編集画面へ戻る（${p.パス}）`).toBe(true);
+    // 押す前も同じアドレスの画面なので、保存して戻った画面であることを「保存しました」で見る
+    await expect.soft(p.成功の表示, "保存して戻った編集画面（保存しました）").toContainText("保存しました");
+  });
 });
 
 caseTest("IT-M10-08-017", async ({ page, step, expected }) => {
@@ -168,7 +178,7 @@ caseTest("IT-M10-08-017", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート-017"); });
   await step(2, async () => { await p.入れる({ 件名: "更新履歴確認件名" }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801017); });
   await expected(async () => {
     expect.soft(r?.更新者ID, "最終更新者がログイン中の管理者「試験 太郎」").toBe(管理者の番号(M1008_ADMIN.loginId));
@@ -183,7 +193,7 @@ caseTest("IT-M10-08-018", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート-018"); });
   await step(2, async () => { await p.入れる({ 名称: 並べる("あ", 255), 件名: 並べる("A", 255) }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801018); });
   await expected(async () => {
     expect.soft(r?.名称, "テンプレ名称（255文字）").toBe(並べる("あ", 255));
@@ -198,7 +208,7 @@ caseTest("IT-M10-08-019", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート"); });
   await step(2, async () => { await p.入れる({ 名称: 並べる("あ", 256), 件名: 並べる("A", 256) }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801); });
   await expected(async () => {
     expect.soft(r?.名称, "テンプレ名称（更新されない）").toBe("B自動テンプレート");
@@ -213,7 +223,7 @@ caseTest("IT-M10-08-020", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート"); });
   await step(2, async () => { await p.入れる({ 名称: 並べる("あ", 256), 件名: 並べる("A", 256), 本文上部: "登録試行上部", 本文下部: "登録試行下部" }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => {
     名称 = await p.名称.inputValue(); 件名 = await p.件名.inputValue(); 上部 = await p.本文上部.inputValue(); 下部 = await p.本文下部.inputValue();
   });
@@ -232,7 +242,7 @@ caseTest("IT-M10-08-021", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート-021"); });
   await step(2, async () => { await p.入れる({ 本文上部: 並べる("あ", 32768), 本文下部: 並べる("A", 32768) }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801021); });
   await expected(async () => {
     expect.soft(r?.本文上部.length, "本文上部の文字数").toBe(32768);
@@ -247,7 +257,7 @@ caseTest("IT-M10-08-022", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート"); });
   await step(2, async () => { await p.入れる({ 本文上部: 並べる("あ", 32769), 本文下部: 並べる("A", 32769) }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801); });
   await expected(async () => {
     expect.soft(r?.本文上部, "本文上部（更新されない）").toBe("B保存済み上部");
@@ -262,7 +272,17 @@ caseTest("IT-M10-08-024", async ({ page, step, expected }) => {
   let 前 = 0; let 後 = 0;
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.入れる({ 名称: "新規作成試行", 件名: "新規作成試行件名" }); });
-  await step(3, async () => { 前 = テンプレートの総数(); const 文 = await p.未選択で送信を試みる(); note(`画面の警告: ${文 || "（出なかった）"}`); });
+  await step(3, async () => {
+    前 = テンプレートの総数();
+    let 送った = 0;
+    const on = (r: import("@playwright/test").Request) => { if (r.method() === "POST" && r.url().includes("/mall/auto_mail")) 送った++; };
+    page.on("request", on);
+    const 文 = await p.未選択で送信を試みる();
+    page.off("request", on);
+    note(`画面の警告: ${文 || "（出なかった）"}・送信 ${送った} 件`);
+    // 送信を試みたこと（画面の送信の処理が動いて警告を出した、または送信が送られた）を見る。何も起きずに「増えない」では確かめにならない
+    expect(文 !== "" || 送った > 0, "送信を試みた（画面の警告が出たか、送信が送られた）").toBe(true);
+  });
   await step(4, async () => { 後 = テンプレートの総数(); });
   await expected(async () => { expect.soft(後, "メールテンプレートの件数（押す前から増えない）").toBe(前); });
 });
@@ -299,7 +319,7 @@ caseTest("IT-M10-08-027", async ({ page, step, expected }) => {
   await step(1, async () => { await p.選ぶ("B自動テンプレート"); });
   await step(2, async () => { await p.入れる({ 件名: "トークン欠落更新" }); });
   await step(3, async () => { await p.トークンを消す(); });
-  await step(4, async () => { await p.設定を押す(); });
+  await step(4, async () => { await 設定を送る(p); });
   await step(5, async () => { r = テンプレートを読む(10801); });
   await expected(async () => { expect.soft(r?.件名, "識別子10801の件名（更新されない）").toBe("B更新前件名"); });
 });
@@ -312,7 +332,7 @@ caseTest("IT-M10-08-028", async ({ page, step, expected }) => {
   await step(1, async () => { await p.選ぶ("B自動テンプレート"); });
   await step(2, async () => { await p.入れる({ 件名: "トークン改ざん更新" }); });
   await step(3, async () => { await p.トークンを書き換える("invalid-token"); });
-  await step(4, async () => { await p.設定を押す(); });
+  await step(4, async () => { await 設定を送る(p); });
   await step(5, async () => { r = テンプレートを読む(10801); });
   await expected(async () => { expect.soft(r?.件名, "識別子10801の件名（更新されない）").toBe("B更新前件名"); });
 });
@@ -346,7 +366,7 @@ caseTest("IT-M10-08-031", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート-031"); });
   await step(2, async () => { await p.入れる({ 件名: "更新者確認件名-031" }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801131); });
   await expected(async () => { expect.soft(r?.更新者ID, "最終更新者がログイン中の管理者「試験 太郎」").toBe(管理者の番号(M1008_ADMIN.loginId)); });
 });
@@ -358,7 +378,7 @@ caseTest("IT-M10-08-032", async ({ page, step, expected }) => {
   await p.開く();
   await step(1, async () => { await p.選ぶ("B自動テンプレート-032"); });
   await step(2, async () => { await p.入れる({ 件名: "更新者確認件名-032" }); });
-  await step(3, async () => { await p.設定を押す(); });
+  await step(3, async () => { await 設定を送る(p); });
   await step(4, async () => { r = テンプレートを読む(10801132); });
   await expected(async () => { expect.soft(r?.更新者ID, "最終更新者がログイン中の管理者「試験 太郎」").toBe(管理者の番号(M1008_ADMIN.loginId)); });
 });

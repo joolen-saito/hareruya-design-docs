@@ -64,6 +64,20 @@ export class AutoMailPage {
     await this.page.waitForLoadState("load").catch(() => undefined);
     return r;
   }
+  /**
+   * 設定ボタンを押し、送信（POST）の応答と、応答の画面への移動を待つ。応答の状態コードを返す（送られなかったときは null）。
+   * 設定を押す は読み込み済みの画面の load を待つだけで画面の移動を待たないので、ケースの手順はこちらを使う。
+   */
+  async 設定を押して待つ(): Promise<number | null> {
+    const wait = this.page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes(BASE), { timeout: 60_000 }).catch(() => null);
+    const 移動 = this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null);
+    await this.登録ボタン.click({ timeout: 30_000 });
+    const r = await wait;
+    if (r) await 移動;
+    await this.page.waitForLoadState("load").catch(() => undefined);
+    return r ? r.status() : null;
+  }
+  get 成功の表示(): Locator { return this.page.locator(".alert-success"); }
   /** 開発者ツールで、なりすまし対策トークンの入力要素を削除する */
   async トークンを消す(): Promise<void> { await this.page.locator(F("_token")).evaluate((el) => el.remove()); }
   async トークンを書き換える(値: string): Promise<void> { await this.page.locator(F("_token")).evaluate((el, v) => { (el as HTMLInputElement).value = v; }, 値); }

@@ -91,6 +91,19 @@ export class MallMailPage {
     await this.page.waitForLoadState("load");
   }
   async 登録して保存を確かめる(what: string): Promise<void> { await this.登録を押す(); await expectSaved(this.page, what); }
+  /**
+   * 登録ボタンを押し、送信（POST）の応答と、応答の画面への移動を待つ。応答の状態コードを返す（送られなかったときは null）。
+   * 「再表示される」「増えない」を確かめる手順で、送信が送られたかを見るのに使う（登録を押す は画面が移らなくても先へ進む）。
+   */
+  async 登録を押して応答を見る(): Promise<number | null> {
+    const wait = this.page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.includes("/mall/mail"), { timeout: 60_000 }).catch(() => null);
+    const 移動 = this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null);
+    await this.登録ボタン.click();
+    const r = await wait;
+    if (r) await 移動;
+    await this.page.waitForLoadState("load");
+    return r ? r.status() : null;
+  }
 
   /** 成功・エラーの表示（開発環境の帯を除く） */
   async お知らせ(): Promise<{ 成功: string[]; エラー: string[] }> {
