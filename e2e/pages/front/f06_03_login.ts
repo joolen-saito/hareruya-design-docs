@@ -1,6 +1,7 @@
 /** F06-03 ログイン（会員ログイン画面・ヘッダーのログイン・ログアウト）の操作。セレクタはここだけに書く。正本: cases/F06-03_test_cases.tsv */
 import { expect, Locator, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { 押して移るのを待つ } from "./nav_click";
 
 export type 店 = "本店" | "TC大阪支店";
 const base = (店: 店) => `${BASE_URL}/ja${店 === "TC大阪支店" ? "/osaka" : ""}`;
@@ -69,18 +70,8 @@ export class LoginPage {
   }
   get パンくずホーム(): Locator { return this.page.locator("a.p-hareruya-breadcrumb__link").first(); }
   async 押して遷移する(l: Locator): Promise<void> {
-    // 画面上部に固定されたヘッダーがパンくずなどを覆わない位置（画面の中ほど）へ動かしてから押す
-    await l.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    const nav = this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 });
-    try {
-      await l.click({ timeout: 10_000 });
-    } catch (e) {
-      // 固定ヘッダーが要素の上に重なって普通に押せないとき（画面の作りの問題）。押下の操作そのものは DOM へ送って続け、注記と条件付きの印を残す
-      test.info().annotations.push({ type: "正本の外の補い", description: `この要素は固定ヘッダーが上に重なり、普通のクリックでは押せなかった。クリックの操作を要素へ直接送って続けた（${String(e).split("\n")[0].slice(0, 80)}）` });
-      await l.dispatchEvent("click");
-    }
-    await nav;
-    await this.page.waitForLoadState("load");
+    // 押す操作だけを行い、移るのを待つ（押せているのに click の待ちが時間切れになり、移った先で押し直してしまうのを防ぐ。pages/front/nav_click.ts）
+    await 押して移るのを待つ(this.page, l, { 直接送るときの注記: "正本の外の補い" });
   }
 
   get パスワード再発行リンク(): Locator { return this.page.getByRole("link", { name: "パスワードをお忘れの方はこちら" }); }
