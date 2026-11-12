@@ -555,6 +555,8 @@ function 依頼のDB確認(a: { 会員ID: string; 了承: boolean }): CaseBody {
     await expected(async () => {
       if (a.了承) expect(件数.有効, "在庫なしカードの先頭の商品規格の、有効な入荷通知依頼の件数").toBe(1);
       else {
+        // 「登録されない」は、確認のポップアップで「キャンセル」を押せたうえで見る（押した操作が送られなかっただけで0件のまま合格にしない）
+        expect.soft(dialogs.length, "入荷通知依頼確認のポップアップが出て「キャンセル」を押せた（出たポップアップの数）").toBeGreaterThan(0);
         expect.soft(件数.有効, "在庫なしカードの先頭の商品規格の、有効な入荷通知依頼の件数").toBe(0);
         expect.soft(全体, "会員の有効な入荷通知依頼の合計").toBe(0);
       }

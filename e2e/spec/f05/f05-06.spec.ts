@@ -792,9 +792,16 @@ caseTest("IT-F05-06-069", async ({ page, step, expected }) => {
   await step(2, async () => { await flow.モーダルの申込みを押す(); expect(flow.パス, "買取依頼完了の画面").toBe("/purchase/complete"); });
   let 最初 = "";
   await step(3, async () => { 最初 = /PU[\d-]+/.exec((await flow.完了画面の買取番号.innerText()).replace(/\s+/g, ""))?.[0] ?? ""; expect(最初, "完了画面のオーダーＩＤ").not.toBe(""); });
-  await step(4, async () => { await page.reload({ timeout: 60_000, waitUntil: "load" }); });
+  let 再表示の応答 = 0;
+  await step(4, async () => {
+    再表示の応答 = (await page.reload({ timeout: 60_000, waitUntil: "load" }))?.status() ?? 0;
+    note(`再読み込みの応答 ${再表示の応答}・再表示後の画面 ${page.url()}`);
+  });
   note("「オーダーＩＤ」は、完了画面の「買取番号」（PUyymmdd-10桁）と読んだ");
   await expected(async () => {
+    // 画面の誤り（500番台）や応答なしで番号が出ないのは確かめにならないので、画面が返ったことも見る
+    expect.soft(再表示の応答, "再表示の応答が返った").toBeGreaterThan(0);
+    expect.soft(再表示の応答, "再表示の応答が画面の誤り（500番台）でない").toBeLessThan(500);
     const 本文 = (await page.locator("body").innerText()).replace(/\s+/g, "");
     expect.soft(本文.includes(最初), `再表示後の画面に最初のオーダーＩＤ（${最初}）が表示されている`).toBe(false);
   });

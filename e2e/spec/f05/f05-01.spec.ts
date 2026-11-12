@@ -605,6 +605,8 @@ caseTest("IT-F05-01-039", async (ctx) => {
     expect.soft(ids.includes(A.商品ID), `同じカードの「${A.商品名}」が表示される`).toBe(true);
     expect.soft(ids.includes(B.商品ID), `同じカードの「${B.商品名}」が表示される`).toBe(true);
     expect.soft(ids.includes(C.商品ID), `別のカードの「${C.商品名}」が表示されない`).toBe(false);
+    // 1ページ目だけを見て「表示されない」と言わないよう、一覧が同じカードの商品だけに絞られていることも見る（同じカードの商品はシードが作った2件だけ）
+    expect.soft(ids.filter((id) => id !== A.商品ID && id !== B.商品ID), "一覧に同じカード以外の商品が表示されない（同名商品検索で絞り込まれている）").toEqual([]);
   });
 });
 
