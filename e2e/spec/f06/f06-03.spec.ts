@@ -186,6 +186,7 @@ caseTest("IT-F06-03-041", async ({ page, browser, step, expected }) => {
     const l = new LoginPage(page);
     await step(1, async () => { await l.ログイン画面を開く(); });
     await expected(async () => {
+      expect(await l.ログイン画面である(), "ログイン画面が表示される（選択欄の有無を見る前提）").toBe(true);
       expect.soft(await l.保持の選択欄が見えているか(), "ログイン状態の保持の選択欄が表示されない").toBe(false);
     });
   } finally { await 保持の確認(browser); }
@@ -284,6 +285,8 @@ caseTest("IT-F06-03-015", async ({ page, browser, step, expected }) => {
       for (const [名前, x] of [["ブラウザA（仮会員）", a], ["ブラウザB（退会済み会員）", b], ["ブラウザC（削除済み会員）", c]] as const) {
         expect.soft(await x.ログイン画面である(), `${名前}はログイン画面に留まる`).toBe(true);
         expect.soft(mypagePath(x.path()), `${名前}はマイページ画面へ進んでいない`).toBe(false);
+        // 送信に失敗しても同じログイン画面に戻る作りなので、認証が断られた知らせも見る
+        expect.soft(await x.認証エラー(), `${名前}に認証エラーが表示される`).not.toBe("");
       }
     });
   } finally { await ctxB.close(); await ctxC.close(); }
