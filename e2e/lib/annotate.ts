@@ -36,9 +36,9 @@
 import fs from "node:fs";
 import type { BrowserContext, Locator, Page, TestInfo } from "@playwright/test";
 import type { Check } from "./evidence_expect";
-import { actualText, CheckInfo, expectationText, Origin, originOf, subjectOfLocator, valueText } from "./annotate_text";
+import { actualText, CheckInfo, decodePct, expectationText, Origin, originOf, subjectOfLocator, valueText } from "./annotate_text";
 import {
-  BandLine, ElementInfo, findByValue, FramePlan, prepareInPage, PrepareResult, Rect, rectsOfElements, renderComposite,
+  BandLine, ElementInfo, findByValue, findNotice, FramePlan, prepareInPage, PrepareResult, Rect, rectsOfElements, renderComposite,
   restoreInPage, scrollInPage, settledInPage, ValuePred,
 } from "./annotate_draw";
 
@@ -102,7 +102,7 @@ type Target =
  * generic: 要素の呼び名が分からない文（「表示されている」だけ）。撮るときに要素の文字で主語を補う。
  * hint: 確かめた文字（大きな要素を確かめたとき、その文字の所だけを囲むため）。
  */
-type Mark = { ok: boolean; expect: string; actual?: string; target: Target; at?: number; generic?: (s: string) => string; hint?: string };
+type Mark = { ok: boolean; expect: string; actual?: string; target: Target; at?: number; generic?: (s: string) => string; hint?: string; want?: string };
 
 type DbNote = { serial: number; params: unknown[]; rows: number };
 type DialogNote = { type: string; message: string; result: unknown };
@@ -161,7 +161,14 @@ function hookReads(page: Page): void {
     onApiCallBegin(zone: { frames?: { file?: string; line?: number }[] } | undefined, call?: { type?: string; method?: string; params?: { selector?: unknown } }) {
       try {
         if (!call?.method) return;
-        if (ACTION_METHODS.has(call.method) && (call.type === "Frame" || call.type === "ElementHandle" || call.type === "Page")) { lastAction = ++serial; return; }
+        if (ACTION_METHODS.has(call.method) && (call.type === "Frame" || call.type === "ElementHandle" || call.type === "Page")) {
+          // パスワードの欄に入れた値は控えて、画像に書く文から伏せる（maskSecrets）
+          const p = call.params as { selector?: unknown; value?: unknown; text?: unknown } | undefined;
+          const v = typeof p?.value === "string" ? p.value : typeof p?.text === "string" ? p.text : undefined;
+          if (v && v.length >= 4 && /pass|pwd|パスワード/i.test(String(p?.selector ?? ""))) secrets.add(v);
+          lastAction = ++serial;
+          return;
+        }
         if (call.type !== "Frame" || !(call.method in READ_METHODS) || typeof call.params?.selector !== "string") return;
         const sites = (zone?.frames ?? []).filter((f) => f.file && !/node_modules/.test(f.file)).slice(0, 12).map((f) => `${f.file}:${f.line}`);
         reads.push({ serial: ++serial, selector: call.params.selector, method: call.method, sites });
@@ -255,20 +262,46 @@ export function noteCheck(start: CheckStart | undefined, c: CheckCall): string |
       target = { kind: "page", page: pg, what: c.matcher === "toHaveTitle" ? "画面の題" : "URL" };
       how = c.matcher === "toHaveTitle" ? "画面の題で確認" : `URL で確認（開いていた画面：${urlText(safe(() => pg.url()))}）`;
     } else {
-      how = howOf(o!, start, end, ci.value);
+      how = howOf(o!, start, end, ci.value, ok);
       // 画面の要素から読んだ値なら、その要素を囲む（DB などで確かめた値は帯に書く）。数が 0・偽の確かめは「画面に無い」側
       const zeroOrFalse = (typeof ci.value === "number" && ci.value === 0) || ci.value === false;
       target = readLoc
         ? { kind: "locator", locator: readLoc, page: readLoc.page(), negativeExistence: ok && zeroOrFalse }
-        : { kind: "value", preds: ok && !o!.origin ? predsOf(ci) : [], origin: o!.origin, how };
+        : { kind: "value", preds: ok && (!o!.origin || o!.origin === "DB") ? predsOf(ci) : [], origin: o!.origin, how };
     }
+    // 読んだ要素がいくつもあるとき、確かめた値を表示している要素だけを囲むための値
+    const wv = c.matcher === "toContain" && typeof c.args[0] === "string" ? c.args[0] : ci.value;
+    const want = readLoc && ((typeof wv === "string" && wv.trim() && wv.length <= 120) || (typeof wv === "number" && Number.isFinite(wv))) ? String(wv) : undefined;
     lastCheckEnd = end;
-    marks.push({ ok, expect: text, actual, target, at: end, generic, hint });
+    marks.push({ ok, expect: text, actual, target, at: end, generic, hint, want });
     if (marks.length > 300) marks.shift();
     return how;
   } catch {
     return undefined;
   }
+}
+
+/** パスワードの欄に入れた値（伏せる） */
+const secrets = new Set<string>();
+
+/**
+ * 画像に書く文から、パスワードらしい値を「********」に伏せる（正本の手順の文・期待結果の文に試験のパスワードが書かれていることがある）。
+ * - パスワードの欄に入れた値（hookReads で控えた値）
+ * - 「パスワード」「password」の語の後ろの値（「パスワード Passw0rd-1」「パスワード：…」「パスワードが「…」」「パスワード（確認）に「…」」）
+ */
+export function maskSecrets(s: string): string {
+  let out = s;
+  for (const v of secrets) if (v) out = out.split(v).join("********");
+  // 語の後ろの値（かぎかっこの中、または空白・記号で区切った英数記号の並び）
+  const SEP_JA = String.raw`(?:（確認）|\(確認\)|欄)?(?:\s+|\s*(?:は|が|に|を|：|:|=)\s*(?:「|『|")?|\s*(?:「|『|"))`;
+  const SEP_EN = String.raw`\s*(?::|=|：)\s*(?:"|「)?`;
+  const VAL = String.raw`([!-~]{4,}?)(?=$|[」』"\s、。，,）)]|で|を|に|と|の|が)`;
+  const mask = (m0: string, head: string, val: string) => (/^\*+$/.test(val) ? m0 : `${head}********`);
+  out = out.replace(new RegExp(`(パスワード${SEP_JA})${VAL}`, "g"), mask);
+  out = out.replace(new RegExp(`((?:password|passwd)${SEP_EN})${VAL}`, "gi"), mask);
+  // 試験のパスワードの決まった形（Passw0rd…）
+  out = out.replace(/Passw0rd[!-~]*/g, (m0) => (/[」』）)]$/.test(m0) ? `********${m0.slice(-1)}` : "********"));
+  return out;
 }
 
 /** URL を読める形に（%E3… を文字に戻す） */
@@ -282,10 +315,13 @@ function safe<T>(f: () => T): T | undefined {
 }
 
 /** 画面の要素でない確かめの、確かめ方の要約 */
-function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, value?: unknown): string | undefined {
+function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, value?: unknown, ok = true): string | undefined {
   const fn = o.fn ? `「${o.fn}」` : "";
   // 画面に写らない値は、読み取った値を帯に書く（DB の件数など。画像だけで確かめた値が分かるように）
-  const got = value === undefined || typeof value === "function" ? "" : ` → 読み取った値：${typeof value === "boolean" ? (value ? "はい" : "いいえ") : valueText(value, 80)}`;
+  // 真偽は「はい／いいえ」と書かない（否定の文の後ろだと逆の意味に読める）。期待どおりなら「確認できた」
+  const got = value === undefined || typeof value === "function" ? "" : typeof value === "boolean" ? (ok ? " → 確認できた" : " → そうなっていなかった")
+    // 合格した行・一覧の値は期待結果の文と同じなので繰り返さない（帯が長くなる）
+    : ok && value !== null && typeof value === "object" && !(value instanceof Date) ? " → 確認できた" : ` → 読み取った値：${valueText(value, 80)}`;
   switch (o.origin) {
     case "DB": {
       // 照合の間か、前の確かめのあとに読んだ照会の条件
@@ -426,7 +462,7 @@ export function errorText(raw: string): { expect?: string; subject?: string; act
   if (/expect\(.+\)\.\w+\(.*\) failed|expect\(received\)/.test(msg) || custom) {
     const received = msg.match(/Received(?: string| value)?:\s*(.+)/)?.[1]?.trim();
     const notFound = /element\(s\) not found|not found/.test(msg);
-    const actual = notFound ? `${wait}${thing}が画面に出なかった` : received ? `実際は ${cut(received.replace(/^"|"$/g, ""), 80)}` : `${wait}期待どおりにならなかった`;
+    const actual = notFound ? `${wait}${thing}が画面に出なかった` : received ? `実際は ${cut(decodePct(received.replace(/^"|"$/g, "")), 80)}` : `${wait}期待どおりにならなかった`;
     return { expect: custom && !/^expect\(/.test(custom) ? custom : undefined, subject: sub, actual };
   }
   const verbs: [RegExp, string][] = [
@@ -566,7 +602,7 @@ async function locate(page: Page, mine: Mark[]): Promise<{ infos: Map<Mark, Elem
   const infos = new Map<Mark, ElementInfo | undefined>();
   for (const m of mine) {
     if (m.target.kind === "locator" && m.target.page === page) {
-      let info = await withTimeout(m.target.locator.evaluateAll(rectsOfElements, { hint: m.hint }), 3000);
+      let info = await withTimeout(m.target.locator.evaluateAll(rectsOfElements, { hint: m.hint, want: m.want }), 3000);
       if (info?.cross) {
         // 別の出どころの iframe の中: Playwright の位置（外の画面の座標）を使う
         const n = Math.min(await withTimeout(m.target.locator.count(), 2000) ?? 0, 30);
@@ -676,29 +712,48 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
   const optionsLine = (o?: { texts: string[]; selected: string[] }) => o && o.selected.length
     ? [`選んでいる値：${o.selected.map((t) => cut(t, 30) || "（空）").join("／")}`]
     : undefined;
-  // 画面のほとんど全部を囲む枠は、何を示すか分からないので描かない（上の帯に書く）
+  // 画面のほとんど全部（本文の全体）を囲む枠は、何を示すか分からないので描かない（上の帯に書く）。
+  // 全体を撮った画像では画面の高さより短い本文もあるので、幅がほぼ全部で高さが画面の3分の1を超える枠・面積が画面の半分を超える枠も含める
   const wholeScreen = (rs: Rect[]) => {
     const x1 = Math.min(...rs.map((r) => r.x)), y1 = Math.min(...rs.map((r) => r.y));
     const x2 = Math.max(...rs.map((r) => r.x + r.w)), y2 = Math.max(...rs.map((r) => r.y + r.h));
-    return x2 - x1 >= env.vw * 0.95 && y2 - y1 >= env.vh * 0.9;
+    const w = x2 - x1, h = y2 - y1;
+    if (rs.length === 1 && w * h > env.vw * env.vh * 0.5) return true;
+    return (w >= env.vw * 0.9 && h >= env.vh * 0.33) || (w >= env.vw * 0.95 && h >= env.vh * 0.9);
   };
+  // 「無い」ことの確かめ・エラーの画面: 画面に出ている案内の文言（「〜はありません。」「404 Page Not Found」など）を囲む
+  let notice: { rect: Rect; text: string } | null | undefined;
+  const noticeRect = async () => {
+    if (notice === undefined) notice = (await withTimeout(page.evaluate(findNotice), 3000)) ?? null;
+    if (!notice) return undefined;
+    const r = notice.rect;
+    return inShot(r) ? { x: r.x + ox, y: r.y + oy, w: r.w, h: r.h } : undefined;
+  };
+  // この画像より前の画面（操作の前）で確かめたこと: この画像の画面のことと混ぜず、分けて書く
+  const prior: string[] = [];
   for (const m of mine) {
     const t = m.target;
     const info = t.kind === "locator" ? infos.get(m) : undefined;
     const bandOf = (tag?: string) => pr.band.push({ text: `${lineOf(m, info).text}${tag ? `（${tag}）` : ""}`, kind: m.ok ? "check" : "fail" });
+    const priorOf = () => prior.push(lineOf(m, info).text.replace(/（操作の前に確認）/, ""));
     if (t.kind === "locator") {
       if (t.page !== page) { bandOf("別の画面で確認"); continue; }
       const rects = (info?.rects ?? []).filter((r): r is Rect => !!r).filter(inShot).map((r) => ({ x: r.x + ox, y: r.y + oy, w: r.w, h: r.h }));
       // 「表示されない」ことを確かめたあとに操作して、いまは表示されている: 確かめた時点の画面ではないので、枠は描かない
       if (rects.length && !(t.negativeExistence && beforeOp(m))) {
-        if (wholeScreen(rects)) { bandOf("画面全体で確認"); continue; }
+        if (wholeScreen(rects)) { bandOf(); continue; }
         addFrame(rects, lineOf(m, info), optionsLine(info?.options));
         continue;
       }
-      if (!m.ok) bandOf();
-      else if (t.negativeExistence) bandOf(beforeOp(m) ? undefined : "画面に無いことを確認");
-      else if ((info?.rects ?? []).some((r) => r && !inShot(r))) bandOf("撮った範囲の外");
-      else bandOf(beforeOp(m) ? undefined : "この画面になる前に確認");
+      if (!m.ok) { bandOf(); continue; }
+      if (t.negativeExistence && !beforeOp(m)) {
+        const nr = await noticeRect();
+        if (nr) addFrame([nr], lineOf(m, info));
+        else bandOf();
+        continue;
+      }
+      if ((info?.rects ?? []).some((r) => r && !inShot(r))) bandOf("撮った範囲の外");
+      else priorOf();
       const o = optionsLine(info?.options);
       if (o) o.forEach((s) => pr.band.push({ text: `　${s}`, kind: "meta" }));
       continue;
@@ -706,11 +761,25 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
     if (t.kind === "page") { bandOf(t.what === "URL" ? "URL で確認" : "画面の題で確認"); continue; }
     const i = valueMarks.indexOf(m as never);
     const hit = i >= 0 ? found[i] : null;
-    if (hit && inShot(hit.rect)) { addFrame([{ x: hit.rect.x + ox, y: hit.rect.y + oy, w: hit.rect.w, h: hit.rect.h }], lineOf(m), optionsLine(hit.options)); continue; }
     // 開いていた画面の URL は、この画像の URL と同じなら書かない（下の「画面の URL」と重ねない）
     const shotUrl = urlText(safe(() => page.url()));
     const how = t.how?.replace(`（開いていた画面：${shotUrl}）`, "");
+    if (hit && inShot(hit.rect)) {
+      // DB で確かめた値が画面にも出ている: その要素を囲み、確かめ方（照会）は札の下に小さく添える
+      const sub = [...(optionsLine(hit.options) ?? []), ...(t.origin && how ? [how] : [])];
+      addFrame([{ x: hit.rect.x + ox, y: hit.rect.y + oy, w: hit.rect.w, h: hit.rect.h }], lineOf(m), sub.length ? sub : undefined);
+      continue;
+    }
+    // 画面から読んだ値で「無い」ことの確かめ: 画面の案内の文言があれば囲む
+    if (!t.origin && m.ok && !how && /無い|ない|ありません/.test(m.expect)) {
+      const nr = await noticeRect();
+      if (nr) { addFrame([nr], lineOf(m)); continue; }
+    }
     bandOf(how || undefined);
+  }
+  if (prior.length) {
+    pr.band.push({ text: "この画像の前の画面（操作の前）で確かめたこと：", kind: "prior" });
+    for (const l of prior) pr.band.push({ text: `　${l}`, kind: "prior" });
   }
   if (isMain) {
     for (const d of sm.dialogs) pr.band.unshift({ text: dialogLine(d), kind: "dialog" });
@@ -718,6 +787,9 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
     if (sm.sceneText) pr.band.unshift({ text: cut(sm.sceneText, 400), kind: "scene" });
   }
   pr.band.push({ text: `画面の URL：${cut(urlText(safe(() => page.url())), 300)}`, kind: "meta" });
+  // パスワードらしい値は伏せる（正本の手順の文・期待結果の文・入力値の札）
+  for (const b of pr.band) b.text = maskSecrets(b.text);
+  for (const f of pr.frames) { for (const l of f.lines) l.text = maskSecrets(l.text); if (f.sub) f.sub = f.sub.map(maskSecrets); }
 }
 
 /** 撮ったら必ず呼ぶ。画面を元に戻し、画像に印を重ねて書き直す。失敗しても投げない（理由を返す） */
