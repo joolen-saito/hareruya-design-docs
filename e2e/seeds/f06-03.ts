@@ -87,7 +87,7 @@ const 記す = (m: string) => reportCurrentSeedIssue(`シード作成時の問�
 // ---- 商品（005・006）: 商品コード F0603-NOTIFY（在庫なし）・F0603-FAVORITE ----
 export function 商品の場所(正本の商品コード: "F0603-NOTIFY" | "F0603-FAVORITE"): { productId: string; classId: string } { return 商品規格(正本の商品コード); }
 
-// ---- 送信元IP（027〜030・054） ----
+// ---- 送信元IP（027・028・030・031・054） ----
 defineSeed("S-F06-03-IP", async () => {
   記す("送信元IPアドレスを固定する試験用のリバースプロキシが無いので、IPアドレスの指定（192.0.2.10 など）は、実行機の送信元IPアドレスのままに読み替えた（IPアドレスごとの区別を確かめるケースは実装していない）");
 });
@@ -96,6 +96,7 @@ defineSeed("S-F06-03-NOMEMBER-054", async () => { /* 会員を作らない。実
 // ---- ログイン試行回数の制限 ----
 defineSeed("S-F06-03-THROTTLE-027", async ({ browser, notes }) => { await 会員を作る(browser, notes, "f0603-throttle-a-027", "ThrottleA!603", "〔会員ID-F0603-027〕"); });
 defineSeed("S-F06-03-THROTTLE-028", async ({ browser, notes }) => { await 会員を作る(browser, notes, "f0603-throttle-a-028", "ThrottleA!603", "〔会員ID-F0603-028〕"); });
+defineSeed("S-F06-03-THROTTLE-031", async ({ browser, notes }) => { await 会員を作る(browser, notes, "f0603-throttle-a-031", "ThrottleA!603", "〔会員ID-F0603-031〕"); });
 defineSeed("S-F06-03-THROTTLE-030", async ({ browser, notes }) => {
   await 会員を作る(browser, notes, "f0603-throttle-a-030", "ThrottleA!603", "〔会員ID-F0603-030A〕");
   await 会員を作る(browser, notes, "f0603-throttle-b-030", "ThrottleB!603", "〔会員ID-F0603-030B〕");
