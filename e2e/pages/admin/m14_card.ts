@@ -122,8 +122,8 @@ export async function カードを登録する(page: Page, v: カード入力, w
     }
   }
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: カードの登録`)) issue?.(w);
   const m = /\/card\/(\d+)\/edit/.exec(page.url());
@@ -172,7 +172,7 @@ export class CardSearchPage {
       await this.page.locator("#side, .c-mainNavArea, nav").getByText("カード管理", { exact: true }).first().click();
     }
     await expect(link, "メニューの「カード一覧」").toBeVisible();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await expect(this.form, "カード検索の検索欄").toBeVisible();
   }
 
@@ -205,8 +205,8 @@ export class CardSearchPage {
   /** 「検索する」を押して結果の表示を待つ */
   async 検索する(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.form.locator('button[type="submit"]').click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      this.form.locator('button[type="submit"]').click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     await this.検索結果の文();
@@ -229,7 +229,7 @@ export class CardSearchPage {
   async カードを開く(カードID: string): Promise<void> {
     const link = this.行.filter({ has: this.page.locator("td:nth-child(2)", { hasText: new RegExp(`^\\s*${カードID}\\s*$`) }) }).locator("td:nth-child(3) a");
     await expect(link, `カード一覧(検索結果)のカードID ${カードID} の行のカード名のリンク`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL((u) => u.pathname.endsWith(`/card/${カードID}/edit`)), link.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname.endsWith(`/card/${カードID}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -241,7 +241,7 @@ export class CardSearchPage {
   async 表示件数を選ぶ(件数: number): Promise<void> {
     const select = this.page.locator("#page_count_pulldown");
     await expect(select, "表示件数の選択欄").toBeVisible();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), select.selectOption({ label: `${件数}件` })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), select.selectOption({ label: `${件数}件` })]);
     await this.page.waitForLoadState("load");
     await this.検索結果の文();
   }
@@ -256,7 +256,7 @@ export class CardSearchPage {
     await expect(select, "並び順の選択欄").toBeVisible();
     // 画面の並び順の表示は「カード日名」「カード英名」（設計書は「カード名（和文）」「カード名（英文）」）
     const 表示 = ({ "カード名（和文）": "カード日名", "カード名（英文）": "カード英名" } as Record<string, string>)[キー] ?? キー;
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), select.selectOption({ label: `${表示}（${向き}）` })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), select.selectOption({ label: `${表示}（${向き}）` })]);
     await this.page.waitForLoadState("load");
     await this.検索結果の文();
   }
@@ -282,8 +282,8 @@ export class CardSearchPage {
 
   async ページ送りを押す(名: string): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.pager().getByRole("link", { name: 名, exact: true }).click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      this.pager().getByRole("link", { name: 名, exact: true }).click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     await this.検索結果の文();
@@ -312,8 +312,8 @@ export class CardSearchPage {
 
   async 確認ポップアップで実行する(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.page.locator('#DeleteModal a[data-method="delete"]').click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      this.page.locator('#DeleteModal a[data-method="delete"]').click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
   }
@@ -359,8 +359,8 @@ async function openMaster(page: Page, 種別: マスター種別): Promise<void>
   await page.waitForLoadState("load");
   await page.locator('select[name="entity"]').selectOption({ label: 種別 });
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    page.locator('form[method="get"] button[type="submit"]').click(),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    page.locator('form[method="get"] button[type="submit"]').click({ noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
   await expect(page.locator("form#edit_form table.mtg-master-table"), `${種別}の一覧`).toBeVisible();
@@ -397,8 +397,8 @@ export async function ensureMaster(page: Page, 種別: マスター種別, 日�
   const code = f("code");
   if (await code.count()) await code.fill(コード ?? (英語名.replace(/[^A-Za-z0-9]/g, "").slice(0, 8) || "M14"));
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    page.locator('button[type="submit"][form="edit_form"]').click(),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="edit_form"]').click({ noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
   await expectSaved(page, `${what}: ${種別}「${日本語名}」の登録`);

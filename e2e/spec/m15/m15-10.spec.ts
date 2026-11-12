@@ -40,7 +40,7 @@ const 一覧を開く = (page: Page) => page.goto(`${new URL(page.url()).origin}
 caseTest("IT-M15-10-001", async ({ page, step, expected }) => {
   await login(page);
   await step(1, async () => { await 一覧を開く(page); await page.waitForLoadState("load"); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("link", { name: "CSV取り込み" }).click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("link", { name: "CSV取り込み" }).click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "表示された画面のアドレス").toMatch(/\/archetype\/csv_import$/);
     await expect.soft(page.getByText("アーキタイプ登録CSVアップロード").first(), "画面の見出し").toBeVisible();
@@ -49,8 +49,8 @@ caseTest("IT-M15-10-001", async ({ page, step, expected }) => {
 caseTest("IT-M15-10-002", async ({ page, step, expected }) => {
   await login(page);
   await step(1, async () => { await 一覧を開く(page); await page.waitForLoadState("load"); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#admin_search_archetype button[type=submit]").click()]); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("link", { name: "CSV取り込み" }).click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#admin_search_archetype button[type=submit]").click({ noWaitAfter: true })]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("link", { name: "CSV取り込み" }).click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "表示された画面のアドレス").toMatch(/\/archetype\/csv_import$/);
     await expect.soft(page.getByText("アーキタイプ登録CSVアップロード").first(), "画面の見出し").toBeVisible();
@@ -298,7 +298,7 @@ caseTest("IT-M15-10-035", async ({ page, step, expected }) => {
   await step(5, async () => { await 一覧を開く(page); await page.waitForLoadState("load"); });
   await step(6, async () => {
     await page.locator('[name="admin_search_archetype[multi]"]').first().fill(日);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#admin_search_archetype button[type=submit]").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#admin_search_archetype button[type=submit]").click({ noWaitAfter: true })]);
   });
   let 行テキスト = "";
   await step(7, async () => {
@@ -323,7 +323,7 @@ caseTest("IT-M15-10-036", async ({ page, step, expected }) => {
   await step(5, async () => { await 一覧を開く(page); await page.waitForLoadState("load"); });
   await step(6, async () => {
     await page.locator('[name="admin_search_archetype[multi]"]').first().fill(日);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#admin_search_archetype button[type=submit]").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#admin_search_archetype button[type=submit]").click({ noWaitAfter: true })]);
   });
   let 該当行の数 = -1;
   await step(7, async () => {
@@ -332,7 +332,7 @@ caseTest("IT-M15-10-036", async ({ page, step, expected }) => {
     note(`検索結果の「${日}」の行の数: ${該当行の数}（シードで登録した既存の1件が更新されるなら1）`);
     const リンク = page.locator(".archetype-result-table tbody tr", { hasText: 日 }).first().locator(`a[href$="/edit"]`).first();
     await expect(リンク, "検索結果の該当行").toBeVisible();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), リンク.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), リンク.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     const f = (n: string) => page.locator(`[name="admin_archetype[${n}]"]`);

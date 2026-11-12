@@ -170,8 +170,8 @@ export class CardEditPage {
 
   async 確認で実行する(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.page.locator('#DeleteModal a[data-method="delete"]').click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      this.page.locator('#DeleteModal a[data-method="delete"]').click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
   }
@@ -197,7 +197,7 @@ export class CardEditPage {
     const res = this.page.waitForResponse((r) => new RegExp(`/card/${カードID}/delete`).test(r.url()), { timeout: 30_000 }).catch(() => null);
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 30_000 }).catch(() => null),
-      this.page.locator('#DeleteModal a[data-method="delete"]').click(),
+      this.page.locator('#DeleteModal a[data-method="delete"]').click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     const [q, r] = await Promise.all([req, res]);

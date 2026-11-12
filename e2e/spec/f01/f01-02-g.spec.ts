@@ -109,7 +109,7 @@ caseTest("IT-F01-02-034", async ({ page, step, expected }) => {
   await step(1, async () => { await top.open(支店URL("034")); await top.開いている(); });
   await step(2, async () => {
     await top.バナーのリンク.scrollIntoViewIfNeeded();
-    await Promise.all([page.waitForURL(/\/products\/search\/tags\//, { timeout: 60_000 }).catch(() => undefined), top.バナーのリンク.click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForURL(/\/products\/search\/tags\//, { timeout: 60_000 }).catch(() => undefined), top.バナーのリンク.click({ timeout: 20_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {

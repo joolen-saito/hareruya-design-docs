@@ -42,7 +42,7 @@ export async function 商品名で検索する(page: Page, 商品名: string, op
     await expect(pulldown, "検索結果の表示件数の欄").toBeVisible();
     const value = await pulldown.locator("option").evaluateAll((os, want) => (os as HTMLOptionElement[]).find((o) => (o.textContent ?? "").trim() === `${want}件`)?.value ?? "", opt.件数);
     if (!value) throw new Error(`表示件数に「${opt.件数}件」が無い`);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), pulldown.selectOption(value)]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), pulldown.selectOption(value)]);
   }
 }
 
@@ -61,7 +61,7 @@ export async function 一覧の商品ID(page: Page): Promise<string[]> {
 export async function ページを開く(page: Page, n: number): Promise<void> {
   const link = page.locator(".pagination a.page-link, ul.pagination a").filter({ hasText: new RegExp(`^\\s*${n}\\s*$`) }).first();
   await expect(link, `一覧の ${n} ページ目のリンク`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
 }
 
 /** 一覧の商品を選ぶ（チェックを付ける） */

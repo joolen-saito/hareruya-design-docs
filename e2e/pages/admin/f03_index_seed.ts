@@ -143,8 +143,8 @@ export async function 属性つきカードを登録する(page: Page, v: カー
   }
   if (chosen.length) issue(`${what}: 正本が値を定めない詳細情報の ${[...new Set(chosen)].join("・")} は選択肢の先頭を選んだ`);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: カードの登録`)) issue(`${what}: 警告「${w}」`);
   const m = /\/card\/(\d+)\/edit/.exec(page.url());
@@ -196,7 +196,7 @@ async function 規格を公開する(page: Page, productId: string, classId: str
   if (v.高額商品コード !== undefined) await form.locator("#admin_product_class_high_price_code").fill(v.高額商品コード);
   if (v.セール !== undefined) await form.locator("#admin_product_class_sale_flg").setChecked(v.セール);
   await chooseByLabel(form.locator("#admin_product_class_Status"), "公開");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("button", { name: "商品規格を登録", exact: true }).click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "商品規格を登録", exact: true }).click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格の登録`)) issue(`${what}: 警告「${w}」`);
   await expect(form.locator("#admin_product_class_Status option:checked"), `${what}: 登録後の公開ステータス`).toHaveText(/^\s*公開\s*$/);
   if (v.セール !== undefined) await expect(form.locator("#admin_product_class_sale_flg"), `${what}: 登録後のセールフラグ`).toBeChecked({ checked: v.セール });
@@ -321,8 +321,8 @@ export async function 商品のカードセットを選ぶ(page: Page, productId
   // 画面の部品（select2）が元の選択欄を隠すことがあるので、元の選択欄を直接選ぶ
   await sel.selectOption(cardsetId, { force: true });
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: カードセットの登録`)) issue(`${what}: 警告「${w}」`);
   await expect(page.locator('form#form1 select[name="admin_product[Cardset]"]'), `${what}: 保存後のカードセット`).toHaveValue(cardsetId);

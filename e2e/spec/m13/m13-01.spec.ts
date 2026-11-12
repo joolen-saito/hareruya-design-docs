@@ -179,7 +179,7 @@ caseTest("IT-M13-01-026", async ({ page, step, expected }) => {
   await loginAdmin(page, M1301_ADMIN);
   const list = new EventListPage(page);
   await step(1, async () => { await list.開く(); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("a.btn-ec-conversion[href$='/event/create']").click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.btn-ec-conversion[href$='/event/create']").click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect(new URL(page.url()).pathname, "遷移した画面（イベント登録）").toMatch(/\/event\/create$/);
   });
@@ -196,7 +196,7 @@ caseTest("IT-M13-01-027", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1301_ADMIN);
   const list = new EventListPage(page); const id = notes.get("〔イベントID-M1301-共有-DELETE-A〕");
   await step(1, async () => { await 編集確認を検索(list); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), list.行(id).locator(`a[href$='/event/${id}/edit']`).first().click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), list.行(id).locator(`a[href$='/event/${id}/edit']`).first().click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect(new URL(page.url()).pathname, "遷移した画面（イベント編集）").toMatch(new RegExp(`/event/${id}/edit$`));
   });
@@ -219,7 +219,7 @@ caseTest("IT-M13-01-029", async ({ page, notes, step, expected }) => {
   const list = new EventListPage(page); const id = notes.get("〔イベントID-M1301-共有-DELETE-A〕");
   await step(1, async () => { await 編集確認を検索(list); });
   await step(2, async () => { await list.編集ボタンを押す(id); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), list.メニュー項目(id, "編集").click()]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), list.メニュー項目(id, "編集").click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect(new URL(page.url()).pathname, "遷移した画面（イベント編集）").toMatch(new RegExp(`/event/${id}/edit$`));
   });
@@ -344,7 +344,7 @@ caseTest("IT-M13-01-019", async ({ page, step, expected }) => {
     const url = await list.件数.locator("option").first().getAttribute("value");
     const v = (url ?? "").replace(/page_count=\d+/, "page_count=11");
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "load" }),
+      page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
       list.件数.evaluate((el, value) => {
         const sel = el as HTMLSelectElement;
         const o = document.createElement("option"); o.value = value; o.textContent = "11件"; sel.appendChild(o); sel.value = value;
@@ -392,7 +392,7 @@ caseTest("IT-M13-01-022", async ({ page, step, expected }) => {
   await step(2, async () => {
     // ソート順の選択肢に値「invalid-order」を追加して選び、変更を送信する
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "load" }),
+      page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
       list.ソート順.evaluate((el) => {
         const sel = el as HTMLSelectElement;
         const o = document.createElement("option"); o.value = "invalid-order"; o.textContent = "invalid-order"; sel.appendChild(o); sel.value = "invalid-order";

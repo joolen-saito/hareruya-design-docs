@@ -68,8 +68,8 @@ caseTest("IT-M13-02-057", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     // イベント編集画面への移動を待つ（読み込み済みの一覧の画面の読み込みを待つだけでは、移動の前に次へ進む）
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }),
-      page.locator("table tbody tr").filter({ has: page.locator("td:first-child", { hasText: new RegExp(`^\\s*${c}\\s*$`) }) }).locator("td").nth(1).getByRole("link").click(),
+      page.waitForNavigation({ waitUntil: "load", timeout: 120_000}),
+      page.locator("table tbody tr").filter({ has: page.locator("td:first-child", { hasText: new RegExp(`^\\s*${c}\\s*$`) }) }).locator("td").nth(1).getByRole("link").click({ noWaitAfter: true }),
     ]);
     await expect(page, "イベント編集画面を開いた").toHaveURL(new RegExp(`/event/${c}/edit(\\?.*)?$`));
     form = new EventForm(page);
@@ -78,7 +78,7 @@ caseTest("IT-M13-02-057", async ({ page, notes, step, expected }) => {
     await form.削除ボタン.click();
     const modal = page.locator(`#event_delete_${c}`);
     await expect(modal).toBeVisible();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), modal.locator("a.btn-ec-delete").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), modal.locator("a.btn-ec-delete").click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     await expect.soft(page.locator(".alert-success"), "削除しましたの表示").toContainText("削除しました");

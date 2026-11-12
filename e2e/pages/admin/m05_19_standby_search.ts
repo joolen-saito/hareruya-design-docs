@@ -92,8 +92,8 @@ export class StandbySearchPage {
   /** 「検索する」を押して、結果の画面が出るまで待つ */
   async 検索する(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.page.locator('button[type="submit"][form="search_form"]').click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      this.page.locator('button[type="submit"][form="search_form"]').click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
   }

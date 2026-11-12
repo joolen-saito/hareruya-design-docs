@@ -124,7 +124,7 @@ export class OrderListPage extends OrderSearchPage {
       await row.locator('button.dropdown-menu-toggle[id^="dropdown_"]').first().click();
       const del = row.locator('a.dropdown-item[data-method="delete"]').first();
       await expect(del, "ポップアップメニューの削除").toBeVisible();
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => undefined), del.click()]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => undefined), del.click({ noWaitAfter: true })]);
       await this.page.waitForLoadState("load");
     } finally { this.page.off("dialog", onDialog); }
     return dialogs;
@@ -151,7 +151,7 @@ export class OrderListPage extends OrderSearchPage {
     const target = this.page.locator('#nav-order a[href$="/order"]').first();
     if (!(await target.isVisible().catch(() => false))) await this.page.locator('a[href="#nav-order"]').first().click();
     await expect(target, "メニューの受注管理の受注一覧（受注情報検索）のリンク").toBeVisible();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), target.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), target.click({ noWaitAfter: true })]);
     await expect(this.form, "受注一覧の検索欄").toBeVisible();
   }
 }

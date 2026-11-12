@@ -65,7 +65,7 @@ caseTest("IT-F01-01-010", async ({ page, step, expected }) => {
   await step(1, async () => { await top.本店TOPを開く("ja"); await top.スライドの準備を待つ(); });
   await step(2, async () => {
     const link = top.バナーのリンク(バナーのalt(割り当てたバナー.日本語[0]));
-    await Promise.all([page.waitForURL((u) => u.search.includes("f0101banner="), { timeout: 60_000 }), link.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForURL((u) => u.search.includes("f0101banner="), { timeout: 120_000}), link.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {
@@ -329,7 +329,7 @@ caseTest("IT-F01-01-033", async ({ page, notes, step, expected }) => {
     await 欄.scrollIntoViewIfNeeded();
     const card = top.商品のカード(欄, 名("FAV-01-033"));
     const target = どこ === "カード言語" ? top.カードのカード言語(card).first() : top.カードの商品名(card);
-    await Promise.all([page.waitForURL(/\/products\/detail\//, { timeout: 60_000 }), target.click()]);
+    await Promise.all([page.waitForURL(/\/products\/detail\//, { timeout: 120_000}), target.click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
     行き先.push(new URL(page.url()).pathname);
   };

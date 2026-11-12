@@ -68,7 +68,7 @@ export async function displayedProductIdOnClassEdit(page: Page): Promise<string>
 export async function openClassEdit(page: Page, productId: string, classId: string): Promise<void> {
   const edit = page.locator(`#ex-product_class-${classId}`).getByRole("link", { name: "編集", exact: true });
   await expect(edit, `商品規格ID ${classId} の行の「編集」`).toHaveCount(1);
-  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${productId}/edit/${classId}$`)), edit.click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${productId}/edit/${classId}$`), { timeout: 120_000 }), edit.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expect(page.locator("form#form"), "商品規格登録編集画面").toBeVisible();
   expect(await displayedClassId(page), "開いた商品規格登録編集画面の商品規格ID").toBe(classId);
@@ -102,8 +102,8 @@ async function expectSmaregiOff(page: Page, what: string): Promise<void> {
 /** 「商品規格を登録」を押し、保存の成功を確かめる（警告は onIssue へ） */
 async function pressRegisterClass(page: Page, what: string, onIssue: Issue): Promise<void> {
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    page.getByRole("button", { name: "商品規格を登録", exact: true }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.getByRole("button", { name: "商品規格を登録", exact: true }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: 商品規格の登録`)) onIssue(`${what}: 警告「${w}」`);
 }
@@ -120,7 +120,7 @@ export type 新規の商品規格 = {
 export async function addClass(page: Page, productId: string, v: 新規の商品規格, what: string, onIssue: Issue): Promise<string> {
   const create = page.locator('#ex-product_class-header a[href$="/new"]');
   await expect(create, `${what}: 商品規格一覧の「新規作成」`).toHaveCount(1);
-  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${productId}/new$`)), create.click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${productId}/new$`), { timeout: 120_000 }), create.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const form = page.locator("form#form");
   await expect(form, `${what}: 商品規格登録編集画面（新規）`).toBeVisible();
@@ -154,7 +154,7 @@ export async function deleteClassOnEdit(page: Page, what: string, onIssue: Issue
   await page.getByRole("link", { name: "商品規格を削除" }).click();
   const modal = page.locator("#deleteConfirmModal");
   await expect(modal, `${what}: 削除の確認`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), modal.locator('a[data-method="delete"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator('a[data-method="delete"]').click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格の削除`)) onIssue(`${what}: 警告「${w}」`);
 }
 

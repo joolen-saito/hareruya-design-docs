@@ -40,7 +40,7 @@ export class FormatSalesPage {
 
   /** 検索ボタンを押し、日別の売上表（集計結果）が出るのを待つ */
   async 検索する(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), this.検索ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
     await expect(this.集計結果, "集計結果（日別の売上表）").toBeVisible({ timeout: 30_000 });
   }
 
@@ -143,7 +143,7 @@ export class ProductRequestPage {
 
   /** 検索ボタンを押し、結果の画面（同じ画面）が出るのを待つ */
   async 検索する(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), this.検索ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
   }
 
   /** 依頼日(From)・(To)を空にし、キーワード検索を入れる（検索ボタンは押さない） */

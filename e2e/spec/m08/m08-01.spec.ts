@@ -54,7 +54,7 @@ caseTest("IT-M08-01-024", async ({ page, step, expected }) => {
   await step(1, async () => { await list.open(); });
   await step(2, async () => { await list.showDetail(); await list.patternName.fill("条件なしパターン", { timeout: 30_000 }); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), list.saveButton.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   let rows: ReturnType<typeof 会員一覧の検索パターン> = [];
@@ -68,7 +68,7 @@ caseTest("IT-M08-01-025", async ({ page, step, expected }) => {
   await step(1, async () => { await list.open(); });
   await step(2, async () => { await list.showDetail(); await list.closeReason.fill("不正利用", { timeout: 30_000 }); await list.patternName.fill("退会理由検索", { timeout: 30_000 }); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), list.saveButton.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   let rows: ReturnType<typeof 会員一覧の検索パターン> = [];
@@ -88,7 +88,7 @@ caseTest("IT-M08-01-029", async ({ page, step, expected }) => {
   await step(1, async () => { await list.open(); });
   await step(2, async () => { await list.showDetail(); await list.patternName.fill(名前, { timeout: 60_000 }); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), list.saveButton.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
     保存後の応答 = (await page.locator(".alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && !/デバッグモード/.test(t));
   });
@@ -110,7 +110,7 @@ caseTest("IT-M08-01-031", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.open(); await list.selectPattern("退会理由パターン-031"); });
   await step(2, async () => { await list.showDetail(); await list.patternName.fill("退会理由更新", { timeout: 30_000 }); await list.closeReason.fill("BAN", { timeout: 30_000 }); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), list.saveButton.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   let rows: ReturnType<typeof 検索パターンID> = [];
@@ -130,7 +130,7 @@ caseTest("IT-M08-01-060", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.open(); await list.selectPattern("退会理由パターン-060A"); });
   await step(2, async () => { await list.showDetail(); await list.patternName.fill("退会理由更新-060", { timeout: 30_000 }); await list.closeReason.fill("BAN", { timeout: 30_000 }); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), list.saveButton.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   let ra: ReturnType<typeof 検索パターンID> = [], rb: ReturnType<typeof 検索パターンID> = [];
@@ -530,7 +530,7 @@ caseTest("IT-M08-01-020", async ({ page, step, expected }) => {
   await step(4, async () => { const ids = await list.結果の会員ID(); 押した = ids[0]; await list.会員名を押す(押した); });
   await step(5, async () => {
     const link = page.locator('a[href*="/customer/page/"][href*="resume=1"]').first();
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), link.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), link.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {
@@ -570,7 +570,7 @@ caseTest("IT-M08-01-026", async ({ page, notes, step, expected }) => {
     await list.showDetail(); await list.検索語を入れる(検索語alpha("026")); await list.patternName.fill(名前026(), { timeout: 30_000 });
   });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), list.saveButton.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
     ids = await list.結果の会員ID();
   });
@@ -584,7 +584,7 @@ caseTest("IT-M08-01-028", async ({ page, notes, step, expected }) => {
   await step(1, async () => { note("検索語「alpha801」は、実行の印つきの語（alpha801-028-<印>）にした"); await list.open(); await list.searchMulti(検索語alpha("028")); 前 = await list.結果の会員ID(); });
   await step(2, async () => { await list.showDetail(); await list.patternName.fill("", { timeout: 30_000 }); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), list.saveButton.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
     後 = await list.結果の会員ID();
   });

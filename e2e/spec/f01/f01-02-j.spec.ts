@@ -97,7 +97,7 @@ caseTest("IT-F01-02-061", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 開く(page); });
   await step(2, async () => {
     const link = parts.ブロックの枠(ブロックの枠("061")).getByRole("link", { name: 名, exact: true });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await parts.商品カード(商品名).first().waitFor({ state: "visible", timeout: 60_000 }).catch(() => note(`商品一覧に「${商品名}」のカードが60秒たっても出なかった`));
   });
   await expected(async () => {
@@ -117,7 +117,7 @@ caseTest("IT-F01-02-062", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 開く(page); });
   await step(2, async () => {
     const link = parts.ブロックの枠(ブロックの枠("062")).getByRole("link", { name: 名, exact: true });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await parts.商品カード(商品名).first().waitFor({ state: "visible", timeout: 60_000 }).catch(() => note(`商品一覧に「${商品名}」のカードが60秒たっても出なかった`));
   });
   await expected(async () => {
@@ -153,7 +153,7 @@ caseTest("IT-F01-02-066", async ({ page, step, expected, capture }) => {
     const link = parts.ブロックの枠(ブロックの枠("066")).getByRole("link", { name: バナー名 });
     await link.scrollIntoViewIfNeeded();
     await capture("押す前のおすすめバナー");
-    const [res] = await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click()]);
+    const [res] = await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     押したあと.要求のアドレス = res?.request().url() ?? "";
     押したあと.応答 = res?.status() ?? 0;
     押したあと.支店ECTOPのまま = (await page.locator("body.shop_top").count()) > 0;
@@ -178,7 +178,7 @@ caseTest("IT-F01-02-070", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 開く(page); });
   await step(2, async () => {
     const link = parts.ブロックの枠(ブロックの枠("070")).getByRole("link", { name: 子名, exact: true });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     note(`移った先のアドレス: ${new URL(page.url()).pathname}（子カテゴリID ${子} の商品一覧は ${カテゴリの一覧のアドレス(子)}）`);
   });
   await step(3, async () => {
@@ -201,7 +201,7 @@ caseTest("IT-F01-02-071", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 開く(page); });
   await step(2, async () => {
     const link = parts.ブロックの枠(ブロックの枠("071")).getByRole("link", { name: セット名, exact: true });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     note(`移った先のアドレス: ${new URL(page.url()).pathname}${new URL(page.url()).search}（カードセットID ${setId} の商品一覧は ${カードセットの一覧のアドレス(setId)}）`);
   });
   await step(3, async () => {

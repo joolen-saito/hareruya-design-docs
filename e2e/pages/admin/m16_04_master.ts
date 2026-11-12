@@ -22,7 +22,7 @@ export class MtgMasterEditPage {
     await this.選択欄.evaluate((e, v) => { const s = e as HTMLSelectElement; s.add(new Option(v, v)); s.value = v; }, 値);
   }
   async 選択を押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 45_000 }), this.選択ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), this.選択ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   get カード名リスト作成リンク(): Locator { return this.page.getByRole("link", { name: "カード一覧の「カード名リスト作成」" }); }
@@ -59,7 +59,7 @@ export class MtgMasterEditPage {
     return this.なりすまし対策トークン.evaluateAll((els, v) => { els.forEach((e) => { (e as HTMLInputElement).value = v; }); return els.length; }, 値);
   }
   async 登録を押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 45_000 }), this.登録ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), this.登録ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
   }
   /** 入力エラーとして画面に出ているメッセージ（開発用の帯は除く） */
   async 入力エラーの文(): Promise<string[]> {

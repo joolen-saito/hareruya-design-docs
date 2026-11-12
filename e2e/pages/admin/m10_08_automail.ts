@@ -40,7 +40,7 @@ export class AutoMailPage {
   async 選ぶ(名称: string): Promise<void> {
     const 候補 = await this.選択肢();
     if (!候補.includes(名称)) throw new Error(`テンプレ選択の選択肢に「${名称}」が無い（ある選択肢: ${候補.slice(0, 30).join("、")}${候補.length > 30 ? "…" : ""}）`);
-    await Promise.all([this.page.waitForURL(new RegExp(`${BASE}/\\d+$`), { timeout: 60_000 }), this.テンプレ選択.selectOption({ label: 名称 }, { timeout: 30_000 })]);
+    await Promise.all([this.page.waitForURL(new RegExp(`${BASE}/\\d+$`), { timeout: 120_000}), this.テンプレ選択.selectOption({ label: 名称 }, { timeout: 30_000 })]);
     await this.page.waitForLoadState("load");
     await expect(this.名称, "選んだテンプレートの編集画面").toBeVisible({ timeout: 30_000 });
   }

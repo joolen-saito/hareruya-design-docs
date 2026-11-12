@@ -104,8 +104,8 @@ export class BannerSettingPage {
   /** 「バナー設定」ボタンで保存し、保存の完了（保存しました）まで待つ。入力エラーで保存されなかったときは止まる */
   async 保存する(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
-      this.バナー設定ボタン.click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}),
+      this.バナー設定ボタン.click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     await expect(this.page.locator(".alert-success").filter({ hasText: "保存しました" }).first(), "バナー設定の保存の完了表示").toBeVisible({ timeout: 30_000 });

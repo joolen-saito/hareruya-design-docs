@@ -118,7 +118,7 @@ export class BannerSettingPage {
     try {
       await Promise.all([
         this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => undefined),
-        this.バナー設定ボタン.click(),
+        this.バナー設定ボタン.click({ noWaitAfter: true }),
       ]);
     } finally {
       this.page.off("request", onReq);

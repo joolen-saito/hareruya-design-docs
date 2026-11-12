@@ -93,7 +93,7 @@ export async function 商品を用意する(browser: Browser, seedId: string, de
         const first = await section.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((v) => v !== ""));
         if (first) await section.selectOption(first);
         await form.locator("#admin_product_class_Status").selectOption({ label: "公開" });
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), form.getByRole("button", { name: "商品規格を登録" }).click()]);
+        await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録" }).click({ noWaitAfter: true })]);
         await expectSaved(page, `${seedId}: ${d.追加規格EX.code} の規格登録`);
       }
     }

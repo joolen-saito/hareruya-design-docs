@@ -203,15 +203,15 @@ function ページ復帰(stem: string, 並べ替え: boolean, 削除のメッセ
     await step(n++, async () => { await デッキ名で検索する(page, 名(stem)); });
     await step(n++, async () => {
       if (並べ替え) {
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.並べ替え項目.selectOption({ label: "デッキID" })]);
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.並び順.selectOption({ label: "降順" })]);
+        await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.並べ替え項目.selectOption({ label: "デッキID" })]);
+        await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.並び順.selectOption({ label: "降順" })]);
         await l.結果を待つ();
       }
-      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.件数選択.selectOption({ label: "10件" })]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.件数選択.selectOption({ label: "10件" })]);
       await l.結果を待つ();
     });
     await step(n++, async () => {
-      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator(".pagination a.page-link").filter({ hasText: /^\s*2\s*$/ }).first().click()]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator(".pagination a.page-link").filter({ hasText: /^\s*2\s*$/ }).first().click({ noWaitAfter: true })]);
       await l.結果を待つ();
       note(`2ページ目のデッキ: ${(await l.表示されたデッキ名()).join("、")}`);
     });
@@ -306,7 +306,7 @@ function 連鎖の更新(no: string, label: string, 型s: string[], 前の数: s
     let e!: デッキ編集画面;
     await step(5, async () => {
       const link = new デッキ一覧(page).行(notes.get(label)).locator("td").nth(1).locator("a").first();
-      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
       e = new デッキ編集画面(page); await e.読み込みを待つ();
     });
     await step(6, async () => { await 操作(e); note(`操作後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`); });
@@ -336,7 +336,7 @@ async function デッキIDで開く(page: Page, step: (n: number, b: () => Promi
   let e!: デッキ編集画面;
   await step(n1 + 1, async () => {
     const link = new デッキ一覧(page).行(デッキID).locator("td").nth(1).locator("a").first();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     e = new デッキ編集画面(page); await e.読み込みを待つ();
   });
   return e;

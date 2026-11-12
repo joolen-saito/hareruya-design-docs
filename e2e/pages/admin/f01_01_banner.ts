@@ -81,7 +81,7 @@ export async function バナー設定を保存する(page: Page, rows: バナー
   }
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
-    page.locator("form").filter({ has: page.locator('input[name^="top_banner[image_url_"]') }).locator('button[type="submit"]').filter({ hasText: /^\s*バナー設定\s*$/ }).first().click(),
+    page.locator("form").filter({ has: page.locator('input[name^="top_banner[image_url_"]') }).locator('button[type="submit"]').filter({ hasText: /^\s*バナー設定\s*$/ }).first().click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: トップバナー管理の「バナー設定」`)) issue(w);
 }

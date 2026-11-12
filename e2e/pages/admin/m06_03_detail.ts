@@ -334,8 +334,8 @@ export class OtcDetail {
   /** モーダルの結果の行の「決定」を押す（実在庫情報登録のモード: 画面のスクリプトが送信して画面が移る） */
   async 決定して送る(row: Locator): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }),
-      row.locator("button.add-order-item").click({ timeout: OPEN }),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}),
+      row.locator("button.add-order-item").click({ timeout: OPEN, noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
   }

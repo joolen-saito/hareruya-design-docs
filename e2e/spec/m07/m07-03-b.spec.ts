@@ -805,7 +805,7 @@ async function 明細を削除(ctx: CaseCtx, label: string, コード: string, �
     ctx.page.once("dialog", (d) => { 文.push(d.message()); void (答え === "OK" ? d.accept() : d.dismiss()); });
     const link = e.選んで買取の行(品(コード)).locator('td[id^="purchase_list_main__delete--"] a');
     await expect(link, `${コード} の「削除」リンク`).toBeVisible();
-    if (答え === "OK") await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), link.click()]);
+    if (答え === "OK") await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), link.click({ noWaitAfter: true })]);
     else { await link.click(); await ctx.page.waitForTimeout(1_000); }
   });
   await ctx.step(3, async () => { await ctx.page.waitForLoadState("load"); note(`削除の確認ダイアログ「${文.join(" / ")}」に「${答え}」で答えた（ダイアログは押した直後に出るので、手順2の中で応答を決めた）`); });

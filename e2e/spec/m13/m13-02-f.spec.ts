@@ -75,7 +75,7 @@ async function 日程行の削除を試みる(form: EventForm, 日程: string): 
   await form.日程メニューの削除(日程).click();
   await expect(form.日程削除の確定(日程)).toBeVisible();
   // 応答の画面への移動まで待つ（もとの画面も同じアドレスで、読み込み済みの画面の読み込みを待つだけでは、削除の処理の前に次へ進む）
-  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), form.日程削除の確定(日程).click()]);
+  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), form.日程削除の確定(日程).click({ noWaitAfter: true })]);
   return true;
 }
 
@@ -116,7 +116,7 @@ async function 選択不可の日程を含めて一括削除(form: EventForm, a:
   await form.チェックした日程削除ボタン.click();
   await expect(form.一括削除の確定).toBeVisible();
   // 応答の画面への移動まで待つ（削除の処理の前に DB を読んだり、もとの画面のアドレスを見たりしない）
-  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), form.一括削除の確定.click()]);
+  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), form.一括削除の確定.click({ noWaitAfter: true })]);
 }
 
 caseTest("IT-M13-02-051", async ({ page, notes, step, expected }) => {

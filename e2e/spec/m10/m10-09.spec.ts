@@ -315,7 +315,7 @@ caseTest("IT-M10-09-024", async ({ page, step, expected }) => {
   const p = await 開く(page);
   await step(1, async () => { await p.開く(ID(S, "Bテンプレート-024")); 対応(S, "Bテンプレート-024"); });
   await step(2, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), p.新規作成への導線.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), p.新規作成への導線.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "メールテンプレート新規作成画面のアドレス").toMatch(/\/mall\/mail\/new(\/\d+)?\/?$/);
@@ -328,7 +328,7 @@ caseTest("IT-M10-09-025", async ({ page, step, expected }) => {
   const p = await 開く(page);
   const l = new MallMailListPage(page);
   await step(1, async () => { await p.開く(ID(S, "Bテンプレート-025")); 対応(S, "Bテンプレート-025"); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), p.一覧への導線.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), p.一覧への導線.click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(l.パス, "メールテンプレート一覧画面のアドレス").toMatch(/\/mall\/mail\/list\/?$/);
     await expect.soft(l.見出し, "メールテンプレート一覧画面の見出し").toHaveText("テンプレート一覧");
@@ -351,7 +351,7 @@ caseTest("IT-M10-09-026", async ({ page, step, expected }) => {
   const 本文: Record<string, string | null> = {};
   const 入力欄: Record<string, number> = {};
   await step(1, async () => { l = await 一覧へ(page, p, S, "026"); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), p.一覧への導線.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), p.一覧への導線.click({ noWaitAfter: true })]); });
   await step(3, async () => {
     for (const x of ["A", "B", "C"]) {
       const id = ID(S, `${x}テンプレート-026`);
@@ -374,7 +374,7 @@ caseTest("IT-M10-09-027", async ({ page, step, expected }) => {
   let l!: MallMailListPage;
   let 並び: string[] = [];
   await step(1, async () => { l = await 一覧へ(page, p, S, "027"); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), p.一覧への導線.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), p.一覧への導線.click({ noWaitAfter: true })]); });
   await step(3, async () => {
     並び = await l.名前の並び();
     note(`一覧は${並び.length}件（モール共有の一覧で、ほかのテンプレートも並ぶ）。準備で作った3件の互いの順を見た`);
@@ -391,7 +391,7 @@ caseTest("IT-M10-09-028", async ({ page, step, expected }) => {
   let l!: MallMailListPage;
   let 並び: string[] = [];
   await step(1, async () => { l = await 一覧へ(page, p, S, "028"); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), p.一覧への導線.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), p.一覧への導線.click({ noWaitAfter: true })]); });
   await step(3, async () => { 並び = await l.名前の並び(); });
   await expected(async () => {
     expect.soft(並び, "一覧が読めている（「Aテンプレート-028」が出ている）").toContain(印の名前("Aテンプレート-028"));

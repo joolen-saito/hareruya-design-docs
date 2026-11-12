@@ -259,7 +259,7 @@ caseTest("IT-M07-03-100", async (ctx) => {
   await ctx.step(2, async () => { /* 削除リンクは手順3で押す */ await e.選んで買取の行(品("M0703-100-SUP")).locator('td[id^="purchase_list_main__delete--"] a').waitFor({ timeout: 30_000 }); });
   await ctx.step(3, async () => {
     ctx.page.once("dialog", (d) => { 文.push(d.message()); void d.accept(); });
-    await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), e.選んで買取の行(品("M0703-100-SUP")).locator('td[id^="purchase_list_main__delete--"] a').click()]);
+    await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), e.選んで買取の行(品("M0703-100-SUP")).locator('td[id^="purchase_list_main__delete--"] a').click({ noWaitAfter: true })]);
     await ctx.page.waitForLoadState("load");
     note(`削除の確認ダイアログ「${文.join(" / ")}」に「OK」で答えた（ダイアログは押した直後に出るので、手順3の中で応答を決めた）。削除前のDBの買取金額の合計: ${before}`);
   });
@@ -315,7 +315,7 @@ async function カードの削除を試す(ctx: CaseCtx, n: string): Promise<{ �
   await ctx.step(3, async () => {
     ctx.page.on("dialog", (d) => { 文.push(d.message()); void d.accept(); });
     const link = e.選んで買取の行(sup).locator('td[id^="purchase_list_main__delete--"] a');
-    await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), link.click()]);
+    await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), link.click({ noWaitAfter: true })]);
     await ctx.page.waitForLoadState("load");
   });
   await ctx.step(4, async () => { note(`削除リンクの宛先を書き換えた: 「${宛先.前}」→「${宛先.後}」。確認ダイアログ「${文.join(" / ")}」に「OK」で答えた（ダイアログは押した直後に出るので、手順3の中で応答を決めた）`); });

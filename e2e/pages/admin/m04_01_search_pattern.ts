@@ -64,7 +64,7 @@ export class StockSearchPatternPage {
   async choosePattern(name: string): Promise<string> {
     const link = this.patternLink(name);
     await expect(link, `保存された検索パターン一覧の「${name.length > 20 ? `${name.slice(0, 10)}…（${name.length}文字）` : name}」は1件`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL(/\/product\/stock\/pattern\/\d+$/), link.click()]);
+    await Promise.all([this.page.waitForURL(/\/product\/stock\/pattern\/\d+$/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
     return /\/pattern\/(\d+)$/.exec(this.page.url())![1];
   }
@@ -72,13 +72,13 @@ export class StockSearchPatternPage {
   /** 検索条件保存ボタンを押す。移った先（保存の結果の画面）の応答を待つ */
   async clickSave(): Promise<void> {
     await expect(this.saveButton, "検索条件保存ボタンが押せる").toBeEnabled();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.saveButton.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.saveButton.click({ noWaitAfter: true })]);
   }
 
   /** 検索条件削除ボタンを押す。移った先（削除の結果の画面）の応答を待つ */
   async clickDelete(): Promise<void> {
     await expect(this.deleteButton, "検索条件削除ボタンが押せる").toBeEnabled();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.deleteButton.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.deleteButton.click({ noWaitAfter: true })]);
   }
 
   /** 画面上部のメッセージ（成功・エラー） */

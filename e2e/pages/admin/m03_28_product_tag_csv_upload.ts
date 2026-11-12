@@ -83,7 +83,7 @@ export class ProductTagCsvUploadPage {
     const value = await option.getAttribute("value");
     if (!value) throw new Error(`件数欄の選択肢「${count}件」の値が無い`);
     await Promise.all([
-      this.page.waitForURL((u) => u.searchParams.get("page_count") === count),
+      this.page.waitForURL((u) => u.searchParams.get("page_count") === count, { timeout: 120_000 }),
       this.件数.selectOption(value),
     ]);
     await this.ready();
@@ -94,7 +94,7 @@ export class ProductTagCsvUploadPage {
   async goToPage(n: number): Promise<void> {
     const link = this.page.locator("ul.pagination a").filter({ hasText: new RegExp(`^\\s*${n}\\s*$`) });
     await expect(link.first(), `ページングの「${n}」`).toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.searchParams.get("page_no") === String(n)), link.first().click()]);
+    await Promise.all([this.page.waitForURL((u) => u.searchParams.get("page_no") === String(n), { timeout: 120_000 }), link.first().click({ noWaitAfter: true })]);
     await this.ready();
   }
 
@@ -142,7 +142,7 @@ export class ProductTagCsvUploadPage {
       return { sent: false, 止めた項目: blocked };
     }
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && IMPORT_REQUEST.test(new URL(r.url()).pathname), { timeout: waitMs });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: waitMs }), this.アップロードボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: waitMs }), this.アップロードボタン.click({ noWaitAfter: true })]);
     const status = (await response).status();
     await this.page.waitForLoadState("load");
     return { sent: true, status };

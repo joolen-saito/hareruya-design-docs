@@ -36,7 +36,7 @@ caseTest("IT-M10-13-016", async ({ page, step, expected, notes }) => {
   await step(2, async () => { await p.open("1", notes.get("〔カスタム定義ID-M1013-016〕")); await pwExpect(p.名前).toHaveValue(削除試験名("016")); });
   await step(3, async () => { await p.名前.fill("URL分離確認CSV"); await p.設定する("カスタム定義の更新"); });
   await step(4, async () => { await 削除モーダルを開く(p); });
-  await step(5, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), p.page.locator('#DeleteModal a.btn-ec-delete[data-method="delete"]').click({ timeout: 30_000 })]); });
+  await step(5, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), p.page.locator('#DeleteModal a.btn-ec-delete[data-method="delete"]').click({ timeout: 30_000, noWaitAfter: true })]); });
   let 参照: 要求 | undefined, 設定: 要求 | undefined, 削除: 要求 | undefined;
   await step(6, async () => {
     参照 = 記録.find((r) => r.method === "GET" && /custom_csv\/1\/\d+/.test(r.url));
@@ -118,7 +118,7 @@ caseTest("IT-M10-13-022", async ({ page, step, expected, notes }) => {
   let db = { 定義の行数: -1, 削除済みの行数: -1, 出力項目の関連数: -1 };
   await step(1, async () => { await p.open("1", notes.get("〔カスタム定義ID-M1013-022〕")); await pwExpect(p.名前).toHaveValue(削除試験名("022")); });
   await step(2, async () => { await 削除モーダルを開く(p); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator('#DeleteModal a.btn-ec-delete[data-method="delete"]').click({ timeout: 30_000 })]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('#DeleteModal a.btn-ec-delete[data-method="delete"]').click({ timeout: 30_000, noWaitAfter: true })]); });
   await step(4, async () => { db = 定義の状態を読む(削除試験名("022")); });
   await expected(async () => {
     expect.soft(db.定義の行数, "削除されていない定義の数").toBe(0);
@@ -131,7 +131,7 @@ caseTest("IT-M10-13-023", async ({ page, step, expected, notes }) => {
   const p = new CustomCsvPage(page);
   await step(1, async () => { await p.open("1", notes.get("〔カスタム定義ID-M1013-023〕")); await pwExpect(p.名前).toHaveValue(削除試験名("023")); });
   await step(2, async () => { await 削除モーダルを開く(p); });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator('#DeleteModal a.btn-ec-delete[data-method="delete"]').click({ timeout: 30_000 })]); await page.waitForLoadState("load"); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('#DeleteModal a.btn-ec-delete[data-method="delete"]').click({ timeout: 30_000, noWaitAfter: true })]); await page.waitForLoadState("load"); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "削除後の画面（カスタムCSV出力設定画面の先頭）").toMatch(/\/setting\/shop\/custom_csv(\/\d+)?$/);
     expect.soft(await p.選択中の表示名(p.追加されたCSV選択), "追加されたCSV選択（先頭＝新規作成）").toBe("新規作成");

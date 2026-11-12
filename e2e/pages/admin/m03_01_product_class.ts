@@ -50,7 +50,7 @@ export async function readLanguageChoicesFromClassForm(page: Page): Promise<{ id
     await page.goto(adminUrl("/product"));
     await Promise.all([
       page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }),
-      page.locator("form#search_form .admin-product-search-submit").click(),
+      page.locator("form#search_form .admin-product-search-submit").click({ noWaitAfter: true }),
     ]);
     const first = page.locator('tr[id^="ex-product-"]').first();
     await expect(first, "言語の番号を読むための既存の商品が一覧にある").toBeVisible();

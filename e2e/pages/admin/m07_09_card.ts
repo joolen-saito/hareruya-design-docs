@@ -35,8 +35,8 @@ export async function マスタを読む(page: Page, 種別: string): Promise<�
   await page.waitForLoadState("load");
   await page.locator('select[name="entity"]').selectOption({ label: 種別 }, { timeout: OPEN });
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
-    page.locator('form[method="get"] button[type="submit"]').click({ timeout: OPEN }),
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}),
+    page.locator('form[method="get"] button[type="submit"]').click({ timeout: OPEN, noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
   await expect(page.locator("form#edit_form table.mtg-master-table"), `MTGマスターデータ管理の${種別}の一覧`).toBeVisible({ timeout: OPEN });
@@ -199,7 +199,7 @@ export async function 商品をカードにする(page: Page, 商品ID: string, 
   }
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }).catch(() => null),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: OPEN }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: OPEN, noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `商品 ${v.商品名} のカード指定・略称タグ`)) onIssue(w);
 }
@@ -232,7 +232,7 @@ async function 規格を登録する(page: Page, what: string, onIssue: Issue): 
   try {
     await Promise.all([
       page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-      page.getByRole("button", { name: "商品規格を登録" }).click({ timeout: OPEN }),
+      page.getByRole("button", { name: "商品規格を登録" }).click({ timeout: OPEN, noWaitAfter: true }),
     ]);
   } finally { page.off("dialog", on); }
   for (const w of await expectSaved(page, what)) onIssue(w);

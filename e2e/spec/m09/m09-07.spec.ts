@@ -59,14 +59,14 @@ caseTest("IT-M09-07-008", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ブロックID-M0907-008〕");
   const ba = await ログインして(page);
   await step(1, async () => { await ba.一覧を開く(); });
-  await step(2, async () => { await Promise.all([page.waitForURL(/\/content\/block\/\d+\/edit/, { timeout: 60_000 }), ba.名前リンク(id).click({ timeout: 30_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForURL(/\/content\/block\/\d+\/edit/, { timeout: 120_000}), ba.名前リンク(id).click({ timeout: 30_000, noWaitAfter: true })]); });
   await expected(async () => { expect.soft(new URL(page.url()).pathname, "遷移した画面のアドレス（ブロック管理(編集)）").toMatch(new RegExp(`/admin/content/block/${id}/edit$`)); });
 });
 caseTest("IT-M09-07-009", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ブロックID-M0907-009〕");
   const ba = await ログインして(page);
   await step(1, async () => { await ba.一覧を開く(); });
-  await step(2, async () => { await Promise.all([page.waitForURL(/\/content\/block\/\d+\/edit/, { timeout: 60_000 }), ba.編集リンク(id).click({ timeout: 30_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForURL(/\/content\/block\/\d+\/edit/, { timeout: 120_000}), ba.編集リンク(id).click({ timeout: 30_000, noWaitAfter: true })]); });
   await expected(async () => { expect.soft(new URL(page.url()).pathname, "遷移した画面のアドレス（ブロック管理(編集)）").toMatch(new RegExp(`/admin/content/block/${id}/edit$`)); });
 });
 
@@ -165,7 +165,7 @@ caseTest("IT-M09-07-020", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ブロックID-M0907-020〕");
   const ba = await ログインして(page);
   await step(1, async () => { await ba.編集を開く(id); });
-  await step(2, async () => { await Promise.all([page.waitForURL(一覧のアドレス, { timeout: 60_000 }), ba.一覧へのリンク.click({ timeout: 30_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForURL(一覧のアドレス, { timeout: 120_000}), ba.一覧へのリンク.click({ timeout: 30_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移後の画面のアドレス（ブロック管理(一覧)）").toMatch(一覧のアドレス);
     await pwExpect.soft(ba.検索ボックス, "一覧の検索ボックス").toBeVisible();

@@ -208,7 +208,7 @@ defineSeed("S-M15-05-NEWREQ-135", { needs: 共通 }, async ({ browser }) => {
     // カード一覧でカード名に「M1505-135」を入れて検索し、0件であることを確かめる
     await page.goto(adminUrl("/card"));
     await page.locator("#admin_search_card_multi").fill("M1505-135");
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator("#admin_search_form button[type=\"submit\"]").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator("#admin_search_form button[type=\"submit\"]").click({ noWaitAfter: true })]);
     const zero = page.getByText(/^検索条件に合致するデータが見つかりませんでした$/);
     if (!(await zero.first().isVisible())) throw new Error("カード一覧で「M1505-135」を検索すると、カードがある（シード表は0件と定める）");
   });

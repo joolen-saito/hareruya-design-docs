@@ -147,7 +147,7 @@ export async function 商品のタグを設定する(page: Page, 商品ID: strin
     if (first) await discount.selectOption(first);
   }
   await expect(form.locator('input[type="radio"][name="admin_product[RegionRestriction]"]:checked'), `${what}: 販売制限が選ばれている`).toHaveCount(1);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品ID ${商品ID} の「商品を登録」`)) onIssue(w);
   return true;
 }
@@ -164,7 +164,7 @@ export async function 商品の公開状態を設定する(page: Page, 商品ID:
     const first = await discount.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((v) => v !== ""));
     if (first) await discount.selectOption(first);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品ID ${商品ID} を${状態}に`)) onIssue(w);
 }
 
@@ -332,7 +332,7 @@ export async function 規格の状態を設定する(page: Page, 商品ID: strin
     const first = await section.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
     if (first) await section.selectOption(first);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 状態「${記号}」で商品規格を登録`)) onIssue(w);
   await expect(sel.locator("option:checked"), `${what}: 登録後の状態`).toHaveAttribute("data-code", 記号);
 }

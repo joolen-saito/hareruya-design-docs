@@ -40,7 +40,7 @@ export async function タグを付けて商品を登録する(page: Page, 商品
     if (first) await discount.selectOption(first);
   }
   await expect(form.locator('input[type="radio"][name="admin_product[RegionRestriction]"]:checked'), `${what}: 販売制限が選ばれている`).toHaveCount(1);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品を登録`)) onIssue(w);
 }
 
@@ -57,7 +57,7 @@ export async function 規格のセールを設定する(page: Page, 商品ID: st
     const first = await section.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
     if (first) await section.selectOption(first);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格を登録`)) onIssue(w);
 }
 
@@ -102,7 +102,7 @@ export async function 支店トップページにタイルを設定する(page: 
   await expect(selector, `${what}: 支店トップページ管理の支店の選択`).toBeVisible();
   const value = await selector.locator("option").evaluateAll((os, name) => (os as HTMLOptionElement[]).find((o) => (o.textContent ?? "").includes(name as string))?.value ?? "", 支店名);
   if (!value) throw new Error(`${what}: 支店トップページ管理の支店の選択に「${支店名}」が無い`);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), selector.selectOption(value)]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), selector.selectOption(value)]);
   await expect(page.locator('select[name="branch_toppage_management[branch_list]"]'), `${what}: 選んだ支店`).toHaveValue(value);
   const common = page.locator("#common-setting");
   if (await common.isChecked()) await common.uncheck({ timeout: 20_000 });
@@ -123,7 +123,7 @@ export async function 支店トップページにタイルを設定する(page: 
       await chooseByLabel(type, "ピックアップ商品");
     }
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#ex-conversion-action button[type=submit]").click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#ex-conversion-action button[type=submit]").click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 支店トップページ管理の登録`)) onIssue(w);
 }
 
@@ -139,7 +139,7 @@ export async function 規格の高額商品コードを設定する(page: Page, 
     const first = await section.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
     if (first) await section.selectOption(first);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格を登録`)) onIssue(w);
 }
 
@@ -172,7 +172,7 @@ export async function 規格を追加する(page: Page, 商品ID: string, v: 追
     if (first) await section.selectOption(first);
   }
   await chooseByLabel(form.locator("#admin_product_class_Status"), "公開");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格を登録`)) onIssue(w);
   const m = new URL(page.url()).pathname.match(/\/class\/\d+\/edit\/(\d+)$/);
   if (!m) throw new Error(`${what}: 登録後に商品規格の編集画面へ移らない（${page.url()}）`);
@@ -186,7 +186,7 @@ export async function 規格を削除する(page: Page, 商品ID: string, 規格
   await page.getByRole("link", { name: "商品規格を削除" }).click({ timeout: 20_000 });
   const modal = page.locator("#deleteConfirmModal");
   await expect(modal, `${what}: 削除の確認`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), modal.locator('a[data-method="delete"]').click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), modal.locator('a[data-method="delete"]').click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格の削除`)) onIssue(w);
 }
 
@@ -204,7 +204,7 @@ export async function 規格の公開状態を設定する(page: Page, 商品ID:
     const first = await section.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
     if (first) await section.selectOption(first);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格を登録`)) onIssue(w);
 }
 
@@ -259,7 +259,7 @@ export async function 既存のカードを指定する(page: Page, 商品ID: st
     const first = await discount.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
     if (first) await discount.selectOption(first);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: カードを指定して商品を登録`)) onIssue(w);
   onIssue(`${what}: 既存の${chosen}を商品に指定した（カードのマスタは書き換えていない。商品名はシード表の名前に入力し直した）`);
   return chosen;
@@ -278,7 +278,7 @@ export async function 支店トップページを設定する(page: Page, 支店
   await expect(selector, `${what}: 支店トップページ管理の支店の選択`).toBeVisible();
   const value = await selector.locator("option").evaluateAll((os, name) => (os as HTMLOptionElement[]).find((o) => (o.textContent ?? "").trim() === name)?.value ?? "", 支店名);
   if (!value) throw new Error(`${what}: 支店トップページ管理の支店の選択に「${支店名}」が無い`);
-  if ((await selector.inputValue()) !== value) await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), selector.selectOption(value)]);
+  if ((await selector.inputValue()) !== value) await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), selector.selectOption(value)]);
   await expect(page.locator('select[name="branch_toppage_management[branch_list]"]'), `${what}: 選んだ支店`).toHaveValue(value);
   const common = page.locator("#common-setting");
   if (await common.isChecked()) await common.uncheck({ timeout: 20_000 });
@@ -292,7 +292,7 @@ export async function 支店トップページを設定する(page: Page, 支店
     const tag = v.タイル[i].タグ;
     if (tag) await chooseByLabel(rows.nth(i).locator('select[id$="_tag"]'), tag);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#ex-conversion-action button[type=submit]").click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#ex-conversion-action button[type=submit]").click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 支店トップページ管理の登録`)) onIssue(w);
 }
 
@@ -305,7 +305,7 @@ export async function 支店トップページのレイアウトのブロック(
   await page.waitForLoadState("load");
   const link = page.getByRole("link", { name: "支店トップページ", exact: true });
   await expect(link, `${what}: ページ管理の「支店トップページ」`).toHaveCount(1, { timeout: 30_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), link.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), link.click({ noWaitAfter: true })]);
   const pc = page.locator('select[name="main_edit[PcLayout]"]');
   await expect(pc, `${what}: ページ管理(編集)のPCのレイアウト`).toHaveCount(1, { timeout: 30_000 });
   const layoutId = await pc.inputValue();

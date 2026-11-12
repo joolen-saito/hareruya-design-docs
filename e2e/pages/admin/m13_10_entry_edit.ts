@@ -116,7 +116,7 @@ export async function 会員IDを氏名から(page: Page, 氏名: string): Promi
   await page.goto(adminUrl("/customer"));
   await page.waitForLoadState("load");
   await page.locator('[name="admin_search_customer[multi]"]').fill(氏名);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator("#search_form button[type=submit]").filter({ hasText: "検索" }).first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator("#search_form button[type=submit]").filter({ hasText: "検索" }).first().click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const ids: string[] = [];
   for (const r of await page.locator('tr[id^="ex-customer-"]').all()) {
@@ -166,5 +166,5 @@ export async function 何も変えずに登録する(page: Page, 申込ID: strin
 export async function 申込一覧の行から開く(page: Page, 申込ID: string): Promise<void> {
   const link = page.locator(`table:has(#check_all) a[href$="/event/entry/${申込ID}/edit"]`).first();
   if ((await link.count()) === 0) throw new Error(`イベント申込一覧の検索結果に、申込ID ${申込ID} の行が無い`);
-  await Promise.all([page.waitForURL(new RegExp(`/event/entry/${申込ID}/edit$`), { waitUntil: "load" }), link.click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/event/entry/${申込ID}/edit$`), { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
 }

@@ -62,12 +62,12 @@ export async function メールで受注を開く(page: Page, メール: string,
   const emailBox = form.locator("#admin_search_order_email");
   await 表示する(page, emailBox);
   await emailBox.fill(メール);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator("#search_submit").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
   const ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
   if (ids.length !== 1) throw new Error(`${what}: 受注一覧でメールアドレス「${メール}」の受注が ${ids.length} 件（1件のはず）`);
-  await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`)), page.locator(`a.action-edit[href$="/order/${ids[0]}/edit"]`).first().click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`), { timeout: 120_000 }), page.locator(`a.action-edit[href$="/order/${ids[0]}/edit"]`).first().click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const no = page.locator("a.order-history-order-no-link").first();
   await expect(no, `${what}: 受注情報編集画面の注文番号`).toBeVisible();
@@ -85,8 +85,8 @@ export async function 会員IDを一覧から読む(page: Page, メール: strin
     await page.waitForLoadState("load");
     await page.locator('[name="admin_search_customer[multi]"]').fill(メール);
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      page.locator("#search_form button[type=submit]").filter({ hasText: "検索" }).first().click(),
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      page.locator("#search_form button[type=submit]").filter({ hasText: "検索" }).first().click({ noWaitAfter: true }),
     ]);
     await page.waitForLoadState("load");
     const rows = page.locator('tr[id^="ex-customer-"]');
@@ -102,7 +102,7 @@ export async function 会員のメモを登録する(page: Page, 会員ID: strin
   await page.goto(adminUrl(`/customer/${会員ID}/edit`));
   await page.waitForLoadState("load");
   await page.locator("#admin_customer_note").fill(メモ);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator("#register_btn").click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator("#register_btn").click({ timeout: 20_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expectSaved(page, "会員情報の保存");
 }
@@ -111,7 +111,7 @@ export async function 会員のメモを登録する(page: Page, 会員ID: strin
 export async function ポイントを付与する(page: Page, 会員ID: string, 増減量: number, 注文番号?: string): Promise<void> {
   await page.goto(adminUrl(`/customer/point/${会員ID}/select`));
   await page.waitForLoadState("load");
-  await Promise.all([page.waitForURL(/\/customer\/point\/\d+\/granted/), page.locator("a.point-type-select").first().click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForURL(/\/customer\/point\/\d+\/granted/, { timeout: 120_000 }), page.locator("a.point-type-select").first().click({ timeout: 20_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   if (注文番号) await page.locator("#admin_customer_point_orderNumber").fill(注文番号, { timeout: 20_000 });
   await page.locator("#admin_customer_point_pointChange").fill(String(増減量), { timeout: 20_000 });
@@ -131,7 +131,7 @@ export async function ポイントを付与する(page: Page, 会員ID: string, 
       await sel("year", today.getFullYear()); await sel("month", today.getMonth() + 1); await sel("day", today.getDate());
     }
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator("form[name=customer_point_form] button[type=submit]").click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator("form[name=customer_point_form] button[type=submit]").click({ timeout: 20_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expectSaved(page, "ポイント履歴の保存");
 }
@@ -165,14 +165,14 @@ export class OrderEditPage {
     await 表示する(this.page, noBox);
     await noBox.fill(注文番号);
     await 全ステータスを選ぶ(this.page);
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator("#search_submit").click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
     // 古い開発用データに同じ注文番号の受注があるので、受注IDが最大（最新）の行を開く
     await expect(this.page.locator('a.action-edit[href*="/order/"]').first(), `注文番号「${注文番号}」の受注`).toBeVisible();
     const hrefs = await this.page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
     const newest = Math.max(...hrefs.map((h) => Number(/\/order\/(\d+)\/edit/.exec(h)?.[1] ?? 0)));
     const link = this.page.locator(`a.action-edit[href$="/order/${newest}/edit"]`).first();
-    await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/), link.click()]);
+    await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
     const opened = /\/order\/(\d+)\/edit/.exec(this.page.url())?.[1];
     const want = 受注(注文番号).受注ID;
@@ -282,7 +282,7 @@ export class OrderEditPage {
     await expect(register, "「受注情報を登録」").toBeVisible();
     const off = acceptDialogs(this.page, onDialog);
     try {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), register.click({ timeout: 20_000 })]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), register.click({ timeout: 20_000, noWaitAfter: true })]);
     } catch (e) {
       // 画面の入力チェックで送信されず、画面に留まることもある（明細が無いなど）。留まったことは確かめる側が見る
       if (!/waitForNavigation/.test((e as Error).message)) throw e;
@@ -308,7 +308,7 @@ export class OrderEditPage {
     await expect(register, "「受注情報を登録」").toBeVisible();
     const off = acceptDialogs(this.page, onDialog);
     try {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), register.click({ timeout: 20_000 })]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), register.click({ timeout: 20_000, noWaitAfter: true })]);
     } finally { off(); }
     await this.page.waitForLoadState("load");
   }
@@ -345,7 +345,7 @@ export class OrderEditPage {
     try {
       await Promise.all([
         this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }),
-        this.page.locator("button.change-status").first().click(),
+        this.page.locator("button.change-status").first().click({ noWaitAfter: true }),
       ]);
     } finally { off(); }
     await this.page.waitForLoadState("load");
@@ -421,7 +421,7 @@ const 日付の対象: Record<日付欄, string> = { ピック中: "confirm_date
 export async function 日付をクリアする(page: Page, 欄: 日付欄): Promise<void> {
   const btn = page.locator(`button.clear-date[data-target="${日付の対象[欄]}"]`);
   await expect(btn, `${欄}の「クリア」ボタン`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), btn.click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), btn.click({ timeout: 20_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
 }
 /** 折りたたみのブロック（タイトルのリンクと中身） */

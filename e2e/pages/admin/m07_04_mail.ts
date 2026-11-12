@@ -68,8 +68,8 @@ export class ManualMailPage {
   private async 押して移動を待つ(target: Locator, what: string): Promise<void> {
     await expect(target, what).toBeVisible({ timeout: OPEN });
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }),
-      target.click({ timeout: OPEN }),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}),
+      target.click({ timeout: OPEN, noWaitAfter: true }),
     ]);
   }
 

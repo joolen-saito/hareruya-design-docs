@@ -63,7 +63,7 @@ async function submitWithValidity(page: Page, form: Locator, button: Locator, wa
   }
   const response = page.waitForResponse((r) => r.request().method() === "POST" && r.request().frame() === page.mainFrame() && r.request().isNavigationRequest());
   if (waitNav) {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), button.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
   } else {
     await button.click();
   }
@@ -248,8 +248,8 @@ class ProductPickModal {
   async decide(code: string, landPath: string): Promise<void> {
     const row = this.row(code);
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load" }),
-      row.locator("button.add-order-item").click(),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      row.locator("button.add-order-item").click({ noWaitAfter: true }),
     ]);
     expect(new URL(this.page.url()).pathname, "決定のあとの画面").toBe(landPath);
   }
@@ -274,7 +274,7 @@ export async function pressStockListAction(page: Page, code: string, zone: 在�
   page.on("dialog", onDialog);
   try {
     const re = action === "在庫分割登録" ? splitNewPathRe : joinNewPathRe;
-    await Promise.all([page.waitForURL((u) => re.test(u.pathname), { waitUntil: "load", timeout: 15_000 }), button.click()]);
+    await Promise.all([page.waitForURL((u) => re.test(u.pathname), { waitUntil: "load", timeout: 120_000}), button.click({ noWaitAfter: true })]);
   } catch (e) {
     if (dialogs.length) throw new Error(`「${action}」を押すと警告が出て遷移しない: ${dialogs.join(" / ")}`);
     throw e;
@@ -352,7 +352,7 @@ export class SplitNewPage {
 
   async pressBackToStockList(): Promise<void> {
     await expect(this.在庫一覧リンク, "在庫一覧リンク").toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.pathname === stockListPath, { waitUntil: "load" }), this.在庫一覧リンク.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === stockListPath, { waitUntil: "load", timeout: 120_000 }), this.在庫一覧リンク.click({ noWaitAfter: true })]);
   }
 }
 
@@ -462,8 +462,8 @@ export class SplitEditPage {
   /** 確認モーダルの「削除」を押す（画面は削除の要求を送り、分割先登録画面へ戻る） */
   async confirmDelete(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load" }),
-      this.page.locator("#splitEditDeleteConfirmModal .js-stock-delete-confirm").click(),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      this.page.locator("#splitEditDeleteConfirmModal .js-stock-delete-confirm").click({ noWaitAfter: true }),
     ]);
   }
 
@@ -482,7 +482,7 @@ export class SplitEditPage {
   /** 確認のモーダルの「承認申請」を押す（申請の送信と、移った画面の読み込みを待つ） */
   async confirmApplyApproval(): Promise<Response | null> {
     const res = this.page.waitForResponse((r) => r.request().method() === "POST" && /\/split\/apply-approval$/.test(r.url()));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.承認申請モーダル.locator(".js-stock-apply-approval-submit").click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.承認申請モーダル.locator(".js-stock-apply-approval-submit").click({ noWaitAfter: true })]);
     return res;
   }
 
@@ -538,7 +538,7 @@ export class SplitEditPage {
   }
 
   async pressListLink(): Promise<void> {
-    await Promise.all([this.page.waitForURL((u) => u.pathname === splitJoinListPath, { waitUntil: "load" }), this.一覧リンク.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === splitJoinListPath, { waitUntil: "load", timeout: 120_000 }), this.一覧リンク.click({ noWaitAfter: true })]);
   }
 }
 
@@ -576,7 +576,7 @@ export class SplitApprovalPage {
   /** 確認画面の「承認する」「却下する」（OK）を押す */
   async confirm(mode: "approve" | "reject"): Promise<void> {
     const button = this.page.locator(mode === "approve" ? "#split_approve_confirm_submit_btn" : "#split_reject_confirm_submit_btn");
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), button.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
   }
 }
 
@@ -619,7 +619,7 @@ export class JoinNewPage {
 
   async pressBackToStockList(): Promise<void> {
     await expect(this.在庫一覧リンク, "在庫一覧リンク").toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.pathname === stockListPath, { waitUntil: "load" }), this.在庫一覧リンク.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === stockListPath, { waitUntil: "load", timeout: 120_000 }), this.在庫一覧リンク.click({ noWaitAfter: true })]);
   }
 }
 
@@ -741,15 +741,15 @@ export class JoinEditPage {
 
   async confirmDelete(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load" }),
-      this.page.locator("#joinEditDeleteConfirmModal .js-stock-delete-confirm").click(),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      this.page.locator("#joinEditDeleteConfirmModal .js-stock-delete-confirm").click({ noWaitAfter: true }),
     ]);
   }
 
   /** フッターの「結合元商品登録」を押す（結合計画承認申請画面へ移る） */
   async pressFooterSourceRegister(): Promise<void> {
     await expect(this.フッターの結合元商品登録ボタン, "フッターの結合元商品登録ボタン").toBeVisible();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.フッターの結合元商品登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.フッターの結合元商品登録ボタン.click({ noWaitAfter: true })]);
   }
 
   shortageInput(code: string): Locator {
@@ -792,7 +792,7 @@ export class JoinEditPage {
 
   /** 確認のモーダルの「承認申請」（承認申請するボタン）を押す */
   async confirmApplyApproval(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.承認申請モーダル.locator(".js-stock-apply-approval-submit").click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.承認申請モーダル.locator(".js-stock-apply-approval-submit").click({ noWaitAfter: true })]);
   }
 
   async summary(): Promise<{ 点数: string; 基準価格合計: string; 総原価合計: string }> {
@@ -809,7 +809,7 @@ export class JoinEditPage {
   }
 
   async pressListLink(): Promise<void> {
-    await Promise.all([this.page.waitForURL((u) => u.pathname === splitJoinListPath, { waitUntil: "load" }), this.一覧リンク.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === splitJoinListPath, { waitUntil: "load", timeout: 120_000 }), this.一覧リンク.click({ noWaitAfter: true })]);
   }
 }
 
@@ -847,7 +847,7 @@ export class JoinApprovalPage {
   /** 確認モーダルの「承認する」「却下する」を押す */
   async confirm(mode: "approve" | "reject"): Promise<void> {
     const button = this.page.locator(mode === "approve" ? "#join_approve_confirm_submit_btn" : "#join_reject_confirm_submit_btn");
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), button.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
   }
 
   async sources(): Promise<Record<string, string>[]> {
@@ -894,8 +894,8 @@ export class SplitJoinListPage {
     }
     await this.商品コード.fill(code);
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load" }),
-      this.form.locator('button[type="submit"]').filter({ hasText: "検索" }).click(),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      this.form.locator('button[type="submit"]').filter({ hasText: "検索" }).click({ noWaitAfter: true }),
     ]);
   }
 
@@ -917,7 +917,7 @@ export class SplitJoinListPage {
   async openById(id: string): Promise<void> {
     const link = this.resultRows().locator("td:first-child a").filter({ hasText: new RegExp(`^\\s*${id}\\s*$`) });
     await expect(link, `検索結果の ID ${id} のリンクが1件`).toHaveCount(1);
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   }
 
   /** 商品コードで検索して、ちょうど1件の行のIDを読む（シードの「その行のIDを控える」） */

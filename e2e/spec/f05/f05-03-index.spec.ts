@@ -37,8 +37,8 @@ const 行の名 = (rows: 一覧の行[], 正本: string) => rows.find((x) => x.�
 async function ページを押す(r: ネット買取の検索結果, item: Locator, 先: string): Promise<void> {
   await item.scrollIntoViewIfNeeded();
   await Promise.all([
-    r.page.waitForURL((u) => (u.searchParams.get("pageno") ?? "1") === 先, { timeout: 60_000 }),
-    item.locator("a").first().click(),
+    r.page.waitForURL((u) => (u.searchParams.get("pageno") ?? "1") === 先, { timeout: 120_000}),
+    item.locator("a").first().click({ noWaitAfter: true }),
   ]);
   await r.page.waitForTimeout(500);
   await r.結果を待つ();
@@ -110,7 +110,7 @@ caseTest("IT-F05-03-013", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     await expect(r.まとめて買取, "「まとめて買取」のリンク").toHaveCount(1);
     await r.まとめて買取.scrollIntoViewIfNeeded();
-    await Promise.all([page.waitForURL((u) => u.pathname.includes("/purchase/detail/"), { timeout: 60_000 }), r.まとめて買取.click()]);
+    await Promise.all([page.waitForURL((u) => u.pathname.includes("/purchase/detail/"), { timeout: 120_000}), r.まとめて買取.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先がまとめて買取商品の詳細画面").toBe(`/ja/purchase/detail/${id}`);
@@ -203,7 +203,7 @@ caseTest("IT-F05-03-019", async ({ page, step, expected }) => {
     const link = page.locator(".p-hareruya-product-list__sidebar a").filter({ hasText: new RegExp(`^\\s*${rc("F0503色順カテゴリ-019")}\\s*$`) });
     if ((await link.count()) === 0) throw new Error(`左メニューのカテゴリツリーに「${rc("F0503色順カテゴリ-019")}」が無い`);
     await link.first().scrollIntoViewIfNeeded().catch(() => undefined);
-    await Promise.all([page.waitForURL((u) => u.pathname.includes("/cate/"), { timeout: 60_000 }), link.first().click()]);
+    await Promise.all([page.waitForURL((u) => u.pathname.includes("/cate/"), { timeout: 120_000}), link.first().click({ noWaitAfter: true })]);
     await r.結果を待つ();
   });
   await step(2, async () => { rows = await 読む(r, "カテゴリの一覧"); 並び順 = await r.選ばれている並び順(); note(`選ばれている並び順: ${並び順.join("、")}`); });

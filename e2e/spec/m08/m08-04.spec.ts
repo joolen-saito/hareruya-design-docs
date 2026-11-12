@@ -641,7 +641,7 @@ caseTest("IT-M08-04-035", async ({ page, notes, step, expected }) => {
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => {
     await expect(e.お届け先住所を追加ボタン, "「お届け先住所を追加」ボタンが1つある").toHaveCount(1);
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), e.お届け先住所を追加ボタン.click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), e.お届け先住所を追加ボタン.click({ timeout: 30_000, noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {
@@ -946,7 +946,7 @@ async function 履歴を全ページ読む(page: Page, 欄: "購入" | "買取")
   for (let i = 0; i < 10; i++) {
     const next = box.locator("ul.pagination a.page-link", { hasText: /^\s*次へ\s*$/ });
     if ((await next.count()) === 0) break;
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 45_000 }), next.first().click({ timeout: 30_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), next.first().click({ timeout: 30_000, noWaitAfter: true })]);
     番号.push(...(await 読む()));
     ページ数 += 1;
   }

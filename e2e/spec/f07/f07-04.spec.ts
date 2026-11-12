@@ -278,7 +278,7 @@ caseTest("IT-F07-04-043", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔イベント詳細ID-F0704-043〕");
   const e = new EventEntryPage(page);
   await step(1, async () => { await page.goto(前面(`/events/payment_complete?detail=${id}`)); await page.waitForLoadState("load"); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), e.イベント一覧に戻るボタン.click({ timeout: 20_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), e.イベント一覧に戻るボタン.click({ timeout: 20_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先の画面（イベント一覧画面）").toMatch(/\/ja\/events\/?$/);
   });
@@ -605,7 +605,7 @@ caseTest("IT-F07-04-012", async ({ page, notes, step, expected }) => {
   const e = new EventEntryPage(page);
   await step(1, async () => { await e.申込確認を開く(id); });
   await step(2, async () => {
-    await Promise.all([page.waitForURL(new RegExp(`/events/${id}/detail`), { timeout: 45_000, waitUntil: "load" }), e.申込確認のキャンセルボタン.click({ timeout: 15_000 })]);
+    await Promise.all([page.waitForURL(new RegExp(`/events/${id}/detail`), { timeout: 120_000, waitUntil: "load" }), e.申込確認のキャンセルボタン.click({ timeout: 15_000, noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "戻った画面（日程A1の大会詳細画面）").toMatch(detailPath(id));

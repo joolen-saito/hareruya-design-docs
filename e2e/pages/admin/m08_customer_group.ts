@@ -71,7 +71,7 @@ export class M08CustomerGroupPage {
   async 名称リンクを押してIDを読む(名称: string): Promise<string> {
     const row = this.rowByName(名称);
     await expect(row, `一覧に名称「${名称}」の行が1つある`).toHaveCount(1, { timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), row.locator("td a").first().click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), row.locator("td a").first().click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
     const id = this.idInUrl();
     if (!id) throw new Error(`名称「${名称}」の名称リンクを押したが、アドレスの末尾に顧客グループIDが出ない（${this.page.url()}）`);

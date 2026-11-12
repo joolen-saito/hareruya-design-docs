@@ -147,7 +147,7 @@ export async function ensureMemberWithDept(page: Page, v: MemberWithDept): Promi
     await page.locator('[name="admin_member[editableBaseInfos][]"]').selectOption(v.編集可能店舗ID);
     await mf(page, "defaultSearchBaseInfo").selectOption(v.デフォルト検索表示店舗ID);
     await page.getByLabel("稼働", { exact: true }).check();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("button", { name: "登録", exact: true }).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "登録", exact: true }).click({ noWaitAfter: true })]);
     await expectSaved(page, `メンバー「${v.名前}」の登録`);
     const m = /\/member\/(\d+)\/edit/.exec(page.url());
     if (!m) throw new Error(`メンバー「${v.名前}」を登録したが、メンバー編集画面へ遷移しない（${page.url()}）`);

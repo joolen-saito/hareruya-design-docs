@@ -102,8 +102,8 @@ export async function カードを登録する(page: Page, v: カードの定義
   await det.locator('select[name$="[frameFlg]"]').selectOption({ label: "通常" });
   issue(`${what}: 詳細情報の ${chosen.join("・")}・Foil「${v.Foil ?? "なし"}」・フレーム「通常」を選んだ（正本: 試験環境にある値）。コレクターNoは ${v.コレクターNo}`);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: カードの登録`)) issue(`${what}: 警告「${w}」`);
   const m = /\/card\/(\d+)\/edit/.exec(page.url());
@@ -273,8 +273,8 @@ async function 部門を選ぶ(page: Page, what: string, issue: Issue): Promise<
 
 async function 商品規格を登録を押す(page: Page, what: string, issue: Issue): Promise<void> {
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    page.getByRole("button", { name: "商品規格を登録", exact: true }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.getByRole("button", { name: "商品規格を登録", exact: true }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: 商品規格の登録`)) issue(`${what}: 警告「${w}」`);
 }
@@ -308,7 +308,7 @@ export async function 規格を削除する(page: Page, productId: string, class
   await page.getByRole("link", { name: "商品規格を削除" }).click();
   const modal = page.locator("#deleteConfirmModal");
   await expect(modal, `${what}: 削除の確認`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), modal.locator('a[data-method="delete"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator('a[data-method="delete"]').click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格の削除`)) issue(`${what}: 警告「${w}」`);
 }
 
@@ -423,8 +423,8 @@ export async function 商品を登録する(page: Page, productId: string, v: { 
   }
   await expect(form.locator('input[type="radio"][name="admin_product[RegionRestriction]"]:checked'), `${what}: 販売制限が選ばれている`).toHaveCount(1);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: 商品ID ${productId} の「商品を登録」`)) issue(`${what}: 警告「${w}」`);
 }

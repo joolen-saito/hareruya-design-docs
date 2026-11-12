@@ -60,7 +60,7 @@ export async function clearCart(page: Page, onDialog: (m: string) => void): Prom
   if ((await clear.count()) === 0) return;
   const off = acceptDialogs(page, onDialog);
   try {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), clear.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), clear.click({ noWaitAfter: true })]);
   } finally {
     off();
   }
@@ -103,7 +103,7 @@ export async function checkout(page: Page, prefer: string[], what: string): Prom
   const toShopping = page.locator("a.p-hareruya-cart__checkout-btn");
   await expect(toShopping, `${what}: カートの「購入手続きへ」`).toHaveCount(1);
   // 開発環境ではご注文手続きの画面が出るまで1分を超えることがあった（2026-11-12・M05-01）ので、3分まで待つ
-  await Promise.all([page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded", timeout: 180_000 }), toShopping.click()]);
+  await Promise.all([page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded", timeout: 180_000 }), toShopping.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
 
   const radios = page.locator('input[name="_shopping_order[Payment]"]');
@@ -131,7 +131,7 @@ export async function checkout(page: Page, prefer: string[], what: string): Prom
   const submit = page.locator("button[data-js-payment-submit]");
   await expect(submit, `${what}: 確定のチェックで注文のボタンが押せる`).toBeEnabled();
   // 押すと注文の確認と確定の要求を送り、ご注文完了の画面（確定できなければご注文手続きの画面かエラーの画面）へ移る
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), submit.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), submit.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   if (!/\/shopping\/complete/.test(page.url())) {
     const errors = (await page.locator(".p-hareruya-message-box--error, .ec-alert-warning, .error, .c-hareruya-form-input__field-error--server")
@@ -169,13 +169,13 @@ export async function openOrderEditByProductCode(page: Page, 商品コード: st
     }
   }
   await form.locator("#admin_search_order_multi").fill(商品コード);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator("#search_submit").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
   const ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
   if (ids.length !== 1) throw new Error(`${what}: 受注情報検索で商品コード「${商品コード}」の受注が ${ids.length} 件（1件のはず）`);
   const link = page.locator(`a.action-edit[href$="/order/${ids[0]}/edit"]`).first();
-  await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`)), link.click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   return readOrderEditIds(page, what);
 }
@@ -218,7 +218,7 @@ export async function registerShortages(page: Page, items: { 商品コード: st
   await expect(register, `${what}: 「受注情報を登録」`).toBeVisible();
   const off = acceptDialogs(page, (m) => onWarning(`「受注情報を登録」を押したときのダイアログを受け入れた: ${m}`));
   try {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), register.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), register.click({ noWaitAfter: true })]);
   } finally {
     off();
   }

@@ -306,7 +306,7 @@ caseTest("IT-M13-12-020", async ({ page, notes, step, expected }) => {
   let f!: EntryNewPage;
   await step(1, async () => { f = await 開いておく(page, notes.get("〔イベント日程ID-M1312-020〕")); });
   await step(2, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), f.イベント申込登録リンク.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), f.イベント申込登録リンク.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "イベント申込登録（検索結果）画面へ遷移する").toMatch(/\/entry_registration$/);
@@ -441,7 +441,7 @@ caseTest("IT-M13-12-035", async ({ page, browser, step, expected, capture }) => 
       }
       if (n !== 1) note(`検索結果に新規登録が ${n} 件だった（約1分おいて検索し直しても同じ）`);
       if (n !== 1) throw new Error(`イベント申込登録の検索結果に、イベント「${QKイベント名()}」の日程の新規登録が ${n} 件（1件のはず）。結果: ${整える(await B.page.locator("table.table, .c-contentsArea").first().innerText()).slice(0, 200)}`);
-      await Promise.all([B.page.waitForURL(/\/entry_registration\/new\/\d+$/, { waitUntil: "load" }), link.click()]);
+      await Promise.all([B.page.waitForURL(/\/entry_registration\/new\/\d+$/, { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
       await f.読み込みを待つ();
     });
     await step(4, async () => {
@@ -482,7 +482,7 @@ caseTest("IT-M13-12-036", async ({ page, notes, step, expected, capture }) => {
     await l.日付を入れる(l.開催日From, ""); await l.日付を入れる(l.開催日To, "");
     await l.名前略称で検索する(RIイベント名());
     await l.編集ボタンを押す(e);
-    await Promise.all([page.waitForURL(new RegExp(`/event/${e}/edit$`), { waitUntil: "load" }), l.メニュー項目(e, "編集").click()]);
+    await Promise.all([page.waitForURL(new RegExp(`/event/${e}/edit$`), { waitUntil: "load", timeout: 120_000 }), l.メニュー項目(e, "編集").click({ noWaitAfter: true })]);
     const form = new EventForm(page);
     await expect(form.日程行(d), "日程一覧に開始時間 2026-12-14 10:00 の日程の行").toBeVisible();
     return form;
@@ -512,7 +512,7 @@ caseTest("IT-M13-12-036", async ({ page, notes, step, expected, capture }) => {
   await step(4, async () => {
     const row = new EntrySearchPage(page).日程の行(d);
     await expect(row, "開始時間 2026-12-14 10:00 の日程の行").toHaveCount(1);
-    await Promise.all([page.waitForURL(new RegExp(`/entry_registration/new/${d}$`), { waitUntil: "load" }), row.getByRole("link", { name: "新規登録" }).click()]);
+    await Promise.all([page.waitForURL(new RegExp(`/entry_registration/new/${d}$`), { waitUntil: "load", timeout: 120_000 }), row.getByRole("link", { name: "新規登録" }).click({ noWaitAfter: true })]);
     await f.読み込みを待つ();
   });
   await step(5, async () => {

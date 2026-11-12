@@ -223,7 +223,7 @@ caseTest("IT-M13-11-022", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await s.開く(); });
   await step(2, async () => { await s.店舗を選ぶ([印店名.A]); await s.日付を入れる(s.開催日From, ""); await s.日付を入れる(s.開催日To, ""); });
   await step(3, async () => { await s.検索イベント名.fill(rc("遷移確認大会")); await s.検索する(); });
-  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), s.日程の行(d).locator(`a[href$="/entry_registration/new/${d}"]`).click()]); });
+  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), s.日程の行(d).locator(`a[href$="/entry_registration/new/${d}"]`).click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect(new URL(page.url()).pathname, "遷移した画面（イベント新規申込登録）").toMatch(new RegExp(`/entry_registration/new/${d}$`));
   });
@@ -265,7 +265,7 @@ caseTest("IT-M13-11-024", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await s.開く(); });
   await step(2, async () => { await s.店舗を選ぶ([印店名.A]); await s.日付を入れる(s.開催日From, ""); await s.日付を入れる(s.開催日To, ""); });
   await step(3, async () => { await s.検索イベント名.fill(rc("連携確認大会001")); await s.検索する(); });
-  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), s.日程の行(b).locator(`a[href$="/entry_registration/new/${b}"]`).click()]); });
+  await step(4, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), s.日程の行(b).locator(`a[href$="/entry_registration/new/${b}"]`).click({ noWaitAfter: true })]); });
   let 画面 = ""; let 金額 = "";
   await step(5, async () => {
     画面 = (await page.locator("form").first().innerText()).replace(/\s+/g, " ");

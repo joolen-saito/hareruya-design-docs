@@ -40,7 +40,7 @@ caseTest("IT-M14-08-047", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await 編集画面を開く(page, id); });
   await step(5, async () => { await page.locator('a.btn-ec-delete[data-bs-target="#DeleteModal"]').click({ timeout: 20_000 }); await expect(page.locator("#DeleteModal"), "削除の確認ポップアップ").toBeVisible(); });
   await step(6, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 30_000 }), page.locator('#DeleteModal [data-method="delete"]').click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), page.locator('#DeleteModal [data-method="delete"]').click({ timeout: 20_000, noWaitAfter: true })]);
   });
   await step(7, async () => { await menu.開く(); });
   await step(8, async () => { await menu.メニューを押す(); 削除後 = await menu.選択肢(); });

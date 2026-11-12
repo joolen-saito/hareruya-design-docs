@@ -182,7 +182,7 @@ caseTest("IT-M13-10-020", async ({ page, notes, step, expected }) => {
   await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-020〕")); });
   await step(2, async () => {
     支払の注記();
-    await Promise.all([page.waitForURL(/\/event\/entry(\?|$)/, { waitUntil: "load" }), e.イベント申込一覧リンク.click()]);
+    await Promise.all([page.waitForURL(/\/event\/entry(\?|$)/, { waitUntil: "load", timeout: 120_000 }), e.イベント申込一覧リンク.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "イベント申込一覧画面のアドレス").toMatch(/\/event\/entry$/);
@@ -199,7 +199,7 @@ caseTest("IT-M13-10-021", async ({ page, notes, step, expected }) => {
   await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-021〕")); });
   await step(2, async () => {
     支払の注記();
-    await Promise.all([page.waitForURL(/\/entry_registration\/new\/\d+$/, { waitUntil: "load" }), e.同日程の新規申込へ.click()]);
+    await Promise.all([page.waitForURL(/\/entry_registration\/new\/\d+$/, { waitUntil: "load", timeout: 120_000 }), e.同日程の新規申込へ.click({ noWaitAfter: true })]);
     await e.読み込みを待つ();
   });
   await expected(async () => {

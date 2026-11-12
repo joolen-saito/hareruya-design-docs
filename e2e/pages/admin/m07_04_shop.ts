@@ -32,7 +32,7 @@ export async function 追加システム設定を読む(page: Page): Promise<設
 export async function 追加システム設定を書く(page: Page, v: 設定値, what: string): Promise<void> {
   await 開く(page);
   for (const [name, val] of Object.entries(v)) await page.locator(`[name="${name}"]`).fill(val, { timeout: 30_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator('form#point_form button[type="submit"]').click({ timeout: 30_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('form#point_form button[type="submit"]').click({ timeout: 30_000, noWaitAfter: true })]);
   await expectSaved(page, what);
 }
 

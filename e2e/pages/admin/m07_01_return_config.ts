@@ -181,7 +181,7 @@ export async function 商品の略称タグを外す(page: Page, 商品ID: strin
   await 商品の略称タグの欄(page).selectOption("", { timeout: OPEN });
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }).catch(() => null),
-    page.locator('form#form1 button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: OPEN }),
+    page.locator('form#form1 button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: OPEN, noWaitAfter: true }),
   ]);
   await expectSaved(page, what);
   return true;

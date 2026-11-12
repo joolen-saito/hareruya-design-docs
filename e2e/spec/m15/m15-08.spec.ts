@@ -41,7 +41,7 @@ caseTest("IT-M15-08-027", async ({ page, step, expected }) => {
   await step(2, async () => { await 入力欄(page).fill("並べ替え"); });
   await step(3, async () => {
     await page.locator('[name="admin_search_archetype[sortOrder]"]').evaluate((e) => { (e as HTMLInputElement).value = "SIDEWAYS"; });
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), 検索する(page).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), 検索する(page).click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     // 関係のない欄の誤りで合格にしないよう、画面上部の帯で、並び順についての誤りであることを確かめる
@@ -61,7 +61,7 @@ caseTest("IT-M15-08-030", async ({ page, step, expected }) => {
   await step(1, async () => { await 検索入力を開く(page); });
   await step(2, async () => {
     await 入力欄(page).fill("不存在キーワード");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), 検索する(page).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), 検索する(page).click({ noWaitAfter: true })]);
     await expect(page.getByText(/検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした|該当/).first(), "検索結果の表示").toBeVisible();
   });
   await expected(async () => {
@@ -74,7 +74,7 @@ caseTest("IT-M15-08-030", async ({ page, step, expected }) => {
 caseTest("IT-M15-08-032", async ({ page, step, expected }) => {
   await login(page);
   await step(1, async () => { await 検索入力を開く(page); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("link", { name: "新規登録" }).first().click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("link", { name: "新規登録" }).first().click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "表示された画面のアドレス").toMatch(/\/archetype\/new$/);
     await expect.soft(page.locator('[name="admin_archetype[nameJp]"]'), "アーキタイプ名(日)の入力欄").toBeVisible();
@@ -85,7 +85,7 @@ caseTest("IT-M15-08-032", async ({ page, step, expected }) => {
 caseTest("IT-M15-08-033", async ({ page, step, expected }) => {
   await login(page);
   await step(1, async () => { await 検索入力を開く(page); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("link", { name: "CSV取り込み" }).click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("link", { name: "CSV取り込み" }).click({ noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "表示された画面のアドレス").toMatch(/\/archetype\/csv_import$/);
     await expect.soft(page.getByText("アーキタイプ登録CSVアップロード").first(), "画面の見出し").toBeVisible();

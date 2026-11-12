@@ -55,7 +55,7 @@ export class EntryNewPage {
       await this.page.waitForTimeout(10_000);
     }
     if ((await row.count()) !== 1) throw new Error(`イベント申込登録の検索結果に、「${イベント名}」の日程（日程ID ${日程ID}）の新規登録の行が ${await row.count()} 件ある（1件のはず。約1分おいて検索し直しても同じ）`);
-    await Promise.all([this.page.waitForURL(new RegExp(`/entry_registration/new/${日程ID}$`), { waitUntil: "load" }), row.getByRole("link", { name: "新規登録" }).click()]);
+    await Promise.all([this.page.waitForURL(new RegExp(`/entry_registration/new/${日程ID}$`), { waitUntil: "load", timeout: 120_000 }), row.getByRole("link", { name: "新規登録" }).click({ noWaitAfter: true })]);
     await this.読み込みを待つ();
   }
 

@@ -19,7 +19,7 @@ async function openMaster(page: Page, table: string): Promise<Locator> {
   const select = page.locator("form#form1 select").first();
   await expect(select, "マスタデータ管理のマスタの選択欄").toBeVisible();
   await chooseByLabel(select, table);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("form#form1 button[type=submit]").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("form#form1 button[type=submit]").click({ noWaitAfter: true })]);
   const rows = page.locator("form#form2 tbody tr");
   await expect(rows.first(), `マスター ${table} の行`).toBeVisible();
   return rows;
@@ -89,8 +89,8 @@ export async function denyApprovalForAuthority(page: Page, authorityName: string
   if (await box.isChecked()) {
     await box.uncheck();
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "load" }),
-      page.locator('button[type="submit"][form="form1"]').click(),
+      page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      page.locator('button[type="submit"][form="form1"]').click({ noWaitAfter: true }),
     ]);
     await expectSaved(page, `権限「${authorityName}」の承認権限を外す登録`);
     await openAuthorityMatrix(page);
@@ -242,7 +242,7 @@ export type 登録の結果 = { パス: string; 見出し: string; エラー: st
 export async function submitCsvModal(page: Page, kind: CsvModalKind): Promise<登録の結果> {
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-    page.locator(SUBMIT[kind]).click(),
+    page.locator(SUBMIT[kind]).click({ noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
   const visibleTexts = async (sel: string) => {

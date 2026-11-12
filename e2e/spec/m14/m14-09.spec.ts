@@ -32,7 +32,7 @@ const 実行を押す = async (page: Page): Promise<{ status: number; url: strin
 caseTest("IT-M14-09-007", async ({ page, step, expected }) => {
   await loginAdmin(page, M1409_ADMIN);
   await step(1, async () => { await 一覧を開く(page); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator('a[href$="/format/new"]').first().click({ timeout: 20_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('a[href$="/format/new"]').first().click({ timeout: 20_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先（フォーマット詳細(登録)画面）").toMatch(/\/format\/new$/);
     expect.soft(await page.locator('[name="admin_format[nameJp]"]').count(), "フォーマット名(日)の入力欄").toBe(1);

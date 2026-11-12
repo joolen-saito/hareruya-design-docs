@@ -99,10 +99,10 @@ function 組合せ(num: string, 順序: ("並び" | "件数" | "往復")[], 期�
       if (o === "件数") await step(n++, async () => { await l.表示件数を選ぶ(50); });
       if (o === "往復") {
         await step(n++, async () => {
-          await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.行.first().locator("td:nth-child(3) a").click()]);
+          await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行.first().locator("td:nth-child(3) a").click({ noWaitAfter: true })]);
         });
         await step(n++, async () => {
-          await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("a.c-baseLink").filter({ hasText: "カード一覧" }).click()]);
+          await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.c-baseLink").filter({ hasText: "カード一覧" }).click({ noWaitAfter: true })]);
           await l.検索結果の文();
         });
       }

@@ -75,7 +75,7 @@ caseTest("IT-M05-27-026", async ({ page, browser, notes, step, expected, capture
     if ((await w.登録ボタン.count()) === 0) {
       note("権限外店舗を選ぶと登録ボタンが表示されない。入力欄で Enter を押してフォームを送信した（ボタンは押せない）");
       await page.locator("#waiting_tag_waiting_tag").fill("DENYREG");
-      const [nav] = await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }).catch(() => null), page.locator("#waiting_tag_waiting_tag").press("Enter")]);
+      const [nav] = await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }).catch(() => null), page.locator("#waiting_tag_waiting_tag").press("Enter", { noWaitAfter: true })]);
       await page.waitForLoadState("load");
       // 送られたかどうかで「追加されない」の意味が変わる（送られなければ画面が登録をさせない、送られればサーバーが受け付けない）ので、記録に残す
       note(nav ? `Enter で登録の要求が送られた（応答 ${nav.status()}）` : "Enter を押しても登録の要求は送られなかった（画面が登録をさせない）");

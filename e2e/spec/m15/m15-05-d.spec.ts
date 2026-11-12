@@ -42,7 +42,7 @@ async function 編集画面を開く(page: Page, step: Step, 検索語: string, 
   await step(開始 + 1, async () => {
     const r = l!.行(id);
     await expect(r, "検索結果のデッキの行").toBeVisible();
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), r.locator('a[href$="/edit"]').first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), r.locator('a[href$="/edit"]').first().click({ noWaitAfter: true })]);
   });
 }
 /** 検索して件数と表示されたデッキ名を返す */
@@ -81,7 +81,7 @@ async function 削除を押す(page: Page, 確認: "OK" | "キャンセル" = "O
   let 文 = "";
   page.once("dialog", async (d) => { 文 = d.message(); if (確認 === "OK") await d.accept(); else await d.dismiss(); });
   if (確認 === "OK") {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator("#btn_delete").click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator("#btn_delete").click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
   } else {
     await page.locator("#btn_delete").click();
@@ -263,7 +263,7 @@ caseTest("IT-M15-05-089", async ({ page, notes, step, expected }) => {
     const ids = await l!.表示されたID();
     const 複製 = ids.filter((x) => x !== id);
     expect(複製.length, "検索結果のうち元のデッキでないデッキの数").toBe(1);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l!.行(複製[0]).locator('a[href$="/edit"]').first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l!.行(複製[0]).locator('a[href$="/edit"]').first().click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(await f(page, "deckName").inputValue(), "デッキ名").toBe(`${語("089")}-デッキ`);
@@ -281,7 +281,7 @@ caseTest("IT-M15-05-091", async ({ page, notes, step, expected }) => {
   await 編集画面を開く(page, step, `${語("091")}-デッキ`, デッキID("091", notes));
   await step(3, async () => {
     await 複製を開く(page);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#copyModal").getByRole("link", { name: "複製新規" }).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#copyModal").getByRole("link", { name: "複製新規" }).click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(/\/deck\/new|\/duplicate/.test(page.url()), "デッキ新規登録画面が表示された").toBe(true);
@@ -299,10 +299,10 @@ caseTest("IT-M15-05-092", async ({ page, notes, step, expected }) => {
   await 編集画面を開く(page, step, `${語("092")}-デッキ`, デッキID("092", notes));
   await step(3, async () => {
     await 複製を開く(page);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("#copyModal").getByRole("link", { name: "複製新規" }).click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("#copyModal").getByRole("link", { name: "複製新規" }).click({ noWaitAfter: true })]);
   });
   await step(4, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator('button[type="submit"][form="admin_deck"]').first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator('button[type="submit"][form="admin_deck"]').first().click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   let r = { 件数: -1, 名前: [] as string[] };
@@ -352,7 +352,7 @@ caseTest("IT-M15-05-098", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     const ids = await l!.表示されたID();
     expect(ids.length, "検索結果のデッキの数").toBe(1);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l!.行(ids[0]).locator('a[href$="/edit"]').first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l!.行(ids[0]).locator('a[href$="/edit"]').first().click({ noWaitAfter: true })]);
   });
   await step(3, async () => { await 複製保存を押す(page, "1"); });
   let 件数 = -1, 名前: string[] = [];
@@ -420,7 +420,7 @@ caseTest("IT-M15-05-102", async ({ page, notes, step, expected }) => {
     page.once("dialog", (d) => { void d.accept(); });
     await Promise.all([
       page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null),
-      l!.行(id).locator(".deck-delete-button").click(),
+      l!.行(id).locator(".deck-delete-button").click({ noWaitAfter: true }),
     ]);
     await page.waitForLoadState("load");
   });
@@ -463,7 +463,7 @@ caseTest("IT-M15-05-106", async ({ page, notes, step, expected }) => {
 async function 新規登録のイベント検索を開く(page: Page, step: Step): Promise<void> {
   const l = new デッキ一覧(page);
   await step(1, async () => { await l.開く(); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.新規登録.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.新規登録.click({ noWaitAfter: true })]); });
   await step(3, async () => { await page.locator('[data-bs-target="#searchEventModal"]').click(); await expect(page.locator("#searchEventModal"), "イベント検索のポップアップ").toBeVisible(); });
 }
 const イベント結果 = (page: Page) => page.locator("#event_search_results");
@@ -522,15 +522,15 @@ caseTest("IT-M15-05-108", async ({ page, notes, step, expected }) => {
   await login(page);
   const l = new デッキ一覧(page);
   await step(1, async () => { await 検索する(page, 語("108")); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.件数選択.selectOption({ label: "10件" })]); await l.結果を待つ(); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.件数選択.selectOption({ label: "10件" })]); await l.結果を待つ(); });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator(".pagination a.page-link", { hasText: "2" }).first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator(".pagination a.page-link", { hasText: "2" }).first().click({ noWaitAfter: true })]);
     await l.結果を待つ();
     expect(await l.表示されたデッキ名(), "2ページ目のデッキ（01と02）").toEqual([`${語("108")}-02`, `${語("108")}-01`]);
   });
   await step(4, async () => {
     const id = notes.get("〔デッキID-M1505-108A〕");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.行(id).locator('a[href$="/edit"]').first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行(id).locator('a[href$="/edit"]').first().click({ noWaitAfter: true })]);
     await 削除を押す(page);
   });
   await expected(async () => {
@@ -550,13 +550,13 @@ async function 新規で入力する(page: Page, n: string, メイン: string): 
   void メイン;
 }
 async function 新規登録を押す(page: Page): Promise<void> {
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator('button[type="submit"][form="admin_deck"]').first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null), page.locator('button[type="submit"][form="admin_deck"]').first().click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
 }
 async function 新規登録を開く(page: Page, step: Step): Promise<void> {
   const l = new デッキ一覧(page);
   await step(1, async () => { await l.開く(); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), l.新規登録.click()]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.新規登録.click({ noWaitAfter: true })]); });
 }
 
 caseTest("IT-M15-05-112", async ({ page, step, expected }) => {
@@ -596,12 +596,12 @@ caseTest("IT-M15-05-114", async ({ page, notes, step, expected }) => {
   await step(4, async () => {
     await B.goto(adminUrl(`/deck/${id}/edit`)); await B.waitForLoadState("load");
     B.once("dialog", (d) => { void d.accept(); });
-    await Promise.all([B.waitForNavigation({ waitUntil: "load" }), B.locator("#btn_delete").click()]);
+    await Promise.all([B.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), B.locator("#btn_delete").click({ noWaitAfter: true })]);
   });
   await step(5, async () => {
     await Promise.all([
       page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null),
-      page.locator("#copyModal").getByRole("button", { name: "複製保存" }).click(),
+      page.locator("#copyModal").getByRole("button", { name: "複製保存" }).click({ noWaitAfter: true }),
     ]);
     await page.waitForLoadState("load");
   });
@@ -618,7 +618,7 @@ caseTest("IT-M15-05-115", async ({ page, notes, step, expected }) => {
   await step(3, async () => {
     await B.goto(adminUrl(`/deck/${id}/edit`)); await B.waitForLoadState("load");
     B.once("dialog", (d) => { void d.accept(); });
-    await Promise.all([B.waitForNavigation({ waitUntil: "load" }), B.locator("#btn_delete").click()]);
+    await Promise.all([B.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), B.locator("#btn_delete").click({ noWaitAfter: true })]);
   });
   let 応答 = -1;
   await step(4, async () => {

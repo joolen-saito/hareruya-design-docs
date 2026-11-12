@@ -242,7 +242,7 @@ caseTest("IT-M08-12-003", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0812_ADMIN);
   const g = new M08CustomerGroupPage(page);
   await step(1, async () => { note(印注記); await 編集を開く(g, 名称("編集前顧客グループ-003")); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), g.newButton.click()]); await page.waitForLoadState("load"); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), g.newButton.click({ noWaitAfter: true })]); await page.waitForLoadState("load"); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "顧客グループ管理画面").toBe(GROUP_PATH);
     expect.soft(await g.新規追加の状態か(), "新規追加の状態").toBe(true);

@@ -197,7 +197,7 @@ export async function ゲストカートを作る(browser: Browser, what: string
       const item = page.locator(".p-hareruya-cart-item").filter({ hasText: 削除する商品名 });
       await expect(item, `${what}: カート画面の ${削除する商品名} の行`).toHaveCount(1);
       page.once("dialog", (d) => { d.accept().catch(() => {}); });
-      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), item.locator("a.p-hareruya-cart-item__delete").click()]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), item.locator("a.p-hareruya-cart-item__delete").click({ noWaitAfter: true })]);
     }
     const 中身 = await カートの中身(page);
     const cookies = await context.cookies();

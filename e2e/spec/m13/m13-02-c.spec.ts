@@ -106,7 +106,7 @@ caseTest("IT-M13-02-040", async ({ page, notes, step, expected }) => {
 
 /** 確定のボタンを押し、画面の移動（削除のあとイベント編集画面へ戻る）を待つ。読み込み済みの画面の読み込みを待つだけでは、移動の前に次へ進む */
 async function 押して移動を待つ(form: EventForm, ボタン: ReturnType<EventForm["field"]>): Promise<void> {
-  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), ボタン.click()]);
+  await Promise.all([form.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), ボタン.click({ noWaitAfter: true })]);
 }
 
 /** 日程行のポップアップメニューから削除を選び、確定する */

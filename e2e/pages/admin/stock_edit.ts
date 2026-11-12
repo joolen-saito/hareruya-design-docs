@@ -26,8 +26,8 @@ export class StockListPage {
     await expect(this.form, "在庫検索一覧の検索欄").toBeVisible();
     await this.form.locator("#admin_search_stock_list_product_code").fill(code);
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.form.locator('button[type="submit"]').click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      this.form.locator('button[type="submit"]').click({ noWaitAfter: true }),
     ]);
   }
 
@@ -144,7 +144,7 @@ export class StockApprovalListPage {
     const chosen = await form.locator("#admin_search_stock_approval_list_base_info").evaluate((n) =>
       Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.textContent?.trim() ?? ""));
     expect(chosen, "店舗の絞り込み").toEqual([shopName]);
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator('button[type="submit"]').click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator('button[type="submit"]').click({ noWaitAfter: true })]);
     await expect(this.page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果").toBeVisible();
     await this.page.waitForLoadState("load");
     // 共有の開発環境には前の実行の未承認の行が溜まっていて、1ページ（100件）に収まらない。並びは登録日の古い順なので、

@@ -129,7 +129,7 @@ export async function ページのレイアウト(page: Page, ページ名: stri
   await page.waitForLoadState("load");
   const link = page.getByRole("link", { name: ページ名, exact: true });
   await expect(link, `ページ管理の「${ページ名}」のページ`).toHaveCount(1, { timeout: 30_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), link.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), link.click({ noWaitAfter: true })]);
   const pc = page.locator('select[name="main_edit[PcLayout]"]');
   await expect(pc, `ページ「${ページ名}」のPCのレイアウトの欄`).toHaveCount(1, { timeout: 30_000 });
   const id = await pc.inputValue();
@@ -235,7 +235,7 @@ export async function レイアウトを並びにそろえる(page: Page, layout
   const 送る前 = await 画面の並び(page);
   delete 送る前["0"];
   if (並びの文(送る前) !== 並びの文(目標)) throw new Error(`${what}: 画面の並びが目標にそろわない（いま ${並びの文(送る前)}／目標 ${並びの文(目標)}）`);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), page.locator("#ex-conversion-action button[type=submit]").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), page.locator("#ex-conversion-action button[type=submit]").click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: レイアウト管理の登録`)) issue(w);
   const 後 = await レイアウトの並びを読む(page, layoutId);
   if (並びの文(後) !== 並びの文(目標)) throw new Error(`${what}: 登録したあとの並びが目標と違う（いま ${並びの文(後)}／目標 ${並びの文(目標)}）`);
@@ -343,7 +343,7 @@ export async function ファイルを上げる(page: Page, file: { name: string;
   await ファイル管理を開く(page);
   if ((await ファイルの行(page, file.name).count()) > 0) throw new Error(`${what}: ファイル管理に同じ名前のファイル「${file.name}」が既にある（上書きしないよう止めた）`);
   await page.locator("form#form1 input[type=file]").setInputFiles(file);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.js-upload-trigger").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.js-upload-trigger").click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: ファイル管理のアップロード`)) issue(w);
   const row = ファイルの行(page, file.name);
   await expect(row, `${what}: ファイル管理の一覧の「${file.name}」`).toHaveCount(1);
@@ -361,7 +361,7 @@ export async function ファイルを消す(page: Page, 名前: string): Promise
   await row.locator("a.action-delete").click();
   const modal = page.locator(`#confirmModal-${rowId}`);
   await expect(modal, `「${名前}」の削除の確認`).toBeVisible({ timeout: 20_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator('a.btn-ec-delete[data-method="delete"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator('a.btn-ec-delete[data-method="delete"]').click({ noWaitAfter: true })]);
 }
 
 // ---------------------------------------------------------------------------
@@ -390,7 +390,7 @@ export async function 商品のカテゴリを選ぶ(page: Page, 商品ID: strin
     const first = await discount.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
     if (first) { await discount.selectOption(first); issue(`${what}: 割引率が未選択だったので、登録済みの割引率の先頭を選んだ`); }
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator("button[type=submit]").filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: 20_000, noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品を登録`)) issue(w);
 }
 

@@ -48,7 +48,7 @@ export async function 会員IDをメールから(page: Page, メール: string):
     await page.goto(adminUrl("/customer"));
     await page.waitForLoadState("load");
     await page.locator('[name="admin_search_customer[multi]"]').fill(メール);
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator("#search_form button[type=submit]").filter({ hasText: "検索" }).first().click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator("#search_form button[type=submit]").filter({ hasText: "検索" }).first().click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
     const row = page.locator('tr[id^="ex-customer-"]').first();
     if ((await row.count()) === 0) continue;
@@ -180,7 +180,7 @@ export async function 申込を検索する(page: Page, イベント名: string,
   await form.locator('[name="admin_search_event[event_name]"]').fill(イベント名);
   await form.locator('[name="admin_search_event[start_date_from]"]').fill("");
   await form.locator('[name="admin_search_event[start_date_to]"]').fill("");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), form.getByRole("button", { name: "検索", exact: true }).first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "検索", exact: true }).first().click({ noWaitAfter: true })]);
   const total = /検索結果：\s*(\d+)\s*件/.exec((await page.locator("body").innerText()).replace(/\s+/g, " "));
   const 件数 = total ? Number(total[1]) : 0;
   const 行: 申込の行[] = [];
@@ -194,7 +194,7 @@ export async function 申込を検索する(page: Page, イベント名: string,
 
 /** 検索結果の行のプレイヤー名のリンクを押して、イベント申込詳細・編集画面を開く */
 export async function 申込詳細を開く(page: Page, 申込ID: string): Promise<void> {
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator(`a[href$="/event/entry/${申込ID}/edit"]`).first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator(`a[href$="/event/entry/${申込ID}/edit"]`).first().click({ noWaitAfter: true })]);
 }
 
 export type 申込詳細 = { 申込ID: string; イベント名の欄: string; 店舗: string; フォーマット: string; 支払番号: string };

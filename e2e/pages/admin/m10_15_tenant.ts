@@ -80,7 +80,7 @@ export class TenantEditPage {
       else await this.page.waitForTimeout(2_000);
     }
     if (!link) throw new Error(`店舗一覧に店舗ID ${店舗ID} の店舗が出ない`);
-    await Promise.all([this.page.waitForURL(new RegExp(`/mall/tenant/detail/${店舗ID}$`), { timeout: 60_000 }), link.click()]);
+    await Promise.all([this.page.waitForURL(new RegExp(`/mall/tenant/detail/${店舗ID}$`), { timeout: 120_000}), link.click({ noWaitAfter: true })]);
     await this.待つ();
   }
   /** 開いている店舗登録画面の店舗ID（URL の末尾）。新規なら null */
@@ -155,7 +155,7 @@ export class TenantEditPage {
       return { sent: false, 止めた項目: blocked };
     }
     // 送信の応答（保存できたら転送先の店舗登録画面、入力エラーなら同じ画面）へ移り終わるまで待つ
-    const [res] = await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), this.登録ボタン.click()]);
+    const [res] = await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return { sent: true, status: res?.status() ?? 0, 止めた項目: [] };
   }
   /** 画面のエラーの文（入力エラー・上部のエラー。開発用の設定の帯は除く） */
@@ -210,8 +210,8 @@ export async function 店舗一覧を検索する(page: Page, 語: string): Prom
   await page.waitForLoadState("load");
   await page.locator('[name="enterprise_admin_search_tenant[id]"]').fill(語);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }),
-    page.locator("form").filter({ has: page.locator('[name="enterprise_admin_search_tenant[id]"]') }).getByRole("button", { name: "検索", exact: true }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000}),
+    page.locator("form").filter({ has: page.locator('[name="enterprise_admin_search_tenant[id]"]') }).getByRole("button", { name: "検索", exact: true }).click({ noWaitAfter: true }),
   ]);
   return page.locator("table.table tbody tr");
 }
@@ -390,7 +390,7 @@ export class 集計一覧画面 {
   async 月別を選ぶ(): Promise<string> {
     const r = this.page.locator('input[name="admin_summary[summary_type]"][value="monthly"]');
     const label = ((await r.evaluate((n) => (n as HTMLInputElement).labels?.item(0)?.textContent ?? "")) ?? "").trim();
-    await Promise.all([this.page.waitForURL(/\/analysis\/summary\/monthly/, { timeout: 60_000 }), r.check()]);
+    await Promise.all([this.page.waitForURL(/\/analysis\/summary\/monthly/, { timeout: 120_000}), r.check()]);
     await this.page.waitForLoadState("load");
     return label;
   }

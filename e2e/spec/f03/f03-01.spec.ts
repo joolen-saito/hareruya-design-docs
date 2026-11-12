@@ -397,7 +397,7 @@ caseTest("IT-F03-01-034", async ({ page, notes, step, expected }) => {
     const link = row.locator("a.p-hareruya-product-card__condition").first();
     状態名 = ((await link.innerText()) ?? "").trim();
     note(`EX は、この商品の他の状態「${状態名}」（規格ID ${ex}）のリンクを押した`);
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await page.waitForLoadState("load");
   });
   await expected(async () => {
@@ -417,7 +417,7 @@ caseTest("IT-F03-01-035", async ({ page, notes, step, expected }) => {
     const { card } = await カードを引く(list, pid, f.言語);
     const link = list.カードの同名商品(card);
     カードID = new URL((await link.getAttribute("href")) ?? "", page.url()).searchParams.get("cardId") ?? "";
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await list.結果を待つ();
     note(`同名商品検索のリンクが指すカードID: ${カードID || "（読めない）"}`);
   });

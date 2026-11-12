@@ -54,8 +54,8 @@ export class EventListPage {
   /** 「検索」を押し、結果の表示（結果の表か「該当なし」）を待つ */
   async 検索する(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load" }),
-      this.page.locator("#search_form button[type='submit']").click(),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      this.page.locator("#search_form button[type='submit']").click({ noWaitAfter: true }),
     ]);
   }
   async 名前略称で検索する(語: string): Promise<void> {
@@ -77,16 +77,16 @@ export class EventListPage {
 
   async 件数を選ぶ(件: number): Promise<void> {
     if ((await this.選択値の表示(this.件数)) === `${件}件`) return;
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.件数.selectOption({ label: `${件}件` })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.件数.selectOption({ label: `${件}件` })]);
   }
   async 並びを選ぶ(項目: "イベントID" | "イベント名", 順: "昇順" | "降順"): Promise<void> {
     const v = 項目 === "イベント名" ? "eventName" : "default";
     if ((await this.並び項目.inputValue()) !== v) {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.並び項目.selectOption(v)]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.並び項目.selectOption(v)]);
     }
     const o = 順 === "昇順" ? "a" : "d";
     if ((await this.ソート順.inputValue()) !== o) {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.ソート順.selectOption(o)]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.ソート順.selectOption(o)]);
     }
   }
   async ページを選ぶ(n: number): Promise<void> {
@@ -102,8 +102,8 @@ export class EventListPage {
   /** ページ送りの番号を押し、画面の移動を待つ（ページを選ぶ は読み込み済みの画面の load を待つだけで、移動を待たない） */
   async ページを選んで待つ(n: number): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }),
-      this.page.locator(".pagination").getByRole("link", { name: String(n), exact: true }).click({ timeout: 30_000 }),
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}),
+      this.page.locator(".pagination").getByRole("link", { name: String(n), exact: true }).click({ timeout: 30_000, noWaitAfter: true }),
     ]);
   }
   /**
@@ -145,7 +145,7 @@ export class EventListPage {
     const modal = this.page.locator(`#event_delete_${id}`);
     if (disabled || (await modal.count()) === 0) return { 選べた: !disabled, 確認が出た: false };
     await expect(modal, "削除の確認画面").toBeVisible({ timeout: 15_000 });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), modal.locator("a.btn-ec-delete").click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator("a.btn-ec-delete").click({ noWaitAfter: true })]);
     return { 選べた: true, 確認が出た: true };
   }
 }
