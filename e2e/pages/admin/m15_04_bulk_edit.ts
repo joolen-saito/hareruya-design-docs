@@ -126,9 +126,14 @@ export class デッキ一括編集 {
 
   /** 「一括編集実行」を押し、移った先（デッキ一覧）の読み込みを待つ。画面上部の成功・エラーの帯の文を返す */
   async 実行する(): Promise<{ 成功: string[]; エラー: string[]; 入力の不足: string[] }> {
+    // 画面が移る（送信の結果）か、入力の不足が出る（送信しない）まで待つ。開発用の設定ではデバッグモードの帯（.alert-danger）が
+    // 元の画面にも出ているため、帯の表示だけを待つと送信が終わる前に次へ進み、続く画面の移動で送信が取り消されることがある
+    const 移った = this.page.waitForNavigation({ waitUntil: "load", timeout: 90_000 }).then(() => "移った" as const, () => null);
     await this.実行ボタン.click();
     // 入力が足りないと、画面の仕掛けが送信を止めて「入力されていません。」を出す（移らない）
     const 不足 = this.区画.locator(".bulk_update_error");
+    const 結果 = await Promise.race([移った, 不足.first().waitFor({ state: "visible", timeout: 90_000 }).then(() => "不足" as const, () => null)]);
+    if (結果 === null) throw new Error("「一括編集実行」を押したが、画面が移らず、入力の不足の表示も出ない");
     await expect(this.page.locator(".alert-success, .alert-danger").or(不足).first(), "一括編集実行の結果の表示").toBeVisible({ timeout: 60_000 });
     await this.page.waitForLoadState("load");
     const read = async (sel: string) => { const out: string[] = []; for (const e of await this.page.locator(sel).all()) if (await e.isVisible()) out.push(文(await e.innerText())); return out; };
