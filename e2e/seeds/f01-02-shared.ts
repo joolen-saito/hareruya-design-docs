@@ -48,6 +48,7 @@ import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { 商品編集で選んで登録する } from "../pages/admin/product_edit_select";
 import { フィードを送って反映を待つ, フィードを送る } from "../pages/admin/unisearch_feed";
 import { タグの商品IDを読む } from "../pages/admin/unisearch_products";
+import { 試験支店の商品をそろえる } from "../pages/admin/f01_02_branch_reset";
 import { defineSeed } from "./current_seed";
 import "./f01-02";
 
@@ -80,7 +81,12 @@ export function フォーマット別特集タグの名称(): Map<string, string
 const issueOf = (seedId: string): Issue => (m: string) => reportSeedIssue(seedId, m);
 
 async function 支店を控える(browser: Browser, notes: { set(k: string, v: string): void }, n: string, issue: Issue): Promise<string> {
-  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => F0102試験支店を用意する(page, issue));
+  const id = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const sid = await F0102試験支店を用意する(page, issue);
+    // 試験支店はほかのケース（支店ECTOPの SALE・タイルなど）も使い回すので、ケースの初めに前のケース・前の回の商品を外してそろえる
+    await 試験支店の商品をそろえる(page, `支店 ${n} のケースの初めに試験支店の商品をそろえる`, issue);
+    return sid;
+  });
   notes.set(`〔支店ID-F0102-${n}〕`, id);
   return id;
 }

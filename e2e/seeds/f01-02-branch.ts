@@ -3,18 +3,20 @@
  *
  * シード作成時の読み替え（依頼者 2026-11-10「既存データ または 自分で画面から作ったデータ」に読み替えてよい）:
  * - 支店識別子（例「f0102-001」）はハイフン入りで店舗登録の支店URL欄に入らず、シード表は DB で設定するとしている。
- *   ケースは識別子の書式を確かめないので、ほかと同じく半角英数字の支店URL（f0102c<番号>e2e）で画面から登録する。
- * - 店名（「テスト支店A」など）は、ほかのケースの支店と重ならないように「F0102-<番号>支店-E2E」にし、無ければ1度だけ作って使い回す（依頼者決定 2026-11-11）。
+ *   ケースは識別子の書式を確かめないので、半角英数字の支店URLの試験支店（seeds/f01-02.ts）を使う。
+ * - 店名（「テスト支店A」など）は、全部のケースで同じ試験支店「F0102試験支店-E2E」（006 だけは非公開の支店「F0102非公開支店-E2E」）を使い回す
+ *   （依頼者の指示 2026-11-12「毎回作らずに1個でいけるやつは使い回す」）。ケースの初めに、前のケース・前の回の商品を外してそろえる。
  * - 会員はフロントの会員登録で作り、本登録のメールの代わりに管理画面で本会員にする（開発環境にメールの受信箱が無い）。
  *   メールアドレスの前半には実行の印を付ける。
  * - 顧客グループ「支店店内アカウント」は共有のマスタなので足さない。既にあるもの（支店店内注文専用アカウントの印つき）を使い、無ければ止める。
  */
 import { SETUP_ADMIN } from "../config/env";
-import { rc } from "../lib/run_marker";
+import { rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
-import { タグを用意する, 支店トップページを設定する, 支店トップページのレイアウトのブロック } from "../pages/admin/f01_02_setup";
+import { 支店トップページを設定する, 支店トップページのレイアウトのブロック } from "../pages/admin/f01_02_setup";
+import { 決まったタグを用意する } from "../pages/admin/f01_02_branch_reset";
 import { imageFile } from "../pages/admin/f03_06_products";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { M08CustomerGroupPage } from "../pages/admin/m08_customer_group";
@@ -27,7 +29,7 @@ import { Browser } from "@playwright/test";
 const ピックアップだけ = [{ 属性: "ピックアップ商品" as const }, { 属性: "ピックアップ商品" as const }, { 属性: "ピックアップ商品" as const }, { 属性: "ピックアップ商品" as const }];
 const 支店IDを控える = (notes: { set(k: string, v: string): void }, n: string, id: string) => notes.set(`〔支店ID-F0102-${n}〕`, id);
 const 読み替えの注記 = (seedId: string, n: string) => reportSeedIssue(seedId,
-  `シード作成時の問題: 支店識別子（ハイフン入り）はDBで設定する定めだが、半角英数字の支店URLで画面から登録した（ケースは識別子の書式を確かめない）。店名は「${支店名(n)}」`);
+  `シード作成時の問題: 支店識別子（ハイフン入り）はDBで設定する定めだが、半角英数字の支店URLの支店を使った（ケースは識別子の書式を確かめない）。支店はケースごとに作らず、決まった名前の「${支店名(n)}」を使い回した`);
 
 /** 支店だけ（公開・非公開・X公式アカウントURL） */
 for (const [seedId, n, 他] of [
@@ -75,17 +77,18 @@ defineSeed("S-F01-02-CASE-033", async ({ browser, notes, seed }) => {
   notes.set("〔トップページ設定ID-F0102-033〕", "支店トップページ管理で、この支店に登録した設定（番号は画面に出ない）");
 });
 
-/** 034 のバナーリンクタグ（同じ実行の中で、シードが作ったタグのID） */
+/** 034 のバナーリンクタグ（同じ実行の中で、シードが用意したタグのID） */
 const バナーリンクタグID = new Map<string, string>();
 export function バナーリンクタグのID(n: string): string {
   const id = バナーリンクタグID.get(n);
   if (!id) throw new Error(`支店 ${n} のバナーリンクタグはまだ作っていない`);
   return id;
 }
-export const バナーリンクタグの名前 = (n: string): string => rc(`支店テストバナー-${n}`);
+/** バナーリンクタグの名称（決まった印。タグは共有のマスタなので、実行ごとに足さず使い回す） */
+export const バナーリンクタグの名前 = (n: string): string => rcFixed(`支店テストバナー-${n}`);
 
 defineSeed("S-F01-02-CASE-034", async ({ browser, notes, seed }) => {
-  const tagId = await withAdminSession(browser, SETUP_ADMIN, (page) => タグを用意する(page, バナーリンクタグの名前("034"), seed.シードID));
+  const tagId = await withAdminSession(browser, SETUP_ADMIN, (page) => 決まったタグを用意する(page, バナーリンクタグの名前("034"), seed.シードID, (m) => reportSeedIssue(seed.シードID, m)));
   バナーリンクタグID.set("034", tagId);
   await 支店トップページつきの支店(browser, seed.シードID, "034", notes, { 画像: バナー画像("034"), バナーリンクタグ: バナーリンクタグの名前("034") });
   reportSeedIssue(seed.シードID, `シード作成時の問題: バナーのリンクURL（https://replace-dev.hareruyamtg.com:8443/f0102c034/banner-034）は支店トップページ管理に入力欄が無くDBで設定する定め。画面で付けられるバナーリンクタグに、タグ管理で作ったタグ「${バナーリンクタグの名前("034")}」（タグID ${tagId}）を選び、その商品一覧（タグ）のURLを「設定したURL」と読み替えた`);

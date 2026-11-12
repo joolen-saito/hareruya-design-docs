@@ -1,12 +1,13 @@
 /**
  * F01-02 支店ECTOP のシード（タイル・商品が要るもの）。正本: cases/F01-02_seed_data.tsv
- * 支店と管理者2人を作り、タイルのタグをタグ管理で作り、グッズ商品CSVで商品を作ってタグを付け、支店の在庫を入庫・承認し、
+ * 試験支店（全部のケースで同じ1店。seeds/f01-02.ts の 決まった支店を用意する）の中身をケースの初めにそろえ（前のケース・前の回の商品を外す）、
+ * 試験支店の決まった管理者2人で、タイルのタグをタグ管理で作り、グッズ商品CSVで商品を作ってタグを付け、支店の在庫を入庫・承認し、
  * 支店トップページ管理で上段右にそのタグのタイル（属性「その他」）・残り3区画にピックアップ商品を設定する。
  * タグの名称・商品コード・商品名は決め打ちの識別の値なので、実行ごとの印を付ける（rc）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
-import { RUN_MARK, rc } from "../lib/run_marker";
+import { rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
@@ -14,18 +15,18 @@ import { createTopByCsv } from "../pages/admin/category";
 import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
-import { storeNameById } from "../pages/admin/m04_19_masters";
 import { 支店在庫のピックアップを指定する, 週間販売数を設定する } from "../db/f01_02_prep";
-import { タグを付けて商品を登録する, タグを用意する, 支店トップページにタイルを設定する, 支店トップページを設定する, 支店の管理者を用意する, 管理者, 規格の高額商品コードを設定する, 規格のセールを設定する, 規格を追加する, 規格を削除する, 追加する規格, 規格の公開状態を設定する, 既存のカードを指定する } from "../pages/admin/f01_02_setup";
+import { タグを付けて商品を登録する, 支店トップページにタイルを設定する, 支店トップページを設定する, 規格の高額商品コードを設定する, 規格のセールを設定する, 規格を追加する, 規格を削除する, 追加する規格, 規格の公開状態を設定する, 既存のカードを指定する } from "../pages/admin/f01_02_setup";
+import { 決まったタグを用意する } from "../pages/admin/f01_02_branch_reset";
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
-import { 支店URL, 支店名, 決まった支店を用意する } from "./f01-02";
+import { loggedInMemberName, registerStockEdit } from "../pages/admin/stock_edit";
+import { 支店名, 決まった支店を用意する, 決まった登録者の在庫を承認する, 試験支店の決まった管理者 } from "./f01-02";
 
 
 /** 取込で作られる規格（言語日本語・状態NM）に足す規格。コードは「<商品コード><suffix>」 */
 
-/** 支店を用意する（決まった名前で無ければ1度だけ作り、あれば使い回す。店名略称が重なれば変えて作り直す。seeds/f01-02.ts の 決まった支店を用意する） */
+/** 支店を用意する（試験支店を使い回し、ケースの初めとして中身をそろえる。seeds/f01-02.ts の 決まった支店を用意する） */
 export async function 支店を用意する(page: import("@playwright/test").Page, n: string, issue: (m: string) => void, 他: { 公開?: "公開" | "非公開"; X公式アカウントURL?: string } = {}): Promise<string> {
   return 決まった支店を用意する(page, n, issue, 他);
 }
@@ -57,19 +58,18 @@ export type タイル商品 = {
   週間販売数?: number;
 };
 export const タイル商品コード = (n: string, suffix: string): string => rc(`F0102-${n}${suffix}`);
-export const タイルのタグ名 = (正本の名称: string): string => rc(正本の名称);
+/** タイルのタグの名称（決まった印。タグは共有のマスタなので、実行ごとに足さず使い回す） */
+export const タイルのタグ名 = (正本の名称: string): string => rcFixed(正本の名称);
 
 const SALE_TAG_ID = "8"; // 「固定のセールタグ」: 手元のDBでは名称「sale1(未使用)」のタグ（アプリがセールに使うタグ）
 async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void }, 投入方法: string, ピックアップのみ = false): Promise<void> {
   const 定め = new Set([...投入方法.matchAll(/〔[^〕]+〕/g)].map((m) => m[0]));
   const issue = (m: string) => reportSeedIssue(seedId, m);
-  const url = 支店URL(n);
-  const 本店名 = await withAdminSession(browser, SETUP_ADMIN, (page) => storeNameById(page, "1"));
   const 支店ID = await withAdminSession(browser, SETUP_ADMIN, (page) => 支店を用意する(page, n, issue));
   notes.set(`〔支店ID-F0102-${n.replace(/^CB/, "")}〕`, 支店ID);
-  const 管: { 登録者: 管理者; 承認者: 管理者 } = await withAdminSession(browser, SETUP_ADMIN, (page) => 支店の管理者を用意する(page, n, RUN_MARK, 支店名(n), 本店名));
+  const 管 = await 試験支店の決まった管理者(browser);
   const タグ名 = タグ正本名 ? タイルのタグ名(タグ正本名) : "";
-  const タグID = タグ正本名 ? await withAdminSession(browser, SETUP_ADMIN, (page) => タグを用意する(page, タグ名, seedId)) : SALE_TAG_ID;
+  const タグID = タグ正本名 ? await withAdminSession(browser, SETUP_ADMIN, (page) => 決まったタグを用意する(page, タグ名, seedId, issue)) : SALE_TAG_ID;
   /** 在庫を入れる規格（商品コードと数量） */
   const 入庫: { code: string; 数量: number }[] = [];
   const ids = new Map<string, { productId: string; classId: string }>();
@@ -127,28 +127,7 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
       await stock.openEdit(stock.row(code, 支店名(n), "EC-CUBE"));
       await registerStockEdit(page, { changeType: "入庫/その他", reason: "F01-02試験データ", quantity: String(d.数量), purchasePrice: "1", approverName: 管.承認者.名前 }, `${seedId}: ${code} の在庫編集`, issue);
     }
-    if (入れる.length) {
-      await withAdminSession(browser, 管.承認者.account, async (ap) => {
-        const list = new StockApprovalListPage(ap);
-        await list.open(支店名(n));
-        const registrant = await loggedInMemberName(page);
-        // 申請した管理者はこの支店・この実行だけのもの（ログインIDに番号と実行の印が入る）なので、その管理者の未承認の行だけを承認する
-        const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant);
-        if (rows.length < 入れる.length) throw new Error(`${seedId}: 在庫編集の未承認の行が ${rows.length} 件（${入れる.length} 件のはず）`);
-        try {
-          await list.approve(rows.slice(0, 入れる.length).map((r) => r.id), `${seedId}: 在庫編集の承認`, issue);
-        } catch (e) {
-          // 承認の成功の表示が出なかったとき、承認の一覧で承認済みになったかを確かめる（なっていれば先へ進み、報告する）
-          const ids = rows.slice(0, 入れる.length).map((r) => r.id);
-          await list.open(支店名(n));
-          const after = (await list.rowValues()).filter((r) => ids.includes(r.id));
-          if (after.some((r) => r.status === "未承認")) {
-            throw new Error(`${(e as Error).message.split("\n")[0]}（承認の一覧で未承認のまま: ${after.map((r) => `${r.id}:${r.status}`).join(",")}）`);
-          }
-          issue(`在庫編集の承認で、成功の表示は出なかったが、承認の一覧から未承認の行が無くなっていた（${(e as Error).message.split("\n")[0]}）`);
-        }
-      });
-    }
+    await 決まった登録者の在庫を承認する(browser, 管.承認者, await loggedInMemberName(page), 入れる.length, seedId, issue);
     for (const d of defs.filter((x) => x.承認後の状態)) {
       await タグを付けて商品を登録する(page, ids.get(タイル商品コード(n, d.suffix))!.productId, null, d.承認後の状態!, `${seedId}: ${タイル商品コード(n, d.suffix)} を${d.承認後の状態}に`, issue);
     }
