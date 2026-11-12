@@ -8,6 +8,7 @@ import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { csvLine } from "../../lib/csv";
 import { chooseByLabel, expectSaved, setChecked } from "./common";
+import { 代表カードの行を選ぶ, 代表カードを検索する } from "./m15_10_archetype_csv";
 
 type Issue = (m: string) => void;
 
@@ -114,7 +115,7 @@ export async function すべてのフォーマットの欄を外す(page: Page, 
 // ---------------------------------------------------------------------------
 
 /** アーキタイプ一覧の新規登録（アーキタイプ名(日)・(英)・公開・フォーマット・カラー）。アーキタイプの番号を返す */
-export async function アーキタイプを登録する(page: Page, v: { 名: string; フォーマット: string; カラー?: string[] }, issue: Issue): Promise<string> {
+export async function アーキタイプを登録する(page: Page, v: { 名: string; フォーマット: string; カラー?: string[]; 代表カード名英?: string }, issue: Issue): Promise<string> {
   await page.goto(adminUrl("/archetype/new"));
   await page.waitForLoadState("load");
   const f = (n: string) => page.locator(`[name="admin_archetype[${n}]"]`);
@@ -126,6 +127,13 @@ export async function アーキタイプを登録する(page: Page, v: { 名: st
     const label = page.locator('label[for^="admin_archetype_Colors_"]').filter({ hasText: new RegExp(`^\\s*${c}\\s*$`) });
     await expect(label, `アーキタイプ「${v.名}」: カラーの選択肢「${c}」`).toHaveCount(1);
     await setChecked(page.locator(`#${await label.getAttribute("for")}`), true);
+  }
+  if (v.代表カード名英) {
+    // 「代表カード選択」でカード名（英語）を完全一致で検索し、その行の「選択」を押す（F09-03 の 019）
+    const what = `アーキタイプ「${v.名}」の代表カード「${v.代表カード名英}」`;
+    const rows = (await 代表カードを検索する(page, v.代表カード名英, what)).filter((r) => r.名 === v.代表カード名英 || r.名.endsWith(` / ${v.代表カード名英}`));
+    if (rows.length !== 1) throw new Error(`${what}: 代表カード検索の完全一致の行が1件に決まらない（${rows.length}件）`);
+    await 代表カードの行を選ぶ(page, rows[0].ID, what);
   }
   await page.locator('button[type="submit"][form="admin_archetype"]').first().click();
   for (const w of await expectSaved(page, `アーキタイプ「${v.名}」の登録`)) issue(w);
