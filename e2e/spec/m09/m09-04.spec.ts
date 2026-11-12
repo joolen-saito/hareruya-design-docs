@@ -15,7 +15,7 @@ import { rc } from "../../lib/run_marker";
 import { ページ管理, ページの値 } from "../../pages/admin/m09_04_page";
 import { レイアウトの設定, ページIDで, ページ名で, URLで } from "../../db/m09_04_page";
 import { ページのテンプレート } from "../../db/m09_template_files";
-import { M0904_ADMIN, 識別, 試験PCレイアウト, 試験モバイルレイアウト, シードのページ } from "../../seeds/m09-04";
+import { M0904_ADMIN, 読み替えたページIDを引く, 識別, 試験PCレイアウト, 試験モバイルレイアウト, シードのページ } from "../../seeds/m09-04";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 本番ホスト = "https://www.hareruyamtg.com";
@@ -680,7 +680,7 @@ caseTest("IT-M09-04-051", async ({ page, browser, notes, step, expected }) => {
 const 並びのID = async (pa: ページ管理) => pa.見えている行.evaluateAll((rs) => rs.map((r) => r.id.replace("ex-page-", "")));
 
 caseTest("IT-M09-04-001", async ({ page, notes, step, expected }) => {
-  const 開発者 = notes.get("〔ページID-M0904-001開発者〕"); const モバイル = notes.get("〔ページID-M0904-001モバイル〕"); const PC = notes.get("〔ページID-M0904-001PC〕");
+  const 開発者 = 読み替えたページIDを引く("001開発者"); const モバイル = 読み替えたページIDを引く("001モバイル"); const PC = 読み替えたページIDを引く("001PC");
   const pa = await ログインして(page);
   let ids: string[] = [];
   await step(1, async () => { await pa.一覧を開く(); });
@@ -712,7 +712,7 @@ caseTest("IT-M09-04-003", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-M09-04-011", async ({ page, notes, step, expected }) => {
-  const id = notes.get("〔ページID-M0904-011〕");
+  const id = 読み替えたページIDを引く("011");
   const pa = await ログインして(page);
   await step(1, async () => { await pa.編集を開く(id, "ja"); });
   await step(2, async () => { await pa.設定欄("ページ設定").waitFor({ state: "visible", timeout: 30_000 }); });
@@ -726,7 +726,7 @@ caseTest("IT-M09-04-011", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-M09-04-012", async ({ page, notes, step, expected }) => {
-  const id = notes.get("〔ページID-M0904-012〕");
+  const id = 読み替えたページIDを引く("012");
   const pa = await ログインして(page);
   await step(1, async () => { await pa.一覧を開く(); });
   await step(2, async () => { await pa.行(id).scrollIntoViewIfNeeded(); });
@@ -866,7 +866,7 @@ caseTest("IT-M09-04-057", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-M09-04-063", async ({ page, notes, step, expected }) => {
-  const 開発者 = notes.get("〔ページID-M0904-063開発者〕"); const 利用者 = notes.get("〔ページID-M0904-063〕");
+  const 開発者 = 読み替えたページIDを引く("063開発者"); const 利用者 = notes.get("〔ページID-M0904-063〕");
   const pa = await ログインして(page);
   let ids: string[] = [];
   await step(1, async () => { await pa.一覧を開く(); });
