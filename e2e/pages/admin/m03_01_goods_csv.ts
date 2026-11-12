@@ -190,8 +190,11 @@ export function buildGoodsCsv(
     for (const column of template.columns) {
       if (column.required && !values[column.label]) throw new Error(`正本に値がない必須列「${column.label}」を推測できない`);
     }
-    for (const key of ["言語(ID)", "商品公開ステータス", "支店の商品公開ステータス", "サイズ", "重量", "商品カテゴリ(ID)", "基準価格", "販売価格", "買取価格", "原価単価"])
+    for (const key of ["言語(ID)", "商品公開ステータス", "支店の商品公開ステータス", "サイズ", "重量", "基準価格", "販売価格", "買取価格", "原価単価"])
       if (!/^\d+$/.test(values[key] ?? "")) throw new Error(`${key} は正本指定の非負整数か画面で得た数値 ID でなければならない`);
+    // 商品カテゴリ(ID) はカンマ区切りで複数指定できる（アプリ: ColumnDefinitions::productCategoryIdList が複数値の列。BaseCsvColumn が「,」で分ける）。
+    // F05-03 の121商品を5つのカテゴリに入れる取込が、ここで「非負整数でない」と止まっていた（2026-11-13 の開発環境の流し）
+    if (!/^\d+(,\d+)*$/.test(values["商品カテゴリ(ID)"] ?? "")) throw new Error("商品カテゴリ(ID) は正本指定の非負整数か画面で得た数値 ID（カンマ区切りで複数可）でなければならない");
     if (mode === "create" && values["商品ID"] !== "") throw new Error("新規行の商品IDは正本どおり空にする");
     if (mode === "update" && !/^\d+$/.test(values["商品ID"] ?? ""))
       throw new Error("更新行の商品IDは画面で控えた数値IDでなければならない");
