@@ -110,14 +110,14 @@ export async function お問い合わせを送る(page: Page, v: 送るお問い
   await form.locator("#contact_tel_tel03").fill(v.電話番号[2]);
   await form.locator("#contact_email").fill(v.メール);
   await form.locator("#contact_contents").fill(v.内容);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), form.locator("#submitButton").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), form.locator("#submitButton").click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const complete = page.locator('form#contact-form button[name="mode"][value="complete"]');
   if ((await complete.count()) === 0) {
     const errs = (await page.locator(".invalid-feedback, .c-hareruya-form-error, .form-error-message, .is-error").allInnerTexts()).map(整える).filter(Boolean);
     throw new Error(`お問い合わせ画面の「確認画面へ」で確認画面にならない（${errs.join(" / ") || new URL(page.url()).pathname}）`);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), complete.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), complete.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   if (!/\/contact\/complete/.test(new URL(page.url()).pathname)) throw new Error(`お問い合わせの送信が完了画面にならない（${new URL(page.url()).pathname}）`);
 }

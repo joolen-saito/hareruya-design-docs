@@ -204,7 +204,7 @@ export class FrontDetailSearch {
     const before = this.page.url();
     await Promise.all([
       this.page.waitForURL((u) => u.toString() !== before, { waitUntil: "domcontentloaded", timeout: 30_000 }),
-      this.検索ボタン.click(),
+      this.検索ボタン.click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     return before;

@@ -171,7 +171,7 @@ export class DeckSearchModal {
     await expect(this.検索ボタン, "「検索」ボタン").toHaveCount(1);
     await expect(this.検索ボタン, "「検索」ボタンの表示").toHaveValue("検索");
     await this.検索ボタン.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click()]);
+    await Promise.all([this.page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 60_000 }), this.検索ボタン.click({ noWaitAfter: true })]);
   }
 
   async クリアする(): Promise<void> {

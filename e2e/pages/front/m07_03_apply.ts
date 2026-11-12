@@ -48,7 +48,7 @@ export async function 会員登録する(page: Page, v: 登録する会員): Pro
   await f("tel][tel01").fill(v.電話[0]);
   await f("tel][tel02").fill(v.電話[1]);
   await f("tel][tel03").fill(v.電話[2]);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.getByRole("button", { name: "同意して確認画面へ" }).click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.getByRole("button", { name: "同意して確認画面へ" }).click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error, .c-hareruya-form-input__field-error--server").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   if (errors.length) throw new Error(`会員「${v.姓} ${v.名}」の会員情報登録で入力エラー: ${errors.join(" / ")}`);
@@ -141,7 +141,7 @@ export async function 条件つきで申込む(page: Page, 商品: { 商品ID: s
   const modalSubmit = page.locator("#purchase-confirm-modal [data-js-confirm-modal-submit]");
   // 「申込み」を押すと確認の送信（/purchase/confirm）を待ってからモーダルが出る。開発環境ではその送信が30秒を超えた（2026-11-12・F06-11-026）ので2分まで待つ
   await expect(modalSubmit, "確認モーダルの「申込み」ボタン").toBeVisible({ timeout: 120_000 });
-  await Promise.all([page.waitForURL(/\/purchase\/complete/, { timeout: 90_000 }), modalSubmit.click({ timeout: OPEN })]);
+  await Promise.all([page.waitForURL(/\/purchase\/complete/, { timeout: 90_000 }), modalSubmit.click({ timeout: OPEN, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const body = (await page.locator("body").innerText({ timeout: OPEN })).replace(/\s+/g, " ");
   const m = /PU\d{6}-(\d{10})/.exec(body);

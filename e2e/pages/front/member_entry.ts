@@ -53,14 +53,14 @@ export async function registerFrontMember(page: Page, v: FrontMember): Promise<v
   if (v.MTG姓 !== undefined) await f("Player][lastNameEn").fill(v.MTG姓);
   if (v.MTG名 !== undefined) await f("Player][firstNameEn").fill(v.MTG名);
   // 開発環境では会員登録の送信の応答に17〜73秒かかった（2026-11-12 の trace）ので、送信を伴う操作は2分まで待つ
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.getByRole("button", { name: "同意して確認画面へ" }).click({ timeout: 120_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.getByRole("button", { name: "同意して確認画面へ" }).click({ timeout: 120_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const errors = (await page.locator(".ec-errorMessage, .form-error-message, .invalid-feedback, .c-hareruya-form__error, .c-hareruya-form-input__field-error--server").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   if (errors.length) throw new Error(`会員「${v.姓} ${v.名}」の会員情報登録で入力エラー: ${errors.join(" / ")}`);
   const before = await mailIds();
   const register = page.locator('button[name="mode"][value="complete"]');
   await expect(register, "確認画面の「登録する」").toBeVisible({ timeout: 30_000 });
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), register.click({ timeout: 120_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), register.click({ timeout: 120_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   if (/\/entry\/complete/.test(page.url())) {
     // 仮会員になった。届いた本登録のメールのURLを開く

@@ -21,7 +21,7 @@ export class OthersListPage {
   async 開く(top: DeckTopPage): Promise<number> {
     const res = this.page.waitForResponse((r) => r.request().isNavigationRequest() && /\/deck\/others\//.test(new URL(r.url()).pathname), { timeout: 60_000 });
     await top.その他の入口.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForURL(/\/deck\/others\//, { waitUntil: "load", timeout: 60_000 }), top.その他の入口.click()]);
+    await Promise.all([this.page.waitForURL(/\/deck\/others\//, { waitUntil: "load", timeout: 60_000 }), top.その他の入口.click({ noWaitAfter: true })]);
     const status = (await res).status();
     await this.読み込みを待つ();
     return status;
@@ -78,6 +78,6 @@ export class OthersListPage {
     const link = this.ページ番号(n);
     await expect(link, `一覧のページ送りの「${n}」`).toBeVisible();
     await link.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 60_000 }), link.click()]);
+    await Promise.all([this.page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 60_000 }), link.click({ noWaitAfter: true })]);
   }
 }

@@ -61,7 +61,7 @@ export class PolicyPage {
   async ログアウトする(): Promise<"リンク" | "アドレス"> {
     const l = this.page.locator('a[href$="/logout"]:visible').first();
     if ((await l.count()) > 0) {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), l.click()]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), l.click({ noWaitAfter: true })]);
       return "リンク";
     }
     await this.page.goto(`${BASE_URL}/ja/logout`, { timeout: 60_000 });

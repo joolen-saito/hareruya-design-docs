@@ -163,7 +163,7 @@ export class NetBuyDetailPage {
     await root.locator(".p-hareruya-category-accordion__item").first().waitFor({ state: "attached", timeout: 30_000 });
     const link = root.locator(":scope > ul > .p-hareruya-category-accordion__item > a")
       .filter({ has: this.page.locator("[class$='__text']", { hasText: exact(子) }) });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), link.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), link.click({ timeout: 20_000, noWaitAfter: true })]);
   }
 
   get シェアの領域(): Locator { return this.page.locator(".p-hareruya-product-detail__share"); }

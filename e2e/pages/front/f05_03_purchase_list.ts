@@ -58,7 +58,7 @@ export class F0503買取一覧 {
   async パンくずのホームを押す(): Promise<void> {
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.パンくずのホーム.click({ timeout: 30_000 }),
+      this.パンくずのホーム.click({ timeout: 30_000, noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
   }
@@ -74,7 +74,7 @@ export class F0503買取一覧 {
     await link.scrollIntoViewIfNeeded();
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      link.click({ timeout: 30_000 }),
+      link.click({ timeout: 30_000, noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
   }

@@ -63,7 +63,7 @@ export class EventListFront {
       out.push(...(await this.表示中のイベント名()));
       const next = this.page.locator("li.p-hareruya-pagination__item--next a");
       if ((await next.count()) === 0) break;
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), next.first().click({ timeout: 20_000 })]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), next.first().click({ timeout: 20_000, noWaitAfter: true })]);
     }
     return out;
   }

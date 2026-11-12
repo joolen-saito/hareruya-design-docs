@@ -177,7 +177,7 @@ export class FavoriteListPage {
   /** セール対象のみのチェックを切り替える（切り替えると画面が検索し直す）。読み込みを待つ */
   async セール対象のみを切り替える(on: boolean): Promise<void> {
     if ((await this.セール対象のみ.isChecked()) === on) throw new Error(`セール対象のみはすでに${on ? "チェックあり" : "チェックなし"}`);
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.セール対象のみのラベル.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.セール対象のみのラベル.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -186,7 +186,7 @@ export class FavoriteListPage {
     const tab = this.並び順のタブ.filter({ hasText: 含む文字 });
     if ((await tab.count()) === 1 && (await tab.isVisible())) {
       const label = 空白を詰める(await tab.innerText());
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), tab.click()]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), tab.click({ noWaitAfter: true })]);
       return label;
     }
     const select = this.page.locator("#favorite-sort-select");

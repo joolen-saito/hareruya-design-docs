@@ -66,7 +66,7 @@ export class NetDetailPage {
     const link = this.一覧の番号リンク(表示).first();
     await link.waitFor({ state: "visible", timeout: T });
     await link.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await Promise.all([this.page.waitForURL(/\/mypage\/purchase_history\/(net|otc)\/\d+/, { timeout: 60_000 }), link.click({ timeout: T })]);
+    await Promise.all([this.page.waitForURL(/\/mypage\/purchase_history\/(net|otc)\/\d+/, { timeout: 60_000 }), link.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   /** 買取履歴一覧を開き、買取番号のリンクを押して詳細を開く */
@@ -106,7 +106,7 @@ export class NetDetailPage {
   async 承諾する(): Promise<void> {
     const b = this.承諾ボタン.first();
     await b.waitFor({ state: "visible", timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), b.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), b.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -241,7 +241,7 @@ export class NetDetailPage {
     const b = this.page.locator(".p-hareruya-history-detail__btn a").first();
     await b.waitFor({ state: "visible", timeout: T });
     await b.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), b.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), b.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   async 再読み込みする(): Promise<void> {

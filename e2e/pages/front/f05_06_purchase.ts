@@ -51,7 +51,7 @@ export class PurchaseFlowPage {
     await this.page.locator("#login_pass").fill(パスワード);
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
-      this.page.locator("form#login_mypage button[type=submit]").click(),
+      this.page.locator("form#login_mypage button[type=submit]").click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     expect(new URL(this.page.url()).pathname, "ログイン後の画面（ログイン画面のままではない）").not.toMatch(/\/login/);

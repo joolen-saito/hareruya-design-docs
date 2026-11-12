@@ -180,7 +180,7 @@ export class DeliveryPage {
   async 確認画面である(): Promise<boolean> { return (await this.登録するボタン.count()) > 0; }
   async 登録する(): Promise<void> {
     await expect(this.登録するボタン, "確認画面の「登録する」").toBeVisible({ timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.登録するボタン.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.登録するボタン.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   /** 入力画面のサーバー側の入力エラーの文 */

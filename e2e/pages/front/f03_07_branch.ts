@@ -30,7 +30,7 @@ export class ShopRestockScreens {
     const form = this.ログインの入力欄;
     await form.locator('input[name="login_email"]').fill(mail);
     await form.locator('input[name="login_pass"]').fill(password);
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator('button[type="submit"]').click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator('button[type="submit"]').click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
     expect(new URL(this.page.url()).pathname, `会員ログイン（${mail}）後の画面がログイン画面のまま`).not.toMatch(/\/mypage\/login/);
   }
@@ -74,7 +74,7 @@ export class ShopRestockScreens {
     const menu = this.入荷待ち商品のメニュー;
     const メニューから開いた = (await menu.count()) > 0;
     const res = メニューから開いた
-      ? (await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), menu.first().click()]))[0]
+      ? (await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), menu.first().click({ noWaitAfter: true })]))[0]
       : await this.page.goto(`${this.base}/mypage/notifylist`);
     await this.page.waitForLoadState("load");
     return {

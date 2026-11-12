@@ -29,7 +29,7 @@ export class FrontRecommend {
   async 言語を切り替える(): Promise<void> {
     const link = this.page.locator(".p-hareruya-header__nav-item--lang a").first();
     await link.waitFor({ state: "visible", timeout: 30_000 });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), link.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 

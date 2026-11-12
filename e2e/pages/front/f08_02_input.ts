@@ -186,7 +186,7 @@ export class OtcInputPage {
   /** 申込情報入力画面の「キャンセル」を押す */
   async 入力画面のキャンセルを押す(): Promise<void> {
     const a = this.入力フォーム().locator(".p-hareruya-entry__form-actions a").filter({ hasText: /キャンセル|Cancel/ }).first();
-    await Promise.all([this.page.waitForURL(/\/otcbuy\/\w+\/entry/, { timeout: NAV }), a.click({ timeout: T })]);
+    await Promise.all([this.page.waitForURL(/\/otcbuy\/\w+\/entry/, { timeout: NAV }), a.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -330,7 +330,7 @@ export class OtcInputPage {
   /** 会員登録フォームの「キャンセル」を押す */
   async 会員登録フォームのキャンセルを押す(): Promise<void> {
     const a = this.会員登録フォーム().locator(".p-hareruya-entry__form-actions a.c-hareruya-btn").filter({ hasText: /キャンセル|Cancel/ }).first();
-    await Promise.all([this.page.waitForURL(/\/otcbuy\/\w+\/entry/, { timeout: NAV }), a.click({ timeout: T })]);
+    await Promise.all([this.page.waitForURL(/\/otcbuy\/\w+\/entry/, { timeout: NAV }), a.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 }

@@ -27,7 +27,7 @@ export class ForgotPage {
   /** メールアドレスを入れて「次のページへ」を押し、移った先の画面まで待つ */
   async 申し込む(メール: string): Promise<void> {
     await this.メール欄.fill(メール, { timeout: TIMEOUT });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.次のページへ.click({ timeout: TIMEOUT })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.次のページへ.click({ timeout: TIMEOUT, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   /** 申し込む前にメールの番号を控え、申し込んだあとに届くその宛先のメールのURL（パスワード再設定画面）を返す */
@@ -79,7 +79,7 @@ export class ForgotPage {
     await this.新しいパスワード確認欄.fill(確認, { timeout: TIMEOUT });
   }
   async 変更するを押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.変更する.click({ timeout: TIMEOUT })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.変更する.click({ timeout: TIMEOUT, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   async 再設定する(メール: string, パスワード: string): Promise<void> {

@@ -99,7 +99,7 @@ export class SpNavPage {
   }
   /** 検索ボタンを押して商品一覧へ移る */
   async 検索を押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン().click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.検索ボタン().click({ noWaitAfter: true })]);
   }
   /** 商品一覧の商品カード（商品名で） */
   商品カード(商品名: string): Locator { return this.page.locator(".p-hareruya-product-card").filter({ hasText: 商品名 }); }

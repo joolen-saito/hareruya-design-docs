@@ -47,7 +47,7 @@ export class F0626Front {
     await accept.check({ force: true });
     const submit = this.page.locator("button[data-js-payment-submit]");
     await expect(submit, `${what}: 注文のボタンが押せる`).toBeEnabled({ timeout: 30_000 });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), submit.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), submit.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
     if (!/\/shopping\/complete/.test(this.page.url())) {
       const errors = (await this.page.locator(".p-hareruya-message-box--error, .ec-alert-warning, .c-hareruya-form-input__field-error--server").allTextContents()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);

@@ -168,11 +168,11 @@ export class ContactPage {
   }
   async 送信するを押す(): Promise<void> {
     await this.送信ボタン.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 90_000 }), this.送信ボタン.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 90_000 }), this.送信ボタン.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   async 確認画面の戻るを押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.確認画面の戻る.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.確認画面の戻る.click({ timeout: T, noWaitAfter: true })]);
     await this.入力画面の準備を待つ();
   }
   async 完了画面か(): Promise<boolean> { return /\/contact\/complete$/.test(this.path) && (await this.page.locator(".p-hareruya-contact-complete").count()) > 0; }

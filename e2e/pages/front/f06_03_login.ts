@@ -29,7 +29,9 @@ export class LoginPage {
     await this.パスワード欄.fill(パスワード, { timeout: T });
   }
   async ログインを押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.ログインボタン.click({ timeout: T })]);
+    // 押す操作だけを click で行い（noWaitAfter）、移るのは waitForNavigation で待つ。ログイン後に移るトップページは開発環境で30秒を超えることがあり、
+    // click の待ち（30秒）が先に切れて、押せているのに止まっていた（2026-11-12〜13 の IT-F02-03-009・055・060、F06-11-018/019、M08-04-080/081 など）
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.ログインボタン.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   async ログインする(メール: string, パスワード: string): Promise<void> {
@@ -58,7 +60,7 @@ export class LoginPage {
       ? this.page.locator("a.p-hareruya-header__nav-right-link", { hasText: "ログイン" }).first()
       : this.page.locator("a.p-hareruya-bottom-nav__link", { hasText: /ログイン/ }).first();
     await expect(l, `${版}版ナビゲーションの「ログイン」`).toBeVisible({ timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -100,7 +102,7 @@ export class LoginPage {
   async ログアウトを押す(): Promise<boolean> {
     const l = this.page.locator('a[href$="/logout"]:visible').first();
     if ((await l.count()) === 0) return false;
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
     return true;
   }
@@ -115,7 +117,7 @@ export class LoginPage {
     const inputs = this.パスワード設定フォーム.locator("input[type=password]");
     await inputs.nth(0).fill(新, { timeout: T });
     await inputs.nth(1).fill(新, { timeout: T });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.パスワード設定フォーム.locator("button[type=submit]").click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.パスワード設定フォーム.locator("button[type=submit]").click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
