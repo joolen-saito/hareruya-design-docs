@@ -96,8 +96,12 @@ caseTest("IT-F03-07-003", async ({ page, step, expected }) => {
   await step(1, async () => { await loginAs(front, "f0307-a-003"); });
   await step(2, async () => {
     await front.openList(name);
+    // 前提: 商品一覧に高額商品のカードが出ていること（出ていなければ通知ボタンの有無を見られない）。一覧はユニサーチの索引から描かれるので、
+    // シード（S-F03-07-CASE-003）でフィードを送り、一覧に出るまで待ってある。ここでは描き終わるのを待つ
+    await expect(front.listCard(name), "商品一覧に高額商品確認商品-003のカードが表示されている（通知ボタンが無いことを見る前提）").toHaveCount(1, { timeout: 60_000 });
     list.商品カード = await front.listCard(name).count();
     list.通知ボタン = await front.listNotify(name).count();
+    await expect.soft(front.listNotify(name), "商品一覧の高額商品確認商品-003のカードに通知ボタンが表示されない").toHaveCount(0);
   });
   await step(3, async () => {
     await front.openDetail(productId);
@@ -218,7 +222,12 @@ caseTest("IT-F03-07-012", async ({ page, step, expected }) => {
   let n = { 有効: -1, 削除済み: -1 };
   let all = -1;
   await step(1, async () => { await loginAs(front, "f0307-a-012"); });
-  await step(2, async () => { await front.openList(name); });
+  await step(2, async () => {
+    await front.openList(name);
+    // 前提: 商品一覧に一覧SOLDOUT商品-012のカードが出ていること。一覧はユニサーチの索引から描かれるので、
+    // シード（S-F03-07-CASE-012）でフィードを送り、一覧に出るまで待ってある。ここでは描き終わるのを待つ
+    await expect(front.listCard(name), "商品一覧に一覧SOLDOUT商品-012のカードが表示されている（事前準備の前提）").toHaveCount(1, { timeout: 60_000 });
+  });
   await step(3, async () => { noteResult("一覧の通知ボタンを押した", await front.press(front.listNotify(name).first())); });
   await step(4, async () => { n = 商品単位の依頼件数(m.id, productId); all = 商品に属する有効な依頼件数(m.id, productId); });
   await expected(async () => {
