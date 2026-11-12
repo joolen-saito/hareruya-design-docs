@@ -16,6 +16,7 @@ import { expect, Locator, Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { adminUrl } from "../../lib/session";
 import { expectSaved } from "./common";
+import { トップを止めて送る } from "../front/login_without_top";
 
 export type 購入会員 = { メール: string; パスワード: string };
 
@@ -40,9 +41,12 @@ export async function frontLogin(page: Page, m: 購入会員): Promise<void> {
   // ログインのボタンは動きのある表示で位置が定まらないことがあるので、押す操作をボタンに直接送る。
   // ログインの成否は、送信の応答（移動先）で決める。開発環境では、ログイン後に移るトップページが60秒たっても返らないことがあった
   // （2026-11-12・M05-01 など。送信は302で済んでいた）ので、トップページが開き終わるのは待たない（呼び出し側は次の画面を開き直す）
-  const posted = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/mypage/login"), { timeout: 120_000 });
-  await form.locator('button[type="submit"]').dispatchEvent("click");
-  const res = await posted;
+  // ログイン後のトップへの移動はアプリへ送らない（作り続けるトップがセッションを書き戻し、次の画面のセッションの中身を消すため。pages/front/login_without_top.ts）
+  const res = await トップを止めて送る(page, async () => {
+    const posted = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/mypage/login"), { timeout: 120_000 });
+    await form.locator('button[type="submit"]').dispatchEvent("click");
+    return posted;
+  });
   const to = res.headers()["location"] ?? "";
   if (res.status() >= 300 && res.status() < 400 && to && !/\/mypage\/login/.test(to)) return;
   await page.waitForLoadState("domcontentloaded", { timeout: 120_000 });

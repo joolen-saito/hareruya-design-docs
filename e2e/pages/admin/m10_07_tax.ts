@@ -16,8 +16,17 @@ export type 税率の入力 = { 税率: string; 規則: string; 日時: string }
 
 /** 「2032-01-01 10:00」→ 日時の入力欄の値「2032-01-01T10:00」 */
 export const 入力用の日時 = (s: string): string => s.replace(" ", "T");
-/** 一覧の表示「2030/01/01 09:00」→「2030-01-01 09:00」 */
-export const 日時に直す = (s: string): string => s.trim().replace(/\//g, "-");
+/**
+ * 一覧の表示「2030/01/01 9:00」→「2030-01-01 09:00」。一覧は時を0で埋めない（「2020/01/01 0:00」）ので、月・日・時を2桁にそろえる。
+ * 日時でない表示（「基本税率設定」）はそのまま返す。
+ */
+export const 日時に直す = (s: string): string => {
+  const t = s.trim();
+  const m = t.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})[ T]+(\d{1,2}):(\d{2})/);
+  if (!m) return t.replace(/\//g, "-");
+  const z = (x: string) => x.padStart(2, "0");
+  return `${m[1]}-${z(m[2])}-${z(m[3])} ${z(m[4])}:${m[5]}`;
+};
 
 export class TaxPage {
   constructor(readonly page: Page) {}
