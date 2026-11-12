@@ -57,7 +57,7 @@ const 明細の文 = (rows: { ボード: string; カード名英: string; 枚数
  * 型: 1. 登録画面を開く／2. ファイルを選ぶ／3. アップロードを押す／4. DB で確かめる → 期待結果。
  * 読む: 手順4で DB から読む値。確かめる: 期待結果の確かめ。前に読む: 手順3の前に読んでおく値（件数など）。
  */
-function 取込のケース<T, B = undefined>(ファイル名: string, 読む: (前: B) => T, 確かめる: (v: T, 前: B) => void, 前に読む?: () => B): CaseBody {
+function 取込のケース<T, B = undefined>(ファイル名: string, 読む: (前: B) => T, 確かめる: (v: T, 前: B, r: 送信の結果) => void, 前に読む?: () => B): CaseBody {
   return async ({ page, step, expected, db }) => {
     await login(page);
     const s = new デッキCSV登録画面(page);
@@ -75,7 +75,7 @@ function 取込のケース<T, B = undefined>(ファイル名: string, 読む: (
     await step(4, async () => { void db; v = 読む(前); });
     await expected(async () => {
       expect(r.送った, `${ファイル名} を送った（「CSVファイルをアップロード」を押せた）`).toBe(true);
-      確かめる(v, 前);
+      確かめる(v, 前, r);
     });
   };
 }
@@ -161,6 +161,16 @@ caseTest("IT-M15-06-004", 取込のケース("update_existing-004.csv", () => {
   expect.soft(d!.日程ID, "イベント詳細").toBe(基準の日程ID());
   expect.soft(d!.開催日, "開催日（日本時間）").toBe("2025-09-01 10:00:00");
   expect.soft(d!.成績, "成績").toBe("優勝");
+  // 既存デッキは順位・参照元・参加人数などを入れずに作っている。CSV の値へ更新されたことを、変わるはずの項目でも確かめる
+  expect.soft(d!.順位, "順位").toBe("1");
+  expect.soft(d!.イベント名英, "イベント名(英)").toBe("IT Event");
+  expect.soft(d!.イベント名日, "イベント名(日)").toBe("ITイベント");
+  expect.soft(d!.参照元, "参照元").toBe("http://example.com/deck");
+  expect.soft(d!.参加人数, "参加人数").toBe("10");
+  expect.soft(d!.表示の区分, "表示フラグ（1＝表示）").toBe("表示");
+  expect.soft(d!.デッキリスト非公開, "デッキリスト非公開フラグ（0＝公開）").toBe(false);
+  expect.soft(d!.メインリスト本文, "メインリスト本文").toBe("2 Main Card A");
+  expect.soft(d!.サイドリスト本文, "サイドリスト本文").toBe("1 Side Card");
   expect.soft(同名.map((r) => r.デッキID), `プレイヤー名「${名("IT更新後-004")}」のデッキ（新しいデッキが追加されない）`).toEqual([id]);
 }));
 
@@ -189,8 +199,11 @@ caseTest("IT-M15-06-006", 取込のケース("minimal_new-006.csv", () => {
 /** プレイヤー名（正本の値）ごとのデッキ */
 const 名ごと = (正本: string[]) => () => 正本.map((p) => ({ p, rows: 行(p) }));
 /** どのプレイヤー名のデッキも登録されていないこと */
-const 登録されない = (v: { p: string; rows: 保存されたデッキ[] }[]) => {
+const 登録されない = (v: { p: string; rows: 保存されたデッキ[] }[], _前: undefined, r: 送信の結果) => {
   for (const { p, rows } of v) expect.soft(rows.length, `プレイヤー名「${名(p)}」のデッキの件数（登録されない）`).toBe(0);
+  // 取込がはじかれたこと（誤りの表示が出て、取込完了の表示が出ない）も確かめる。送れなかった・別の理由で何も起きなかった場合を合格にしない
+  expect.soft(r.エラー.length, `取込の誤りの表示（${r.エラー.join(" / ") || "なし"}）`).toBeGreaterThan(0);
+  expect.soft(r.成功.join(" "), "取込完了の表示が出ない").not.toContain("CSVファイルをアップロードしました");
 };
 caseTest("IT-M15-06-009", 取込のケース("unknown_format-009.csv", 名ごと(["IT未登録フォーマット-009"]), 登録されない));
 caseTest("IT-M15-06-011", 取込のケース("mismatched_archetype-011.csv", 名ごと(["IT不一致アーキタイプ-011"]), 登録されない));
@@ -236,13 +249,20 @@ caseTest("IT-M15-06-022", async ({ page, step, expected, db }) => {
   await login(page);
   const s = new デッキCSV登録画面(page);
   await step(1, async () => { await s.開く(); });
+  const rs: { ファイル: string; r: 送信の結果 }[] = [];
   await step(2, async () => {
-    for (const d of 枚数範囲外) await 選んで送る(s, d.ファイル);
+    for (const d of 枚数範囲外) rs.push({ ファイル: d.ファイル, r: await 選んで送る(s, d.ファイル) });
     note(アップロードの注記);
   });
   let v: { p: string; n: number }[] = [];
   await step(3, async () => { void db; v = 枚数範囲外.map((d) => ({ p: 名(d.プレイヤー), n: プレイヤー名のデッキ(名(d.プレイヤー)).length })); });
   await expected(async () => {
+    // 4ファイルとも送れて、取込がはじかれたこと（誤りの表示）も確かめる。送れなかったファイルの「0件」を合格にしない
+    for (const { ファイル, r } of rs) {
+      expect.soft(r.送った, `${ファイル} を送った（「CSVファイルをアップロード」を押せた）`).toBe(true);
+      expect.soft(r.エラー.length, `${ファイル} の取込の誤りの表示（${r.エラー.join(" / ") || "なし"}）`).toBeGreaterThan(0);
+    }
+    expect.soft(rs.length, "送ったファイルの数").toBe(枚数範囲外.length);
     for (const { p, n } of v) expect.soft(n, `プレイヤー名「${p}」のデッキの件数（登録されない）`).toBe(0);
   });
 });
@@ -250,6 +270,8 @@ caseTest("IT-M15-06-022", async ({ page, step, expected, db }) => {
 caseTest("IT-M15-06-023", 取込のケース("commander_duplicate-023.csv", () => 行("IT統率者重複-023"), (rows) => {
   const d = ただ1件(rows, "IT統率者重複-023");
   expect.soft(d.メインリスト本文, "メインリスト本文").not.toContain("Commander Card");
+  // 本文が空になった・ほかのカードまで消えた場合を合格にしないよう、残るはずのカードの行も確かめる
+  expect.soft(d.メインリスト本文, "メインリスト本文（Commander Card 以外の行は残る）").toContain("2 Main Card A");
 }));
 
 caseTest("IT-M15-06-024", 取込のケース("commander_duplicate-024.csv", () => {
@@ -265,6 +287,7 @@ caseTest("IT-M15-06-025", 取込のケース("image_explicit-025.csv", () => {
   return { rows, カード: rows.length === 1 ? 代表画像のカード(rows[0].代表画像ID) : "" };
 }, ({ rows, カード }) => {
   ただ1件(rows, "IT代表カード指定-025");
+  note("正本のシード表では、試験アーキタイプの既定の代表画像も同じカードのため、このケースだけでは「指定が効いた」と「既定が使われた」を見分けられない（既定と違うカードを指定して確かめるのは 059）");
   expect.soft(カード, "デッキの代表画像のカード").toBe(代表カード);
 }));
 
@@ -296,7 +319,7 @@ caseTest("IT-M15-06-029", 取込のケース("nonpublic_combinations-029.csv", (
 }), (v) => {
   for (const { p, rows, 明細 } of v) {
     expect.soft(rows.length, `プレイヤー名「${名(p)}」のデッキの件数`).toBe(1);
-    if (p === "ITフラグ00-029") expect.soft(明細.length, `「${名(p)}」（非公開フラグ0）のデッキ明細の数（作成される）`).toBeGreaterThan(0);
+    if (p === "ITフラグ00-029") expect.soft(明細の文(明細.filter((r) => r.ボード !== "統率者ボード")), `「${名(p)}」（非公開フラグ0）のデッキ明細（作成される）`).toEqual(["メインボード Main Card A 2枚", "サイドボード Side Card 1枚"]);
     else expect.soft(明細.length, `「${名(p)}」（非公開フラグ1）のデッキ明細の数（作成されない）`).toBe(0);
   }
 }));
@@ -355,14 +378,20 @@ caseTest("IT-M15-06-054", async ({ page, step, expected, db }) => {
   note(`デッキID 1506054001 は、画面で登録したデッキ（ID ${id}）として読む`);
   await step(1, async () => { await s.開く(); });
   await step(2, async () => { await s.ファイルを選ぶ(f, CSVファイル(f)); });
-  await step(3, async () => { 結果の注記(f, await s.アップロードを押す()); note(アップロードの注記); });
+  let r1!: 送信の結果, r2!: 送信の結果;
+  await step(3, async () => { r1 = await s.アップロードを押す(); 結果の注記(f, r1); note(アップロードの注記); });
   let 一回目 = "";
   await step(4, async () => { void db; 一回目 = デッキ(id)?.プレイヤー名 ?? "（デッキが無い）"; });
   await step(5, async () => { await s.ファイルを選ぶ(f, CSVファイル(f)); });
-  await step(6, async () => { 結果の注記(f, await s.アップロードを押す()); });
+  await step(6, async () => { r2 = await s.アップロードを押す(); 結果の注記(f, r2); });
   let 二回目: { d: 保存されたデッキ | null; 同名: string[] } = { d: null, 同名: [] };
   await step(7, async () => { 二回目 = { d: デッキ(id), 同名: 行("M1506-054-P").map((r) => r.デッキID) }; });
   await expected(async () => {
+    expect(r1.送った, "1回目にファイルを送った").toBe(true);
+    expect(r2.送った, "2回目にファイルを送った").toBe(true);
+    // 2回目が押せなかった・はじかれた場合の「1件のまま」を合格にしないよう、2回目の取込が完了したことも確かめる
+    expect.soft(r2.エラー, "2回目の取込の誤りの表示").toEqual([]);
+    expect.soft(r2.成功.join(" "), "2回目の取込完了の表示").toContain("CSVファイルをアップロードしました");
     expect.soft(一回目, `1回目の取込後のデッキID ${id} のプレイヤー名`).toBe(名("M1506-054-P"));
     expect.soft(二回目.d === null ? 0 : 1, `2回目の取込後のデッキID ${id} のデッキの件数`).toBe(1);
     expect.soft(二回目.同名, `2回目の取込後のプレイヤー名「${名("M1506-054-P")}」のデッキ（1件のまま）`).toEqual([id]);
