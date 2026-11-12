@@ -6,7 +6,7 @@
  */
 import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
-import { BASE_URL } from "../../config/env";
+import { BASE_URL, ENV_NAME, SHARED_ENV } from "../../config/env";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { ブロック管理 } from "../../pages/admin/m09_07_block";
 import { ブロックIDで, ブロック名で, ファイル名のPC向けブロック } from "../../db/m09_07_block";
@@ -310,6 +310,9 @@ caseTest("IT-M09-07-043", async ({ page, notes, step, expected }) => {
 
 // ---------- 新規登録（日本語・英語のテンプレートが作られる） ----------
 async function 新規登録ケース(page: Page, step: (n: number, f: () => Promise<void>) => Promise<void>, 言語: "日本語" | "英語", 名: string, 場所: string, コード: string) {
+  // 期待結果の「日本語用・英語用のファイルが作られる」は、アプリのコンテナの中のテンプレートのファイルを読んで確かめる。手元の環境（local）でしか読めないので、
+  // 開発環境などでは登録の操作もせずに流さない（以前は登録まで進めてから読めずに止まり、不合格と数えられていた）
+  test.skip(ENV_NAME !== "local" || SHARED_ENV, `E2E_ENV=${ENV_NAME} ではテンプレートのファイル（日本語用・英語用）を読めず、期待結果を確かめられないので実行しない`);
   const ba = await ログインして(page);
   const r = { ja: null as string | null, en: null as string | null, 行: [] as ReturnType<typeof ブロック名で> };
   await step(1, async () => { await ba.一覧を開く(); await ba.新規作成を押す(); await ba.エディタを待つ(); });

@@ -15,7 +15,10 @@ export class EventSearchPage {
   }
   get モーダル(): Locator { return this.page.locator('[data-modal="event-search"]'); }
   async モーダルを開く(): Promise<void> {
-    await this.page.locator('[data-modal-open="event-search"]:visible').first().click({ timeout: 20_000 });
+    // 開発環境では一覧の画面の描画が遅く、load のあとも白いままのことがある。押す前に、詳細検索を開くボタンが見えるまで待つ
+    const b = this.page.locator('[data-modal-open="event-search"]:visible').first();
+    await expect(b, "詳細検索を開くボタン").toBeVisible({ timeout: 60_000 });
+    await b.click({ timeout: 20_000 });
     await expect(this.モーダル, "詳細検索モーダル").toHaveClass(/is-visible/, { timeout: 20_000 });
   }
   /** 検索条件の欄を、書いた項目だけ設定する（チェック欄は、書いた値の状態にする） */

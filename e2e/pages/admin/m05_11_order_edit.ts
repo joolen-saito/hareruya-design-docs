@@ -353,9 +353,13 @@ export class OrderEditPage {
   async 受注情報を登録する(onDialog: (m: string) => void): Promise<string[]> {
     const register = this.page.locator('button[type="submit"][name="mode"][value="register"]').filter({ hasText: /^\s*受注情報を登録\s*$/ }).first();
     await expect(register, "「受注情報を登録」").toBeVisible();
+    // ブラウザの入力チェック（required など）で送信されないときは、画面が移らず待ちが時間切れになり、止まった理由が残らない。押す前に確かめて、理由を書いて止める
+    const 入力チェック = await this.page.locator("#form1").evaluate((f) => Array.from((f as HTMLFormElement).querySelectorAll(":invalid"))
+      .map((e) => `${(e as HTMLInputElement).name}: ${(e as HTMLInputElement).validationMessage}`).join(" / ")).catch(() => "");
+    if (入力チェック) throw new Error(`受注情報の保存: ブラウザの入力チェックで送信されなかった（${入力チェック}）`);
     const off = acceptDialogs(this.page, onDialog);
     try {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), register.click()]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), register.click({ noWaitAfter: true })]);
     } finally { off(); }
     await this.page.waitForLoadState("load");
     return expectSaved(this.page, "受注情報の保存");
