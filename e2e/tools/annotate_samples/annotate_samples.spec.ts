@@ -267,3 +267,46 @@ test("13 関数の中で読んだ値の確かめ（locator.evaluate）", async (
   stopRecording();
   await shootAs(camera, page, info, "期待結果", "13_関数の中で読んだ値の確かめ");
 });
+
+/**
+ * 縦に長すぎる画面（E2E_EVIDENCE_MAX_HEIGHT 既定 8000px 超）は、見えている範囲を撮る。
+ * 確かめた要素が画面の下にあるときも写ること（F03-06 の「最近チェックした商品」の見出しが写らなかった）。
+ */
+const LONG_LIST = (n: number) => `<table><tr><th>商品名</th><th>価格</th></tr>${Array.from({ length: n }, (_, i) => `<tr><td>試験商品 ${String(i + 1).padStart(4, "0")}</td><td>${(i + 1) * 10}円</td></tr>`).join("")}</table>`;
+const FRONT_HEAD = `<header class="g"><b>HARERUYA（見本）</b><span class="who">ログイン</span></header>`;
+
+/** ブロックの中の文（画面の部品の関数の形。page.evaluate で読む） */
+async function 最近チェックした商品の見出し(page: Page): Promise<string> {
+  return page.evaluate(() => (document.querySelector("#recent h2")?.textContent ?? "").trim());
+}
+
+test("14 確かめた要素が画面の下にある（縦に長い画面・画面を動かして撮る）", async ({ page }, info) => {
+  await open(page, info, "14", `${FRONT_HEAD}<main>
+    <div class="card"><h1>詳細検索</h1><div class="row">商品数：<b>240点</b></div>${LONG_LIST(240)}</div>
+    <div class="card" id="recent"><h2>最近チェックした商品</h2><p id="none">最近見た商品はありません。</p></div>
+    <div class="card" style="height:400px">フッター</div></main>`);
+  if ((await page.evaluate(() => document.documentElement.scrollHeight)) <= 8000) throw new Error("14: 画面が 8000px 以下（見えている範囲を撮る形にならない）");
+  await page.evaluate(() => window.scrollTo(0, 300)); // 撮ったあと、この位置に戻ることを確かめる
+  const camera = new EvidenceCamera(page, info);
+  startRecording();
+  expect.soft(await 最近チェックした商品の見出し(page), "最近チェックした商品の見出しが表示される").toBe("最近チェックした商品");
+  await expect(page.locator("#none"), "履歴が無い旨の表示").toHaveText("最近見た商品はありません。");
+  stopRecording();
+  await shootAs(camera, page, info, "期待結果", "14_確かめた要素が画面の下にある_画面を動かす");
+  if ((await page.evaluate(() => scrollY)) !== 300) throw new Error("14: スクロールの位置が戻っていない");
+});
+
+test("15 確かめた要素が縦に散らばっている（縦に長い画面・全部が入る範囲を撮る）", async ({ page }, info) => {
+  await open(page, info, "15", `${FRONT_HEAD}<main>
+    <div class="card"><h1>詳細検索</h1><div class="row">商品数：<b id="cnt">240点</b></div>${LONG_LIST(60)}</div>
+    <div class="card" id="recent"><h2>最近チェックした商品</h2><p id="none">最近見た商品はありません。</p></div>
+    ${LONG_LIST(180)}
+    <div class="card" style="height:400px">フッター</div></main>`);
+  if ((await page.evaluate(() => document.documentElement.scrollHeight)) <= 8000) throw new Error("15: 画面が 8000px 以下（見えている範囲を撮る形にならない）");
+  const camera = new EvidenceCamera(page, info);
+  startRecording();
+  await expect(page.locator("#cnt"), "商品数").toHaveText("240点");
+  await expect(page.locator("#recent h2"), "最近チェックした商品の見出し").toBeVisible();
+  stopRecording();
+  await shootAs(camera, page, info, "期待結果", "15_確かめた要素が縦に散らばっている_範囲を撮る");
+});
