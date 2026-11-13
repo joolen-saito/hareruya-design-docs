@@ -643,23 +643,24 @@ caseTest("IT-F09-01-075", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F09-01-077", async ({ page, step, expected }) => {
+caseTest("IT-F09-01-077", async ({ page, step, expected, capture }) => {
   const top = new DeckTopPage(page);
   const modal = new DeckSearchModal(page);
   const res = new DeckResultView(page);
-  let 入力欄 = 0;
   await step(1, async () => { await top.開く(); });
   await step(2, async () => { await modal.開く(); note(モーダルの注記); await modal.入れる("player", N("077", "Nobody")); });
   await step(3, async () => { await modal.検索する(); });
-  await step(4, async () => {
-    await res.読み込みを待つ();
-    入力欄 = await modal.欄("player").count(); // デッキ検索結果の画面にも、同じ検索条件のフォームが載る
-  });
+  await step(4, async () => { await res.読み込みを待つ(); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
-    expect.soft(入力欄, "デッキ検索結果の画面に載る、検索条件の入力欄（プレイヤー名）の数").toBe(1);
     await expect.soft(res.一覧の項目, "一覧の領域に並ぶデッキの数").toHaveCount(0);
     await expect.soft(res.該当なしの案内, "一覧の領域の該当なしの案内").toHaveText(/ご指定の条件に一致するデッキが見つかりませんでした。/);
+    await capture("一覧の領域（該当なしの案内）");
+    // 検索条件の入力欄は、デッキ検索結果の画面の上部の「詳細検索」のモーダルに載る（閉じていると見えない）。開いて、見えていることで確かめる
+    await modal.開く();
+    note(`期待結果の画像は、デッキ検索結果の画面で「詳細検索」のモーダルを開き、検索条件の入力欄が写るよう画面の高さを ${await modal.全体が写るように広げる()}px に広げて撮った`);
+    await modal.欄("player").scrollIntoViewIfNeeded().catch(() => undefined);
+    await expect.soft(modal.欄("player"), "デッキ検索結果の画面に載る、検索条件の入力欄（プレイヤー名）").toBeVisible();
   });
 });
 
@@ -670,8 +671,11 @@ caseTest("IT-F09-01-079", async ({ page, step, expected }) => {
   await step(1, async () => { await top.開く(); });
   await step(2, async () => { await modal.開く(); note(モーダルの注記); 選択肢 = await modal.フォーマットの選択肢(); });
   await expected(async () => {
-    expect.soft(選択肢, "フォーマットの選択肢（検索対象のF1が並ぶ）").toContain(N("079", "F1"));
-    expect.soft(選択肢, "フォーマットの選択肢（検索対象が無効のF2は並ばない）").not.toContain(N("079", "F2"));
+    // 選択肢の全部が画像に写るよう、モーダルの上から下までが入る高さに画面を広げてから、選択肢の要素で確かめる（赤枠は F1 の選択肢にだけ付く）
+    note(`期待結果の画像は、フォーマットの選択肢（${選択肢.length}件）が全部写るよう、画面の高さを ${await modal.全体が写るように広げる()}px に広げて撮った。選択肢（上から）: ${選択肢.join("、")}`);
+    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F1")), "フォーマットの選択肢（検索対象のF1が並ぶ）").toHaveCount(1);
+    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F1")), "フォーマットの選択肢（検索対象のF1が見えている）").toBeVisible();
+    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F2")), "フォーマットの選択肢（検索対象が無効のF2は並ばない）").toHaveCount(0);
   });
 });
 
@@ -731,7 +735,13 @@ function 要求の確かめ(入れる: (modal: DeckSearchModal) => Promise<void>
       note(`デッキ検索結果への要求: ${req!.method()} ${decodeURIComponent(req!.url())}（応答 ${status}）`);
     });
     await expected(async () => {
-      for (const c of 見る(req!, status)) expect.soft(c.実際, c.項目).toEqual(c.期待);
+      // 値は画面に無い（ブラウザが送った要求と、その応答）。画面の要素に赤枠を付けず、帯に「HTTP の応答で確認」と書くよう、
+      // 確かめの値を要求・応答から作ったことが式から分かる形にする（for…of の変数は、帯の部品が値の出どころを辿れない）
+      const 確かめたち = 見る(req!, status);
+      for (let i = 0; i < 確かめたち.length; i++) {
+        const c = 確かめたち[i];
+        expect.soft(c.実際, c.項目).toEqual(c.期待);
+      }
     });
   };
 }
@@ -780,7 +790,7 @@ caseTest("IT-F09-01-076", 要求の確かめ((m) => m.入れる("player", N("076
 ]));
 
 caseTest("IT-F09-01-078", 要求の確かめ((m) => m.入れる("player", N("078", "P")), (r) => [
-  { 項目: "要求の表示件数に入っている件数の値（数字を含む値）", 実際: 条件(r).getAll("pageSize").filter((x) => /\d/.test(x)), 期待: [] },
+  { 項目: `要求の表示件数に入っている件数の値（数字を含む値。要求の表示件数は ${条件(r).getAll("pageSize").map((x) => `pageSize=「${x}」`).join("・") || "無し"}）`, 実際: 条件(r).getAll("pageSize").filter((x) => /\d/.test(x)), 期待: [] },
 ]));
 
 caseTest("IT-F09-01-081", 要求の確かめ((m) => m.入れる("player", N("081", "P")), (r) => [
