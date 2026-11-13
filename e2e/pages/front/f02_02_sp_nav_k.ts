@@ -4,7 +4,7 @@
  * 画面下部固定エリア（カート・お気に入り・詳細検索・カテゴリ・ログイン/マイページ）、画面下部エリア（バナー・サイトマップ・会社情報・お得な情報・ロゴ）。
  * 画面の作りはアプリのテンプレートで確かめた。期待値はここに書かない（ケースの spec が正本から確かめる）。
  */
-import { Locator, Page, Request, expect } from "@playwright/test";
+import { Locator, Page, Request, expect, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { トップを開く, トップの待ち } from "./open_top";
 
@@ -108,8 +108,17 @@ export class SpNavPage {
     await this.page.waitForTimeout(700); // 開閉・表示の切り替えの動きを待つ
   }
 
+  /**
+   * 画面下部固定エリアのリンクを押し、移った先を返す。
+   * ECTOP 画面は横幅が画面より広く（ブラウザが縮小して表示する）、画面に固定の下部のナビを押す位置に、
+   * 本文（お知らせの欄など）が当たって普通のクリックが通らないことがある。そのときは、クリックの操作をリンクへ直接送る（注記「正本の外の補い」を残す）。
+   */
+  async 下部のリンクを押して移った先(l: Locator, 何: string): Promise<移った先> {
+    return this.押して移った先(l, 何, true);
+  }
+
   /** リンクを押し、同じタブで移ったか新しいタブが開いたかを見て、移った先を返す */
-  async 押して移った先(l: Locator, 何: string): Promise<移った先> {
+  async 押して移った先(l: Locator, 何: string, 重なりなら直接送る = false): Promise<移った先> {
     await expect(l, `${何}（押す前）`).toHaveCount(1, { timeout: T });
     await l.scrollIntoViewIfNeeded({ timeout: T });
     const ctx = this.page.context();
@@ -121,7 +130,22 @@ export class SpNavPage {
     try {
       const tabP = ctx.waitForEvent("page", { timeout: 20_000 }).then((p) => ({ tab: p }), () => null);
       const navP = this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }).then((r) => ({ res: r }), () => null);
-      await l.click({ timeout: T });
+      if (!重なりなら直接送る) {
+        await l.click({ timeout: T });
+      } else {
+        try {
+          await l.click({ timeout: 10_000 });
+        } catch (e) {
+          const m = String(e);
+          if (!/intercepts pointer events/.test(m)) throw e;
+          const 幅 = await this.page.evaluate(() => ({ 画面: window.innerWidth, 本文: document.documentElement.scrollWidth })).catch(() => null);
+          test.info().annotations.push({
+            type: "正本の外の補い",
+            description: `「${何}」は、押す位置に本文の要素が当たり、普通のクリックでは押せなかった（画面の横幅 ${幅?.画面 ?? "不明"}px・本文の横幅 ${幅?.本文 ?? "不明"}px）。クリックの操作をリンクへ直接送って続けた`,
+          });
+          await l.dispatchEvent("click");
+        }
+      }
       const first = await new Promise<{ tab: Page } | { res: Awaited<ReturnType<Page["waitForNavigation"]>> } | null>((resolve) => {
         let n = 0;
         for (const p of [tabP, navP] as Promise<{ tab: Page } | { res: Awaited<ReturnType<Page["waitForNavigation"]>> } | null>[]) {

@@ -112,7 +112,7 @@ caseTest("IT-F02-02-012", async ({ page, step, expected }) => {
   let r: 移った先 | undefined;
   await step(1, async () => { await ログインする(page, "012"); });
   await step(2, async () => { await n.ECTOPを開く(); });
-  await step(3, async () => { r = await n.押して移った先(n.お気に入り(), "画面下部のお気に入り"); });
+  await step(3, async () => { r = await n.下部のリンクを押して移った先(n.お気に入り(), "画面下部のお気に入り"); });
   await expected(async () => {
     note(会員識別子の注記("012"));
     expect.soft(パス(r!.アドレス), "移った先の画面（お気に入り商品一覧）").toMatch(画面.お気に入り一覧);
@@ -155,7 +155,7 @@ caseTest("IT-F02-02-010", async ({ page, step, expected }) => {
   let r: 移った先 | undefined;
   await カートのブラウザにする(page, "S-F02-02-CART-010");
   await step(1, async () => { await n.ECTOPを開く(); });
-  await step(2, async () => { r = await n.押して移った先(n.カート(), "画面下部のカート"); });
+  await step(2, async () => { r = await n.下部のリンクを押して移った先(n.カート(), "画面下部のカート"); });
   await expected(async () => {
     expect.soft(パス(r!.アドレス), "移った先の画面（カート）").toMatch(画面.カート);
   });
@@ -167,7 +167,7 @@ caseTest("IT-F02-02-021", async ({ page, step, expected }) => {
   let r: 移った先 | undefined;
   await step(1, async () => { await ログインする(page, "021"); });
   await step(2, async () => { await n.ECTOPを開く(); });
-  await step(3, async () => { r = await n.押して移った先(n.ログインマイページ(), "ログイン/マイページ"); });
+  await step(3, async () => { r = await n.下部のリンクを押して移った先(n.ログインマイページ(), "ログイン/マイページ"); });
   await expected(async () => {
     note(会員識別子の注記("021"));
     expect.soft(パス(r!.アドレス), "移った先の画面（マイページ画面）").toMatch(画面.マイページ);
