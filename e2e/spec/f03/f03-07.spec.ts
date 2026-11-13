@@ -478,7 +478,11 @@ function closeCase(a: { local: string; code: string; cancel: boolean; button: "c
       if (a.button === "close") {
         await front.通知の閉じるボタン.click();
       } else {
-        await front.通知.getByRole("button", { name: "OK", exact: true }).click({ timeout: 5000 });
+        // 完了の通知に「OK」ボタンが無いとき（開発環境の画面は「×」だけのトースト）、押せずに時間切れ（未判定）になっていた。
+        // 正本の手順の「OK」ボタンが無いことは、実装と正本の食い違いとして不合格にする
+        const ok = front.通知.getByRole("button", { name: "OK", exact: true });
+        await expect(ok, a.cancel ? "入荷通知キャンセル完了モーダルに「OK」ボタンがある" : "入荷通知完了モーダルに「OK」ボタンがある").toHaveCount(1, { timeout: 5000 });
+        await ok.click();
       }
       await page.waitForTimeout(500);
     });
