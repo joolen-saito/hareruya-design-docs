@@ -143,7 +143,7 @@ export async function カード詳細を探す(page: Page, v: { 色: string; レ
  * 決まった名前（カード名(英)）の試験カードを、カード検索のキーワードで探す。カラーが「色」だけ・色順が「色」で、
  * 詳細情報のレアリティID・Foil が一致するカード詳細を返す（同じ名前が複数あれば、カードIDの小さいものから）。無ければ null。
  */
-export async function 決まった名前のカードを探す(page: Page, 名前: string, v: { 色: string; レアリティID: string; Foil: "なし" | "通常" }): Promise<カード詳細 | null> {
+export async function 決まった名前のカードを探す(page: Page, 名前: string, v: { 色: string; レアリティID: string; Foil: "なし" | "通常"; /** 指定すると、コレクター番号も一致する詳細情報だけを返す */ コレクター番号?: string }): Promise<カード詳細 | null> {
   const s = new CardSearchPage(page);
   await s.open();
   await s.キーワードで検索する(名前);
@@ -153,7 +153,7 @@ export async function 決まった名前のカードを探す(page: Page, 名前
     const c = await カードを読む(page, id);
     if (c.カード名英 !== 名前) continue;
     if (c.カラー.length !== 1 || c.カラー[0] !== v.色 || c.色順 !== v.色) continue;
-    const d = c.詳細.find((x) => x.レアリティID === v.レアリティID && x.Foil === foil);
+    const d = c.詳細.find((x) => x.レアリティID === v.レアリティID && x.Foil === foil && (v.コレクター番号 === undefined || x.コレクター番号 === v.コレクター番号));
     if (d) return { カードID: id, 詳細ID: d.詳細ID, カード名日: c.カード名日, カード名英: c.カード名英, コレクター番号: d.コレクター番号, 色: v.色, レアリティID: d.レアリティID, Foil: d.Foil };
   }
   return null;
@@ -163,7 +163,7 @@ export async function 決まった名前のカードを探す(page: Page, 名前
  * カード新規登録画面で、決まった名前の試験カードを1件登録する（カード名(日/英)・点数で見たマナ・コスト0・カラー1色・色順の同じ色、
  * 詳細情報1件: レアリティ（マスタのID）・Foil・レイアウトとプロモ種別は選択肢の先頭・フレーム通常）。登録したカード詳細を返す。
  */
-export async function 決まった名前のカードを登録する(page: Page, v: { カード名日: string; カード名英: string; 色: string; レアリティID: string; Foil: "なし" | "通常" }, onIssue: Issue): Promise<カード詳細> {
+export async function 決まった名前のカードを登録する(page: Page, v: { カード名日: string; カード名英: string; 色: string; レアリティID: string; Foil: "なし" | "通常"; コレクター番号?: string }, onIssue: Issue): Promise<カード詳細> {
   await page.goto(adminUrl("/card/new"), { timeout: 60_000 });
   await page.waitForLoadState("load");
   const form = page.locator("form#form1");
@@ -192,6 +192,7 @@ export async function 決まった名前のカードを登録する(page: Page, 
   const promo = await first("promotion");
   await sel("foilFlg").selectOption({ label: v.Foil });
   await sel("frameFlg").selectOption({ label: "通常" });
+  if (v.コレクター番号 !== undefined) await det.locator('input[name$="[cardNo]"]').fill(v.コレクター番号);
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
     form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click({ noWaitAfter: true }),
@@ -201,8 +202,8 @@ export async function 決まった名前のカードを登録する(page: Page, 
   if (!m) throw new Error(`試験カード「${v.カード名英}」の登録後に、カード詳細(編集)画面へ移らない（${page.url()}）`);
   const c = await カードを読む(page, m[1]);
   const foil = v.Foil === "なし" ? "0" : "1";
-  const d = c.詳細.find((x) => x.レアリティID === v.レアリティID && x.Foil === foil);
-  if (!d) throw new Error(`試験カード「${v.カード名英}」（カードID ${m[1]}）の詳細情報に、レアリティID ${v.レアリティID}・Foil ${v.Foil} の行が無い`);
+  const d = c.詳細.find((x) => x.レアリティID === v.レアリティID && x.Foil === foil && (v.コレクター番号 === undefined || x.コレクター番号 === v.コレクター番号));
+  if (!d) throw new Error(`試験カード「${v.カード名英}」（カードID ${m[1]}）の詳細情報に、レアリティID ${v.レアリティID}・Foil ${v.Foil}${v.コレクター番号 !== undefined ? `・コレクター番号 ${v.コレクター番号}` : ""} の行が無い`);
   if (c.カラー.length !== 1 || c.カラー[0] !== v.色 || c.色順 !== v.色) throw new Error(`試験カード「${v.カード名英}」（カードID ${m[1]}）のカラー・色順が「${v.色}」になっていない（カラー ${c.カラー.join("・")}・色順 ${c.色順}）`);
   onIssue(`試験カード「${v.カード名英}」（カードID ${m[1]}・カード詳細ID ${d.詳細ID}）を登録した。詳細情報のレイアウト「${layout}」・プロモ種別「${promo}」・フレーム「通常」は選択肢の先頭（シード表は「ほかの必須項目に任意の値」）`);
   return { カードID: m[1], 詳細ID: d.詳細ID, カード名日: c.カード名日, カード名英: c.カード名英, コレクター番号: d.コレクター番号, 色: v.色, レアリティID: d.レアリティID, Foil: d.Foil };
