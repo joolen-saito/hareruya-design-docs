@@ -256,7 +256,7 @@ export function noteCheck(start: CheckStart | undefined, c: CheckCall): string |
       isPage: !!pg,
     };
     // 値の確かめは、先に出どころを決める（画面から読んだ値なら、0件を「表示されないこと」と書く）
-    const o = !loc && !pg ? originOf(start.stack) : undefined;
+    const o = !loc && !pg ? originOf(start.stack, c.message) : undefined;
     const readLoc = o && !o.origin ? readLocatorFor(start, o.readCalls ?? [], o.sites) : undefined;
     ci.screen = !!readLoc;
     const { text, boolForm, generic } = expectationText(ci, c.check.期待);
