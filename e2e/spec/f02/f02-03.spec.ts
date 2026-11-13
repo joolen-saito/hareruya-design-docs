@@ -15,6 +15,7 @@ import { 登録済みのカードセットの名前 } from "../../pages/admin/f0
 import { FrontProductList } from "../../pages/front/f03_01_product_list";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { BranchNavPage } from "../../pages/front/f02_03_nav";
+import { CategoryPage } from "../../pages/admin/category";
 import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056 } from "../../seeds/f02-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -685,14 +686,26 @@ caseTest("IT-F02-03-037", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F02-03-038", async ({ page, step, expected }) => {
+caseTest("IT-F02-03-038", async ({ page, browser, step, expected }) => {
   const n = new BranchNavPage(page);
   カテゴリの注記();
+  const 期待のカテゴリ = ["その他カード", "Secret Lair シリーズ一覧", "その他商品", "セット詰め合わせ", "サプライ・グッズ", "BOX/パック/未開封製品"];
+  // 事前準備②（6つのカテゴリが登録済み）は、共有のマスタを書き換えないため環境の既存カテゴリで代えている。
+  // 2026-11-13 の開発環境には「Secret Lair シリーズ一覧」「その他商品」「BOX/パック/未開封製品」が無く（「Secret Lair」はある）、
+  // 画面の不具合でないのに不合格になった。最上位のカテゴリ（管理画面のカテゴリ登録/編集。読むだけ）に無い名前があれば、
+  // 事前準備を満たさないので手順の前で止める（未判定）。
+  const 最上位 = await withAdminSession(browser, SETUP_ADMIN, async (p) => {
+    const c = new CategoryPage(p);
+    await c.openTop();
+    return (await c.rowValues()).map((r) => r.nameJp.replace(/\s+/g, ""));
+  });
+  const 無い = 期待のカテゴリ.filter((c) => !最上位.includes(c.replace(/\s+/g, "")));
+  if (無い.length) throw new Error(`事前準備②を満たさない: 環境の最上位のカテゴリに「${無い.join("」「")}」が無い（共有のマスタなので E2E は足さない）`);
   let 名前: string[] = [];
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
   await step(2, async () => { await カテゴリを開く(n, "others"); 名前 = await n.カテゴリの項目の名前("others", 1); });
   await expected(async () => {
-    for (const c of ["その他カード", "Secret Lair シリーズ一覧", "その他商品", "セット詰め合わせ", "サプライ・グッズ", "BOX/パック/未開封製品"]) {
+    for (const c of 期待のカテゴリ) {
       expect.soft(名前.some((t) => t.replace(/\s+/g, "") === c.replace(/\s+/g, "")), `その他のツリーのカテゴリ「${c}」`).toBe(true);
     }
   });
