@@ -121,7 +121,11 @@ caseTest("IT-M03-31-027", async ({ page, step, expected }) => {
 
 // ---- 012・046: エラー一覧 ----
 
-function errorListCase(caseNo: string, file: string) {
+/**
+ * want: 事前準備が狙う不備（未登録の商品・未登録のタグ）のエラーの文（アプリの文言。空白は詰めて比べる）。
+ * エラーが出ただけでは合格にしない（取込ファイルの見出しの不一致など、別の理由のエラーでも一覧は出るため）。
+ */
+function errorListCase(caseNo: string, file: string, want: { 文: string; 何の: string }) {
   return async ({ page, step, expected }: CaseCtx) => {
     const upload = await signIn(page);
     await step(1, async () => { await upload.open(); });
@@ -130,13 +134,16 @@ function errorListCase(caseNo: string, file: string) {
     await expected(async () => {
       await expectOnSaleUploadScreen(page, upload);
       const m = await 画面上部のメッセージ(page);
+      const 詰める = (t: string) => t.replace(/\s+/g, " ").trim();
       expect.soft(m.エラー.length, `セール用価格変更CSVアップロード画面にエラー一覧が表示される（エラー: ${m.エラー.join(" / ") || "なし"}）`).toBeGreaterThan(0);
+      expect.soft(m.エラー.map(詰める), `エラー一覧に${want.何の}のエラー「${want.文}」がある`).toContain(詰める(want.文));
     });
   };
 }
 
-caseTest("IT-M03-31-012", errorListCase("012", "unknown-product-012.csv"));
-caseTest("IT-M03-31-046", errorListCase("046", "unknown-tag-046.csv"));
+// 文言はアプリの翻訳（商品が無い: 「%d 行目の %s ではデータを取得できません。」、マスタに無い: 「%s : %s がマスターから取得できません。 %d 行目のデータを確認してください。」）
+caseTest("IT-M03-31-012", errorListCase("012", "unknown-product-012.csv", { 文: "2 行目の 商品ID ではデータを取得できません。", 何の: "未登録の商品ID 933012" }));
+caseTest("IT-M03-31-046", errorListCase("046", "unknown-tag-046.csv", { 文: "タグ(ID) : 933046 がマスターから取得できません。 2 行目のデータを確認してください。", 何の: "未登録のタグID 933046" }));
 
 // ---- 025: 取込完了後の画面 ----
 

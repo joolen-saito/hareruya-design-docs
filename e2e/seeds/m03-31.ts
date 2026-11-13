@@ -11,7 +11,9 @@
  * - S-M03-31-DATA-*: グッズ商品CSV登録で作る商品（固定の商品コード M0331-<番号>）と、取込ファイル。
  *
  * 取込ファイルの見出しは、投入方法の「設計書の7列」= 設計書 L0164〜L0173 の「商品ID」「言語ID」「販売価格」「買取価格」「セールフラグ」
- * 「帯URL」「タグ(ID)」（S-M03-31-QC-* の投入方法が書く見出しと同じ）。値は状態・属性のとおり（空と書かれた欄は空）。
+ * 「帯URL」「タグ(ID)」の7列。ただし2列目の見出しは、画面のファイルフォーマットの表・雛形とアプリが読む列名の「言語(ID)」にする
+ * （設計書の「言語ID」のままでは、アプリが「2 行目の 言語(ID) ではデータを取得できません。」で全行を止め、どのケースも行の検証まで行かない。
+ * 2026-11-14 の見直しで判明。読み替えの注記を残す）。値は状態・属性のとおり（空と書かれた欄は空）。
  * UTF-8（053 だけ Shift_JIS）・カンマ区切り（052 だけタブ区切り）・改行は LF・末尾に改行1個（fixtures の README と同じ決め方）。
  * ファイルは実行のたびに e2e/.state/m03-31/<ケース番号>/ に作る（ファイル名は正本どおり。取込履歴にファイル名が残る）。
  *
@@ -44,8 +46,9 @@ import {
 // 開発環境には手動テスト用に同じログインID・名前のメンバーがいることがあるので、ログインIDと名前に実行の印を付ける（2026-11-11。期待結果は管理者の名前を見ない）
 export const M0331_ADMIN: Account = { loginId: rcFixed("m0331_admin").toLowerCase(), password: "Passw0rd!M0331" };
 
-/** 設計書の7列（L0164〜L0173） */
-export const M0331_COLUMNS = ["商品ID", "言語ID", "販売価格", "買取価格", "セールフラグ", "帯URL", "タグ(ID)"];
+/** 設計書の7列（L0164〜L0173）。2列目は、画面のファイルフォーマットの表・アプリの列名の「言語(ID)」（設計書は「言語ID」） */
+export const M0331_COLUMNS = ["商品ID", "言語(ID)", "販売価格", "買取価格", "セールフラグ", "帯URL", "タグ(ID)"];
+const 見出しの読み替え = "読み替え: 取込ファイルの2列目の見出しは、設計書の7列の「言語ID」でなく、画面のセール用価格変更CSVファイルフォーマットの表・雛形の列名「言語(ID)」にした（「言語ID」のままでは、アプリが列が無いとして「2 行目の 言語(ID) ではデータを取得できません。」で取込を止め、ケースが見たい行の検証・更新まで行かない）";
 
 /** 帯URLの値（正本の値） */
 export const BELT = {
@@ -151,8 +154,8 @@ type FileFormat = "csv" | "tsv" | "sjis-csv";
 /** 「商品ID」〜「タグ(ID)」の7列の値。〔…〕の呼び名は控えた番号に置き換える */
 type Row7 = [string, string, string, string, string, string, string];
 
-/** Shift_JIS の見出し行（「商品ID,言語ID,販売価格,買取価格,セールフラグ,帯URL,タグ(ID)」を Shift_JIS にしたバイト列） */
-const SJIS_HEADER = Buffer.from("8fa4956949442c8cbe8cea49442c94cc948489bf8a692c94838ee689bf8a692c835a815b838b83748389834f2c91d155524c2c835e834f28494429", "hex");
+/** Shift_JIS の見出し行（「商品ID,言語(ID),販売価格,買取価格,セールフラグ,帯URL,タグ(ID)」を Shift_JIS にしたバイト列） */
+const SJIS_HEADER = Buffer.from("8fa4956949442c8cbe8cea284944292c94cc948489bf8a692c94838ee689bf8a692c835a815b838b83748389834f2c91d155524c2c835e834f28494429", "hex");
 
 /**
  * 取込ファイルを作る。値は、正本の状態・属性に書かれていること（呼び名・空でない値）を確かめてから、呼び名を控えた番号に置き換える。
@@ -169,6 +172,7 @@ function writeImportFile(seedId: string, caseNo: string, file: string, format: F
     }
     for (const part of v.split(",")) if (part && !attrs.includes(part)) throw new Error(`${seedId}: シード表の状態・属性に値「${part}」が無い`);
   }
+  reportSeedIssue(seedId, 見出しの読み替え);
   const resolve = (v: string) => v.replace(/〔[^〕]+〕/g, (l) => notes.get(l));
   const data = rows.map((r) => r.map(resolve));
   const dir = path.join(RUNTIME_DIR, caseNo);
