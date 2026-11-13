@@ -505,20 +505,43 @@ caseTest("IT-F03-08-029", async ({ page, step, expected }) => {
 
 // ---- 030・031 完了モーダルを閉じたあと ----
 
-async function 一覧へのリンクの数(page: Page): Promise<number> {
-  return page.locator('a[href$="/mypage/favorite"]:visible').count();
+/**
+ * 押した結果の通知（画面右下）の中の、お気に入り登録商品一覧へのリンク。
+ * 設計書 0303 お気に入りの F03-08-MSG-004（追加）・MSG-005（解除）は、完了の知らせに一覧へのリンクを出す。
+ * アプリは完了のモーダル（「OK」）を出さず、画面右下の通知に「一覧を表示」のリンクを出す（Block/js/product_js.twig）。
+ * 以前はヘッダーに常にあるお気に入りのリンクも数えていて、押した結果と関係なく成り立っていた（2026-11-14 の見直し）
+ */
+type 通知のリンク = { 見えている: boolean; 行き先: string; 文: string };
+async function 通知の一覧へのリンクを読む(front: FrontFavorite): Promise<通知のリンク> {
+  const link = front.通知.locator(".p-hareruya-cart-popup__link").first();
+  const 見えている = await link.isVisible().catch(() => false);
+  const href = (await link.getAttribute("href").catch(() => null)) ?? "";
+  let 行き先 = href;
+  try { 行き先 = new URL(href, front.page.url()).pathname; } catch { /* そのまま */ }
+  const 文 = 見えている ? ((await link.innerText().catch(() => "")) ?? "").replace(/\s+/g, " ").trim() : "";
+  return { 見えている, 行き先, 文 };
 }
+const 通知のリンクの注記 = "正本は完了のモーダルの「OK」を押したあとにリンクを確かめる。アプリは完了のモーダルを出さず、押した結果を画面右下の通知で知らせ、"
+  + "一覧へのリンク（設計書 F03-08-MSG-004・005）はその通知の中に出る。通知を閉じるとリンクも閉じるので、リンクは手順3のあと（閉じる前）に通知の中で読み、手順4で通知を閉じた";
 
 caseTest("IT-F03-08-030", async ({ page, step, expected }) => {
   const front = new FrontFavorite(page);
   const { productId } = productOf("ADD-001-030");
   await step(1, async () => { await loginAs(front, "f0308-a-030"); });
   await step(2, async () => { await front.openDetail(productId); });
-  await step(3, async () => { noteResult("お気に入りボタンを押した", await front.押す()); });
+  let リンク: 通知のリンク = { 見えている: false, 行き先: "", 文: "" };
+  await step(3, async () => {
+    noteResult("お気に入りボタンを押した", await front.押す());
+    // 手順3の画像で、通知の中のリンクに印を付ける（閉じる前の画面）
+    await expect.soft(front.通知.locator(".p-hareruya-cart-popup__link").first(), "押した結果の通知の中の、お気に入り登録商品一覧へのリンク").toBeVisible();
+    リンク = await 通知の一覧へのリンクを読む(front);
+    note(通知のリンクの注記);
+  });
   await step(4, async () => { await closeCompletion(front, "手順4"); });
   await expected(async () => {
     expect.soft(pathOf(page), "いまの画面のパス（追加確認商品ADD-001-030の商品詳細画面に留まる）").toBe(`/ja/products/detail/${productId}`);
-    expect.soft(await 一覧へのリンクの数(page), "お気に入り登録商品一覧へのリンクの表示数").toBeGreaterThan(0);
+    expect.soft(リンク.見えている, `追加の結果の通知（画面右下）に、お気に入り登録商品一覧へのリンクが表示された（手順3のあと。リンクの文「${リンク.文}」）`).toBe(true);
+    expect.soft(リンク.行き先, "通知のリンクの行き先（お気に入り登録商品一覧）").toBe("/ja/mypage/favorite");
   });
 });
 
@@ -527,11 +550,19 @@ caseTest("IT-F03-08-031", async ({ page, step, expected }) => {
   const { productId } = productOf("EXIST-001-031");
   await step(1, async () => { await loginAs(front, "f0308-a-031"); });
   await step(2, async () => { await front.openDetail(productId); });
-  await step(3, async () => { noteResult("登録済み状態のお気に入りボタンを押した", await front.押す()); });
+  let リンク: 通知のリンク = { 見えている: false, 行き先: "", 文: "" };
+  await step(3, async () => {
+    noteResult("登録済み状態のお気に入りボタンを押した", await front.押す());
+    // 手順3の画像で、通知の中のリンクに印を付ける（閉じる前の画面）
+    await expect.soft(front.通知.locator(".p-hareruya-cart-popup__link").first(), "押した結果の通知の中の、お気に入り登録商品一覧へのリンク").toBeVisible();
+    リンク = await 通知の一覧へのリンクを読む(front);
+    note(通知のリンクの注記);
+  });
   await step(4, async () => { await closeCompletion(front, "手順4"); });
   await expected(async () => {
     expect.soft(pathOf(page), "いまの画面のパス（解除確認商品EXIST-001-031の商品詳細画面に留まる）").toBe(`/ja/products/detail/${productId}`);
-    expect.soft(await 一覧へのリンクの数(page), "お気に入り登録商品一覧へのリンクの表示数").toBeGreaterThan(0);
+    expect.soft(リンク.見えている, `解除の結果の通知（画面右下）に、お気に入り登録商品一覧へのリンクが表示された（手順3のあと。リンクの文「${リンク.文}」）`).toBe(true);
+    expect.soft(リンク.行き先, "通知のリンクの行き先（お気に入り登録商品一覧）").toBe("/ja/mypage/favorite");
   });
 });
 
