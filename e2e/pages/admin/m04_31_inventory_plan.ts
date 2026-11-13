@@ -36,6 +36,30 @@ export async function headings(page: Page): Promise<string[]> {
 
 export type PlanRow = { id: string; 棚卸名: string; 店舗と在庫区分: string; 備考: string; 全文: string };
 
+/**
+ * 店舗の選択欄で店舗を選ぶ。店舗ID が無いときは表示名が店名と一致する選択肢1つを選ぶ。
+ * 店舗ID があるときは、その値の選択肢の表示名が店名であることを確かめて、値で選ぶ（共有の開発環境には同じ店名「店舗A」「店舗B」の店舗が複数ある。
+ * 2026-11-13 に M04-31 の 021〜024・031・163・164 が「選択肢は1つ」で止まった）
+ */
+async function chooseStore(select: Locator, 店名: string, 店舗ID: string | undefined, 欄: string): Promise<void> {
+  if (店舗ID === undefined) {
+    const hits = select.locator("option").filter({ hasText: exactText(店名) });
+    await expect(hits, `${欄}の選択肢「${店名}」は1つ`).toHaveCount(1);
+    await chooseByLabel(select, 店名);
+    return;
+  }
+  const opt = select.locator(`option[value="${店舗ID}"]`);
+  await expect(opt, `${欄}の選択肢に店舗ID ${店舗ID}（${店名}）がある`).toHaveCount(1);
+  await expect(opt, `${欄}の店舗ID ${店舗ID} の選択肢の表示名`).toHaveText(exactText(店名));
+  await select.selectOption(店舗ID);
+}
+
+/** 店舗の選択欄に、店舗IDの選択肢があり表示名が店名か（手順の前の確かめに使う。画面は移らない） */
+export async function storeOptionMatches(select: Locator, 店名: string, 店舗ID: string): Promise<boolean> {
+  const labels = (await select.locator(`option[value="${店舗ID}"]`).allTextContents()).map(norm);
+  return labels.length === 1 && labels[0] === 店名;
+}
+
 export class InventoryPlanListPage {
   readonly form: Locator;
   constructor(private readonly page: Page) {
@@ -65,12 +89,13 @@ export class InventoryPlanListPage {
     return label;
   }
 
-  /** 店舗選択に店名の店舗（選択肢の表示名が一致するもの1つ）を選び、在庫区分のチェックを付けて「検索」を押す */
-  async search(v: { 店舗: string; 在庫区分: string[] }): Promise<void> {
+  /**
+   * 店舗選択に店名の店舗（選択肢の表示名が一致するもの1つ）を選び、在庫区分のチェックを付けて「検索」を押す。
+   * 店舗ID を渡したときは、同じ店名の店舗が複数ある環境のため、その店舗IDの選択肢（表示名が店名と同じこと）を選ぶ
+   */
+  async search(v: { 店舗: string; 店舗ID?: string; 在庫区分: string[] }): Promise<void> {
     const select = this.form.locator("#admin_stock_inventory_plan_list_base_info");
-    const hits = select.locator("option").filter({ hasText: exactText(v.店舗) });
-    await expect(hits, `店舗選択の選択肢「${v.店舗}」は1つ`).toHaveCount(1);
-    await chooseByLabel(select, v.店舗);
+    await chooseStore(select, v.店舗, v.店舗ID, "店舗選択");
     const boxes = this.form.locator('input[name="admin_stock_inventory_plan_list[stock_location_id][]"]');
     for (const zone of ["EC-CUBE", "スマレジ"]) {
       const box = boxes.and(this.page.getByLabel(zone, { exact: true }));
@@ -156,13 +181,9 @@ export class InventoryPlanNewPage {
   }
 
   /** 入力する。undefined の項目は触らない（初期値のまま） */
-  async fill(v: { 棚卸名?: string; 店舗?: string; 在庫区分?: string; 備考?: string }): Promise<void> {
+  async fill(v: { 棚卸名?: string; 店舗?: string; 店舗ID?: string; 在庫区分?: string; 備考?: string }): Promise<void> {
     if (v.棚卸名 !== undefined) await this.name().fill(v.棚卸名);
-    if (v.店舗 !== undefined) {
-      const hits = this.store().locator("option").filter({ hasText: exactText(v.店舗) });
-      await expect(hits, `店舗の選択肢「${v.店舗}」は1つ`).toHaveCount(1);
-      await chooseByLabel(this.store(), v.店舗);
-    }
+    if (v.店舗 !== undefined) await chooseStore(this.store(), v.店舗, v.店舗ID, "店舗");
     if (v.在庫区分 !== undefined) {
       await expect(this.zone(v.在庫区分), `在庫区分「${v.在庫区分}」のラジオボタンは1つ`).toHaveCount(1);
       await this.zone(v.在庫区分).check();
