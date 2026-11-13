@@ -158,7 +158,19 @@ caseTest("IT-F07-04-025", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 確定画面まで進む(e, id); });
   await step(2, async () => { await e.確定画面のトークンを消す(); });
   let r = { status: 0 };
-  await step(3, async () => { r = await e.申込するを押す(); });
+  await step(3, async () => {
+    // 申込するボタンは非同期の要求（/events/register）を送る。画面共通の非同期通信の設定（default_frame.twig の $.ajaxSetup）が、
+    // 入力要素とは別に、要求のヘッダー ECCUBE-CSRF-TOKEN にトークンを付け、アプリは本文に無ければヘッダーで確かめる
+    // （AbstractController::isTokenValid）。正本の手順（入力要素の削除）でトークンが本当に送られなくなったかを、判定の根拠に残す
+    const 要求 = page.waitForRequest((q) => q.method() === "POST" && /\/events\/register/.test(q.url()), { timeout: 60_000 }).catch(() => null);
+    r = await e.申込するを押す();
+    const q = await 要求;
+    if (q) {
+      const 本文に = /(^|&)_token=/.test(q.postData() ?? "");
+      const ヘッダーに = !!(await q.headerValue("eccube-csrf-token"));
+      note(`申込登録の要求のなりすまし対策トークン: 本文の _token=${本文に ? "あり" : "なし（入力要素を消した）"}／ヘッダー ECCUBE-CSRF-TOKEN=${ヘッダーに ? "あり（画面共通の非同期通信の設定が付けた。正本の手順ではトークンは送られたままになる）" : "なし"}`);
+    }
+  });
   let 件数 = { 申込: -1, 申込選手: -1, 申込履歴: -1 };
   await step(4, async () => { 件数 = { 申込: DB.日程の申込一覧(id).length, 申込選手: DB.日程の申込選手の件数(id), 申込履歴: DB.日程の申込履歴の件数(id) }; });
   await expected(async () => {
