@@ -11,6 +11,7 @@ import { LoginPage } from "../../pages/front/f06_03_login";
 import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
 import { mailOf, PW, 保持を設定する, 保持を戻す, 保持状態のCookie, 商品の場所, 十一文字のパスワード, 五十一文字のパスワード, 全角入りのパスワード } from "../../seeds/f06-03";
+import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -98,13 +99,18 @@ caseTest("IT-F06-03-014", async ({ page, browser, step, expected }) => {
     await hideDebugToolbar(ctxB);
     const b = new LoginPage(await ctxB.newPage());
     await step(1, async () => { await a.ログイン画面を開く(); await a.ログインする(mailOf("f0603-none"), PW); });
-    await step(2, async () => { await b.ログイン画面を開く(); await b.ログインする(mailOf("f0603-base-014"), "Wrong!603"); });
+    await step(2, async () => {
+      await b.ログイン画面を開く(); await b.ログインする(mailOf("f0603-base-014"), "Wrong!603");
+      // 自動のキャプチャはブラウザA（ケースの画面）しか撮らないので、ブラウザBの画面を撮る
+      await 別のブラウザの画面を撮る(b.page, scene.stepLabel(2, "ブラウザB（誤ったパスワード）のログイン画面"));
+    });
     await expected(async () => {
       expect.soft(await a.ログイン画面である(), "ブラウザAはログイン画面に留まる").toBe(true);
       expect.soft(await b.ログイン画面である(), "ブラウザBはログイン画面に留まる").toBe(true);
       const ea = await a.認証エラー(), eb = await b.認証エラー();
       expect.soft(ea, "ブラウザAに認証エラーが表示される").not.toBe("");
       expect.soft(eb, "ブラウザAとブラウザBの認証エラーが同じ").toBe(ea);
+      await 別のブラウザの画面を撮る(b.page, scene.expectedLabel("ブラウザB（誤ったパスワード）のログイン画面"));
     });
   } finally { await ctxB.close(); }
 });
