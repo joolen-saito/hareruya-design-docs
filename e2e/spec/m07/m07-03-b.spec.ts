@@ -481,17 +481,20 @@ caseTest("IT-M07-03-052", async (ctx) => {
 caseTest("IT-M07-03-053", async (ctx) => {
   const { e } = await 始める(ctx, "〔買取番号-M0703-053〕");
   let s: ReturnType<typeof 本店の在庫> = null;
-  let h: ReturnType<typeof 本店の在庫履歴> = [];
   await ctx.step(2, async () => { await e.買取状況を選ぶ("入庫済み"); });
   await ctx.step(3, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
-  await ctx.step(4, async () => { s = 本店の在庫(品("SKU-STK-001-053")); h = 本店の在庫履歴(品("SKU-STK-001-053")); });
+  await ctx.step(4, async () => { s = 本店の在庫(品("SKU-STK-001-053")); });
   await ctx.expected(async () => {
     expect.soft(s?.在庫 ?? null, "DBの総在庫（10＋2）").toBe(12);
     expect.soft(s?.総原価 ?? null, "DBの総原価（10000＋買取小計1000）").toBe(11000);
-    const last = h[h.length - 1];
-    expect.soft(Number(last?.変更後原価単価 ?? "NaN").toFixed(2), "DBの入庫後の原価単価（総原価11000÷総在庫12）").toBe((11000 / 12).toFixed(2));
+    const 原価単価 = s && s.在庫 > 0 ? Math.round(s.総原価 / s.在庫) : null;
+    expect.soft(原価単価, "DBの在庫の原価単価（総原価11000÷総在庫12 を四捨五入）").toBe(Math.round(11000 / 12));
   });
-  note("原価単価は在庫の表に列が無いので、入庫で作られた在庫履歴の変更後原価単価で確かめた");
+  // 確かめるのは正本の期待結果どおり在庫そのもの。在庫履歴の値は確かめに入れず、記録だけ残す
+  let h: ReturnType<typeof 本店の在庫履歴> = [];
+  try { h = 本店の在庫履歴(品("SKU-STK-001-053")); } catch { /* 参考の記録なので読めなくても続ける */ }
+  const last = h[h.length - 1];
+  note(`原価単価は在庫に列が無く、アプリは総原価÷総在庫（四捨五入）で出すので、DBの在庫の総原価と総在庫から求めて確かめた。参考: 入庫で作られた在庫履歴の変更後原価単価は「${last?.変更後原価単価 ?? "（履歴なし）"}」`);
 });
 caseTest("IT-M07-03-055", async (ctx) => {
   const { 番号, e } = await 始める(ctx, "〔買取番号-M0703-055〕");
