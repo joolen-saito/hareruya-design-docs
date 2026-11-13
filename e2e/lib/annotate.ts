@@ -114,7 +114,8 @@ type Target =
  */
 type Mark = { ok: boolean; expect: string; actual?: string; target: Target; at?: number; generic?: (s: string) => string; hint?: string; want?: string };
 
-type DbNote = { serial: number; params: unknown[]; rows: number };
+/** stack: 照会を呼んだ関数の名前を確かめるための呼び出し元（照会の要約に、確かめた値を読んだ関数の照会だけを書くため） */
+type DbNote = { serial: number; params: unknown[]; rows: number; stack?: string };
 type DialogNote = { type: string; message: string; result: unknown };
 
 let marks: Mark[] = [];
@@ -231,7 +232,7 @@ export function checkStarted(): CheckStart | undefined {
 /** DB の照会（lib/db.ts の query）のたびに呼ぶ。SQL は控えない（照会の条件の値と件数だけ） */
 export function noteDbQuery(params: unknown[], rows: number): void {
   if (!ANNOTATE) return;
-  dbNotes.push({ serial: ++serial, params: [...params], rows });
+  dbNotes.push({ serial: ++serial, params: [...params], rows, stack: new Error().stack });
   if (dbNotes.length > 200) dbNotes.shift();
 }
 
@@ -335,7 +336,10 @@ function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, v
   switch (o.origin) {
     case "DB": {
       // 照合の間か、前の確かめのあとに読んだ照会の条件
-      const q = dbNotes.filter((d) => d.serial > start.serial && d.serial < end).pop() ?? dbNotes.filter((d) => d.serial > lastCheckEnd && d.serial < start.serial).pop();
+      // 確かめた値を読んだ関数が分かっているときは、その関数の中の照会だけを見る。
+      // 分からない照会（シードの準備で会員を名前で引いた など）の条件を、別の照会の名前と合わせて書いていた（2026-11-13 の IT-M05-01-038 の「「受注の状態」の照会（条件：M05-01在庫登録者）」）
+      const byFn = (d: DbNote) => !o.fn || (d.stack !== undefined && new RegExp(`(?<![\\p{L}\\p{N}_$])${o.fn.replace(/[$]/g, "\\$")}(?![\\p{L}\\p{N}_$])`, "u").test(d.stack));
+      const q = dbNotes.filter((d) => d.serial > start.serial && d.serial < end && byFn(d)).pop() ?? dbNotes.filter((d) => d.serial > lastCheckEnd && d.serial < start.serial && byFn(d)).pop();
       const cond = q && q.params.length ? `（条件：${q.params.map((p) => cut(String(p), 40)).join("・")}）` : "";
       return `DB で確認${fn || cond ? `：${fn ? `${fn}の照会` : "照会"}${cond}` : ""}${got}`;
     }
