@@ -15,7 +15,7 @@ export async function 店のログイン画面でログインする(page: Page, 
   await form.locator('input[name="login_pass"]').fill(パスワード);
   await 押して移るのを待つ(page, form.locator('button[type="submit"]'), { 直接送るときの注記: "手順の注記", 移る時間: 120_000, waitUntil: "domcontentloaded" });
   if (/\/mypage\/login/.test(new URL(page.url()).pathname)) {
-    const why = (await page.locator(".p-hareruya-login__form-error").allTextContents()).map((t) => t.trim()).filter(Boolean);
+    const why = (await page.locator("form#login_mypage .p-hareruya-login__form-error").allTextContents()).map((t) => t.trim()).filter(Boolean);
     throw new Error(`${店の入口} でログインできない（${メール}）: ${why.join(" / ") || "ログイン画面のまま"}`);
   }
 }

@@ -38,11 +38,21 @@ export class LoginPage {
     await this.入力する(メール, パスワード);
     await this.ログインを押す();
   }
-  /** 認証エラーの文（無ければ空） */
+  /**
+   * ログイン画面のログインフォームに、画面に見えて出ている認証エラーの文（無ければ空）。
+   * ヘッダーには、お気に入りのログインモーダルの誤りの文（「ログイン試行回数が多すぎます。…」など）が見えない形で常に置かれている。
+   * 以前はこれも読んでいたため、ログイン画面に認証エラーが出ていなくても「出ている」と読んでいた（2026-11-14 の IT-F06-03-006）。
+   * ログインフォームの中で、見えているものだけを読む。
+   */
   async 認証エラー(): Promise<string> {
-    const l = this.page.locator("#login_mypage [role=alert], .p-hareruya-login__form-error, .c-hareruya-form-input__field-error--server");
-    await l.first().waitFor({ state: "attached", timeout: 10_000 }).catch(() => undefined);
-    const texts = (await l.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const l = this.page.locator("form#login_mypage [role=alert], form#login_mypage .c-hareruya-form-input__field-error--server");
+    await l.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+    const texts: string[] = [];
+    for (const e of await l.all()) {
+      if (!(await e.isVisible().catch(() => false))) continue;
+      const t = (await e.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      if (t) texts.push(t);
+    }
     return [...new Set(texts)].join(" / ");
   }
 
