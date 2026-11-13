@@ -18,8 +18,10 @@ export class ブロック管理 {
   get 全行(): Locator { return this.page.locator("li.list-group-item[id^='ex-block-']"); }
   get 見えている行(): Locator { return this.page.locator("li.list-group-item[id^='ex-block-']:visible"); }
   行(ID: string): Locator { return this.page.locator(`#ex-block-${ID}`); }
-  名前リンク(ID: string): Locator { return this.行(ID).locator("a[href$='/edit']").first(); }
-  編集リンク(ID: string): Locator { return this.行(ID).locator("a.btn-ec-actionIcon[href$='/edit']"); }
+  // 編集画面へのリンクのアドレスは「…/content/block/<ID>/edit?locale=ja」のように言語の指定が後ろに付く（2026-11-13 の開発環境）。
+  // 末尾一致では見つからず 006・008・009 が時間切れになったので、ブロックの編集画面のパスを含むリンクで探す
+  名前リンク(ID: string): Locator { return this.行(ID).locator(`a[href*='/content/block/${ID}/edit']`).first(); }
+  編集リンク(ID: string): Locator { return this.行(ID).locator(`a.btn-ec-actionIcon[href*='/content/block/${ID}/edit']`); }
   削除ボタン(ID: string): Locator { return this.行(ID).locator(`a[data-bs-target='#confirmModal-${ID}']`); }
   モーダル(ID: string): Locator { return this.page.locator(`#confirmModal-${ID}`); }
   async 新規作成を押す(): Promise<void> {
