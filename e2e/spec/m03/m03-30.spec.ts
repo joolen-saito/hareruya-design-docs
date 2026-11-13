@@ -51,16 +51,34 @@ caseTest("IT-M03-30-014", async ({ page, step, expected }) => {
   expect(price.取込履歴の件数("基準価格変更", "missing_product.tsv"), "事前準備: missing_product.tsv の取込履歴が0件").toBe(0);
   const upload = await signIn(page);
   let after = -1;
+  let エラー: string[] = [];
   await step(1, async () => { await upload.open(); });
   await step(2, async () => { await upload.choose(m0330FilePath("014", "missing_product.tsv")); });
-  await step(3, async () => { await uploadChosen(page, upload); });
+  await step(3, async () => {
+    await uploadChosen(page, upload);
+    エラー = (await 画面上部のメッセージ(page)).エラー;
+  });
   await step(4, async () => {
     after = price.取込履歴の件数("基準価格変更", "missing_product.tsv");
     note(`DBの本機能の取込履歴のうち、ファイル名 missing_product.tsv の件数: ${after}`);
   });
+  // 商品が無い行のエラー（アプリの文言「%d 行目の %s ではデータを取得できません。」）。列の数の誤り（「CSVのフォーマットが一致しません。…」）は、
+  // 行の値（商品の有無）の検査より先に取込を止める（アプリの取込は、列の数・列の有無を見てから行の値を見る）
+  const 商品が無い = "2 行目の 商品ID ではデータを取得できません。";
+  const 詰める = (t: string) => t.replace(/\s+/g, " ").trim();
+  const 列の数の誤り = エラー.some((t) => /CSVのフォーマットが一致しません/.test(t));
   await expected(async () => {
     expect(after, "missing_product.tsv の取込履歴が追加されない（0件のまま）").toBe(0);
+    if (!列の数の誤り) expect.soft(エラー.map(詰める), `取込が、商品ID 999999999 の商品が無いことで止まった（エラー「${商品が無い}」）`).toContain(商品が無い);
   });
+  // 列の数の誤りで止まったときは、商品が無いときの動きを確かめていない（取込履歴が増えないことは、止まった理由によらず満たされる）。合格に数えず未判定にする
+  if (列の数の誤り) {
+    const text = `合否未判定。取込は、商品が無いことの検査より先に、列の数の誤り（エラー「${エラー.join(" / ")}」）で止まった。` +
+      "正本の手順2のファイルは原価単価を含む5列だが、画面の基準価格変更CSVのファイルフォーマットは商品ID・言語ID・基準価格・買取価格の4列（設計 0204 でも原価単価は対応なし）。" +
+      "「取込履歴が追加されないこと」は止まった理由によらず満たされるので、合格に数えない";
+    note(text);
+    if (test.info().errors.length === 0) test.skip(true, text);
+  }
 });
 
 // ---- 032: ファイルを選ばずにアップロード ----
