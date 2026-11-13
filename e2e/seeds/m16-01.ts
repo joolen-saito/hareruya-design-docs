@@ -2,7 +2,9 @@
  * M16-01 バナー設定・画像のアップロード（トップバナー管理）のシード（画面操作）。正本: cases/M16-01_seed_data.tsv
  *
  * 読み替え（依頼者の方針 2026-11-11。共有のマスタは書き換えない。共有の設定は、夜の1本流しで控えて必ず戻す）:
- * - 店舗A・店舗B（店舗ID 161601・161602、パス指定値 store-a・store-b）は、E2E が画面で作る印つきの試験店舗（店名の末尾に「-M1601」、店名略称 zx1・zx2）に読み替える。
+ * - 店舗A・店舗B（店舗ID 161601・161602、パス指定値 store-a・store-b）は、E2E が画面で作る印つきの試験店舗（店名の末尾に「-M1601」、店名略称 zw1・zw2）に読み替える。
+ *   店名略称はすべての店舗の中で重ならない決まり（重なると「（店名）にて登録済の略称です。」で保存できない）。M13-15 の試験店舗が zx1・zx2・zx3、
+ *   M16-02 の試験店舗が zy0・zy1・zy2 を使うので、zw1・zw2 にした（2026-11-14 の開発環境の回で「東京店-M1315にて登録済の略称です。」で作れなかった）。
  *   画像の保管先のフォルダ名は店名略称（保管先の「banner/top/略称/」）。店舗IDは画面が振る。
  * - 管理者 S-M16-01-ADM は、メンバー登録画面で登録する（ログインID m1601_admin）。権限は「システム管理者」にした（データ管理を操作でき、店舗の行の制限を受けず全店舗が選択肢に出る）。
  *   編集可能店舗は店舗Aと店舗B。S-M16-01-NOEDIT-ADM（ログインID m1601_noedit）は同じ権限で、編集可能店舗を店舗Bだけにした（店舗Aは編集不可）。所属店舗はどちらも本店。
@@ -42,8 +44,8 @@ export const M1601_ADMIN: Account = { loginId: "m1601_admin", password: "Passw0r
 export const M1601_NOEDIT: Account = { loginId: "m1601_noedit", password: "Passw0rd!NoEdit" };
 export const M1601L_ADMIN: Account = { loginId: "m1601l_admin", password: "Passw0rd!M1601L" };
 
-export const 店舗A = { 店名: "トップバナー試験店舗A-M1601", 略称: "zx1" };
-export const 店舗B = { 店名: "トップバナー試験店舗B-M1601", 略称: "zx2" };
+export const 店舗A = { 店名: "トップバナー試験店舗A-M1601", 略称: "zw1" };
+export const 店舗B = { 店名: "トップバナー試験店舗B-M1601", 略称: "zw2" };
 
 export const M1601_FILES = path.join(REPO_ROOT, "e2e", "fixtures", "m16-02");
 export const 入力ファイル = (name: string): string => path.join(M1601_FILES, name);
