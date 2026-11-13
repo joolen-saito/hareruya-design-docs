@@ -32,6 +32,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { REPO_ROOT, SETUP_ADMIN } from "../config/env";
+import { rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
@@ -55,8 +56,12 @@ export const 入力ファイル = (name: string): string => path.join(M1315_FILE
 /** 名古屋店だけに編集権限のある管理者（名古屋店の画像を用意する。ケースの管理者は名古屋店を編集できない） */
 export const M1315_NAGOYA: Account = { loginId: "m1315_admin-nagoya", password: "M1315PassNagoyaX" };
 
-/** ケースの番号（"001" など）の管理者 */
-export const M1315_ADMIN = (n: string): Account => ({ loginId: `m1315_admin-${n}`, password: `M1315Pass${n}X` });
+/**
+ * ケースの番号（"001" など）の管理者。ログインID（＝名前）は正本の「m1315_admin-0NN」に決まった印を付けた値（m1315_admin-0NN-e2e）にする。
+ * 開発環境には、試験店舗へ読み替える前の E2E（2026-11-10）が作った「m1315_admin-001」（所属・編集可能店舗が既存の東京店・大阪店）が残っていて、
+ * ログインIDで選ぶと内容が違って止まる（2026-11-14 の 001）。ほかの方の試験の管理者とも重ならないよう、印つきの値で1度だけ作って使い回す。
+ */
+export const M1315_ADMIN = (n: string): Account => ({ loginId: rcFixed(`m1315_admin-${n}`).toLowerCase(), password: `M1315Pass${n}X` });
 
 // ---- 店舗 ----
 
@@ -145,6 +150,7 @@ async function 名古屋店の画像を用意する(browser: import("@playwright
 function defineCaseAdminSeed(seedId: string, n: string, o: { 名古屋店の画像?: boolean; needs?: string[] } = {}): void {
   defineSeed(seedId, { needs: ["S-M13-15-SHOPS", ...(o.needs ?? [])] }, async ({ browser, notes, seed }) => {
     notes.set(`〔管理者ID-M1315-${n}〕`, await 管理者を用意する(browser, n));
+    reportSeedIssue(seed.シードID, `管理者（ログインID m1315_admin-${n}）は、ログインID・名前に決まった印を付けた「${M1315_ADMIN(n).loginId}」で作った（開発環境に、試験店舗へ読み替える前に作った同じログインIDの管理者が残っていて、所属・編集可能店舗が違うため）`);
     if (o.名古屋店の画像) await 名古屋店の画像を用意する(browser, seed.シードID);
   });
 }
