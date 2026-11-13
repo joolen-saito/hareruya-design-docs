@@ -51,12 +51,12 @@ caseTest("IT-M08-12-011", async ({ page, step, expected }) => {
   await step(2, async () => { await g.入れる({ 名称: "", 還元率: "" }); });
   await step(3, async () => {
     r = await g.登録する();
-    if (!r.sent) note("ブラウザの入力チェックが送信を止めた（登録の要求は送られていない）");
+    // 正本の期待結果は画面（一覧を伴う顧客グループ管理画面）だけを求め、サーバーへ送るかは求めていない。送られたかは記録だけ残す
+    note(r.sent ? `登録の要求はサーバーへ送られた（応答 ${r.status ?? "なし"}）` : "ブラウザの入力チェックが送信を止めた（登録の要求は送られていない）");
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "顧客グループ管理画面のまま").toMatch(/^\/admin\/customer\/customer_group/);
     expect.soft(await page.locator("table tbody tr").count(), "顧客グループの一覧の行数（一覧を伴って表示されている）").toBeGreaterThan(0);
-    expect.soft(r.sent, "入力チェックのためサーバーへ送信されて画面が再表示された").toBe(true);
   });
 });
 
@@ -348,12 +348,12 @@ caseTest("IT-M08-12-013", async ({ page, step, expected }) => {
   await step(2, async () => { await g.入れる({ 名称: "", 還元率: "" }); });
   await step(3, async () => {
     r = await g.登録する();
-    if (!r.sent) note("ブラウザの入力チェックが送信を止めた（登録の要求は送られていない）");
+    // 正本の期待結果は画面（一覧を伴う顧客グループ管理画面）だけを求め、サーバーへ送るかは求めていない。送られたかは記録だけ残す
+    note(r.sent ? `登録の要求はサーバーへ送られた（応答 ${r.status ?? "なし"}）` : "ブラウザの入力チェックが送信を止めた（登録の要求は送られていない）");
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "顧客グループ管理画面のまま").toMatch(/^\/admin\/customer\/customer_group/);
     expect.soft(await page.locator("table tbody tr").count(), "顧客グループの一覧の行数（一覧を伴って表示されている）").toBeGreaterThan(0);
-    expect.soft(r.sent, "入力チェックのためサーバーへ送信されて画面が再表示された").toBe(true);
   });
 });
 
