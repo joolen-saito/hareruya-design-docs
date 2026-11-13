@@ -245,14 +245,15 @@ export async function 単体カード配下のカテゴリID(page: Page): Promis
   return { id: rows[0].id, 名称: rows[0].nameJp };
 }
 
-/** 登録済みの割引率のID。既存の商品（初期条件で検索した結果の先頭）の商品登録編集画面の割引率の選択肢の先頭（保存はしない） */
+/**
+ * 登録済みの割引率のID。商品登録画面（新規。保存はしない）の割引率の選択肢の先頭。
+ * 以前は商品マスターを初期条件（絞り込みなし）で検索して先頭の商品の編集画面を開いていたが、開発環境では商品が多く、
+ * 絞り込みなしの検索（POST /admin/product）が120秒たっても応答しなかった（2026-11-13 の F05-04 の7件）。
+ * 新規の画面と編集画面は同じ ProductType の Discount（登録済みの割引率の一覧）を出すので、新規の画面で読む。
+ */
 export async function 登録済みの割引率ID(page: Page): Promise<{ id: string; 名称: string }> {
-  const search = new ProductSearchPage(page);
-  await search.open();
-  await search.submitAndWaitForResult();
-  const first = page.locator('tr[id^="ex-product-"] td:nth-child(3) a').first();
-  await expect(first, "商品マスター(検索結果)の先頭の商品").toBeVisible();
-  await Promise.all([page.waitForURL(/\/product\/product\/\d+\/edit$/, { timeout: 120_000 }), first.click({ noWaitAfter: true })]);
+  await page.goto(adminUrl("/product/product/new"), { timeout: 120_000 });
+  await expect(page.locator("form#form1"), "商品登録画面（新規）").toBeVisible();
   const o = (await options(page.locator('form#form1 select[name="admin_product[Discount]"]')))[0];
   if (!o) throw new Error("商品登録編集画面の割引率に選べる値が無い");
   return { id: o.value, 名称: o.label };

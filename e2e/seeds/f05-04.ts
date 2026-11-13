@@ -46,6 +46,18 @@ import { productIdsByCode, readGoodsRootCategoryId, readLanguageIds } from "../p
 import { ensureCardset } from "../pages/admin/product_masters";
 import { NetBuyCartPage, NetBuyDetailPage } from "../pages/front/f05_04_net_detail";
 
+/**
+ * 管理画面を PC の画面幅で開いて操作する。SP版の spec（f05-04-sp・f05-04-index-sp）の test.use（iPhone 13）は
+ * シードで作るブラウザにも引き継がれ、管理画面がスマホの幅で開いて、カテゴリの「子カテゴリ作成」のボタンが
+ * ほかの要素に隠れて押せなかった（2026-11-13 の IT-F05-04-002。F02-02 の seeds/f02-02.ts と同じ事情）。
+ */
+async function PC幅の管理画面で<T>(browser: Browser, fn: (page: Page) => Promise<T>): Promise<T> {
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    return fn(page);
+  });
+}
+
 type 言語 = "JP" | "EN";
 type 規格キー = `${言語}-${string}`;
 
@@ -120,7 +132,7 @@ export async function カード商品を作る(
   const issue = (m: string) => reportSeedIssue(seedId, m);
   let out: F0504の商品 | null = null;
   let cardId = "";
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  await PC幅の管理画面で(browser, async (page) => {
     page.setDefaultTimeout(60_000);
     const c = await readCommon(page, seedId);
     // 1. カード
@@ -192,7 +204,7 @@ export async function カード商品を作る(
 async function サプライ商品を作る(browser: Browser, seedId: string, 名: string, 買取: number, カテゴリID?: string): Promise<string> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   let id = "";
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  await PC幅の管理画面で(browser, async (page) => {
     page.setDefaultTimeout(60_000);
     const categoryId = カテゴリID ?? await readGoodsRootCategoryId(page);
     const p = String(買取);
@@ -338,7 +350,7 @@ defineSeed("S-F05-04-CARD-041", async ({ browser, notes }) => {
 // ---- 043（未登録の商品ID） ----
 defineSeed("S-F05-04-NOT-FOUND-043", async ({ browser }) => {
   const seedId = "S-F05-04-NOT-FOUND-043";
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  await PC幅の管理画面で(browser, async (page) => {
     const n = await 商品IDで公開状態すべてを検索した件数(page, "999999");
     if (n !== 0) {
       // シード表は「該当があれば商品を削除」とするが、ほかのデータを消すことになるので消さずに止める（PM の方針）
@@ -371,7 +383,7 @@ defineSeed("S-F05-04-ASSESS-049", async ({ browser, notes }) => {
     名: "F0504-049-A", 言語: ["JP"], 買取: 600, 残す状態: ["NM"],
     規格: { "JP-NM": { 商品コード: "F0504-049-A", 買取: 600 } },
   });
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  await PC幅の管理画面で(browser, async (page) => {
     const n = await 査定例ページの行数(page);
     // ページ管理に公開の切り替えは無い。ページがあればフロントで開ける。無ければ作らずに止める（共有のマスタを書き換えない）
     if (n < 1) throw new Error(`${seedId}: ページ管理に査定例ページ（purchase_example）が無い。シード表は公開状態にするとするが、共有のページを書き換えずに止めた`);
@@ -453,7 +465,7 @@ defineSeed("S-F05-04-CATEGORY", { needs: ["S-F05-01-CATEGORY-ROOTS"] }, async ({
   const seedId = "S-F05-04-CATEGORY";
   const issue = (m: string) => reportSeedIssue(seedId, m);
   let singleCat = { id: "", 名称: "" };
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  await PC幅の管理画面で(browser, async (page) => {
     page.setDefaultTimeout(60_000);
     // 「シングルカード」は手元は最上位、開発環境はセットの下にある（pages/admin/f05_04_products.ts のシングルカードのカテゴリ）
     singleCat = await シングルカードのカテゴリ(page);
@@ -480,7 +492,7 @@ defineSeed("S-F05-04-SUPPLY-003", { needs: ["S-F05-04-CATEGORY"] }, async ({ bro
   const seedId = "S-F05-04-SUPPLY-003";
   const issue = (m: string) => reportSeedIssue(seedId, m);
   let kmc = "";
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  await PC幅の管理画面で(browser, async (page) => {
     page.setDefaultTimeout(60_000);
     const root = await readGoodsRootCategoryId(page);
     const category = new CategoryPage(page);

@@ -37,7 +37,11 @@ caseTest("IT-M08-01-003", async ({ page, step, expected }) => {
   await loginAdmin(page, M0801_ADMIN);
   const list = new M08CustomerListPage(page);
   let 開いた後 = false, 閉じた後 = true;
-  await step(1, async () => { await list.open(); });
+  await step(1, async () => {
+    await list.open();
+    // 正本は開いた状態から押す前提だが、設計書（0207 識別ID 2）は初めの状態を書いていない。判定の根拠に、押す前の状態を残す
+    note(`押す前の検索条件欄（#searchDetail）: ${(await list.詳細検索が開いているか()) ? "表示" : "非表示（初めは閉じている）"}`);
+  });
   await step(2, async () => { await list.toggleDetail(); 開いた後 = await list.詳細検索が開いているか(); });
   await step(3, async () => { await list.toggleDetail(); 閉じた後 = await list.詳細検索が開いているか(); });
   await expected(async () => {
