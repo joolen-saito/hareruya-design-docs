@@ -118,6 +118,25 @@ export async function pressCsvRegisterButton(page: Page, kind: CsvModalKind): Pr
   await button.click();
 }
 
+/**
+ * 押したあと、モーダルが開く動き（背景が暗くなり、モーダルが下りてくる動き）が終わるまで待つ（エビデンスの手順の画像を、開き切った画面で撮るため）。
+ * 開いたかどうかは確かめない（期待結果で確かめる）。決めた時間で開き切らなくても投げない
+ */
+export async function waitModalSettled(modal: Locator, timeout = 5_000): Promise<void> {
+  await modal.waitFor({ state: "visible", timeout }).catch(() => undefined);
+  await modal.evaluate(async (el, ms) => {
+    const end = Date.now() + ms;
+    const parts = [el, el.querySelector(".modal-dialog"), document.querySelector(".modal-backdrop")].filter((x): x is Element => !!x);
+    while (Date.now() < end) {
+      const moving = parts.some((p) => p.getAnimations({ subtree: false }).some((a) => a.playState === "running"));
+      const opaque = getComputedStyle(el).opacity === "1" && el.classList.contains("show");
+      if (!moving && opaque) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }, timeout).catch(() => undefined);
+  await modal.page().waitForTimeout(300);
+}
+
 /** モーダル（いま表示されているもの）と、その見出し */
 export function csvModal(page: Page, kind: CsvModalKind): { modal: Locator; title: Locator } {
   const modal = page.locator(MODAL_ID[kind]);

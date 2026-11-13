@@ -27,6 +27,32 @@ export class DeckTopPage {
   /** ランキング表示のフォーマットのメタゲームの区画（すべて、上から順） */
   get メタゲームの区画(): Locator { return this.page.locator(".deckSearch-top__flexwrapper--rankingView > .deckSearch-top__metagame__wrapper"); }
 
+  /**
+   * エビデンスのために、メタゲームの区画の並びが全部写るよう、画面（表示の範囲）の高さを広げて上端へ戻す。
+   * 区画の並びの下端が上限（8000px）を超えるときは、上限の高さで上から順に画面を動かし、そのつど撮る（capture）。
+   * 区画が「無いこと」を画像で示すため（並びの上端しか写らないと、無いことが分からない）。返り値は撮った枚数（広げただけなら 0）
+   */
+  async 区画の並びを全部写す(capture: (label: string) => Promise<void>): Promise<{ 枚数: number; 高さ: number }> {
+    const 上限 = 8000;
+    const vp = this.page.viewportSize() ?? { width: 1280, height: 800 };
+    await this.page.evaluate(() => window.scrollTo(0, 0));
+    const 下端 = await this.page.locator(".deckSearch-top__flexwrapper--rankingView").first()
+      .evaluate((e) => Math.ceil(e.getBoundingClientRect().bottom + window.scrollY)).catch(() => 0);
+    const 高さ = Math.min(上限, Math.max(vp.height, 下端 + 120));
+    await this.page.setViewportSize({ width: vp.width, height: 高さ });
+    await this.page.waitForTimeout(500);
+    if (下端 + 120 <= 上限) return { 枚数: 0, 高さ };
+    let 枚数 = 0;
+    for (let y = 0; y < 下端 && 枚数 < 10; y += 高さ - 200) {
+      await this.page.evaluate((top) => window.scrollTo(0, top), y);
+      await this.page.waitForTimeout(300);
+      枚数 += 1;
+      await capture(`メタゲームの区画の並び（${枚数}枚目）`);
+    }
+    await this.page.evaluate(() => window.scrollTo(0, 0));
+    return { 枚数, 高さ };
+  }
+
   /** フォーマット名のメタゲームの区画（見出しが「<フォーマット名>メタゲーム」） */
   区画(フォーマット名: string): Locator {
     return this.メタゲームの区画.filter({ has: this.page.locator(".deckSearch-top__metagame-title", { hasText: new RegExp(`^\\s*${正規(フォーマット名)}メタゲーム`) }) });
@@ -156,6 +182,26 @@ export class DeckSearchModal {
     await this.page.locator('[data-modal-open="deck-search"]:visible').first().click();
     await expect(this.モーダル, "デッキ詳細検索のモーダルが開く").toHaveClass(/is-visible/, { timeout: 15_000 });
     await this.page.waitForTimeout(400); // 開く動き（0.3秒）が終わるのを待つ
+  }
+
+  /**
+   * エビデンスのために、モーダルの入力欄が上から下まで全部写るよう、画面（表示の範囲）の高さを広げ、モーダルの中を上端へ戻す。
+   * モーダルは画面の高さに合わせて中を動かす作りで、そのままでは下半分（カード名・プレイヤー名・大会名）しか写らない。返り値は広げた高さ
+   */
+  async 全体が写るように広げる(): Promise<number> {
+    const vp = this.page.viewportSize() ?? { width: 1280, height: 800 };
+    const 余り = await this.モーダル.evaluate((root) => {
+      let extra = 0;
+      for (const e of [root, ...Array.from(root.querySelectorAll<HTMLElement>("*"))]) {
+        const st = getComputedStyle(e);
+        if (/(auto|scroll)/.test(st.overflowY) && e.scrollHeight > e.clientHeight + 1) { extra = Math.max(extra, e.scrollHeight - e.clientHeight); e.scrollTop = 0; }
+      }
+      return extra;
+    }).catch(() => 0);
+    const 高さ = Math.min(6000, vp.height + 余り + 80);
+    if (高さ > vp.height) await this.page.setViewportSize({ width: vp.width, height: 高さ });
+    await this.page.waitForTimeout(500);
+    return 高さ;
   }
 
   /** モーダルの閉じるボタンを押す */
