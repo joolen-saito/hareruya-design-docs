@@ -107,6 +107,16 @@ export async function 会員のメモを登録する(page: Page, 会員ID: strin
   await expectSaved(page, "会員情報の保存");
 }
 
+/** 会員情報編集画面で住所3を入れて登録する（会員情報登録画面は国が日本のとき住所3の欄を出さないので、その代わり） */
+export async function 会員の住所3を登録する(page: Page, 会員ID: string, 住所3: string): Promise<void> {
+  await page.goto(adminUrl(`/customer/${会員ID}/edit`));
+  await page.waitForLoadState("load");
+  await page.locator("#admin_customer_address_addr03").fill(住所3, { timeout: 30_000 });
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator("#register_btn").click({ timeout: 20_000, noWaitAfter: true })]);
+  await page.waitForLoadState("load");
+  await expectSaved(page, "会員情報の保存（住所3）");
+}
+
 /** 会員情報のポイント履歴追加（キャンペーン、特別対応）で、注文番号は空のままポイントを増減する */
 export async function ポイントを付与する(page: Page, 会員ID: string, 増減量: number, 注文番号?: string): Promise<void> {
   await page.goto(adminUrl(`/customer/point/${会員ID}/select`));

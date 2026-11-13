@@ -46,6 +46,7 @@ export async function registerFrontMember(page: Page, v: FrontMember): Promise<v
   await f("address][addr01").fill(d.住所1);
   await f("address][addr02").fill(d.住所2);
   if (v.会社名 !== undefined) await f("company_name").fill(v.会社名);
+  // 住所3の欄は国が日本以外のときだけ出る（Entry/index.twig）。欄が無ければここでは入れないので、住所3が欠かせないシードは登録後に入ったかを確かめること
   if (v.住所3 !== undefined && (await f("address][addr03").count()) > 0) await f("address][addr03").fill(v.住所3);
   await f("tel][tel01").fill(d.電話[0]);
   await f("tel][tel02").fill(d.電話[1]);

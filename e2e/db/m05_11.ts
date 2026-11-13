@@ -2,6 +2,12 @@
 import { query, Row } from "../lib/db";
 import { RUN_MARK } from "../lib/run_marker";
 
+/** メールアドレスの会員の住所3（会員がいなければ null、住所3が空なら ""） */
+export function 会員の住所3(メール: string): string | null {
+  const rows = query(`select coalesce(c.addr03, '') as a3 from dtb_customer c where c.email = $1 order by c.id desc limit 1`, [メール]);
+  return rows.length ? String(rows[0].a3 ?? "") : null;
+}
+
 /** 注文番号の受注の、確かめたい項目（日付は日時の文字列、無ければ null） */
 export function 受注(注文番号: string): Row {
   const rows = query(
