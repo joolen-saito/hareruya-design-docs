@@ -39,6 +39,7 @@ import "./f05-01"; // CATEGORY が使う共有シード S-F05-01-CATEGORY-ROOTS�
 import {
   F0504カードの入力, F0504カードを登録する, カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品IDで公開状態すべてを検索した件数, 商品名で商品IDを読む,
   商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, シングルカードのカテゴリ, 登録済みの割引率ID, 査定例ページの行数, 規格IDを選ぶ,
+  EXの名前でも引けるようにする, 画面の状態, 状態EXの読み替えの注記,
 } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -168,7 +169,7 @@ export async function カード商品を作る(
       const sources = await saveProductWithImages(page, productId, files, `${seedId}: 商品の画像`, issue);
       if (sources.length < files.length) {
         const m = `${seedId}: 商品画像を ${files.length} 件追加するはずが ${sources.length} 件しか追加できなかった`;
-        if (def.画像が要る) throw new Error(`${m}。画像の表示を確かめるケースなので、画像なしでは成り立たない`);
+        if (def.画像が要る) throw new Error(`${m}。いまのアプリは商品登録編集画面の画像アップロードを削除している（origin/develop 294a414712、2026-10-26）が、シード表・設計書（0204 商品登録編集 画面項目 7）はこの画面で追加する定め。画像の表示を確かめるケースなので、画像なしでは成り立たない（前提不足）`);
         issue(`${m}。代表画像は選ばずに続けた`);
       } else {
         imageNames.forEach(([k], i) => imageFileOf.set(k, sources[i]));
@@ -187,14 +188,17 @@ export async function カード商品を作る(
         代表画像: imageFileOf.has(key) ? [imageFileOf.get(key)!] : undefined,
       }, `${seedId}: ${key}`, issue);
     }
+    if (def.残す状態?.includes("EX") || Object.keys(def.規格).some((k) => k.endsWith("-EX"))) issue(`${seedId}: ${状態EXの読み替えの注記}`);
     if (def.残す状態) {
-      for (const r of rows.filter((x) => !def.残す状態!.includes(x.状態))) {
+      const 残す = def.残す状態.map(画面の状態);
+      for (const r of rows.filter((x) => !残す.includes(x.状態))) {
         await 商品規格を削除する(page, productId, r.商品規格ID, `${seedId}: ${r.言語}-${r.状態}`, issue);
       }
       rows = await 商品規格一覧を読む(page, productId);
     }
     const 規格: Record<string, string> = {};
     for (const r of rows) 規格[`${r.言語 === "日本語" ? "JP" : r.言語 === "英語" ? "EN" : r.言語}-${r.状態}`] = r.商品規格ID;
+    EXの名前でも引けるようにする(規格);
     out = { 商品ID: productId, 規格, 画像: Object.fromEntries(imageFileOf) };
   });
   built.set(def.名, out!);
