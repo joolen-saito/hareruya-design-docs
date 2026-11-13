@@ -15,12 +15,14 @@
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
+import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { 呼び名を控える, キャッシュの期限切れを待つ, 固定タグ, 固定タグ名, 作った商品, 商品の公開状態を設定する, 共有タグの対象を空にする, 規格の状態を設定する, 試験商品, 試験商品を作る } from "../pages/admin/f01_01_shared";
 import { defineSeed } from "./current_seed";
 import { 会員の資格, 会員を作る } from "./f01-01";
+import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 import { expect } from "@playwright/test";
 
 /** このプロセスで作った試験商品（正本の商品コード → 商品ID・商品規格ID・商品名）。ケースが商品規格IDなどを引くのに使う */
@@ -167,13 +169,20 @@ for (const n of ["101", "117"]) {
   needs: ["S-F01-01-MEMBER-088"],
   商品: [
     { コード: "F0101-088-A", 言語: 日, 在庫: 2, 呼び名: L("088", "A") },
-    { コード: "F0101-088-B", 言語: 日, 在庫: 2, 呼び名: L("088", "B") },
+    // B は在庫を入れずに作り、非公開にしたあとで在庫2を入れる（下の「後」）
+    { コード: "F0101-088-B", 言語: 日, 在庫: 0, 呼び名: L("088", "B") },
     { コード: "F0101-088-C", 言語: 英, 在庫: 2, 呼び名: L("088", "C") },
   ],
-  後: async ({ browser, made }) => {
-    // 公開のうちにお気に入りを登録し、そのあとで B を本店の商品公開ステータス「非公開」にする
-    await お気に入りを入れる(browser, "088", [{ m: made.get("F0101-088-A")!, 言語: "JP" }, { m: made.get("F0101-088-B")!, 言語: "JP" }, { m: made.get("F0101-088-C")!, 言語: "EN" }]);
-    await withAdminSession(browser, SETUP_ADMIN, (page) => 商品の公開状態を設定する(page, made.get("F0101-088-B")!.商品ID, "非公開", "S-F01-01-FAVORITE-EXCLUDE-088", (m) => reportSeedIssue("S-F01-01-FAVORITE-EXCLUDE-088", m)));
+  後: async ({ browser, made, issue }) => {
+    // 公開のうちにお気に入りを登録し、そのあとで B を本店の商品公開ステータス「非公開」にする。
+    // シード表は在庫2を入れてから非公開にする順だが、アプリは在庫がある商品を非公開にできない（「在庫がある商品規格は非公開にできません」。
+    // Admin/Product/ProductController.php の商品登録編集の保存。2026-11-13 の開発環境の流しで止まった）。
+    // B は在庫0で作って非公開にし、そのあとで在庫編集の入庫2・承認を行って、シード表の状態（非公開・在庫2）にする
+    const B = made.get("F0101-088-B")!;
+    await お気に入りを入れる(browser, "088", [{ m: made.get("F0101-088-A")!, 言語: "JP" }, { m: B, 言語: "JP" }, { m: made.get("F0101-088-C")!, 言語: "EN" }]);
+    await withAdminSession(browser, SETUP_ADMIN, (page) => 商品の公開状態を設定する(page, B.商品ID, "非公開", "S-F01-01-FAVORITE-EXCLUDE-088", issue));
+    await 在庫を増減して承認する(browser, "S-F01-01-FAVORITE-EXCLUDE-088", [{ 商品コード: rc(B.コード), 数: 2, 区分: "入庫/その他", 承認後の在庫: 2 }], issue);
+    issue(`F0101-088-B は、在庫がある商品を非公開にできない（アプリの作り）ので、在庫0で作ってお気に入りに入れ、非公開にしてから在庫2を入れて承認した（シード表は在庫2を入れてから非公開にする順）`);
   },
 });
 商品のシード("S-F01-01-TAG-PRODUCTS-103", { needs: ["S-F01-01-MEMBER-103"], 空にする: [最新入荷], 商品: [{ コード: "F0101-103-A", 言語: 日, 在庫: 2, タグ: [最新入荷], カード: "通常", 呼び名: L("103", "A") }] });
