@@ -1326,30 +1326,39 @@ async function 確認メールの件名を読む(c: CaseCtx, n: string, 入力: 
   return { mail, 件名, 店名, 一覧のタブ, 件名の欄 };
 }
 
-/** 確認メールの件名を、受信メールの一覧の表の件名の欄で確かめる（赤枠が件名に付く）。撮ったあと表のタブを閉じる */
-async function 件名を確かめる(c: CaseCtx, r: Awaited<ReturnType<typeof 確認メールの件名を読む>>, 期待: string, 説明: string): Promise<void> {
-  try {
-    await c.expected(async () => {
-      if (r.件名の欄) await expect.soft(r.件名の欄, 説明).toHaveText(期待);
-      expect.soft(r.件名, `${説明}（メールの受け口から読んだ件名）`).toBe(期待);
-    });
-  } finally {
-    await r.一覧のタブ?.close().catch(() => undefined);
-  }
-}
 
 const 件名の注記 = (mail: string, 店名: string, 件名: string) =>
   `${メールの注記(mail)}。${共有の注記}。確認メールの件名は、アプリの作りで基本情報の店名を「[店名] 」の形で頭に付けて送るため、「[${店名}] ${件名}」として確かめた（テンプレートの件名の部分が「${件名}」）`;
 
 caseTest("IT-F08-05-037", async (c) => {
   const r = await 確認メールの件名を読む(c, "037", 共通入力, 申込者の("037"));
-  await 件名を確かめる(c, r, `[${r.店名}] F0805-JP 確認メール`, "確認メールの件名（日本語の仮会員登録のテンプレートの件名）");
+  // 表のタブは、期待結果を確かめて撮ったあとに閉じる
+  try {
+    await c.expected(async () => {
+      // 受信メールの一覧の表の件名の欄で確かめる（赤枠が件名に付く）
+      const 期待 = `[${r.店名}] F0805-JP 確認メール`;
+      if (r.件名の欄) await expect.soft(r.件名の欄, "確認メールの件名（日本語の仮会員登録のテンプレートの件名）").toHaveText(期待);
+      expect.soft(r.件名, "確認メールの件名（日本語の仮会員登録のテンプレートの件名。メールの受け口から読んだ件名）").toBe(期待);
+    });
+  } finally {
+    await r.一覧のタブ?.close().catch(() => undefined);
+  }
   note(件名の注記(r.mail, r.店名, "F0805-JP 確認メール"));
 });
 
 caseTest("IT-F08-05-038", async (c) => {
   const r = await 確認メールの件名を読む(c, "038", 英語の入力, 英語の申込者("038"));
-  await 件名を確かめる(c, r, `[${r.店名}] F0805-EN Confirmation`, "確認メールの件名（英語の仮会員登録のテンプレートの件名）");
+  // 表のタブは、期待結果を確かめて撮ったあとに閉じる
+  try {
+    await c.expected(async () => {
+      // 受信メールの一覧の表の件名の欄で確かめる（赤枠が件名に付く）
+      const 期待 = `[${r.店名}] F0805-EN Confirmation`;
+      if (r.件名の欄) await expect.soft(r.件名の欄, "確認メールの件名（英語の仮会員登録のテンプレートの件名）").toHaveText(期待);
+      expect.soft(r.件名, "確認メールの件名（英語の仮会員登録のテンプレートの件名。メールの受け口から読んだ件名）").toBe(期待);
+    });
+  } finally {
+    await r.一覧のタブ?.close().catch(() => undefined);
+  }
   note(件名の注記(r.mail, r.店名, "F0805-EN Confirmation"));
 });
 

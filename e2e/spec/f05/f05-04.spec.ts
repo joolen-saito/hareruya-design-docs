@@ -42,12 +42,6 @@ async function カートを開く(cart: NetBuyCartPage): Promise<void> {
   if (await cart.ご案内を閉じる()) note("ネット買取カートを開いたときに出た「ご案内」のモーダル（まとめて買取の案内）は、明細の行を覆うので「閉じる」で閉じてから確かめた（正本の外の補い）");
 }
 
-/** ネット買取カートの商品IDの行が1行だけで、その行の商品数の欄が 期待の数量 であること */
-async function カートの行を確かめる(cart: NetBuyCartPage, 商品ID: string, 期待の数量: string, 説明: string): Promise<void> {
-  await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
-  await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数${説明}`).toHaveValue(期待の数量);
-}
-
 /** 開始時のネット買取カートが空であること（新しいブラウザで始める） */
 async function カートを空で始める(page: Page): Promise<void> {
   await page.context().clearCookies();
@@ -273,7 +267,10 @@ function カートへ追加して確かめる(id: string, label: string, プラ�
     await step(2, async () => { await d.プラスを押す(プラス); note(`プラスを${プラス}回押したあとの商品数: ${await d.数量.inputValue()}`); });
     await step(3, async () => { const r = await d.カートに追加を押す(); note(`「カートに追加」の応答 ${r.応答}・知らせ「${r.知らせ}」`); });
     await step(4, async () => { await カートを開く(cart); });
-    await expected(async () => { await カートの行を確かめる(cart, 商品ID, 期待の数量, `（${id}）`); });
+    await expected(async () => {
+      await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
+      await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数（${id}）`).toHaveValue(期待の数量);
+    });
   };
 }
 caseTest("IT-F05-04-035", カートへ追加して確かめる("035", "〔商品ID-F0504-035〕", 1, "2"));
@@ -334,7 +331,8 @@ caseTest("IT-F05-04-037", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(手順2.知らせ, "手順2の上限超過の知らせの文").toBe(上限超過の文);
     expect.soft(手順3.知らせ, "手順3の追加失敗の知らせの文").toBe(追加失敗の文);
-    await カートの行を確かめる(cart, 商品ID, "20", "（20のまま）");
+    await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
+    await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数（20のまま）`).toHaveValue("20");
   });
 });
 
@@ -434,7 +432,8 @@ caseTest("IT-F05-04-052", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await カートを開く(cart); });
   await expected(async () => {
     expect.soft(最大, "プラスを押す間の商品数の最大（21以上にならない）").toBeLessThanOrEqual(20);
-    await カートの行を確かめる(cart, 商品ID, "20", "");
+    await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
+    await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数`).toHaveValue("20");
   });
 });
 
@@ -454,7 +453,8 @@ caseTest("IT-F05-04-053", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await カートを開く(cart); });
   await expected(async () => {
     expect.soft(最小, "マイナスを押す間の商品数の最小（0以下にならない）").toBeGreaterThanOrEqual(1);
-    await カートの行を確かめる(cart, 商品ID, "1", "");
+    await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
+    await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数`).toHaveValue("1");
   });
 });
 
@@ -473,7 +473,8 @@ caseTest("IT-F05-04-057", async ({ page, notes, step, expected }) => {
   await step(2, async () => { 追加 = await d.カートに追加を押す(); note(`「カートに追加」の応答 ${追加.応答}・知らせ「${追加.知らせ}」`); });
   await step(3, async () => { await カートを開く(cart); });
   await expected(async () => {
-    await カートの行を確かめる(cart, 商品ID, "20", "（合計ちょうど20点）");
+    await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
+    await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数（合計ちょうど20点）`).toHaveValue("20");
     expect.soft(追加.知らせ, "「カートに追加」のあとの知らせ（上限超過のダイアログでない）").not.toMatch(/までです/);
   });
 });
@@ -499,7 +500,10 @@ caseTest("IT-F05-04-058", async ({ page, notes, step, expected }) => {
     note(`2回目の「カートに追加」: 応答 ${r.応答}・知らせ「${r.知らせ}」`);
   });
   await step(4, async () => { await カートを開く(cart); });
-  await expected(async () => { await カートの行を確かめる(cart, 商品ID, "5", "（2回の追加の合計）"); });
+  await expected(async () => {
+    await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
+    await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数（2回の追加の合計）`).toHaveValue("5");
+  });
 });
 
 // ---- 059（状態ごとに買取価格が違う） ----
