@@ -179,6 +179,14 @@ export class FrontRestock {
     return this.listCard(productName).locator(".js-product-list-notify");
   }
 
+  /**
+   * 商品一覧のカードの、商品言語単位の通知ボタン（商品詳細の「まとめて入荷通知」#bulk_restock_notice と同じ単位。商品規格を持たない通知ボタン）。
+   * 一覧の .js-product-list-notify は data-productclass（商品規格ID）を持つ商品規格単位のボタン（Block/product.twig）なので数えない
+   */
+  listBulkNotify(productName: string): Locator {
+    return this.listCard(productName).locator("#bulk_restock_notice, .js-notifylist-bulk-restock, .js-product-list-notify:not([data-productclass])");
+  }
+
   // ---- マイページ ----
 
   async openNotifyList(): Promise<void> {
