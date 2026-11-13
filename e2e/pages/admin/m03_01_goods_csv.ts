@@ -62,7 +62,17 @@ function readNext(text: string, start: number, headers: string[]): { headers: st
   return { headers, rest: "" };
 }
 
-function decodeTemplate(bytes: Buffer): string[] {
+/** 読めなかった雛形の中身を、エビデンスで切り分けられるよう1行に縮めて返す（大きさ・先頭・見出しのあとの残り）。 */
+function describeBody(bytes: Buffer): string {
+  const text = new TextDecoder("utf-8").decode(bytes);
+  const sjis = (() => { try { return new TextDecoder("shift_jis", { fatal: true }).decode(bytes); } catch { return ""; } })();
+  const shown = (sjis && !text.includes("商品ID") ? sjis : text).replace(/\s+/g, " ");
+  const head = shown.slice(0, 160);
+  const nl = shown.length > 160 ? `…（全体の末尾: ${shown.slice(-200)}）` : "";
+  return `${bytes.length} バイト。先頭: ${head}${nl}`;
+}
+
+function decodeTemplate(bytes: Buffer): string[] | null {
   for (const encoding of ["utf-8", "shift_jis"]) {
     try {
       const decoded = new TextDecoder(encoding, { fatal: true }).decode(bytes);
@@ -71,7 +81,7 @@ function decodeTemplate(bytes: Buffer): string[] {
         return parsed.headers;
     } catch { /* UTF-8 でなければ画面の SJIS-win 雛形を試す */ }
   }
-  throw new Error("画面からダウンロードしたグッズ商品 CSV 雛形を読み取れない");
+  return null;
 }
 
 /** 正本どおり、管理画面の雛形を毎回ダウンロードして全列・列順を確定する。 */
@@ -97,7 +107,22 @@ export async function downloadGoodsCsvTemplate(page: Page): Promise<GoodsCsvTemp
     if (!res.ok()) throw new Error(`グッズ商品 CSV 雛形を、画面のリンク先から取れない（応答 ${res.status()}。押せなかった理由: ${(e as Error).message.split("\n")[0]}）`);
     body = await res.body();
   }
-  const headers = decodeTemplate(body);
+  // 2026-11-13 14:16〜14:24 に、雛形が「応答 200・application/octet-stream・product_goods.csv」で届いたのに読めない回が続いた（M07-03・M05-01 で約30件。
+  // 14:25 からは開発環境が応答 500 を返した）。アプリの雛形の作り（GoodsCsvController::csvTemplate）は変わっていない。
+  // 中身を残していなかったので切り分けられなかった。読めなければ同じリンク先を同じログインのまま取り直し（最大2回、間に10秒）、
+  // それでも読めなければ、届いた中身の大きさ・先頭・末尾をエラーに書いて止める（雛形を毎回画面から取ることは変えない）。
+  let headers = decodeTemplate(body);
+  const 試した: string[] = [`画面のボタン: ${describeBody(body)}`];
+  for (let k = 0; !headers && k < 2; k++) {
+    await page.waitForTimeout(10_000);
+    const href = await button.getAttribute("href");
+    if (!href) break;
+    const res = await page.request.get(href, { timeout: 60_000 });
+    body = await res.body();
+    試した.push(`取り直し${k + 1}: 応答 ${res.status()}・${res.headers()["content-type"] ?? "形式なし"}・${describeBody(body)}`);
+    if (res.ok()) headers = decodeTemplate(body);
+  }
+  if (!headers) throw new Error(`画面からダウンロードしたグッズ商品 CSV 雛形を読み取れない（${試した.join("／")}）`);
   const columns = await page.locator("table.table-striped.table-bordered:not(#csv_import_history_table) tbody tr").evaluateAll((rows) => rows.map((row) => {
     const cells = row.querySelectorAll("td");
     if (cells.length !== 2) throw new Error("グッズ商品 CSV の画面列定義を読めない");
