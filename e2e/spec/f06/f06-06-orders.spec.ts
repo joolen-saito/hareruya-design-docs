@@ -57,15 +57,23 @@ const 別添資料の注記 = "期待結果の「別添資料で対応付けら�
   + "画面は処理状態を文字の札で出すので、札の文言と地の色を、BOステータスに対応付けられた画像の文言と地の色に照らした"
   + "（地の色は、画面の札の色 橙 rgb(230,123,0)・黒 rgb(31,31,31)・灰 rgb(118,118,117) を、別添資料の画像の 橙 rgb(226,112,0)・黒 rgb(29,29,29)・灰 rgb(106,106,106) に当てた）";
 
-/** 行の処理状態を、別添資料のBOステータスの画像（文言と地の色）と照らす。BOステータスは正本の名前（購入済み など）。照らした結果の文を返す */
-async function 別添資料と照らす(h: HistoryListPage, 行: Locator, BO: string, 名前: string): Promise<string> {
+/**
+ * 行の処理状態を、別添資料のBOステータスの画像（文言と地の色）と照らすための組（BOステータスは正本の名前。購入済み など）。
+ * 呼んだ側は、札の文字を 文言 と（toHaveText）、札の地の色を 地の色 と（toHaveCSS）確かめ、結果() を注記に残す
+ */
+function 別添資料の照らし(h: HistoryListPage, 行: Locator, BO: string, 名前: string) {
   const 期待 = 別添資料[BO];
   if (!期待) throw new Error(`BOステータス「${BO}」は別添資料に無い`);
   const 札 = h.処理状態の札(行);
-  await expect.soft(札, `${名前}の処理状態が、別添資料でBOステータス「${BO}」に対応付けられた画像の文言「${期待.文言}」で表示されること`).toHaveText(期待.文言);
-  await expect.soft(札, `${名前}の処理状態の地の色が、別添資料でBOステータス「${BO}」に対応付けられた画像と同じ${期待.色}であること`).toHaveCSS("background-color", 画面の札の地の色[期待.色]);
-  const 実際 = (await 札.count()) === 0 ? "（文字の札が無い）" : `${((await 札.innerText()) ?? "").trim()}・${色の名前(await 札.evaluate((e) => getComputedStyle(e).backgroundColor))}`;
-  return `${BO}→別添資料「${期待.文言}・${期待.色}」／画面「${実際}」`;
+  return {
+    札, 文言: 期待.文言, 地の色: 画面の札の地の色[期待.色],
+    文言の項目: `${名前}の処理状態が、別添資料でBOステータス「${BO}」に対応付けられた画像の文言「${期待.文言}」で表示されること`,
+    色の項目: `${名前}の処理状態の地の色が、別添資料でBOステータス「${BO}」に対応付けられた画像と同じ${期待.色}であること`,
+    結果: async () => {
+      const 実際 = (await 札.count()) === 0 ? "（文字の札が無い）" : `${((await 札.innerText()) ?? "").trim()}・${色の名前(await 札.evaluate((e) => getComputedStyle(e).backgroundColor))}`;
+      return `${BO}→別添資料「${期待.文言}・${期待.色}」／画面「${実際}」`;
+    },
+  };
 }
 const 商品の注記 = "シード表の商品名（結合商品Aなど）の商品は作らず、注文した既存の販売中の商品の名前で確かめる（共有の商品に試験の値を足さない）";
 const 日付の注記 = "シード表の固定の値（注文ID・注文番号・会員ID）は、画面が振った値に読み替えて確かめる";
@@ -122,7 +130,10 @@ function 店頭受取の行(前半: string, パスワード: string, n: string, 
       expect.soft((await h.項目(行, "注文日")).文, "注文日").toBe(日 ?? notes.get(`〔注文日-F0606-${n}〕`));
       expect.soft((await h.項目(行, "店舗")).文, "受取店舗名").toBe(o.店名);
       expect.soft(await h.注文番号のリンク(行).innerText(), "リンクとして表示された注文番号").toBe(o.番号);
-      note("手順の注記", `処理状態: ${await 別添資料と照らす(h, 行, BO, "注文の行")}`);
+      const x = 別添資料の照らし(h, 行, BO, "注文の行");
+      await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
+      await expect.soft(x.札, x.色の項目).toHaveCSS("background-color", x.地の色);
+      note("手順の注記", `処理状態: ${await x.結果()}`);
     });
   };
 }
@@ -149,7 +160,10 @@ function オンライン店舗の行(n: string, BO: string): CaseBody {
       const link = h.注文番号のリンク(行);
       expect.soft(await link.innerText(), "リンクとして表示された注文番号").toBe(番号);
       expect.soft(await link.getAttribute("href"), "注文番号のリンク先").toContain(詳細のパス(注文(n).ID));
-      note("手順の注記", `処理状態: ${await 別添資料と照らす(h, 行, BO, "注文の行")}`);
+      const x = 別添資料の照らし(h, 行, BO, "注文の行");
+      await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
+      await expect.soft(x.札, x.色の項目).toHaveCSS("background-color", x.地の色);
+      note("手順の注記", `処理状態: ${await x.結果()}`);
     });
   };
 }
@@ -249,7 +263,12 @@ caseTest("IT-F06-06-014", async (c) => {
   });
   await expected(async () => {
     const 記録: string[] = [];
-    for (const r of 行の一覧) 記録.push(`${r.k}=${await 別添資料と照らす(h, r.行, r.BO, `注文 ${r.k}`)}`);
+    for (const r of 行の一覧) {
+      const x = 別添資料の照らし(h, r.行, r.BO, `注文 ${r.k}`);
+      await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
+      await expect.soft(x.札, x.色の項目).toHaveCSS("background-color", x.地の色);
+      記録.push(`${r.k}=${await x.結果()}`);
+    }
     note("手順の注記", `処理状態: ${記録.join(" / ")}`);
   });
 });
@@ -315,7 +334,12 @@ caseTest("IT-F06-06-027", async (c) => {
     let 前 = "", 後 = "";
     await step(1, async () => { await ログイン(c, "qf-f0606-001", "Passw0rd-QF0606"); await h.開く(); });
     // 期待結果の前半（手順2の処理状態が「入金待ち」の画像）は、手順2の画面で照らす（手順6のあとの画面では表示が変わっている）
-    await step(2, async () => { 前 = await 別添資料と照らす(h, h.行(番号), "入金待ち", "手順2の注文の行"); });
+    await step(2, async () => {
+      const x = 別添資料の照らし(h, h.行(番号), "入金待ち", "手順2の注文の行");
+      await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
+      await expect.soft(x.札, x.色の項目).toHaveCSS("background-color", x.地の色);
+      前 = await x.結果();
+    });
     await step(3, async () => {
       await loginAdmin(ap, SETUP_ADMIN);
       await edit.openByOrderNo(番号, await 本店の店名(browser));
@@ -334,7 +358,10 @@ caseTest("IT-F06-06-027", async (c) => {
     });
     await step(6, async () => { await h.開く(); });
     await expected(async () => {
-      後 = await 別添資料と照らす(h, h.行(番号), "入金済み", "手順6の注文の行");
+      const x = 別添資料の照らし(h, h.行(番号), "入金済み", "手順6の注文の行");
+      await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
+      await expect.soft(x.札, x.色の項目).toHaveCSS("background-color", x.地の色);
+      後 = await x.結果();
       note("手順の注記", `処理状態: 手順2 ${前} ／ 手順6 ${後}`);
     });
   } finally {
