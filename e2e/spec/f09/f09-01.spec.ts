@@ -34,10 +34,16 @@ caseTest("IT-F09-01-001", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F09-01-002", async ({ page, step, expected }) => {
+caseTest("IT-F09-01-002", async ({ page, step, expected, capture }) => {
   const top = new DeckTopPage(page);
   await step(1, async () => { await top.開く(); });
   await expected(async () => {
+    // 区画が「無いこと」を画像で示すため、メタゲームの区画の並びを全部写す（確かめる前に撮る。確かめた区画の印は最後の画像に付く）
+    const 写した = await top.区画の並びを全部写す(capture);
+    note(写した.枚数 > 0
+      ? `メタゲームの区画の並びが縦に長いので、画面の高さを ${写した.高さ}px に広げ、上から順に ${写した.枚数} 枚に分けて撮った`
+      : `メタゲームの区画の並びが全部写るよう、画面の高さを ${写した.高さ}px に広げて撮った`);
+    note(`デッキ検索TOPのメタゲームの区画（上から順）: ${(await top.区画のフォーマット名()).join("、")}`);
     // 比べる相手として、ランキング表示の対象の F1 の区画が出ていること（画面の組み立てが済んでいる）も確かめる
     await expect.soft(top.区画(N("002", "F1")), "ランキング表示の対象のフォーマットF0901-002-F1の区画（比べる相手）").toHaveCount(1);
     await expect.soft(top.区画(N("002", "F2")), "ランキング表示の対象でないフォーマットF0901-002-F2の区画").toHaveCount(0);
@@ -479,6 +485,8 @@ caseTest("IT-F09-01-043", async ({ page, step, expected }) => {
     await modal.クリアする();
   });
   await expected(async () => {
+    // 10項目すべての入力欄が画像に写るよう、モーダルの上から下までが入る高さに画面を広げて撮る
+    note(`期待結果の画像は、モーダルの入力欄が上から下まで写るよう、画面の高さを ${await modal.全体が写るように広げる()}px に広げて撮った`);
     const s = await modal.入力欄の状態();
     expect.soft(s.選ばれたフォーマット, "フォーマットの選ばれた数").toBe(0);
     expect.soft(s.アーキタイプ, "アーキタイプ（選んだ値）").toBe("");

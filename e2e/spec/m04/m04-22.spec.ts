@@ -26,7 +26,7 @@ import { numberOf, StockHistoryPage } from "../../pages/admin/m04_17_stock_histo
 import {
   CsvRegisterModal, errorAlerts, FILE_EMPTY_TEXT, MOVE_TRANSFER_LIST_PATH, onMoveTransferList, pageMessages, pathAndTailId, Zone,
 } from "../../pages/admin/m04_22_csv_register";
-import { CsvModalKind, csvModal, openMoveTransferList, pressCsvRegisterButton } from "../../pages/admin/m04_22_move_transfer_csv";
+import { CsvModalKind, csvModal, openMoveTransferList, pressCsvRegisterButton, waitModalSettled } from "../../pages/admin/m04_22_move_transfer_csv";
 import { chooseHistoryShopAndSource } from "../../pages/admin/m04_23_split_join_csv";
 import { APPROVER_A, APPROVER_B, APPROVER_Z, M0422_EDIT, M0422_VIEW, m0422Case, M0422CaseData, m0422Master, RD_OP } from "../../seeds/m04-22";
 
@@ -52,6 +52,8 @@ function opensModal(kind: CsvModalKind): CaseBody {
       // 手順のあとの画像は押したあとの画面なので、押す前の確かめはここで撮る
       await capture("ボタンを押す前");
       await pressCsvRegisterButton(page, kind);
+      // 手順2の画像を、モーダルが開き切った画面で撮る（開く途中の半透明のまま写っていた。2026-11-14）
+      await waitModalSettled(modal);
     });
     await expected(async () => {
       await expect(modal, `${kind}モーダルが表示される`).toBeVisible();
