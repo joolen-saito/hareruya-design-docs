@@ -232,6 +232,14 @@ export class InventoryPlanEditPage {
 
   async name(): Promise<string> { return this.form.locator("#admin_stock_inventory_plan_name").inputValue(); }
   async memo(): Promise<string> { return this.form.locator("#admin_stock_inventory_plan_memo").inputValue(); }
+  /** 撮影のために、備考の欄（複数行の入力欄）を、入っている文字が全部見える高さに広げる（値は変えない。長い備考が欄の中で切れて写らないように） */
+  async 備考の欄を全文が見える高さに広げる(): Promise<void> {
+    await this.form.locator("#admin_stock_inventory_plan_memo").evaluate((el) => {
+      const t = el as HTMLTextAreaElement;
+      t.style.setProperty("height", `${t.scrollHeight + 4}px`, "important");
+      t.style.setProperty("max-height", "none", "important");
+    }).catch(() => undefined);
+  }
 
   /** 「店舗」「在庫区分」などラベルと値だけの行の値 */
   async labeled(label: string): Promise<string> {

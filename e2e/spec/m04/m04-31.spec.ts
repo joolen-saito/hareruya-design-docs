@@ -214,6 +214,9 @@ caseTest("IT-M04-31-027", async ({ page, step, expected }) => {
     const edit = new InventoryPlanEditPage(page);
     expect.soft(edit.planIdInUrl(), "棚卸計画編集画面へ遷移する").not.toBeNull();
     expect.soft(await headings(page), "棚卸計画編集画面の見出し").toContain("棚卸計画編集");
+    // 備考の1024文字が画像で読めるよう、備考の欄を全文が見える高さに広げてから撮る（棚卸名の欄は1行の入力欄で、255文字は欄の幅で切れる。文字数は帯に書く）
+    await edit.備考の欄を全文が見える高さに広げる();
+    note("期待結果の画像は、備考の欄を、入っている1024文字が全部見える高さに広げて撮った（値は変えていない）");
     const shownName = await edit.name();
     const shownMemo = await edit.memo();
     expect.soft(shownName, `棚卸名が入力した255文字と一致（表示 ${shownName.length} 文字）`).toBe(name);
