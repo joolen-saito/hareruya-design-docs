@@ -111,6 +111,30 @@ export class NetBuyDetailPage {
     return { 応答: r.status(), 知らせ };
   }
   get 知らせ(): Locator { return this.page.locator("#hareruya-app-cart-popup"); }
+  /** 「カートに追加」のあとに出ている知らせ（画面共通の知らせ）。出ていなければ0件 */
+  get 出ている知らせ(): Locator { return this.page.locator("#hareruya-app-cart-popup.is-visible"); }
+  /**
+   * 文を含む、画面の上に開いたダイアログ（モーダル）。ダイアログ・モーダルの作り（role が dialog・alertdialog、aria-modal、開いた dialog 要素、
+   * 開いたモーダル）のうち見えているもの。画面共通の知らせ（役割が「状態の知らせ」の帯）は含めない
+   */
+  開いたダイアログ(文: string): Locator {
+    return this.page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible, [aria-modal="true"]:visible, dialog[open], .modal.show:visible').filter({ hasText: 文 });
+  }
+  /**
+   * 知らせと「カートに追加」ボタンの、画面の上の間（ピクセル。重なっていれば0）。横・縦それぞれの離れ方と、両方の位置を返す。
+   * 知らせかボタンが見えていなければ undefined
+   */
+  async 知らせとカートに追加の間(): Promise<{ 横: number; 縦: number; 知らせ: string; ボタン: string } | undefined> {
+    const a = await this.出ている知らせ.boundingBox().catch(() => null);
+    const b = await this.カートに追加ボタン.boundingBox().catch(() => null);
+    if (!a || !b) return undefined;
+    const gap = (s1: number, e1: number, s2: number, e2: number) => Math.max(0, s2 - e1, s1 - e2);
+    const 位置 = (r: { x: number; y: number; width: number; height: number }) => `左 ${Math.round(r.x)}・上 ${Math.round(r.y)}・幅 ${Math.round(r.width)}・高さ ${Math.round(r.height)}`;
+    return {
+      横: Math.round(gap(a.x, a.x + a.width, b.x, b.x + b.width)), 縦: Math.round(gap(a.y, a.y + a.height, b.y, b.y + b.height)),
+      知らせ: 位置(a), ボタン: 位置(b),
+    };
+  }
   /** 「カートに追加」の規格の指定（data-productclass）を空にする（開発者ツールでの書き換えの代わり） */
   async カートに追加の規格の指定を空にする(): Promise<void> {
     await this.カートに追加ボタン.evaluate((b) => { b.setAttribute("data-productclass", ""); (window as unknown as { jQuery?: (e: Element) => { removeData: (k: string) => void } }).jQuery?.(b).removeData("productclass"); });
@@ -205,6 +229,21 @@ export class NetBuyCartPage {
   行(商品ID: string): Locator {
     return this.page.locator(".purchase-cart__line").filter({ has: this.page.locator(`a.p-hareruya-cart-item__name[href*="/purchase/detail/${商品ID}?"]`) });
   }
+  /**
+   * カートを開いたときに出る「ご案内」のモーダル（まとめて買取の案内。明細があり、まとめて買取が無いとき読み込み後に開く）を閉じる。
+   * 開いたままだと明細の行（商品名・商品数）を覆い、エビデンスで読めない。出ていなければ何もしない。閉じたかを返す
+   */
+  async ご案内を閉じる(): Promise<boolean> {
+    const modal = this.page.locator("#purchase-cart-alert-modal");
+    const shown = await modal.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
+    if (shown) {
+      await modal.locator("button[data-js-modal-close]").last().click();
+      await expect(modal, "ご案内のモーダルが閉じる").toBeHidden();
+    }
+    return shown;
+  }
+  /** 商品IDの商品の行の商品数の欄 */
+  数量欄(商品ID: string): Locator { return this.行(商品ID).locator(".qty-input"); }
   /** 商品IDの商品の行ごとの数量（行の並び順） */
   async 数量(商品ID: string): Promise<string[]> {
     const out: string[] = [];
