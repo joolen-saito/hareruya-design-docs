@@ -128,7 +128,10 @@ async function 試験商品を作る(browser: Browser, seedId: string, defs: 商
     page.setDefaultTimeout(60_000);
     return 索引の商品を作る(page, defs.map((d) => ({
       記号: d.記号, 商品コード: rc(d.商品コード), 商品名: rc(d.商品名), 基準価格: "100", 販売価格: "100", 買取価格: "10", カードセットID: d.カードセットID,
-    })), seedId, `${seedId.toLowerCase()}-${Date.now()}.csv`, issue);
+    })), seedId, `${seedId.toLowerCase()}-${Date.now()}.csv`, issue,
+    // シード表は商品カテゴリ(ID)をサプライ・グッズのカテゴリIDと定める。既定の「単体カード配下」（開発環境ではセットの下の「シングルカード」）は
+    // グッズ商品CSV登録が受け付ける範囲の外で、取込が「商品カテゴリ(ID)の値が異常です」で止まった（2026-11-14 の 004〜008・062。F05-01 と同じ原因）
+    { カードのカテゴリ: "サプライ・グッズ" });
   });
   await 在庫を増減して承認する(browser, seedId, made.map((m) => ({ 商品コード: m.商品コード, 数: 10, 区分: "入庫/その他" as const, 承認後の在庫: 10 })), issue);
   issue(`商品 ${made.map((m) => `${m.商品名}（${m.商品コード}・商品ID ${m.商品ID}）`).join("、")} を、カードセットの詳細情報を持つカードを指定して作り、在庫10を入れた（在庫編集とその承認）`);
