@@ -432,6 +432,17 @@ export function takeMarks(sceneName: string, info: TestInfo): ShotMarks | undefi
   return out;
 }
 
+/**
+ * 別のブラウザセッションの画面（ケースの画面と別のセッション。lib/evidence_other.ts）を撮るときに、その画面の要素を確かめた印だけを受け取る（足した部品）。
+ * ほかの画面の印・値の確かめ・ダイアログは残す（ケースの画面の次の撮影で書く）。ケースの画面の撮影（takeMarks）のふるまいは変えない。
+ */
+export function takeMarksOfPage(page: Page, sceneName: string, info: TestInfo): ShotMarks | undefined {
+  if (!ANNOTATE) return undefined;
+  const mine = marks.filter((m) => m.target.kind !== "value" && m.target.page === page);
+  marks = marks.filter((m) => !mine.includes(m));
+  return { marks: mine, dialogs: [], scene: sceneName, sceneText: sceneTextOf(sceneName, info) };
+}
+
 type StepLike = { category?: string; title?: string; error?: { message?: string }; endWallTime?: number; steps?: StepLike[] };
 const reportedSteps = new WeakSet<object>();
 

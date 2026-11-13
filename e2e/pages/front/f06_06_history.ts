@@ -76,6 +76,10 @@ export class HistoryListPage {
     const 文 = ((await dd.innerText()) ?? "").replace(/\s+/g, " ").trim();
     return { 表示: 文 !== "" || 画像.length > 0, 文, 画像 };
   }
+  /** 行の処理状態の表示（文字の札）。札の文字と地の色を、別添資料の表示画像（文言と地の色）と照らすのに使う */
+  処理状態の札(行: Locator): Locator {
+    return 行.locator(".p-hareruya-history-list__order-info-row").filter({ has: this.page.locator("dt", { hasText: "処理状態" }) }).locator("dd .c-hareruya-label--status").first();
+  }
   /** 行の「注文番号」のリンク */
   注文番号のリンク(行: Locator): Locator { return 行.locator("a.c-hareruya-link").first(); }
   /** 行の処理状態のリンク */
