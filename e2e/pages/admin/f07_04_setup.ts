@@ -4,7 +4,7 @@
  * - 大会（イベント）と日程は、イベント登録画面と、イベント編集画面の「日程追加」で作る。
  * - 選手IDは、イベント申込登録画面のプレイヤー検索の結果一覧のID列から読む（申込の登録をしないときは、読んだら画面を閉じる）。
  */
-import { Browser, Page, expect } from "@playwright/test";
+import { Browser, Locator, Page, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { hideDebugToolbar, adminUrl } from "../../lib/session";
 import { rc, RUN_MARK } from "../../lib/run_marker";
@@ -191,6 +191,15 @@ export async function 申込を検索する(page: Page, イベント名: string,
   }
   return { 件数, 行 };
 }
+
+/** イベント申込一覧の検索結果の件数の文（「検索結果：1件が該当しました」） */
+export function 申込一覧の件数の文(page: Page): Locator { return page.locator("span.fw-bold", { hasText: "検索結果：" }).first(); }
+/** イベント申込一覧の検索結果の申込の行（申込を検索する と同じく、欄が5つ以上ある行） */
+export function 申込一覧の行(page: Page): Locator { return page.locator("table tbody tr:has(> td:nth-child(5))"); }
+/** 申込の行のイベント名の欄 */
+export function 申込の行のイベント名の欄(行: Locator): Locator { return 行.locator("td").nth(3); }
+/** 申込の行の申込IDの欄 */
+export function 申込の行の申込IDの欄(行: Locator): Locator { return 行.locator("td").nth(1); }
 
 /** 検索結果の行のプレイヤー名のリンクを押して、イベント申込詳細・編集画面を開く */
 export async function 申込詳細を開く(page: Page, 申込ID: string): Promise<void> {
