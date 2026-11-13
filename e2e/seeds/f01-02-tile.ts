@@ -5,7 +5,7 @@
  * 支店トップページ管理で上段右にそのタグのタイル（属性「その他」）・残り3区画にピックアップ商品を設定する。
  * タグの名称・商品コード・商品名は決め打ちの識別の値なので、実行ごとの印を付ける（rc）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
@@ -65,6 +65,11 @@ const SALE_TAG_ID = "8"; // 「固定のセールタグ」: 手元のDBでは名
 async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void }, 投入方法: string, ピックアップのみ = false): Promise<void> {
   const 定め = new Set([...投入方法.matchAll(/〔[^〕]+〕/g)].map((m) => m[0]));
   const issue = (m: string) => reportSeedIssue(seedId, m);
+  // 商品を画面で1件ずつ作り（カードの指定・タグ・在庫の入庫と承認）、1件に1分ほどかかる。週間販売数の連番（31件。007・008）は
+  // ケースの時間の上限（開発環境の流しでは30分）に収まらず、シードの途中で時間切れになった（2026-11-13）。商品の数に応じて上限を延ばす
+  if (defs.length > 10) {
+    try { test.setTimeout(Math.max(test.info().timeout, 20 * 60_000 + defs.length * 2 * 60_000)); } catch { /* テストの外（シードの道具）では延ばさない */ }
+  }
   const 支店ID = await withAdminSession(browser, SETUP_ADMIN, (page) => 支店を用意する(page, n, issue));
   notes.set(`〔支店ID-F0102-${n.replace(/^CB/, "")}〕`, 支店ID);
   const 管 = await 試験支店の決まった管理者(browser);
