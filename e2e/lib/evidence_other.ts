@@ -12,6 +12,7 @@
  */
 import { Page, test } from "@playwright/test";
 import { EVIDENCE_PREFIX } from "./evidence";
+import { finishShot, prepareShot, Prepared, takeMarksOfPage } from "./annotate";
 
 export { scene } from "./evidence";
 
@@ -43,6 +44,52 @@ export async function 別のブラウザの画面を撮る(p: Page, 場面: stri
     await p.screenshot({ path: file, fullPage: full, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
     await info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
     await info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
+  } catch (e) {
+    await info.attach(`${name}:撮れなかった`, { body: (e as Error).message.split("\n")[0], contentType: "text/plain" }).catch(() => {});
+  }
+}
+
+/**
+ * 別のブラウザセッションの画面を、その画面の要素を確かめた印（赤い枠と「期待結果：…」）と、手順の文・URL の帯を付けて撮る（足した部品）。
+ * 印になるのは、その画面の要素（Locator）を直接確かめたもの（toHaveText・toBeVisible など）だけ。値の確かめ・ほかの画面の印はケースの画面に残る。
+ * 撮れても撮れなくても合否は変えない。
+ */
+export async function 別のブラウザの画面を印つきで撮る(p: Page, 場面: string): Promise<void> {
+  if (MODE === "off") return;
+  const info = test.info();
+  const name = `${EVIDENCE_PREFIX}${場面}`;
+  const sm = takeMarksOfPage(p, 場面, info);
+  if (p.isClosed() || p.url() === "about:blank") {
+    await info.attach(`${name}:撮れなかった`, { body: "別のブラウザの画面が開いていない", contentType: "text/plain" }).catch(() => {});
+    return;
+  }
+  seq += 1;
+  const file = info.outputPath(`evidence-other-${String(seq).padStart(3, "0")}.${FORMAT}`);
+  try {
+    const height = await Promise.race([
+      p.evaluate(() => Math.max(document.documentElement?.scrollHeight ?? 0, document.body?.scrollHeight ?? 0)).catch(() => Number.POSITIVE_INFINITY),
+      new Promise<undefined>((r) => setTimeout(() => r(undefined), 5_000)),
+    ]);
+    if (height === undefined) {
+      await info.attach(`${name}:撮れなかった`, { body: "画面が応答しない（ブラウザの確認ダイアログが開いている など）", contentType: "text/plain" }).catch(() => {});
+      return;
+    }
+    let full = MODE === "full" && height <= MAX_HEIGHT;
+    let pr: Prepared | undefined;
+    let shot = false;
+    let 注記: string | undefined;
+    try {
+      pr = sm ? await prepareShot(p, sm, true, full) : undefined;
+      if (pr?.refuse) throw new Error(pr.refuse);
+      if (pr) full = pr.full;
+      await p.screenshot({ path: file, fullPage: full || !!pr?.clip, clip: pr?.clip, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
+      shot = true;
+    } finally {
+      if (pr) 注記 = await finishShot(pr, shot ? file : undefined, FORMAT);
+    }
+    await info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
+    await info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
+    if (注記) await info.attach(`${name}:注記`, { body: 注記, contentType: "text/plain" });
   } catch (e) {
     await info.attach(`${name}:撮れなかった`, { body: (e as Error).message.split("\n")[0], contentType: "text/plain" }).catch(() => {});
   }

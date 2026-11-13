@@ -210,6 +210,12 @@ export class OrderEditPage {
     await this.page.waitForLoadState("load");
     await expect(this.status, "開き直した受注情報編集画面の変更後のステータス").toBeVisible();
   }
+  /** 受注情報編集画面の「現在のステータス」の表示（見出しの右の値）。画面に出ている値を確かめるときに使う */
+  get 現在のステータスの欄(): Locator {
+    return this.page.locator('div.row:has(> div.col-3[title="現在のステータス"]) > div.col').first();
+  }
+  /** 保存のあとの成功の知らせ（画面上部の帯） */
+  get 保存の知らせ(): Locator { return this.page.locator(".alert-success").first(); }
   async 現在のステータス(): Promise<string> {
     return ((await this.status.locator("option:checked").first().textContent()) ?? "").trim();
   }
