@@ -115,26 +115,32 @@ export async function カート用商品を作る(browser: Browser, seedId: stri
 /**
  * 印つき（実行の印を含む商品コード）の商品の在庫を0にする。シード表の「在庫変更CSV登録で出庫（在庫増減数=-1）→ 承認」の代わり
  * （カートへ入れたあとに在庫を0にする作業。在庫の出庫を承認する画面の流れは、承認一覧の絞り込みが複雑になるので DB で書く）。
- * 対象はこの実行で作った商品の規格（規格ID）の、在庫を入れた店舗（店舗ID）の在庫の行だけ（1行）。
+ * 対象はこの実行で作った商品の規格（規格ID）の、在庫を入れた店舗（店舗ID）の在庫の行だけ（在庫区分 EC-CUBE・スマレジの2行まで）。
  * 在庫の行は店舗ごとにあるので、規格だけで絞ると全店舗の行（2026-11-13 の開発環境で 268 行）になり、上限で止まっていた（IT-F02-03-053）。
+ * 店舗・規格で絞っても、在庫区分（stock_location_id。アプリ origin/develop: Entity/ProductStock.php の STOCK_LOCATION_ECCUBE=1・
+ * STOCK_LOCATION_SMAREGI=2）ごとに行があり、2行で上限1に当たった（2026-11-13 12:53）。在庫を入れたのは EC-CUBE の行だが、
+ * 「在庫なし」にするのが目的なので、その店舗・規格の行をすべて（在庫区分の数＝2行まで）0にする。EC-CUBE の行があることは先に確かめる。
  * 確かめの SELECT は、書き換える在庫の行と商品コードを返し、どの行も印を含むこと。
  */
 export function 印つきの商品の在庫を0にする(商品: 作った商品, 店舗ID: string, issue: Issue, what: string): void {
+  const 在庫区分の数 = 2;
   const n = writeTestData({
     理由: `${what}: カートへ入れたあとに、この実行で作った商品の在庫（店舗ID ${店舗ID}・規格ID ${商品.規格ID}）を0にする`,
     sql: `update dtb_product_stock set stock = 0
            where base_info_id = $1::int
              and product_class_id = (select id from dtb_product_class where id = $2::int and product_code = $3)`,
     params: [店舗ID, 商品.規格ID, 商品.商品コード],
-    対象の確かめ: `select ps.id, ps.base_info_id, pc.product_code, p.name
+    // 在庫を入れた EC-CUBE の在庫区分の行がある規格・店舗であること（行が無ければ確かめの行が空で書かない）
+    対象の確かめ: `select ps.id, ps.base_info_id, ps.stock_location_id, pc.product_code, p.name
                     from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id join dtb_product p on p.id = pc.product_id
-                   where ps.base_info_id = $1::int and pc.id = $2::int and pc.product_code = $3`,
+                   where ps.base_info_id = $1::int and pc.id = $2::int and pc.product_code = $3
+                     and exists (select 1 from dtb_product_stock e where e.base_info_id = $1::int and e.product_class_id = pc.id and e.stock_location_id = 1)`,
     確かめのparams: [店舗ID, 商品.規格ID, 商品.商品コード],
     印: RUN_MARK,
-    最大行数: 1,
+    最大行数: 在庫区分の数,
   });
-  if (n !== 1) throw new Error(`${what}: 在庫を0にした行が ${n} 行（店舗ID ${店舗ID}・規格ID ${商品.規格ID} の在庫の行が1行のはず）`);
-  issue(`${what}: DBで、この実行で作った商品 ${商品.商品コード}（規格ID ${商品.規格ID}）の店舗ID ${店舗ID} の在庫の行 ${n} 行の在庫数を0にした（シード表は在庫変更CSVの出庫＝-1の承認。在庫を0にするだけなので DB の書き込みで代えた）`);
+  if (n < 1) throw new Error(`${what}: 在庫を0にした行が無い（店舗ID ${店舗ID}・規格ID ${商品.規格ID} の在庫の行があるはず）`);
+  issue(`${what}: DBで、この実行で作った商品 ${商品.商品コード}（規格ID ${商品.規格ID}）の店舗ID ${店舗ID} の在庫の行 ${n} 行（在庫区分ごとの行。在庫を入れたのは EC-CUBE の行）の在庫数を0にした（シード表は在庫変更CSVの出庫＝-1の承認。在庫を0にするだけなので DB の書き込みで代えた）`);
 }
 
 /** 商品マスター（検索入力）のカードセットの選択肢＝カードセット管理に登録されたカードセットの名前（読むだけ） */

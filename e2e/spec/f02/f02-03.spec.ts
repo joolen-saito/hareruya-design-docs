@@ -512,7 +512,7 @@ caseTest("IT-F02-03-030", async ({ page, step, expected }) => {
   const n = new BranchNavPage(page);
   await カートのブラウザにする(page, "S-F02-03-CART-BASE");
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
-  await step(2, async () => { await n.押して遷移する(n.カートのリンク()); });
+  await step(2, async () => { await n.カートのリンクを押して遷移する(); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "移った先の画面（カート）").toMatch(/\/cart\/?$/);
   });

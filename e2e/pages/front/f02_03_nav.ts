@@ -153,6 +153,18 @@ export class BranchNavPage {
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
+  /**
+   * ヘッダのカートのリンク（[data-cart-toggle]）を押して、カート画面へ移る。
+   * 2026-11-13 の IT-F02-03-030（開発環境で3回続けて）: リンクの真ん中を押せた（Playwright の記録は「click action done」）のに、
+   * /cart への要求が出ず 60 秒待って止まった。リンクはマウスが乗るとカートの商品一覧（ドロップダウン）を開く（PC 幅。アプリ
+   * hareruya-main.js・Block/js/header_cart_js.twig の mouseenter）。押す操作の中でマウスが乗った瞬間に一覧が開き、押す位置の前に
+   * 一覧の吹き出し（:before の三角）などが重なると、押した先がリンクでなくなる。人と同じく、先にマウスを乗せて一覧が開き切ってから押す
+   * （開いたあとなら、Playwright が押す前に「押す位置にリンクがあるか」を確かめ、重なっていればその旨で止まる）。
+   */
+  async カートのリンクを押して遷移する(): Promise<void> {
+    await this.カートを開く();
+    await this.押して遷移する(this.カートのリンク());
+  }
   /** 新しいタブで開くリンクを押し、開いたタブを返す */
   async 押して新しいタブを開く(l: Locator): Promise<Page> {
     const [p] = await Promise.all([this.page.context().waitForEvent("page", { timeout: T }), l.click({ timeout: T })]);
