@@ -132,7 +132,8 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
       カードセットID: p.カード === false ? null : sets.get(p.ずれ ?? 0)!, カードの組: p.組, NM以外の状態: p.SP ? "SP" : undefined,
       高額商品コード: p.高額 ? `F0501HP-${k.caseNo}` : undefined,
     }));
-    made = await 索引の商品を作る(page, defs, k.seedId, `${k.seedId.toLowerCase()}-${RUN_MARK}.csv`, issue);
+    // カードの商品のカテゴリは、グッズ商品CSV登録が受け付ける範囲から選ぶ（セットの下の「シングルカード」は「商品カテゴリ(ID)の値が異常」で止まった。2026-11-13〜14）
+    made = await 索引の商品を作る(page, defs, k.seedId, `${k.seedId.toLowerCase()}-${RUN_MARK}.csv`, issue, { カードのカテゴリ: "グッズCSVが受け付ける" });
     // 優先表示商品（011）
     for (const pr of k.優先 ?? []) {
       const tag = new TagPage(page);

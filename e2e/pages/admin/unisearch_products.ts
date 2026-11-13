@@ -10,7 +10,7 @@
 import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { expectSaved } from "./common";
-import { F0504カードを登録する, 単体カード配下のカテゴリID, 商品規格を削除する } from "./f05_04_products";
+import { F0504カードを登録する, グッズCSVが受け付けるカードのカテゴリID, 単体カード配下のカテゴリID, 商品規格を削除する } from "./f05_04_products";
 import { 言語IDの一覧, 規格を足す } from "./f03_02_seed_ops";
 import { savePublishedClass } from "./f03_07_restock";
 import { registerGoodsCsv } from "./m03_01_goods_register";
@@ -93,7 +93,10 @@ const CARD_NO_BASE = String(Date.now()).slice(-8);
  * 2. グッズ商品CSV登録でまとめて取り込む（カードの商品は「シングルカード」配下の先頭のカテゴリ、カード以外は「サプライ・グッズ」）
  * 3. 商品ごとに、カードの指定（商品名は入れ直す）→ 取り込みで作られた規格を公開（高額商品コード）、NM以外の状態なら規格を足して NM の規格を削除する
  */
-export async function 索引の商品を作る(page: Page, defs: 索引の商品の定義[], what: string, fileName: string, issue: Issue): Promise<作った索引の商品[]> {
+export async function 索引の商品を作る(page: Page, defs: 索引の商品の定義[], what: string, fileName: string, issue: Issue, opts: {
+  /** カードの商品の商品カテゴリ(ID)を、グッズ商品CSV登録が受け付ける範囲（ID 2・4・5 とその子孫）の「シングルカード」から選ぶ（既定は「単体カード配下のカテゴリID」） */
+  カードのカテゴリ?: "グッズCSVが受け付ける";
+} = {}): Promise<作った索引の商品[]> {
   const langs = defs.some((d) => d.言語) ? await 言語IDの一覧(page) : new Map<string, string>();
   const cards = new Map<string, { カード名: string; 詳細ID: string; カードID: string }>();
   for (const d of defs) {
@@ -108,7 +111,16 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
     cards.set(key, { カード名, 詳細ID: r.カード詳細IDs[0], カードID: r.カードID });
   }
   const goodsCat = await readGoodsRootCategoryId(page);
-  const cardCat = defs.some((d) => d.カードセットID) ? (await 単体カード配下のカテゴリID(page)).id : goodsCat;
+  let cardCat = goodsCat;
+  if (defs.some((d) => d.カードセットID)) {
+    if (opts.カードのカテゴリ === "グッズCSVが受け付ける") {
+      const c = await グッズCSVが受け付けるカードのカテゴリID(page);
+      cardCat = c.id;
+      issue(`${what}: カードの商品の商品カテゴリ(ID)は、グッズ商品CSV登録が受け付ける範囲（ID 2・4・5 とその子孫）の「${c.名称}」（ID ${c.id}）にした`);
+    } else {
+      cardCat = (await 単体カード配下のカテゴリID(page)).id;
+    }
+  }
   await registerGoodsCsv(page, {
     what: `${what}: グッズ商品CSV登録`, fileName, categoryId: goodsCat,
     common: { "地域別販売制限": "0", "スマレジ連携フラグ": "0", "原価単価": "10" },

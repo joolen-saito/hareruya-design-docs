@@ -264,6 +264,42 @@ export async function 単体カード配下のカテゴリID(page: Page): Promis
   return { id: rows[0].id, 名称: rows[0].nameJp };
 }
 
+/**
+ * グッズ商品CSV登録が「商品カテゴリ(ID)」に受け付ける範囲（アプリの決め打ちのカテゴリID 2・4・5 とその子孫。
+ * Service/Csv/Importer/Event/ProductGoodsImportHandler.php の初期化）の中で、名称（日）が「シングルカード」のカテゴリ。無ければ 2・4・5 のうち最初にあるもの。
+ * 開発環境のカテゴリIDは本番と同じで、2 は「スタンダード」・4 は「モダン」・5 は「レガシー」（Entity/Category.php の NAV_ の定数）。
+ * 「単体カード配下のカテゴリID」が返す、セットの下の「シングルカード」（例: コマンダーの下）は範囲の外で、取込が
+ * 「商品カテゴリ(ID)の値が異常です」で止まった（2026-11-13〜14 の F05-01 の21件）。読むだけ。カテゴリは書き換えない。
+ */
+export async function グッズCSVが受け付けるカードのカテゴリID(page: Page): Promise<{ id: string; 名称: string }> {
+  const 根 = ["2", "4", "5"];
+  const search = new ProductSearchPage(page);
+  await search.open();
+  const opts = await page.locator("select#admin_search_product_category_id option").evaluateAll((os) =>
+    os.map((o) => ({ value: (o as HTMLOptionElement).value, label: o.textContent ?? "" })));
+  const depth = (label: string): number => (/^[\s　]*/.exec(label)?.[0].length ?? 0);
+  /** 選択肢 i の自身と祖先（字下げの浅い前の選択肢をたどる） */
+  const 系統 = (i: number): { value: string; label: string }[] => {
+    const out = [opts[i]];
+    let d = depth(opts[i].label);
+    for (let j = i - 1; j >= 0 && d > 0; j--) {
+      const dj = depth(opts[j].label);
+      if (/^\d+$/.test(opts[j].value) && dj < d) { out.push(opts[j]); d = dj; }
+    }
+    return out;
+  };
+  for (let i = 0; i < opts.length; i++) {
+    if (!/^\d+$/.test(opts[i].value) || opts[i].label.trim() !== "シングルカード") continue;
+    const line = 系統(i);
+    if (line.some((o) => 根.includes(o.value))) return { id: opts[i].value, 名称: line.map((o) => o.label.trim()).reverse().join("＞") };
+  }
+  for (const r of 根) {
+    const o = opts.find((x) => x.value === r);
+    if (o) return { id: r, 名称: o.label.trim() };
+  }
+  throw new Error(`グッズ商品CSV登録が受け付けるカテゴリ（ID ${根.join("・")} とその子孫）が、商品マスターの検索欄のカテゴリの選択肢に無い`);
+}
+
 /** 同じ流し（同じプロセス）で一度読んだ割引率を使い回す。割引率の選択肢（MtbDiscount の id 順）は流しの間に変わらない */
 let 割引率の控え: { id: string; 名称: string } | null = null;
 
