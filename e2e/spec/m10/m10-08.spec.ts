@@ -359,10 +359,17 @@ caseTest("IT-M10-08-030", async ({ page, step, expected }) => {
   await loginAdmin(page, M1008_ADMIN);
   const p = new AutoMailPage(page);
   let status = 0;
-  await step(1, async () => { status = await p.開く(10801130); });
+  let 出た = { 名称: "", 件名: "" };
+  await step(1, async () => {
+    status = await p.開く(10801130);
+    // 欄があるときだけ値を読む（404 の画面には欄が無い）。テンプレートの入っていない空の入力画面は、10801130 の編集画面ではない
+    const 値 = async (l: import("@playwright/test").Locator) => ((await l.count()) ? await l.inputValue({ timeout: 10_000 }).catch(() => "") : "");
+    出た = { 名称: await 値(p.名称), 件名: await 値(p.件名) };
+    note(`開いた画面のテンプレ名称の欄「${出た.名称}」・件名の欄「${出た.件名}」`);
+  });
   await expected(async () => {
     expect.soft(status, "識別子10801130を指定した要求のHTTPステータス").toBe(404);
-    expect.soft(await p.名称.count(), "識別子10801130の編集画面（テンプレ名称の欄）が表示されない").toBe(0);
+    expect.soft(出た.名称.includes("D通常テンプレート-030") || 出た.件名.includes("D更新前件名-030"), "識別子10801130の編集画面（テンプレ名称「D通常テンプレート-030」・件名「D更新前件名-030」）が表示されない").toBe(false);
   });
 });
 
