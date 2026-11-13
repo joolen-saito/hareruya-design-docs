@@ -20,6 +20,7 @@ import { adminUrl, withAdminSession } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { F04大阪承認者, F04大阪登録者, 大阪の管理者を用意する, 大阪の店名, 本店の店名 } from "./f04_setup";
 import { registerGoodsCsv } from "./m03_01_goods_register";
+import { 商品のカテゴリを付け替える } from "./a17_05_setup";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId, readLanguageIds } from "./m03_23_seed_products";
 import { searchStockByCode } from "./m04_02_rc_stock";
 import { assignCardOnProductEdit } from "./product_card_assign";
@@ -169,6 +170,11 @@ export type 索引の商品 = {
   価格?: string;
   /** 商品カテゴリ(ID)（省略はサプライ・グッズ） */
   カテゴリID?: string;
+  /**
+   * 取り込んだあと、商品登録編集で商品カテゴリをこのカテゴリだけに付け替える（グッズ商品CSV登録が受け付けない、サプライ・グッズ系統の外のカテゴリに入れるとき）。
+   * 取込はサプライ・グッズのカテゴリで行う（カテゴリID とは同時に使わない）
+   */
+  画面で付けるカテゴリID?: string;
   タグID?: string;
   カード?: カードの属性;
   /** 既に登録したカードの詳細情報を「カード指定 >」で紐づける（同じカードの商品を何件も作るとき。カード とは同時に使わない） */
@@ -249,6 +255,10 @@ export async function 索引の商品を作る(browser: Browser, what: string, i
         }, (m) => issue(`${what}: ${it.商品コード}: ${m}`));
       }
       if (it.カードセットID) await 商品のカードセットを選ぶ(page, productId, it.カードセットID, `${what}: ${it.商品コード}`, issue);
+      if (it.画面で付けるカテゴリID) {
+        await 商品のカテゴリを付け替える(page, productId, [it.画面で付けるカテゴリID], `${what}: ${it.商品コード}`, issue);
+        issue(`${what}: ${it.商品コード} の商品カテゴリは、グッズ商品CSV登録がサプライ・グッズ系統の外のカテゴリを受け付けないので、サプライ・グッズで取り込んでから商品登録編集でカテゴリID ${it.画面で付けるカテゴリID} だけに付け替えた`);
+      }
       // 取込で作られた規格（状態ニアミント）を選ぶ（シード表: 「状態ニアミント・日本語の規格（取り込みで作られた規格）の行を開き」）
       const rows = await classRowsFromProductEdit(page, productId);
       const nm = rows.filter((r) => r.状態 === "NM" || r.状態.includes("ニアミント"));
