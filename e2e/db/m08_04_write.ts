@@ -41,6 +41,12 @@ export type 足す受注 = {
    * 明細・商品・商品規格を内部結合するので、明細の無い受注は 404 になる（2026-11-13 IT-M08-04-043・ECCUBE_HARERUYA-3968 の検証）。
    */
   商品明細?: boolean;
+  /**
+   * 受注に、画面で作った受注が必ず持つ配送先1件と支払方法の結び付きを付ける（受注管理編集画面を開くケース用）。
+   * 配送先の氏名・住所・電話は会員のものを写し、出荷日は発送日。配送方法・支払方法は既存のマスタの先頭を参照するだけで、マスタは書き換えない。
+   * 支払方法の表示名（受注の文字）は「支払方法」のまま。商品明細も付けるときは、明細をこの配送先に結び付ける。
+   */
+  配送と支払?: boolean;
 };
 
 /** 印つきの会員の受注を1件足す（購入履歴に出る行の元）。受注IDを返す */
@@ -57,8 +63,40 @@ export function 受注を足す(会員ID: string, v: 足す受注): string {
   const found = query(`select max(o.id) as id from dtb_order o where o.customer_id = $1::int`, [会員ID]);
   const id = found[0]?.id;
   if (!id) throw new Error(`足した受注が見つからない（会員ID ${会員ID}）`);
+  if (v.配送と支払) 配送と支払を付ける(String(id));
   if (v.商品明細) 商品明細を足す(String(id), v.購入金額);
   return String(id);
+}
+
+const 受注の確かめ = (受注ID: string) => ({
+  対象の確かめ: `select o.id as 受注ID, c.email as メール from dtb_order o join dtb_customer c on c.id = o.customer_id where o.id = $1::int and c.email like $2`,
+  確かめのparams: [受注ID, `%${RUN_MARK}%`] as Sql値[], 印: RUN_MARK,
+});
+
+/** 印つきの会員の受注に、配送先1件（会員の氏名・住所を写す）と支払方法の結び付きを付ける。配送方法・支払方法は既存のマスタを参照するだけ */
+function 配送と支払を付ける(受注ID: string): void {
+  const 配送方法 = query(`select d.id, d.name from dtb_delivery d where d.visible = true order by d.sort_no, d.id limit 1`)[0];
+  const 支払 = query(`select p.id from dtb_payment p where p.visible = true order by p.sort_no, p.id limit 1`)[0];
+  if (!配送方法 || !支払) throw new Error(`受注ID ${受注ID} に結び付ける配送方法・支払方法が、既存のマスタに無い`);
+  writeTestData({
+    理由: "足した受注に配送先を1件足す（画面で作った受注は必ず配送先を持ち、受注管理編集画面は配送先を前提に表示する）。配送方法は参照するだけ",
+    sql: `insert into dtb_shipping (order_id, customer_id, base_info_id, country_id, pref_id, name01, name02, kana01, kana02, postal_code, addr01, addr02, addr03,
+                                    tel01, tel02, tel03, delivery_id, delivery_name, shipping_date, sort_no, create_date, update_date)
+          select o.id, c.id, o.base_info_id, c.country_id, c.pref_id, c.name01, c.name02, c.kana01, c.kana02, c.postal_code, c.addr01, c.addr02, c.addr03,
+                 c.tel01, c.tel02, c.tel03, $2::int, $3::text, o.shipping_date, 1, now(), now()
+            from dtb_order o join dtb_customer c on c.id = o.customer_id
+           where o.id = $1::int and not exists (select 1 from dtb_shipping s where s.order_id = o.id)`,
+    params: [受注ID, Number(配送方法.id), String(配送方法.name)],
+    ...受注の確かめ(受注ID), 最大行数: 1,
+  });
+  writeTestData({
+    理由: "足した受注を既存の支払方法に結び付ける（支払方法の表示名の文字は正本の値のまま）。支払方法は参照するだけ",
+    sql: `update dtb_order set payment_id = $2::int where id = $1::int`,
+    params: [受注ID, Number(支払.id)],
+    ...受注の確かめ(受注ID), 最大行数: 1,
+  });
+  const n = query(`select count(*) as n from dtb_shipping s where s.order_id = $1::int`, [受注ID])[0]?.n;
+  if (Number(n ?? 0) !== 1) throw new Error(`受注ID ${受注ID} に配送先を1件足せなかった`);
 }
 
 /**
@@ -69,8 +107,8 @@ function 商品明細を足す(受注ID: string, 単価: number): void {
   writeTestData({
     理由: "足した受注に商品明細を1件足す（受注管理編集画面は明細・商品・商品規格を伴う受注しか開けない）。商品は参照するだけ",
     // 明細の店舗（base_info_id）は必須の列（m08_01_write.ts と同じ）。足した受注と同じ店舗にする
-    sql: `insert into dtb_order_item (order_id, base_info_id, product_id, product_class_id, product_name, product_code, price, quantity, tax, tax_rate, tax_adjust, order_item_type_id)
-          select o.id, o.base_info_id, pc.product_id, pc.id, p.name, pc.product_code, $2::numeric, 1, 0, 10, 0, 1
+    sql: `insert into dtb_order_item (order_id, base_info_id, shipping_id, product_id, product_class_id, product_name, product_code, price, quantity, tax, tax_rate, tax_adjust, order_item_type_id)
+          select o.id, o.base_info_id, (select min(s.id) from dtb_shipping s where s.order_id = o.id), pc.product_id, pc.id, p.name, pc.product_code, $2::numeric, 1, 0, 10, 0, 1
             from dtb_order o
             cross join lateral (
               select x.id, x.product_id, x.product_code from dtb_product_class x
