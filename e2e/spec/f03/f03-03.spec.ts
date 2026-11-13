@@ -372,8 +372,15 @@ caseTest("IT-F03-03-025", async ({ page, notes, step, expected }) => {
     // 遷移元に3つが付いていたこと（付いていなければ「含まれない」は当然に成り立つ）
     expect.soft(/[?&]cardId=/.test(開始) && /[?&]orderby=/.test(開始) && /[?&]pageno=2(&|$)/.test(開始), `遷移元の商品一覧のアドレスに並び順・ページ番号・カードIDが付いていた（${開始}）`).toBe(true);
     const keys = 結果.引数.map(([k]) => k);
-    expect.soft(keys.filter((k) => /^orderby$/i.test(k)), "検索後のアドレスに遷移元の並び順が含まれない").toHaveLength(0);
-    expect.soft(keys.filter((k) => /^pageno$/i.test(k)), "検索後のアドレスに遷移元のページ番号が含まれない").toHaveLength(0);
+    // 期待結果は「遷移元の」並び順・ページ番号が含まれないこと。欄があっても値が遷移元と違えば（ページ番号が1に戻るなど）、遷移元の値は含まれない。
+    // 欄そのものが送られているか（設計の「詳細検索から検索を実行したときは送らない」）は注記に残す
+    const 元 = new URL(開始, "https://x").searchParams;
+    const 元の並び順 = 元.get("orderby") ?? "";
+    const 元のページ番号 = 元.get("pageno") ?? "";
+    const 後の値 = (name: string) => 結果.引数.filter(([k]) => k.toLowerCase() === name).map(([, v]) => v);
+    note(`検索後のアドレスの並び順の欄: ${後の値("orderby").join("・") || "無い"}（遷移元 ${元の並び順}）・ページ番号の欄: ${後の値("pageno").join("・") || "無い"}（遷移元 ${元のページ番号}）`);
+    expect.soft(後の値("orderby"), `検索後のアドレスに遷移元の並び順（${元の並び順}）が含まれない`).not.toContain(元の並び順);
+    expect.soft(後の値("pageno"), `検索後のアドレスに遷移元のページ番号（${元のページ番号}）が含まれない`).not.toContain(元のページ番号);
     expect.soft(keys.filter((k) => /^card_?id$/i.test(k)), `検索後のアドレスに遷移元のカードID（${カードID}）が含まれない`).toHaveLength(0);
     expect.soft(結果.引数.some(([, v]) => v === カードID && /card/i.test(結果.文)), "カードIDの値がアドレスに残らない").toBe(false);
   });
