@@ -83,7 +83,9 @@ export class LoginPage {
   get パンくずホーム(): Locator { return this.page.locator("a.p-hareruya-breadcrumb__link").first(); }
   async 押して遷移する(l: Locator): Promise<void> {
     // 押す操作だけを行い、移るのを待つ（押せているのに click の待ちが時間切れになり、移った先で押し直してしまうのを防ぐ。pages/front/nav_click.ts）
-    await 押して移るのを待つ(this.page, l, { 直接送るときの注記: "正本の外の補い" });
+    // 操作を要素へ直接送ることはしない。ほかの表示（モーダルなど）が押す位置を覆っていれば、閉じ切るまで普通のクリックで待ち、押せなければ止める
+    // （直接送ると、覆われて人が押せない状態でも通ってしまう。2026-11-14 の IT-F06-03-011 の見直し）
+    await 押して移るのを待つ(this.page, l, { 押す時間: 30_000 });
   }
 
   get パスワード再発行リンク(): Locator { return this.page.getByRole("link", { name: "パスワードをお忘れの方はこちら" }); }
