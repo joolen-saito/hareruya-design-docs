@@ -33,6 +33,21 @@ async function 詳細を開く(page: Page, 商品ID: string, 指定?: { 言語?:
   return d;
 }
 
+/**
+ * 正本の手順「ネット買取カート画面を開く」。開いたときに出る「ご案内」のモーダル（まとめて買取の案内）は明細の行を覆うので、閉じてから確かめる
+ * （閉じる操作は正本の外の補い。カートの中身は変えない）
+ */
+async function カートを開く(cart: NetBuyCartPage): Promise<void> {
+  await cart.開く();
+  if (await cart.ご案内を閉じる()) note("ネット買取カートを開いたときに出た「ご案内」のモーダル（まとめて買取の案内）は、明細の行を覆うので「閉じる」で閉じてから確かめた（正本の外の補い）");
+}
+
+/** ネット買取カートの商品IDの行が1行だけで、その行の商品数の欄が 期待の数量 であること */
+async function カートの行を確かめる(cart: NetBuyCartPage, 商品ID: string, 期待の数量: string, 説明: string): Promise<void> {
+  await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
+  await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数${説明}`).toHaveValue(期待の数量);
+}
+
 /** 開始時のネット買取カートが空であること（新しいブラウザで始める） */
 async function カートを空で始める(page: Page): Promise<void> {
   await page.context().clearCookies();
@@ -257,16 +272,22 @@ function カートへ追加して確かめる(id: string, label: string, プラ�
     await step(1, async () => { d = await 詳細を開く(page, 商品ID); });
     await step(2, async () => { await d.プラスを押す(プラス); note(`プラスを${プラス}回押したあとの商品数: ${await d.数量.inputValue()}`); });
     await step(3, async () => { const r = await d.カートに追加を押す(); note(`「カートに追加」の応答 ${r.応答}・知らせ「${r.知らせ}」`); });
-    await step(4, async () => { await cart.開く(); });
-    await expected(async () => {
-      expect(await cart.数量(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数（${id}）`).toEqual([期待の数量]);
-    });
+    await step(4, async () => { await カートを開く(cart); });
+    await expected(async () => { await カートの行を確かめる(cart, 商品ID, 期待の数量, `（${id}）`); });
   };
 }
 caseTest("IT-F05-04-035", カートへ追加して確かめる("035", "〔商品ID-F0504-035〕", 1, "2"));
 caseTest("IT-F05-04-036", カートへ追加して確かめる("036", "〔商品ID-F0504-036〕", 19, "20"));
 
 // ---- 037（上限超過と規格の指定なし） ----
+// 正本の期待結果「手順2では上限超過のダイアログ、手順3では『カートに追加』付近の追加失敗の通知」は、表示の形と位置も確かめる。
+// - 上限超過のダイアログ: ブラウザのダイアログ、または画面の上に開いたダイアログ（モーダル）に上限超過の文が出ること（設計 0305 F05-04 の画面のふるまい
+//   「上限超過のダイアログを表示する」、F05-05 の表示メッセージ F05-05-MSG-001「ブラウザダイアログまたはモーダル内」）。
+// - 「カートに追加」付近の追加失敗の通知: 追加失敗の文の知らせが、押した「カートに追加」ボタンの付近に出ること（設計 0305 F05-04「押した『カートに追加』の付近に
+//   追加失敗を通知する」）。付近は、知らせとボタンの間が画面の上で縦・横とも 付近の幅 ピクセル以内とした。
+const 付近の幅 = 100;
+const 上限超過の文 = "同一商品をカートに追加できるのは20点までです。";
+const 追加失敗の文 = "カートへの追加に失敗しました。しばらくしてから再度お試しください。";
 caseTest("IT-F05-04-037", async ({ page, notes, step, expected }) => {
   await カートを空で始める(page);
   const 商品ID = notes.get("〔商品ID-F0504-037〕");
@@ -274,6 +295,10 @@ caseTest("IT-F05-04-037", async ({ page, notes, step, expected }) => {
   const cart = new NetBuyCartPage(page);
   let 手順2 = { 応答: 0, 知らせ: "" };
   let 手順3 = { 応答: 0, 知らせ: "" };
+  // ブラウザのダイアログ（alert など）の文を控える（出たら OK で閉じる）
+  const ブラウザのダイアログ: string[] = [];
+  page.on("dialog", (dlg) => { ブラウザのダイアログ.push(dlg.message()); dlg.accept().catch(() => undefined); });
+  note(`「カートに追加」付近は、知らせと「カートに追加」ボタンの間が画面の上で縦・横とも ${付近の幅} ピクセル以内とした`);
   await step(1, async () => {
     d = await 詳細を開く(page, 商品ID);
     await d.数量を入れる("20");
@@ -284,8 +309,15 @@ caseTest("IT-F05-04-037", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     await d.再読み込み();
     await expect(d.数量, "再読み込み後の買取数量").toHaveValue("1");
+    const 前 = ブラウザのダイアログ.length;
     手順2 = await d.カートに追加を押す();
-    note(`手順2の「カートに追加」: 応答 ${手順2.応答}・知らせ「${手順2.知らせ}」`);
+    const ダイアログの文 = ブラウザのダイアログ.slice(前);
+    note(`手順2の「カートに追加」: 応答 ${手順2.応答}・知らせ「${手順2.知らせ}」・ブラウザのダイアログ ${ダイアログの文.length ? ダイアログの文.map((m) => `「${m}」`).join("") : "無し"}`);
+    await expect.soft(d.出ている知らせ, "手順2の知らせに上限超過の文が出ること").toContainText(上限超過の文);
+    const モーダル = await d.開いたダイアログ(上限超過の文).count();
+    const 形 = ダイアログの文.some((m) => m.includes(上限超過の文)) ? "ブラウザのダイアログ" : モーダル > 0 ? "画面の上に開いたダイアログ" : "ダイアログでない知らせ（画面共通の知らせ）";
+    note(`手順2の上限超過の文の出方: ${形}`);
+    expect.soft(形 !== "ダイアログでない知らせ（画面共通の知らせ）", "手順2の上限超過の文が、ダイアログ（ブラウザのダイアログ、または画面の上に開いたダイアログ）で表示されること").toBe(true);
   });
   await step(3, async () => {
     await d.再読み込み();
@@ -293,12 +325,16 @@ caseTest("IT-F05-04-037", async ({ page, notes, step, expected }) => {
     note("開発者ツールでの書き換えの代わりに、画面のスクリプトで「カートに追加」の規格の指定（data-productclass）を空にした");
     手順3 = await d.カートに追加を押す();
     note(`手順3の「カートに追加」: 応答 ${手順3.応答}・知らせ「${手順3.知らせ}」`);
+    await expect.soft(d.出ている知らせ, "手順3の知らせに追加失敗の文が出ること").toContainText(追加失敗の文);
+    const 間 = await d.知らせとカートに追加の間();
+    note(`手順3の知らせと「カートに追加」ボタンの位置（画面の上）: 知らせ ${間?.知らせ ?? "見えない"} ／ ボタン ${間?.ボタン ?? "見えない"} ／ 間 横 ${間?.横 ?? "-"}・縦 ${間?.縦 ?? "-"} ピクセル`);
+    expect.soft(!!間 && 間.横 <= 付近の幅 && 間.縦 <= 付近の幅, `手順3の追加失敗の知らせが「カートに追加」ボタンの付近（縦・横とも ${付近の幅} ピクセル以内）に表示されること`).toBe(true);
   });
-  await step(4, async () => { await cart.開く(); });
+  await step(4, async () => { await カートを開く(cart); });
   await expected(async () => {
-    expect.soft(手順2.知らせ, "手順2の上限超過のダイアログ（知らせの文）").toBe("同一商品をカートに追加できるのは20点までです。");
-    expect.soft(手順3.知らせ, "手順3の「カートに追加」付近の追加失敗の通知（知らせの文）").toBe("カートへの追加に失敗しました。しばらくしてから再度お試しください。");
-    expect.soft(await cart.数量(商品ID), `ネット買取カートの商品ID ${商品ID} の商品数`).toEqual(["20"]);
+    expect.soft(手順2.知らせ, "手順2の上限超過の知らせの文").toBe(上限超過の文);
+    expect.soft(手順3.知らせ, "手順3の追加失敗の知らせの文").toBe(追加失敗の文);
+    await カートの行を確かめる(cart, 商品ID, "20", "（20のまま）");
   });
 });
 
@@ -395,10 +431,10 @@ caseTest("IT-F05-04-052", async ({ page, notes, step, expected }) => {
     note(`プラスを22回押す間の商品数の最大: ${最大}`);
   });
   await step(3, async () => { const r = await d.カートに追加を押す(); note(`「カートに追加」の応答 ${r.応答}・知らせ「${r.知らせ}」`); });
-  await step(4, async () => { await cart.開く(); });
+  await step(4, async () => { await カートを開く(cart); });
   await expected(async () => {
     expect.soft(最大, "プラスを押す間の商品数の最大（21以上にならない）").toBeLessThanOrEqual(20);
-    expect.soft(await cart.数量(商品ID), `ネット買取カートの商品ID ${商品ID} の商品数`).toEqual(["20"]);
+    await カートの行を確かめる(cart, 商品ID, "20", "");
   });
 });
 
@@ -415,10 +451,10 @@ caseTest("IT-F05-04-053", async ({ page, notes, step, expected }) => {
     note(`マイナスを3回押した（うち${無効}回は、画面がマイナスを無効にしていたので、その位置を押した）。押す間の商品数の最小: ${最小}`);
   });
   await step(3, async () => { const r = await d.カートに追加を押す(); note(`「カートに追加」の応答 ${r.応答}・知らせ「${r.知らせ}」`); });
-  await step(4, async () => { await cart.開く(); });
+  await step(4, async () => { await カートを開く(cart); });
   await expected(async () => {
     expect.soft(最小, "マイナスを押す間の商品数の最小（0以下にならない）").toBeGreaterThanOrEqual(1);
-    expect.soft(await cart.数量(商品ID), `ネット買取カートの商品ID ${商品ID} の商品数`).toEqual(["1"]);
+    await カートの行を確かめる(cart, 商品ID, "1", "");
   });
 });
 
@@ -435,9 +471,9 @@ caseTest("IT-F05-04-057", async ({ page, notes, step, expected }) => {
   let 追加 = { 応答: 0, 知らせ: "" };
   await step(1, async () => { d = await 詳細を開く(page, 商品ID); await expect(d.数量, "買取数量").toHaveValue("1"); });
   await step(2, async () => { 追加 = await d.カートに追加を押す(); note(`「カートに追加」の応答 ${追加.応答}・知らせ「${追加.知らせ}」`); });
-  await step(3, async () => { await cart.開く(); });
+  await step(3, async () => { await カートを開く(cart); });
   await expected(async () => {
-    expect.soft(await cart.数量(商品ID), `ネット買取カートの商品ID ${商品ID} の商品数（合計ちょうど20点）`).toEqual(["20"]);
+    await カートの行を確かめる(cart, 商品ID, "20", "（合計ちょうど20点）");
     expect.soft(追加.知らせ, "「カートに追加」のあとの知らせ（上限超過のダイアログでない）").not.toMatch(/までです/);
   });
 });
@@ -462,10 +498,8 @@ caseTest("IT-F05-04-058", async ({ page, notes, step, expected }) => {
     const r = await d.カートに追加を押す();
     note(`2回目の「カートに追加」: 応答 ${r.応答}・知らせ「${r.知らせ}」`);
   });
-  await step(4, async () => { await cart.開く(); });
-  await expected(async () => {
-    expect(await cart.数量(商品ID), `ネット買取カートの商品ID ${商品ID} の行（1行・商品数5）`).toEqual(["5"]);
-  });
+  await step(4, async () => { await カートを開く(cart); });
+  await expected(async () => { await カートの行を確かめる(cart, 商品ID, "5", "（2回の追加の合計）"); });
 });
 
 // ---- 059（状態ごとに買取価格が違う） ----
