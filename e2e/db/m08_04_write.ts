@@ -36,6 +36,11 @@ export type 足す受注 = {
   支払方法: string;
   /** 対応状況の名前（受注の対応状況マスタにある名前。参照するだけ） */
   対応状況: string;
+  /**
+   * 受注に商品明細を1件付ける（受注管理編集画面を開くケース用）。受注管理編集の受注の取得（origin/develop OrderRepository::getOrderItemList）は
+   * 明細・商品・商品規格を内部結合するので、明細の無い受注は 404 になる（2026-11-13 IT-M08-04-043・ECCUBE_HARERUYA-3968 の検証）。
+   */
+  商品明細?: boolean;
 };
 
 /** 印つきの会員の受注を1件足す（購入履歴に出る行の元）。受注IDを返す */
@@ -52,7 +57,34 @@ export function 受注を足す(会員ID: string, v: 足す受注): string {
   const found = query(`select max(o.id) as id from dtb_order o where o.customer_id = $1::int`, [会員ID]);
   const id = found[0]?.id;
   if (!id) throw new Error(`足した受注が見つからない（会員ID ${会員ID}）`);
+  if (v.商品明細) 商品明細を足す(String(id), v.購入金額);
   return String(id);
+}
+
+/**
+ * 印つきの会員の受注に、商品明細を1件足す（数量1・単価＝購入金額。受注の合計は変えない）。
+ * 商品・商品規格は既存のものを参照するだけで書き換えない（E2E が作った決まった印「-E2E」の商品コードの規格を先に選ぶ。無ければ最小の規格）。
+ */
+function 商品明細を足す(受注ID: string, 単価: number): void {
+  writeTestData({
+    理由: "足した受注に商品明細を1件足す（受注管理編集画面は明細・商品・商品規格を伴う受注しか開けない）。商品は参照するだけ",
+    // 明細の店舗（base_info_id）は必須の列（m08_01_write.ts と同じ）。足した受注と同じ店舗にする
+    sql: `insert into dtb_order_item (order_id, base_info_id, product_id, product_class_id, product_name, product_code, price, quantity, tax, tax_rate, tax_adjust, order_item_type_id)
+          select o.id, o.base_info_id, pc.product_id, pc.id, p.name, pc.product_code, $2::numeric, 1, 0, 10, 0, 1
+            from dtb_order o
+            cross join lateral (
+              select x.id, x.product_id, x.product_code from dtb_product_class x
+               where x.product_id is not null
+               order by (coalesce(x.product_code, '') like '%-E2E') desc, x.visible desc, x.id
+               limit 1) pc
+            join dtb_product p on p.id = pc.product_id
+           where o.id = $1::int`,
+    params: [受注ID, 単価],
+    対象の確かめ: `select o.id as 受注ID, c.email as メール from dtb_order o join dtb_customer c on c.id = o.customer_id where o.id = $1::int and c.email like $2`,
+    確かめのparams: [受注ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+  });
+  const r = query(`select count(*) as n from dtb_order_item i where i.order_id = $1::int and i.product_id is not null and i.product_class_id is not null`, [受注ID]);
+  if (Number(r[0]?.n ?? 0) !== 1) throw new Error(`受注ID ${受注ID} に商品明細を1件足せなかった`);
 }
 
 export type 足す買取 = {

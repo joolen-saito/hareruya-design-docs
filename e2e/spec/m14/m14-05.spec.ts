@@ -255,8 +255,9 @@ caseTest("IT-M14-05-019", 取込({
 
 // 020 は投入方法に「DBへ直接設定する」画像の準備があるため実装しない（記録の振り分け表）
 
+// 正本の「現行の日本語商品ID・現行の英語商品ID」の列。アプリ（CardCsv）もベースも見出しはキー名で照合するので、キー名（old_product_id・old_en_product_id）で足す
 caseTest("IT-M14-05-021", 取込({
-  file: (h) => ({ name: "m14-05_legacy_ids-021.csv", buffer: CSV本文([...h, "現行の日本語商品ID", "現行の英語商品ID"], [更新行("21")]) }),
+  file: (h) => ({ name: "m14-05_legacy_ids-021.csv", buffer: CSV本文([...h, "old_product_id", "old_en_product_id"], [更新行("21")]) }),
   読む: () => 読む(名E("21")),
   確かめ: (s, _b, r) => {
     expect.soft(r.エラー.join(" / "), "取込のエラー表示（なし）").toBe("");
@@ -264,8 +265,9 @@ caseTest("IT-M14-05-021", 取込({
   },
 }));
 
+// 廃止対象の「Foilフラグ・プロモフラグ」の列。見出しはキー名で照合されるので、現行（ベース）のキー名 foil_flg・promotion_flg で足す
 caseTest("IT-M14-05-022", 取込({
-  file: (h) => ({ name: "m14-05_header_removed-022.csv", buffer: CSV本文([...h, "Foilフラグ", "プロモフラグ"], [{ ...更新行("22"), "Foilフラグ": "0", "プロモフラグ": "0" }]) }),
+  file: (h) => ({ name: "m14-05_header_removed-022.csv", buffer: CSV本文([...h, "foil_flg", "promotion_flg"], [{ ...更新行("22"), foil_flg: "0", promotion_flg: "0" }]) }),
   ...変更されない("22"),
 }));
 
