@@ -253,7 +253,15 @@ caseTest("IT-F06-03-048", async ({ page, step, expected }) => {
 caseTest("IT-F06-03-049", async ({ page, step, expected }) => {
   const l = new LoginPage(page);
   await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf("f0603-base-049"), PW); });
-  await step(2, async () => { await l.URLを開く("/ja/forgot"); });
+  await step(2, async () => {
+    // パスワード再発行画面が開けたかを確かめる。ログイン中は 404 になることがあり（2026-11-13 の流し）、確かめないと
+    // 手順3の「ログアウトのリンクが無い」で止まって、失敗の理由が誤って見えた
+    const res = await page.goto(`${BASE_URL}/ja/forgot`, { timeout: 60_000 });
+    await page.waitForLoadState("load");
+    const status = res?.status() ?? 0;
+    expect(status, `ログイン中にパスワード再発行画面（/ja/forgot）を開いた応答（開いた画面 ${l.path()}）`).toBeLessThan(400);
+    expect(l.path(), "パスワード再発行画面が開いている").toBe("/ja/forgot");
+  });
   await step(3, async () => {
     const ok = await l.ログアウトを押す();
     expect(ok, "見えている「ログアウト」のリンクがある").toBe(true);
