@@ -26,15 +26,36 @@ function 一件(n: number, 何: string): void {
 }
 
 /** 査定ID → 店頭買取受注ID（内部ID）。1件でなければ止める */
+/** この実行で申し込んだ買取の、査定ID → 申込者の姓（同じ査定IDの買取が2件以上あるときに、E2E の1件を選ぶため） */
+const 申込者の姓 = new Map<string, string>();
+
+/** この実行で申し込んだ買取の査定IDと申込者の姓を覚える（申し込んだ直後に呼ぶ） */
+export function 申込者を覚える(査定ID: string, 姓: string): void {
+  申込者の姓.set(査定ID, 姓);
+}
+
+/** 覚えた申込者の姓（覚えていなければ null） */
+export function 覚えた申込者の姓(査定ID: string): string | null {
+  return 申込者の姓.get(査定ID) ?? null;
+}
+
+/**
+ * 査定IDは、アプリが「その日・その店舗の査定申込の件数＋1」で振る。E2E が査定申込日時を DB で過去へ移すと、その日の件数が減り、
+ * あとの申込に同じ査定IDが振られることがある（2026-11-14 の 022: 査定ID 20261114-368-0007 が2件）。
+ * 同じ査定IDが2件以上あるときは、申し込んだときに覚えた申込者の姓（無ければこの実行の印を姓に持つもの）の1件を選ぶ。1件に決まらなければ止める。
+ */
 export function 受注IDを調べる(査定ID: string): string {
-  const r = query("select id from dtb_otc_buy_order where assessment_id = $1", [査定ID]);
-  if (r.length !== 1) throw new Error(`査定ID ${査定ID} の買取が ${r.length} 件（1件のはず）`);
-  return String(r[0].id);
+  const r = query("select id, last_name from dtb_otc_buy_order where assessment_id = $1", [査定ID]);
+  if (r.length === 1) return String(r[0].id);
+  const 姓 = 申込者の姓.get(査定ID);
+  const mine = r.filter((x) => (姓 ? String(x.last_name ?? "") === 姓 : String(x.last_name ?? "").includes(印)));
+  if (r.length > 1 && mine.length === 1) return String(mine[0].id);
+  throw new Error(`査定ID ${査定ID} の買取が ${r.length} 件（1件のはず）。うちこの実行の印つきの申込者の買取は ${mine.length} 件`);
 }
 
 /** 棚戻し済みフラグ（真なら棚戻し済み） */
 export function 棚戻し済みか(査定ID: string): boolean {
-  const r = query("select restocked_flg as f from dtb_otc_buy_order where assessment_id = $1", [査定ID]);
+  const r = query("select restocked_flg as f from dtb_otc_buy_order where id = $1::int", [数字(受注IDを調べる(査定ID))]);
   if (r.length !== 1) throw new Error(`査定ID ${査定ID} の買取が ${r.length} 件（1件のはず）`);
   return r[0].f === "true" || r[0].f === "t";
 }
@@ -196,16 +217,25 @@ export function 買取キャンセル日時を設定する(査定ID: string, 日
   }), "買取キャンセル日時の設定");
 }
 
-/** 査定申込日時が範囲（日本時間・両端を含む）にある買取のうち、指定の査定ID以外の件数（参照だけ。ほかの方の買取は消さない） */
+/**
+ * 査定申込日時が範囲（日本時間・両端を含む）にある買取のうち、指定の査定IDの買取（この実行で作ったもの）以外（参照だけ。ほかの方の買取は消さない）。
+ * 同じ査定IDがほかの買取にも振られていることがあるので、除くのは内部IDで決める。止めるときの判断の材料に、査定IDと申込者の姓を返す。
+ */
+export function ほかの買取の査定申込(から: string, まで: string, 除く査定ID: string[]): { 査定ID: string; 姓: string }[] {
+  const ids = 除く査定ID.map((x) => 数字(受注IDを調べる(x)));
+  const r = query(`select assessment_id, last_name from dtb_otc_buy_order where apply_date >= $1::timestamptz and apply_date <= $2::timestamptz
+      and not (id = any(string_to_array($3, ',')::int[])) order by id`, [日時(から), 日時(まで), ids.join(",")]);
+  return r.map((x) => ({ 査定ID: String(x.assessment_id ?? ""), 姓: String(x.last_name ?? "") }));
+}
+
+/** 査定申込日時が範囲にある買取のうち、指定の査定IDの買取以外の件数（参照だけ） */
 export function ほかの買取の査定申込の数(から: string, まで: string, 除く査定ID: string[]): number {
-  const r = query(`select count(*) as n from dtb_otc_buy_order where apply_date >= $1::timestamptz and apply_date <= $2::timestamptz
-      and not (coalesce(assessment_id, '') = any(string_to_array($3, ',')))`, [日時(から), 日時(まで), 除く査定ID.join(",")]);
-  return Number(r[0].n);
+  return ほかの買取の査定申込(から, まで, 除く査定ID).length;
 }
 
 /** 買取のステータスの名前（確かめ用。参照だけ） */
 export function 買取のステータス名(査定ID: string): string {
-  const r = query(`select s.name from dtb_otc_buy_order o left join mtb_otc_buy_order_status s on s.id = o.otc_buy_order_status_id where o.assessment_id = $1`, [査定ID]);
+  const r = query(`select s.name from dtb_otc_buy_order o left join mtb_otc_buy_order_status s on s.id = o.otc_buy_order_status_id where o.id = $1::int`, [数字(受注IDを調べる(査定ID))]);
   if (r.length !== 1) throw new Error(`査定ID ${査定ID} の買取が ${r.length} 件（1件のはず）`);
   return String(r[0].name ?? "");
 }
