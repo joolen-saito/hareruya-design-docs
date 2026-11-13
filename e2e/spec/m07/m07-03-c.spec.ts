@@ -438,9 +438,15 @@ caseTest("IT-M07-03-108", async (ctx) => {
   let r!: Awaited<ReturnType<M0703EditPage["保存を押す"]>>;
   await ctx.step(2, async () => { await e.買取状況を選ぶ("振込依頼済み"); });
   await ctx.step(3, async () => { r = await e.保存を押す(); });
-  await ctx.step(4, async () => { r = { ...r, ...(await e.画面上部のメッセージ()) }; });
+  let 表示の番号 = "";
+  await ctx.step(4, async () => {
+    r = { ...r, ...(await e.画面上部のメッセージ()) };
+    表示の番号 = await e.基本情報().then((x) => x.買取番号).catch(() => "");
+  });
   await ctx.expected(async () => {
-    expect.soft(pathOf(ctx.page), "保存後の画面（買取情報編集）").toMatch(編集のパス(番号));
+    // 入力エラーのときは保存の宛先のまま同じ画面を出し直すので、URL ではなく画面の中身（買取情報編集の入力画面と買取番号）で確かめる
+    await expect.soft(ctx.page.locator("#purchase_detail_form"), "保存後の画面が買取情報編集画面である").toBeVisible();
+    expect.soft(表示の番号 ? Number(表示の番号) : 表示の番号, "再表示された買取情報編集画面の買取番号").toBe(Number(番号));
     expect.soft([...r.成功, ...r.エラー].join(" / "), "画面上部のメッセージ").toContain("会員の本人確認情報を取得できません。");
   });
 });
