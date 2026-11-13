@@ -146,6 +146,10 @@ export class BranchNavPage {
 
   /** リンクを押して遷移する（同じタブ） */
   async 押して遷移する(l: Locator): Promise<void> {
+    // 2026-11-13 の IT-F02-03-030: 支店トップの読み込み直後（ヘッダのカートの部品を非同期で差し替える・カテゴリの一覧を読む途中）に
+    // カートのリンクを押し、リンクの要求が出ないまま 60 秒待って止まった。押す前に、画面の非同期の読み込みが落ち着くのを待つ
+    // （押すのは1回だけ。落ち着かなくても 15 秒で先へ進む）
+    await this.page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), l.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }

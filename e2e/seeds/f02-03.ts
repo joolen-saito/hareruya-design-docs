@@ -131,7 +131,7 @@ async function 支店A在庫登録者を用意する(page: import("@playwright/t
 
 type カートの商品 = { 定義: Omit<カート商品の定義, "商品コード"> & { コード: string }; 数量: number };
 
-function defineCartSeed(seedId: string, items: カートの商品[], opt: { 割当?: Record<string, number>; 後で?: (made: 作った商品[], issue: (m: string) => void) => void } = {}): void {
+function defineCartSeed(seedId: string, items: カートの商品[], opt: { 割当?: Record<string, number>; 後で?: (made: 作った商品[], issue: (m: string) => void, 店舗ID: string) => void } = {}): void {
   defineSeed(seedId, { needs: ["S-F02-03-STORE"] }, async ({ browser, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     // 支店Aの商品詳細は支店Aの在庫を見るので、在庫は支店Aに入れる
@@ -143,7 +143,7 @@ function defineCartSeed(seedId: string, items: カートの商品[], opt: { 割�
     const 合計 = items.reduce((a, i) => a + i.数量, 0);
     if (cart.商品数 !== 合計) throw new Error(`${seedId}: カートへ入れたあとの支店トップのカートの商品数が ${cart.商品数}（${合計} のはず）`);
     issue(`支店Aのカートへ${items.map((i) => `「${i.定義.商品名}」${i.数量}個`).join("・")}を入れた順に入れ、カートの商品数が ${合計} になったことを確かめた。このブラウザの状態（クッキー）をケースのブラウザへ移して使う（シード表の追加日時・セッション識別子のDBへの設定は、入れた順・クッキーの移しで代えた）`);
-    opt.後で?.(made, issue);
+    opt.後で?.(made, issue, 支店AのID);
     カートのブラウザたち.set(seedId, cart);
     控える(seedId, notes, made, opt.割当);
   });
@@ -171,7 +171,7 @@ defineCartSeed("S-F02-03-CBCART-058", [{ 定義: サプライ("F0203-CB058-P", "
 defineCartSeed("S-F02-03-CART-MIX-053", [
   { 定義: サプライ("F0203-OOS-053", "在庫なし商品-053", "1000", 1), 数量: 1 },
   { 定義: サプライ("F0203-STOCK-053", "在庫あり商品-053"), 数量: 2 },
-], { 割当: { "053A": 0, "053B": 1 }, 後で: (made, issue) => 印つきの商品の在庫を0にする(made[0].商品コード, issue, "S-F02-03-CART-MIX-053") });
+], { 割当: { "053A": 0, "053B": 1 }, 後で: (made, issue, 店舗ID) => 印つきの商品の在庫を0にする(made[0], 店舗ID, issue, "S-F02-03-CART-MIX-053") });
 
 // ---- 共有のマスタ・設定へ足さず、既存のデータで代えるシード（作るものは無い） ----
 
