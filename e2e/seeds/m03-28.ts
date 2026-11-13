@@ -32,6 +32,7 @@ import { getSeed } from "../lib/catalog";
 import { csvLine, decodeCsvBytes, parseCsv } from "../lib/csv";
 import { Notes } from "../lib/notes";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
+import { rcFixed } from "../lib/run_marker";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -45,7 +46,12 @@ import { allTagRows, expectNoProductWithId, unusedSortNo } from "../pages/admin/
 import { ensureMember } from "../pages/admin/member";
 import { openProductEdit } from "../pages/admin/product_edit";
 
-export const M0328_ADMIN: Account = { loginId: "m0328_admin", password: "Passw0rd!M0328" };
+/**
+ * 試験管理者。ログインIDは正本の「m0328_admin」に決まった印を付けた値（m0328_admin-e2e）にする。
+ * 開発環境には、正本と同じログインID「m0328_admin」で、名前・デフォルト検索表示店舗・編集可能店舗が正本と違うメンバーが既にいて
+ * （2026-11-14 の 048 で確かめた）、ログインIDで選ぶと内容が違って止まる。ほかの方のメンバーを書き換えないよう、印つきの値で1度だけ作って使い回す（M13-15 と同じ）。
+ */
+export const M0328_ADMIN: Account = { loginId: rcFixed("m0328_admin").toLowerCase(), password: "Passw0rd!M0328" };
 
 // ---- 管理者 ----
 
@@ -60,16 +66,17 @@ async function createAdmin(page: Page): Promise<string> {
   if (stores.length === 0) throw new Error("S-M03-28-ADM: メンバーに割り当てられる店舗が画面に無い");
   const store = stores[0];
   return ensureMember(page, {
-    名前: "M03-28試験管理者", 所属店舗: store, ログインID: M0328_ADMIN.loginId, メールアドレス: "m0328_admin@example.test",
+    名前: "M03-28試験管理者", 所属店舗: store, ログインID: M0328_ADMIN.loginId, メールアドレス: `${M0328_ADMIN.loginId}@example.test`,
     パスワード: M0328_ADMIN.password, 権限: "システム管理者", デフォルト検索表示店舗: store, 編集可能店舗: [store],
   });
 }
 
-defineSeed("S-M03-28-ADM", async ({ browser, notes }) => {
+defineSeed("S-M03-28-ADM", async ({ browser, notes, seed }) => {
   // 正本: 登録後、メンバー管理一覧の名前の行からメンバー編集画面を開き、アドレス欄の番号を控える。
   // 部品（ensureMember）は、登録の直後に移るメンバー編集画面のアドレスの番号（既にいるときは一覧の行の番号）を返す。同じメンバーの番号
   const id = await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page));
   notes.set("〔利用者ID-M0328-共有〕", id);
+  reportSeedIssue(seed.シードID, `試験管理者（ログインID m0328_admin）は、ログインIDに決まった印を付けた「${M0328_ADMIN.loginId}」で作った（開発環境に、同じログインIDで名前・店舗が正本と違うメンバーが既にいるため）`);
   // ログインでき（稼働中・ロックなし）、商品タグ更新CSVアップロード画面を開けることを、ケースとは別のセッションで確かめる
   await withAdminSession(browser, M0328_ADMIN, async (page) => {
     const upload = new ProductTagCsvUploadPage(page);
