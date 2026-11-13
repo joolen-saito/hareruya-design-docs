@@ -6,9 +6,10 @@
  * タグの名称・商品コード・商品名は決め打ちの識別の値なので、実行ごとの印を付ける（rc）。
  */
 import { Browser, test } from "@playwright/test";
-import { SETUP_ADMIN } from "../config/env";
+import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
 import { createTopByCsv } from "../pages/admin/category";
@@ -21,7 +22,7 @@ import { 決まったタグを用意する } from "../pages/admin/f01_02_branch_
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit } from "../pages/admin/stock_edit";
-import { 支店名, 決まった支店を用意する, 決まった登録者の在庫を承認する, 試験支店の決まった管理者 } from "./f01-02";
+import { 支店URL, 支店名, 決まった支店を用意する, 決まった登録者の在庫を承認する, 試験支店の決まった管理者 } from "./f01-02";
 
 
 /** 取込で作られる規格（言語日本語・状態NM）に足す規格。コードは「<商品コード><suffix>」 */
@@ -263,8 +264,32 @@ export const タイルの定め: Record<string, { シードID: string; タグ: s
   "085": { シードID: "S-F01-02-SALEMINHD-085", タグ: null, 商品: [商品("", "最小状態表示対象外商品F0102-085", { 価格: "500", 在庫: 5, セール: true, 規格非公開: true, 足す規格: [{ ...SP("-B", "500", 5), セール: true }] })] },
   "091": { シードID: "S-F01-02-FOILSALE-091", タグ: null, 商品: [商品("", "セールFoil商品-091", { 価格: "500", 在庫: 5, セール: true, カード: "Foil" })] },
 };
+/**
+ * 支店の商品一覧は検索サービスの索引から描く（Front/ProductController.php の unisearch_api_url の分岐）ので、一覧で確かめるケースは
+ * フィードを送って、一覧に商品が出るまで待つ。030（SALE中の商品の「もっと見る」の先の一覧）は送っていなかったため、作った商品が一覧に無く
+ * 確かめにならなかった（2026-11-13。061・062・070・071 は f01-02-shared.ts で送って待つ）
+ */
+const 一覧で確かめる: Record<string, { パス: string; 待つ商品: string }> = {
+  "030": { パス: "products/search/tags/8?saleFlg=1", 待つ商品: "F0102-030商品A" },
+};
 for (const [n, d] of Object.entries(タイルの定め)) {
-  defineSeed(d.シードID, async ({ browser, notes, seed }) => { await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`, d.ピックアップのみ); });
+  defineSeed(d.シードID, async ({ browser, notes, seed }) => {
+    await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`, d.ピックアップのみ);
+    const 一覧 = 一覧で確かめる[n];
+    if (一覧) {
+      const url = `${BASE_URL}/ja/${支店URL(n)}/${一覧.パス}`;
+      const 名前 = rc(一覧.待つ商品);
+      await フィードを送って反映を待つ(browser, async (ctx) => {
+        const page = await ctx.newPage();
+        await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+        const card = page.locator(".p-hareruya-product-card").filter({ hasText: 名前 });
+        await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+        const k = await card.count();
+        return { ok: k > 0, 様子: `${url} の「${名前}」のカード ${k} 件` };
+      }, `${seed.シードID}: 支店の商品一覧への反映`);
+      reportSeedIssue(seed.シードID, `作った商品を検索サービスの索引へ載せるため、ユニサーチフィードを送り、支店の商品一覧（${url}）に「${名前}」が出るまで待った`);
+    }
+  });
 }
 
 // ---- カテゴリの支店表示フラグ（064） ----
