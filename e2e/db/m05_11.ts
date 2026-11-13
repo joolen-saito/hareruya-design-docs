@@ -8,6 +8,12 @@ export function 会員の住所3(メール: string): string | null {
   return rows.length ? String(rows[0].a3 ?? "") : null;
 }
 
+/** 商品コードの商品規格の高額商品コード（規格が無いか空なら null） */
+export function 商品規格の高額商品コード(商品コード: string): string | null {
+  const rows = query(`select pc.high_price_code as h from dtb_product_class pc where pc.product_code = $1 order by pc.id desc limit 1`, [商品コード]);
+  return rows.length && rows[0].h ? String(rows[0].h) : null;
+}
+
 /** 注文番号の受注の、確かめたい項目（日付は日時の文字列、無ければ null） */
 export function 受注(注文番号: string): Row {
   const rows = query(

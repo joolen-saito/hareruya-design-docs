@@ -9,6 +9,7 @@ import { Browser, expect } from "@playwright/test";
 import { expectSaved } from "../pages/admin/common";
 import { SETUP_ADMIN } from "../config/env";
 import { 在庫承認の最大ID } from "../db/f03_08";
+import { 商品規格の高額商品コード } from "../db/m05_11";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { adminUrl, withAdminSession } from "../lib/session";
@@ -69,7 +70,13 @@ export async function 商品を用意する(browser: Browser, seedId: string, de
       const productId = await openProductEditByCode(page, code);
       const rows = await classRowsFromProductEdit(page, productId);
       if (rows.length !== 1 || rows[0].商品コード !== code) throw new Error(`${seedId}: ${code} の取込直後の商品規格が1件でない`);
-      if (rows[0].公開状態 !== "公開" && !d.取込の規格は公開しない) await savePublishedClass(page, { productId, classId: rows[0].商品規格ID, highPriceCode: d.高額商品コード ? rc(d.高額商品コード) : undefined }, `${seedId}: ${code}`, issue);
+      // 高額商品コードはシード表で商品規格登録編集画面から入れるので、取り込んだ規格がすでに公開でも画面で保存する（公開のときだけ飛ばすと入らなかった）
+      const 高額 = d.高額商品コード ? rc(d.高額商品コード) : undefined;
+      if (!d.取込の規格は公開しない && (rows[0].公開状態 !== "公開" || 高額 !== undefined)) await savePublishedClass(page, { productId, classId: rows[0].商品規格ID, highPriceCode: 高額 }, `${seedId}: ${code}`, issue);
+      if (高額 !== undefined) {
+        const got = 商品規格の高額商品コード(code);
+        if (got !== 高額) throw new Error(`${seedId}: ${code} の高額商品コードが「${高額}」にならない（DB は「${got ?? "空"}」）`);
+      }
       productIds.set(code, productId);
       if (d.画像) {
         const names = await saveProductWithImages(page, productId, [imageFile(`IMG-${d.code}`)], `${seedId}: ${code} の商品画像`, issue);
