@@ -27,7 +27,7 @@ import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
 import { ensureCardset } from "../pages/admin/product_masters";
 import {
-  F0504カードを登録する, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む,
+  F0504カードを登録する, カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む,
   単体カード配下のカテゴリID, 登録済みの割引率ID, 規格IDを選ぶ, 商品規格を登録する,
 } from "../pages/admin/f05_04_products";
 import { 一覧から編集を開く } from "../pages/admin/m07_03_edit";
@@ -52,7 +52,7 @@ defineSeed("S-M07-11-ADM", async ({ browser }) => {
 
 type 前提 = {
   レアリティM: string;
-  common: { 見出し: string[]; カテゴリ: string; 割引率: string; 購入グループ: string; カードセット: string; 日本語: string };
+  common: { 見出し: string[]; 公開: { 商品公開ステータス: string; 支店の商品公開ステータス: string }; カテゴリ: string; 割引率: string; 購入グループ: string; カードセット: string; 日本語: string };
 };
 let 控え: 前提 | null = null;
 
@@ -74,7 +74,7 @@ async function 前提を読む(browser: Browser, seedId: string): Promise<前提
     return {
       レアリティM: m.ID,
       common: {
-        見出し: await カード商品CSVの見出し(page), カテゴリ: (await 単体カード配下のカテゴリID(page)).id, 割引率: (await 登録済みの割引率ID(page)).id,
+        見出し: await カード商品CSVの見出し(page), 公開: await カード商品CSVの公開の値(page), カテゴリ: (await 単体カード配下のカテゴリID(page)).id, 割引率: (await 登録済みの割引率ID(page)).id,
         購入グループ: await readExistingSellGroupName(page), カードセット: cardset, 日本語: lang.日本語,
       },
     };
@@ -118,7 +118,7 @@ async function 商品を作る(page: Page, 前: 前提, seedId: string, n: strin
     詳細: [{ カードセットID: c.カードセット, カード番号: 次のカード番号(), レアリティID: 前.レアリティM }],
   }, `${seedId}: カード ${n}-${d.枝}`, issue);
   const row: Record<string, string> = {
-    "商品ID": "", "言語(ID)": c.日本語, "商品公開ステータス": "2", "支店の商品公開ステータス": "1",
+    "商品ID": "", "言語(ID)": c.日本語, "商品公開ステータス": c.公開.商品公開ステータス, "支店の商品公開ステータス": c.公開.支店の商品公開ステータス,
     "商品名(日)": name, "商品名(英)": name, "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": c.カテゴリ,
     "購入グループ名称": c.購入グループ, "割引率(ID)": c.割引率, "基準価格": String(d.基準価格), "販売価格": String(d.基準価格),
     "買取価格": String(d.設定の買取価格), "カード詳細(ID)": reg.カード詳細IDs[0],
@@ -149,6 +149,7 @@ function 作る(n: string, o: 作り方): (ctx: { browser: Browser; seed: { シ�
       for (const m of 全明細) ids.set(m.枝, await 商品を作る(page, 前, seedId, n, m));
     });
     issue(`シード作成時の問題: 商品は基準価格＝販売価格のカード商品（フロントの買取に公開される）で作った。商品コード・商品名は実行の印つき（${全明細.map((m) => `${品コード(n, m.枝)}（基準${m.基準価格}・商品設定の買取価格${m.設定の買取価格}）`).join(" / ")}）`);
+    issue(`シード作成時の問題: カード商品CSVの商品公開ステータスは、シード表の「2」（公開のつもり）でなく、画面のCSVの形式の説明で「公開」に当たる値 ${前.common.公開.商品公開ステータス} を入れた（説明では 1:公開 2:非公開 3:廃止。2 を入れると非公開になる）。支店の商品公開ステータスは ${前.common.公開.支店の商品公開ステータス}（公開）`);
     // 3) 会員と申込
     const メール = `${rc(`m0711-${n}`)}@example.test`.toLowerCase();
     const 会員ID = await 会員を用意する(browser, seedId, { 姓: rc(`M0711-${n}姓`), 名: `M0711-${n}名`, セイ: "テストセイ", メイ: "テストメイ", メール, 電話: ["090", "1234", "5678"] });
