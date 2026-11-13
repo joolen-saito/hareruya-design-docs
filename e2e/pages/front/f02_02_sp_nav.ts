@@ -5,6 +5,7 @@
  */
 import { Locator, Page, expect, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { トップのパスか, トップを開く } from "./open_top";
 
 const T = 30_000;
 
@@ -23,8 +24,9 @@ export class SpNavPage {
   // ---- 画面を開く ----
   async トップを開く(言語: 言語 = "ja"): Promise<void> { await this.開く(`/${言語}/`); }
   async 商品一覧を開く(): Promise<void> { await this.開く("/ja/products/search"); }
+  /** トップ（/ja/・/en/）は開発環境で重く、ときに 504 を返すので、120秒待ち、504 なら開き直す（pages/front/open_top.ts） */
   async 開く(path: string): Promise<void> {
-    const res = await this.page.goto(`${BASE_URL}${path}`, { timeout: 60_000 });
+    const res = トップのパスか(path) ? await トップを開く(this.page, `${BASE_URL}${path}`) : await this.page.goto(`${BASE_URL}${path}`, { timeout: 60_000 });
     expect(res?.status() ?? 0, `${path} の応答`).toBeLessThan(400);
     await this.page.waitForLoadState("load");
   }

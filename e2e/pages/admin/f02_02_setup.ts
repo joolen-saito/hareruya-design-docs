@@ -6,11 +6,18 @@
  * - 会員: フロントの会員登録画面で登録し（仮会員になっても本登録のメールは読まない）、管理画面の会員登録/編集で会員ステータスを本会員にする（シード表の投入方法のとおり。
  *   作り方は共通の pages/admin/member_activate.ts）。
  * - 在庫の承認: 登録の前に在庫編集承認一覧に出ている行の番号を控え、登録のあとに増えた未承認の行だけを承認する。
+ *   控えから承認までは、同じ登録者・店舗で並べて流している回と同時にしない（鍵）。
+ * - フロントのトップ（/ja/）は開かない。開発環境のトップは15〜60秒かかり、ときに 504 を返す（アプリの
+ *   ProductRepository::findProductClassesByIdsInGivenOrder が全店舗の在庫を結合する。アプリ側の問題として別に伝えてある）。
+ *   2026-11-13 20:4x 開発環境で、会員ログイン後のトップへの移動（IT-F02-02-015・017・021・067・068）と、ゲストカートを作るときのトップ（010・066）が
+ *   60秒の時間切れで落ちた。ログインは送信の応答で成否を見て（pages/front/login_without_top.ts）、保有ポイントはカート画面の画面上部で読む。
  */
 import { Browser, BrowserContext, Cookie, expect, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
 import { Account, hideDebugToolbar, withAdminSession } from "../../lib/session";
 import { FrontFavorite } from "../front/f03_08_favorite";
+import { フロントにログインする } from "../front/login_without_top";
+import { withCreateOnceLock } from "../../lib/create_once_lock";
 import { カートに入れる } from "../front/f04_shopping";
 import { ポイントを付与する } from "./m05_11_order_edit";
 import { registerGoodsCsv } from "./m03_01_goods_register";
@@ -39,9 +46,12 @@ export async function ポイントを付ける(browser: Browser, 会員ID: strin
   await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await ポイントを付与する(page, 会員ID, 増減量); });
 }
 
-/** 本店の画面上部に出る保有ポイントの数字（ログイン中だけ出る） */
+/**
+ * 本店の画面上部に出る保有ポイントの数字（ログイン中だけ出る）。
+ * 画面上部（Block/header.twig の p-hareruya-header__point-value）は本店の画面で共通なので、トップより軽いカート画面で読む。
+ */
 async function 画面上部のポイント(page: Page): Promise<string> {
-  await page.goto(`${BASE_URL}/ja/`, { timeout: 60_000 });
+  await page.goto(`${BASE_URL}/ja/cart`, { timeout: 60_000 });
   await page.waitForLoadState("load");
   const v = page.locator(".p-hareruya-header__point-value").first();
   await expect(v, "画面上部の保有ポイント").toHaveCount(1, { timeout: 30_000 });
@@ -56,7 +66,7 @@ export async function ログインできることを確かめる(browser: Browse
   const context = await frontContext(browser);
   try {
     const f = new FrontFavorite(await context.newPage());
-    await f.login(メール, パスワード);
+    await フロントにログインする(f.page, { メール, パスワード });
     const point = await 画面上部のポイント(f.page);
     await f.logout();
     return point;
@@ -68,7 +78,7 @@ export async function お気に入りに追加する(browser: Browser, メール
   const context = await frontContext(browser);
   try {
     const f = new FrontFavorite(await context.newPage());
-    await f.login(メール, パスワード);
+    await フロントにログインする(f.page, { メール, パスワード });
     for (const id of 商品ID) {
       await f.openDetail(id, "JP");
       const r = await f.押す();
@@ -137,38 +147,43 @@ export async function 店舗の在庫を入れる(browser: Browser, what: string
   await withAdminSession(browser, SETUP_ADMIN, (page) => 店.登録者を用意する(page));
   const approver = 店.承認者 ?? SETUP_ADMIN;
   const approverName = await withAdminSession(browser, approver, (page) => loggedInMemberName(page));
-  // 登録の前に一覧に出ている行（承認済み・未承認とも）を控え、登録のあとに増えた行だけを承認する
-  const before = await withAdminSession(browser, approver, async (page) => {
-    const list = new StockApprovalListPage(page);
-    await list.open(shop);
-    return new Set((await list.rowValues()).map((r) => r.id));
-  });
-  const registeredBy = await withAdminSession(browser, 店.登録者, async (page) => {
-    page.setDefaultTimeout(60_000);
-    const registrant = await loggedInMemberName(page);
-    if (registrant === approverName) throw new Error(`${what}: 在庫の登録者と承認者が同じ管理者になっている`);
-    const stock = new StockListPage(page);
-    for (const code of 商品コード) {
-      await stock.searchByProductCode(code);
-      await stock.openEdit(stock.row(code, shop, "EC-CUBE"));
-      await registerStockEdit(page, { changeType: "入庫/その他", reason: "試験データ", quantity: String(数), purchasePrice: "0", approverName }, `${what}: ${code} の在庫編集`, issue);
-    }
-    return registrant;
-  });
-  await withAdminSession(browser, approver, async (page) => {
-    page.setDefaultTimeout(60_000);
-    const list = new StockApprovalListPage(page);
-    await list.open(shop);
-    const rows = (await list.rowValues()).filter((r) => !before.has(r.id) && r.status === "未承認" && r.registrant === registeredBy
-      && r.changeType.endsWith("入庫/その他") && r.quantity === String(数));
-    if (rows.length !== 商品コード.length) throw new Error(`${what}: 在庫編集のあとに増えた未承認の行が ${rows.length} 件（${商品コード.length} 件のはず）`);
-    await list.approve(rows.map((r) => r.id), `${what}: 在庫編集の承認（${rows.length}件）`, issue);
-    for (const code of 商品コード) {
-      const after = await searchStockByCode(page, { 商品コード: code, 店舗: shop, 在庫区分: "EC-CUBE" });
-      const n = await stockInRow(after.row(code, shop, "EC-CUBE"));
-      if (n !== 数) throw new Error(`${what}: ${code} の${shop}の在庫が ${n}（${数} のはず）`);
-    }
-  });
+  // 控えから承認までは、同じ登録者・店舗の在庫を入れる回（同じ機械で並べて流している F02-02 などの回）と同時にしない。
+  // 登録者・在庫変動区分・増減数が同じなので、同時に流すと、ほかの回が登録した行も「登録のあとに増えた行」に入る
+  // （2026-11-13 20:4x 開発環境の IT-F02-02-009・011・012・065: 増えた未承認の行が 3〜4 件（1〜2 件のはず））。
+  await withCreateOnceLock(`stock-approval-${店.登録者.loginId}-${店.店舗ID}`, async () => {
+    // 登録の前に一覧に出ている行（承認済み・未承認とも）を控え、登録のあとに増えた行だけを承認する
+    const before = await withAdminSession(browser, approver, async (page) => {
+      const list = new StockApprovalListPage(page);
+      await list.open(shop);
+      return new Set((await list.rowValues()).map((r) => r.id));
+    });
+    const registeredBy = await withAdminSession(browser, 店.登録者, async (page) => {
+      page.setDefaultTimeout(60_000);
+      const registrant = await loggedInMemberName(page);
+      if (registrant === approverName) throw new Error(`${what}: 在庫の登録者と承認者が同じ管理者になっている`);
+      const stock = new StockListPage(page);
+      for (const code of 商品コード) {
+        await stock.searchByProductCode(code);
+        await stock.openEdit(stock.row(code, shop, "EC-CUBE"));
+        await registerStockEdit(page, { changeType: "入庫/その他", reason: "試験データ", quantity: String(数), purchasePrice: "0", approverName }, `${what}: ${code} の在庫編集`, issue);
+      }
+      return registrant;
+    });
+    await withAdminSession(browser, approver, async (page) => {
+      page.setDefaultTimeout(60_000);
+      const list = new StockApprovalListPage(page);
+      await list.open(shop);
+      const rows = (await list.rowValues()).filter((r) => !before.has(r.id) && r.status === "未承認" && r.registrant === registeredBy
+        && r.changeType.endsWith("入庫/その他") && r.quantity === String(数));
+      if (rows.length !== 商品コード.length) throw new Error(`${what}: 在庫編集のあとに増えた未承認の行が ${rows.length} 件（${商品コード.length} 件のはず）`);
+      await list.approve(rows.map((r) => r.id), `${what}: 在庫編集の承認（${rows.length}件）`, issue);
+      for (const code of 商品コード) {
+        const after = await searchStockByCode(page, { 商品コード: code, 店舗: shop, 在庫区分: "EC-CUBE" });
+        const n = await stockInRow(after.row(code, shop, "EC-CUBE"));
+        if (n !== 数) throw new Error(`${what}: ${code} の${shop}の在庫が ${n}（${数} のはず）`);
+      }
+    });
+  }, 20 * 60_000);
 }
 
 // ---- ゲストカート ----
@@ -195,7 +210,7 @@ export async function ゲストカートを作る(browser: Browser, what: string
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(60_000);
-    await page.goto(`${BASE_URL}/ja/`, { timeout: 60_000 });
+    // トップは開かない（カートに入れる が本店の商品詳細画面を開く。シード表の「本店の商品詳細画面を開いて」のとおり）
     for (const id of 商品ID) await カートに入れる(page, "", id, 1, `${what}: 商品ID ${id}`);
     if (削除する商品名 !== undefined) {
       await page.goto(`${BASE_URL}/ja/cart`, { timeout: 60_000 });

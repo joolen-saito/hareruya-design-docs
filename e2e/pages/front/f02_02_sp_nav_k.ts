@@ -6,6 +6,7 @@
  */
 import { Locator, Page, Request, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { トップを開く, トップの待ち } from "./open_top";
 
 const T = 30_000;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -37,9 +38,10 @@ export class SpNavPage {
 
   path(): string { return new URL(this.page.url()).pathname; }
 
+  /** ECTOP（トップ）は開発環境で重く、ときに 504 を返すので、120秒待ち、504 なら開き直す（pages/front/open_top.ts） */
   async ECTOPを開く(言語: 言語 = "ja"): Promise<number> {
-    const res = await this.page.goto(`${BASE_URL}/${言語}/`, { timeout: 60_000 });
-    await this.page.waitForLoadState("load");
+    const res = await トップを開く(this.page, `${BASE_URL}/${言語}/`);
+    await this.page.waitForLoadState("load", { timeout: トップの待ち });
     return res?.status() ?? 0;
   }
   async 商品一覧を開く(): Promise<number> {

@@ -4,6 +4,7 @@
  */
 import { Locator, Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { トップのパスか, トップを開く } from "./open_top";
 
 export class FrontDetailSearch {
   readonly モーダル: Locator;
@@ -147,10 +148,16 @@ export class FrontDetailSearch {
 
   // ---- 追加分（F03-03 の表示元・検索の実行・アドレスの確認） ----
 
-  /** 公開側の任意の画面（店舗の入口からのパス）を開き、モーダルのカテゴリ選択欄が組み立つまで待つ。応答の番号を返す */
+  /**
+   * 公開側の任意の画面（店舗の入口からのパス）を開き、モーダルのカテゴリ選択欄が組み立つまで待つ。応答の番号を返す。
+   * TOP画面（/ja・/ja/osaka）は開発環境で重く、ときに 504 を返すので、待ちを120秒にし、504 なら開き直す（pages/front/open_top.ts）
+   */
   async 画面を開く(path: string): Promise<number> {
-    const res = await this.page.goto(`${BASE_URL}${path}`, { waitUntil: "domcontentloaded" });
-    await this.page.waitForLoadState("load");
+    const url = `${BASE_URL}${path}`;
+    const res = トップのパスか(path)
+      ? await トップを開く(this.page, url, "domcontentloaded")
+      : await this.page.goto(url, { waitUntil: "domcontentloaded" });
+    await this.page.waitForLoadState("load", トップのパスか(path) ? { timeout: 120_000 } : undefined);
     await this.page.locator('#product-detailed-search-form [data-product-search-category-selects] select').first().waitFor({ state: "attached" });
     return res?.status() ?? 0;
   }

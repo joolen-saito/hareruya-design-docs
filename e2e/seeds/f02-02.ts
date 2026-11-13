@@ -17,6 +17,7 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, loginAdmin } from "../lib/session";
 import { ensureCardset } from "../pages/admin/product_masters";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
+import { フロントにログインする } from "../pages/front/login_without_top";
 import { SpNavPage } from "../pages/front/f02_02_sp_nav";
 import { markedMail, 本会員を作る } from "./f06-member";
 import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
@@ -96,7 +97,8 @@ defineSeed("S-F02-02-CBMEMBER-070", async ({ browser }) => {
   try {
     await hideDebugToolbar(ctx);
     const fav = new FrontFavorite(await ctx.newPage());
-    await fav.login(markedMail(m.前半), m.パスワード);
+    // ログイン後のトップ（/ja/）の表示は待たない（開発環境のトップは重く、ときに 504。pages/front/login_without_top.ts）
+    await フロントにログインする(fav.page, { メール: markedMail(m.前半), パスワード: m.パスワード });
     await fav.openFavoriteList();
     const n = await fav.一覧のカード.count();
     if (n !== 0) throw new Error(`会員 ${markedMail(m.前半)} のお気に入り商品一覧に ${n} 件ある（0件のはず）`);
