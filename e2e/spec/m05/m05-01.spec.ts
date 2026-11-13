@@ -667,7 +667,13 @@ caseTest("IT-M05-01-057", async ({ page, notes, step, expected }) => {
 caseTest("IT-M05-01-072", async ({ page, notes, step, expected }) => {
   const p = new OrderSearchPage(page);
   const no = notes.get("〔注文番号-M0501-072〕");
-  await step(1, async () => { await loginAdmin(page, M0501_ADMIN); });
+  await step(1, async () => {
+    // 「ブラウザを新しく開いて」: このケースのブラウザは前の管理画面のセッション（Cookie）を持たないことを確かめてからログインする
+    const before = await page.context().cookies();
+    expect(before.length, "ログインの前のブラウザのCookie（新しく開いたブラウザなので0件）").toBe(0);
+    await loginAdmin(page, M0501_ADMIN);
+    note("ログインの前のブラウザのCookieは0件（前のセッションの受注検索条件を持たない、新しいブラウザでログインした）");
+  });
   await step(2, async () => {
     const res = await page.goto(adminUrl("/order/page/2"));
     await page.waitForLoadState("load");
