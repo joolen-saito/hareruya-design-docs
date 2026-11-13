@@ -71,7 +71,9 @@ defineSeed("S-M13-06-MODAL-006", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
       const 両端 = (c: string, 末: string) => c === "A" || c === 末;
       if (両端(文字[i - 1], "K")) notes.set(`〔イベントID-M1306-006${文字[i - 1]}〕`, id);
       const 日程ID = await registerSchedule(page, id, 日程("2026-09-10 10:00"));
-      if (両端(文字[i - 1], "L")) notes.set(`〔日程ID-M1306-006${文字[i - 1]}〕`, 日程ID);
+      // 日程の呼び名は、シード表の状態・属性が「006A〜006L」、作り方が「006A〜006K」（11件目のイベントの1つ目の日程）と「006L」（2つ目）を書く。
+      // 書かれた A・K・L を控える（以前は K を控えず「作り方が控えていない」で止まっていた。2026-11-14）
+      if (両端(文字[i - 1], "K")) notes.set(`〔日程ID-M1306-006${文字[i - 1]}〕`, 日程ID);
       if (i === 11) notes.set("〔日程ID-M1306-006L〕", await registerSchedule(page, id, 日程("2026-09-11 10:00")));
     }
   });
