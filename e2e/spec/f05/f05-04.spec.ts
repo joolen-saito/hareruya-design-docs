@@ -18,7 +18,7 @@
 import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
-import { NetBuyCartPage, NetBuyDetailPage, カテゴリ一覧の構成, カテゴリ一覧の構成を読む, カテゴリ一覧の描画を待つ, 販売側の商品一覧を開く } from "../../pages/front/f05_04_net_detail";
+import { NetBuyCartPage, NetBuyDetailPage, カテゴリ一覧の全体, カテゴリ一覧の全体を読む, カテゴリ一覧の描画を待つ, 販売側の商品一覧を開く } from "../../pages/front/f05_04_net_detail";
 import { F0504カテゴリ, f0504カートのCookie, f0504商品 } from "../../seeds/f05-04";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -54,16 +54,24 @@ caseTest("IT-F05-04-007", async ({ page, notes, step, expected }) => {
     言語切替: await d.言語切替.count(), 状態: await d.状態の列.count(), 他のバージョン: await d.他のバージョンボタン.count(),
     査定例: await d.査定例はこちら.count(), カード説明: await d.カード説明.count(),
   });
+  // カード商品の側は「表示されている」ことを確かめるので、見えている要素だけを数える（count() は見えない要素も数える）。
+  // サプライ商品の側は「表示されない」ことなので、見えない要素も含めて数える（今までどおり）
+  const 見えている数 = async (l: import("@playwright/test").Locator) => (await l.all()).length === 0 ? 0
+    : (await Promise.all((await l.all()).map((e) => e.isVisible().catch(() => false)))).filter(Boolean).length;
+  const 見えているものを見る = async (d: NetBuyDetailPage) => ({
+    言語切替: await 見えている数(d.言語切替), 状態: await 見えている数(d.状態の列), 他のバージョン: await 見えている数(d.他のバージョンボタン),
+    査定例: await 見えている数(d.査定例はこちら), カード説明: await 見えている数(d.カード説明),
+  });
   let カード!: Awaited<ReturnType<typeof 見る>>;
   let サプライ!: Awaited<ReturnType<typeof 見る>>;
-  await step(1, async () => { const d = await 詳細を開く(page, notes.get("〔商品ID-F0504-007A〕")); カード = await 見る(d); });
+  await step(1, async () => { const d = await 詳細を開く(page, notes.get("〔商品ID-F0504-007A〕")); カード = await 見えているものを見る(d); });
   await step(2, async () => { const d = await 詳細を開く(page, notes.get("〔商品ID-F0504-007B〕")); サプライ = await 見る(d); });
   await expected(async () => {
-    expect.soft(カード.言語切替, "カード商品の言語切替のボタンの数").toBeGreaterThan(0);
-    expect.soft(カード.状態, "カード商品の状態の列の数").toBeGreaterThan(0);
-    expect.soft(カード.他のバージョン, "カード商品の「他のバージョン」の数").toBeGreaterThan(0);
-    expect.soft(カード.査定例, "カード商品の「査定例はこちら」の数").toBeGreaterThan(0);
-    expect.soft(カード.カード説明, "カード商品のカード説明の数").toBeGreaterThan(0);
+    expect.soft(カード.言語切替, "カード商品の言語切替のボタンの数（見えているもの）").toBeGreaterThan(0);
+    expect.soft(カード.状態, "カード商品の状態の列の数（見えているもの）").toBeGreaterThan(0);
+    expect.soft(カード.他のバージョン, "カード商品の「他のバージョン」の数（見えているもの）").toBeGreaterThan(0);
+    expect.soft(カード.査定例, "カード商品の「査定例はこちら」の数（見えているもの）").toBeGreaterThan(0);
+    expect.soft(カード.カード説明, "カード商品のカード説明の数（見えているもの）").toBeGreaterThan(0);
     expect.soft(サプライ.言語切替, "サプライ商品の言語切替のボタンの数").toBe(0);
     expect.soft(サプライ.状態, "サプライ商品の状態の列の数").toBe(0);
     expect.soft(サプライ.他のバージョン, "サプライ商品の「他のバージョン」の数").toBe(0);
@@ -505,25 +513,34 @@ caseTest("IT-F05-04-005", async ({ page, notes, step, expected }) => {
 
 // ---- 006（販売側のカテゴリ一覧との比較） ----
 caseTest("IT-F05-04-006", async ({ page, notes, step, expected }) => {
-  let 販売側!: カテゴリ一覧の構成;
-  let 買取側!: カテゴリ一覧の構成;
+  test.setTimeout(15 * 60_000); // 子を持つ項目をすべて展開して読む（販売側と買取側の両方）
+  let 販売側!: カテゴリ一覧の全体;
+  let 買取側!: カテゴリ一覧の全体;
+  const 項目の数 = (x: カテゴリ一覧の全体) => x.reduce((a, g) => a + g.項目.length + g.項目.reduce((b, it) => b + it.子.length, 0), 0);
   await step(1, async () => {
     expect(await 販売側の商品一覧を開く(page), "販売側の商品一覧の応答").toBeLessThan(400);
-    販売側 = await カテゴリ一覧の構成を読む(page);
-    note(`販売側のカテゴリ一覧の構成（枠ごとの第一階層と、先頭の子を持つ項目を展開したときの子）: ${JSON.stringify(販売側)}`);
+    販売側 = await カテゴリ一覧の全体を読む(page);
+    note(`販売側のカテゴリ一覧（枠ごとのすべての第一階層の名称・画像・子を持つか、子を持つ項目を展開したときの子）: ${項目の数(販売側)}項目 ${JSON.stringify(販売側)}`);
+    await page.locator(".p-hareruya-category-sidebar").first().evaluate((e) => e.scrollIntoView({ block: "start" }));
   });
   await step(2, async () => {
     await 詳細を開く(page, notes.get("〔商品ID-F0504-006〕"));
-    買取側 = await カテゴリ一覧の構成を読む(page);
-    note(`ネット買取商品詳細のカテゴリ一覧の構成: ${JSON.stringify(買取側)}`);
+    買取側 = await カテゴリ一覧の全体を読む(page);
+    note(`ネット買取商品詳細のカテゴリ一覧: ${項目の数(買取側)}項目 ${JSON.stringify(買取側)}`);
+    await page.locator(".p-hareruya-category-sidebar").first().evaluate((e) => e.scrollIntoView({ block: "start" }));
   });
   await expected(async () => {
-    note("ツリーの構成と表示項目は、3つの枠（最新セット・フォーマット別・その他）の第一階層の名称の並びと、各枠の先頭の『子を持つ項目』を展開したときの子の名称の並びで比べた。販促バナーは比べる対象に含めていない（カテゴリの名称だけを読んだ）");
+    note("ツリーの構成と表示項目は、3つの枠（最新セット・フォーマット別・その他）のすべての第一階層の項目の名称・画像（カテゴリのバナー画像かアイコン画像の場所）・子を持つかと、"
+      + "子を持つ項目をすべて展開したときの子（第二階層）の名称・画像・子を持つかで比べた。販促バナー（設計書の「販売側だけが表示する決済・受取・発送・ポイントの販促バナー」）はカテゴリ一覧の外の表示なので、比べる対象に入らない");
     const latest = 買取側.find((g) => g.枠 === "latest-set");
     const others = 買取側.find((g) => g.枠 === "others");
-    expect.soft(latest?.第一階層.length ?? 0, "最新セットの枠の第一階層の数（最新セットのカテゴリが1件以上）").toBeGreaterThan(0);
-    expect.soft(others?.第一階層.length ?? 0, "その他の枠の第一階層の数（最新セット以外のカテゴリが1件以上）").toBeGreaterThan(0);
-    expect.soft(買取側, "ネット買取商品詳細のカテゴリ一覧の構成が、販売側と同じ").toEqual(販売側);
+    expect.soft(latest?.項目.length ?? 0, "最新セットの枠の第一階層の数（最新セットのカテゴリが1件以上）").toBeGreaterThan(0);
+    expect.soft(others?.項目.length ?? 0, "その他の枠の第一階層の数（最新セット以外のカテゴリが1件以上）").toBeGreaterThan(0);
+    for (const 枠 of 販売側.map((g) => g.枠)) {
+      const a = 販売側.find((g) => g.枠 === 枠)!, b = 買取側.find((g) => g.枠 === 枠);
+      expect.soft(b?.項目.map((x) => x.名前) ?? [], `枠「${枠}」の第一階層の名称の並びが販売側と同じ`).toEqual(a.項目.map((x) => x.名前));
+      expect.soft(b?.項目 ?? [], `枠「${枠}」の各カテゴリの表示項目（名称・画像・子を持つか・子の表示）が販売側と同じ`).toEqual(a.項目);
+    }
   });
 });
 

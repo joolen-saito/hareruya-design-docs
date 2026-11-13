@@ -254,6 +254,59 @@ export async function カテゴリ一覧の構成を読む(page: Page): Promise<
   return out;
 }
 
+/** カテゴリ一覧の1項目の表示（名称・画像（カテゴリのバナー画像かアイコン画像。無ければ null）・子を持つか） */
+export type カテゴリの表示 = { 名前: string; 画像: string | null; 子あり: boolean };
+/** 第一階層の項目と、その項目を展開したときの子（第二階層）の表示 */
+export type カテゴリ一覧の全体 = { 枠: string; 項目: (カテゴリの表示 & { 子: カテゴリの表示[] })[] }[];
+
+/** 画像のアドレスを、場所（パス）だけにする（販売側と買取側で同じ画像かを比べるため） */
+const 画像の場所 = (src: string | null | undefined): string | null => {
+  if (!src) return null;
+  try { return new URL(src, "http://x").pathname; } catch { return src; }
+};
+
+/**
+ * 3つの枠（最新セット・フォーマット別・その他）のすべての第一階層の項目について、名称・画像・子を持つかを読み、
+ * 子を持つ項目はすべて展開して、子（第二階層）の名称・画像・子を持つかを読む（正本の「ツリーの構成と各カテゴリの表示項目」）。
+ * 販売側とネット買取側で同じ操作をして比べる。展開は画面の操作（項目の開閉ボタンを押す）で行う。
+ */
+export async function カテゴリ一覧の全体を読む(page: Page): Promise<カテゴリ一覧の全体> {
+  await カテゴリ一覧の描画を待つ(page);
+  const out: カテゴリ一覧の全体 = [];
+  for (const 枠 of 枠の名前) {
+    const container = page.locator(`.p-hareruya-category-sidebar [data-category-level1-container="${枠}"]`).first();
+    const items = container.locator(":scope > .p-hareruya-category-item");
+    const 項目: カテゴリ一覧の全体[number]["項目"] = [];
+    const n = await items.count();
+    for (let i = 0; i < n; i++) {
+      const item = items.nth(i);
+      const head = item.locator(":scope > .p-hareruya-category-button").first();
+      const 名前 = ((await head.locator(".p-hareruya-category-button__text").first().textContent()) ?? "").replace(/\s+/g, " ").trim();
+      const 画像 = 画像の場所(await head.locator("img").first().getAttribute("src", { timeout: 1_000 }).catch(() => null));
+      const toggle = item.locator(":scope > button[data-category-toggle]");
+      const 子あり = (await toggle.count()) > 0 || (await head.getAttribute("data-category-toggle").catch(() => null)) !== null;
+      let 子: カテゴリの表示[] = [];
+      if ((await toggle.count()) > 0) {
+        await toggle.first().click({ timeout: 30_000 });
+        const root = item.locator(":scope > .p-hareruya-category-accordion");
+        await root.locator(".p-hareruya-category-accordion__item").first().waitFor({ state: "attached", timeout: 30_000 });
+        await page.waitForFunction((el) => el?.getAttribute("data-rendered") === "true", await root.elementHandle(), { timeout: 30_000 });
+        子 = await root.locator(":scope > ul > .p-hareruya-category-accordion__item").evaluateAll((lis) => lis.map((li) => {
+          const first = li.firstElementChild as HTMLElement | null;
+          const text = (first?.querySelector("[class$='__text']")?.textContent ?? first?.textContent ?? "").replace(/\s+/g, " ").trim();
+          const img = first?.querySelector("img")?.getAttribute("src") ?? null;
+          const toggle = !!first && (first.hasAttribute("data-category-toggle") || !!li.querySelector(":scope > button[data-category-toggle]"));
+          return { 名前: text, 画像: img, 子あり: toggle };
+        }));
+        子 = 子.map((c) => ({ ...c, 画像: 画像の場所(c.画像) }));
+      }
+      項目.push({ 名前, 画像, 子あり, 子 });
+    }
+    out.push({ 枠, 項目 });
+  }
+  return out;
+}
+
 /** 販売側の商品一覧（検索条件なし）を開く。応答の状態を返す */
 export async function 販売側の商品一覧を開く(page: Page): Promise<number> {
   const res = await page.goto(front("/products/search"), { timeout: 60_000, waitUntil: "load" });
