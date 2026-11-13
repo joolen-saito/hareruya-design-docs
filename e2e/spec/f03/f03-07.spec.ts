@@ -5,14 +5,14 @@ import { rc } from "../../lib/run_marker";
 import {
   商品に属する有効な依頼件数, 規格の依頼件数, 商品単位の依頼件数, 有効な依頼件数,
 } from "../../db/f03_07";
-import { loginAdmin, withAdminSession } from "../../lib/session";
+import { hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
 import { SETUP_ADMIN, BASE_URL } from "../../config/env";
 import { 規格への依頼件数, 本登録の鍵 } from "../../db/f03_07";
 import { deleteClassOnEdit, openClassEdit, openClassList } from "../../pages/admin/m03_30_products";
 import { EntryPage } from "../../pages/front/f06_01_entry";
 import { openRequestSearch, searchProductRequests, 依頼一覧の行 } from "../../pages/admin/f03_07_restock";
 import { FRONT, FrontRestock, 押した結果 } from "../../pages/front/f03_07_restock_notify";
-import { classOf, mailOf, memberOf, PF_ADMIN, restoreArrivalMax } from "../../seeds/f03-07";
+import { classOf, mailOf, memberOf, PF_ADMIN, restoreArrivalMax, 商品名Of } from "../../seeds/f03-07";
 import { Browser, Page } from "@playwright/test";
 import { mailIds, mailsTo, mailText } from "../../lib/mail";
 import { 商品規格の在庫の欄 } from "../../pages/admin/f03_07_restock";
@@ -39,6 +39,27 @@ const pathOf = (page: Page) => new URL(page.url()).pathname;
 /** 押した結果を注記に残す */
 const noteResult = (what: string, r: 押した結果) => note(`${what}: 完了の通知=${r.通知が出た ? `出た「${r.通知の文}」` : "出ない"}／ログインモーダル=${r.ログインモーダルが開いた ? "開いた" : "開かない"}／確認のモーダル=${r.確認のモーダルが開いた ? "開いた" : "開かない"}`);
 
+/**
+ * 事前準備「本店の商品一覧に表示」の前提を、手順の前に確かめる（新しいブラウザで、商品名で絞り込んだ一覧を開き、読み込み中の印・仮のカードが
+ * 消えるまで待って数える）。一覧は検索サービスの索引から描かれ、シード（F0307一覧のまとめ）が送ったフィードの反映で出る。
+ * 出ていなければ、通知ボタンの有無を見られない（「表示されない」が偽の合格になる・押せない）ので、手順の前で止める（未判定）。
+ */
+async function 一覧に出ていることを前提として確かめる(browser: Browser, 商品名: string, 支店URL = ""): Promise<void> {
+  const 店 = 支店URL ? `支店（${支店URL}）` : "本店";
+  const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  let k = 0;
+  try {
+    await hideDebugToolbar(ctx);
+    const s = new ShopRestockScreens(await ctx.newPage(), 支店URL);
+    await s.一覧を開く(商品名);
+    k = await s.一覧のカード(商品名).count();
+  } finally {
+    await ctx.close();
+  }
+  if (k === 0) throw new Error(`事前準備を満たさない: ${店}の商品一覧（商品名「${商品名}」で絞り込み）に商品のカードが無い（検索サービスの索引に載っていない）。通知ボタンの有無を確かめられないので手順の前で止める`);
+  note(`事前準備: ${店}の商品一覧（商品名「${商品名}」で絞り込み）に商品のカードが ${k} 件出ていることを、手順の前に新しいブラウザで確かめた`);
+}
+
 /** 通知の閉じるボタン、無ければ OK ボタン。正本が「OK」を押すと書く手順で、アプリに OK ボタンが無いときの補い */
 async function closeByCloseButton(front: FrontRestock, what: string): Promise<void> {
   const ok = front.通知.getByRole("button", { name: "OK", exact: true });
@@ -49,12 +70,13 @@ async function closeByCloseButton(front: FrontRestock, what: string): Promise<vo
 
 // ---- 001〜003 表示 ----
 
-caseTest("IT-F03-07-001", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-001", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
-  const name = rc("通知単位確認商品-001");
+  const name = 商品名Of("通知単位確認商品-001");
   const { productId } = classOf("UNIT-NM-001");
   const detail = { 規格単位のボタン: 0, 商品言語単位のボタン: 0 };
   const list = { 商品カード: 0, 通知ボタン: 0 };
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "f0307-a-001"); });
   await step(2, async () => {
     await front.openDetail(productId);
@@ -63,6 +85,8 @@ caseTest("IT-F03-07-001", async ({ page, step, expected }) => {
   });
   await step(3, async () => {
     await front.openList(name);
+    // 前提: 同じ一覧に通知単位確認商品-001のカードが出ていること（出ていなければ「通知ボタンが0」は確かめにならない）
+    await expect(front.listCard(name), "商品一覧に通知単位確認商品-001のカードが表示されている（通知ボタンが無いことを見る前提）").toHaveCount(1, { timeout: 60_000 });
     list.商品カード = await front.listCard(name).count();
     list.通知ボタン = await front.listNotify(name).count();
   });
@@ -87,12 +111,13 @@ caseTest("IT-F03-07-002", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F03-07-003", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-003", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
-  const name = rc("高額商品確認商品-003");
+  const name = 商品名Of("高額商品確認商品-003");
   const { productId } = classOf("HIGH-NM-003");
   const list = { 商品カード: 0, 通知ボタン: 0 };
   const detail = { 商品名の表示: 0, 通知ボタン: 0 };
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "f0307-a-003"); });
   await step(2, async () => {
     await front.openList(name);
@@ -214,13 +239,14 @@ caseTest("IT-F03-07-011", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F03-07-012", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-012", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
   const m = memberOf("f0307-a-012");
-  const name = rc("一覧SOLDOUT商品-012");
+  const name = 商品名Of("一覧SOLDOUT商品-012");
   const { productId } = classOf("LISTSO-NM-012");
   let n = { 有効: -1, 削除済み: -1 };
   let all = -1;
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "f0307-a-012"); });
   await step(2, async () => {
     await front.openList(name);
@@ -407,15 +433,16 @@ caseTest("IT-F03-07-026", blockedCase("026"));
 // ---- 036〜041 一覧からの通知 ----
 
 function listPressCase(a: { local?: string; name: string; expect: "login" | "noConfirm" | "noCancelConfirm" | "done" | "cancelDone" }): CaseBody {
-  return async ({ page, step, expected }) => {
+  return async ({ page, browser, step, expected }) => {
     const front = new FrontRestock(page);
-    const name = rc(a.name);
+    const name = 商品名Of(a.name);
     let r!: 押した結果;
     let s = 1;
+    await 一覧に出ていることを前提として確かめる(browser, name);
     if (a.local) await step(s++, async () => { await loginAs(front, a.local!); });
     await step(s++, async () => { await front.openList(name); });
     await step(s++, async () => {
-      expect(await front.listCard(name).count(), "商品一覧に商品が表示されている").toBeGreaterThan(0);
+      await expect(front.listCard(name), "商品一覧に商品のカードが表示されている（押す前提）").toHaveCount(1, { timeout: 60_000 });
       r = await front.press(front.listNotify(name).first());
       noteResult("一覧の通知ボタンを押した", r);
     });
@@ -588,13 +615,16 @@ caseTest("IT-F03-07-055", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F03-07-056", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-056", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
-  const name = rc("F0307-CB056-LIST");
+  const name = 商品名Of("F0307-CB056-LIST");
   const got = { カード: 0, 文言: "", ボタン数: 0 };
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "cbf0307-056", "Passw0rd-CBF0307056"); });
   await step(2, async () => { await front.openList(name); });
   await step(3, async () => {
+    // 前提: 同じ一覧に F0307-CB056-LIST のカードが出ていること（出ていなければボタンの表示を確かめられない）
+    await expect(front.listCard(name), "商品一覧にF0307-CB056-LISTのカードが表示されている（ボタンの表示を見る前提）").toHaveCount(1, { timeout: 60_000 });
     got.カード = await front.listCard(name).count();
     got.ボタン数 = await front.listNotify(name).count();
     if (got.ボタン数 > 0) got.文言 = await front.見えている文言(front.listNotify(name).first());
@@ -725,8 +755,8 @@ async function 在庫を0から1にする(page: Page, browser: Browser, 正本�
   const { productId, classId } = classOf(正本の商品コード);
   const 欄 = await 商品規格の在庫の欄(page, productId, classId);
   if (欄.入力欄 > 0) throw new Error(`商品規格登録編集画面に在庫の入力欄がある（${欄.入力欄}個）。この画面で在庫を変える作りを実装していない`);
-  supplement(`商品規格 ${rc(正本の商品コード)} の商品規格登録編集画面の在庫数は表示だけ（「${欄.表示}」）で入力欄が無い。在庫の変更は、在庫編集（入庫/その他・在庫増減数1・仕入単価0）を登録し、別の管理者が承認して本店のEC-CUBE在庫を0から1にした`);
-  await 在庫を増減して承認する(browser, caseId, [{ 商品コード: rc(正本の商品コード), 数: 1, 区分: "入庫/その他", 承認後の在庫: 1 }], (m) => note(m));
+  supplement(`商品規格 ${classOf(正本の商品コード).商品コード} の商品規格登録編集画面の在庫数は表示だけ（「${欄.表示}」）で入力欄が無い。在庫の変更は、在庫編集（入庫/その他・在庫増減数1・仕入単価0）を登録し、別の管理者が承認して本店のEC-CUBE在庫を0から1にした`);
+  await 在庫を増減して承認する(browser, caseId, [{ 商品コード: classOf(正本の商品コード).商品コード, 数: 1, 区分: "入庫/その他", 承認後の在庫: 1 }], (m) => note(m));
 }
 
 type 一通の形 = { n: string; local: string; code: string; 設定: "送信する" | "送信しない"; 期待: number; 商品名: string };
@@ -854,16 +884,17 @@ function 一覧から依頼するケース(a: { n: "042" | "043"; 入荷: "NM" |
   return async ({ page, browser, step, expected }) => {
     note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
     const front = new FrontRestock(page);
-    const name = rc(a.n === "042" ? "一覧NM入荷確認商品-042" : "一覧非NM入荷確認商品-043");
+    const name = 商品名Of(a.n === "042" ? "一覧NM入荷確認商品-042" : "一覧非NM入荷確認商品-043");
     const 宛先 = memberOf(`f0307-a-${a.n}`).mail;
     const before = await mailIds();
     let 押した!: 押した結果;
     let 在庫を変えた = false;
     let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+    await 一覧に出ていることを前提として確かめる(browser, name);
     await step(1, async () => { await loginAs(front, `f0307-a-${a.n}`); });
     await step(2, async () => {
       await front.openList(name);
-      await expect(front.listCard(name), "商品一覧に商品が表示されている").toHaveCount(1);
+      await expect(front.listCard(name), "商品一覧に商品が表示されている").toHaveCount(1, { timeout: 60_000 });
     });
     await step(3, async () => {
       押した = await front.press(front.listNotify(name).first());
@@ -987,7 +1018,7 @@ caseTest("IT-F03-07-052", async ({ page, step, expected }) => {
 
 // ---- 004 本店と支店での表示 ----
 
-caseTest("IT-F03-07-004", async ({ page, notes, step, expected }) => {
+caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected }) => {
   const a = memberOf("f0307-a-004");
   const 商品ID = notes.get("〔商品ID-F0307-004〕");
   const 規格ID = notes.get("〔商品規格ID-F0307-004〕");
@@ -1009,6 +1040,9 @@ caseTest("IT-F03-07-004", async ({ page, notes, step, expected }) => {
     r.入荷待ち = await s.入荷待ち商品を開いて読む();
     note(`${店}: 商品一覧のカード ${r.一覧.商品カード}・通知ボタン ${r.一覧.通知ボタン}／商品詳細の応答 ${r.詳細.応答}・通知ボタン ${r.詳細.通知ボタン}／入荷待ち商品（${r.入荷待ち.メニューから開いた ? "マイページのメニューから" : "メニューが無くアドレスで"}開いた。応答 ${r.入荷待ち.応答}・${r.入荷待ち.アドレス}）の商品 ${r.入荷待ち.商品名.length} 件・通知ボタン ${r.入荷待ち.通知ボタン}`);
   };
+  // 前提: 店舗表示確認商品が本店と支店の両方の商品一覧に出ていること（支店で「通知ボタンが表示されない」を見る前提）
+  await 一覧に出ていることを前提として確かめる(browser, name);
+  await 一覧に出ていることを前提として確かめる(browser, name, 支店URL004);
   await step(1, async () => {
     expect(await 本店.ログイン画面を開く(), "本店のログイン画面にログインの入力欄がある（開始時はログアウト状態）").toBe(true);
     await 本店.ログインする(a.mail, a.password);

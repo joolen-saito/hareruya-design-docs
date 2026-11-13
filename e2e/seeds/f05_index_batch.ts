@@ -23,6 +23,8 @@ export type まとめの結果 = {
   /** シード表の呼び名に控える値 */
   控え?: [string, string][];
   目印?: 反映の目印;
+  /** 目印のほかに確かめる目印（店ごとの一覧など。確かめ方を渡したまとめでだけ使う） */
+  ほかの目印?: 反映の目印[];
   /** 反映を確かめたあとに行う画面の操作（索引の値と画面の値を違えるケースなど） */
   反映のあと?: () => Promise<void>;
 };
@@ -58,6 +60,12 @@ export type まとめの上限 = {
   反映の分?: number;
 };
 
+/**
+ * 反映の確かめ方（省略すると、ネット買取の検索結果に目印の3つが出ること）。渡すと、すべてのシードの目印（ほかの目印を含む）を渡す。
+ * F03-07 のように、ネット買取でない公開側の一覧に出ることを確かめる機能が使う。
+ */
+export type 反映の確かめ方 = (ctx: BrowserContext, 目印: 反映の目印[]) => Promise<{ ok: boolean; 様子: string }>;
+
 type 書いたもの = {
   回: string; 名前: string; 日時: string; 状態: "済み" | "失敗"; 理由?: string;
   結果: [string, { 控え?: [string, string][]; 目印?: 反映の目印 }][];
@@ -77,7 +85,10 @@ export class 索引のまとめ {
   private 進行: Promise<void> | null = null;
   private readonly 報告の控え = new Map<string, string[]>();
 
-  constructor(readonly 名前: string, readonly 延ばす分 = 120 * 60_000, private readonly 持ち越し?: 持ち越し, private readonly 上限: まとめの上限 = {}) {}
+  constructor(
+    readonly 名前: string, readonly 延ばす分 = 120 * 60_000, private readonly 持ち越し?: 持ち越し, private readonly 上限: まとめの上限 = {},
+    private readonly 確かめ方?: 反映の確かめ方,
+  ) {}
 
   private ファイル(拡張子: "json" | "lock"): string | null {
     const r = 回();
@@ -203,9 +214,13 @@ export class 索引のまとめ {
     }
     if (this.結果.size === 0) throw new Error(`${this.名前}: 索引用のシードを1つも作れなかった（${[...this.失敗.entries()].map(([k, v]) => `${k}: ${v}`).join(" / ")}）`);
     const 目印 = [...this.結果.values()].map((r) => r.目印).filter((m): m is 反映の目印 => !!m);
-    const 選んだ = [...new Set([目印[0], 目印[Math.floor(目印.length / 2)], 目印[目印.length - 1]])].filter(Boolean);
+    const 選んだ = this.確かめ方
+      ? [...this.結果.values()].flatMap((r) => [r.目印, ...(r.ほかの目印 ?? [])]).filter((m): m is 反映の目印 => !!m)
+      : [...new Set([目印[0], 目印[Math.floor(目印.length / 2)], 目印[目印.length - 1]])].filter(Boolean);
     const 開始 = await フィードを送る(browser, { 待つ上限ミリ秒: this.上限.送る分 });
-    await 索引への反映を待つ(browser, async (ctx: BrowserContext) => {
+    const 確かめ方 = this.確かめ方;
+    if (確かめ方) await 索引への反映を待つ(browser, (ctx: BrowserContext) => 確かめ方(ctx, 選んだ), { 何を: `${this.名前}の商品の索引への反映`, 上限ミリ秒: this.上限.反映の分 });
+    else await 索引への反映を待つ(browser, async (ctx: BrowserContext) => {
       const 様子: string[] = [];
       for (const m of 選んだ) {
         const page = await ctx.newPage();
@@ -219,7 +234,8 @@ export class 索引のまとめ {
       return { ok: 様子.length === 0, 様子: 様子.join(" / ") };
     }, { 何を: `${this.名前}の商品の索引への反映`, 上限ミリ秒: this.上限.反映の分 });
     for (const [id, r] of this.結果) {
-      this.報告(id, `${this.名前}: 索引用の商品を（この機能の索引用のシードの分をまとめて）画面で作り、商品管理のユニサーチフィード作成で ${開始.toISOString()} に送り、公開側の検索に出たことを確かめた（目印: ${選んだ.map((m) => m.商品名).join("、")}）`);
+      const 自分の目印 = this.確かめ方 ? [r.目印, ...(r.ほかの目印 ?? [])].filter((m): m is 反映の目印 => !!m) : 選んだ;
+      this.報告(id, `${this.名前}: 索引用の商品を（この機能の索引用のシードの分をまとめて）画面で作り、商品管理のユニサーチフィード作成で ${開始.toISOString()} に送り、公開側の検索に出たことを確かめた（目印: ${自分の目印.map((m) => `${m.パス ? `${m.パス} の` : ""}${m.商品名}`).join("、")}）`);
       if (r.反映のあと) await r.反映のあと();
     }
   }
