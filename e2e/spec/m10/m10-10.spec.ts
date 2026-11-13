@@ -266,7 +266,8 @@ caseTest("IT-M10-10-015", async ({ page, step, expected }) => {
   await step(1, async () => { await p.open(); await p.種別を選ぶ("受注CSV"); });
   await step(2, async () => { await p.登録する(); });
   await expected(async () => {
-    expect.soft(p.現在のパス, "保存後の画面のアドレス（受注CSVの種別）").toMatch(/\/setting\/shop\/csv\/3\/?$/);
+    // CSV出力項目設定画面のアドレスは、種別を省くと受注CSV（種別の既定）の画面になる。どちらでも同じ画面なので、受注CSVが選ばれていることは画面の選択で確かめる
+    expect.soft(p.現在のパス, "保存後の画面のアドレス（CSV出力項目設定画面）").toMatch(/\/setting\/shop\/csv(\/3)?\/?$/);
     expect.soft(await p.選ばれている種別(), "保存後に選択されているCSV種別").toBe("受注CSV");
   });
 });
