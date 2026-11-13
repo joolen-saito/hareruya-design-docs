@@ -245,18 +245,33 @@ export async function 単体カード配下のカテゴリID(page: Page): Promis
   return { id: rows[0].id, 名称: rows[0].nameJp };
 }
 
+/** 同じ流し（同じプロセス）で一度読んだ割引率を使い回す。割引率の選択肢（MtbDiscount の id 順）は流しの間に変わらない */
+let 割引率の控え: { id: string; 名称: string } | null = null;
+
 /**
- * 登録済みの割引率のID。商品登録画面（新規。保存はしない）の割引率の選択肢の先頭。
- * 以前は商品マスターを初期条件（絞り込みなし）で検索して先頭の商品の編集画面を開いていたが、開発環境では商品が多く、
- * 絞り込みなしの検索（POST /admin/product）が120秒たっても応答しなかった（2026-11-13 の F05-04 の7件）。
- * 新規の画面と編集画面は同じ ProductType の Discount（登録済みの割引率の一覧）を出すので、新規の画面で読む。
+ * 登録済みの割引率のID。既存の商品の商品登録編集画面（保存はしない）の割引率の選択肢の先頭。
+ * - 商品マスターを絞り込みなしで検索すると、開発環境では商品が多く POST /admin/product が120秒たっても応答しない（2026-11-13 の F05-04 の7件）。
+ * - 商品登録画面（新規）/admin/product/product/new は、アプリの初期データ（dtb_authority_role）で権限1〜3のすべてに閉じられていて
+ *   404「お探しのページが見つかりません」を返す（2026-11-13 11:2x〜11:4x の F05-04 の29件。画面は真っ白で form#form1 が出なかった）。
+ * - 割引率の選択肢を出す画面はアプリに商品登録編集画面しかない（販売割引率一覧 /admin/data/discount は名称だけで ID を出さない）。
+ * そこで、番号の小さい既存の商品の編集画面を商品IDで直接開いて読む（m03_01_product_class.ts の言語の読み方と同じ）。
+ * 割引率の選択肢は ProductType の Discount（全件・id 順）で、商品によらない。
  */
 export async function 登録済みの割引率ID(page: Page): Promise<{ id: string; 名称: string }> {
-  await page.goto(adminUrl("/product/product/new"), { timeout: 120_000 });
-  await expect(page.locator("form#form1"), "商品登録画面（新規）").toBeVisible();
-  const o = (await options(page.locator('form#form1 select[name="admin_product[Discount]"]')))[0];
-  if (!o) throw new Error("商品登録編集画面の割引率に選べる値が無い");
-  return { id: o.value, 名称: o.label };
+  if (割引率の控え) return 割引率の控え;
+  const select = page.locator('form#form1 select[name="admin_product[Discount]"]');
+  const tried: string[] = [];
+  for (const id of ["1", "2", "3", "4", "5", "10", "100", "1000"]) {
+    const res = await page.goto(adminUrl(`/product/product/${id}/edit`), { waitUntil: "load", timeout: 120_000 }).catch(() => null);
+    tried.push(`${id}=${res ? res.status() : "応答なし"}`);
+    if (!res || !res.ok() || !new URL(page.url()).pathname.endsWith(`/product/product/${id}/edit`)) continue;
+    await expect(page.locator("form#form1"), `商品登録編集画面（商品ID ${id}）`).toBeVisible({ timeout: 120_000 });
+    const o = (await options(select))[0];
+    if (!o) throw new Error(`商品登録編集画面（商品ID ${id}）の割引率に選べる値が無い`);
+    割引率の控え = { id: o.value, 名称: o.label };
+    return 割引率の控え;
+  }
+  throw new Error(`割引率を読むための既存の商品の編集画面を開けない（商品IDと状態コード: ${tried.join("、")}）`);
 }
 
 // ---------------------------------------------------------------------------
