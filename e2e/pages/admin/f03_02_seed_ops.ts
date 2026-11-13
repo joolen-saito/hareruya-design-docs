@@ -130,17 +130,12 @@ export async function 言語IDの一覧(page: Page): Promise<Map<string, string>
 
 /**
  * 割引率の選択肢の先頭（値＝割引率ID と表示名）。商品登録編集画面の割引率の欄から読む（保存はしない）。
- * 画面を開くために、商品マスターの検索結果の先頭の商品を使う。
+ * 商品登録画面（新規）を開いて読む。割引率の選択肢は商品によらない（F05-04 と同じ読み方）。
+ * 商品マスターを初期条件のまま検索すると、開発環境では POST /admin/product が120秒たっても応答しないので使わない。
  */
 export async function 割引率の先頭(page: Page): Promise<{ value: string; label: string }> {
-  const search = new ProductSearchPage(page);
-  await search.open();
-  await search.submitAndWaitForResult();
-  const first = page.locator('tr[id^="ex-product-"]').first();
-  await expect(first, "商品マスター(検索結果)に商品が1件以上ある").toHaveCount(1);
-  const id = ((await first.getAttribute("id")) ?? "").replace("ex-product-", "");
-  await page.goto(adminUrl(`/product/product/${id}/edit`));
-  await page.waitForLoadState("load");
+  await page.goto(adminUrl("/product/product/new"), { timeout: 120_000 });
+  await expect(page.locator("form#form1"), "商品登録画面（新規）").toBeVisible();
   return firstOption(page, 'form#form1 select[name="admin_product[Discount]"]', "割引率");
 }
 
