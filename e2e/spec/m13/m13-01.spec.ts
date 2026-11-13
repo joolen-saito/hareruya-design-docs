@@ -513,7 +513,9 @@ caseTest("IT-M13-01-012", async ({ page, notes, step, expected }) => {
 caseTest("IT-M13-01-032", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1301_ADMIN);
   const list = new EventListPage(page); const id = notes.get("〔イベントID-M1301-共有-DELETE-B〕");
-  await step(1, async () => { await list.開く(); await list.開催日From.fill(""); await list.名前略称で検索する(rc("権限外削除確認")); });
+  // 店舗の欄の初期値はメンバーのデフォルト表示店舗（M1301東京店）で、そのまま検索すると権限外の店舗のイベントが出ない（2026-11-14 の開発環境の回で0件になり止まった）。
+  // 手順の「イベント名、略称で検索する」は、その条件だけで検索することと読み、020 などと同じく「検索条件をクリア」してから入れる
+  await step(1, async () => { await list.開く(); await list.クリアを押す(); await list.名前略称で検索する(rc("権限外削除確認")); });
   await step(2, async () => { await list.編集ボタンを押す(id); });
   await expected(async () => {
     expect.soft(await list.結果のID(), "権限外店舗のイベントが検索結果に表示される").toContain(id);
@@ -524,6 +526,7 @@ caseTest("IT-M13-01-032", async ({ page, notes, step, expected }) => {
     await expect.soft(list.メニュー項目(id, "削除"), "メニューの「削除」が表示されない").toHaveCount(0);
   });
   note("シード表の権限外店舗「大阪店」は、このシードの前例（M13-02 の店舗B管理者が登録した店舗B）に読み替えた。東京店の管理者は店舗Bの編集権限を持たない");
+  note("手順1は、店舗の欄の初期値（メンバーのデフォルト表示店舗）を残すと権限外の店舗のイベントが検索結果に出ないので、「検索条件をクリア」を押してからイベント名、略称だけを入れて検索した");
 });
 
 caseTest("IT-M13-01-048", async ({ page, notes, step, expected }) => {
