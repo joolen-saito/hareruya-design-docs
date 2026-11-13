@@ -42,6 +42,16 @@ import {
   restoreInPage, scrollInPage, settledInPage, ValuePred,
 } from "./annotate_draw";
 
+/** 撮ったあとの戻しを確実に行う（重い画面では5秒で終わらないことがあった。2026-11-13）。戻しきれなければ例外にする */
+async function restoreSurely(page: Page): Promise<void> {
+  for (let k = 0; k < 3; k++) {
+    await withTimeout(page.evaluate(restoreInPage), 20_000).catch(() => undefined);
+    const left = await withTimeout(page.evaluate(() => !!(window as unknown as { __e2eShot?: unknown }).__e2eShot), 20_000).catch(() => true);
+    if (!left) return;
+  }
+  throw new Error("エビデンスを撮ったあとの画面の戻しが終わらない（撮るために付けた表示の指定が残っている）");
+}
+
 export const ANNOTATE = !/^(0|off|false|no)$/i.test((process.env.E2E_ANNOTATE ?? "").trim());
 
 /**
@@ -657,11 +667,11 @@ async function fit(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean, env
     return { ...env, sx: moved.sx, sy: moved.sy };
   }
   // 縦に散らばっている: 全体を撮るときと同じに画面を整え直して、全部が入る範囲を撮る
-  await withTimeout(page.evaluate(restoreInPage), 5000);
+  await restoreSurely(page);
   const env2 = await withTimeout(page.evaluate(prepareInPage, { full: true, debugSelectors: DEBUG_SELECTORS, debugTexts: DEBUG_TEXTS, css: SHOT_CSS, leakPatterns: LEAK_PATTERNS, afterToolbarTexts: AFTER_TOOLBAR_TEXTS }), 5000) as PrepareResult | undefined;
   if (!env2 || env2.forceViewport || env2.leak) {
     // 整え直せない・モーダルが開いている: 見えている範囲を撮る形に戻す
-    await withTimeout(page.evaluate(restoreInPage), 5000);
+    await restoreSurely(page);
     const env3 = await withTimeout(page.evaluate(prepareInPage, { full: false, debugSelectors: DEBUG_SELECTORS, debugTexts: DEBUG_TEXTS, css: SHOT_CSS, leakPatterns: LEAK_PATTERNS, afterToolbarTexts: AFTER_TOOLBAR_TEXTS }), 5000) as PrepareResult | undefined;
     if (!env3) throw new Error("画面を整え直せなかった");
     if (env3.leak) pr.refuse = `サーバーの内部の情報（「${env3.leak}」を含む例外の画面）が画面に出ているので撮らなかった（お客様への提出物に載せない）`;
@@ -796,7 +806,7 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
 export async function finishShot(pr: Prepared, file: string | undefined, format: "png" | "jpeg"): Promise<string | undefined> {
   if (!pr.restored) {
     pr.restored = true;
-    await withTimeout(pr.page.evaluate(restoreInPage), 5000);
+    await restoreSurely(pr.page);
   }
   if (!file || (!pr.frames.length && !pr.band.length)) return pr.notes.join("／") || undefined;
   try {

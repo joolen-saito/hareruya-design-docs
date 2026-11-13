@@ -116,7 +116,9 @@ export function prepareInPage(o: PrepareOpts): PrepareResult {
     for (const el of Array.from(document.body?.querySelectorAll<HTMLElement>("*") ?? [])) {
       const cs = getComputedStyle(el);
       // 見えていない部品は、撮る間も見えないままにする（上の説明）
-      if (cs.transitionDuration.split(",").some((d) => parseFloat(d) > 0) && (cs.visibility === "hidden" || Number(cs.opacity) <= 0.01)) {
+      // display:none の部品（閉じているモーダルなど）は、もともと写らないので触らない。触ると、戻しが間に合わないときに
+      // 開いたあとも隠れたままになる（2026-11-13 M04-22 の CSV 登録モーダルが「表示されない」と誤って不合格になった）
+      if (cs.display !== "none" && cs.transitionDuration.split(",").some((d) => parseFloat(d) > 0) && (cs.visibility === "hidden" || Number(cs.opacity) <= 0.01)) {
         save(el);
         el.style.setProperty("transition", "none", "important");
         el.style.setProperty("visibility", "hidden", "important");
