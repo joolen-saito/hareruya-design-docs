@@ -51,7 +51,7 @@ export async function frontLogin(page: Page, m: 購入会員): Promise<void> {
   if (res.status() >= 300 && res.status() < 400 && to && !/\/mypage\/login/.test(to)) return;
   await page.waitForLoadState("domcontentloaded", { timeout: 120_000 });
   if (/\/mypage\/login/.test(page.url())) {
-    const why = (await page.locator(".p-hareruya-login__form-error").allTextContents()).map((t) => t.trim()).filter(Boolean);
+    const why = (await page.locator("form#login_mypage .p-hareruya-login__form-error").allTextContents()).map((t) => t.trim()).filter(Boolean);
     throw new Error(`フロントにログインできない（${m.メール}）: ${why.join(" / ") || "ログイン画面のまま"}`);
   }
 }
