@@ -24,6 +24,7 @@ import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore } from "../pages/admin/m04_24_store";
 import { 申込を行う, 査定IDを読む, 申込者の, storeInput } from "./m06-common";
+import { 申込者を覚える, 覚えた申込者の姓 } from "../db/m06_01";
 
 export const M0601_ADMIN_A: Account = { loginId: "m0601_admin_a", password: "Passw0rd!M0601A" };
 export const M0601_ADMIN_ALL: Account = { loginId: "m0601_admin_all", password: "Passw0rd!M0601All" };
@@ -82,6 +83,17 @@ export async function ステータスを変える(browser: Browser, 査定IDs: s
       await list.買取店舗を選ぶ("");
       await list.査定IDを入れる(id);
       await list.検索する();
+      // 同じ査定IDの買取がほかにもあれば（E2E が査定申込日時を過去へ移すと、アプリがあとの申込に同じ査定IDを振ることがある）、
+      // 申し込んだときの申込者の姓でも絞り、ほかの方の買取を開かない。1件に決まらなければ止める
+      const 同じ = (await list.行()).filter((r) => r.査定ID === id);
+      if (同じ.length > 1) {
+        const 姓 = 覚えた申込者の姓(id);
+        if (!姓) throw new Error(`査定ID ${id} の買取が一覧に ${同じ.length} 件あり、申込者の姓を覚えていないので、どれを変えるか決められない`);
+        await list.申込者名を入れる(姓);
+        await list.検索する();
+        const 絞った = (await list.行()).filter((r) => r.査定ID === id);
+        if (絞った.length !== 1) throw new Error(`査定ID ${id} の買取が、申込者の姓「${姓}」で絞っても一覧に ${絞った.length} 件（1件のはず）`);
+      }
       await list.詳細を開く(id);
       await new OtcDetailPage(page).ステータスを変える(変更後);
     }
@@ -91,7 +103,9 @@ export async function ステータスを変える(browser: Browser, 査定IDs: s
 /** 申込者名ごとに1件ずつ申込み、申込者名で検索して査定IDを返す */
 export async function 一件ずつ申込む(browser: Browser, 店: "A" | "B", 姓: string, 名: string, セイ: string, メイ: string): Promise<string> {
   await 申込を行う(browser, 支店URL(店), [申込者の(姓, 名, セイ, メイ)]);
-  return (await 査定IDを読む(browser, 姓, 1))[0];
+  const 査定ID = (await 査定IDを読む(browser, 姓, 1))[0];
+  申込者を覚える(査定ID, 姓);
+  return 査定ID;
 }
 
 export const 試験者 = (姓: string) => ({ 姓, 名: "一郎", セイ: "カイトリシケン", メイ: "イチロウ" });
