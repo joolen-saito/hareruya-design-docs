@@ -382,7 +382,9 @@ function toSetting(n: string, menu: "CSVダウンロード" | "受注一覧カ�
     });
   };
 }
-caseTest("IT-M05-01-020", toSetting("020", "CSVダウンロード", "受注一覧CSV出力項目設定", /\/setting\/shop\/csv\/3$/, "3",
+// 受注（CSV種別3）は経路 admin_setting_shop_csv の id の既定値なので、アプリは /setting/shop/csv で出す（Symfony が末尾の既定値を省く。index.twig は url('admin_setting_shop_csv', { id: CSV_TYPE_ORDER })）。
+// どの種別の画面かは、画面で選ばれている CSV の種類（3）で確かめる（2026-11-13 dev で /admin/setting/shop/csv だった）
+caseTest("IT-M05-01-020", toSetting("020", "CSVダウンロード", "受注一覧CSV出力項目設定", /\/setting\/shop\/csv(\/3)?$/, "3",
   "手順の「受注CSV出力項目設定」は、画面のメニューの表示名「受注一覧CSV出力項目設定」の項目とした"));
 caseTest("IT-M05-01-021", toSetting("021", "CSVダウンロード", "受注詳細CSV出力項目設定", /\/setting\/shop\/csv\/4$/, "4",
   "手順の「配送CSV出力項目設定」は、画面のメニューの表示名「受注詳細CSV出力項目設定」の項目とした"));
