@@ -14,7 +14,10 @@
  *   ここでは正本の手順どおり、画面からダウンロードした雛形の見出し行（5列）の下に、正本が書いたデータ行（7つの値）をそのまま入れる。
  * - 030 の「雛形の正しい7列のヘッダ行だけ」は、雛形の見出し行（5列）だけで作る。
  *
- * 商品コードが固定のシードは、正本に清掃の手順が無い。同じ商品コードの商品が残っていれば作らずに止める（同じDBでは流し直さない）。
+ * 商品コード（HP-OFF-01-0NN）は、正本の値に実行の印を付けて作る（lib/run_marker.ts。依頼者決定 2026-10-28「案A」）。
+ * 取込ファイルのデータ行の商品コードも同じ印つきの値にし、ケースも同じ値として読む。正本の値のままでは、前の実行の商品
+ * （在庫の記録が付くと画面から消せない）が残っていて2回目から止まる（2026-11-14 の 029・030・046・047）。
+ * それでも同じ商品コードの商品が残っていれば作らずに止める。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -23,11 +26,15 @@ import { REPO_ROOT, SETUP_ADMIN, STATE_DIR } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { csvLine, decodeCsvBytes, parseCsv } from "../lib/csv";
 import { Notes } from "../lib/notes";
+import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { downloadedBytes } from "../pages/admin/m03_21_shelf_number";
 import { HighPriceCsvUploadPage } from "../pages/admin/m03_32_high_price_csv";
 import { createHighPriceGoods, createTestAdmin, expectNoSameNameHistory, onePixelPng } from "./m03-32";
+
+/** 正本の商品コード HP-OFF-01-<n> に実行の印を付けた値（商品・取込ファイルのデータ行・ケースで同じ値を使う） */
+export const M0333_CODE = (n: string): string => rc(`HP-OFF-01-${n}`);
 
 export const M0333_ADMIN: Account = { loginId: "m0333_admin", password: "Passw0rd!M0333" };
 
@@ -82,8 +89,8 @@ function dataRowInSeed(seedId: string, file: string): string {
 
 /** M03-33 の通常（セール外）の高額商品。基準価格1500・販売価格1500・買取価格600・セールなし・高額商品コード＝商品コード */
 async function offProduct(page: Page, seedId: string, n: string, notes: Notes, 帯URL?: string): Promise<void> {
-  const code = `HP-OFF-01-${n}`;
-  expectInSeed(seedId, [`商品コード=${code}`, "基準価格1500", "販売価格1500", "買取価格600", "セール無効", ...(帯URL ? [`帯URL=${帯URL}`] : [])]);
+  const code = M0333_CODE(n);
+  expectInSeed(seedId, [`商品コード=HP-OFF-01-${n}`, "基準価格1500", "販売価格1500", "買取価格600", "セール無効", ...(帯URL ? [`帯URL=${帯URL}`] : [])]);
   await createHighPriceGoods(page, seedId, {
     商品コード: code, 商品名: `M0333-${n}`,
     CSV: { 基準価格: "1500", 販売価格: "1500", 買取価格: "600" },
@@ -100,6 +107,7 @@ async function branchSeed(browser: Browser, seedId: string, n: string, notes: No
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
     await offProduct(page, seedId, n, notes, 帯URL);
     reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${file} の行が無いことを確かめた`);
+    reportSeedIssue(seedId, `商品コード HP-OFF-01-${n} は、実行の印を付けた「${M0333_CODE(n)}」で作った（前の実行の同じ商品コードの商品が残っていて、画面から消せないため）。取込ファイルのデータ行の商品コードも同じ値にした`);
   });
 }
 
@@ -116,7 +124,7 @@ defineSeed("S-M03-33-BRANCH-006", { needs: ["S-M03-33-ADM"] }, async ({ browser,
   // 「商品コードHP-OFF-01-006・販売価格1500・買取価格600・セールフラグ0・帯URLは空・タグ(ID)は空・スマレジ連携フラグ0のデータ行」
   //  （状態・属性「帯URLを空、他の値をHP-OFF-01-006,1500,600,0,タグ空,0とする」）。値の並びは正本の他のデータ行（off_on-001.csv など）と同じ
   expectInSeed(seed.シードID, ["belt_empty-006.csvは帯URLを空、他の値をHP-OFF-01-006,1500,600,0,タグ空,0とする"]);
-  await branchSeed(browser, seed.シードID, "006", notes, headerPlusRow("belt_empty-006.csv", "HP-OFF-01-006,1500,600,0,,,0"), "https://before.example/");
+  await branchSeed(browser, seed.シードID, "006", notes, headerPlusRow("belt_empty-006.csv", `${M0333_CODE("006")},1500,600,0,,,0`), "https://before.example/");
 });
 
 defineSeed("S-M03-33-BRANCH-029", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => {
@@ -143,7 +151,8 @@ async function offOnSeed(browser: Browser, seedId: string, n: string, notes: Not
   const file = `off_on-${n}.csv`;
   const row = dataRowInSeed(seedId, file);
   if (row !== `HP-OFF-01-${n},1200,700,1,https://replace-dev.hareruyamtg.com:8443/new,"2,3",1`) throw new Error(`${seedId}: ${file} のデータ行の読み取りが想定と違う: ${row}`);
-  await branchSeed(browser, seedId, n, notes, headerPlusRow(file, row));
+  // データ行の商品コードは、作る商品と同じ実行の印つきの値にする
+  await branchSeed(browser, seedId, n, notes, headerPlusRow(file, row.replace(`HP-OFF-01-${n},`, `${M0333_CODE(n)},`)));
 }
 
 defineSeed("S-M03-33-BRANCH-046", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await offOnSeed(browser, seed.シードID, "046", notes); });
