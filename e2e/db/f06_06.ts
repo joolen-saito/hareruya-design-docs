@@ -122,16 +122,21 @@ export function 注文日の表示(受注ID: string): string {
   return String(r[0].d);
 }
 
-/** 注文の商品名（明細の並び順） */
-/** 注文の先頭の商品明細の商品ID（読むだけ） */
-export function 注文の先頭の商品ID(受注ID: string): string {
+/** 注文の商品明細の商品ID（明細の並び順・同じ商品は1回。読むだけ） */
+export function 注文の商品ID一覧(受注ID: string): string[] {
   const r = query(
-    `select i.product_id::text as id from dtb_order_item i
-      where i.order_id = $1::int and i.order_item_type_id = 1 and i.product_id is not null order by i.id limit 1`, [受注ID]);
+    `select i.product_id::text as id, min(i.id) as k from dtb_order_item i
+      where i.order_id = $1::int and i.order_item_type_id = 1 and i.product_id is not null group by i.product_id order by k`, [受注ID]);
   if (!r.length) throw new Error(`受注ID ${受注ID} に商品の明細が無い`);
-  return String(r[0].id);
+  return r.map((x) => String(x.id));
 }
 
+/** 注文の先頭の商品明細の商品ID（読むだけ） */
+export function 注文の先頭の商品ID(受注ID: string): string {
+  return 注文の商品ID一覧(受注ID)[0];
+}
+
+/** 注文の商品名（明細の並び順） */
 export function 注文の商品名(受注ID: string): string[] {
   return query(
     `select p.name as n from dtb_order_item i join dtb_product p on p.id = i.product_id
