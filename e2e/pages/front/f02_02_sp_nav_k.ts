@@ -176,14 +176,20 @@ export class SpNavPage {
       el.scrollIntoView({ block: "nearest" });
       const r = el.getBoundingClientRect();
       if (r.width < 1 || r.height < 1) return false;
+      // 画面に固定の要素（画面下部固定エリアなど）は、それより外側の枠のはみ出しの隠しを受けない（外側に transform などがあるときを除く）。
+      // 以前は外側の枠の範囲で切っていて、画像では見えている画面下部のカート・お気に入りを「見えていない」と返した（2026-11-14 の 009・011・066〜068）
+      let 固定の内側 = false;
       for (let e: Element | null = el; e; e = e.parentElement) {
         const s = getComputedStyle(e);
         if (s.display === "none" || s.visibility === "hidden" || Number(s.opacity) === 0) return false;
-        if (e !== el && (s.overflowY !== "visible" || s.overflowX !== "visible")) {
+        const 固定を閉じ込める = s.transform !== "none" || s.filter !== "none" || /paint|layout|strict|content/.test(s.contain);
+        if (固定の内側 && 固定を閉じ込める) 固定の内側 = false;
+        if (e !== el && !固定の内側 && (s.overflowY !== "visible" || s.overflowX !== "visible")) {
           const pr = e.getBoundingClientRect();
           if (pr.height < 1 || pr.width < 1) return false;
           if (r.bottom <= pr.top || r.top >= pr.bottom) return false;
         }
+        if (s.position === "fixed") 固定の内側 = true;
       }
       return true;
     });
