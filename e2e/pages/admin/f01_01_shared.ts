@@ -76,9 +76,6 @@ export type 対象の商品 = { id: string; code: string };
 export const 印つきか = (code: string): boolean => /-M[0-9A-Z]{7}$/.test(code) || code.endsWith(`-${RUN_MARK}`);
 
 export async function タグの対象の商品(page: Page, タグID: string): Promise<対象の商品[]> {
-  // 商品マスターの表示件数の初期値は10件。全件を1ページで読むため、表示件数（選択肢の 500）を先に指定しておく（画面はこの指定を覚えて検索に使う）
-  await page.goto(adminUrl("/product?page_count=500"));
-  await page.waitForLoadState("load");
   const search = new ProductSearchPage(page);
   await search.open();
   await 既定の絞り込みを外す(search);
@@ -92,6 +89,15 @@ export async function タグの対象の商品(page: Page, タグID: string): Pr
   if (none) return [];
   const head = (await page.getByText(/^検索結果：\d+件が該当しました$/).first().innerText()).trim();
   const total = Number(/(\d+)/.exec(head)![1]);
+  // 商品マスターの表示件数の初期値は10件。検索の前に「?page_count=500」で開いても、検索前の初期表示が表示件数の指定を消すので効かない
+  // （Admin/Product/ProductController.php の index の初期表示の分岐。2026-11-13 の F01-01 の流しで 191件中10件しか出なかった）。
+  // 検索のあとに、ページ送りのアドレス（検索条件は画面が覚えている）へ表示件数（選択肢の 500）を付けて開き直す
+  if (total > 10) {
+    await page.goto(adminUrl("/product/page/1?page_count=500"), { timeout: 120_000 });
+    await page.waitForLoadState("load");
+    const again = (await page.getByText(/^検索結果：\d+件が該当しました$/).first().innerText()).trim();
+    if (again !== head) throw new Error(`タグ ${タグID} の検索結果を表示件数500で開き直したら、件数の表示が「${head}」から「${again}」に変わった`);
+  }
   const ids = await page.locator('tr[id^="ex-product-"]').evaluateAll((trs) => trs.map((tr) => ({ id: (tr.querySelector("td:nth-child(2)")?.textContent ?? "").trim(), code: (tr.querySelector("td:nth-child(4)")?.textContent ?? "").trim() })));
   if (ids.length !== total) throw new Error(`タグ ${タグID} の対象の商品が ${total} 件だが、検索結果の1ページには ${ids.length} 件しか出ない（全件を控えられない）`);
   return ids;
