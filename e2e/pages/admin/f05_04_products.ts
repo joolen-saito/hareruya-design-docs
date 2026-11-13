@@ -149,6 +149,25 @@ export async function カード商品CSVの見出し(page: Page): Promise<string
   return headers;
 }
 
+/**
+ * カード商品CSV登録画面のCSVの形式の表の説明（「1:公開 2:非公開 3:廃止」・「0:非公開 1:公開」）から、
+ * 商品公開ステータス・支店の商品公開ステータスの「公開」に当たる値を読む。
+ * 正本（シード表）は「商品公開ステータスに「2」（公開）」と書くが、アプリの説明では 2 は非公開で、2 を入れると商品が非公開になり
+ * ネット買取商品詳細が 404 になった（2026-11-13）。正本の意味（公開）に当たる値を画面の説明から読んで入れる（f03_02_seed_ops・m03-23 と同じ読み替え）
+ */
+export async function カード商品CSVの公開の値(page: Page): Promise<{ 商品公開ステータス: string; 支店の商品公開ステータス: string }> {
+  const up = new CsvUploadPage(page, "カード商品");
+  await up.open();
+  const rows = await up.formatRows();
+  const 値 = (項目名: string): string => {
+    const desc = rows.find((r) => r.項目名 === 項目名)?.説明 ?? "";
+    const hit = [...desc.matchAll(/(\d+)\s*:\s*([^\d\s:]+)/g)].filter((m) => m[2].trim() === "公開");
+    if (hit.length !== 1) throw new Error(`カード商品CSVの「${項目名}」の説明から「公開」の値を一意に読めない（${desc}）`);
+    return hit[0][1];
+  };
+  return { 商品公開ステータス: 値("商品公開ステータス"), 支店の商品公開ステータス: 値("支店の商品公開ステータス") };
+}
+
 /** 見出しの列だけ値を入れ（ほかの列は空）、カード商品CSV登録画面でアップロードして確認モーダルの「確定」を押す */
 export async function カード商品CSVを登録する(page: Page, headers: string[], rows: Record<string, string>[], fileName: string, what: string, issue: Issue): Promise<void> {
   const known = new Set(headers);
