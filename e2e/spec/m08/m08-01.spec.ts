@@ -36,16 +36,24 @@ caseTest("IT-M08-01-001", async ({ page, step, expected }) => {
 caseTest("IT-M08-01-003", async ({ page, step, expected }) => {
   await loginAdmin(page, M0801_ADMIN);
   const list = new M08CustomerListPage(page);
-  let 開いた後 = false, 閉じた後 = true;
+  let 押す前 = false, 開いた後 = false, 閉じた後 = true;
   await step(1, async () => {
     await list.open();
-    // 正本は開いた状態から押す前提だが、設計書（0207 識別ID 2）は初めの状態を書いていない。判定の根拠に、押す前の状態を残す
-    note(`押す前の検索条件欄（#searchDetail）: ${(await list.詳細検索が開いているか()) ? "表示" : "非表示（初めは閉じている）"}`);
+    // 正本の期待結果「非表示になった後、再度表示される」は、検索条件欄が表示されている状態から押す前提。
+    // 設計書（0207 識別ID 2「(3)~(32)の検索条件を表示/非表示させる」）は初めの状態を書いておらず、
+    // アプリ（EC-CUBE 標準の admin/Customer/index.twig）は絞り込みの無いときは閉じて開く（collapse に show が付かない）。
+    // 2026-11-13 10:12 の開発環境では、閉じた状態から押して「表示→非表示」となり、開閉は動いているのに不合格になった。
+    // そこで、閉じていれば押す前に一度開いて正本の前提（表示されている状態）にそろえ、そのことを注記に残す。
+    const 初め = await list.詳細検索が開いているか();
+    if (!初め) await list.showDetail();
+    押す前 = await list.詳細検索が開いているか();
+    note(`画面を開いた直後の検索条件欄（#searchDetail）: ${初め ? "表示" : "非表示（アプリは初めは閉じている）。正本の前提（表示されている状態）にそろえるため、手順2の前に開閉ボタンで一度開いた"}`);
   });
   await step(2, async () => { await list.toggleDetail(); 開いた後 = await list.詳細検索が開いているか(); });
   await step(3, async () => { await list.toggleDetail(); 閉じた後 = await list.詳細検索が開いているか(); });
   await expected(async () => {
     // 正本の期待結果は「非表示になった後、再度表示される」。1回目の後と2回目の後の表示を、その順に確かめる
+    expect.soft(押す前, "開閉ボタンを押す前は検索条件欄が表示されている（正本の前提）").toBe(true);
     expect.soft(開いた後, "開閉ボタンを1回押した後は検索条件欄が非表示").toBe(false);
     expect.soft(閉じた後, "開閉ボタンをもう1回押した後は検索条件欄が再度表示").toBe(true);
   });
