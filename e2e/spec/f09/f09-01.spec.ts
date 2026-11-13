@@ -1,5 +1,5 @@
 /** F09-01 デッキ検索TOP（フロント）。正本: cases/F09-01_test_cases.tsv */
-import { Page, Request, test } from "@playwright/test";
+import { Page, Request, devices, test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { DeckResultView, DeckSearchModal, DeckTopPage, MetagameView } from "../../pages/front/f09_01_deck_top";
 import { 日付, 表示日付 } from "../../pages/admin/f09_01_setup";
@@ -105,7 +105,7 @@ caseTest("IT-F09-01-009", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
   let 名前: string[] = [];
   await step(1, async () => { await top.開く(); });
-  await step(2, async () => { 名前 = (await top.アーキタイプ(N("009", "F1"))).map((x) => x.名前); });
+  await step(2, async () => { 名前 = (await top.見えているアーキタイプ(N("009", "F1"))).map((x) => x.名前); });
   await expected(async () => {
     expect.soft(名前.length, "区画に示されたアーキタイプの件数").toBe(3);
     expect.soft(名前, "区画に示されたアーキタイプ").toEqual([N("009", "A1"), N("009", "A2"), N("009", "A3")]);
@@ -119,8 +119,8 @@ caseTest("IT-F09-01-010", async ({ page, step, expected }) => {
   await step(1, async () => { await top.開く(); });
   await step(2, async () => {
     await expect(top.区画(N("010", "F1")), "フォーマットF0901-010-F1のメタゲームの区画").toHaveCount(1);
-    区画 = await top.区画の文とリンク(N("010", "F1"));
-    名前 = (await top.アーキタイプ(N("010", "F1"))).map((x) => x.名前);
+    区画 = await top.区画の見えている文とリンク(N("010", "F1"));
+    名前 = (await top.見えているアーキタイプ(N("010", "F1"))).map((x) => x.名前);
   });
   await expected(async () => {
     // 区画が読めていること（首位のアーキタイプが出ている）を前提に、4位の名前が無いことを見る
@@ -370,6 +370,12 @@ caseTest("IT-F09-01-036", async ({ page, step, expected }) => {
 caseTest("IT-F09-01-037", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
   const meta = new MetagameView(page);
+  // 見出しのメタゲーム一覧へのリンクは、スマートフォン幅だけの導線（ベース pf-eccube3 の CSS は 767px 以下でだけ見出し全体を覆うリンクを出し、
+  // PC幅では表示しない）。PC幅で流すと導線が無く確かめにならなかった（2026-11-12〜13）。スマートフォンの幅・利用者エージェントで開く
+  const { userAgent, viewport } = devices["iPhone 13"];
+  await page.setViewportSize(viewport);
+  await page.setExtraHTTPHeaders({ "User-Agent": userAgent });
+  note(`スマートフォン表示は、画面の幅 ${viewport.width}px と iPhone の利用者エージェント（要求の見出し）で代えた（見出しのリンクはスマートフォン幅の導線のため）`);
   await step(1, async () => { await top.開く(); });
   await step(2, async () => {
     // 利用者と同じく、画面に見えている見出し（フォーマット名）を押す。見出しの中のリンク（a.deckSearch-top__metagame-title__link）は
@@ -384,7 +390,10 @@ caseTest("IT-F09-01-037", async ({ page, step, expected }) => {
     if (!(await moved)) note("見出しを押してから60秒待っても、メタゲーム一覧へ移らなかった");
   });
   await expected(async () => {
-    expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("037", "Fa")}/metagame/`);
+    const パス = new URL(page.url()).pathname;
+    expect.soft(パス, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("037", "Fa")}/metagame/`);
+    // 移れなかったときに、メタゲーム一覧の見出しを待ち続けない（2026-11-13 は見出しを待って30分の時間切れになった）
+    if (!/\/deck\/\d+\/metagame\//.test(パス)) return;
     expect.soft(await meta.見出し(), "メタゲーム一覧の見出し").toContain(`${N("037", "Fa")}メタゲーム`);
     const 名前 = await meta.アーキタイプ名();
     expect.soft(名前, "メタゲーム一覧に並ぶアーキタイプ（A1が並ぶ）").toContain(N("037", "A1"));
