@@ -170,7 +170,8 @@ defineSeed("S-M10-10-L-SHIP-020", async ({ browser, seed }) => { await 配送CSV
 /** 出力対象の受注: 本会員が代金引換で注文する（対応状況は新規受付）。注文番号を控える */
 async function 受注を用意する(browser: Browser, seedId: string, 呼び名: string, notes: { set(k: string, v: string): void }): Promise<void> {
   await ensureBuyer(browser);
-  const 注文番号 = await 会員が注文する(browser, { メール: M05_BUYER.メール, パスワード: M05_BUYER.パスワード }, `${seedId} の注文`);
+  // シード表のとおり代金引換で注文する（郵便振替は対応状況が「注文受領」になる）。商品の既定の配送方法で代金引換が出ないときは、出る配送方法に替える
+  const 注文番号 = await 会員が注文する(browser, { メール: M05_BUYER.メール, パスワード: M05_BUYER.パスワード }, `${seedId} の注文`, { 代金引換で: true });
   await withAdminSession(browser, LADM.account, async (page) => {
     const csv = new OrderCsvPage(page);
     await csv.openSearch();
