@@ -484,13 +484,20 @@ caseTest("IT-M08-12-045", 一件("045"));
 
 // ---- 店内注文専用・支店店内注文専用アカウントのアクセス制限 ----
 type 開いた画面 = { 名前: string; status: number; path: string; h1: string; システムエラー: boolean };
-async function 新しいタブで開く(page: Page, 名前: string, path: string): Promise<開いた画面> {
+/**
+ * 新しいタブで開き、応答・見出し・システムエラーの有無を読む。capture を渡すと、閉じる前に開いたタブを撮る（エビデンスに対象のタブが残る）。
+ * 見出しは、画面の見出し（h1）のうち文字のあるものをすべてつなげて読む。開発環境の画面はヘッダーにも文字の無い h1（ロゴ）があり、
+ * 先頭の h1 だけを読むと空になって、エラー画面の見出しを読めていなかった（2026-11-13 の IT-M08-12-035）。
+ */
+async function 新しいタブで開く(page: Page, 名前: string, path: string, capture?: (label: string) => Promise<void>): Promise<開いた画面> {
   const tab = await page.context().newPage();
   try {
     const res = await tab.goto(`${BASE_URL}${path}`, { timeout: 60_000 });
     await tab.waitForLoadState("load");
     const text = await tab.locator("body").innerText();
-    const h1 = (await tab.locator("h1").first().innerText({ timeout: 5_000 }).catch(() => "")).trim();
+    // h1 が読めないときは、画面のタイトル（アプリのエラー画面は見出しと同じ文をタイトルにも出す）で代える
+    const h1 = (await tab.locator("h1").allInnerTexts().catch(() => [] as string[])).map((t) => t.trim()).filter(Boolean).join(" / ") || (await tab.title()).trim();
+    if (capture) await capture(`新しいタブで開いた${名前}`);
     return { 名前, status: res?.status() ?? 0, path: new URL(tab.url()).pathname, h1, システムエラー: /システムエラー/.test(text) };
   } finally { await tab.close(); }
 }
@@ -504,14 +511,14 @@ const OTC画面2 = [
   ["お問い合わせ画面", "/ja/contact"], ["お問い合わせ履歴画面", "/ja/contact/history"],
 ] as const;
 
-caseTest("IT-M08-12-035", async ({ page, step, expected }) => {
+caseTest("IT-M08-12-035", async ({ page, step, expected, capture }) => {
   const l = new LoginPage(page);
   const m = OTC会員["035"];
   const 結果: (開いた画面 | null)[] = [];
   await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf(m.前半), m.pw); });
-  for (let i = 0; i < OTC画面.length; i++) await step(i + 2, async () => { if (i === 0) note(OTC注記); 結果.push(await 新しいタブで開く(page, OTC画面[i][0], OTC画面[i][1])); });
+  for (let i = 0; i < OTC画面.length; i++) await step(i + 2, async () => { if (i === 0) note(OTC注記); 結果.push(await 新しいタブで開く(page, OTC画面[i][0], OTC画面[i][1], capture)); });
   await step(6, async () => { note("チーム情報変更の画面は、アプリのマイページのルートに見つからない（開く対象が無い）。開けない画面として、不合格になる形で判定する"); 結果.push(null); });
-  for (let i = 0; i < OTC画面2.length; i++) await step(i + 7, async () => { 結果.push(await 新しいタブで開く(page, OTC画面2[i][0], OTC画面2[i][1])); });
+  for (let i = 0; i < OTC画面2.length; i++) await step(i + 7, async () => { 結果.push(await 新しいタブで開く(page, OTC画面2[i][0], OTC画面2[i][1], capture)); });
   await expected(async () => {
     const 名 = ["購入履歴画面", "ポイント履歴画面", "ネット買取履歴画面", "予約済み大会一覧画面", "チーム情報変更画面", ...OTC画面2.map((x) => x[0])];
     for (let i = 0; i < 結果.length; i++) {
@@ -523,13 +530,13 @@ caseTest("IT-M08-12-035", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M08-12-036", async ({ page, step, expected }) => {
+caseTest("IT-M08-12-036", async ({ page, step, expected, capture }) => {
   const l = new LoginPage(page);
   const m = OTC会員["036"];
   const 画面 = [["本店のご注文方法指定画面", "/ja/shopping"], ["本店の配送先の新規登録画面", "/ja/shopping/shipping_edit/1"], ["本店の配送先の変更画面", "/ja/shopping/shipping_edit/1/1"]] as const;
   const 結果: 開いた画面[] = [];
   await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf(m.前半), m.pw); });
-  for (let i = 0; i < 画面.length; i++) await step(i + 2, async () => { if (i === 0) note(OTC注記.replace("店頭用アカウント", "支店店頭用アカウント")); 結果.push(await 新しいタブで開く(page, 画面[i][0], 画面[i][1])); });
+  for (let i = 0; i < 画面.length; i++) await step(i + 2, async () => { if (i === 0) note(OTC注記.replace("店頭用アカウント", "支店店頭用アカウント")); 結果.push(await 新しいタブで開く(page, 画面[i][0], 画面[i][1], capture)); });
   await expected(async () => {
     for (const r of 結果) {
       expect.soft(r.status, `${r.名前}の応答のHTTPステータス（対象画面が表示されない）`).toBe(403);
@@ -538,7 +545,7 @@ caseTest("IT-M08-12-036", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M08-12-046", async ({ page, step, expected }) => {
+caseTest("IT-M08-12-046", async ({ page, step, expected, capture }) => {
   const l = new LoginPage(page);
   const m = OTC会員["046"];
   const 画面 = [["本店の配送先の新規登録画面", "/ja/shopping/shipping_edit/1"], ["本店の配送先の変更画面", "/ja/shopping/shipping_edit/1/1"]] as const;
@@ -550,7 +557,7 @@ caseTest("IT-M08-12-046", async ({ page, step, expected }) => {
   });
   for (let i = 0; i < 画面.length; i++) await step(i + 2, async () => {
     if (i === 0) note("注文の手続きが無い状態で開くため、対象画面そのものは表示されず別の画面へ移ることがある。判定は、システムエラーが出ないことと、利用制限のエラー画面（HTTP 403）でないことで行った");
-    結果.push(await 新しいタブで開く(page, 画面[i][0], 画面[i][1]));
+    結果.push(await 新しいタブで開く(page, 画面[i][0], 画面[i][1], capture));
   });
   await expected(async () => {
     for (const r of 結果) {
