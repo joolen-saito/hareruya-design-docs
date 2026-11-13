@@ -10,10 +10,10 @@
  *   これらは共有のものを書き換えるため、夜に1本だけで流す（E2E_ALLOW_SHARED=1）。書き換える前に全項目を画面から控え、
  *   ケースの終わりに基盤（lib/shared_restore.ts）が画面で元の値に戻して確かめる（seeds/f08-05.ts の冒頭）。
  */
-import { Page, test } from "@playwright/test";
+import { Locator, Page, test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
-import { mailIds, メールの見出しを読む, 宛先に届いたメール, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
+import { mailIds, メールの見出しを読む, 宛先に届いたメール, 受信メールの一覧を出す, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
 import { adminUrl, hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
 import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import * as db from "../../db/f08_05";
@@ -1303,34 +1303,54 @@ async function 基本情報の店名(c: CaseCtx): Promise<string> {
   });
 }
 
-/** 申込んで、確認メールの件名と、基本情報の店名（件名の頭に付く）を読む（手順1〜6） */
-async function 確認メールの件名を読む(c: CaseCtx, n: string, 入力: 申込入力, 申込者: 申込者): Promise<{ mail: string; 件名: string; 店名: string }> {
+/**
+ * 申込んで、確認メールの件名と、基本情報の店名（件名の頭に付く）を読む（手順1〜6）。
+ * 受信メールの一覧（受け口から読んだ件名の表）を同じブラウザの別のタブに出し、期待結果の画像にも写す。呼んだ側は 一覧のタブ を閉じる
+ */
+async function 確認メールの件名を読む(c: CaseCtx, n: string, 入力: 申込入力, 申込者: 申込者): Promise<{ mail: string; 件名: string; 店名: string; 一覧のタブ?: Page; 件名の欄?: Locator }> {
   const mail = 申込メール(`f0805-${n}`);
   const 控え = await mailIds();
   const { n: next } = await 申込む(c, { 入力, 申込者, メール: mail });
   let 件名 = "";
   let 店名 = "";
-  await c.step(next, async () => { 件名 = (await 届くのを待つ(mail, 控え)).件名; 店名 = await 基本情報の店名(c); });
-  return { mail, 件名, 店名 };
+  let 一覧のタブ: Page | undefined;
+  let 件名の欄: Locator | undefined;
+  await c.step(next, async () => {
+    件名 = (await 届くのを待つ(mail, 控え)).件名;
+    店名 = await 基本情報の店名(c);
+    const r = await 受信メールの一覧を出す(c.page.context(), mail, 控え);
+    一覧のタブ = r.タブ;
+    const 最新 = r.一覧[r.一覧.length - 1];
+    if (最新) 件名の欄 = r.件名の欄(最新.番号);
+  });
+  return { mail, 件名, 店名, 一覧のタブ, 件名の欄 };
+}
+
+/** 確認メールの件名を、受信メールの一覧の表の件名の欄で確かめる（赤枠が件名に付く）。撮ったあと表のタブを閉じる */
+async function 件名を確かめる(c: CaseCtx, r: Awaited<ReturnType<typeof 確認メールの件名を読む>>, 期待: string, 説明: string): Promise<void> {
+  try {
+    await c.expected(async () => {
+      if (r.件名の欄) await expect.soft(r.件名の欄, 説明).toHaveText(期待);
+      expect.soft(r.件名, `${説明}（メールの受け口から読んだ件名）`).toBe(期待);
+    });
+  } finally {
+    await r.一覧のタブ?.close().catch(() => undefined);
+  }
 }
 
 const 件名の注記 = (mail: string, 店名: string, 件名: string) =>
   `${メールの注記(mail)}。${共有の注記}。確認メールの件名は、アプリの作りで基本情報の店名を「[店名] 」の形で頭に付けて送るため、「[${店名}] ${件名}」として確かめた（テンプレートの件名の部分が「${件名}」）`;
 
 caseTest("IT-F08-05-037", async (c) => {
-  const { mail, 件名, 店名 } = await 確認メールの件名を読む(c, "037", 共通入力, 申込者の("037"));
-  await c.expected(async () => {
-    expect.soft(件名, "確認メールの件名（日本語の仮会員登録のテンプレートの件名）").toBe(`[${店名}] F0805-JP 確認メール`);
-  });
-  note(件名の注記(mail, 店名, "F0805-JP 確認メール"));
+  const r = await 確認メールの件名を読む(c, "037", 共通入力, 申込者の("037"));
+  await 件名を確かめる(c, r, `[${r.店名}] F0805-JP 確認メール`, "確認メールの件名（日本語の仮会員登録のテンプレートの件名）");
+  note(件名の注記(r.mail, r.店名, "F0805-JP 確認メール"));
 });
 
 caseTest("IT-F08-05-038", async (c) => {
-  const { mail, 件名, 店名 } = await 確認メールの件名を読む(c, "038", 英語の入力, 英語の申込者("038"));
-  await c.expected(async () => {
-    expect.soft(件名, "確認メールの件名（英語の仮会員登録のテンプレートの件名）").toBe(`[${店名}] F0805-EN Confirmation`);
-  });
-  note(件名の注記(mail, 店名, "F0805-EN Confirmation"));
+  const r = await 確認メールの件名を読む(c, "038", 英語の入力, 英語の申込者("038"));
+  await 件名を確かめる(c, r, `[${r.店名}] F0805-EN Confirmation`, "確認メールの件名（英語の仮会員登録のテンプレートの件名）");
+  note(件名の注記(r.mail, r.店名, "F0805-EN Confirmation"));
 });
 
 /** 基本情報（送信元・店名・返信先・送信エラー受付）を書き換えた状態で申込み、申込者あての確認メールの番号を返す */
