@@ -16,7 +16,7 @@ import { 配送先編集の値, 住所リンクを押す } from "../../pages/adm
 import { ChangePage, 会員としてログインする } from "../../pages/front/f06_18_change";
 import { MypagePage } from "../../pages/front/f06_05_mypage";
 import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
-import { M0804_ADMIN, M0804_QH_ADMIN, M0804_RH_ADMIN, QH会員のパスワード, QH会員のメール, 更新後メール004, 重複先メール018, 重複前メール018, 長いメール010, 長いメール062 } from "../../seeds/m08-04";
+import { M0804_ADMIN, M0804_QH_ADMIN, M0804_RH_ADMIN, 振られた買取IDを引く, QH会員のパスワード, QH会員のメール, 更新後メール004, 重複先メール018, 重複前メール018, 長いメール010, 長いメール062 } from "../../seeds/m08-04";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -740,7 +740,7 @@ caseTest("IT-M08-04-082", async ({ page, notes, step, expected }) => {
 
 // ---- 買取履歴 ----
 caseTest("IT-M08-04-045", async ({ page, notes, step, expected }) => {
-  const id = notes.get("〔会員ID-M0804-045〕"); const 買取ID = notes.get("〔買取ID-M0804-045〕");
+  const id = notes.get("〔会員ID-M0804-045〕"); const 買取ID = 振られた買取IDを引く("045");
   let 行: 買取履歴の行 = [];
   await step(1, async () => { await 開く(page, id); });
   await step(2, async () => { 行 = await new M08CustomerEditPage(page).買取履歴(); note(`買取IDは画面・DBが振った番号 ${買取ID} を使った（正本の321045ではない）`); });
@@ -758,7 +758,7 @@ caseTest("IT-M08-04-045", async ({ page, notes, step, expected }) => {
   });
 });
 caseTest("IT-M08-04-046", async ({ page, notes, step, expected }) => {
-  const id = notes.get("〔会員ID-M0804-共有買取〕"); const 買取ID = notes.get("〔買取ID-M0804-共有買取〕");
+  const id = notes.get("〔会員ID-M0804-共有買取〕"); const 買取ID = 振られた買取IDを引く("共有買取");
   let 行: 買取履歴の行 = [];
   await step(1, async () => { await 開く(page, id); });
   await step(2, async () => { 行 = await new M08CustomerEditPage(page).買取履歴(); note(`買取IDは画面・DBが振った番号 ${買取ID} を使った（正本の321ではない）。7桁表記はその番号を0埋めした値`); });
@@ -769,7 +769,7 @@ caseTest("IT-M08-04-046", async ({ page, notes, step, expected }) => {
   });
 });
 caseTest("IT-M08-04-049", async ({ page, notes, step, expected }) => {
-  const id = notes.get("〔会員ID-M0804-共有買取〕"); const 買取ID = notes.get("〔買取ID-M0804-共有買取〕");
+  const id = notes.get("〔会員ID-M0804-共有買取〕"); const 買取ID = 振られた買取IDを引く("共有買取");
   let e!: M08CustomerEditPage; let status = 0;
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => {
@@ -979,7 +979,7 @@ caseTest("IT-M08-04-041", 購入101("041"));
 function 買取101(k: "047" | "048") {
   return async ({ page, notes, step, expected }: CaseCtx): Promise<void> => {
     const id = notes.get("〔会員ID-M0804-共有買取101〕");
-    const 最古 = Number(notes.get("〔買取ID-M0804-共有買取101-最古〕")); const 最新 = Number(notes.get("〔買取ID-M0804-共有買取101-最新〕"));
+    const 最古 = Number(振られた買取IDを引く("共有買取101-最古")); const 最新 = Number(振られた買取IDを引く("共有買取101-最新"));
     let 番号: string[] = [];
     await step(1, async () => { await 開く(page, id); });
     await step(2, async () => {
