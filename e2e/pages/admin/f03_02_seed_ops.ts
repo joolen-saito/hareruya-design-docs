@@ -21,6 +21,7 @@ import { searchStockByCode, stockInRow } from "./m04_02_rc_stock";
 import { CsvUploadPage } from "./m03_26_card_csv_upload";
 import { downloadedBytes } from "./m03_21_shelf_number";
 import { classRowsFromProductEdit, 商品規格の行 } from "./m03_23_seed_products";
+import { 登録済みの割引率ID } from "./f05_04_products";
 import { ProductSearchPage } from "./product_search";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
 
@@ -129,14 +130,12 @@ export async function 言語IDの一覧(page: Page): Promise<Map<string, string>
 }
 
 /**
- * 割引率の選択肢の先頭（値＝割引率ID と表示名）。商品登録編集画面の割引率の欄から読む（保存はしない）。
- * 商品登録画面（新規）を開いて読む。割引率の選択肢は商品によらない（F05-04 と同じ読み方）。
- * 商品マスターを初期条件のまま検索すると、開発環境では POST /admin/product が120秒たっても応答しないので使わない。
+ * 割引率の選択肢の先頭（値＝割引率ID と表示名）。F05-04 の 登録済みの割引率ID と同じ読み方（既存の商品の編集画面を商品IDで直接開く。保存はしない）。
+ * 商品登録画面（新規）は権限で閉じられていて 404 を返し、商品マスターを初期条件のまま検索すると開発環境では応答しないので、どちらも使わない。
  */
 export async function 割引率の先頭(page: Page): Promise<{ value: string; label: string }> {
-  await page.goto(adminUrl("/product/product/new"), { timeout: 120_000 });
-  await expect(page.locator("form#form1"), "商品登録画面（新規）").toBeVisible();
-  return firstOption(page, 'form#form1 select[name="admin_product[Discount]"]', "割引率");
+  const d = await 登録済みの割引率ID(page);
+  return { value: d.id, label: d.名称 };
 }
 
 // ---------------------------------------------------------------------------
