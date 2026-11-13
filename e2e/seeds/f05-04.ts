@@ -33,7 +33,9 @@ import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
-import { CategoryPage } from "../pages/admin/category";
+import { CategoryPage, createTopByCsv } from "../pages/admin/category";
+import { サプライ・グッズのカテゴリID } from "../pages/admin/f09_04_setup";
+import { 商品のカテゴリを選ぶ } from "../pages/admin/f01_02_layout";
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import "./f05-01"; // CATEGORY が使う共有シード S-F05-01-CATEGORY-ROOTS（最新セットの第一階層）を登録する
 import {
@@ -487,10 +489,23 @@ defineSeed("S-F05-04-CATEGORY", { needs: ["S-F05-01-CATEGORY-ROOTS"] }, async ({
   issue(`シード表の共有カテゴリ「タルキール：龍嵐録」（DBでの販促バナーの設定を含む）は、共有のカテゴリを書き換えないため、実行の印つきのカテゴリを画面で作って代えた: 「${singleCat.名称}」（ID ${singleCat.id}）の配下に「${rc(F0504カテゴリ.単体)}」、最新セットの下に「${rc(F0504カテゴリ.最新セットの親)}」とその子「${rc(F0504カテゴリ.最新セットの子)}」。販促バナーはDBで設定していない`);
 });
 
-defineSeed("S-F05-04-CARD-002", { needs: ["S-F05-04-CATEGORY"] }, async ({ browser, notes }) => {
-  await カード商品を作る(browser, "S-F05-04-CARD-002", notes, { 名英: "F0504-CARD-A-002" }, {
+/** 002 のパンくずの確かめに使う、最上位の実行の印つきのカテゴリ（正本の値。画面の名前は rc() を付けた値） */
+export const F0504最上位カテゴリ002 = "タルキール：龍嵐録-F0504-002";
+
+defineSeed("S-F05-04-CARD-002", async ({ browser, notes }) => {
+  const seedId = "S-F05-04-CARD-002";
+  // 設計書の例（0305 ネット買取商品詳細 機能仕様「🏠 > タルキール：龍嵐録」）と同じパンくずになるよう、カテゴリは最上位に作る。
+  // 以前は S-F05-04-CATEGORY の「シングルカード」の下のカテゴリを使い、開発環境では「コマンダー＞…＞シングルカード＞タルキール…」の
+  // 階層の下になって、正本の前提（ホームアイコンとカテゴリ「タルキール：龍嵐録」からなる）が作れていなかった（2026-11-13）
+  const cat = await PC幅の管理画面で(browser, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return createTopByCsv(page, { nameJp: rc(F0504最上位カテゴリ002), nameEn: "Tarkir Dragonstorm F0504 002", frontHide: "0", branchHide: "0" },
+      `${seedId.toLowerCase()}-${Date.now()}.csv`, (m) => reportSeedIssue(seedId, m));
+  });
+  reportSeedIssue(seedId, `カテゴリ「タルキール：龍嵐録」は、共有のカテゴリを書き換えないため、実行の印つきのカテゴリ「${rc(F0504最上位カテゴリ002)}」（ID ${cat}）を最上位にカテゴリ登録CSVで作って代えた（表示対象）`);
+  await カード商品を作る(browser, seedId, notes, { 名英: "F0504-CARD-A-002" }, {
     名: "F0504-CARD-001-002", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CARD-001-002" } },
-    カテゴリID: f0504カテゴリID(F0504カテゴリ.単体),
+    カテゴリID: cat,
   });
 });
 
@@ -500,13 +515,24 @@ defineSeed("S-F05-04-SUPPLY-003", { needs: ["S-F05-04-CATEGORY"] }, async ({ bro
   let kmc = "";
   await PC幅の管理画面で(browser, async (page) => {
     page.setDefaultTimeout(60_000);
-    const root = await readGoodsRootCategoryId(page);
+    // 「サプライ・グッズ」は最上位の一覧で名前で探す。決め打ちの ID 2 は開発環境では「スタンダード」で（カテゴリIDは本番と同じ。
+    // Entity/Category.php の NAV_STANDARD_ID=2・NAV_SUPPLY_GOODS_ID=61）、「スタンダード＞スリーブ＞KMC」になっていた（2026-11-13）
+    const root = await サプライ・グッズのカテゴリID(page);
     const category = new CategoryPage(page);
     const sleeve = await category.createChild(root, { nameJp: rc(F0504サプライの階層.スリーブ), nameEn: "Sleeve F0504 003", frontHide: false }, issue);
     kmc = await category.createChild(sleeve, { nameJp: rc(F0504サプライの階層.KMC), nameEn: "KMC F0504 003", frontHide: false }, issue);
+    issue(`最上位の「サプライ・グッズ」（ID ${root}）を名前で探して使った`);
   });
   issue(`カテゴリ階層「サプライ・グッズ＞スリーブ＞KMC」は、共有のカテゴリを書き換えないため、サプライ・グッズの下に実行の印つきの「${rc(F0504サプライの階層.スリーブ)}」とその子「${rc(F0504サプライの階層.KMC)}」を画面で作って代えた`);
-  notes.set("〔商品ID-F0504-003〕", await サプライ商品を作る(browser, seedId, "F0504-SUPPLY-003", 800, kmc));
+  // グッズ商品CSV登録は、商品カテゴリ(ID)にアプリの決め打ちの ID 2・4・5 の系統しか受け付けない（ProductGoodsImportHandler.php）ので、
+  // 取り込みは受け付ける既定のカテゴリで行い、そのあと商品登録編集で商品カテゴリを KMC だけにする
+  const id = await サプライ商品を作る(browser, seedId, "F0504-SUPPLY-003", 800);
+  await PC幅の管理画面で(browser, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await 商品のカテゴリを選ぶ(page, id, [kmc], `${seedId}: 商品カテゴリを「${rc(F0504サプライの階層.KMC)}」に`, issue);
+  });
+  issue(`商品カテゴリは、グッズ商品CSV登録で取り込んだあと、商品登録編集で「${rc(F0504サプライの階層.KMC)}」（ID ${kmc}）だけにした`);
+  notes.set("〔商品ID-F0504-003〕", id);
 });
 
 defineSimpleCardSeed("S-F05-04-CARD-005", "F0504-CARD-A-005", "F0504-CARD-001-005", 100, false);
