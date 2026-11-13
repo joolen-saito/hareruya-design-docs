@@ -16,7 +16,7 @@ import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import {
-  会員の購入実績, 検索パターンの件数, 検索パターンを消す, 注文番号を書き換える, 受注ID, 受注の記録, 受注の削除日時,
+  会員の購入実績, 検索パターンの件数, 検索パターンを消す, 注文番号を書き換える, 注文番号を含む受注の数, 受注ID, 受注の記録, 受注の削除日時,
 } from "../../db/m05_01_order_write";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
 import { M0501_ADMIN, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
@@ -522,20 +522,37 @@ caseTest("IT-M05-01-063", async ({ page, step, expected }) => {
   const name = rc("M0501-063-PAT");
   const bId = 受注ID(号("M0501-063-B"));
   let first = ""; let second = ""; let at2 = 0; let elapsed = 0;
+  let 応答: { 状態: number; 件数: unknown } | null = null;
   await step(1, async () => { await p.open(); });
   await step(2, async () => { first = await 更新して件数を読む(p, name); at2 = Date.now(); });
   await step(3, async () => {
     注文番号を書き換える(bId, `${号("M0501-063")}02`);
     note("「DBで受注M0501-063-Bを登録する」は、シードで画面から作って写した受注Bの注文番号を、検索パターンの条件に一致する値に書き換えて行った（印つきの受注だけに書く）");
+    // 登録できたこと: 検索パターンの条件（注文番号）に合う受注が、いま2件ある（件数の取得結果が使い回されなければ、手順4は2になる）
+    const n = 注文番号を含む受注の数(号("M0501-063"));
+    note(`手順3のあと、検索パターンの条件（注文番号「${号("M0501-063")}」を含む）に合う受注は ${n} 件（DB で照会）`);
+    expect(n, `手順3のあと、検索パターンの条件（注文番号「${号("M0501-063")}」を含む）に合う受注の数`).toBe(2);
   });
   await step(4, async () => {
+    // 押したあと、件数を取り直す応答（検索パターンの件数の取得）を待って、その件数を記録する
+    const res = page.waitForResponse((r) => /\/order\/count\/pattern\/\d+$/.test(new URL(r.url()).pathname) && r.request().method() === "GET", { timeout: 30_000 });
     await p.pressReload(name);
-    await page.waitForTimeout(2000);
-    second = await p.countText(name); elapsed = Date.now() - at2;
+    const r = await res;
+    const 状態 = r.status();
+    const 件数 = await r.json().then((j: { count?: unknown }) => j?.count, () => undefined);
+    応答 = { 状態, 件数 };
+    elapsed = Date.now() - at2;
+    note(`手順4の件数の取り直しの応答: 状態 ${状態}・件数 ${String(件数)}（手順2から ${(elapsed / 1000).toFixed(1)} 秒）`);
+    // 応答の件数が画面の件数欄に入るのを待ってから読む
+    if (件数 !== undefined) await expect(p.countCell(name), "手順4の取り直しの後の該当件数欄").toHaveText(String(件数), { timeout: 10_000 }).catch(() => undefined);
+    second = await p.countText(name);
   });
   await expected(async () => {
+    const a = 応答 as { 状態: number; 件数: unknown } | null;
     expect.soft(elapsed, "手順2から手順4までの経過時間（10秒以内）").toBeLessThan(10_000);
     expect.soft(first, "手順2で表示される該当件数").toBe("1");
+    expect.soft(a?.状態 ?? null, "手順4で件数を取り直した応答の状態（正常）").toBe(200);
+    expect.soft(String(a?.件数 ?? ""), "手順4で件数を取り直した応答の件数（件数の取得結果が使い回される）").toBe("1");
     expect.soft(second, "手順4で表示される該当件数（件数の取得結果が使い回される）").toBe("1");
   });
 });
