@@ -192,7 +192,12 @@ function 組合せ(seedId: string, n: string, 種: 種類, 状態: string): void
   defineSeed(seedId, async ({ browser, notes }) => {
     記す(読み替えの注記);
     const m = await 会員を用意する(browser, notes, seedId, `〔会員ID-F0606-${n}〕`, `cbf0606-${n}`, `Passw0rd-CBF0606${n}`);
-    await 注文を作る(browser, notes, seedId, m, { キー: n, 種類: 種, 状態, 店: 種 === "EC" ? undefined : 本店(), ラベル: ラベル(n) });
+    const r = await 注文を作る(browser, notes, seedId, m, { キー: n, 種類: 種, 状態, 店: 種 === "EC" ? undefined : 本店(), ラベル: ラベル(n) });
+    // シード表は商品をグッズ商品CSV登録で作り〔商品ID-F0606-n〕を控えると定めるが、注文は販売中の既存の商品で作る（読み替えの注記）ので、
+    // 注文した既存の商品の商品IDを控える（2026-11-13: 控えていなかったため 031〜041・047・048 がシードの作成で止まった）。ケースは商品IDを使わない
+    const 商品ID = d6.注文の先頭の商品ID(r.ID);
+    控える(notes, seedId, `〔商品ID-F0606-${n}〕`, 商品ID);
+    記す(`〔商品ID-F0606-${n}〕は、シード表の商品（商品コード F0606-CB${n}-A をグッズ商品CSV登録で作る）を作らず、注文した販売中の既存の商品の商品ID ${商品ID} で読み替えた`);
   });
 }
 組合せ("S-F06-06-CBEC-031", "031", "EC", "出荷指示");
