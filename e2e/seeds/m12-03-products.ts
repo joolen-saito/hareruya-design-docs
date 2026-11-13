@@ -13,8 +13,8 @@ import { 商品コードの商品ID } from "../db/m05_06";
 import { rcFixed } from "../lib/run_marker";
 import { withAdminSession } from "../lib/session";
 import { 商品のカテゴリを付け替える } from "../pages/admin/a17_05_setup";
-import { CategoryPage } from "../pages/admin/category";
-import { 子カテゴリを登録する, 最上位のカテゴリを登録する } from "../pages/admin/f03_02_seed_ops";
+import { CategoryPage, createTopByCsv } from "../pages/admin/category";
+import { 子カテゴリを登録する } from "../pages/admin/f03_02_seed_ops";
 import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 
@@ -33,7 +33,11 @@ export async function カテゴリを用意する(page: Page, 正本: string, �
   const found = (await c.rowValues()).filter((r) => r.nameJp === 名);
   if (found.length > 1) throw new Error(`${what}: カテゴリ「${名}」が同じ親の下に ${found.length} 件ある。どれを使うか決められない`);
   if (found.length === 1) return { ID: found[0].id, 名 };
-  const id = 親ID ? await 子カテゴリを登録する(page, 親ID, 名, what, issue) : await 最上位のカテゴリを登録する(page, 名, what, issue);
+  // 最上位のカテゴリは、カテゴリ管理の最上位の画面に入力欄が無い（アプリのテンプレートは、親を選んだときか編集のときだけ入力欄を出す）ので、
+  // カテゴリ登録CSV（画面）で登録する（F03-02 の BASE-CARD が入力欄を待って止まったのと同じ。2026-11-14 の見直し）
+  const id = 親ID ? await 子カテゴリを登録する(page, 親ID, 名, what, issue)
+    : await createTopByCsv(page, { nameJp: 名, nameEn: 名, frontHide: "1", branchHide: "1" }, `m1203-top-${Date.now()}.csv`, (w) => issue(`${what}: ${w}`));
+  if (!親ID) issue(`${what}: 最上位のカテゴリ「${名}」は、カテゴリ管理の最上位の画面に入力欄が無いので、カテゴリ登録CSVで登録した（カテゴリID ${id}）`);
   await c.update(id, { frontHide: true, branchHide: true }, (w) => issue(`${what}: ${w}`));
   issue(`${what}: カテゴリ「${名}」（正本「${正本}」）を作った（カテゴリID ${id}。フロントの検索・支店で非表示）`);
   return { ID: id, 名 };
