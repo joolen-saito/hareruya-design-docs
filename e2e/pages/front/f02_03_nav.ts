@@ -172,4 +172,38 @@ export class BranchNavPage {
     return p;
   }
   async 表示されている(l: Locator, 何: string): Promise<void> { await expect(l, 何).toBeVisible({ timeout: T }); }
+
+  // ---- 追加分（2026-11-14 エビデンスの画像にカテゴリのツリーを写す・ツリーの項目をカテゴリIDで読む） ----
+
+  /** ドロップダウンの n 列目の項目のカテゴリID（data-item-id）と表示名 */
+  async カテゴリの項目のIDと名前(type: string, 列: number): Promise<{ id: string; 名前: string }[]> {
+    return this.カテゴリの項目(type, 列).evaluateAll((as) => as.map((a) => ({
+      id: (a as HTMLElement).dataset.itemId ?? "",
+      名前: (a.querySelector(".p-hareruya-header__category-dropdown-item-text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })));
+  }
+
+  /** カテゴリIDの項目（n 列目） */
+  カテゴリの項目のID(type: string, 列: number, id: string): Locator {
+    return this.カテゴリの項目(type, 列).and(this.page.locator(`[data-item-id="${id}"]`)).first();
+  }
+
+  /**
+   * マウスを乗せて開いたカテゴリのツリーを、撮影の間も開いたままにする（マウスの出入りの知らせを画面の中の処理へ渡さない）。
+   * 全体を撮るとき、固定のヘッダーをページの頭へ置き直すので、マウスがツリーから外れたことになって閉じる（2026-11-12・13 の
+   * IT-F02-03-031・034 の画像はツリーが閉じていた）。確かめは開いたツリーで済ませてから呼ぶ。戻すのは ツリーの開閉を戻す()。
+   */
+  async ツリーを開いたまま保つ(): Promise<void> {
+    await this.page.evaluate(() => {
+      const w = window as unknown as { __e2eKeepOpen?: () => void };
+      if (w.__e2eKeepOpen) return;
+      const types = ["mouseleave", "mouseout", "mouseenter", "mouseover", "mousemove", "pointerleave", "pointerout", "pointerenter", "pointerover", "pointermove"];
+      const stop = (e: Event) => { e.stopImmediatePropagation(); };
+      for (const t of types) window.addEventListener(t, stop, true);
+      w.__e2eKeepOpen = () => { for (const t of types) window.removeEventListener(t, stop, true); w.__e2eKeepOpen = undefined; };
+    });
+  }
+  async ツリーの開閉を戻す(): Promise<void> {
+    await this.page.evaluate(() => { (window as unknown as { __e2eKeepOpen?: () => void }).__e2eKeepOpen?.(); });
+  }
 }
