@@ -9,6 +9,24 @@ import { BASE_URL } from "../../config/env";
 /** 本店の公開側のアドレスの先頭 */
 export const FRONT = `${BASE_URL}/ja`;
 
+/**
+ * 商品一覧（/products/search）の、検索サービス（ユニサーチ）の結果の描画が済むのを待つ。
+ * 一覧の商品カードは画面を開いたあとに JavaScript で検索サービスへ問い合わせて描くので、開いた直後に数えると 0 件になる
+ * （2026-11-13 開発環境の IT-F03-07-012: 「商品数: 1点」なのにカードを読み込み中のうちに数え、シードが30分待ち続けて時間切れ）。
+ * 読み込み中の印・仮の表示のカードが無くなり、結果の領域に中身（カード・0件の案内など）が入るまで待つ（pages/front/f03_01_product_list.ts の 結果を待つ と同じ）。
+ */
+export async function 一覧の描画を待つ(page: Page, timeout = 90_000): Promise<void> {
+  await page.waitForLoadState("load");
+  await expect.poll(() => page.evaluate(() => {
+    const s = document.querySelector("#product-list-unisearch-shelf");
+    if (!s) return true;
+    if (s.querySelector(".product-list-unisearch-loading")) return false;
+    if (s.querySelector(".p-hareruya-product-card--unisearch-temp")) return false;
+    return s.children.length > 0;
+  }), { message: "商品一覧の検索サービスの結果（商品カード）が描き終わる", timeout }).toBe(true);
+  await page.waitForTimeout(500);
+}
+
 export type 押した結果 = {
   /** 画面右下の通知（入荷通知の完了・取消の知らせ）が出たか */
   通知が出た: boolean;
@@ -145,11 +163,11 @@ export class FrontRestock {
 
   // ---- 商品一覧 ----
 
-  /** 商品名で絞った商品一覧を開く */
+  /** 商品名で絞った商品一覧を開き、検索サービスの結果の商品カードが描き終わるまで待つ */
   async openList(productName: string): Promise<void> {
     const res = await this.page.goto(`${FRONT}/products/search?product=${encodeURIComponent(productName)}`);
     expect(res?.status() ?? 0, `商品一覧画面の応答（商品名「${productName}」で絞り込み）`).toBeLessThan(400);
-    await this.page.waitForLoadState("load");
+    await 一覧の描画を待つ(this.page);
   }
 
   listCard(productName: string): Locator {

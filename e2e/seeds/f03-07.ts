@@ -237,14 +237,21 @@ type 標準 = {
   listed?: boolean;
 };
 
+/**
+ * 索引への反映を待つ上限。既定の30分はテストの時間切れ（30分）と同じで、シードの作成（会員・商品で2分ほど）を足すと
+ * 先にテストが時間切れになり、どこで止まったかが残らない（2026-11-13 の IT-F03-07-003・012）。反映はふつう6分ほどなので20分で諦める
+ */
+const 反映を待つ上限 = 20 * 60_000;
+
 /** 本店の商品一覧（商品名で絞り込み）に商品のカードが出るまで、フィードを送って待つ */
 async function 本店の一覧に出るまで待つ(browser: Browser, seedId: string, name: string, issue: (m: string) => void): Promise<void> {
   await フィードを送って反映を待つ(browser, async (ctx) => {
     const front = new FrontRestock(await ctx.newPage());
-    await front.openList(name);
+    // 一覧の商品カードは検索サービスから後で描かれる。openList が描き終わるまで待つ（終わらなければ、この回は出ていないとして次の回へ）
+    const 描けた = await front.openList(name).then(() => true, () => false);
     const k = await front.listCard(name).count();
-    return { ok: k > 0, 様子: `本店の商品一覧（商品名「${name}」で絞り込み）の商品カード ${k} 件` };
-  }, `${seedId} の商品の本店の商品一覧への反映`);
+    return { ok: k > 0, 様子: `本店の商品一覧（商品名「${name}」で絞り込み）の商品カード ${k} 件${描けた ? "" : "（一覧の読み込みが終わらなかった）"}` };
+  }, `${seedId} の商品の本店の商品一覧への反映`, 反映を待つ上限);
   issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待った");
 }
 
@@ -575,10 +582,10 @@ for (const [sfx, n, name] of [["LISTNM-042", "042", "一覧NM入荷確認商品-
     const [product] = await createProducts(browser, seedId, [{ name, classes: [S(`F0307-${n}-NM`), { code: `F0307-${n}-SP`, state: STATE_SP }] }], issue);
     await フィードを送って反映を待つ(browser, async (ctx) => {
       const front = new FrontRestock(await ctx.newPage());
-      await front.openList(rc(name));
+      const 描けた = await front.openList(rc(name)).then(() => true, () => false);
       const k = await front.listCard(rc(name)).count();
-      return { ok: k > 0, 様子: `本店の商品一覧（商品名「${rc(name)}」で絞り込み）の商品カード ${k} 件` };
-    }, `${seedId} の商品の本店の商品一覧への反映`);
+      return { ok: k > 0, 様子: `本店の商品一覧（商品名「${rc(name)}」で絞り込み）の商品カード ${k} 件${描けた ? "" : "（一覧の読み込みが終わらなかった）"}` };
+    }, `${seedId} の商品の本店の商品一覧への反映`, 反映を待つ上限);
     issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待った");
     noteLabels(seedId, notes, { members: [m], products: [product], requests: [] });
   });
@@ -744,14 +751,14 @@ defineSeed("S-F03-07-CASE-004", async ({ browser, notes }) => {
     let ok = true;
     for (const [店, url] of [["本店", ""], ["支店", 支店URL004]] as const) {
       const s = new ShopRestockScreens(await c.newPage(), url);
-      await s.一覧を開く(name);
+      await s.一覧を開く(name).catch(() => undefined);
       await s.一覧のカード(name).first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
       const k = await s.一覧のカード(name).count();
       if (k === 0) ok = false;
       様子.push(`${店}の商品一覧の「${name}」のカード ${k} 件`);
     }
     return { ok, 様子: 様子.join("／") };
-  }, `${seedId} の商品の本店・支店の商品一覧への反映`);
+  }, `${seedId} の商品の本店・支店の商品一覧への反映`, 反映を待つ上限);
   issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店と支店の両方の商品一覧に店舗表示確認商品が出るまで待った");
   noteLabels(seedId, notes, { members: [a, b], products: [ps[0]], requests: [] });
 });
