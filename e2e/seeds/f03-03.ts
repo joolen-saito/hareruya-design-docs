@@ -36,13 +36,17 @@ import { FrontProductList } from "../pages/front/f03_01_product_list";
 export const F0303_店舗 = { 本店: "/ja", TC大阪支店: "/ja/osaka" } as const;
 
 defineSeed("S-F03-03-ENV", async ({ browser }) => {
-  // 参照だけの環境。各ケースが開始時に自分で新しいブラウザセッションを使う。ここでは、本店とTC大阪支店の商品一覧・TOPが日本語で開けることを確かめる
+  // 参照だけの環境。各ケースが開始時に自分で新しいブラウザセッションを使う。ここでは、本店とTC大阪支店の公開側が動いていて、商品一覧が日本語で開けることを確かめる。
+  // 公開側が動いているかは軽い画面（会員ログイン画面）で見る。TOP（/ja・/ja/osaka）は開発環境で15〜60秒かかり、ときに 504 を返す
+  // （アプリの ProductRepository::findProductClassesByIdsInGivenOrder が全店舗の在庫を結合する。アプリ側の問題として別に伝えてある）。
+  // 2026-11-13 20:43 に、ここで TOP が 504 を返して落ち、同じ回の F03-03 の残りが早く諦めて未判定になった。
+  // TOP を表示元に使うケース（IT-F03-03-001）は、ケースの中で TOP を開いて応答を確かめる（120秒待ち、504 なら開き直す）。
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);
     const page = await context.newPage();
     for (const [店, path] of Object.entries(F0303_店舗)) {
-      for (const 画面 of ["/", "/products/search"]) {
+      for (const 画面 of ["/mypage/login", "/products/search"]) {
         const res = await page.goto(`${BASE_URL}${path}${画面}`, { waitUntil: "domcontentloaded" });
         expect(res?.status() ?? 0, `${店}の公開側（${path}${画面}）が開けない`).toBeLessThan(400);
       }
