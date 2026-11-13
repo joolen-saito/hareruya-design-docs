@@ -3,7 +3,7 @@ import { test } from "@playwright/test";
 import { expect, CaseBody, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import {
-  商品に属する有効な依頼件数, 規格の依頼件数, 商品単位の依頼件数, 有効な依頼件数,
+  商品に属する有効な依頼件数, 規格の依頼件数, 商品単位の依頼件数, 有効な依頼件数, 言語つきの商品単位の依頼件数,
 } from "../../db/f03_07";
 import { hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
 import { SETUP_ADMIN, BASE_URL } from "../../config/env";
@@ -245,7 +245,7 @@ caseTest("IT-F03-07-011", async ({ page, step, expected }) => {
   await step(1, async () => { await loginAs(front, "f0307-a-011"); });
   await step(2, async () => { await front.openDetail(productId); });
   await step(3, async () => { noteResult("まとめて入荷通知を押した", await front.press(front.bulkButton)); });
-  await step(4, async () => { n = 商品単位の依頼件数(m.id, productId); });
+  await step(4, async () => { n = 言語つきの商品単位の依頼件数(m.id, productId, "JP"); });
   await expected(async () => {
     expect.soft(n.有効, "会員Aとまとめて通知確認商品-011の日本語を対応付けた商品単位の入荷通知依頼の件数").toBe(1);
   });
