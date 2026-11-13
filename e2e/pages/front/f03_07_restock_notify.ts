@@ -140,6 +140,17 @@ export class FrontRestock {
     }
   }
 
+  /**
+   * 画面右下の通知が自動で消える時計（出てから5秒で消す。アプリの default_frame.twig の通知の表示）を止める。通知の中身・表示は変えない。
+   * 期待結果の画像に、出た通知を写すため（2026-11-13 の IT-F03-07-007 は、撮る前に通知が消えていた）。通知が出たあとに呼ぶ。
+   */
+  async 通知が自動で消えるのを止める(): Promise<void> {
+    await this.page.evaluate(() => {
+      const w = window as unknown as { _hareruyaAppCartPopupTimer?: number };
+      if (w._hareruyaAppCartPopupTimer) window.clearTimeout(w._hareruyaAppCartPopupTimer);
+    });
+  }
+
   async 通知の文(): Promise<string> {
     return (((await this.通知.locator(".p-hareruya-cart-popup__message").textContent()) ?? "")).replace(/\s+/g, " ").trim();
   }

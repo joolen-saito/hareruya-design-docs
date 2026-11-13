@@ -180,11 +180,20 @@ caseTest("IT-F03-07-007", async ({ page, step, expected }) => {
   let r!: 押した結果;
   await step(1, async () => { await loginAs(front, "f0307-a-007"); });
   await step(2, async () => { await front.openDetail(productId); });
-  await step(3, async () => { r = await front.press(front.classButton(classId)); noteResult("通知ボタンを押した", r); });
+  await step(3, async () => {
+    r = await front.press(front.classButton(classId));
+    // 完了の通知は出てから5秒で自動で消えるので、出たらすぐ自動で消える時計を止め、期待結果の画像に写す
+    if (r.通知が出た) {
+      await front.通知が自動で消えるのを止める();
+      test.info().annotations.push({ type: "手順の注記", description: "入荷通知完了の通知は出てから5秒で自動で消えるので、期待結果の画像に写すため、出た直後に自動で消える時計を止めた（通知の文・表示は画面のまま）" });
+    }
+    noteResult("通知ボタンを押した", r);
+  });
   await expected(async () => {
     expect.soft(r.確認のモーダルが開いた, "入荷通知依頼確認モーダルを経由した").toBe(false);
     expect.soft(r.通知が出た, "入荷通知完了モーダルが表示された").toBe(true);
     expect.soft(r.通知の文, "完了の表示の文").toMatch(/入荷通知.*(設定|完了)/);
+    if (r.通知が出た) await expect.soft(front.通知, "画面に出た入荷通知完了の通知").toBeVisible();
   });
 });
 
