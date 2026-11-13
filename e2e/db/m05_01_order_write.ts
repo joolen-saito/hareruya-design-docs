@@ -243,18 +243,20 @@ export function 受注を複製する(基の受注ID: string, 注文番号: stri
 /** 印つきの会員（基の会員が印つきの受注を持つ）を写して、印つきのメールアドレスの会員を足す。会員IDを返す */
 export function 会員を複製する(基の会員ID: string, 新メール: string, 顧客グループID?: string): string {
   if (!新メール.includes(印)) throw new Error("写した会員のメールアドレスには実行の印を含める");
-  const base = {
-    対象の確かめ: `select c.id as 会員ID, i.product_code as 商品コード from dtb_customer c
-                    join dtb_order o on o.customer_id = c.id join dtb_order_item i on i.order_id = o.id
-                    where c.id = $1::int and i.product_code like $2 limit 1`,
-    確かめのparams: [基の会員ID, `%${印}%`], 印,
-  };
-  const cc = 列("dtb_customer", ["id", "email", "secret_key"]);
+  // 姓の列を先頭に置き、確かめの行にも姓を出す（書き込みの窓口は、足す行の列を前から見て、確かめの行の値に当たる最初の列を親の列とする）。
+  // 以前は確かめの行が基の会員ID・商品コードだけで、足す行（IDもメールも新しい）のどの列も当たらず「足す行の親の列が…見つからない」で
+  // 止まっていた（2026-11-13・M05-01-043/045。66aae32b1 で受注の写しだけ直し、会員の写しが残っていた。m08_01_write.ts の会員を写す と同じ直し方）
+  const cc = ["name01", ...列("dtb_customer", ["id", "email", "secret_key", "name01"])];
   writeTestData({
     理由: "基の会員を写して会員を足す",
     sql: `insert into dtb_customer (${cc.join(", ")}, email, secret_key) select ${cc.map((c) => `s.${c}`).join(", ")}, $2::text,
             substr(md5(random()::text || clock_timestamp()::text), 1, 32) from dtb_customer s where s.id = $1::int`,
-    params: [基の会員ID, 新メール], ...base, 最大行数: 1,
+    params: [基の会員ID, 新メール],
+    // 写す元の確かめ: 基の会員が印つきの商品の明細の受注を持つこと（足す行は、その会員の姓を写したもの）
+    対象の確かめ: `select c.name01 as 姓, c.id as 会員ID, i.product_code as 商品コード from dtb_customer c
+                    join dtb_order o on o.customer_id = c.id join dtb_order_item i on i.order_id = o.id
+                    where c.id = $1::int and c.name01 is not null and i.product_code like $2 limit 1`,
+    確かめのparams: [基の会員ID, `%${印}%`], 印, 最大行数: 1,
   });
   const found = query(`select id from dtb_customer where email = $1 order by id desc limit 1`, [新メール]);
   if (found.length === 0) throw new Error(`写した会員（${新メール}）が見つからない`);
@@ -264,7 +266,13 @@ export function 会員を複製する(基の会員ID: string, 新メール: stri
     理由: "基の会員のプレイヤー情報を写す",
     sql: `insert into dtb_player (${pc.join(", ")}, customer_id, email, customer_group_id) select ${pc.map((c) => `s.${c}`).join(", ")}, $2::int, $3::text,
             coalesce(nullif($4::text, '')::int, s.customer_group_id) from dtb_player s where s.customer_id = $1::int`,
-    params: [基の会員ID, 新, 新メール, 顧客グループID ?? ""], ...base, 最大行数: 1,
+    params: [基の会員ID, 新, 新メール, 顧客グループID ?? ""],
+    // 足すプレイヤー情報の持ち主の確かめ: いま写して足した印つきのメールの会員（足す行の会員の列が当たる）で、
+    // 写す元が印つきの商品の明細の受注を持つ会員であること（以前は基の会員の確かめで、足す行のどの列も当たらなかった）
+    対象の確かめ: `select n.id as 会員ID, n.email as メール, i.product_code as 商品コード from dtb_customer n
+                    join dtb_order o on o.customer_id = $2::int join dtb_order_item i on i.order_id = o.id
+                    where n.id = $1::int and n.email = $3 and i.product_code like $4 limit 1`,
+    確かめのparams: [新, 基の会員ID, 新メール, `%${印}%`], 印, 最大行数: 1,
   });
   return 新;
 }
