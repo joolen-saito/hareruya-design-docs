@@ -23,7 +23,7 @@ import { Notes } from "../lib/notes";
 import { RUN_MARK, rc } from "../lib/run_marker";
 import { withAdminSession } from "../lib/session";
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
-import { カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, 登録済みの割引率ID, 規格IDを選ぶ } from "../pages/admin/f05_04_products";
+import { カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, 登録済みの割引率ID, 規格IDを選ぶ, EXの名前でも引けるようにする, 画面の状態, 状態EXの読み替えの注記 } from "../pages/admin/f05_04_products";
 import { 索引用カード, 索引用カードの詳細, 索引用カードを登録する } from "../pages/admin/f05_index_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
@@ -105,8 +105,10 @@ async function カードと商品を作る(c: C, seedId: string, card: Omit<索�
         await カード商品CSVを登録する(page, k.見出し, [row(idOf(l), 商品ID)], `${seedId}-${d.名}-${l}.csv`, `${seedId}: ${d.名}（${l}）のカード商品CSV登録`, c.issue);
       }
       let rows = await 商品規格一覧を読む(page, 商品ID);
+      if (d.残す状態?.includes("EX")) c.issue(`${seedId}: ${d.名}: ${状態EXの読み替えの注記}`);
       if (d.残す状態) {
-        for (const r of rows.filter((x) => !d.残す状態!.includes(x.状態))) await 商品規格を削除する(page, 商品ID, r.商品規格ID, `${seedId}: ${d.名} の ${r.言語}-${r.状態}`, c.issue);
+        const 残す = d.残す状態.map(画面の状態);
+        for (const r of rows.filter((x) => !残す.includes(x.状態))) await 商品規格を削除する(page, 商品ID, r.商品規格ID, `${seedId}: ${d.名} の ${r.言語}-${r.状態}`, c.issue);
         rows = await 商品規格一覧を読む(page, 商品ID);
       }
       let 画像: string | undefined;
@@ -121,6 +123,7 @@ async function カードと商品を作る(c: C, seedId: string, card: Omit<索�
       }
       const 規格: Record<string, string> = {};
       for (const r of rows) 規格[`${r.言語 === "日本語" ? "JP" : r.言語 === "英語" ? "EN" : r.言語}-${r.状態}`] = r.商品規格ID;
+      EXの名前でも引けるようにする(規格);
       作った.set(d.名, { 商品ID, 規格, 言語: d.言語, 画像 });
       ids.push(商品ID);
     }

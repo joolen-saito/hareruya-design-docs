@@ -62,7 +62,10 @@ const thumbs = (page: Page) => page.locator("#product-image-thumb li.product-ima
 
 /**
  * 商品登録編集画面の商品画像へ、画像ファイルを順に1件ずつ追加する（追加するたびにサムネイルが増えるのを待つ）。
- * この環境のアプリは、追加欄にファイルを渡しても画像を取り込む処理が動かず、サムネイルが増えない（記録に書く）。
+ * いまのアプリ（origin/develop 294a414712「商品編集画面から画像をアップロードできないようにする」2026-10-26）は、
+ * 商品登録編集画面の画像アップロード欄（FilePond）と、画像のアップロード用のルート・add_images による登録を削除している。
+ * 隠れた追加欄（admin_product[product_image]）にファイルを渡しても取り込まれず、サムネイルは増えない（記録に書く）。
+ * 設計書（0204 商品登録編集 画面項目 7「ファイルをアップロード」・「商品画像を追加する（非同期）」）とシード表は、まだこの画面で追加する定め。
  * 増えなければ、追加できなかったとして 0 を返す（落とさない。呼び出し側が、画像が要るケースだけ止める）。
  */
 export async function uploadProductImages(page: Page, files: { name: string; buffer: Buffer }[]): Promise<number> {
@@ -99,7 +102,7 @@ export async function saveProductWithImages(page: Page, productId: string, image
   const form = page.locator("form#form1");
   await expect(form, `${what}: 商品登録編集画面`).toBeVisible();
   const added = await uploadProductImages(page, images);
-  if (added < images.length) onIssue(`${what}: 商品画像の追加欄に画像ファイルを渡しても、サムネイルが増えず画像を追加できなかった（${added}/${images.length}件）。画像なしで登録した`);
+  if (added < images.length) onIssue(`${what}: 商品画像の追加欄に画像ファイルを渡しても、サムネイルが増えず画像を追加できなかった（${added}/${images.length}件。アプリは 294a414712 で商品登録編集画面の画像アップロードを削除している）。画像なしで登録した`);
   const discount = form.locator('select[name="admin_product[Discount]"]');
   await expect(discount, `${what}: 割引率の欄`).toHaveCount(1);
   if (!(await discount.inputValue())) {

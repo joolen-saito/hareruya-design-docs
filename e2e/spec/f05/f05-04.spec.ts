@@ -10,6 +10,7 @@
  *
  * 画面の作り（アプリの Purchase/detail.twig で確かめた）:
  * - 言語・商品クラスはアドレスの lang（言語のコード JP・EN）・class（商品規格ID）で指定する。正本の「言語EN」「商品クラスEN-EX」はそれに当てた。
+ * - 正本の状態「EX」は、アプリの状態のマスタ（NM・SP・MP・HP・OT）に無いので SP に読み替える（シードの注記に出る）。
  * - 価格の表は、言語ごとにその言語の先頭の商品規格の1行だけを出す。
  * - 金額は「1,200」のように桁区切りで出る。
  * ネット買取カートはブラウザのセッションに持つ（ログインは要らない）。ケースごとに新しいブラウザで始まるので、開始時のカートは空。
@@ -315,7 +316,8 @@ caseTest("IT-F05-04-041", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(行.some((r) => /NM/.test(r) && /1,200/.test(r)), "状態JP-NMの行に買取価格1,200円").toBe(true);
-    expect.soft(行.some((r) => /EX/.test(r) && /(^|[^\d,])800/.test(r)), "状態JP-EXの行に買取価格800円").toBe(true);
+    // 正本の状態EXは、アプリの状態のマスタに無く SP に読み替えた（pages/admin/f05_04_products.ts の 画面の状態）
+    expect.soft(行.some((r) => /SP/.test(r) && /(^|[^\d,])800/.test(r)), "状態JP-EX（画面ではSPに読み替え）の行に買取価格800円").toBe(true);
   });
 });
 

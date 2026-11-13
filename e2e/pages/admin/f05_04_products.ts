@@ -305,10 +305,25 @@ export async function 商品規格一覧を読む(page: Page, productId: string)
 }
 
 /** 商品規格一覧の行のうち、言語（日本語／英語）と状態の行の商品規格ID */
-export function 規格IDを選ぶ(rows: 商品規格の行[], 言語: "JP" | "EN", 状態: string): string {
+/**
+ * 正本（シード表・ケース）の状態「EX」は、アプリの状態のマスタ（mtb_card_condition: NM・SP・MP・HP・OT。Entity MtbCardCondition）に無く、
+ * カード商品CSVの取り込みも NM・SP・MP・HP・OT の規格だけを作る（2026-11-13 の開発環境で 001・014 が止まった）。
+ * 正本の「NM の次の状態」の意味で、並びの2番目の SP に読み替える。
+ */
+export const 画面の状態 = (正本の状態: string): string => (正本の状態 === "EX" ? "SP" : 正本の状態);
+export const 状態EXの読み替えの注記 = "正本の状態「EX」は、アプリの状態のマスタ（NM・SP・MP・HP・OT）に無く、カード商品CSVの取り込みでも作られない。NM の次の状態 SP に読み替えた（JP-EX→JP-SP、EN-EX→EN-SP）";
+
+/** 規格の表（「言語-状態」→ 商品規格ID）に、SP の規格を正本の EX の名前でも引けるように足す */
+export function EXの名前でも引けるようにする(規格: Record<string, string>): Record<string, string> {
+  for (const lang of ["JP", "EN"]) if (規格[`${lang}-SP`] && !規格[`${lang}-EX`]) 規格[`${lang}-EX`] = 規格[`${lang}-SP`];
+  return 規格;
+}
+
+export function 規格IDを選ぶ(rows: 商品規格の行[], 言語: "JP" | "EN", 正本の状態: string): string {
   const name = 言語 === "JP" ? "日本語" : "英語";
+  const 状態 = 画面の状態(正本の状態);
   const hit = rows.filter((r) => r.言語 === name && r.状態 === 状態);
-  if (hit.length !== 1) throw new Error(`商品規格一覧に言語「${name}」・状態「${状態}」の行が ${hit.length} 件ある（1件のはず）: ${JSON.stringify(rows)}`);
+  if (hit.length !== 1) throw new Error(`商品規格一覧に言語「${name}」・状態「${状態}」${状態 !== 正本の状態 ? `（正本の${正本の状態}）` : ""}の行が ${hit.length} 件ある（1件のはず）: ${JSON.stringify(rows)}`);
   return hit[0].商品規格ID;
 }
 
