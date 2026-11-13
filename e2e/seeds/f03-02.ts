@@ -51,11 +51,12 @@ import { adminUrl, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { customerStateByEmail } from "../pages/admin/customer";
 import {
   アーキタイプを用意する, カードを登録する, カード商品CSVを登録する, 割引率の先頭, 規格, 規格の一覧, 規格の値, 規格を削除する, 規格を足す, 規格を登録する,
-  言語IDの一覧, 子カテゴリを登録する, 最上位のカテゴリを登録する, 商品名で商品IDを読む, 商品を登録する, 入庫して承認する, 行が当たる, 新しい規格,
+  言語IDの一覧, 子カテゴリを登録する, 商品名で商品IDを読む, 商品を登録する, 入庫して承認する, 行が当たる, 新しい規格,
 } from "../pages/admin/f03_02_seed_ops";
 import { customerIdByEmail, savePublishedClass } from "../pages/admin/f03_07_restock";
 import { readExistingGoodsChildCategoryId, readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
+import { createTopByCsv } from "../pages/admin/category";
 import { classRowsFromProductEdit, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
 import { デッキを登録する, 公開用 } from "../pages/admin/m15_deck";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
@@ -319,10 +320,21 @@ defineCardSeed("S-F03-02-HIGH", { name: "高額商品コード付きカード", 
 defineCardSeed("S-F03-02-OPTIONAL-EMPTY", { name: "任意カード情報なしカード", csv: { 言語: "JP", 価格: "200", 買取: "0" } });
 defineCardSeed("S-F03-02-DECK-ZERO", { name: "デッキなしカード", card: { フォーマット: ["スタンダード"] }, csv: { 言語: "JP", 価格: "200", 買取: "0" } });
 
+/**
+ * 最上位のカテゴリを、カテゴリ登録CSV（画面）で1件登録してカテゴリIDを返す。
+ * カテゴリ管理の最上位の画面には入力欄が無い（アプリのテンプレートは、親を選んだときか編集のときだけ入力欄を出す）。
+ * 画面の入力欄で登録する部品（最上位のカテゴリを登録する）は入力欄を待って止まった（2026-11-14 の BASE-CARD）。F01-02・F05-04 と同じ作り方。
+ */
+async function 最上位のカテゴリをCSVで登録する(page: Page, 名: string, seedId: string, issue: (m: string) => void): Promise<string> {
+  const id = await createTopByCsv(page, { nameJp: 名, nameEn: 名, frontHide: "0", branchHide: "0" }, `${seedId.toLowerCase()}-top-${Date.now()}.csv`, issue);
+  issue(`最上位のカテゴリ「${名}」は、カテゴリ管理の最上位の画面に入力欄が無いので、カテゴリ登録CSVで登録した（カテゴリID ${id}）`);
+  return id;
+}
+
 // パンくず（カード）: カテゴリ3階層を作り、商品カテゴリを階層3だけにする
 async function 三階層(page: Page, seedId: string, n: string): Promise<{ カテゴリID: string }> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
-  const c1 = await 最上位のカテゴリを登録する(page, rc(`階層1 F0302-${n}-B`), seedId, issue);
+  const c1 = await 最上位のカテゴリをCSVで登録する(page, rc(`階層1 F0302-${n}-B`), seedId, issue);
   const c2 = await 子カテゴリを登録する(page, c1, rc(`階層2 F0302-${n}-C`), seedId, issue);
   const c3 = await 子カテゴリを登録する(page, c2, rc(`階層3 F0302-${n}-D`), seedId, issue);
   issue(`カテゴリ ${c1} > ${c2} > ${c3} を登録した`);
@@ -482,7 +494,7 @@ const EX読み替え = "状態EXは手元の環境に無いので、2番目の�
 /** 商品カテゴリ「テストセット」: 最上位のカテゴリを新しく作る（正本はカードセットのカテゴリ。共有のマスタは書き換えない） */
 async function テストセット(page: Page): Promise<{ カテゴリID: string }> {
   const issue = (m: string) => reportSeedIssue("S-F03-02-BASE-CARD", m);
-  const id = await 最上位のカテゴリを登録する(page, rc("テストセット"), "S-F03-02-BASE-CARD", issue);
+  const id = await 最上位のカテゴリをCSVで登録する(page, rc("テストセット"), "S-F03-02-BASE-CARD", issue);
   issue(`商品カテゴリ「テストセット」は、最上位のカテゴリ（カテゴリID ${id}）を新しく作って選んだ`);
   return { カテゴリID: id };
 }
