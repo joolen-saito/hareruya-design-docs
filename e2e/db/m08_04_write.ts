@@ -60,14 +60,29 @@ export type 足す買取 = {
   依頼日時: string;
   申込時金額: number;
   査定金額: number;
-  /** 買取状況の名前（買取状況マスタにある名前。参照するだけ） */
-  買取状況: string;
+  /** 買取状況。名前（買取状況マスタにある名前）か、番号 { ID }。参照するだけ */
+  買取状況: string | { ID: number };
 };
+
+/**
+ * 正本の買取ステータス「査定済み」は、アプリの買取状況マスタ（origin/develop の baseline_database_records.sql の mtb_buy_order_status）に無い。
+ * マスタは 1 注文・2 商品到着・3 MTGBuyer査定完了・4 査定内容承諾・… で、査定が済んだ状況に当たるのは
+ * 3「MTGBuyer査定完了」（MtbBuyOrderStatus::APPRAISAL_COMPLETE）なので、番号 3 で選ぶ（読み替え。名前では選ばない）。
+ */
+export const 査定済みに当たる買取状況 = { ID: 3 } as const;
+
+/** 買取状況マスタから1件選ぶ（番号と名前）。無ければ止める */
+export function 買取状況を選ぶ(v: string | { ID: number }): { ID: string; 名前: string } {
+  const r = typeof v === "string"
+    ? query(`select id, name from mtb_buy_order_status where name = $1 order by id limit 1`, [v])
+    : query(`select id, name from mtb_buy_order_status where id = $1::int`, [v.ID]);
+  if (r.length === 0) throw new Error(`買取状況${typeof v === "string" ? `「${v}」` : ` 番号${v.ID}`}が買取状況マスタに無い`);
+  return { ID: String(r[0].id), 名前: String(r[0].name) };
+}
 
 /** 印つきの会員の買取を1件足す（買取履歴・買取検索一覧に出る行の元。氏名は会員のものを写す）。買取IDを返す */
 export function 買取を足す(会員ID: string, v: 足す買取): string {
-  const 状況 = query(`select id from mtb_buy_order_status where name = $1 order by id limit 1`, [v.買取状況]);
-  if (状況.length === 0) throw new Error(`買取状況「${v.買取状況}」が買取状況マスタに無い`);
+  const 状況 = 買取状況を選ぶ(v.買取状況);
   const base = 会員の確かめ(会員ID);
   writeTestData({
     理由: "印つきの会員の買取を1件足す（買取履歴・買取検索一覧の表示の元。買取の新規登録の画面が無い）",
@@ -75,7 +90,7 @@ export function 買取を足す(会員ID: string, v: 足す買取): string {
                                      delivery_fee, auto_approval_flg, order_date, update_date, can_transfer_request_flg, transfer_failed_flg, qualified_invoice_issuer_flg, restocked_flg, total_price)
           select c.id, $2::int, c.name01, c.name02, c.kana01, c.kana02, c.email, coalesce(c.addr01, '旧住所1'), coalesce(c.addr02, '旧住所2'), '1000001',
                  0, false, $3::timestamptz, now(), false, false, false, false, $4::int from dtb_customer c where c.id = $1::int`,
-    params: [会員ID, String(状況[0].id), 日本時間(v.依頼日時), v.査定金額],
+    params: [会員ID, 状況.ID, 日本時間(v.依頼日時), v.査定金額],
     ...base, 最大行数: 1,
   });
   const found = query(`select max(b.id) as id from dtb_buy_order b where b.customer_id = $1::int`, [会員ID]);
@@ -128,10 +143,9 @@ export function 受注を101件足す(会員ID: string): void {
   });
 }
 
-/** 印つきの会員に、買取を101件足す（依頼日時は2026-08-03 00:01から1分間隔）。買取IDの（最古, 最新）を返す */
+/** 印つきの会員に、買取を101件足す（依頼日時は2026-08-03 00:01から1分間隔。買取状況は「査定済み」に当たる番号3）。買取IDの（最古, 最新）を返す */
 export function 買取を101件足す(会員ID: string): { 最古: string; 最新: string } {
-  const 状況 = query(`select id from mtb_buy_order_status where name = $1 order by id limit 1`, ["査定済み"]);
-  if (状況.length === 0) throw new Error("買取状況「査定済み」が買取状況マスタに無い");
+  const 状況 = 買取状況を選ぶ(査定済みに当たる買取状況);
   writeTestData({
     理由: "印つきの会員に買取を101件足す（買取履歴の100件上限の確認。generate_series の1文）",
     sql: `insert into dtb_buy_order (customer_id, buy_order_status_id, last_name, first_name, last_name_kana, first_name_kana, email, addr01, addr02, zipcode,
@@ -139,7 +153,7 @@ export function 買取を101件足す(会員ID: string): { 最古: string; 最�
           select c.id, $2::int, c.name01, c.name02, c.kana01, c.kana02, c.email, coalesce(c.addr01, '旧住所1'), coalesce(c.addr02, '旧住所2'), '1000001',
                  0, false, $3::timestamptz + (g.n * interval '1 minute'), now(), false, false, false, false, 0
             from dtb_customer c cross join generate_series(1, 101) as g(n) where c.id = $1::int order by g.n`,
-    params: [会員ID, String(状況[0].id), 日本時間("2026-08-03 00:00")],
+    params: [会員ID, 状況.ID, 日本時間("2026-08-03 00:00")],
     ...会員の確かめ(会員ID), 最大行数: 101,
   });
   const r = query(`select min(b.id) as a, max(b.id) as z from dtb_buy_order b where b.customer_id = $1::int`, [会員ID])[0];

@@ -2,12 +2,17 @@
 import { test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { loginAdmin, withAdminSession } from "../../lib/session";
-import { SETUP_ADMIN } from "../../config/env";
+import { ENV_NAME, SETUP_ADMIN, SHARED_ENV } from "../../config/env";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { 申込一覧を開く, 申込詳細を開く, 申込詳細を読む, 申込登録で選手を読む, 申込を検索する } from "../../pages/admin/f07_04_setup";
 import { EventEntryPage, 別のブラウザで会員としてログインする, 無料申込を完了する, 前面 } from "../../pages/front/f07_04_entry";
 import * as DB from "../../db/f07_04";
 import { エラーログの末尾位置, 位置以降のエラーログ } from "../../lib/app_error_log";
+
+/** 期待結果がアプリのエラーログそのもの（053・058）。エラーログはアプリのコンテナの中のファイルで、手元の環境（local）でしか読めない。
+ *  開発環境などでは期待結果を確かめられないので、ログインも操作もせずに理由つきでスキップする（以前は事前準備のあとで読めずに止まり、未判定と数えられていた） */
+const エラーログを読めないならスキップ = (): void =>
+  test.skip(ENV_NAME !== "local" || SHARED_ENV, `E2E_ENV=${ENV_NAME} ではアプリのエラーログ（コンテナの中のファイル）を読めず、期待結果（エラーログの記録）を確かめられないので実行しない`);
 import { PE大会名, PE管理者, 会員一覧, 大会一覧, 連携店名, 連携形式名 } from "../../seeds/f07-04";
 import "../../seeds/f07-04";
 
@@ -475,6 +480,7 @@ caseTest("IT-F07-04-062", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-F07-04-058", async ({ page, notes, step, expected }) => {
+  エラーログを読めないならスキップ();
   await ログイン(page, "058");
   const id = notes.get("〔イベント詳細ID-F0704-058〕");
   const 位置 = エラーログの末尾位置(); // 事前準備②: エラーログの試験開始時点の末尾位置を記録する
@@ -776,6 +782,7 @@ caseTest("IT-F07-04-035", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-F07-04-053", async ({ page, notes, step, expected }) => {
+  エラーログを読めないならスキップ();
   await ログイン(page, "053");
   const id = notes.get("〔イベント詳細ID-F0704-053〕");
   const 位置 = エラーログの末尾位置(); // 事前準備③: エラーログの試験開始時点の末尾位置を記録する

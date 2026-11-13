@@ -20,7 +20,7 @@ import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { M08CustomerListPage } from "../pages/admin/m08_customer_list";
 import { 会員を用意する, 会員の用意, mailOf } from "./m08-common";
 import { お届け先を足す } from "../pages/admin/f06_18_setup";
-import { 受注を足す, 受注を101件足す, 買取を足す, 買取を101件足す, スマレジIDを設定する } from "../db/m08_04_write";
+import { 受注を足す, 受注を101件足す, 買取を足す, 買取を101件足す, スマレジIDを設定する, 買取状況を選ぶ, 査定済みに当たる買取状況 } from "../db/m08_04_write";
 import { 会員の値を設定する } from "../db/m08_01_write";
 
 export const M0804_ADMIN: Account = { loginId: "m0804_admin", password: "Passw0rd!M0804" };
@@ -253,7 +253,9 @@ for (const [id, 前半] of [["BUY-045", "m0804-045"], ["BUY-READ", "m0804-buy-re
   defineSeed(`S-M08-04-${id}`, async (ctx) => {
     const m = await 会員を用意する(ctx, { 前半, 姓: "買取", 名: "会員", セイ: "カイトリ", メイ: "カイイン" });
     買取の読み替え();
-    const 買取ID = 買取を足す(m.会員ID, { 依頼日時: "2026-08-03 12:00", 申込時金額: 5000, 査定金額: 4500, 買取状況: "査定済み" });
+    const 状況 = 買取状況を選ぶ(査定済みに当たる買取状況);
+    reportCurrentSeedIssue(`正本の買取ステータス「査定済み」はアプリの買取状況マスタに無いので、査定が済んだ状況に当たる番号${状況.ID}「${状況.名前}」（MtbBuyOrderStatus::APPRAISAL_COMPLETE）に読み替えた`);
+    const 買取ID = 買取を足す(m.会員ID, { 依頼日時: "2026-08-03 12:00", 申込時金額: 5000, 査定金額: 4500, 買取状況: 査定済みに当たる買取状況 });
     ctx.notes.set(id === "BUY-045" ? "〔買取ID-M0804-045〕" : "〔買取ID-M0804-共有買取〕", 買取ID);
   });
 }
@@ -300,7 +302,7 @@ defineSeed("S-M08-04-PURCHASE-101-READ", async (ctx) => {
 });
 defineSeed("S-M08-04-BUY-101-READ", async (ctx) => {
   const m = await 会員を用意する(ctx, { 前半: "m0804-buy-101-read", 姓: "買取", 名: "会員", セイ: "カイトリ", メイ: "カイイン" });
-  reportCurrentSeedIssue("買取101件は画面で作れないため、DBで会員に足した（依頼日時は1分間隔。買取IDは振られた番号で、最古・最新を控えた）");
+  reportCurrentSeedIssue("買取101件は画面で作れないため、DBで会員に足した（依頼日時は1分間隔。買取IDは振られた番号で、最古・最新を控えた。買取状況は正本に定めが無いので、査定が済んだ状況の番号3「MTGBuyer査定完了」にした）");
   const r = 買取を101件足す(m.会員ID);
   ctx.notes.set("〔買取ID-M0804-共有買取101-最古〕", r.最古);
   ctx.notes.set("〔買取ID-M0804-共有買取101-最新〕", r.最新);

@@ -9,6 +9,7 @@ import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin, adminUrl, hideDebugToolbar } from "../../lib/session";
 import { お届け先の氏名, 会員の保存内容, 会員住所の件数 } from "../../db/m08_04";
+import { 買取状況を選ぶ, 査定済みに当たる買取状況 } from "../../db/m08_04_write";
 import { BuyListPage, 買取番号の表示 } from "../../pages/admin/m07_buy";
 import { M0703EditPage } from "../../pages/admin/m07_03_edit";
 import { 配送先編集の値, 住所リンクを押す } from "../../pages/admin/f06_20_delivery_k";
@@ -750,7 +751,10 @@ caseTest("IT-M08-04-045", async ({ page, notes, step, expected }) => {
     expect.soft(r.買取依頼日, "買取依頼日").toMatch(日付(2026, 8, 3));
     expect.soft(r.申込時金額.replace(/[^\d,]/g, ""), "申込時金額").toBe("5,000");
     expect.soft(r.査定金額.replace(/[^\d,]/g, ""), "査定金額").toBe("4,500");
-    expect.soft(r.買取ステータス, "買取ステータス").toBe("査定済み");
+    // 正本の「査定済み」はアプリの買取状況マスタに無いので、シードは番号3（MtbBuyOrderStatus::APPRAISAL_COMPLETE）で足した。期待はマスタのその名前
+    const 状況 = 買取状況を選ぶ(査定済みに当たる買取状況);
+    note(`正本の買取ステータス「査定済み」はアプリの買取状況マスタに無いため、番号${状況.ID}「${状況.名前}」に読み替えて確かめた`);
+    expect.soft(r.買取ステータス, `買取ステータス（正本の「査定済み」の読み替え: 「${状況.名前}」）`).toBe(状況.名前);
   });
 });
 caseTest("IT-M08-04-046", async ({ page, notes, step, expected }) => {
