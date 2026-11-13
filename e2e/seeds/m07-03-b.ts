@@ -150,6 +150,16 @@ export type 買取の作り方 = {
 export type 作った買取 = { 番号: string; メール: string; 会員ID: string; 前の番号?: string };
 /** シードIDごとの、作った買取（呼び名を控えないシード＝正本が買取IDを決め打ちにしているもの が使う） */
 export const 作った買取一覧 = new Map<string, 作った買取>();
+/**
+ * 正本が買取IDを決め打ちにし、シード表が呼び名〔…〕で「控える」と定めていないシード（S-M07-03-CASE-003・005 など）の、
+ * 画面が振った買取番号。控えた番号（notes）に入れると基盤（lib/seeds.ts）が「シード表に無い呼び名を控えた」で止めるので、
+ * 同じ実行の中だけの表（作った買取一覧）から引く（seeds/m08-04.ts の「振られた買取ID」と同じやり方）
+ */
+export function 作った買取番号を引く(seedId: string): string {
+  const v = 作った買取一覧.get(seedId);
+  if (!v) throw new Error(`${seedId} の買取はまだ作っていない（そのシードを作っていないか、シードIDの誤り）`);
+  return v.番号;
+}
 
 let 本店: string | null = null;
 
@@ -315,10 +325,9 @@ export function defineBuySeed(seedId: string, v: 買取の作り方, needs: stri
     for (const m of v.読み替え ?? []) issue(`シード作成時の問題: ${m}`);
     const text = seed["状態・属性"] + seed.投入方法;
     for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
-    // シード表が呼び名を書かず「買取ID=7004003」のように決め打ちの ID で書いたケース専用のシード（003・005 など）でも、
-    // ケースの手順は〔買取番号-M0703-NNN〕で開くので、ケース専用のシードはその呼び名で控える（2026-11-11 開発環境で 003・005 が「まだ控えていない」で未判定）
-    const 既定の呼び名 = `〔買取番号-M0703-${v.n}〕`;
-    if (seedId === `S-M07-03-CASE-${v.n}` && !notes.has(既定の呼び名)) notes.set(既定の呼び名, 番号);
+    // シード表が呼び名を書かず「買取ID=7004003」のように決め打ちの ID で書いたシード（003・005）は、呼び名で控えない。
+    // 控えると基盤が「シード表に無い呼び名を控えた」で止める（2026-11-13 開発環境の IT-M07-03-003。022 も〔…022〕を余計に控えて止まるところだった）。
+    // ケースは 作った買取一覧（作った買取番号を引く）から番号を引く
     for (const l of new Set(text.match(/〔会員番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
   });
 }

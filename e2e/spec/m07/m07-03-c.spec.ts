@@ -10,7 +10,7 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { M0703EditPage, 一覧から編集を開く, 編集の可否を読む } from "../../pages/admin/m07_03_edit";
 import { M0703SectionsPage } from "../../pages/admin/m07_03_sections";
-import { M0703B_ADMIN, M0703B_ADMIN_NAME, 品 } from "../../seeds/m07-03-b";
+import { M0703B_ADMIN, M0703B_ADMIN_NAME, 作った買取番号を引く, 品 } from "../../seeds/m07-03-b";
 import { 選んで買取の明細ID } from "../../seeds/m07-db-prep";
 import "../../seeds/m07-03-c";
 import { 買取の値を読む, 実在庫を読む, 実在庫履歴を読む, 選んで買取の明細, 本店の在庫履歴 } from "../../db/m07_03";
@@ -24,7 +24,8 @@ const 保存の結果 = (r: { 成功: string[]; エラー: string[] }) => note(`
 /** 事前準備①のログインと、手順1（買取情報編集画面を開く）。n は買取NNN の NNN、呼び名はシード表の〔買取番号-M0703-NNN〕 */
 async function 始める(ctx: CaseCtx, n: string, 呼び名 = `〔買取番号-M0703-${n}〕`): Promise<{ 番号: string; e: M0703EditPage; s: M0703SectionsPage }> {
   await loginAdmin(ctx.page, M0703B_ADMIN);
-  const 番号 = ctx.notes.get(呼び名);
+  // シード表が呼び名を書かず買取IDを決め打ちにしたシード（S-M07-03-CASE-003・005）は控えていないので、同じ実行の中だけの表から引く
+  const 番号 = ctx.notes.has(呼び名) ? ctx.notes.get(呼び名) : 作った買取番号を引く(`S-M07-03-CASE-${n}`);
   let e!: M0703EditPage;
   await ctx.step(1, async () => { e = await 一覧から編集を開く(ctx.page, 番号); });
   return { 番号, e, s: new M0703SectionsPage(ctx.page) };
