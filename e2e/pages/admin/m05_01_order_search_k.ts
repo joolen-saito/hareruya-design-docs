@@ -187,6 +187,11 @@ export class OrderSearchPage {
     await item.locator("button.get_count_pattern").click();
   }
 
+  /** 検索パターンの該当件数欄（要素） */
+  countCell(name: string): Locator {
+    return this.patternItem(name).locator("a span[id^='pattern_id_']");
+  }
+
   /** 検索パターンの該当件数欄の文字（「*」など） */
   async countText(name: string): Promise<string> {
     const item = this.patternItem(name);
@@ -286,6 +291,11 @@ export class OrderSearchPage {
     const a = this.deleteAnchor(注文番号);
     await expect(a, `注文番号「${注文番号}」の削除のメニュー項目`).toHaveCount(1);
     await a.evaluate((el, t) => { if (t === null) el.removeAttribute("token-for-anchor"); else el.setAttribute("token-for-anchor", t); }, token);
+  }
+
+  /** 手動メール通知画面の注文の欄の、注文番号の値（「注文番号」の見出しの隣の文字だけ。完全一致で確かめるため） */
+  manualMailOrderNumber(): Locator {
+    return this.page.locator("#order_info > span").nth(1);
   }
 
   /** 手動メール通知画面の注文の欄（受注IDの値と、表示された文字） */

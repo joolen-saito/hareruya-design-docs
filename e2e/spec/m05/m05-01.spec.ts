@@ -482,9 +482,9 @@ caseTest("IT-M05-01-038", async ({ page, notes, step, expected }) => {
     const w = opened as Page | null;
     expect(w !== null, "注文番号を押して画面が開いた").toBe(true);
     if (!w) return;
-    expect.soft(new URL(w.url()).pathname, "開いた画面のアドレス（受注情報編集）").toMatch(new RegExp(`/order/${id}/edit$`));
-    const ids = await readOrderEditIds(w, "開いた受注情報編集画面").catch(() => null);
-    expect.soft(ids?.注文番号 ?? "", "受注情報編集画面の注文番号").toBe(no);
+    // 開いたタブ（受注情報編集）の画面とその要素で確かめる（帯と赤枠を、開いたタブの画像に書くため）
+    await expect.soft(w, "開いた画面のアドレス（受注情報編集）").toHaveURL(new RegExp(`/order/${id}/edit$`));
+    await expect.soft(w.locator("a.order-history-order-no-link").first(), "受注情報編集画面の注文番号").toHaveText(no);
   });
 });
 
@@ -519,8 +519,8 @@ caseTest("IT-M05-01-040", async ({ page, notes, step, expected }) => {
     const u = new URL(page.url());
     expect.soft(u.pathname, "遷移した画面のアドレス（手動メール通知）").toMatch(/\/order\/manual_mail$/);
     expect.soft(u.searchParams.get("orderId"), "手動メール通知の対象の受注ID").toBe(id);
-    const info = await p.manualMailOrderInfo().catch(() => null);
-    expect.soft(info?.文字 ?? "", "手動メール通知画面の注文番号").toContain(no);
+    // 注文番号は、欄の「注文番号」の見出しの隣の値を完全一致で見る（遷移したこの画面で確かめる）
+    await expect.soft(p.manualMailOrderNumber(), "手動メール通知画面の注文番号").toHaveText(no);
   });
 });
 

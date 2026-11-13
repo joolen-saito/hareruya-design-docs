@@ -307,6 +307,11 @@ export function 受注の削除日時(受注ID: string): string | null {
   return r.d;
 }
 
+/** 注文番号に文字を含む、削除済みでない受注の数（検索パターンの注文番号の条件に合う受注の数。読むだけ） */
+export function 注文番号を含む受注の数(部分: string): number {
+  return Number(query(`select count(*) as n from dtb_order where order_number like $1 and deleted_at is null`, [`%${部分}%`])[0].n);
+}
+
 /** 店名の店舗ID（読むだけ。同じ店名が複数あれば最新） */
 export function 店舗ID(店名: string): string {
   const r = query(`select id from dtb_base_info where shop_name = $1 order by id desc limit 1`, [店名]);
