@@ -4,7 +4,7 @@ import { caseTest, CaseBody, expect } from "../../lib/case";
 import { loginAdmin, withAdminSession } from "../../lib/session";
 import { ENV_NAME, SETUP_ADMIN, SHARED_ENV } from "../../config/env";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
-import { 申込一覧を開く, 申込詳細を開く, 申込詳細を読む, 申込登録で選手を読む, 申込を検索する } from "../../pages/admin/f07_04_setup";
+import { 申込一覧の件数の文, 申込一覧の行, 申込の行のイベント名の欄, 申込の行の申込IDの欄, 申込一覧を開く, 申込詳細を開く, 申込詳細を読む, 申込登録で選手を読む, 申込を検索する } from "../../pages/admin/f07_04_setup";
 import { EventEntryPage, 別のブラウザで会員としてログインする, 無料申込を完了する, 前面 } from "../../pages/front/f07_04_entry";
 import * as DB from "../../db/f07_04";
 import { エラーログの末尾位置, 位置以降のエラーログ } from "../../lib/app_error_log";
@@ -433,12 +433,15 @@ caseTest("IT-F07-04-059", async ({ page, notes, step, expected }) => {
   await step(5, async () => { await loginAdmin(page, PE管理者); await 申込一覧を開く(page); });
   let r: Awaited<ReturnType<typeof 申込を検索する>> = { 件数: -1, 行: [] };
   await step(6, async () => { r = await 申込を検索する(page, PE大会名("001"), false); });
-  await step(7, async () => { await expect(page.locator("body")).toContainText("検索結果"); });
+  await step(7, async () => { await expect(申込一覧の件数の文(page), "検索結果の件数の文").toBeVisible(); });
   await expected(async () => {
-    expect.soft(r.件数, "検索結果の該当件数").toBe(1);
-    expect.soft(r.行.length, "表示された申込の行の数").toBe(1);
-    expect.soft(r.行[0]?.イベント名の欄 ?? "", "行に表示されたイベント名").toContain(PE大会名("001"));
-    expect.soft(r.行[0]?.申込ID ?? "", "行に表示された申込ID（数字）").toMatch(/^\d+$/);
+    // 画面の欄を直接確かめる（赤枠が件数の文・行のイベント名・申込IDの欄に付く）
+    await expect.soft(申込一覧の件数の文(page), "検索結果の該当件数の文").toHaveText("検索結果：1件が該当しました");
+    const 行 = 申込一覧の行(page);
+    await expect.soft(行, "表示された申込の行の数").toHaveCount(1);
+    await expect.soft(申込の行のイベント名の欄(行.first()), "行に表示されたイベント名").toContainText(PE大会名("001"));
+    await expect.soft(申込の行の申込IDの欄(行.first()), "行に表示された申込ID（数字）").toHaveText(/^\s*\d+\s*$/);
+    note(`検索結果: 該当 ${r.件数} 件・行 ${r.行.length} 行（${r.行.map((x) => `申込ID ${x.申込ID}・${x.イベント名の欄}`).join(" / ")}）`);
   });
 });
 
@@ -561,16 +564,24 @@ caseTest("IT-F07-04-007", async ({ page, notes, step, expected }) => {
   const e = new EventEntryPage(page);
   await step(1, async () => { await e.申込確認を開く(id); });
   let 開いた = new URL("about:blank");
-  await step(2, async () => {
-    const popup = page.waitForEvent("popup", { timeout: 30_000 });
-    await e.キャンセルポリシーのリンク.click({ timeout: 15_000 });
-    const p = await popup;
-    try { await p.waitForLoadState("load"); 開いた = new URL(p.url()); } finally { await p.close(); }
-  });
-  await expected(async () => {
-    expect.soft(開いた.pathname, "新しいウィンドウで開いた画面のパス").toBe("/ja/user_data/help_event");
-    expect.soft(開いた.hash, "新しいウィンドウで開いた画面の位置指定").toBe("#block_event_cancel_policy");
-  });
+  let 新しいウィンドウ: import("@playwright/test").Page | undefined;
+  // 新しいウィンドウは、期待結果を確かめて撮るまで閉じない（同じブラウザのウィンドウとして、手順2・期待結果の画像に写る）
+  try {
+    await step(2, async () => {
+      const popup = page.waitForEvent("popup", { timeout: 30_000 });
+      await e.キャンセルポリシーのリンク.click({ timeout: 15_000 });
+      新しいウィンドウ = await popup;
+      await 新しいウィンドウ.waitForLoadState("load");
+      開いた = new URL(新しいウィンドウ.url());
+    });
+    await expected(async () => {
+      await expect.soft(新しいウィンドウ!, "新しいウィンドウで開いた画面").toHaveURL(`${開いた.origin}/ja/user_data/help_event#block_event_cancel_policy`);
+      expect.soft(開いた.pathname, "新しいウィンドウで開いた画面のパス").toBe("/ja/user_data/help_event");
+      expect.soft(開いた.hash, "新しいウィンドウで開いた画面の位置指定").toBe("#block_event_cancel_policy");
+    });
+  } finally {
+    await 新しいウィンドウ?.close().catch(() => undefined);
+  }
 });
 
 caseTest("IT-F07-04-010", async ({ page, notes, step, expected }) => {
@@ -695,7 +706,8 @@ caseTest("IT-F07-04-023", async ({ page, notes, step, expected }) => {
 
 /** 2つの日程（A1・A2）を選んで申込確定画面へ進む。外部の決済サイトへは移らないようにする */
 async function 二日程で確定画面へ(e: EventEntryPage, a: string, b: string): Promise<void> {
-  await e.外部への移動を止める();
+  // 止めた画面が白い画面にならないよう、止めた所に「試験のため移動を止めた」ことと行き先を出す
+  await e.外部への移動を止めて行き先を出す();
   await e.申込確認を開く(a);
   await e.別日程を選ぶ(b);
   await e.支払方法を選ぶ(支払名);
@@ -707,24 +719,28 @@ caseTest("IT-F07-04-030", async ({ page, notes, step, expected }) => {
   await ログイン(page, "030");
   const a = notes.get("〔イベント詳細ID-F0704-030A〕"), b = notes.get("〔イベント詳細ID-F0704-030B〕");
   const e = new EventEntryPage(page);
-  await step(1, async () => { await 二日程で確定画面へ(e, a, b); });
+  await step(1, async () => {
+    await 二日程で確定画面へ(e, a, b);
+  });
   let r: { status: number; json: Record<string, unknown> | null } = { status: 0, json: null };
   await step(2, async () => {
-    r = await e.申込するを押す();
-    note("申込登録の応答のあと、画面は外部の決済サイトへ移ろうとするが、試験では移動を止めた（決済サイトへは送らない）");
+    const 待ち受け = e.申込登録のResponseを待ち受ける();
+    await e.申込するボタン.click({ timeout: 20_000 });
+    r = await 待ち受け;
+    note("申込登録の応答のあと、画面は外部の決済サイトへ移ろうとするが、試験では移動を止め、止めた所に行き先を出した（決済サイトへは送らない）");
   });
-  const 読む = (d: string) => ({ 申込: DB.日程の申込一覧(d), 番号: DB.日程の申込の支払番号(d), 申込選手: DB.日程の申込選手の件数(d, 会員("030").会員ID), 履歴: DB.日程の申込履歴の件数(d) });
-  let 結果: Record<string, ReturnType<typeof 読む>> = {};
-  await step(3, async () => { await page.waitForTimeout(1_000); 結果 = { 日程A1: 読む(a), 日程A2: 読む(b) }; });
+  const 会員ID = 会員("030").会員ID;
+  await step(3, async () => { await page.waitForTimeout(1_000); });
   await expected(async () => {
     expect.soft(r.status, "申込登録の応答（HTTPの状態）").toBe(200);
-    for (const 名 of ["日程A1", "日程A2"]) {
-      expect.soft(結果[名].申込.map((x) => x.申込状況), `${名}の申込（決済中）`).toEqual(["決済中"]);
-      expect.soft(結果[名].申込選手, `${名}の会員Aの申込選手の件数`).toBe(1);
-      expect.soft(結果[名].履歴, `${名}の申込履歴の件数`).toBe(1);
-      expect.soft(結果[名].番号.length === 1 && 結果[名].番号[0] !== "", `${名}の申込に支払番号が設定されている`).toBe(true);
+    // DB の照会は確かめの式の中で行う（エビデンスの帯に、照会の名前と条件＝日程のイベント詳細ID・会員ID が出る）
+    for (const [名, d] of [["日程A1", a], ["日程A2", b]] as const) {
+      expect.soft(DB.日程の申込一覧(d).map((x) => x.申込状況), `${名}の申込（決済中）`).toEqual(["決済中"]);
+      expect.soft(DB.日程の申込選手の件数(d, 会員ID), `${名}の会員Aの申込選手の件数`).toBe(1);
+      expect.soft(DB.日程の申込履歴の件数(d), `${名}の申込履歴の件数`).toBe(1);
+      expect.soft(DB.日程の申込の支払番号(d).filter((x) => x !== "").length, `${名}の申込に設定された支払番号の数`).toBe(1);
     }
-    expect.soft(結果["日程A1"].番号[0], "2件の申込の支払番号が共通").toBe(結果["日程A2"].番号[0]);
+    expect.soft(DB.日程の申込の支払番号(a)[0], "2件の申込の支払番号が共通（日程A1の支払番号が日程A2の支払番号と同じ）").toBe(DB.日程の申込の支払番号(b)[0]);
   });
 });
 
@@ -733,16 +749,16 @@ caseTest("IT-F07-04-031", async ({ page, notes, step, expected }) => {
   const a = notes.get("〔イベント詳細ID-F0704-031A〕"), b = notes.get("〔イベント詳細ID-F0704-031B〕");
   const e = new EventEntryPage(page);
   await step(1, async () => { await 二日程で確定画面へ(e, a, b); });
-  let 応答: ReturnType<EventEntryPage["申込登録の応答を待ち受ける"]> | undefined;
-  await step(2, async () => { 応答 = e.申込登録の応答を待ち受ける(); });
+  let 応答: ReturnType<EventEntryPage["申込登録のResponseを待ち受ける"]> | undefined;
+  await step(2, async () => { 応答 = e.申込登録のResponseを待ち受ける(); });
   await step(3, async () => { await e.申込するボタン.click({ timeout: 20_000 }); });
   let r: { status: number; json: Record<string, unknown> | null } = { status: 0, json: null };
-  await step(4, async () => { r = await 応答!; });
+  await step(4, async () => { r = await 応答!; note(`申込登録の応答: 状態 ${r.status}・支払番号 ${String(r.json?.PaymentNo ?? "")}・合計金額 ${String(r.json?.Amount ?? "")}`); });
   await expected(async () => {
-    const 番号 = DB.日程の申込の支払番号(a);
+    const DBの共通の支払番号 = DB.日程の申込の支払番号(a)[0] ?? "(DBに無い)";
     expect.soft(r.status, "申込登録の応答（HTTPの状態）").toBe(200);
-    expect.soft(String(r.json?.PaymentNo ?? ""), "応答に返された支払番号が、DBへ登録された共通の支払番号").toBe(番号[0] ?? "(DBに無い)");
-    expect.soft(DB.日程の申込の支払番号(b)[0], "日程A2の申込の支払番号も同じ").toBe(番号[0] ?? "(DBに無い)");
+    expect.soft(String(r.json?.PaymentNo ?? ""), "応答に返された支払番号が、DBへ登録された共通の支払番号").toBe(DBの共通の支払番号);
+    expect.soft(DB.日程の申込の支払番号(b)[0], "日程A2の申込の支払番号も日程A1と同じ").toBe(DBの共通の支払番号);
     expect.soft(Number(r.json?.Amount), "応答に返された合計金額").toBe(1500);
   });
 });
@@ -854,8 +870,10 @@ caseTest("IT-F07-04-066", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await e.同意して支払いへ進む(); });
   await step(4, async () => { await expect(e.確定画面の合計金額, "申込確定画面の合計金額").toBeVisible(); });
   await expected(async () => {
-    expect.soft(金額あり(await e.確定画面の合計金額.innerText(), "1000"), "合計金額が1000円").toBe(true);
-    expect.soft(await e.確定画面の支払方法.innerText(), "お支払い方法").toContain(支払名);
+    // 画面の欄を直接確かめる（赤枠が合計金額・お支払い方法の欄に付く）
+    await expect.soft(e.確定画面の合計金額, "合計金額が1000円").toHaveText(/[¥￥]\s*1,?000(?![\d,])/);
+    await expect.soft(e.確定画面の支払方法, "お支払い方法").toContainText(支払名);
+    note(`申込確定画面の合計金額「${(await e.確定画面の合計金額.innerText()).trim()}」・お支払い方法「${(await e.確定画面の支払方法.innerText()).trim()}」`);
   });
 });
 
