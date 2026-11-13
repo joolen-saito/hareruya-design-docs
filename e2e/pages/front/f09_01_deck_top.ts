@@ -68,6 +68,33 @@ export class DeckTopPage {
     return out;
   }
 
+  /**
+   * 区画に示されたアーキタイプのうち、画面に見えているもの（上から順の、名前とデッキ数の文）。
+   * アプリは上位5件を HTML に出し、PC幅では CSS で4・5件目を隠す（Deck/index.twig・hareruya-deck.css）。「アーキタイプ」は隠れた行まで数えるので、
+   * 画面に出る件数を確かめるときはこちらを使う（2026-11-13 の F09-01-009・010 は、画像では3件なのに4件と読んでいた）
+   */
+  async 見えているアーキタイプ(フォーマット名: string): Promise<{ 名前: string; デッキ数: string }[]> {
+    const items = this.区画(フォーマット名).locator("a.deckSearch-top__archetype__link");
+    const out: { 名前: string; デッキ数: string }[] = [];
+    for (const it of await items.all()) {
+      if (!(await it.isVisible())) continue;
+      out.push({
+        名前: ((await it.locator(".deckSearch-top__archetype-name").innerText()) ?? "").trim(),
+        デッキ数: ((await it.locator(".deckSearch-top__archetype-count").innerText()) ?? "").trim(),
+      });
+    }
+    return out;
+  }
+
+  /** 区画の中の、画面に見えている文と、すべてのリンク先（CSS で隠れた行の文を含めない。「区画の文とリンク」の見えている文の版） */
+  async 区画の見えている文とリンク(フォーマット名: string): Promise<{ 文: string; リンク: string[] }> {
+    const box = this.区画(フォーマット名);
+    return {
+      文: ((await box.innerText()) ?? "").replace(/\s+/g, " "),
+      リンク: await box.locator("a").evaluateAll((as) => as.map((a) => decodeURIComponent((a as HTMLAnchorElement).href))),
+    };
+  }
+
   アーキタイプのリンク(フォーマット名: string, アーキタイプ名: string): Locator {
     return this.区画(フォーマット名).locator("a.deckSearch-top__archetype__link", { has: this.page.locator(".deckSearch-top__archetype-name", { hasText: new RegExp(`^\\s*${正規(アーキタイプ名)}\\s*$`) }) });
   }
