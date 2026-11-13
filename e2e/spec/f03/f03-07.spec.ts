@@ -88,7 +88,10 @@ caseTest("IT-F03-07-001", async ({ page, browser, step, expected }) => {
     // 前提: 同じ一覧に通知単位確認商品-001のカードが出ていること（出ていなければ「通知ボタンが0」は確かめにならない）
     await expect(front.listCard(name), "商品一覧に通知単位確認商品-001のカードが表示されている（通知ボタンが無いことを見る前提）").toHaveCount(1, { timeout: 60_000 });
     list.商品カード = await front.listCard(name).count();
-    list.通知ボタン = await front.listNotify(name).count();
+    // 正本は「商品一覧画面には商品言語単位の通知ボタンが表示されない」。一覧の通知ボタン（.js-product-list-notify）は商品規格単位なので数えず、
+    // 商品言語単位のボタン（まとめて入荷通知）を数える（2026-11-13 の流しは商品規格単位のボタンを数えて不合格にしていた）
+    list.通知ボタン = await front.listBulkNotify(name).count();
+    note(`商品一覧のカードの商品規格単位の通知ボタンの数: ${await front.listNotify(name).count()}（期待結果の対象外。参考）`);
   });
   await expected(async () => {
     expect.soft(detail.規格単位のボタン, "商品詳細の商品規格単位の通知ボタンの数（NM・SPの2規格）").toBe(2);
@@ -410,7 +413,9 @@ function blockedCase(n: "025" | "026"): CaseBody {
     await step(1, async () => { await loginAs(front, `f0307-a-${n}`); });
     await step(2, async () => { await front.openDetail(productId); before.依頼済み = await front.依頼済み表示か(front.classButton(classId)); });
     await step(3, async () => {
-      await page.route(/\/cart\/push_receive/, (route) => { 遮断した++; return route.abort(); });
+      // 入荷通知の依頼・取消の通信の行き先は /cart/pushReceive（Controller/Front/CartController.php の cart_push_receive）。
+      // 以前は /cart/push_receive で遮断していて、実際の通信と一致せず遮断できていなかった（2026-11-13 の 025・026）
+      await page.route(/\/cart\/(pushReceive|push_receive)(\?|$)/, (route) => { 遮断した++; return route.abort(); });
       note("開発者ツールのネットワーク遮断の代わりに、ブラウザの通信の中継で入荷通知の通信を遮断した");
     });
     await step(4, async () => { noteResult("通知ボタンを押した", await front.press(front.classButton(classId))); });
@@ -441,8 +446,11 @@ function listPressCase(a: { local?: string; name: string; expect: "login" | "noC
     await 一覧に出ていることを前提として確かめる(browser, name);
     if (a.local) await step(s++, async () => { await loginAs(front, a.local!); });
     await step(s++, async () => { await front.openList(name); });
+    // 押す前提（事前準備②「本店の商品一覧に表示」）: 一覧に商品のカードが出ていること。出ていなければ手順の外で止め、未判定にする
+    // （手順の中の確かめにすると、前提が満たせなかったのに不合格になっていた。2026-11-13 の 039〜041）
+    const カード = await expect(front.listCard(name)).toHaveCount(1, { timeout: 60_000 }).then(() => 1, async () => front.listCard(name).count());
+    if (カード !== 1) throw new Error(`事前準備を満たさない: 本店の商品一覧（商品名「${name}」で絞り込み）に商品のカードが ${カード} 件（1件のはず。検索サービスの索引に載っていない）。通知ボタンを押せないので止める`);
     await step(s++, async () => {
-      await expect(front.listCard(name), "商品一覧に商品のカードが表示されている（押す前提）").toHaveCount(1, { timeout: 60_000 });
       r = await front.press(front.listNotify(name).first());
       noteResult("一覧の通知ボタンを押した", r);
     });
