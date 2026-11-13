@@ -37,7 +37,7 @@ import { CategoryPage } from "../pages/admin/category";
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import "./f05-01"; // CATEGORY が使う共有シード S-F05-01-CATEGORY-ROOTS（最新セットの第一階層）を登録する
 import {
-  F0504カードの入力, F0504カードを登録する, カード商品CSVの見出し, カード商品CSVを登録する, 商品IDで公開状態すべてを検索した件数, 商品名で商品IDを読む,
+  F0504カードの入力, F0504カードを登録する, カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品IDで公開状態すべてを検索した件数, 商品名で商品IDを読む,
   商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, シングルカードのカテゴリ, 登録済みの割引率ID, 査定例ページの行数, 規格IDを選ぶ,
 } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
@@ -83,7 +83,7 @@ export const f0504カートのCookie = new Map<string, Awaited<ReturnType<Browse
 
 // ---- 共通の値（1回の実行で1度だけ画面から読む） ----
 
-type 共通の値 = { 見出し: string[]; 日本語: string; 英語: string; カテゴリ: string; 購入グループ: string; 割引率: string; カードセット: string };
+type 共通の値 = { 見出し: string[]; 公開: { 商品公開ステータス: string; 支店の商品公開ステータス: string }; 日本語: string; 英語: string; カテゴリ: string; 購入グループ: string; 割引率: string; カードセット: string };
 let common: 共通の値 | null = null;
 const CARD_NO_BASE = String(Date.now()).slice(-9);
 let cardSeq = 0;
@@ -98,8 +98,10 @@ async function readCommon(page: Page, seedId: string): Promise<共通の値> {
   const sellGroup = await readExistingSellGroupName(page);
   const cardset = await ensureCardset(page, "F0504試験カードセット", "F0504 Test Set", "F0504S", issue);
   const 見出し = await カード商品CSVの見出し(page);
-  common = { 見出し, 日本語: lang.日本語, 英語: lang.英語, カテゴリ: cat.id, 購入グループ: sellGroup, 割引率: discount.id, カードセット: cardset };
+  const 公開 = await カード商品CSVの公開の値(page);
+  common = { 見出し, 公開, 日本語: lang.日本語, 英語: lang.英語, カテゴリ: cat.id, 購入グループ: sellGroup, 割引率: discount.id, カードセット: cardset };
   issue(`単体カード配下のカテゴリは「${cat.名称}」（ID ${cat.id}）、購入グループ名称は「${sellGroup}」、割引率は「${discount.名称}」（ID ${discount.id}）を使った（シード表は「登録済みの」とだけ定める）`);
+  issue(`カード商品CSVの商品公開ステータスは、シード表の「2」（公開）でなく、画面のCSVの形式の説明で「公開」に当たる値 ${公開.商品公開ステータス} を入れた（説明では 2 は非公開）。支店の商品公開ステータスは ${公開.支店の商品公開ステータス}（公開）`);
   return common;
 }
 
@@ -148,7 +150,7 @@ export async function カード商品を作る(
     const name = rc(def.名);
     const price = String(def.買取);
     const row = (言語ID: string, 商品ID: string): Record<string, string> => ({
-      "商品ID": 商品ID, "言語(ID)": 言語ID, "商品公開ステータス": "2", "支店の商品公開ステータス": "1",
+      "商品ID": 商品ID, "言語(ID)": 言語ID, "商品公開ステータス": c.公開.商品公開ステータス, "支店の商品公開ステータス": c.公開.支店の商品公開ステータス,
       "商品名(日)": name, "商品名(英)": name, "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": def.カテゴリID ?? c.カテゴリ,
       "購入グループ名称": c.購入グループ, "割引率(ID)": c.割引率, "基準価格": price, "販売価格": price, "買取価格": price,
       "カード詳細(ID)": reg.カード詳細IDs[0],
