@@ -54,10 +54,10 @@ export class BuyPriceListPage {
   }
 
   /** 本文の行を全部読む（表示順） */
-  async 行を読む(): Promise<一覧の行[]> {
+  async 行を読む(絞り込んだ行?: Locator): Promise<一覧の行[]> {
     const codes = await this.二段目の見出し();
     const n = codes.length / 2;
-    const raw = await this.本文の行().evaluateAll((trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => {
+    const raw = await (絞り込んだ行 ?? this.本文の行()).evaluateAll((trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => {
       const a = td.querySelector("a");
       return { 文: (td.textContent ?? "").replace(/\s+/g, " ").trim(), href: a ? a.getAttribute("href") ?? "" : null, リンク数: td.querySelectorAll("a").length };
     })));
@@ -79,6 +79,11 @@ export class BuyPriceListPage {
   /** NM価格の行（NM価格の数が一致する行） */
   async NM価格の行(nm: number): Promise<一覧の行[]> {
     return (await this.行を読む()).filter((r) => r.NM価格 === nm);
+  }
+
+  /** NM価格の行だけを読む（読むのはその行の要素だけなので、画像の赤枠もその行だけに付く） */
+  async NM価格の行だけを読む(nm: number): Promise<一覧の行[]> {
+    return this.行を読む(this.NM価格の行の要素(nm));
   }
 
   /** NM価格の行の、区分・状態の欄（行が1つでなければ、欄が無ければ投げる） */

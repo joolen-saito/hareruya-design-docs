@@ -283,9 +283,21 @@ defineSeed("S-M16-04-LOCK-018", { needs: ["S-M16-04-ADM"] }, async ({ browser, s
   const id = seed.シードID;
   const issue = (m: string) => reportSeedIssue(id, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    for (const [k] of 境界の行) await 種別を控える(page, browser, id, k, [], issue);
+    for (const [k, 番号] of 境界の行) {
+      const c = await 種別を控える(page, browser, id, k, [], issue);
+      // 書き換える前の並び順が5のままだと「5へ書き換えた」ことを区別できないので、シード表の指定（並び順20）に画面で合わせる（控えがあるので、ケースの終わりに元へ戻る）
+      const 今 = c.前.find((r) => r.番号 === 番号);
+      if (!今) continue;
+      const 並び = 列の値(今, 1);
+      if (並び === "20") continue;
+      const m = await 開く(page, k);
+      await m.列で入れる(番号, { 1: "20" });
+      await m.登録を押す();
+      await expectSaved(page, `${id}: 「${k}」の境界の行（番号 ${番号}）の並び順を20にする`);
+      issue(`読み替え: 「${k}」の境界の行（番号 ${番号}）の並び順は ${並び || "空"} だったので、画面で20に合わせた（ケースの終わりに ${並び || "空"} へ戻す）`);
+    }
   });
-  issue("読み替え: シード表の「DBで12種別の境界IDの行を指定値（境界行・Boundary・並び順20 など）に設定する」は、DBで共有のマスタを書き換えることになるので行わない。既存の境界IDの行（IT-M16-04-017 と同じ）を使い、ケースで並び順を5に書き換える。12種別の全行を控え、ケースの終わりに元の並び順へ戻す");
+  issue("読み替え: シード表の「DBで12種別の境界IDの行を指定値（境界行・Boundary・並び順20 など）に設定する」は、DBでは行わない。既存の境界IDの行（IT-M16-04-017 と同じ）を使い、並び順が20でない行は画面で20に合わせてから、ケースで並び順を5に書き換える。12種別の全行を控え、ケースの終わりに元の並び順へ戻す");
 });
 
 // ---------------------------------------------------------------------------
