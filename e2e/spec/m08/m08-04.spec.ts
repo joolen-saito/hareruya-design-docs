@@ -614,13 +614,14 @@ caseTest("IT-M08-04-088", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     太郎 = await e.お届け先の文("配送 太郎"); 花子 = await e.お届け先の文("配送 花子");
     // お届け先住所欄の行の数と、行のリンクが指すお届け先のID（余分なお届け先が出ていないこと）
-    const rows = page.locator("#delivery tbody tr");
+    // 会員の住所の固定行（名称「会員情報住所」。アプリが全会員に出し、リンク・削除ボタンが無い）は、登録したお届け先ではないので数えない
+    const rows = page.locator("#delivery tbody tr").filter({ hasNotText: /会員情報住所/ });
     行数 = await rows.count();
     表示のID = (await rows.locator('a[href*="/delivery/"]').evaluateAll((as) => as.map((a) => /\/delivery\/(\d+)\//.exec((a as HTMLAnchorElement).getAttribute("href") ?? "")?.[1] ?? "")))
       .filter((v, i, a) => v && a.indexOf(v) === i).sort();
   });
   await expected(async () => {
-    expect.soft(行数, "お届け先住所欄の行の数（2件だけ）").toBe(2);
+    expect.soft(行数, "お届け先住所欄の行の数（登録した2件だけ。会員情報住所の固定行を除く）").toBe(2);
     expect.soft(表示のID, "お届け先住所欄に出ているお届け先（控えた2件だけ）").toEqual(控えたID);
     expect.soft(太郎, "お届け先住所欄の1件目: 氏名").toContain("配送 太郎");
     お届け先文を確かめる(太郎, "配送 太郎", "東京都千代田区1-1", "03-0884-1111", "お届け先住所欄の1件目");
