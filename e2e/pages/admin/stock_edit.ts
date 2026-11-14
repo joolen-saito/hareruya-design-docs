@@ -185,6 +185,42 @@ export class StockApprovalListPage {
   }
 }
 
+/**
+ * 在庫編集承認一覧の一括承認（シードの前準備用）。approve と同じ押し方のあと、保存の結果の表示を最大30秒待つ。
+ * 共有の開発環境では、承認は通っているのに転送先の一覧に成功メッセージが出ないことがある（2026-11-14 F02-02。承認した行が一覧から消えていた）。
+ * そのときは一覧を1000件の表示で開き直し、承認した行が承認可能な一覧から無くなったことで承認の完了を確かめる。
+ * 失敗のメッセージが出たとき、行が残っているときは失敗にする。
+ */
+export async function approveAndSettle(list: StockApprovalListPage, ids: string[], what: string, onWarning: (w: string) => void): Promise<void> {
+  const page = list.page;
+  for (const id of ids) await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
+  const bulk = page.locator("#btn_bulk_approve");
+  await expect(bulk, "「一括承認」").toBeVisible();
+  await bulk.click();
+  const modal = page.locator("#stockApprovalListConfirmModal");
+  await expect(modal, "承認の確認").toBeVisible();
+  await modal.locator("#btn_bulk_approve_submit").click();
+  const ok = modal.locator('.modal-footer-confirm button[type="submit"]');
+  await expect(ok, "最終確認の「OK」").toBeVisible();
+  await ok.click();
+  const success = page.locator(".alert-success");
+  let ng = page.locator(".alert-danger, .invalid-feedback, .form-error-message");
+  ng = ng.filter({ hasNotText: "デバッグモードが有効になっています。" });
+  const sys = page.getByText("システムエラーが発生しました");
+  const shown = await success.or(ng).or(sys).first().waitFor({ state: "visible", timeout: 30_000 }).then(() => true, () => false);
+  if (shown) {
+    for (const warning of await expectSaved(page, what)) onWarning(warning);
+    return;
+  }
+  await page.goto(adminUrl("/product/stock/approval_list/page/1/count/1000"), { timeout: 120_000 });
+  await expect(page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果（1000件の表示）").toBeVisible();
+  await page.waitForLoadState("load");
+  for (const id of ids) {
+    await expect(page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`), `${what}: 承認した行（${id}）が承認可能な一覧に残っている`).toHaveCount(0);
+  }
+  onWarning(`${what}: 承認後の一覧に成功メッセージが出なかったため、承認した行が一覧から無くなったことで承認の完了を確かめた`);
+}
+
 /** 商品規格一覧の「新規作成」から、日本語・指定の状態の規格を1件登録する（057） */
 export async function addClassFromList(page: Page, v: {
   conditionCode: string; code: string; japaneseLanguageId: string; sectionName: string; sectionId: string;

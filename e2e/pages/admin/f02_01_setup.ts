@@ -17,7 +17,7 @@ import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "./m0
 import { registerGoodsCsv } from "./m03_01_goods_register";
 import { openProductEditByCode } from "./m03_23_seed_products";
 import { searchStockByCode, stockInRow } from "./m04_02_rc_stock";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "./stock_edit";
+import { loggedInMemberName, registerStockEdit, StockApprovalListPage, approveAndSettle } from "./stock_edit";
 
 export type Issue = (m: string) => void;
 
@@ -143,7 +143,7 @@ export async function 在庫を増減して承認する(browser: Browser, seedId
     if (rows.length < items.length) throw new Error(`${seedId}: 在庫編集承認一覧に、登録者「${登録者.名前}」の未承認の行が ${rows.length} 件（${items.length} 件はあるはず）`);
     // 登録者は E2E の決まった者なので、前の回に承認されずに残った行（どれも E2E の印つきの商品）があれば合わせて承認する
     if (rows.length > items.length) issue(`在庫編集承認一覧に、同じ登録者の前の回の未承認の行が ${rows.length - items.length} 件あり、合わせて承認した（どれも E2E の印つきの商品）`);
-    await list.approve(rows.map((r) => r.id), `${seedId}: 在庫編集の一括承認（${rows.length}件）`, issue);
+    await approveAndSettle(list, rows.map((r) => r.id), `${seedId}: 在庫編集の一括承認（${rows.length}件）`, issue);
     for (const it of items) {
       const after = await searchStockByCode(page, { 商品コード: it.商品コード, 店舗: shop, 在庫区分: "EC-CUBE" });
       const n = await stockInRow(after.row(it.商品コード, shop, "EC-CUBE"));
