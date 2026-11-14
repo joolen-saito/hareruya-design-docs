@@ -46,6 +46,11 @@ async function 手順1から5(ctx: CaseCtx, n: string): Promise<PDF> {
   return pdf;
 }
 
+/** ポップアップの戻しリストの、商品名に枝の商品コードを含む明細の行（ポップアップを開いたまま撮り、確かめた行に枠が付く） */
+const ポップアップの行 = (p: PDF, n: string, 枝: string) => p.popup!.locator("tr.data").filter({ hasText: 品コード(n, 枝) });
+/** その行があるページの見出し（商品仕訳） */
+const ポップアップの仕訳の見出し = (p: PDF, n: string, 枝: string) => p.popup!.locator(".multipage").filter({ has: p.popup!.locator("tr.data", { hasText: 品コード(n, 枝) }) }).locator("div").first();
+
 const 位置 = (p: PDF, n: string, 枝: string): number => p.行.findIndex((r) => r.商品名.includes(品コード(n, 枝)));
 const 行 = (p: PDF, n: string, 枝: string): PDFの行 | undefined => p.行[位置(p, n, 枝)];
 const 見出し = (s: 仕訳) => 仕訳の見出し(s);
@@ -74,6 +79,9 @@ function 順のケース(n: string, 枝: string[], 注記?: () => string) {
     const p = await 手順1から5(ctx, n);
     await ctx.expected(async () => {
       if (注記) note(注記());
+      expect(p.popup !== null, "戻しリストPDFのページ（別ウィンドウ）が開いている").toBe(true);
+      // 並べて確かめた行を、開いたままの戻しリストPDFの画面で枠にする
+      for (const b of 枝) await expect.soft(ポップアップの行(p, n, b).first(), `${名(n, b)}の行が戻しリストPDFに表示されている`).toBeVisible();
       const o = 順の(p, n, 枝);
       expect.soft(o.ok, o.項目).toBe(true);
     });
@@ -118,7 +126,9 @@ caseTest("IT-M07-09-008", async (ctx) => {
   await ctx.expected(async () => {
     note(閾値の注記(["300円未満", "300円以上3000円未満", "3000円以上"]));
     const want: [string, 仕訳][] = [["A", "300円未満"], ["B", "300円以上3000円未満"], ["E", "300円以上3000円未満"], ["C", "3000円以上"], ["D", "サプライ"]];
-    for (const [b, s] of want) expect.soft(仕訳の(p, "008", b), 仕訳の項目("008", b, s)).toContain(見出し(s));
+    expect(p.popup !== null, "戻しリストPDFのページ（別ウィンドウ）が開いている").toBe(true);
+    // 商品仕訳は、開いたままの戻しリストPDFのページの見出しで確かめ、その見出しに枠を付ける
+    for (const [b, s] of want) await expect.soft(ポップアップの仕訳の見出し(p, "008", b), 仕訳の項目("008", b, s)).toContainText(見出し(s));
   });
 });
 
