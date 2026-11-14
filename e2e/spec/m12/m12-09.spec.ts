@@ -76,10 +76,10 @@ caseTest("IT-M12-09-005", async ({ page, step, expected }) => {
   let csv: Awaited<ReturnType<UsedCardPage["CSVを取得する"]>> = null;
   await step(5, async () => { csv = await p.CSVを取得する(); if (csv) note("画面にはボタンが1つだけで、押した時点でCSVがダウンロードされた（出力条件を保持して入力欄を固定する中間の状態にならない）"); });
   await expected(async () => {
-    expect.soft(await p.集計日From.isEditable(), "集計日(From)が編集できない状態").toBe(false);
-    expect.soft(await p.集計日To.isEditable(), "集計日(To)が編集できない状態").toBe(false);
-    expect.soft(await p.フォーマット.isEditable(), "フォーマットが編集できない状態").toBe(false);
-    expect.soft(await p.基本土地.isEditable(), "基本土地項目追加が編集できない状態").toBe(false);
+    expect.soft(!(await p.集計日From.isEditable()), "集計日(From)が編集できない状態").toBe(true);
+    expect.soft(!(await p.集計日To.isEditable()), "集計日(To)が編集できない状態").toBe(true);
+    expect.soft(!(await p.フォーマット.isEditable()), "フォーマットが編集できない状態").toBe(true);
+    expect.soft(!(await p.基本土地.isEditable()), "基本土地項目追加が編集できない状態").toBe(true);
     expect.soft((await p.選ばれたフォーマット()).join("、"), "表示されている2件のフォーマット").toBe("試験フォーマットA、試験フォーマットB");
     expect.soft(await p.CSVボタン.isVisible(), "集計結果CSVを取得する操作入口が表示されている").toBe(true);
   });

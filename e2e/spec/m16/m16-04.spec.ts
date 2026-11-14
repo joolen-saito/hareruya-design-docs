@@ -240,7 +240,7 @@ caseTest("IT-M16-04-017", async ({ page, step, expected }) => {
       const s = r?.見出し.indexOf("sort_no") ?? -1;
       expect.soft(s, `${k}: sort_no の列がある`).toBeGreaterThanOrEqual(0);
       (r?.入力できない ?? []).forEach((ro, i) => {
-        if (i === s) expect.soft(ro, `${k}: ID ${id} の行の sort_no は入力できる`).toBe(false);
+        if (i === s) expect.soft(!ro, `${k}: ID ${id} の行の sort_no は入力できる`).toBe(true);
         else expect.soft(ro, `${k}: ID ${id} の行の「${r?.見出し[i]}」は読み取り専用`).toBe(true);
       });
     }
@@ -262,7 +262,7 @@ caseTest("IT-M16-04-019", async ({ page, step, expected }) => {
       const r = 結果[k];
       expect.soft(r?.行の数, `${k}: ID ${id + 1} の行がある（既存の行）`).toBe(1);
       expect.soft(r?.入力できない.length ?? 0, `${k}: 行の列の数`).toBeGreaterThan(0);
-      (r?.入力できない ?? []).forEach((ro, i) => expect.soft(ro, `${k}: ID ${id + 1} の行の「${r?.見出し[i]}」に入力できる`).toBe(false));
+      (r?.入力できない ?? []).forEach((ro, i) => expect.soft(!ro, `${k}: ID ${id + 1} の行の「${r?.見出し[i]}」に入力できる`).toBe(true));
     }
   });
 });
@@ -384,6 +384,6 @@ caseTest("IT-M16-04-047", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(行の数, "ID 1 の行がある（既存の行）").toBe(1);
     expect.soft(見出し[1], "2列目の見出し").toBe("subject");
-    expect.soft(入力できない[1], "ID 1 の行の2列目が読み取り専用にならず入力できる").toBe(false);
+    expect.soft(入力できない[1] === false, "ID 1 の行の2列目が読み取り専用にならず入力できる").toBe(true);
   });
 });

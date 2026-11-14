@@ -968,7 +968,7 @@ caseTest("IT-M07-03-115", async (ctx) => {
     文 = await e.査定編集ボタンの文();
   });
   await ctx.expected(async () => {
-    for (const [k, v] of Object.entries(後)) expect.soft(v, `査定確定後の M0703-115-SUP の${k}の入力欄が編集不可`).toBe(false);
+    for (const [k, v] of Object.entries(後)) expect.soft(v === false, `査定確定後の M0703-115-SUP の${k}の入力欄が編集不可`).toBe(true);
     expect.soft(文, "ボタンの表示").toBe("査定編集");
   });
 });

@@ -434,7 +434,7 @@ caseTest("IT-M16-04-046", async ({ page, step, expected, capture }) => {
     expect(行の数, `主キーが最も小さい既存の行（ID ${対象の番号}）がある`).toBe(1);
     expect.soft(対象の番号, "確かめた行のID（46以下＝主キーの値が小さい行）").toBeLessThanOrEqual(46);
     expect.soft(見出し[1], "2列目の見出し").toBe("subject");
-    expect.soft(入力できない[1], `ID ${対象の番号} の行の2列目が読み取り専用にならず入力できる`).toBe(false);
+    expect.soft(入力できない[1] === false, `ID ${対象の番号} の行の2列目が読み取り専用にならず入力できる`).toBe(true);
   });
 });
 
