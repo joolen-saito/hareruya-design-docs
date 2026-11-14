@@ -36,6 +36,15 @@ async function chooseSelect2(page: Page, select: Locator, labels: string[], what
   }
   const chosen = await select.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.textContent?.trim() ?? ""));
   expect(chosen, `${what}に選んだもの`).toEqual(labels);
+  // 複数選択の select2 は選んだあとも候補の一覧が開いたままになり、下の欄（在庫区分のチェックなど）の操作を覆う
+  // （2026-11-14 F02-02 のシードで在庫区分のチェックが60秒押せなかった）。m04_32 と同じく閉じたことを確かめる
+  const open = page.locator(".select2-container--open");
+  for (let i = 0; i < 3 && await open.count() > 0; i++) {
+    await page.keyboard.press("Escape");
+    const title = page.locator("h2.c-pageTitle__title").first();
+    if (await open.count() > 0 && await title.count() > 0) await title.click();
+  }
+  await expect(open, `${what}の候補の一覧が閉じた`).toHaveCount(0, { timeout: 5_000 });
 }
 
 // ---- 在庫検索一覧 ----
