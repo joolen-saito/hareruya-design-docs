@@ -163,6 +163,15 @@ export class NetBuyDetailPage {
 
   /** パンくずリスト（画面幅によって、見えるときと隠れるときがある） */
   get パンくず(): Locator { return this.page.locator(".p-hareruya-product-detail__breadcrumb-wrap nav.p-hareruya-breadcrumb"); }
+  /** SP の狭い画面でパンくずが横にあふれて先頭が隠れるので、撮る前に折り返して全項目を見せる（見せ方だけ。項目は変えない） */
+  async パンくずを折り返して全部見せる(): Promise<void> {
+    await this.パンくず.evaluate((nav) => {
+      const fix = (e: HTMLElement) => { e.style.whiteSpace = "normal"; e.style.overflow = "visible"; e.style.flexWrap = "wrap"; e.style.maxWidth = "100%"; e.scrollLeft = 0; };
+      fix(nav as HTMLElement);
+      nav.querySelectorAll<HTMLElement>("*").forEach((e) => { if (/^(OL|UL|DIV|NAV)$/.test(e.tagName)) fix(e); else e.style.whiteSpace = "normal"; });
+      for (let p = nav.parentElement; p && p !== document.body; p = p.parentElement) { p.style.overflow = "visible"; p.scrollLeft = 0; }
+    });
+  }
   /** パンくずの項目（並び順）。ホームはアイコンだけなので、ホームかどうかの印で持つ。現在のページの項目も印を付ける */
   async パンくずの項目(): Promise<{ ホーム: boolean; 現在: boolean; 名称: string; href: string | null }[]> {
     return this.パンくず.locator("li.p-hareruya-breadcrumb__item").evaluateAll((lis) => lis.map((li) => ({

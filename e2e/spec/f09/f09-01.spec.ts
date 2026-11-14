@@ -41,7 +41,7 @@ caseTest("IT-F09-01-002", async ({ page, step, expected, capture }) => {
     // 区画が「無いこと」を画像で示すため、メタゲームの区画の並びを全部写す（確かめる前に撮る。確かめた区画の印は最後の画像に付く）
     const 写した = await top.区画の並びを全部写す(capture);
     note(写した.枚数 > 0
-      ? `メタゲームの区画の並びが縦に長いので、画面の高さを ${写した.高さ}px に広げ、上から順に ${写した.枚数} 枚に分けて撮った`
+      ? `メタゲームの区画の並びが縦に長いので、画面の高さを ${写した.高さ}px に広げ、上から順に ${写した.枚数} 枚に分けて撮り、確かめた区画の印を付けた最後の1枚を加えて、期待結果の画像は ${写した.枚数 + 1} 枚`
       : `メタゲームの区画の並びが全部写るよう、画面の高さを ${写した.高さ}px に広げて撮った`);
     note(`デッキ検索TOPのメタゲームの区画（上から順）: ${(await top.区画のフォーマット名()).join("、")}`);
     // 比べる相手として、ランキング表示の対象の F1 の区画が出ていること（画面の組み立てが済んでいる）も確かめる
@@ -132,7 +132,7 @@ caseTest("IT-F09-01-010", async ({ page, step, expected }) => {
     // 区画が読めていること（首位のアーキタイプが出ている）を前提に、4位の名前が無いことを見る
     expect.soft(名前, "区画に示されたアーキタイプ（読み取りの前提）").toContain(N("010", "A1"));
     expect.soft(区画.文.includes(N("010", "A4")), "4位のアーキタイプF0901-010-A4の名称が区画の表示に現れる").toBe(false);
-    expect.soft(区画.リンク.filter((h) => h.includes(N("010", "A4"))), "4位のアーキタイプF0901-010-A4の名称を含むリンク").toEqual([]);
+    expect.soft(区画.リンク.filter((h) => h.includes(N("010", "A4"))), `区画のリンク先に、4位のアーキタイプF0901-010-A4の名称を含むものが無い（区画のリンク先 ${区画.リンク.length}件）`).toEqual([]);
   });
 });
 
@@ -579,7 +579,7 @@ caseTest("IT-F09-01-047", async ({ page, step, expected }) => {
   await step(1, async () => { await top.開く(); });
   await step(2, async () => { await modal.開く(); note(モーダルの注記); await modal.選択画面を開く(); });
   await step(3, async () => { await modal.選択画面のフォーマットを選ぶ(N("047", "F1")); });
-  await step(4, async () => { 候補 = await modal.見えている候補(); });
+  await step(4, async () => { 候補 = await modal.見えている候補(); await modal.候補の一覧を見せる(); });
   await expected(async () => {
     expect.soft(候補, "選択画面に並ぶアーキタイプの候補（A1が並ぶ）").toContain(N("047", "A1"));
     expect.soft(候補, "選択画面に並ぶアーキタイプの候補（A2は並ばない）").not.toContain(N("047", "A2"));
@@ -653,7 +653,7 @@ caseTest("IT-F09-01-077", async ({ page, step, expected, capture }) => {
   await step(4, async () => { await res.読み込みを待つ(); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
-    await expect.soft(res.一覧の項目, "一覧の領域に並ぶデッキの数").toHaveCount(0);
+    await expect.soft(res.一覧の項目, "一覧の領域にデッキが1件も並ばない").toHaveCount(0);
     await expect.soft(res.該当なしの案内, "一覧の領域の該当なしの案内").toHaveText(/ご指定の条件に一致するデッキが見つかりませんでした。/);
     await capture("一覧の領域（該当なしの案内）");
     // 検索条件の入力欄は、デッキ検索結果の画面の上部の「詳細検索」のモーダルに載る（閉じていると見えない）。開いて、見えていることで確かめる
@@ -675,7 +675,7 @@ caseTest("IT-F09-01-079", async ({ page, step, expected }) => {
     note(`期待結果の画像は、フォーマットの選択肢（${選択肢.length}件）が全部写るよう、画面の高さを ${await modal.全体が写るように広げる()}px に広げて撮った。選択肢（上から）: ${選択肢.join("、")}`);
     await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F1")), "フォーマットの選択肢（検索対象のF1が並ぶ）").toHaveCount(1);
     await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F1")), "フォーマットの選択肢（検索対象のF1が見えている）").toBeVisible();
-    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F2")), "フォーマットの選択肢（検索対象が無効のF2は並ばない）").toHaveCount(0);
+    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F2")), "検索対象が無効のフォーマットF0901-079-F2が、フォーマットの選択肢に並ばない").toHaveCount(0);
   });
 });
 
@@ -789,9 +789,12 @@ caseTest("IT-F09-01-076", 要求の確かめ((m) => m.入れる("player", N("076
   { 項目: "デッキ検索結果の画面の HTTP ステータス", 実際: status, 期待: 404 },
 ]));
 
-caseTest("IT-F09-01-078", 要求の確かめ((m) => m.入れる("player", N("078", "P")), (r) => [
+caseTest("IT-F09-01-078", 要求の確かめ((m) => m.入れる("player", N("078", "P")), (r, status) => {
+  note(`この要求への画面の応答は ${status}（0件のときの画面は出ている。デッキが0件のとき、デッキ検索結果は 404 を返す作り。期待結果の外の事実として残す）`);
+  return [
   { 項目: `要求の表示件数に入っている件数の値（数字を含む値。要求の表示件数は ${条件(r).getAll("pageSize").map((x) => `pageSize=「${x}」`).join("・") || "無し"}）`, 実際: 条件(r).getAll("pageSize").filter((x) => /\d/.test(x)), 期待: [] },
-]));
+];
+}));
 
 caseTest("IT-F09-01-081", 要求の確かめ((m) => m.入れる("player", N("081", "P")), (r) => [
   { 項目: "デッキ検索結果への要求のメソッド", 実際: r.method(), 期待: "GET" },

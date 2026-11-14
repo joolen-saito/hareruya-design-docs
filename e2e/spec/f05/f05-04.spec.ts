@@ -73,14 +73,17 @@ caseTest("IT-F05-04-007", async ({ page, notes, step, expected }) => {
   });
   let カード!: Awaited<ReturnType<typeof 見る>>;
   let サプライ!: Awaited<ReturnType<typeof 見る>>;
-  await step(1, async () => { const d = await 詳細を開く(page, notes.get("〔商品ID-F0504-007A〕")); カード = await 見えているものを見る(d); });
-  await step(2, async () => { const d = await 詳細を開く(page, notes.get("〔商品ID-F0504-007B〕")); サプライ = await 見る(d); });
-  await expected(async () => {
+  // カード商品の側の確かめは、カード商品の画面を撮る手順1の中で行う（サプライ商品の画面の帯にカードの項目が並ばないように）
+  await step(1, async () => {
+    const d = await 詳細を開く(page, notes.get("〔商品ID-F0504-007A〕")); カード = await 見えているものを見る(d);
     expect.soft(カード.言語切替, "カード商品の言語切替のボタンの数（見えているもの）").toBeGreaterThan(0);
     expect.soft(カード.状態, "カード商品の状態の列の数（見えているもの）").toBeGreaterThan(0);
     expect.soft(カード.他のバージョン, "カード商品の「他のバージョン」の数（見えているもの）").toBeGreaterThan(0);
     expect.soft(カード.査定例, "カード商品の「査定例はこちら」の数（見えているもの）").toBeGreaterThan(0);
     expect.soft(カード.カード説明, "カード商品のカード説明の数（見えているもの）").toBeGreaterThan(0);
+  });
+  await step(2, async () => { const d = await 詳細を開く(page, notes.get("〔商品ID-F0504-007B〕")); サプライ = await 見る(d); });
+  await expected(async () => {
     expect.soft(サプライ.言語切替, "サプライ商品の言語切替のボタンの数").toBe(0);
     expect.soft(サプライ.状態, "サプライ商品の状態の列の数").toBe(0);
     expect.soft(サプライ.他のバージョン, "サプライ商品の「他のバージョン」の数").toBe(0);
@@ -452,7 +455,7 @@ caseTest("IT-F05-04-053", async ({ page, notes, step, expected }) => {
   await step(3, async () => { const r = await d.カートに追加を押す(); note(`「カートに追加」の応答 ${r.応答}・知らせ「${r.知らせ}」`); });
   await step(4, async () => { await カートを開く(cart); });
   await expected(async () => {
-    expect.soft(最小, "マイナスを押す間の商品数の最小（0以下にならない）").toBeGreaterThanOrEqual(1);
+    expect.soft(最小, "マイナスを押す間、商品数が0以下にならない（最小値が1以上）").toBeGreaterThanOrEqual(1);
     await expect.soft(cart.行(商品ID), `ネット買取カートの商品ID ${商品ID} の行が1行であること`).toHaveCount(1);
     await expect.soft(cart.数量欄(商品ID), `ネット買取カートの商品ID ${商品ID} の行の商品数`).toHaveValue("1");
   });
@@ -550,6 +553,14 @@ caseTest("IT-F05-04-005", async ({ page, notes, step, expected }) => {
 });
 
 // ---- 006（販売側のカテゴリ一覧との比較） ----
+/** 販売側と買取側の画像が同じ部分（最新セットの枠の先頭）を写すよう、展開で伸びた画面を先頭へ戻してから、最新セットの枠の先頭に合わせる */
+async function 最新セットの先頭を見せる(page: Page): Promise<void> {
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.locator('.p-hareruya-category-sidebar [data-category-level1-container="latest-set"]').first().evaluate((e) => e.scrollIntoView({ block: "start" }));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.scrollBy(0, -60));
+}
+
 caseTest("IT-F05-04-006", async ({ page, notes, step, expected }) => {
   test.setTimeout(15 * 60_000); // 子を持つ項目をすべて展開して読む（販売側と買取側の両方）
   let 販売側!: カテゴリ一覧の全体;
@@ -559,17 +570,18 @@ caseTest("IT-F05-04-006", async ({ page, notes, step, expected }) => {
     expect(await 販売側の商品一覧を開く(page), "販売側の商品一覧の応答").toBeLessThan(400);
     販売側 = await カテゴリ一覧の全体を読む(page);
     note(`販売側のカテゴリ一覧（枠ごとのすべての第一階層の名称・画像・子を持つか、子を持つ項目を展開したときの子）: ${項目の数(販売側)}項目 ${JSON.stringify(販売側)}`);
-    await page.locator(".p-hareruya-category-sidebar").first().evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await 最新セットの先頭を見せる(page);
   });
   await step(2, async () => {
     await 詳細を開く(page, notes.get("〔商品ID-F0504-006〕"));
     買取側 = await カテゴリ一覧の全体を読む(page);
     note(`ネット買取商品詳細のカテゴリ一覧: ${項目の数(買取側)}項目 ${JSON.stringify(買取側)}`);
-    await page.locator(".p-hareruya-category-sidebar").first().evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await 最新セットの先頭を見せる(page);
   });
   await expected(async () => {
     note("ツリーの構成と表示項目は、3つの枠（最新セット・フォーマット別・その他）のすべての第一階層の項目の名称・画像（カテゴリのバナー画像かアイコン画像の場所）・子を持つかと、"
       + "子を持つ項目をすべて展開したときの子（第二階層）の名称・画像・子を持つかで比べた。販促バナー（設計書の「販売側だけが表示する決済・受取・発送・ポイントの販促バナー」）はカテゴリ一覧の外の表示なので、比べる対象に入らない");
+    await 最新セットの先頭を見せる(page);
     const latest = 買取側.find((g) => g.枠 === "latest-set");
     const others = 買取側.find((g) => g.枠 === "others");
     expect.soft(latest?.項目.length ?? 0, "最新セットの枠の第一階層の数（最新セットのカテゴリが1件以上）").toBeGreaterThan(0);

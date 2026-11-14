@@ -55,6 +55,7 @@ caseTest("IT-F05-04-003", async ({ page, notes, step, expected }) => {
     expect(await d.開く(notes.get("〔商品ID-F0504-003〕")), "ネット買取商品詳細（SP版）の応答").toBeLessThan(400);
     await expect(d.商品名, "ネット買取商品詳細の商品名の見出し").toBeVisible();
   });
+  await d.パンくずを折り返して全部見せる();
   await expected(async () => {
     const b = await パンくずを読む(d);
     note(`パンくずの並び: ${b.全体.join(" ＞ ")}。「スリーブ」「KMC」は、サプライ・グッズの下の実行の印つきのカテゴリに代えた。画面は現在のページの項目（商品名）も出す`);

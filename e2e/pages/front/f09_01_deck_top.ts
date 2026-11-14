@@ -380,6 +380,12 @@ export class DeckSearchModal {
     return 文(this.選択画面.locator(".deckSearch-top__archetypedetail__area__container-imgbg:visible .deckSearch-top__archetypedetail__area__archetype-name"));
   }
 
+  /** 候補の一覧が画面に写るよう、選択画面の中を候補のところまで送る（見せ方だけ） */
+  async 候補の一覧を見せる(): Promise<void> {
+    const c = this.選択画面.locator(".deckSearch-top__archetypedetail__area__container-imgbg:visible").first();
+    if (await c.count()) await c.evaluate((e) => e.scrollIntoView({ block: "center" }));
+  }
+
   /** 選択画面のアーキタイプ名の入力欄（「アーキタイプ名を入力してください。」）に打つ */
   async アーキタイプ名を打つ(値: string): Promise<void> {
     const f = this.選択画面.locator('input#deckSearch-top[placeholder="アーキタイプ名を入力してください。"]');
