@@ -29,7 +29,8 @@ import { 規格を整える, カードを登録する, 実在庫に商品を追�
 import { カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む, 単体カード配下のカテゴリID, 登録済みの割引率ID } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
-import { 棚番号を読む, マスタを読む, 商品をカードにする } from "../pages/admin/m07_09_card";
+import { Notes } from "../lib/notes";
+import { 棚番号を全件読む, マスタを読む, 商品をカードにする } from "../pages/admin/m07_09_card";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStoreWithThresholds } from "../pages/admin/m04_25_move_chain";
@@ -98,7 +99,7 @@ async function 前提を読む(browser: Browser, issue: (m: string) => void): Pr
     const disc = await 登録済みの割引率ID(page);
     const group = await readExistingSellGroupName(page);
     const set = await ensureCardset(page, "M06-11試験カードセット", "M0611 Test Set", "M0611S", issue);
-    const shelves = (await 棚番号を読む(page)).sort((a, b) => a.並び順 - b.並び順);
+    const shelves = (await 棚番号を全件読む(page)).sort((a, b) => a.並び順 - b.並び順);
     return { 言語: { JP: lang.日本語, EN: lang.英語, 他: lang.その他言語.id, 他の名: lang.その他言語.label }, レア: { M: M.名称, C: C.名称, R: R?.名称 ?? "" }, 割引率: disc.id, カテゴリ: cat.id, 購入グループ: group, カードセット: set, 棚: shelves.map((s) => ({ 名称: s.名称, 並び順: s.並び順 })) };
   });
   前提の控え = v;
@@ -233,7 +234,13 @@ function 買取シード(seedId: string, 申込者の姓: string, d: 定義): vo
   defineSeed(seedId, { needs: ["S-M06-11-ADM", "S-M06-11-REF"] }, async ({ browser, notes, seed }) => {
     const ids = await 作る(browser, seedId, 申込者の姓, d);
     d.買取.forEach((b, i) => notes.set(b.ラベル, ids[i]));
-    void seed;
+    // シード表が店舗IDを控えると定めるもの（ケース専用の支店）は、代わりに使った試験用の店舗の店舗IDを控える
+    const 店ラベル = Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔店舗ID-M0611-[^〕]+〕$/.test(l));
+    if (店ラベル.length) {
+      const 店ID = await 店舗を用意する(browser, d.店, (m) => reportSeedIssue(seedId, m));
+      for (const l of 店ラベル) notes.set(l, 店ID);
+      reportSeedIssue(seedId, `${店ラベル.join("・")} は、シード表の店舗の代わりに使った試験用の店舗の店舗ID（${店ID}）を控えた`);
+    }
   });
 }
 

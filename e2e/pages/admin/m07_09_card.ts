@@ -64,6 +64,14 @@ export async function 棚番号を読む(page: Page): Promise<棚[]> {
   return (await p.allRows()).map((r) => ({ ID: r.ID, 名称: r.名称, 並び順: Number(r.並び順) })).filter((r) => r.名称 !== "" && Number.isFinite(r.並び順));
 }
 
+/** 棚番号登録/編集の一覧を、表示件数を多くして読む（1ページ目だけでは並び順が同じ棚番号しか見えないことがある） */
+export async function 棚番号を全件読む(page: Page): Promise<棚[]> {
+  const p = new ShelfNumberPage(page);
+  await page.goto(adminUrl("/product/shelf_number/page/1?page_count=10000"));
+  await p.ready();
+  return (await p.allRows()).map((r) => ({ ID: r.ID, 名称: r.名称, 並び順: Number(r.並び順) })).filter((r) => r.名称 !== "" && Number.isFinite(r.並び順));
+}
+
 export type 略称タグ = { ID: string; 名称: string; 並び順: number; アルファベット順: boolean };
 
 /** 略称タグ登録/編集の一覧の1ページ目（並び順の昇順）を読む。ソートの列は「アルファベット」か「コレクター番号」 */
@@ -296,7 +304,11 @@ export async function 商品をカードにする(page: Page, 商品ID: string, 
   }
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }).catch(() => null),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ timeout: OPEN, noWaitAfter: true }),
+    (async () => {
+      const submit = form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ });
+      // 画面の下に固定された表示などで、ボタンが画面の外のままになり押せないことがある。そのときはボタン自身の押す操作（利用者が押すのと同じ送信）で押す
+      try { await submit.click({ timeout: OPEN, noWaitAfter: true }); } catch { await submit.evaluate((b) => (b as HTMLButtonElement).click()); }
+    })(),
   ]);
   for (const w of await expectSaved(page, `商品 ${v.商品名} のカード指定・略称タグ`)) onIssue(w);
 }
