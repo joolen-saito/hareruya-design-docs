@@ -454,7 +454,15 @@ function listPressCase(a: { local?: string; name: string; expect: "login" | "noC
     let s = 1;
     await 一覧に出ていることを前提として確かめる(browser, name);
     if (a.local) await step(s++, async () => { await loginAs(front, a.local!); });
-    await step(s++, async () => { await front.openList(name); });
+    await step(s++, async () => {
+      await front.openList(name);
+      // 押す前の一覧の通知ボタンの状態を画像に残す（押す前にボタンが画面に見える位置へ寄せ、文言を注記に残す。取消のケースは「通知待ち」のはず）
+      const ボタン = front.listNotify(name).first();
+      if (await ボタン.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false)) {
+        await ボタン.scrollIntoViewIfNeeded().catch(() => undefined);
+        note(`押す前の一覧の通知ボタン: 文言「${(await ボタン.innerText().catch(() => "")).replace(/\s+/g, " ").trim()}」（商品「${name}」）`);
+      }
+    });
     // 押す前提（事前準備②「本店の商品一覧に表示」）: 一覧に商品のカードが出ていること。出ていなければ手順の外で止め、未判定にする
     // （手順の中の確かめにすると、前提が満たせなかったのに不合格になっていた。2026-11-13 の 039〜041）
     const カード = await expect(front.listCard(name)).toHaveCount(1, { timeout: 60_000 }).then(() => 1, async () => front.listCard(name).count());
@@ -625,6 +633,7 @@ caseTest("IT-F03-07-055", async ({ page, step, expected }) => {
     const card = page.locator(".p-hareruya-product-card--notifylist").filter({ hasText: name });
     got.行 = await card.count();
     if (got.行 > 0) got.文言 = await front.見えている文言(card.locator(`button[data-productclass="${classId}"]`).first());
+    note(`入荷待ち商品一覧の行のボタンの文言「${got.文言}」。文言の食い違い（依頼者の判断待ち）: 正本の期待結果は「通知待ち」、設計書（入荷待ち商品一覧 10「解除/入荷通知」）は入荷通知が設定されている規格には解除ボタンを表示するとしている`);
   });
   await expected(async () => {
     expect.soft(got.行, "入荷待ち商品一覧にF0307-CB055-GOODSの行がある").toBe(1);
