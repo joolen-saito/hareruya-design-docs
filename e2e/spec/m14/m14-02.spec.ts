@@ -1,7 +1,8 @@
 /** M14-02 カード情報CSV出力項目。正本: cases/M14-02_test_cases.tsv */
 import { test, Page } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
-import { csvRecords } from "../../lib/csv";
+import { csvRecords, parseCsv } from "../../lib/csv";
+import { scene, ダウンロードしたCSVの内容を撮る } from "../../lib/evidence_other";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { exceptEnvBanners } from "../../pages/admin/common";
@@ -12,7 +13,7 @@ const note = (m: string) => { test.info().annotations.push({ type: "手順の注
 const セット = "M1402-FG-SET";
 
 /** 「CSV出力」を押し、ダウンロードされたCSVの行（列名→値）を返す。確認の表示（ダイアログ）が出たときは文も返す */
-async function CSV出力を押す(page: Page, 待ち = 60_000): Promise<{ 行: Record<string, string>[] | null; ダイアログ: string }> {
+async function CSV出力を押す(page: Page, 待ち = 60_000): Promise<{ 行: Record<string, string>[] | null; 生?: string[][]; ダイアログ: string }> {
   let ダイアログ = "";
   const onDialog = (d: import("@playwright/test").Dialog) => { ダイアログ = d.message(); void d.accept(); };
   page.on("dialog", onDialog);
@@ -20,7 +21,8 @@ async function CSV出力を押す(page: Page, 待ち = 60_000): Promise<{ 行: R
     const dl = page.waitForEvent("download", { timeout: 待ち }).catch(() => null);
     await page.locator("#form_bulk button.action-submit").filter({ hasText: /^\s*CSV出力\s*$/ }).click({ timeout: 20_000, noWaitAfter: true });
     const d = await dl;
-    return { 行: d ? csvRecords(await downloadedText(d)) : null, ダイアログ };
+    const text = d ? await downloadedText(d) : null;
+    return { 行: text !== null ? csvRecords(text) : null, 生: text !== null ? parseCsv(text) : undefined, ダイアログ };
   } finally { page.off("dialog", onDialog); }
 }
 
@@ -30,6 +32,7 @@ function 出力して確かめる(token: string, 呼び名: string | null, 確�
     await loginAdmin(page, M1402_ADMIN);
     const l = new CardSearchPage(page);
     let 行: Record<string, string>[] = [];
+    let 生: string[][] = [];
     await step(1, async () => { await l.open(); await l.キーワードで検索する(token); });
     await step(2, async () => {
       if (呼び名) await l.カードを選択する([notes.get(呼び名)]);
@@ -39,8 +42,12 @@ function 出力して確かめる(token: string, 呼び名: string | null, 確�
       const r = await CSV出力を押す(page);
       expect(r.行, "CSVがダウンロードされた").not.toBeNull();
       行 = r.行 ?? [];
+      生 = r.生 ?? [];
     });
-    await step(4, async () => { expect(行.length, "ダウンロードされたCSVのデータ行数").toBeGreaterThan(0); });
+    await step(4, async () => {
+      expect(行.length, "ダウンロードされたCSVのデータ行数").toBeGreaterThan(0);
+      await ダウンロードしたCSVの内容を撮る(page, 生, scene.stepLabel(4, "ダウンロードしたCSVの内容"));
+    });
     await expected(async () => {
       expect.soft(行.length, "CSVのデータ行数").toBeGreaterThan(0);
       確かめ(行, notes);
