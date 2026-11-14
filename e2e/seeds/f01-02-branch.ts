@@ -20,6 +20,7 @@ import { 決まったタグを用意する } from "../pages/admin/f01_02_branch_
 import { imageFile } from "../pages/admin/f03_06_products";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { M08CustomerGroupPage } from "../pages/admin/m08_customer_group";
+import { 接続元IPを読む, 店頭用アカウントIPアドレスを入れて登録する, 店頭用アカウントIPアドレスを読む } from "../pages/admin/f06_26_setup";
 import { 会員を登録して本会員にする } from "../pages/admin/member_activate";
 import { 支店名 } from "./f01-02";
 import { 支店を用意する } from "./f01-02-tile";
@@ -130,7 +131,23 @@ async function 支店店内アカウントのID(browser: Browser, issue: (m: str
   });
 }
 
-async function 会員つきの支店(browser: Browser, seedId: string, n: string, notes: { set(k: string, v: string): void }, 店内: boolean, トップページ: boolean): Promise<void> {
+/**
+ * 店内アカウント・支店店内アカウントの会員は、店舗の「店頭用アカウントIPアドレス」に接続元のIPが無いとログインのあとログアウトへ移される。
+ * 正本は店内PCからの利用が前提なので、この端末の接続元IP（管理画面のログイン履歴で読む）を、E2E専用の試験支店の店頭用アカウントIPアドレスへ足す（既にあれば足さない）。
+ */
+async function 支店の店頭用IPに接続元を入れる(browser: Browser, 支店ID: string, issue: (m: string) => void): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const { IP } = await 接続元IPを読む(page, SETUP_ADMIN.loginId);
+    const 今 = await 店頭用アカウントIPアドレスを読む(page, 支店ID);
+    const 一覧 = 今.split(",").map((x) => x.trim()).filter(Boolean);
+    if (一覧.includes(IP)) { issue(`支店（店舗ID ${支店ID}）の店頭用アカウントIPアドレスには、この端末の接続元IP「${IP}」が既にあった`); return; }
+    await 店頭用アカウントIPアドレスを入れて登録する(page, 支店ID, [...一覧, IP].join(","));
+    issue(`正本の「店内PCからの利用」の前提として、E2E専用の試験支店（店舗ID ${支店ID}）の店頭用アカウントIPアドレスに、この端末の接続元IP「${IP}」を足した（管理画面のログイン履歴で読んだ値。元の値「${今}」）。公開側も同じ経路で接続する前提`);
+  });
+}
+
+async function 会員つきの支店(browser: Browser, seedId: string, n: string, notes: { set(k: string, v: string): void; get(k: string): string }, 店内: boolean, トップページ: boolean): Promise<void> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   if (トップページ) await 支店トップページつきの支店(browser, seedId, n, notes);
   else {
@@ -138,6 +155,7 @@ async function 会員つきの支店(browser: Browser, seedId: string, n: string
     読み替えの注記(seedId, n);
   }
   const groupId = 店内 ? await 支店店内アカウントのID(browser, issue) : "";
+  if (店内) await 支店の店頭用IPに接続元を入れる(browser, notes.get(`〔支店ID-F0102-${n}〕`), issue);
   const m = 会員[n];
   const id = await 会員を登録して本会員にする(browser, { 姓: "F0102", 名: `会員${n}`, セイ: "シケン", メイ: "カイイン", メール: m.メール, パスワード: m.パスワード }, issue);
   notes.set(`〔会員ID-F0102-${n}〕`, id);
