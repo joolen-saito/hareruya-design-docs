@@ -1,6 +1,7 @@
 /** M06-07 買取商品履歴CSV出力。正本: cases/M06-07_test_cases.tsv */
 import { Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
+import { scene, ダウンロードしたCSVの内容を撮る } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { HistoryPage } from "../../pages/admin/m06_05_history";
 import { 生のCSV, 選択した履歴のCSVを取る, 選択した履歴のCSVを押して応答も見る, 商品コードの行にチェックを付ける } from "../../pages/admin/m06_07_history_csv";
@@ -36,7 +37,11 @@ caseTest("IT-M06-07-013", async ({ page, step, expected }) => {
     await 商品コードの行にチェックを付ける(page, C);
   });
   await step(4, async () => { csv = await 選択した履歴のCSVを取る(page); });
-  await step(5, async () => { expect(csv, "ダウンロードしたCSV").not.toBeNull(); });
+  await step(5, async () => {
+    expect(csv, "ダウンロードしたCSV").not.toBeNull();
+    // 期待結果（CSVの中身）が画像で読めるよう、読み取ったCSVの内容を画面の上の枠にして撮る（アプリの画面ではないと枠に明記される）
+    if (csv) await ダウンロードしたCSVの内容を撮る(page, [csv.見出し, ...csv.行], scene.stepLabel(5, "ダウンロードしたCSVの内容"));
+  });
   note(査定IDの注記("70607013", id));
   await expected(async () => {
     expect.soft(csv?.見出し[3] ?? "", "CSVの左から4番目の列の見出し").toBe("商品コード");

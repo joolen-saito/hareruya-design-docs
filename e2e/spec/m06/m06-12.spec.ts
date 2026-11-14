@@ -19,7 +19,7 @@ async function CSVまで(ctx: CaseCtx, n: string): Promise<商品一覧CSV | nul
   const id = 査定IDの(n);
   const list = new OtcListPage(page);
   let file: import("@playwright/test").Download | null = null;
-  let csv: 商品一覧CSV | null = null;
+  let ダウンロードしたCSV: 商品一覧CSV | null = null;
   await step(1, async () => { await 査定IDで検索する(list, id); });
   await step(2, async () => { await list.対象にする(id); });
   await step(3, async () => {
@@ -28,21 +28,21 @@ async function CSVまで(ctx: CaseCtx, n: string): Promise<商品一覧CSV | nul
     expect(file, `買取商品一覧CSVのファイル（応答 ${r.status}${r.ダイアログ.length ? `・画面の確認 ${r.ダイアログ.join(" / ")}` : ""}）`).not.toBeNull();
   });
   await step(4, async () => {
-    csv = await 商品一覧CSVを読む(file!);
-    expect(csv.見出し, "CSVの見出し").toEqual(見出し);
+    ダウンロードしたCSV = await 商品一覧CSVを読む(file!);
+    expect(ダウンロードしたCSV.見出し, "CSVの見出し").toEqual(見出し);
   });
   note(検索の注記);
-  return csv;
+  return ダウンロードしたCSV;
 }
 
 /** 在庫増減数が一致するデータ行（1行のはず） */
-function 行(csv: 商品一覧CSV | null, 数: number): Record<string, string>[] {
-  return (csv?.行 ?? []).filter((r) => r["在庫増減数"] === String(数));
+function 行(ダウンロードしたCSV: 商品一覧CSV | null, 数: number): Record<string, string>[] {
+  return (ダウンロードしたCSV?.行 ?? []).filter((r) => r["在庫増減数"] === String(数));
 }
 
 /** 個別入力商品・状態なしの行の確かめ（商品コード・基準価格・略称タグ・レアリティ・状態が空、言語IDが1）。行の数はケースで確かめる */
-function 空の項目を確かめる(csv: 商品一覧CSV | null, 数: number, what: string): void {
-  const r = 行(csv, 数)[0] ?? {};
+function 空の項目を確かめる(ダウンロードしたCSV: 商品一覧CSV | null, 数: number, what: string): void {
+  const r = 行(ダウンロードしたCSV, 数)[0] ?? {};
   for (const k of ["商品コード", "基準価格", "略称タグ", "レアリティ", "状態"]) {
     expect.soft(r[k] ?? "(行なし)", `在庫増減数${数}の行（${what}）の${k}が空`).toBe("");
   }
@@ -50,17 +50,17 @@ function 空の項目を確かめる(csv: 商品一覧CSV | null, 数: number, w
 }
 
 caseTest("IT-M06-12-004", async (ctx) => {
-  const csv = await CSVまで(ctx, "004");
+  const ダウンロードしたCSV = await CSVまで(ctx, "004");
   note("〔商品規格ID-M0612-004B〕（状態SP）の商品コードは、シードが画面で足した規格の別の値（正本は〔商品規格ID-M0612-004A〕と同じ商品コード）。並びは在庫増減数で確かめる");
   await ctx.expected(async () => {
-    expect.soft((csv?.行 ?? []).map((r) => r["在庫増減数"]), "CSVのデータ行の在庫増減数（出力の順）").toEqual(["11", "12", "13", "14", "15"]);
+    expect.soft((ダウンロードしたCSV?.行 ?? []).map((r) => r["在庫増減数"]), "CSVのデータ行の在庫増減数（出力の順）").toEqual(["11", "12", "13", "14", "15"]);
   });
 });
 
 caseTest("IT-M06-12-005", async (ctx) => {
-  const csv = await CSVまで(ctx, "005");
+  const ダウンロードしたCSV = await CSVまで(ctx, "005");
   await ctx.expected(async () => {
-    const a = 行(csv, 2), b = 行(csv, 3);
+    const a = 行(ダウンロードしたCSV, 2), b = 行(ダウンロードしたCSV, 3);
     expect.soft(a.length, "在庫増減数2の行の数").toBe(1);
     expect.soft(a[0]?.["基準価格"] ?? "(行なし)", "在庫増減数2の行の基準価格（現在の基準価格）").toBe("1500");
     expect.soft(a[0]?.["状態"] ?? "(行なし)", "在庫増減数2の行の状態").toBe("NM");
@@ -71,18 +71,18 @@ caseTest("IT-M06-12-005", async (ctx) => {
 });
 
 caseTest("IT-M06-12-006", async (ctx) => {
-  const csv = await CSVまで(ctx, "006");
+  const ダウンロードしたCSV = await CSVまで(ctx, "006");
   await ctx.expected(async () => {
-    expect.soft(行(csv, 4).length, "在庫増減数4の行（個別入力商品）の数").toBe(1);
-    空の項目を確かめる(csv, 4, "個別入力商品");
+    expect.soft(行(ダウンロードしたCSV, 4).length, "在庫増減数4の行（個別入力商品）の数").toBe(1);
+    空の項目を確かめる(ダウンロードしたCSV, 4, "個別入力商品");
   });
 });
 
 caseTest("IT-M06-12-007", async (ctx) => {
-  const csv = await CSVまで(ctx, "007");
+  const ダウンロードしたCSV = await CSVまで(ctx, "007");
   await ctx.expected(async () => {
-    expect.soft(行(csv, 5).length, "在庫増減数5の行（状態がない商品）の数").toBe(1);
-    空の項目を確かめる(csv, 5, "状態がない商品");
+    expect.soft(行(ダウンロードしたCSV, 5).length, "在庫増減数5の行（状態がない商品）の数").toBe(1);
+    空の項目を確かめる(ダウンロードしたCSV, 5, "状態がない商品");
   });
 });
 
@@ -109,24 +109,24 @@ caseTest("IT-M06-12-009", async ({ page, step, expected }) => {
 });
 
 caseTest("IT-M06-12-011", async (ctx) => {
-  const csv = await CSVまで(ctx, "011");
+  const ダウンロードしたCSV = await CSVまで(ctx, "011");
   await ctx.expected(async () => {
-    const a = 行(csv, 2);
-    expect.soft(csv?.行.length ?? 0, "CSVのデータ行の数（明細3件）").toBe(3);
+    const a = 行(ダウンロードしたCSV, 2);
+    expect.soft(ダウンロードしたCSV?.行.length ?? 0, "CSVのデータ行の数（明細3件）").toBe(3);
     expect.soft(a.length, "在庫増減数2の行の数").toBe(1);
     const want: Record<string, string> = { 商品コード: rc("M0612-011-A"), 基準価格: "1500", 言語ID: "1", 略称タグ: "M12", レアリティ: "R", 状態: "NM" };
     for (const [k, v] of Object.entries(want)) expect.soft(a[0]?.[k] ?? "(行なし)", `在庫増減数2の行の${k}`).toBe(v);
-    expect.soft(行(csv, 3).length, "在庫増減数3の行（状態なしの通常明細）の数").toBe(1);
-    空の項目を確かめる(csv, 3, "状態なしの通常明細");
-    expect.soft(行(csv, 4).length, "在庫増減数4の行（個別入力明細）の数").toBe(1);
-    空の項目を確かめる(csv, 4, "個別入力明細");
+    expect.soft(行(ダウンロードしたCSV, 3).length, "在庫増減数3の行（状態なしの通常明細）の数").toBe(1);
+    空の項目を確かめる(ダウンロードしたCSV, 3, "状態なしの通常明細");
+    expect.soft(行(ダウンロードしたCSV, 4).length, "在庫増減数4の行（個別入力明細）の数").toBe(1);
+    空の項目を確かめる(ダウンロードしたCSV, 4, "個別入力明細");
   });
 });
 
 caseTest("IT-M06-12-012", async (ctx) => {
-  const csv = await CSVまで(ctx, "012");
+  const ダウンロードしたCSV = await CSVまで(ctx, "012");
   await ctx.expected(async () => {
-    const a = 行(csv, 2);
+    const a = 行(ダウンロードしたCSV, 2);
     expect.soft(a.length, "在庫増減数2の行の数").toBe(1);
     const want: Record<string, string> = { 商品コード: rc("M0612-CB012-P"), 基準価格: "2500", 言語ID: "2", 略称タグ: "M12", レアリティ: "R", 状態: "NM" };
     for (const [k, v] of Object.entries(want)) expect.soft(a[0]?.[k] ?? "(行なし)", `在庫増減数2の行の${k}`).toBe(v);
@@ -134,9 +134,9 @@ caseTest("IT-M06-12-012", async (ctx) => {
 });
 
 caseTest("IT-M06-12-013", async (ctx) => {
-  const csv = await CSVまで(ctx, "013");
+  const ダウンロードしたCSV = await CSVまで(ctx, "013");
   await ctx.expected(async () => {
-    expect.soft(行(csv, 3).length, "在庫増減数3の行（状態なしの通常明細）の数").toBe(1);
-    空の項目を確かめる(csv, 3, "状態なしの通常明細");
+    expect.soft(行(ダウンロードしたCSV, 3).length, "在庫増減数3の行（状態なしの通常明細）の数").toBe(1);
+    空の項目を確かめる(ダウンロードしたCSV, 3, "状態なしの通常明細");
   });
 });
