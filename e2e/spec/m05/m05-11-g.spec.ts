@@ -345,10 +345,15 @@ function プルダウン(n: string, 高額: boolean): CaseBody {
     });
     await expected(async () => {
       const opt = options.find((o) => o.includes(code)) ?? "";
-      const idx = [code, "日", "NM", "1000"].map((s) => opt.indexOf(s));
-      expect.soft(idx.every((i) => i >= 0) && idx.every((v, i) => i === 0 || v > idx[i - 1]), `プルダウンの選択肢（商品コード・日・NM・基準価格1000がこの順）: 「${opt}」`).toBe(true);
-      if (高額) expect.soft(opt.indexOf(rc(`M0511-${n}-HIGH`)) > opt.indexOf("1000"), "高額商品コードが基準価格のあとに表示される").toBe(true);
-      else expect.soft(opt.includes("HIGH"), "高額商品コードが表示される").toBe(false);
+      // 選択肢は「商品コード/言語/状態/基準価格/(あれば)高額商品コード」の区切りで、欄ごとに照らす（設計 L0557）。
+      // 正本の「日」「NM」は、画面の選択肢では言語名「日本語」・状態名「ニアミント」で出る略記なので、欄の全体がそのどちらかであることを確かめる
+      const parts = opt.split("/").map((t) => t.trim());
+      expect.soft(parts[0], `選択肢の1番目（商品コード）: 「${opt}」`).toBe(code);
+      expect.soft(["日", "日本語"], `選択肢の2番目（言語）: 「${parts[1] ?? ""}」`).toContain(parts[1] ?? "");
+      expect.soft(["NM", "ニアミント"], `選択肢の3番目（状態。正本のNM＝画面のニアミント）: 「${parts[2] ?? ""}」`).toContain(parts[2] ?? "");
+      expect.soft(parts[3]?.replace(/^[\\¥￥]/, ""), `選択肢の4番目（基準価格）: 「${parts[3] ?? ""}」`).toBe("1000");
+      if (高額) expect.soft(parts[4], `選択肢の5番目（高額商品コード。基準価格のあと）: 「${opt}」`).toBe(rc(`M0511-${n}-HIGH`));
+      else expect.soft(parts.length === 4 && !opt.includes("HIGH"), `高額商品コードが表示されない: 「${opt}」`).toBe(true);
     });
   };
 }
