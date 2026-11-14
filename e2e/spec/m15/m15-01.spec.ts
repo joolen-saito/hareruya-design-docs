@@ -249,7 +249,7 @@ caseTest("IT-M15-01-036", async ({ page, step, expected }) => {
   await step(4, async () => { await 日付をクリアして検索する(l); });
   await expected(async () => {
     expect.soft(不正後.異常表示 !== "", `並び順が不正のとき、エラーが表示される（表示: ${不正後.異常表示 || "なし"}）`).toBe(true);
-    expect.soft(不正後.結果あり, "並び順が不正のとき、検索結果が出ない初期画面になる（結果が表示された＝true）").toBe(false);
+    expect.soft(不正後.結果あり === false, "並び順が不正のとき、検索結果が出ない初期画面になる（結果の表示なし）").toBe(true);
     const 並び = (await l.表示されたデッキ名()).map((n) => (n === "-" ? "" : n));
     expect.soft(並び.every((n, i) => i === 0 || 並び[i - 1].localeCompare(n, "ja") <= 0), "再検索した一覧が、保持されているデッキ名の昇順で表示されている").toBe(true);
     expect.soft(await l.並べ替え項目.locator("option:checked").innerText(), "並べ替え項目が保持されている").toBe("デッキ名");

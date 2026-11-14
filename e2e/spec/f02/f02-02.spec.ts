@@ -267,7 +267,7 @@ caseTest("IT-F02-02-048", async (ctx) => {
     note(`${行き先の文(r)}・画面の見出し「${見出し}」`);
   });
   await ctx.expected(async () => {
-    expect.soft(r.新しいタブ, "同じタブで移った").toBe(false);
+    expect.soft(!r.新しいタブ, "同じタブで移った").toBe(true);
     expect.soft(見出し, "会員規約画面へ遷移した（画面の見出し）").toContain("会員規約");
   });
 });

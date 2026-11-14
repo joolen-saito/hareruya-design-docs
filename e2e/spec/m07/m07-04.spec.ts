@@ -261,7 +261,7 @@ caseTest("IT-M07-04-022", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await m.入力画面へ戻る(); });
   await expected(async () => {
     expect.soft(m.パス, "遷移先のパス").toMatch(入力のパス(番号));
-    expect.soft(await m.確認画面を表示中か(), "手動メール通知(入力画面)である（確認画面ではない）").toBe(false);
+    expect.soft(!(await m.確認画面を表示中か()), "手動メール通知(入力画面)である（確認画面ではない）").toBe(true);
   });
 });
 

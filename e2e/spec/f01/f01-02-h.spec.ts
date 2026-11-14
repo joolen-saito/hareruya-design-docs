@@ -148,7 +148,7 @@ function 画像の拡大(n: string, 幅: keyof typeof 画面幅, 置き場: "SAL
     await expected(async () => {
       note(`画像「${商品名}」の商品画像は、正本のファイル名（.webp）で中身が 32x32 の PNG（シード作成時の問題）。カードの画像は ${カードの画像}、拡大の画像は ${拡大}`);
       expect.soft(開いた, "商品画像の拡大の表示が開いた").toBe(true);
-      expect.soft(カードの画像.includes("no_image"), "カードの画像が代替画像（登録した商品画像でない）").toBe(false);
+      expect.soft(!カードの画像.includes("no_image"), "カードの画像が登録した商品画像である（代替画像でない）").toBe(true);
       const path = (u: string) => (u ? new URL(u, page.url()).pathname : "");
       expect.soft(path(拡大), "拡大した画像（登録した商品画像。カードの画像と同じ）").toBe(path(カードの画像) || "(カードの画像が無い)");
     });

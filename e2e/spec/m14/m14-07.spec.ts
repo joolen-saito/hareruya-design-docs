@@ -189,8 +189,8 @@ caseTest("IT-M14-07-016", async ({ page, notes, step, expected }) => {
   await step(4, async () => { z = await ZIPを受け取る(d); });
   await expected(async () => {
     // 登録された拡張子が .jpg だと「拡張子によらず .jpg になる」を確かめたことにならないので、前提として確かめる
-    expect.soft(["jpg", "jpeg", ""].includes(登録.ホイル), `前提: ホイル相当の画像の登録された保存先の拡張子が .jpg 以外（.${登録.ホイル}）`).toBe(false);
-    expect.soft(["jpg", "jpeg", ""].includes(登録.非ホイル), `前提: ホイル相当ではない画像の登録された保存先の拡張子が .jpg 以外（.${登録.非ホイル}）`).toBe(false);
+    expect.soft(!["jpg", "jpeg", ""].includes(登録.ホイル), `前提: ホイル相当の画像の登録された保存先の拡張子が .jpg 以外（.${登録.ホイル}）`).toBe(true);
+    expect.soft(!["jpg", "jpeg", ""].includes(登録.非ホイル), `前提: ホイル相当ではない画像の登録された保存先の拡張子が .jpg 以外（.${登録.非ホイル}）`).toBe(true);
     expect.soft(z.ファイル.map((f) => f.split("/").pop()).filter((n) => n === `F${ホイル}.jpg`).length, "ホイル相当のカード詳細の F+カード詳細ID.jpg の数").toBeGreaterThan(0);
     expect.soft(z.ファイル.map((f) => f.split("/").pop()).filter((n) => n === `${非ホイル}.jpg`).length, "ホイル相当ではないカード詳細の カード詳細ID.jpg の数").toBeGreaterThan(0);
     expect.soft(z.ファイル.filter((f) => !f.endsWith(".jpg")), "拡張子が .jpg ではないファイル").toEqual([]);

@@ -78,7 +78,7 @@ function 遷移を確かめる(t: 遷移 | undefined, s: 先): void {
   const what = `「${t?.名前 ?? "?"}」を押した移り先（${s.画面}）`;
   if (!t) { expect.soft(t, `${what}: 押せていない`).toBeDefined(); return; }
   if ("道筋" in s) {
-    expect.soft(t.新しいタブ, `${what}: 同じタブで移る`).toBe(false);
+    expect.soft(!t.新しいタブ, `${what}: 同じタブで移る`).toBe(true);
     expect.soft(new URL(t.アドレス[0] ?? BASE_URL).pathname, `${what}のアドレス`).toMatch(s.道筋);
     expect.soft(t.状態, `${what}の応答`).toBeLessThan(400);
   } else if ("アドレス" in s) {

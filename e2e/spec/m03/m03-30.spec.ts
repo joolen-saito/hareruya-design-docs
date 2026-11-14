@@ -137,7 +137,7 @@ function smaregiUnchangedCase(caseNo: "055" | "059", file: string, before: strin
     const pre = price.商品規格(classId);
     expect(pre, `事前準備: 商品規格ID ${classId} がある`).not.toBeNull();
     expect(pre!.基準価格, "事前準備: 基準価格").toBe(before);
-    expect(pre!.スマレジ連携フラグ, "事前準備: スマレジ連携フラグが無効").toBe(false);
+    expect(pre!.スマレジ連携フラグ === false, "事前準備: スマレジ連携フラグが無効").toBe(true);
     note(`取込の前の商品規格: ${JSON.stringify(pre)}`);
     const upload = await signIn(page);
     let got: price.商品規格の状態 | null = null;
@@ -151,7 +151,7 @@ function smaregiUnchangedCase(caseNo: "055" | "059", file: string, before: strin
     await expected(async () => {
       expect(got, `商品規格ID ${classId} がある`).not.toBeNull();
       expect.soft(got!.基準価格, `基準価格が ${before} から ${after} に更新された`).toBe(after);
-      expect.soft(got!.スマレジ連携フラグ, "スマレジ連携フラグが無効のまま").toBe(false);
+      expect.soft(got!.スマレジ連携フラグ === false, "スマレジ連携フラグが無効のまま").toBe(true);
     });
   };
 }

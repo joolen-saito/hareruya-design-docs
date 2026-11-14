@@ -480,7 +480,7 @@ caseTest("IT-F06-22-052", async ({ page, step, expected }) => {
   await step(5, async () => { r = await c.確認画面へ進む(); });
   await expected(async () => {
     expect.soft(r.警告 !== null, "警告のアラートが表示される").toBe(true);
-    expect.soft(r.確認画面, "送信されずにお問い合わせ入力画面に留まる（確認画面へ遷移しない）").toBe(false);
+    expect.soft(r.確認画面 === false, "送信されずにお問い合わせ入力画面に留まる（確認画面へ遷移しない）").toBe(true);
     expect.soft(await c.お問い合わせ画面である(), "お問い合わせ入力画面が表示されている").toBe(true);
   });
 });

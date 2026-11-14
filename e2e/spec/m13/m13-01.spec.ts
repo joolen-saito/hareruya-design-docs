@@ -404,7 +404,7 @@ caseTest("IT-M13-01-022", async ({ page, step, expected }) => {
     // 画面の見出し・メニューにも「並び替え」などの文字があるので、エラーの表示（警告の帯・入力欄のエラー）の文だけを見る
     const text = await list.エラーの文();
     expect.soft(text, "並び順のエラーが表示される（エラーの表示の文）").toMatch(/並び|ソート|不正|正しくない/);
-    expect.soft(await list.結果の表が表示されている(), "検索結果の表が表示されない初期表示へ戻る").toBe(false);
+    expect.soft(!(await list.結果の表が表示されている()), "検索結果の表が表示されない初期表示へ戻る").toBe(true);
   });
 });
 

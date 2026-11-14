@@ -161,7 +161,7 @@ caseTest("IT-F01-02-066", async ({ page, step, expected, capture }) => {
   await expected(async () => {
     expect.soft(押したあと.要求のアドレス, "バナーを押したあとに開いた画面の要求のアドレス（HTMLに設定したURL）").toBe(おすすめバナーのURL);
     expect.soft(page.url(), "遷移したあとの画面のアドレス").toBe(おすすめバナーのURL);
-    expect.soft(押したあと.支店ECTOPのまま, "支店ECTOPから別の画面へ移った").toBe(false);
+    expect.soft(!押したあと.支店ECTOPのまま, "支店ECTOPから別の画面へ移った").toBe(true);
   });
   note(支店の注記);
   note(`遷移先（正本のリンクURL）の画面の応答は ${押したあと.応答}（遷移先の画面の中身は期待結果の外）`);

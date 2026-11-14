@@ -384,7 +384,7 @@ caseTest("IT-F03-03-005", async ({ page, notes, step, expected }) => {
     expect.soft(結果.パス, `カテゴリ「${共有マスタ.表示対象カテゴリ}」（カテゴリID ${カテゴリID}）がアドレスのパスに含まれる`).toMatch(new RegExp(`/cate/${カテゴリID}(?:/|$)`));
     expect.soft(特殊の値, "モーダルのFoil「特殊」の選択肢が送る値").not.toBe("");
     expect.soft(結果.引数.filter(([k]) => /foil/i.test(k)).map(([, v]) => v), `Foil「特殊」がGETパラメータに含まれる（Foilの欄の値が「特殊」の値「${特殊の値}」1つだけ）`).toEqual([特殊の値]);
-    expect.soft(結果.引数.some(([k]) => /^(tags|category)(\[|$)/.test(k)), "タグとカテゴリはGETパラメータではなくパスに入る（パラメータに残らない）").toBe(false);
+    expect.soft(!結果.引数.some(([k]) => /^(tags|category)(\[|$)/.test(k)), "タグとカテゴリはGETパラメータではなくパスに入る（パラメータに残らない）").toBe(true);
   });
 });
 
