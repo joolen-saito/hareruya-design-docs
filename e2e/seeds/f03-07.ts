@@ -241,6 +241,8 @@ type 標準 = {
   product: 商品の定義;
   /** 作った会員が依頼を登録する規格の番号（商品の規格の並びの何番目か）。bulk は商品単位 */
   request?: ({ classIndex: number } | { bulk: true })[];
+  /** シードの読み替えの注記 */
+  issueNote?: string;
   /**
    * 本店の商品一覧に出ることが前提のシード。本店の商品一覧は検索サービス（ユニサーチ）の索引から描かれ、画面で作った商品は
    * フィードを送るまで一覧に出ない（2026-11-13 の 001・036〜041・056 は一覧が0点で前提が成り立たなかった）。
@@ -334,6 +336,7 @@ function defineStandard(a: 標準): void {
     if (bulk) issue("商品単位の入荷通知依頼（まとめて入荷通知）のボタンはカード商品の詳細にだけ出るので、既存のカードを指定してカード商品にした（シード表は商品の種類を決めていない）");
     const reqs: 依頼の定義[] = (a.request ?? []).map((r) => ("bulk" in r ? { product, bulk: true as const } : { product, classIndex: r.classIndex }));
     if (reqs.length) await requestAs(browser, mems[0], reqs, seedId, issue);
+    if (a.issueNote) issue(a.issueNote);
     noteLabels(seedId, notes, { members: mems, products: [product], requests: reqs });
     return 商品名Of(a.product.name);
   };
@@ -380,7 +383,8 @@ for (const n of ["038", "039"]) {
 }
 for (const n of ["040", "041"]) {
   // 商品単位（まとめて入荷通知）の依頼が前提。ボタンはカード商品の詳細にだけ出るので、商品は既存のカードを指定したカード商品にする（defineStandard）
-  defineStandard({ sfx: `LISTCANCEL${n === "041" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧取消確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] }, request: [{ bulk: true }], listed: true });
+  defineStandard({ sfx: `LISTCANCEL${n === "041" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧取消確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] }, request: [{ bulk: true }, { classIndex: 0 }], listed: true,
+    issueNote: "商品一覧の「通知待ち」の表示は、規格単位の依頼だけで決まる（商品単位の依頼だけでは「入荷時に通知」のまま。アプリの一覧の作りを確かめた）。正本の事前準備③の商品単位の依頼に加えて、同じ会員の規格単位の依頼（F0307-" + n + "-NM）も画面で登録し、一覧で「通知待ち」を押せる状態にした" });
 }
 defineStandard({ sfx: "LOGINCLOSE-044", member: false, product: { name: "ログインモーダル閉じる確認商品-044", classes: [S("F0307-044-NM")] } });
 defineStandard({ sfx: "DONEX-045", member: {}, product: { name: "依頼完了閉じる確認商品-045", classes: [S("F0307-045-NM")] } });
@@ -750,7 +754,10 @@ defineSeed("S-F03-07-CASE-033", async ({ browser, notes }) => {
   const ms: 会員[] = [];
   for (const x of ["a", "b", "c"]) ms.push(await createMember(browser, `f0307-${x}-033`, passwordOf(`f0307-${x}-033`), issue));
   const [product] = await createProducts(browser, seedId, [{ name: "入荷通知送信順確認商品-033", classes: [S("MAIL-ORDER-001-033")] }], issue);
-  for (const m of ms) await requestAs(browser, m, [{ product, classIndex: 0 }], seedId, issue);
+  // 依頼の登録の順を、登録日時の順（A→B→C）と変える（C→A→B の順に登録する）。登録の順（依頼ID の順）と日時の順が同じだと、
+  // 「登録日時の昇順で送った」のか「依頼ID の順で送った」のかを見分けられない（2026-11-14 の検証の指摘）
+  for (const i of [2, 0, 1]) await requestAs(browser, ms[i], [{ product, classIndex: 0 }], seedId, issue);
+  issue("依頼の登録の順は、日時の順（A→B→C）と変えて C→A→B にした（送信順が登録日時の昇順か、依頼の登録順かを見分けるため）");
   const 日時 = ["2026-09-01 09:00:00", "2026-09-01 10:00:00", "2026-09-01 11:00:00"];
   ms.forEach((m, i) => {
     const id = 規格の依頼ID(m.id, product.classIds[0]);
