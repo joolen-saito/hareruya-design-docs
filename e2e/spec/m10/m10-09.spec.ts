@@ -35,9 +35,17 @@ const 日時をそろえる = (s: string): string => {
 /** 未選択の画面で登録を押す: 送信が送られて応答の画面へ移ったか、ブラウザの入力チェック（件名は必須の欄）で止まったかを確かめる */
 async function 押して送信か入力チェックを見る(p: MallMailPage): Promise<void> {
   const st = await p.登録を押して応答を見る();
-  const 止まった = st === null ? await p.件名.evaluate((e) => !(e as HTMLInputElement).checkValidity()).catch(() => false) : false;
-  note(`登録の送信の応答: ${st ?? "なし"}${止まった ? "（件名の欄のブラウザの入力チェックで送信が止まった）" : ""}・登録のあとのお知らせ: ${JSON.stringify(await p.お知らせ())}`);
-  expect(st !== null || 止まった, "登録の送信が送られたか、ブラウザの入力チェックで止まった").toBe(true);
+  // ブラウザの入力チェックは、入力の漏れた欄のうち画面の上にある欄（テンプレート名・件名の順）から知らせる。止められた欄を読む
+  const 止めた欄 = st === null ? await p.page.locator("#form1").evaluate((f) => {
+    const e = (f as HTMLFormElement).querySelector(":invalid") as HTMLInputElement | null;
+    const n = e?.name ?? "";
+    return n.endsWith("[name]") ? "テンプレート名" : n.endsWith("[mail_subject]") ? "件名" : n ? "入力の漏れた欄" : "";
+  }).catch(() => "") : "";
+  const 止まった = 止めた欄 !== "";
+  note(`登録の送信の応答: ${st ?? "なし"}${止まった ? `（${止めた欄}の欄のブラウザの入力チェックで送信が止まった）` : ""}・登録のあとのお知らせ: ${JSON.stringify(await p.お知らせ())}`);
+  // どちらだったかを、画像の文にそのまま書く（「送られたか止まったか」の両方に読めないように）
+  if (st !== null) expect(st !== null, `登録の送信が送られた（応答 ${st}）`).toBe(true);
+  else expect(止まった, `${止めた欄 || "入力の漏れた"}の欄（未入力）のブラウザの入力チェックで登録の送信が止まった`).toBe(true);
 }
 const 日時の注記 = "最終更新日時は、画面の表示（年月日の区切り・時の桁）を「YYYY-MM-DD HH:MM」にそろえて比べた";
 

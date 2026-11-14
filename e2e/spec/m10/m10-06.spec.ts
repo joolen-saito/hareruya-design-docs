@@ -337,7 +337,10 @@ caseTest("IT-M10-06-014", async ({ page, step, expected }) => {
   });
   await step(6, async () => { await d.編集を開く(配送名.d014()); });
   await step(7, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行.some((r) => r.サイズ === "ABC"), `東京都の行（${行.map((r) => r.サイズ).join(" , ")}）にサイズ「ABC」の行がある`).toBe(false); });
+  await expected(async () => {
+    // 東京都の行のうち、サイズ「ABC」の行が無いこと。画面の東京都の行（ほかの都道府県の行ではなく）で確かめる
+    await expect.soft(d.送料の行の絞り込み("東京都", "ABC"), "東京都のサイズ「ABC」の送料の行").toHaveCount(0);
+  });
 });
 
 caseTest("IT-M10-06-015", async ({ page, step, expected }) => {
@@ -357,7 +360,7 @@ caseTest("IT-M10-06-015", async ({ page, step, expected }) => {
   });
   await step(5, async () => { await d.編集を開く(配送名.d015()); });
   await step(6, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行[0]?.送料, "東京都の送料").toBe("800"); });
+  await expected(async () => { await expect.soft(d.送料の行の絞り込み("東京都").first().locator(".display-label-fee"), "東京都の送料").toHaveText("800"); });
 });
 
 caseTest("IT-M10-06-016", async ({ page, step, expected }) => {
@@ -377,7 +380,7 @@ caseTest("IT-M10-06-016", async ({ page, step, expected }) => {
   });
   await step(5, async () => { await d.編集を開く(配送名.d016()); });
   await step(6, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行[0]?.送料, "東京都の送料").toBe("800"); });
+  await expected(async () => { await expect.soft(d.送料の行の絞り込み("東京都").first().locator(".display-label-fee"), "東京都の送料").toHaveText("800"); });
 });
 
 caseTest("IT-M10-06-017", async ({ page, step, expected }) => {
