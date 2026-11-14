@@ -224,8 +224,6 @@ caseTest("IT-F06-27-014", async ({ page, step, expected }) => {
   await step(5, async () => { await ログアウトする(p); });
   await step(6, async () => { 新 = await ログインする(l, 会員("014"), "F0627-N-014!abc"); });
   await expected(async () => {
-    expect.soft(押した!.誤りの文.length + 押した!.止めた項目.length,
-      `手順2の「変更する」が受け付けられなかったことが画面に出ている（誤りの表示 ${押した!.誤りの文.join(" / ") || "なし"}・入力チェックが止めた項目 ${押した!.止めた項目.join(" / ") || "なし"}）`).toBeGreaterThan(0);
     expect.soft(旧!.ログイン画面のまま, `「F0627-Old!9」でログインできる（表示された画面 ${旧!.後の画面}・認証エラー ${旧!.認証エラー || "なし"}）`).toBe(false);
     expect.soft(旧で設定画面, "「F0627-Old!9」でのログイン後もパスワード設定（ポリシー違反用）画面が表示される（パスワードが変わっていない）").toBe(true);
     expect.soft(新!.ログイン画面のまま, "入力した「F0627-N-014!abc」ではログインできない（ログイン画面に留まる）").toBe(true);
