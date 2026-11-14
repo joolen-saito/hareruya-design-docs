@@ -1,5 +1,5 @@
 /** F01-02 支店ECTOP のシードが使う、管理画面の操作（支店の編集管理者・商品のセールの設定・支店の在庫）。 */
-import { Page, expect } from "@playwright/test";
+import { Locator, Page, expect } from "@playwright/test";
 import { Account } from "../../lib/session";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
@@ -226,6 +226,7 @@ export async function 既存のカードを指定する(page: Page, 商品ID: st
   await modal.locator("#searchCardDetailModalButton").click();
   const rows = modal.locator("#searchCardDetailModalList tbody tr");
   let chosen = "";
+  let decide: Locator | null = null;
   for (let p = 1; p <= 15 && !chosen; p++) {
     await expect(rows.first(), `${what}: カード検索の結果（${p}ページ目）`).toBeVisible({ timeout: 60_000 });
     const texts = await rows.evaluateAll((ns) => ns.map((n) => ({ id: (n.querySelector("td")?.textContent ?? "").trim(), card: (n.querySelectorAll("td")[2]?.textContent ?? "").replace(/\s+/g, " ").trim() })));
@@ -234,10 +235,11 @@ export async function 既存のカードを指定する(page: Page, 商品ID: st
       chosen = `カード詳細ID ${texts[hit].id}「${texts[hit].card}」`;
       // 「決定」は、選んだカードの情報を読みに行く要求が返るとカード検索を閉じる。押したときに一覧の描き直しと重なると要求が出ず、
       // カード検索が開いたままになる（2026-11-11 F01-02-007）。要求が出なければ押し直す
-      const decide = rows.nth(hit).getByRole("button", { name: "決定", exact: true });
+      const d = rows.nth(hit).getByRole("button", { name: "決定", exact: true });
+      decide = d;
       for (let k = 0; k < 2; k++) {
         const sent = page.waitForResponse((r) => r.url().includes("/product/detail/search/id"), { timeout: 15_000 }).then(() => true, () => false);
-        await decide.click();
+        await d.click();
         if ((await sent) || !(await modal.isVisible())) break;
       }
       break;
@@ -249,6 +251,12 @@ export async function 既存のカードを指定する(page: Page, 商品ID: st
     await expect.poll(async () => (await rows.first().locator("td").first().textContent())?.trim() ?? "", { timeout: 60_000 }).not.toBe(firstId);
   }
   if (!chosen) throw new Error(`${what}: カード検索の結果に、Foil の印が${v.Foil ? "ある" : "無い"}カード詳細が見つからない（15ページまで）`);
+  // 決定の要求の応答に、開発環境のデバッグ表示のエラー画面（500）が続けて付くことがある（2026-11-14）。そのとき画面は応答を読めず、カード検索が閉じない。
+  // 利用者と同じく「決定」を押し直す（3回まで）。
+  for (let i = 0; i < 3 && decide; i++) {
+    if (await modal.waitFor({ state: "hidden", timeout: 15_000 }).then(() => true, () => false)) break;
+    await decide.click();
+  }
   await expect(modal, `${what}: カードを決定するとカード検索が閉じる`).toBeHidden({ timeout: 30_000 });
   for (const name of ['input[name="admin_product[name]"]', 'input[name="admin_product[name_en]"]']) {
     const field = form.locator(name);
