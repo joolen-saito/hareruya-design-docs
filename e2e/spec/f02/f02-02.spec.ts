@@ -411,8 +411,8 @@ caseTest("IT-F02-02-006", async (ctx) => {
     note(`候補リストの取得要求を ${遮断.止めた()} 回遮断した（取得要求は失敗で完了）`);
   });
   await ctx.expected(async () => {
-    expect.soft(遮断.止めた(), "候補リストの取得要求が送られた（遮断した回数）").toBeGreaterThan(0);
-    expect.soft(見えた, "商品検索の候補リストが表示されない").toBe(false);
+    expect.soft(遮断.止めた(), `候補リストの取得要求が送られた（遮断した回数 ${遮断.止めた()} 回）`).toBeGreaterThan(0);
+    expect.soft(!見えた, "商品検索の候補リストが表示されない").toBe(true);
     expect.soft((await n.候補の文()).length, "候補リストの項目の数").toBe(0);
   });
 });
