@@ -757,8 +757,8 @@ caseTest("IT-F07-04-031", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const DBの共通の支払番号 = DB.日程の申込の支払番号(a)[0] ?? "(DBに無い)";
     expect.soft(r.status, "申込登録の応答（HTTPの状態）").toBe(200);
-    expect.soft(String(r.json?.PaymentNo ?? ""), "応答に返された支払番号が、DBへ登録された共通の支払番号").toBe(DBの共通の支払番号);
-    expect.soft(DB.日程の申込の支払番号(b)[0], "日程A2の申込の支払番号も日程A1と同じ").toBe(DBの共通の支払番号);
+    expect.soft(DB.日程の申込の支払番号(a)[0] ?? "(DBに無い)", "日程A1の申込の支払番号（DB）が、応答に返された支払番号と同じ").toBe(String(r.json?.PaymentNo ?? ""));
+    expect.soft(DB.日程の申込の支払番号(b)[0], "日程A2の申込の支払番号（DB）も日程A1と同じ").toBe(DBの共通の支払番号);
     expect.soft(Number(r.json?.Amount), "応答に返された合計金額").toBe(1500);
   });
 });
