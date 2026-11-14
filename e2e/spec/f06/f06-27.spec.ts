@@ -16,14 +16,14 @@ import { mailOf, ポリシー違反のパスワード } from "../../seeds/f06-27
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 押した様子 = (r: 変更を押した結果) => `送信=${r.送った ? "送った" : "送られていない"}／画面の誤りの表示=${r.誤りの文.join(" / ") || "なし"}／ブラウザの入力チェックが止めた項目=${r.止めた項目.join(" / ") || "なし"}`;
 
-type ログインの結果 = { 後の画面: string; 認証エラー: string; ログイン画面のまま: boolean };
+type ログインの結果 = { 後の画面: string; 認証エラー: string; ログイン画面のまま: boolean; ログインが成立した: boolean };
 
 /** 本店のログイン画面を開いて入力し「ログイン」を押す。押したあとの画面とエラーを返す */
 async function ログインする(l: LoginPage, メール: string, パスワード: string): Promise<ログインの結果> {
   await l.ログイン画面を開く();
   await l.ログインする(メール, パスワード);
   const ログイン画面のまま = /\/mypage\/login\/?$/.test(l.path());
-  return { 後の画面: l.path(), 認証エラー: ログイン画面のまま ? await l.認証エラー() : "", ログイン画面のまま };
+  return { 後の画面: l.path(), 認証エラー: ログイン画面のまま ? await l.認証エラー() : "", ログイン画面のまま, ログインが成立した: !ログイン画面のまま };
 }
 
 async function ログアウトする(p: PolicyPage): Promise<void> {
@@ -59,7 +59,7 @@ caseTest("IT-F06-27-001", async ({ page, step, expected }) => {
   let r: ログインの結果 | undefined;
   await step(1, async () => { r = await ログインする(l, 会員("001"), ポリシー違反のパスワード); });
   await expected(async () => {
-    expect.soft(r!.ログイン画面のまま, `ログインが成立した（ログイン画面に留まらない。認証エラー: ${r!.認証エラー || "なし"}）`).toBe(false);
+    expect.soft(r!.ログインが成立した, `ログインが成立した（ログイン画面に留まらない。認証エラー: ${r!.認証エラー || "なし"}）`).toBe(true);
     expect.soft(await p.設定画面である(), "パスワード設定（ポリシー違反用）画面が表示されている").toBe(true);
     await expect.soft(p.フォーム, "パスワード設定（ポリシー違反用）画面の入力フォーム").toBeVisible();
   });
@@ -71,7 +71,7 @@ caseTest("IT-F06-27-002", async ({ page, step, expected, capture }) => {
   const 見た: { 開いたアドレス: string; 画面: string; 設定画面: boolean }[] = [];
   await step(1, async () => {
     const r = await ログインする(l, 会員("002"), ポリシー違反のパスワード);
-    expect(r.ログイン画面のまま, `ログインが成立する（認証エラー: ${r.認証エラー || "なし"}）`).toBe(false);
+    expect(r.ログインが成立した, `ログインが成立する（認証エラー: ${r.認証エラー || "なし"}）`).toBe(true);
   });
   await step(2, async () => {
     await p.マイページを開く();
@@ -129,7 +129,7 @@ caseTest("IT-F06-27-006", async ({ page, step, expected }) => {
   await step(3, async () => { await ログアウトする(p); });
   await step(4, async () => { r = await ログインする(l, 会員("006"), 新); });
   await expected(async () => {
-    expect.soft(r!.ログイン画面のまま, `変更後のパスワードでログインできる（ログイン画面に留まらない。表示された画面 ${r!.後の画面}）`).toBe(false);
+    expect.soft(r!.ログインが成立した, `変更後のパスワードでログインできる（ログイン画面に留まらない。表示された画面 ${r!.後の画面}）`).toBe(true);
     expect.soft(r!.認証エラー, "ログインエラーが表示されない").toBe("");
     expect.soft(await p.設定画面である(), "変更後はパスワード設定（ポリシー違反用）画面へ移らない").toBe(false);
   });
@@ -201,7 +201,7 @@ caseTest("IT-F06-27-009", async ({ page, step, expected }) => {
   await step(8, async () => { abd = await ログインする(l, 会員("009"), "F0627-N-009!abd"); });
   await expected(async () => {
     expect.soft(r.再送信?.送った, "戻ったフォームの「変更する」が送信された（再送信の操作をした）").toBe(true);
-    expect.soft(abc!.ログイン画面のまま, `「F0627-N-009!abc」でログインできる（表示された画面 ${abc!.後の画面}・認証エラー ${abc!.認証エラー || "なし"}）`).toBe(false);
+    expect.soft(abc!.ログインが成立した, `「F0627-N-009!abc」でログインできる（表示された画面 ${abc!.後の画面}・認証エラー ${abc!.認証エラー || "なし"}）`).toBe(true);
     expect.soft(abd!.ログイン画面のまま, "再送信で入力した「F0627-N-009!abd」ではログインできない（ログイン画面に留まる）").toBe(true);
     expect.soft(abd!.認証エラー, "「F0627-N-009!abd」でのログインに認証エラーが表示される").not.toBe("");
   });
@@ -224,7 +224,7 @@ caseTest("IT-F06-27-014", async ({ page, step, expected }) => {
   await step(5, async () => { await ログアウトする(p); });
   await step(6, async () => { 新 = await ログインする(l, 会員("014"), "F0627-N-014!abc"); });
   await expected(async () => {
-    expect.soft(旧!.ログイン画面のまま, `「F0627-Old!9」でログインできる（表示された画面 ${旧!.後の画面}・認証エラー ${旧!.認証エラー || "なし"}）`).toBe(false);
+    expect.soft(旧!.ログインが成立した, `「F0627-Old!9」でログインできる（表示された画面 ${旧!.後の画面}・認証エラー ${旧!.認証エラー || "なし"}）`).toBe(true);
     expect.soft(旧で設定画面, "「F0627-Old!9」でのログイン後もパスワード設定（ポリシー違反用）画面が表示される（パスワードが変わっていない）").toBe(true);
     expect.soft(新!.ログイン画面のまま, "入力した「F0627-N-014!abc」ではログインできない（ログイン画面に留まる）").toBe(true);
     expect.soft(新!.認証エラー, "「F0627-N-014!abc」でのログインに認証エラーが表示される").not.toBe("");
@@ -246,7 +246,7 @@ caseTest("IT-F06-27-015", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(押した!.誤りの文.length + 押した!.止めた項目.length,
       `手順2の「変更する」が受け付けられなかったことが画面に出ている（誤りの表示 ${押した!.誤りの文.join(" / ") || "なし"}・入力チェックが止めた項目 ${押した!.止めた項目.join(" / ") || "なし"}）`).toBeGreaterThan(0);
-    expect.soft(旧!.ログイン画面のまま, `「F0627-Old!9」でログインできる（表示された画面 ${旧!.後の画面}・認証エラー ${旧!.認証エラー || "なし"}）`).toBe(false);
+    expect.soft(旧!.ログインが成立した, `「F0627-Old!9」でログインできる（表示された画面 ${旧!.後の画面}・認証エラー ${旧!.認証エラー || "なし"}）`).toBe(true);
     expect.soft(await p.設定画面である(), "ログイン後にパスワード設定（ポリシー違反用）画面が表示される").toBe(true);
   });
 });
