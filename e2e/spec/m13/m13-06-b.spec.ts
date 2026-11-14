@@ -12,6 +12,7 @@ import { 申込の申込履歴の件数, 申込の申込状況 } from "../../db/
 import { EntryListPage, 結果の行 } from "../../pages/admin/m13_06_entry_list";
 import { BulkEditPage } from "../../pages/admin/m13_07_bulk_edit";
 import { M1306_ADMIN } from "../../seeds/m13-06";
+import { 読み替えた開催日 } from "../../seeds/m13-06";
 import { モーダル005, モーダル006の語, 晴屋031, 晴大会, 申込023, 申込日時062, 申込日時067 } from "../../seeds/m13-06-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -116,8 +117,9 @@ caseTest("IT-M13-06-023", async ({ page, notes, step, expected }) => {
       expect.soft(r?.プレイヤー欄 ?? "", `申込${x}のプレイヤー名、デッキ登録状況`).toContain(姓);
       expect.soft(r?.プレイヤー欄 ?? "", `申込${x}のデッキ登録状況`).toContain("デッキ未登録");
       expect.soft(r?.イベント欄 ?? "", `申込${x}のイベント名・店舗`).toContain(店舗);
-      expect.soft(r?.イベント欄 ?? "", `申込${x}の開催日`).toMatch(/\d{4}\/\d{2}\/\d{2}/);
-      expect.soft(r?.申込欄 ?? "", `申込${x}の申込日時`).toMatch(/\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}/);
+      expect.soft(r?.イベント欄 ?? "", `申込${x}の開催日`).toContain(ymd(読み替えた開催日(申込023.開催日(x))));
+      expect.soft(r?.申込欄 ?? "", `申込${x}の申込日時`).toContain(`${ymd(申込023.申込日時)} ${申込023.申込日時.slice(11)}`);
+      expect.soft((r?.申込欄.split("\n")[1] ?? "").trim(), `申込${x}の支払状況（申込済み）`).toBe("申込済み");
       expect.soft(r?.申込欄 ?? "", `申込${x}の支払番号`).toContain(申込023.支払番号(x));
     }
     expect.soft(b?.チェックあり, "新宿店の申込Bのチェックボックス").toBe(true);
