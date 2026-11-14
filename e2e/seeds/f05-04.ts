@@ -71,6 +71,8 @@ export type F0504の商品 = {
   規格: Record<string, string>;
   /** 規格に選んだ代表画像のファイル名（画面が付け直したもの） */
   画像: Record<string, string>;
+  /** 登録したカードのカードID（呼び名を控える側が使う） */
+  カードID?: string;
 };
 const built = new Map<string, F0504の商品>();
 
@@ -201,7 +203,7 @@ export async function カード商品を作る(
     const 規格: Record<string, string> = {};
     for (const r of rows) 規格[`${r.言語 === "日本語" ? "JP" : r.言語 === "英語" ? "EN" : r.言語}-${r.状態}`] = r.商品規格ID;
     EXの名前でも引けるようにする(規格);
-    out = { 商品ID: productId, 規格, 画像: Object.fromEntries(imageFileOf) };
+    out = { 商品ID: productId, 規格, 画像: Object.fromEntries(imageFileOf), カードID: cardId };
   });
   built.set(def.名, out!);
   if (呼び名を控える) noteLabels(seedId, notes, { 商品: [out!.商品ID], カード: [cardId] });
