@@ -409,7 +409,10 @@ async function グッズを作る(browser: Browser, seedId: string, defs: グッ
     if (extra.カテゴリID) for (const p of out) await 商品を登録する(page, p.productId, { カテゴリID: extra.カテゴリID }, `${seedId}: 商品登録編集`, issue);
     return out;
   });
-  if (a.在庫) await 入庫して承認する(browser, made.map((p) => ({ 商品コード: p.classes[0].商品コード, 数: a.在庫! })), seedId, issue);
+  if (a.在庫) {
+    await 入庫して承認する(browser, made.map((p) => ({ 商品コード: p.classes[0].商品コード, 数: a.在庫! })), seedId, issue);
+    issue(`シード作成時の問題: 商品 ${made.length} 件の本店EC在庫を ${a.在庫} にした（入庫の承認。在庫が必要なケースの前提。最近チェックした商品の欄はアプリが在庫のある商品だけを出す）`);
+  }
   return made;
 }
 
@@ -425,7 +428,8 @@ defineGoodsSeed("S-F03-02-SUPPLY", [{ code: "F0302-SUPPLY", name: "結合試験�
 defineGoodsSeed("S-F03-02-HISTORY", Array.from({ length: 19 }, (_, i) => {
   const nn = String(i + 1).padStart(2, "0");
   return { code: `F0302-HISTORY-${nn}`, name: `履歴商品${nn}` };
-}));
+}), { 在庫: 1 });
+// 最近チェックした商品の欄は、アプリが本店EC在庫のある商品だけを描く（在庫0の履歴商品は欄に出ない）ので、履歴商品に本店EC在庫1を入れる（正本は在庫を指定していない）
 defineGoodsSeed("S-F03-02-CRUMB-SUPPLY-079", [{ code: "F0302-079-C", name: "パンくずサプライ F0302-079-A" }], { 在庫: 5, before: (page) => 三階層(page, "S-F03-02-CRUMB-SUPPLY-079", "079") });
 defineGoodsSeed("S-F03-02-LANGSUPPLY-111", [{ code: "F0302-111-C", name: "言語非表示サプライ F0302-111-A" }], { 在庫: 5 });
 defineGoodsSeed("S-F03-02-CBSUPHIGH-124", [{ code: "F0302-CB124-C", name: "高額サプライ F0302-CB124-A", 支店: "公開" }], { 在庫: 5, 高額商品コード: "F0302-CB124-HC" });
