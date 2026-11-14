@@ -11,7 +11,7 @@
  */
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
-import { 在庫承認の最大ID } from "../../db/f03_08";
+import { 在庫承認の最大ID, 商品コードの未承認の在庫編集の行ID } from "../../db/f03_08";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { CategoryPage } from "./category";
@@ -23,7 +23,7 @@ import { downloadedBytes } from "./m03_21_shelf_number";
 import { classRowsFromProductEdit, 商品規格の行 } from "./m03_23_seed_products";
 import { 登録済みの割引率ID } from "./f05_04_products";
 import { ProductSearchPage } from "./product_search";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
+import { approveAndSettle, loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
 
 export type Issue = (m: string) => void;
 
@@ -368,10 +368,13 @@ export async function 入庫して承認する(browser: Browser, items: { 商品
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const list = new StockApprovalListPage(page);
     await list.open(shop);
-    const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registeredBy && r.shop.startsWith(shop)
-      && r.changeType.endsWith("入庫/その他") && Number(r.id) > baseline);
+    // 登録者（E2E の決まった管理者）は、並行して動く別の流しのシードと同じ。自分が登録した商品コードの行をDBで引いて、その行だけを承認する
+    // （登録者・店舗・区分で絞ると、別の流しの行が混じり「未承認の行が 3 件（1 件のはず）」で止まった。2026-11-14 F03-02-115）
+    const mine = new Set(商品コードの未承認の在庫編集の行ID(items.map((i) => i.商品コード), baseline));
+    const rows = (await list.rowValues()).filter((r) => mine.has(r.id) && r.status === "未承認" && r.registrant === registeredBy && r.shop.startsWith(shop)
+      && r.changeType.endsWith("入庫/その他"));
     if (rows.length !== items.length) throw new Error(`${what}: 在庫編集の未承認の行が ${rows.length} 件（${items.length} 件のはず）`);
-    await list.approve(rows.map((r) => r.id), `${what}: 在庫編集の一括承認（${items.length}件）`, issue);
+    await approveAndSettle(list,rows.map((r) => r.id), `${what}: 在庫編集の一括承認（${items.length}件）`, issue);
     for (const it of items) {
       const after = await searchStockByCode(page, { 商品コード: it.商品コード, 店舗: shop, 在庫区分: "EC-CUBE" });
       const n = await stockInRow(after.row(it.商品コード, shop, "EC-CUBE"));
