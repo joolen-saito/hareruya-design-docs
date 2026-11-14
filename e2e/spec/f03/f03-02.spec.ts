@@ -166,6 +166,9 @@ caseTest("IT-F03-02-021", async ({ page, notes, step, expected }) => {
     await 開いて確かめる(d, 店.本店, notes.get("〔商品ID-F0302-共有-HIGH〕"), "高額商品コード付きカード");
     行数 = await d.価格表の行.count();
     note(`価格・在庫の表の行: ${JSON.stringify(await d.行の文())}`);
+    // 行ごとの様子（高額商品コードを付けたのは良品規格だけ。入荷通知/通知待ちの操作部が、どの行に出ているか）
+    const 行別 = await d.価格表の行.evaluateAll((trs) => trs.map((tr) => `${(tr.querySelector("td.p-hareruya-product-detail__col-status")?.textContent ?? "").replace(/\s+/g, " ").trim()}: 操作部${tr.querySelector("button[data-productclass]") ? "あり" : "なし"}`));
+    note(`入荷通知/通知待ちの操作部の行ごとの様子: ${行別.join(" / ")}`);
   });
   await expected(async () => {
     expect.soft(行数, "価格・在庫の表に規格の行が表示されている（表示されたうえで数える）").toBeGreaterThan(0);
