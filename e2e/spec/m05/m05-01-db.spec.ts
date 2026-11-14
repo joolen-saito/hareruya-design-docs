@@ -377,11 +377,14 @@ caseTest("IT-M05-01-015", async ({ page, step, expected }) => {
   await step(1, async () => { await p.open(); await p.orderNumber.fill(号("M0501-PAGE-015")); });
   await step(2, async () => { await p.clickSearch(); });
   await step(3, async () => { await p.selectPageCount("10件"); });
-  await step(4, async () => { first = await p.shownOrderNumbers(); });
+  await step(4, async () => {
+    first = await p.shownOrderNumbers();
+    // 1ページ目の件数は、1ページ目を写す手順4の画像に付ける（期待結果の画像は2ページ目）
+    expect.soft(first.length, "1ページ目の受注の数").toBe(10);
+  });
   await step(5, async () => { await p.goToPage(2); second = await p.shownOrderNumbers(); current = await p.currentPage(); });
   await expected(async () => {
     expect.soft(current, "遷移した後のページ").toBe(2);
-    expect.soft(first.length, "1ページ目の受注の数").toBe(10);
     expect.soft(second.length, "2ページ目の受注の数").toBe(1);
     expect.soft([...first, ...second].sort(), "2ページを通して M0501-PAGE-015-01〜11 が重複・欠落なく1回ずつ表示される").toEqual([...all].sort());
   });
@@ -445,14 +448,18 @@ caseTest("IT-M05-01-032", async ({ page, step, expected }) => {
   });
   await step(5, async () => {
     const path = dl ? await (dl as Download).path() : null;
-    body = path ? readFileSync(path).toString("latin1") : "";
-    note(`ダウンロードしたCSVの行数: ${body.split(/\r?\n/).filter(Boolean).length}（見出しを含む）`);
+    // 送り状CSVは UTF-8（先頭に BOM）。文字化けしないよう UTF-8 で読み、BOM を除く
+    body = path ? readFileSync(path).toString("utf-8").replace(/^\uFEFF/, "") : "";
+    const 行 = body.split(/\r?\n/).filter(Boolean);
+    note(`ダウンロードしたCSVの行数: ${行.length}（見出しを含む）。データの行に載った注文番号: ${[a, b, c].filter((n) => 行.slice(1).some((l) => l.includes(n))).join("、") || "なし"}`);
   });
   await expected(async () => {
     expect(dl !== null, "送り状CSVがダウンロードされた").toBe(true);
-    expect.soft(body, `CSVの出力対象に M0501-CSV-032-A（${a}）が含まれる`).toContain(a);
-    expect.soft(body, `CSVの出力対象に M0501-CSV-032-C（${c}）が含まれる`).toContain(c);
-    expect.soft(body, `CSVの出力対象に選ばなかった M0501-CSV-032-B（${b}）は含まれない`).not.toContain(b);
+    // データの行（見出しを除く）に載った受注の注文番号（選んだ A・C と、選ばなかった B のうち）
+    const 載った注文番号 = [a, b, c].filter((n) => body.split(/\r?\n/).filter(Boolean).slice(1).some((l) => l.includes(n)));
+    expect.soft(載った注文番号, `CSVの出力対象に M0501-CSV-032-A（${a}）が含まれる`).toContain(a);
+    expect.soft(載った注文番号, `CSVの出力対象に M0501-CSV-032-C（${c}）が含まれる`).toContain(c);
+    expect.soft(載った注文番号, `CSVの出力対象に選ばなかった M0501-CSV-032-B（${b}）は含まれない`).not.toContain(b);
   });
 });
 
