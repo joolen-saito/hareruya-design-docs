@@ -14,6 +14,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { SETUP_ADMIN } from "../config/env";
 import { ensureM1202Store } from "../pages/admin/m12_02_stores";
+import { ensureM1201Store } from "../pages/admin/m12_01_stores";
 import { 月次を足す, 日次を足す, 店舗を控える, 集計の値 } from "../db/m12_01";
 import { ensureAnalysisAdmin } from "./m12-common";
 
@@ -23,8 +24,15 @@ defineSeed("S-M12-02-ADM", async ({ browser }) => {
   await ensureAnalysisAdmin(browser, { 名前: "M12-02試験管理者", account: M1202_ADMIN, メール: "m1202_admin@example.test" });
 });
 
-defineSeed("S-M12-02-ROOT", async ({ seed }) => {
-  reportSeedIssue(seed.シードID, "読み替え: 通販集計の基準店舗は共有の設定（全員が使う1件）なので、書き換えない。このシードは何もしない（基準店舗用の店舗も作らない）。"
+defineSeed("S-M12-02-ROOT", async ({ browser, seed, notes }) => {
+  // シード表は店舗「M12-02通販基準店」（表示順900・売上集計の検索項目は表示しない）を店舗登録画面で作り、店舗IDを控えると定める。
+  // 店舗は実行の印つきで新しく作る（足すだけ）。通販集計の基準店舗の指定（共有の設定）は書き換えない
+  const s = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return ensureM1201Store(page, { 名前: "M12-02通販基準店", 表示順: 900, 公開: "公開", 開店: "開店", 売上集計: "表示しない", カナ: "ツウハンキジュンテン", 英語: "Mailorder Base" }, (m) => reportSeedIssue(seed.シードID, m));
+  });
+  notes.set("〔店舗ID-M1202-共有〕", s.id);
+  reportSeedIssue(seed.シードID, "読み替え: 通販集計の基準店舗の指定は共有の設定（全員が使う1件）なので、書き換えない（店舗は印つきで新しく作って店舗IDだけ控えた）。"
     + "このシードを使うケースのうち、実装したものは集計対象(通販)をチェックOFFにして印つきの店舗だけを集計するので、基準店舗の設定に依存しない");
 });
 

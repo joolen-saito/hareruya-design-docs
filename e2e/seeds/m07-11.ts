@@ -38,12 +38,18 @@ import { 会員のパスワード, 会員を用意する } from "./m07-03-b";
 import { 試験管理者を用意する } from "./m07-common";
 import { 買取状況をDBで設定する, 状況の履歴をDBで入れ替える } from "./m07-db-prep";
 import { 実在庫の数量を設定する, 査定担当者を設定する } from "../db/m07_10";
+import { メンバーID } from "../db/m03_30_x";
 import { 実在庫履歴の前後を設定する } from "../db/m07_11";
 
 export const M0711_ADMIN: Account = { loginId: "m0711_admin", password: "Passw0rd!M0711" };
 
-defineSeed("S-M07-11-ADM", async ({ browser }) => {
+defineSeed("S-M07-11-ADM", async ({ browser, notes, seed }) => {
   await 試験管理者を用意する(browser, M0711_ADMIN, "M07-11試験管理者");
+  // 管理者IDは画面が振る番号のまま（シード表の「アドレス欄の番号を控える」に当たる）。メンバー管理で作った管理者の番号をDBの参照で控える
+  const id = メンバーID(M0711_ADMIN.loginId);
+  if (!id) throw new Error("M07-11試験管理者のメンバーが、ログインID m0711_admin で見つからない");
+  notes.set("〔管理者ID-M0711-共有〕", id);
+  reportSeedIssue(seed.シードID, "管理者IDは画面が振る番号のまま。権限は「システム管理者」（買取管理を操作できる）");
 });
 
 // ---------------------------------------------------------------------------
