@@ -117,8 +117,17 @@ export class SpNavPage {
     return this.押して移った先(l, 何, true);
   }
 
+  /**
+   * 画面下部のリンクを、利用者と同じ押し方（指で画面の押す位置をタップ）で押す。押す位置を別の要素が覆っていれば、
+   * 何が覆っているかを注記に残し、その位置のタップが実際に届いた先のとおりに進む（リンクへ直接クリックを送らない）。
+   * 覆われていて画面が移らなければ、「押しても画面が移らない」で止まる（アプリ側の重なり）。
+   */
+  async 下部のリンクを利用者と同じ押し方で押して移った先(l: Locator, 何: string): Promise<移った先> {
+    return this.押して移った先(l, 何, "タップ");
+  }
+
   /** リンクを押し、同じタブで移ったか新しいタブが開いたかを見て、移った先を返す */
-  async 押して移った先(l: Locator, 何: string, 重なりなら直接送る = false): Promise<移った先> {
+  async 押して移った先(l: Locator, 何: string, 重なりなら直接送る: boolean | "タップ" = false): Promise<移った先> {
     await expect(l, `${何}（押す前）`).toHaveCount(1, { timeout: T });
     await l.scrollIntoViewIfNeeded({ timeout: T });
     const ctx = this.page.context();
@@ -132,6 +141,29 @@ export class SpNavPage {
       const navP = this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }).then((r) => ({ res: r }), () => null);
       if (!重なりなら直接送る) {
         await l.click({ timeout: T });
+      } else if (重なりなら直接送る === "タップ") {
+        try {
+          await l.click({ timeout: 10_000 });
+        } catch (e) {
+          if (!/intercepts pointer events/.test(String(e))) throw e;
+          const 覆い = await l.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            const x = r.left + r.width / 2, y = r.top + r.height / 2;
+            const top = document.elementFromPoint(x, y);
+            const 鎖: string[] = [];
+            for (let n: Element | null = top; n && n !== document.documentElement && 鎖.length < 6; n = n.parentElement) {
+              const cs = getComputedStyle(n);
+              鎖.push(`${n.tagName.toLowerCase()}${n.className ? "." + String(n.className).trim().split(/\s+/).join(".") : ""}(position:${cs.position}, z-index:${cs.zIndex})`);
+            }
+            const nav = getComputedStyle(el.closest("nav") ?? el);
+            return { x: Math.round(x), y: Math.round(y), 鎖, ナビ: `position:${nav.position}, z-index:${nav.zIndex}`, 画面: window.innerWidth, 本文: document.documentElement.scrollWidth, 覆われている: !!top && !el.contains(top) };
+          }).catch(() => null);
+          test.info().annotations.push({
+            type: "押す位置を覆う要素",
+            description: `「${何}」の押す位置（${覆い?.x}, ${覆い?.y}）の一番上にある要素: ${覆い?.鎖.join(" > ") ?? "不明"}。下部のナビ: ${覆い?.ナビ ?? "不明"}。画面の横幅 ${覆い?.画面 ?? "不明"}px・本文の横幅 ${覆い?.本文 ?? "不明"}px。利用者と同じ指のタップで押した`,
+          });
+          await this.page.touchscreen.tap(覆い?.x ?? 0, 覆い?.y ?? 0);
+        }
       } else {
         try {
           await l.click({ timeout: 10_000 });
