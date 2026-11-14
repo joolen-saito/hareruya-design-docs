@@ -686,7 +686,12 @@ export function originOf(stack: string | undefined, message?: string): { origin?
           if (k < parts.length) {
             const prop = parts[k];
             const pm = r.text.match(new RegExp(`(?<![\\p{L}\\p{N}_$])${prop.replace(/\$/g, "\\$")}\\s*:\\s*([^,}]{1,300})`, "u"));
-            if (pm) { texts.push(pm[1]); next.push(pm[1]); const at = r.at + (pm.index ?? 0); sites.push({ file: site.file, from: lineAt(at), to: lineAt(at + pm[0].length) }); }
+            if (pm) {
+              texts.push(pm[1]); next.push(pm[1]); const at = r.at + (pm.index ?? 0); sites.push({ file: site.file, from: lineAt(at), to: lineAt(at + pm[0].length) });
+              // 値を作った項目が分かったら、オブジェクト全体（ほかの項目の DB の照会など）は出どころの手がかりにしない。
+              // URL の確かめに「DB で確認」と書いていた（2026-11-14 の IT-F03-07-025・026: 同じオブジェクトの別の項目が DB の件数）
+              break;
+            }
           }
           texts.push(r.text); next.push(r.text);
           sites.push({ file: site.file, from: lineAt(r.at), to: lineAt(r.at + r.text.length) });
@@ -722,5 +727,7 @@ export function originOf(stack: string | undefined, message?: string): { origin?
     if (imp) { const sub = infoOf(imp.file); const b = sub?.chunks.get(imp.orig); if (b) bodies.push(b); }
   }
   const readCalls = [...new Set(bodies.flatMap((b) => Array.from(b.matchAll(READ_CALL_RE), (m) => m[1])))];
+  // 呼んでいる関数（pathOf など）の中で画面のアドレスを読んでいるときは、アドレスの確かめ
+  if (!readCalls.length && bodies.slice(1).some((b) => /\.url\(\)|location\.(href|pathname)/.test(b))) return { origin: "URL", expr: fa.arg, readCalls, sites };
   return { expr: fa.arg, readCalls, sites };
 }
