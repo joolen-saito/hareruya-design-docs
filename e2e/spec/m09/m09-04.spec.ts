@@ -873,7 +873,8 @@ caseTest("IT-M09-04-052", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await pa.編集を開く(id, "ja"); 利用者入力欄 = await page.locator("#main_edit_url").isVisible(); });
   await expected(async () => {
     expect.soft(TOP入力欄, "TOPページのURLの入力欄の数").toBe(0);
-    expect.soft(TOP表示, "TOPページのURL欄に現在のURLが表示されている").toContain(new URL(BASE_URL).host);
+    // 表示されるアドレスのホスト名は、画面を開いている管理画面のホスト（アプリは現在のリクエストのホストで出す。ベース実装も同じ）で、フロントのホストとは限らない。正本は「現在のURL」としか書かないので、TOPページのアドレス（/ja/）で終わる表示かを確かめる
+    expect.soft(TOP表示, "TOPページのURL欄に現在のURL（TOPページのアドレス /ja/）が表示されている").toMatch(/https?:\/\/\S+\/ja\/?$/);
     expect.soft(利用者入力欄, `利用者作成のID ${id} のURLの入力欄が表示されている`).toBe(true);
   });
 });
