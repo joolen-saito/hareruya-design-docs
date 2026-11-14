@@ -455,6 +455,9 @@ caseTest("IT-M05-01-030", async ({ page, notes, step, expected }) => {
     state = 受注の状態(await p.rowOrderId(no));
   });
   await expected(async () => {
+    // 画像の一覧が印刷の前のまま（対応状況「注文受領」）だと DB の値と食い違って見えるので、検索し直した一覧を撮る（手順の外の操作。合否は DB の値で見る）
+    await p.clickSearch();
+    note("期待結果の画像は、印刷のあとの対応状況が一覧に出るよう、同じ条件で検索し直してから撮った（手順の外の操作）");
     const s = state as ReturnType<typeof 受注の状態> | null;
     expect.soft(s?.対応状況, "対応状況").toBe("ピック中");
     expect.soft(s?.ブラウザ印刷フラグ, "ブラウザ印刷フラグ（ON）").toBe("true");
