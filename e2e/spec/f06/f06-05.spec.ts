@@ -354,7 +354,7 @@ function 表示ケース(a: 表示の期待) {
     };
     await step(1, async () => {
       await p.ログインする(m.メール, m.パスワード);
-      expect(await p.ログイン画面である(), `会員 ${m.メール} でログインできた（ログイン画面のままではない）`).toBe(false);
+      expect(!(await p.ログイン画面である()), `会員 ${m.メール} でログインできた（ログイン画面のままではない）`).toBe(true);
     });
     await step(2, async () => { await p.開く(); v.マイページ = await p.マイページである(); });
     await step(3, async () => {

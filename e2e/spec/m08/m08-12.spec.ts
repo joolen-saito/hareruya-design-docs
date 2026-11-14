@@ -554,7 +554,7 @@ caseTest("IT-M08-12-046", async ({ page, step, expected, capture }) => {
   await step(1, async () => {
     await l.ログイン画面を開く(); await l.ログインする(mailOf(m.前半), m.pw);
     // ログインできずにログイン画面へ戻されても「システムエラーが出ない」は成り立つので、ログインできたことを確かめる
-    expect(await l.ログイン画面である(), "会員でログインできた（ログイン画面のままでない）").toBe(false);
+    expect(!(await l.ログイン画面である()), "会員でログインできた（ログイン画面のままでない）").toBe(true);
   });
   for (let i = 0; i < 画面.length; i++) await step(i + 2, async () => {
     if (i === 0) note("注文の手続きが無い状態で開くため、対象画面そのものは表示されず別の画面へ移ることがある。判定は、システムエラーが出ないことと、利用制限のエラー画面（HTTP 403）でないことで行った");

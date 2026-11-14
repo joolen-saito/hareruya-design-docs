@@ -414,7 +414,7 @@ caseTest("IT-F06-03-031", async ({ page, step, expected }) => {
     成立.push(!(await l.ログイン画面である()));
   });
   await expected(async () => {
-    expect.soft(成立[0], `ログイン不可開始から29分経過時はログイン画面に留まる（表示された認証エラー: ${二十九分のエラー || エラーなし文}）`).toBe(false);
+    expect.soft(成立[0] === false, `ログイン不可開始から29分経過時はログイン画面に留まる（表示された認証エラー: ${二十九分のエラー || エラーなし文}）`).toBe(true);
     expect.soft(成立[1], `ログイン不可開始から30分経過後は認証が成立する（実際 ${l.path()}）`).toBe(true);
   });
 });
