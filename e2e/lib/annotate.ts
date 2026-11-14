@@ -344,7 +344,10 @@ function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, v
       return `DB で確認${fn || cond ? `：${fn ? `${fn}の照会` : "照会"}${cond}` : ""}${got}`;
     }
     case "メール": return `メールで確認${fn ? `：${fn}` : ""}${got}`;
-    case "Cookie": case "HTTP の応答": case "ダウンロードしたファイル": return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認${got}`;
+    // ダウンロードが始まったか（真偽）の確かめは、ファイルの中身を見ていない。「ダウンロードしたファイルで確認」と書かない（2026-11-14 IT-M05-01-033 の「ダウンロードされないこと」）
+    case "ダウンロードしたファイル": if (typeof value === "boolean") return `ダウンロードが始まったかで確認${ok ? (value ? " → 始まった" : " → 始まらなかった") : got}`;
+      return `${o.origin}で確認${got}`;
+    case "Cookie": case "HTTP の応答": return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認${got}`;
     case "URL": return `URL で確認（開いていた画面：${urlText(safe(() => mainPage?.url()))}）`;
     case undefined: return undefined;
     default: return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認`;
