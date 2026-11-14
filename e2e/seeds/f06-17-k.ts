@@ -54,6 +54,7 @@ import {
 import { アーキタイプを登録する, カード名リストを作成する } from "../pages/admin/f09_01_setup";
 import { カードを登録する } from "../pages/admin/m14_card";
 import { デッキ一覧 } from "../pages/admin/m15_deck";
+import { findFormat } from "../pages/admin/m14_card";
 import { ensureMember, findMemberId } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
@@ -113,6 +114,18 @@ export function 大会(key: string): 作った大会 {
 
 const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, account: Account = SETUP_ADMIN) =>
   withAdminSession(browser, account, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
+
+/**
+ * スタンダード試験に属するアーキタイプ「F0617-スタンダード試験」が無ければ登録する（あれば使う）。管理画面のデッキの登録・更新はアーキタイプが必須で、
+ * 共有のフォーマット「スタンダード試験」にはアーキタイプが無い（登録は新しい名前の追加だけで、既存のフォーマット・アーキタイプは書き換えない）。
+ */
+async function アーキタイプを用意する(page: Page, seedId: string): Promise<void> {
+  const フォーマットID = await findFormat(page, 形式.A.名日);
+  if (!フォーマットID) throw new Error(`${seedId}: フォーマット「${形式.A.名日}」が無い（共有の参照シードが作るはず）`);
+  if ((await フォーマットのアーキタイプ(page, フォーマットID)).includes(アーキタイプ名)) return;
+  const id = await アーキタイプを登録する(page, { 名: アーキタイプ名, フォーマット: 形式.A.名日 }, (x) => reportSeedIssue(seedId, x));
+  reportSeedIssue(seedId, `フォーマット「${形式.A.名日}」にアーキタイプ「${アーキタイプ名}」（ID ${id}）が無かったので登録した（デッキの登録・更新でアーキタイプが必須のため）`);
+}
 
 /** カード一覧で名前を検索し、ちょうどその名前のカードIDを返す（1件でなければ止める） */
 async function カードIDを読む(page: Page, seedId: string, 名: string): Promise<string> {
@@ -260,6 +273,7 @@ defineCaseSeed("S-F06-17-CASE-005", "005", {
     await 管理画面(ctx.browser, async (page) => {
       const ids = await 日程のデッキを検索する(page, ctx.大会!.イベント詳細ID);
       if (ids.length !== 1 || ids[0] !== id) throw new Error(`${ctx.seedId}: デッキ一覧でイベント詳細ID ${ctx.大会!.イベント詳細ID} のデッキが提出したデッキ ${id} の1件だけでない（${ids.join("、")}）`);
+      await アーキタイプを用意する(page, ctx.seedId);
       await デッキを更新する(page, id, { 空のときのアーキタイプ: アーキタイプ名 }, (x) => reportSeedIssue(ctx.seedId, x));
     }, F0617_ADMIN);
     const 編集者 = await 管理画面(ctx.browser, async (page) => {
@@ -305,9 +319,12 @@ defineCaseSeed("S-F06-17-CASE-026", "026", {
 defineCaseSeed("S-F06-17-CASE-028", "028", {
   大会: null,
   あと: async ({ browser, notes, seedId, 会員: m }) => {
-    const id = await 管理画面(browser, (page) => イベントなしの大会デッキを登録する(page, {
-      フォーマット: 形式.A.名日, アーキタイプ: アーキタイプ名, 公開状態: "非公開", 検索語: m!.名, 選手ID: m!.選手ID, メイン: `1 ${カード.通常A.名日}`,
-    }, (x) => reportSeedIssue(seedId, x)));
+    const id = await 管理画面(browser, async (page) => {
+      await アーキタイプを用意する(page, seedId);
+      return イベントなしの大会デッキを登録する(page, {
+        フォーマット: 形式.A.名日, アーキタイプ: アーキタイプ名, 公開状態: "非公開", 検索語: m!.名, 選手ID: m!.選手ID, メイン: `1 ${カード.通常A.名日}`,
+      }, (x) => reportSeedIssue(seedId, x));
+    });
     notes.set("〔デッキID-F0617-028〕", id);
     デッキ一覧の控え.set("028", id);
     reportSeedIssue(seedId, `デッキタイプ「event」（大会のデッキ種別）・イベントなしで登録した。公開状態の「非表示」は選択肢に無いので「非公開」、アーキタイプ（必須）は「${アーキタイプ名}」を選んだ`);
@@ -326,6 +343,7 @@ function CB上書き(n: string) {
     await 管理画面(ctx.browser, async (page) => {
       const ids = await 日程のデッキを検索する(page, ctx.大会!.イベント詳細ID);
       if (ids.length !== 1 || ids[0] !== id) throw new Error(`${ctx.seedId}: デッキ一覧でイベント詳細ID ${ctx.大会!.イベント詳細ID} のデッキが提出したデッキ ${id} の1件だけでない（${ids.join("、")}）`);
+      await アーキタイプを用意する(page, ctx.seedId);
       await デッキを更新する(page, id, { プレイヤー名: `F0617-CB${n}-KEEP`, 空のときのアーキタイプ: アーキタイプ名 }, (x) => reportSeedIssue(ctx.seedId, x));
     }, F0617_ADMIN);
   };
