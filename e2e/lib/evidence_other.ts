@@ -184,3 +184,44 @@ export async function ダウンロードしたCSVの内容を撮る(p: Page, 行
     await p.evaluate(() => document.getElementById("e2e-csv-note")?.remove()).catch(() => undefined);
   }
 }
+
+
+/**
+ * DB で読み取った値（照会の説明と、項目ごとの値）を、画面の上に「注記の枠」として載せて撮り、すぐ外す（足した部品）。
+ * アプリの画面ではない（試験が DB から読み取った値）ことを枠の見出しに明記する。画面の他の要素・値は変えない。
+ * 撮れても撮れなくても合否は変えない。
+ */
+export async function DBで読み取った値を撮る(p: Page, 照会: string, 行: string[][], 場面: string): Promise<void> {
+  if (MODE === "off" || p.isClosed()) return;
+  const ok = await p.evaluate(({ 照会, 行 }) => {
+    const box = document.createElement("div");
+    box.id = "e2e-db-note";
+    box.setAttribute("style", "all:initial;display:block;margin:8px;padding:8px 12px;border:3px solid #c00;background:#fff;color:#000;font:13px/1.5 sans-serif;overflow:auto;position:relative;z-index:2147483647;");
+    const h = document.createElement("div");
+    h.setAttribute("style", "font-weight:bold;color:#c00;margin-bottom:4px;");
+    h.textContent = `【試験が DB から読み取った値。アプリの画面ではありません】照会：${照会}`;
+    box.appendChild(h);
+    const t = document.createElement("table");
+    t.setAttribute("style", "border-collapse:collapse;");
+    行.forEach((r, i) => {
+      const tr = document.createElement("tr");
+      r.forEach((c) => {
+        const td = document.createElement(i === 0 ? "th" : "td");
+        td.setAttribute("style", "border:1px solid #888;padding:2px 8px;text-align:left;" + (i === 0 ? "background:#eee;" : ""));
+        td.textContent = c;
+        tr.appendChild(td);
+      });
+      t.appendChild(tr);
+    });
+    box.appendChild(t);
+    document.body.insertBefore(box, document.body.firstChild);
+    window.scrollTo(0, 0);
+    return true;
+  }, { 照会, 行 }).catch(() => false);
+  if (!ok) return;
+  try {
+    await 別のブラウザの画面を撮る(p, 場面);
+  } finally {
+    await p.evaluate(() => document.getElementById("e2e-db-note")?.remove()).catch(() => undefined);
+  }
+}
