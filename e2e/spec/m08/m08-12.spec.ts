@@ -249,6 +249,7 @@ caseTest("IT-M08-12-003", async ({ page, notes, step, expected }) => {
     expect.soft(await g.percentage.inputValue(), "ポイント還元率が空").toBe("");
     expect.soft(await g.shopFront.isChecked(), "店内注文専用アカウントが未選択").toBe(false);
     expect.soft(await g.branchFront.isChecked(), "支店店内注文専用アカウントが未選択").toBe(false);
+    await expect.soft(g.支払方法の欄, "支払方法の欄（すべての支払方法のチェック欄）が見えている").toBeVisible();
     expect.soft(await g.選択中の支払方法ID(), "支払方法がすべて未選択").toEqual([]);
   });
 });

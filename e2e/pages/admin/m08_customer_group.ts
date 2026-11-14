@@ -112,6 +112,9 @@ export class M08CustomerGroupPage {
   }
 
 
+  /** 支払方法の欄全体（チェックボックスの並び。印を付けるため） */
+  get 支払方法の欄(): Locator { return this.page.locator("#admin_customer_group_Payments"); }
+
   /** 支払方法のチェックボックス（画面の並びのまま）。id は値、名前はラベル */
   async 支払方法の選択肢(): Promise<{ id: string; 名前: string; 選択: boolean }[]> {
     return this.page.locator('input[name="admin_customer_group[Payments][]"]').evaluateAll((els) =>
