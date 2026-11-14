@@ -365,6 +365,6 @@ caseTest("IT-M07-01-084", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const r = (await l.行()).find((x) => x.番号 === String(Number(番号)));
     expect.soft(r !== undefined, "検索結果に買取番号の行がある").toBe(true);
-    expect.soft(r?.取り消し注記 ?? true, "行にキャンセルを含む旨が表示されない").toBe(false);
+    expect.soft((r?.取り消し注記 ?? true) === false, "行にキャンセルを含む旨が表示されない").toBe(true);
   });
 });

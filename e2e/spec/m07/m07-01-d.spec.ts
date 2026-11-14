@@ -64,7 +64,7 @@ function 商品到着日(n: string, 端: "from" | "to", 日: string, 表示: str
       note(共有の環境);
       note(`1ページ目の行 ${rows.length} 件。該当件数 ${await l.該当件数()}`);
       for (const x of 表示) expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示される`).toBe(true);
-      for (const x of 出ない) expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示されない`).toBe(false);
+      for (const x of 出ない) expect.soft(!rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示されない`).toBe(true);
       一ページ目で見てよい(rows, 出ない.map((x) => notes.get(ラベル(x))), await l.該当件数());
     });
   };
@@ -109,7 +109,7 @@ function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表
       note(共有の環境);
       note(`1ページ目の行 ${rows.length} 件。該当件数 ${await l.該当件数()}`);
       for (const x of 表示) expect.soft(rows.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が表示される`).toBe(true);
-      for (const x of 出ない) expect.soft(rows.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が表示されない`).toBe(false);
+      for (const x of 出ない) expect.soft(!rows.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が表示されない`).toBe(true);
       一ページ目で見てよい(rows, 出ない.map(番号), await l.該当件数());
       expect.soft(rows.filter((r) => !行の条件(r)).map((r) => `${r.買取番号}:本人確認=${r.本人確認}・利用回数=${r.利用回数}`), `${条件の名}に合わない行`).toEqual([]);
     });
@@ -165,7 +165,7 @@ function 状況の日付(n: string, 状況: 日付の状況, 名: string): CaseB
       note(共有の環境);
       note(`${名}(From) 2026-08-01・${名}(To) 2026-08-31 を入れた。1ページ目の行 ${rows.length} 件。該当件数 ${await l.該当件数()}`);
       expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル("A")))), `${ラベル("A")}（${買取番号の表示(notes.get(ラベル("A")))}）が表示される`).toBe(true);
-      for (const x of ["B", "C"]) expect.soft(rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示されない`).toBe(false);
+      for (const x of ["B", "C"]) expect.soft(!rows.some((r) => r.番号 === 番(notes.get(ラベル(x)))), `${ラベル(x)}（${買取番号の表示(notes.get(ラベル(x)))}）が表示されない`).toBe(true);
       一ページ目で見てよい(rows, ["B", "C"].map((x) => notes.get(ラベル(x))), await l.該当件数());
     });
   };
@@ -228,7 +228,7 @@ caseTest("IT-M07-01-039", async ({ page, step, expected }) => {
   await expected(async () => {
     note(`買取ID8120039は決め打ちにできないので、画面が振った買取番号 ${買取番号の表示(番号)} で検索した。まとめて買取の商品は、設定のまとめて買取の商品（${c["まとめて買取の商品名"]}）の明細。選んで買取は 査定価格・状態が 500・NM／500・HP／300・NM の3商品`);
     expect.soft(名前, "買取詳細の商品名の並び（まとめて買取の商品、続けて選んで買取を単価降順・状態昇順）").toEqual([c["まとめて買取の商品名"], c["C3"], c["C2"], c["C1"]]);
-    expect.soft(名前.some((t) => t.includes(c["個別入力"])), "個別入力商品が表示されない").toBe(false);
+    expect.soft(!名前.some((t) => t.includes(c["個別入力"])), "個別入力商品が表示されない").toBe(true);
   });
 });
 

@@ -109,7 +109,7 @@ caseTest("IT-M07-01-006", async ({ page, notes, step, expected }) => {
     expect.soft(nums.every((n, i) => i === 0 || nums[i - 1] > n), "一覧が買取番号の降順に並ぶ（C が出るなら A・B より前に出ることの前提）").toBe(true);
     expect.soft(rows.some((r) => r.番号 === 番(A)), `棚戻し未の〔買取番号-M0701-006A〕（${買取番号の表示(A)}）が表示される`).toBe(true);
     expect.soft(rows.some((r) => r.番号 === 番(B)), `棚戻し未の〔買取番号-M0701-006B〕（${買取番号の表示(B)}）が表示される`).toBe(true);
-    expect.soft(rows.some((r) => r.番号 === 番(C)), `棚戻し済みの〔買取番号-M0701-006C〕（${買取番号の表示(C)}）が表示されない`).toBe(false);
+    expect.soft(!rows.some((r) => r.番号 === 番(C)), `棚戻し済みの〔買取番号-M0701-006C〕（${買取番号の表示(C)}）が表示されない`).toBe(true);
   });
 });
 
