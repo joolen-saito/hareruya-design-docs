@@ -8,6 +8,7 @@ import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { BASE_URL, ENV_NAME, SHARED_ENV } from "../../config/env";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
+import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { ブロック管理 } from "../../pages/admin/m09_07_block";
 import { ブロックIDで, ブロック名で, ファイル名のPC向けブロック } from "../../db/m09_07_block";
 import { ブロックのテンプレート } from "../../db/m09_template_files";
@@ -48,10 +49,12 @@ caseTest("IT-M09-07-006", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await ba.行(b).scrollIntoViewIfNeeded(); });
   await expected(async () => {
     for (const [id, 名] of [[b, bl.ブロック名], [a, al.ブロック名]] as const) {
-      expect.soft(await ba.名前リンク(id).innerText(), `ID ${id} のブロック名（リンクで表示）`).toBe(名);
-      expect.soft(await ba.編集リンク(id).isVisible(), `ID ${id} の編集リンクが表示されている`).toBe(true);
-      expect.soft(await ba.削除ボタン(id).isVisible(), `ID ${id} の削除ボタンが表示されている`).toBe(true);
+      await expect.soft(ba.名前リンク(id), `ID ${id} のブロック名（リンクで表示）`).toHaveText(名);
+      await expect.soft(ba.編集リンク(id), `ID ${id} の編集リンクが表示されている`).toBeVisible();
+      await expect.soft(ba.削除ボタン(id), `ID ${id} の削除ボタンが表示されている`).toBeVisible();
     }
+    // 一覧が縦に長く全体の画像では小さいので、確かめた2行をそれぞれ拡大して撮る
+    for (const [id, 名] of [[b, bl.ブロック名], [a, al.ブロック名]] as const) await 要素を撮る(ba.行(id), scene.expectedLabel(`ID ${id} の行（${名}）を拡大`));
   });
 });
 

@@ -11,6 +11,7 @@ import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { BASE_URL, SHARED_ENV } from "../../config/env";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
+import { DBで読み取った値を撮る, 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { rc } from "../../lib/run_marker";
 import { ページ管理, ページの値 } from "../../pages/admin/m09_04_page";
 import { レイアウトの設定, ページIDで, ページ名で, URLで } from "../../db/m09_04_page";
@@ -205,6 +206,10 @@ async function 開閉(page: Page, step: (n: number, f: () => Promise<void>) => P
 const ページ設定の項目 = (pa: ページ管理) => [
   { 名前: "ページ名", loc: pa.page.locator("#main_edit_name") }, { 名前: "URL", loc: pa.page.locator("#main_edit_url") },
   { 名前: "twigファイル", loc: pa.page.locator("#main_edit_file_name") }, { 名前: "コード", loc: pa.page.locator("#editor") },
+  // 識別ID 1-3 から 1-9 には、ページ確認ボタンと、ファイル名・コードのヘルプ（？マーク）も含まれる
+  { 名前: "ページ確認ボタン", loc: pa.page.locator("#pageDetail #btn-page-preview").first() },
+  { 名前: "twigファイルのヘルプ", loc: pa.page.locator('#pageDetail [data-bs-toggle="tooltip"]').nth(0) },
+  { 名前: "コードのヘルプ", loc: pa.page.locator('#pageDetail [data-bs-toggle="tooltip"]').nth(1) },
 ];
 const レイアウト設定の項目 = (pa: ページ管理) => [
   { 名前: "PC", loc: pa.page.locator("#main_edit_PcLayout") }, { 名前: "モバイル", loc: pa.page.locator("#main_edit_SpLayout") },
@@ -213,6 +218,7 @@ const メタ設定の項目 = (pa: ページ管理) => [
   { 名前: "author", loc: pa.page.locator("#main_edit_author") }, { 名前: "description", loc: pa.page.locator("#main_edit_description") },
   { 名前: "keyword", loc: pa.page.locator("#main_edit_keyword") }, { 名前: "robot", loc: pa.page.locator("#main_edit_meta_robots") },
   { 名前: "metatag", loc: pa.page.locator("#main_edit_meta_tags") },
+  { 名前: "metatagのヘルプ", loc: pa.page.locator('#pageMeta [data-bs-toggle="tooltip"]').first() },
 ];
 caseTest("IT-M09-04-017", async ({ page, notes, step, expected }) => {
   const r = await 開閉(page, step, notes.get("〔ページID-M0904-017〕"), "ページ設定", ページ設定の項目);
@@ -449,6 +455,8 @@ caseTest("IT-M09-04-040", async ({ page, notes, step, expected }) => {
   await step(4, async () => { const r = await pa.登録して結果を読む(); if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });
   await step(5, async () => { 行 = ページIDで(id); レイアウト = レイアウトの設定(id); });
   await expected(async () => {
+    // 登録のあとの画面は「該当ファイルが見つかりませんでした…1分ほど待って」の案内を出すので、保存された内容は DB の値を画像に載せて示す
+    await DBで読み取った値を撮る(page, `ページID ${id} の保存内容`, [["項目", "保存された値"], ["ページ名", 行?.ページ名 ?? ""], ["URL", 行?.URL ?? ""], ["twigファイル（ファイル名）", 行?.ファイル名 ?? ""], ["author", 行?.author ?? ""], ["description", 行?.description ?? ""], ["keyword", 行?.keyword ?? ""], ["robot", 行?.robot ?? ""], ["metatag", 行?.metatag ?? ""], ["PCのレイアウト", レイアウト.find((l) => l.端末種別 === "PC")?.名称 ?? ""], ["モバイルのレイアウト", レイアウト.find((l) => l.端末種別 === "モバイル")?.名称 ?? ""]], scene.expectedLabel("DBで読み取った保存内容"));
     expect.soft(行?.ページ名, "ページ名").toBe("全項目更新ページ");
     expect.soft(行?.URL, "URL").toBe(場所);
     expect.soft(行?.ファイル名, "twigファイル（ファイル名）").toBe(場所);
@@ -688,7 +696,11 @@ caseTest("IT-M09-04-051", async ({ page, browser, notes, step, expected }) => {
     await loginAdmin(pageB, M0904_ADMIN);
     const paB = new ページ管理(pageB);
     await step(1, async () => { await paA.一覧を開く(); await paA.行の削除を押す(id); });
-    await step(2, async () => { await paB.一覧を開く(); await paB.行の削除を押す(id); await paB.モーダルで削除する(id); });
+    await step(2, async () => {
+      await paB.一覧を開く(); await paB.行の削除を押す(id); await paB.モーダルで削除する(id);
+      // ブラウザBは別のセッションなので自動の撮影に写らない。Bで削除が終わった画面を残す
+      await 別のブラウザの画面を撮る(pageB, scene.stepLabel(2, "ブラウザB（管理者）の削除が終わった画面"));
+    });
     await step(3, async () => {
       await Promise.all([
         page.waitForResponse((r) => r.request().method() === "POST" && /\/content\/page\/\d+\/delete/.test(r.url()), { timeout: 60_000 }),
@@ -848,7 +860,12 @@ caseTest("IT-M09-04-038", async ({ page, notes, step, expected }) => {
 caseTest("IT-M09-04-039", async ({ page, notes, step, expected }) => {
   let 行: ReturnType<typeof ページIDで> = null;
   const { id, v } = await 重複更新ケース(page, notes, step, { 番号: "039", 項目: "ファイル名", 新名: "標準ファイル重複試験", 新ファイル: "default/duplicate_standard_file" });
-  await step(4, async () => { 行 = ページIDで(id); });
+  await step(4, async () => {
+    行 = ページIDで(id);
+    // 重複の相手（ID 40 の開発者作成ページの読み替え）が、編集可否区分「既定」のページであることを、DBの値で確かめる
+    const 相手 = ページIDで(読み替えたページIDを引く("共有標準"));
+    expect.soft(相手?.既定 === true, "重複の相手（ID 40 の開発者作成ページに読み替えた印つきのページ）の編集可否区分が既定である").toBe(true);
+  });
   note("ID 40 の開発者作成ページは、画面で作った印つきのページ（DBで編集可否区分を既定にした）で読み替えた");
   await expected(async () => {
     expect.soft(行?.ページ名, `ID ${id} のページ名が更新前の値のまま`).toBe(v.ページ名);
@@ -868,14 +885,16 @@ caseTest("IT-M09-04-052", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ページID-M0904-052〕");
   const topId = TOPを確かめる();
   const pa = await ログインして(page);
-  let TOP入力欄 = -1; let TOP表示 = ""; let 利用者入力欄 = false;
-  await step(1, async () => { await pa.編集を開く(topId, "ja"); TOP入力欄 = await page.locator("#main_edit_url").count(); TOP表示 = (await page.locator("#pageDetail .row").filter({ hasText: "URL" }).first().innerText()).replace(/\s+/g, " ").trim(); });
-  await step(2, async () => { await pa.編集を開く(id, "ja"); 利用者入力欄 = await page.locator("#main_edit_url").isVisible(); });
-  await expected(async () => {
-    expect.soft(TOP入力欄, "TOPページのURLの入力欄の数").toBe(0);
+  await step(1, async () => {
+    await pa.編集を開く(topId, "ja");
+    // TOPページの確かめは、TOPページの画面が出ているこの手順で行う（利用者作成ページの画面の画像に、TOPページの確かめの印を付けない）
+    await expect.soft(page.locator("#main_edit_url"), "TOPページのURLの入力欄の数（表示されない）").toHaveCount(0);
     // 表示されるアドレスのホスト名は、画面を開いている管理画面のホスト（アプリは現在のリクエストのホストで出す。ベース実装も同じ）で、フロントのホストとは限らない。正本は「現在のURL」としか書かないので、TOPページのアドレス（/ja/）で終わる表示かを確かめる
-    expect.soft(TOP表示, "TOPページのURL欄に現在のURL（TOPページのアドレス /ja/）が表示されている").toMatch(/https?:\/\/\S+\/ja\/?$/);
-    expect.soft(利用者入力欄, `利用者作成のID ${id} のURLの入力欄が表示されている`).toBe(true);
+    await expect.soft(page.locator("#pageDetail .row").filter({ hasText: "URL" }).first(), "TOPページのURL欄に現在のURL（TOPページのアドレス /ja/）が表示されている").toContainText(/https?:\/\/\S+\/ja\/?$/);
+  });
+  await step(2, async () => { await pa.編集を開く(id, "ja"); });
+  await expected(async () => {
+    await expect.soft(page.locator("#main_edit_url"), `利用者作成のID ${id} のURLの入力欄が表示されている`).toBeVisible();
   });
 });
 
@@ -883,13 +902,15 @@ caseTest("IT-M09-04-053", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ページID-M0904-053〕");
   const topId = TOPを確かめる();
   const pa = await ログインして(page);
-  let TOP入力欄 = -1; let TOP表示 = ""; let 利用者入力欄 = false;
-  await step(1, async () => { await pa.編集を開く(topId, "ja"); TOP入力欄 = await page.locator("#main_edit_file_name").count(); TOP表示 = (await page.locator("#pageDetail .row").filter({ hasText: "ファイル名" }).first().innerText()).replace(/\s+/g, " ").trim(); });
-  await step(2, async () => { await pa.編集を開く(id, "ja"); 利用者入力欄 = await page.locator("#main_edit_file_name").isVisible(); });
+  await step(1, async () => {
+    await pa.編集を開く(topId, "ja");
+    // TOPページの確かめは、TOPページの画面が出ているこの手順で行う（利用者作成ページの画面の画像に、TOPページの確かめの印を付けない）
+    await expect.soft(page.locator("#main_edit_file_name"), "TOPページのファイル名の入力欄の数（表示されない）").toHaveCount(0);
+    await expect.soft(page.locator("#pageDetail .row").filter({ hasText: "ファイル名" }).first(), "TOPページのファイル名欄に現在のファイル名が表示されている").toContainText("index.ja.twig");
+  });
+  await step(2, async () => { await pa.編集を開く(id, "ja"); });
   await expected(async () => {
-    expect.soft(TOP入力欄, "TOPページのファイル名の入力欄の数").toBe(0);
-    expect.soft(TOP表示, "TOPページのファイル名欄に現在のファイル名が表示されている").toContain("index.ja.twig");
-    expect.soft(利用者入力欄, `利用者作成のID ${id} のファイル名の入力欄が表示されている`).toBe(true);
+    await expect.soft(page.locator("#main_edit_file_name"), `利用者作成のID ${id} のファイル名の入力欄が表示されている`).toBeVisible();
   });
 });
 
