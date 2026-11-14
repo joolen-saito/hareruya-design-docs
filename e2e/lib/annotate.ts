@@ -302,6 +302,8 @@ const secrets = new Set<string>();
  */
 export function maskSecrets(s: string): string {
   let out = s;
+  // 「パスワード」の語が前に無い「「値」」は、何の値か読めるよう「（パスワード）」を添える（「「********」でログインでき」だけでは意味が読めない）
+  for (const v of secrets) if (v) out = out.replace(new RegExp(`(?<!パスワード[^「」]{0,8})「${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}」`, "g"), "「********」（パスワード）");
   for (const v of secrets) if (v) out = out.split(v).join("********");
   // 語の後ろの値（かぎかっこの中、または空白・記号で区切った英数記号の並び）
   const SEP_JA = String.raw`(?:（確認）|\(確認\)|欄)?(?:\s+|\s*(?:は|が|に|を|：|:|=)\s*(?:「|『|")?|\s*(?:「|『|"))`;
