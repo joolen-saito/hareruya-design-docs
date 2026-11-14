@@ -61,8 +61,8 @@ caseTest("IT-M10-04-003", async ({ page, step, expected }) => {
   await step(6, async () => { const 行 = g.rowsByName(名.g003()); await pwExpect(行).toHaveCount(1); const r = await g.readRow(行); 後 = r.支払方法; await 行.scrollIntoViewIfNeeded(); });
   await expected(async () => {
     const 欄 = g.rowsByName(名.g003()).locator("td:nth-child(4)");
-    await pwExpect.soft(欄, "購入グループの支払方法欄に変更後の名称を含む").toContainText(名.p003後());
-    await pwExpect.soft(欄, "購入グループの支払方法欄に変更前の名称が残っていない").not.toContainText(名.p003前());
+    await expect.soft(欄, "購入グループの支払方法欄に変更後の名称を含む").toContainText(名.p003後());
+    await expect.soft(欄, "購入グループの支払方法欄に変更前の名称が残っていない").not.toContainText(名.p003前());
     void 後;
   });
 });

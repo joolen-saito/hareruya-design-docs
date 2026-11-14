@@ -775,8 +775,8 @@ caseTest("IT-M09-04-012", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await pa.一覧を開く(); });
   await step(2, async () => { await pa.行(id).scrollIntoViewIfNeeded(); });
   await expected(async () => {
-    await pwExpect.soft(pa.行(id), `ID ${id} の行が一覧にある`).toBeVisible();
-    await pwExpect.soft(pa.行(id).locator("a[data-bs-target^='#delete_']"), `ID ${id} の行の削除ボタンの数`).toHaveCount(0);
+    await expect.soft(pa.行(id), `ID ${id} の行が一覧にある`).toBeVisible();
+    await expect.soft(pa.行(id).locator("a[data-bs-target^='#delete_']"), `ID ${id} の行の削除ボタンの数`).toHaveCount(0);
   });
 });
 
@@ -921,10 +921,10 @@ caseTest("IT-M09-04-063", async ({ page, notes, step, expected }) => {
   note("検索語「m0904-063」には前の実行の印つきのページも当たるので、2行だけとはせず、この実行の2行が並ぶことで確かめた。開発者作成のページは画面で作った印つきのページをDBで開発者作成にしたもの");
   await expected(async () => {
     // 2行が並んでいることは、この実行で作った行（ID で決まる）ごとに確かめて枠を付ける（前の実行の残りの行には付けない）
-    await pwExpect.soft(pa.行(開発者), `この実行の開発者作成ページ（ID ${開発者}）の行が並んでいる`).toBeVisible();
-    await pwExpect.soft(pa.行(開発者).locator("a[data-bs-target^='#delete_']"), `ID ${開発者} の行の削除ボタンの数`).toHaveCount(0);
-    await pwExpect.soft(pa.行(利用者), `この実行の利用者作成ページ（ID ${利用者}）の行が並んでいる`).toBeVisible();
-    await pwExpect.soft(pa.行(利用者).locator("a[data-bs-target^='#delete_']"), `ID ${利用者} の行の削除ボタンの数`).toHaveCount(1);
+    await expect.soft(pa.行(開発者), `この実行の開発者作成ページ（ID ${開発者}）の行が並んでいる`).toBeVisible();
+    await expect.soft(pa.行(開発者).locator("a[data-bs-target^='#delete_']"), `ID ${開発者} の行の削除ボタンの数`).toHaveCount(0);
+    await expect.soft(pa.行(利用者), `この実行の利用者作成ページ（ID ${利用者}）の行が並んでいる`).toBeVisible();
+    await expect.soft(pa.行(利用者).locator("a[data-bs-target^='#delete_']"), `ID ${利用者} の行の削除ボタンの数`).toHaveCount(1);
   });
 });
 void rc;
