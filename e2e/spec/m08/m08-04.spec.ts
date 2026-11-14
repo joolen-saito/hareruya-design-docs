@@ -5,6 +5,7 @@
  * 本人確認ステータス変更の確認は、ブラウザの確認ダイアログ。「続行」は OK、「取り消し」はキャンセルで答える。
  */
 import { Browser, Page, test } from "@playwright/test";
+import { 別のブラウザの画面を撮る, 別のブラウザの画面を印つきで撮る, scene } from "../../lib/evidence_other";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin, adminUrl, hideDebugToolbar } from "../../lib/session";
@@ -853,6 +854,8 @@ caseTest("IT-M08-04-081", async ({ page, browser, notes, step, expected }) => {
     await step(2, async () => {
       マイページ = new MypagePage(A); await マイページ.開く();
       expect(await マイページ.名前の表示(), "更新前のマイページの名前(姓)").toContain("旧姓002");
+      await expect.soft(マイページ.名前の要素, "更新前のマイページの名前に「旧姓002」を含む").toContainText("旧姓002");
+      await 別のブラウザの画面を印つきで撮る(A, scene.stepLabel(2, "ブラウザA（会員）の更新前のマイページ"));
     });
     await step(3, async () => { await loginAdmin(page, M0804_QH_ADMIN); });
     await step(4, async () => { e = new M08CustomerEditPage(page); if ((await e.open(id)) !== 200) throw new Error(`会員ID ${id} の会員登録/編集画面を開けない`); });
@@ -861,10 +864,16 @@ caseTest("IT-M08-04-081", async ({ page, browser, notes, step, expected }) => {
       await e.登録する();
       expect(await e.成功メッセージ(), `「保存しました」が表示される（エラー: ${(await e.エラー文()).join(" / ")}）`).toContain("保存しました");
     });
-    await step(7, async () => { await マイページ.開く(); 名前 = await マイページ.名前の表示(); });
+    await step(7, async () => {
+      await マイページ.開く(); 名前 = await マイページ.名前の表示();
+      await 別のブラウザの画面を撮る(A, scene.stepLabel(7, "ブラウザA（会員）のマイページを開き直したところ"));
+    });
     await expected(async () => {
       expect.soft(名前, "マイページの名前(姓)").toContain("新姓002");
       expect.soft(名前, "更新前の「旧姓002」は表示されない").not.toContain("旧姓002");
+      await expect.soft(マイページ.名前の要素, "マイページの名前に「新姓002」を含む").toContainText("新姓002");
+      await expect.soft(マイページ.名前の要素, "マイページの名前に「旧姓002」を含まない").not.toContainText("旧姓002");
+      await 別のブラウザの画面を印つきで撮る(A, scene.expectedLabel("ブラウザA（会員）のマイページ"));
     });
   } finally { await ctx.close(); }
 });
@@ -919,7 +928,10 @@ caseTest("IT-M08-04-091", async ({ page, notes, step, expected }) => {
   };
   await step(1, async () => { await loginAdmin(page, M0804_RH_ADMIN); });
   await step(2, async () => { await 買取を検索する(page, 番号); });
-  await step(3, async () => { 前 = await 本人確認を読む(); });
+  await step(3, async () => {
+    前 = await 本人確認を読む();
+    await expect.soft(new BuyListPage(page).本人確認の欄(番号), "更新前の本人確認に「オンライン本人確認済み」を含む").toContainText("オンライン本人確認済み");
+  });
   await step(4, async () => {
     e = new M08CustomerEditPage(page); if ((await e.open(id)) !== 200) throw new Error(`会員ID ${id} の会員登録/編集画面を開けない`);
     await e.set("address][addr02", "結合ビル804更新"); p = await e.登録を押す();
@@ -928,9 +940,9 @@ caseTest("IT-M08-04-091", async ({ page, notes, step, expected }) => {
   await step(6, async () => { expect(await e.成功メッセージ(), `「保存しました」が表示される（エラー: ${(await e.エラー文()).join(" / ")}）`).toContain("保存しました"); });
   await step(7, async () => { 後 = await 本人確認を読む(); });
   await expected(async () => {
-    expect.soft(前, "更新前の本人確認").toContain("オンライン本人確認済み");
-    expect.soft(後, "買取検索一覧の本人確認に「未確認」が表示される").toContain("未確認");
-    expect.soft(後, "更新前の「オンライン本人確認済み」は表示されない").not.toContain("オンライン本人確認済み");
+    const 欄 = new BuyListPage(page).本人確認の欄(番号);
+    await expect.soft(欄, "買取検索一覧の本人確認に「未確認」が表示される").toContainText("未確認");
+    await expect.soft(欄, "更新前の「オンライン本人確認済み」は表示されない").not.toContainText("オンライン本人確認済み");
   });
 });
 
