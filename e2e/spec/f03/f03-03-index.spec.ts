@@ -23,7 +23,7 @@ const 並べる = (ids: string[]) => [...ids].sort();
 /** 事前準備: 店の商品一覧を、保存済み検索条件なし・モーダルが閉じた状態で開く */
 async function 一覧を開く(search: FrontDetailSearch, shop = "/ja"): Promise<void> {
   await search.openProductList(shop);
-  expect(await search.モーダルが開いている(), "開始時に商品詳細検索モーダルが閉じている").toBe(false);
+  expect(!(await search.モーダルが開いている()), "開始時に商品詳細検索モーダルが閉じている").toBe(true);
 }
 
 /** 商品一覧の「詳細検索」を押して、モーダルが開くのを待つ */

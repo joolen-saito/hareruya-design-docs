@@ -152,7 +152,7 @@ caseTest("IT-M07-03-013", async (ctx) => {
     expect.soft(選.length, "選んで買取の明細の数").toBe(2);
     // 査定価格・数量の欄は「1,000」のように桁区切りで出るので、数字だけを読む
     expect.soft(選.reduce((a, x) => a + Number(数字(x.査定価格)) * Number(数字(x.数量)), 0), "選んで買取の査定合計").toBe(2000);
-    expect.soft(初期?.開いている, "初期表示でまとめて買取の明細が閉じている").toBe(false);
+    expect.soft(初期?.開いている === false, "初期表示でまとめて買取の明細が閉じている").toBe(true);
     expect.soft(初期?.行数, "初期表示でまとめて買取の明細の行は表示されない").toBe(0);
     expect.soft(初期?.まとめて.査定金額合計, "まとめて買取の査定金額合計").toBe("3000");
     expect.soft(初期?.まとめて.査定承諾金額合計, "まとめて買取の査定承諾金額合計").toBe("2700");

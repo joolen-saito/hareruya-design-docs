@@ -19,7 +19,7 @@ const note = (m: string) => { test.info().annotations.push({ type: "手順の注
 /** 事前準備: 本店の商品一覧を、保存済み検索条件なし・モーダルが閉じた状態で新しいブラウザセッションに開く */
 async function openList(search: FrontDetailSearch): Promise<void> {
   await search.openProductList("/ja");
-  expect(await search.モーダルが開いている(), "開始時に商品詳細検索モーダルが閉じている").toBe(false);
+  expect(!(await search.モーダルが開いている()), "開始時に商品詳細検索モーダルが閉じている").toBe(true);
 }
 
 /** 商品一覧の「詳細検索」を押して、モーダルが開くのを待つ */
@@ -321,7 +321,7 @@ caseTest("IT-F03-03-001", async ({ page, notes, step, expected, capture }) => {
     await page.setViewportSize(幅 === "SP" ? { width: 390, height: 844 } : { width: 1280, height: 720 });
     const status = await search.画面を開く(path);
     expect(status, `${名前}の応答`).toBeLessThan(400);
-    expect(await search.モーダルが開いている(), `${名前}を開いた直後、商品詳細検索モーダルが閉じている`).toBe(false);
+    expect(!(await search.モーダルが開いている()), `${名前}を開いた直後、商品詳細検索モーダルが閉じている`).toBe(true);
     const before = new URL(page.url());
     await search.入口を押す(入口());
     const after = new URL(page.url());

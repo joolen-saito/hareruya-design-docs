@@ -374,7 +374,7 @@ function 開閉(欄: "サイトマップ" | "お得な情報", 項目: string[])
     await ctx.expected(async () => {
       項目.forEach((t, i) => {
         expect.soft(開[i], `1回目の押下のあと「${t}」が表示される（欄の見えている範囲の中）`).toBe(true);
-        expect.soft(閉[i], `2回目の押下のあと「${t}」が非表示になる（欄の見えている範囲の外）`).toBe(false);
+        expect.soft(閉[i] === false, `2回目の押下のあと「${t}」が非表示になる（欄の見えている範囲の外）`).toBe(true);
       });
     });
   };

@@ -495,7 +495,7 @@ function 閉じるケース(閉じ方: "アイコン" | "閉じるボタン" | "
     });
     await ctx.expected(async () => {
       expect.soft(開いた, "閉じる前にモーダルが開いていた").toBe(true);
-      expect.soft(await n.カテゴリモーダルが開いているか(), "カテゴリのモーダルが閉じている").toBe(false);
+      expect.soft(!(await n.カテゴリモーダルが開いているか()), "カテゴリのモーダルが閉じている").toBe(true);
     });
   };
 }

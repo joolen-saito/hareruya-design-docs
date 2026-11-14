@@ -51,7 +51,7 @@ caseTest("IT-F03-01-008", async ({ page, step, expected }) => {
   });
   await step(3, async () => {
     await search.閉じるボタン.click({ timeout: 30_000 });
-    expect(await search.開閉後のモーダル(), "商品詳細検索を閉じたあと").toBe(false);
+    expect(!(await search.開閉後のモーダル()), "商品詳細検索を閉じたあと、モーダルが閉じている").toBe(true);
   });
   await step(4, async () => {
     const 押したもの = await list.絞り込み領域の詳細検索を押す();

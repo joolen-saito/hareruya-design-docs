@@ -39,7 +39,7 @@ caseTest("IT-F05-03-010", async ({ page, step, expected }) => {
   const s = new F0503買取一覧(page);
   const 開いた: Record<string, boolean> = {};
   note("手順の「買取詳細検索」は、ネット買取商品一覧の「詳細検索」ボタン（ネット買取商品検索モーダルを開くボタン）と読んだ。「ネット買取商品検索画面」はそのモーダル");
-  await step(1, async () => { await 一覧を開く(s); expect(await s.検索.モーダルが開いている(), "開始時にモーダルが閉じている").toBe(false); });
+  await step(1, async () => { await 一覧を開く(s); expect(!(await s.検索.モーダルが開いている()), "開始時にモーダルが閉じている").toBe(true); });
   await step(2, async () => {
     const 押したもの = await s.検索.詳細検索を押す();
     if (押したもの !== "一覧左の欄の詳細検索ボタン") note(`一覧左の欄の「詳細検索」ボタンを押せなかったため、${押したもの}を押した`);
@@ -48,7 +48,7 @@ caseTest("IT-F05-03-010", async ({ page, step, expected }) => {
   });
   await step(3, async () => {
     await s.検索.閉じるボタン.click({ timeout: 30_000 });
-    expect(await s.検索.開閉後のモーダル(), "閉じるボタンを押したあと、モーダルが閉じた").toBe(false);
+    expect(!(await s.検索.開閉後のモーダル()), "閉じるボタンを押したあと、モーダルが閉じた").toBe(true);
   });
   await step(4, async () => {
     // 正本の「絞り込み領域の詳細検索」だけを押す。ほかの詳細検索ボタン（画面上部など）で代えると、正本の手順を行ったことにならないので、

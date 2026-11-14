@@ -122,9 +122,9 @@ caseTest("IT-M05-11-005", async ({ page, browser, notes, step, expected }) => {
   await expected(async () => {
     for (const k of 欄) {
       expect.soft(初め[k].タイトル, `${k}: 初期状態でタイトルが表示される`).toBe(true);
-      expect.soft(初め[k].開, `${k}: 初期状態では内容が閉じている`).toBe(false);
+      expect.soft(初め[k].開 === false, `${k}: 初期状態では内容が閉じている`).toBe(true);
       expect.soft(押した[k]?.一回目, `${k}: タイトルを押すと内容が開く`).toBe(true);
-      expect.soft(押した[k]?.二回目, `${k}: もう一度押すと内容が閉じる`).toBe(false);
+      expect.soft(押した[k]?.二回目 === false, `${k}: もう一度押すと内容が閉じる`).toBe(true);
     }
   });
 });

@@ -101,7 +101,7 @@ caseTest("IT-M07-03-006", async (ctx) => {
   await ctx.step(3, async () => { await e.履歴の開閉アイコンを押す(); 閉じた = await e.履歴が見えるか(); });
   await ctx.expected(async () => {
     expect.soft(開いた, "1回目の開閉アイコンでステータス変更履歴一覧が表示される").toBe(true);
-    expect.soft(閉じた, "2回目の開閉アイコンでステータス変更履歴一覧が非表示になる").toBe(false);
+    expect.soft(閉じた === false, "2回目の開閉アイコンでステータス変更履歴一覧が非表示になる").toBe(true);
   });
 });
 
