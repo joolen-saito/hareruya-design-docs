@@ -287,9 +287,37 @@ caseTest("IT-M09-04-024", async ({ page, step, expected }) => {
   await step(3, async () => {
     await pa.入力する({ PC: 試験PCレイアウト(), モバイル: 試験モバイルレイアウト(), author: "Test Author", description: "Test Description", keyword: "test-keyword", robot: "index,follow", metatag: '<meta name="test" content="all-fields">' });
   });
-  await step(4, async () => { const r = await pa.登録して結果を読む(); if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });
-  await step(5, async () => { 行 = ページ名で(名); if (行.length) レイアウト = レイアウトの設定(行[0].ページID); });
+  let 同期待ち = false;
+  await step(4, async () => { const r = await pa.登録して結果を読む(); 同期待ち = r.同期待ちの案内; if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });
+  await step(5, async () => {
+    行 = ページ名で(名); if (行.length) レイアウト = レイアウトの設定(行[0].ページID);
+    if (行.length) {
+      // 登録の直後は、ファイルの置き場への反映が済むまで編集画面が「同期が完了していない可能性があります」の案内になる（アプリの作り。登録から2分間）。
+      // 期待結果（登録した内容）を画面で読めるよう、反映を待ってから編集画面を開き直す
+      const 案内 = page.getByText("該当ファイルが見つかりませんでした。");
+      for (let i = 0; i < 8; i++) {
+        if (i > 0 || 同期待ち) { if (i === 0) note("登録の直後は同期待ちの案内の画面になったので、反映を待って編集画面を開き直し、登録した内容を画面で確かめた"); await page.waitForTimeout(30_000); }
+        await pa.編集を開く(行[0].ページID, "ja");
+        if (!(await 案内.isVisible().catch(() => false))) break;
+      }
+      for (const 欄 of ["ページ設定", "レイアウト設定", "メタ設定"] as const) {
+        if (!(await pa.設定欄(欄).isVisible().catch(() => false))) await pa.開閉ボタン(欄).click({ timeout: 30_000 }).catch(() => undefined);
+      }
+      await pa.設定欄("メタ設定").waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined);
+    }
+  });
   await expected(async () => {
+    const 欄の値 = (id: string) => page.locator(`#main_edit_${id}`);
+    await pwExpect.soft(欄の値("name"), "ページ名（編集画面）").toHaveValue(名);
+    await pwExpect.soft(欄の値("url"), "URL（編集画面）").toHaveValue(場所);
+    await pwExpect.soft(欄の値("file_name"), "twigファイル（編集画面）").toHaveValue(場所);
+    await pwExpect.soft(欄の値("author"), "author（編集画面）").toHaveValue("Test Author");
+    await pwExpect.soft(欄の値("description"), "description（編集画面）").toHaveValue("Test Description");
+    await pwExpect.soft(欄の値("keyword"), "keyword（編集画面）").toHaveValue("test-keyword");
+    await pwExpect.soft(欄の値("meta_robots"), "robot（編集画面）").toHaveValue("index,follow");
+    await pwExpect.soft(欄の値("meta_tags"), "metatag（編集画面）").toHaveValue('<meta name="test" content="all-fields">');
+    await pwExpect.soft(page.locator("#main_edit_PcLayout option:checked"), "PCのレイアウト（編集画面）").toHaveText(試験PCレイアウト());
+    await pwExpect.soft(page.locator("#main_edit_SpLayout option:checked"), "モバイルのレイアウト（編集画面）").toHaveText(試験モバイルレイアウト());
     expect.soft(行.length, "ページ名「全項目登録ページ」（印つき）のページの件数").toBe(1);
     const r = 行[0];
     expect.soft(r?.URL, "URL").toBe(場所);
@@ -703,11 +731,27 @@ caseTest("IT-M09-04-003", async ({ page, notes, step, expected }) => {
   let 読み込んだ行 = 0; let ids: string[] = []; let ルーティング名欄 = "";
   await step(1, async () => { await pa.一覧を開く(); 読み込んだ行 = await 全行数(page); });
   await step(2, async () => { await pa.検索する(語); ids = await 並びのID(pa); if (ids.includes(id)) ルーティング名欄 = (await pa.行(id).locator("td").nth(1).innerText()).trim(); });
-  note("ルーティング名に対応付ける表示URLは設定していない（画面のルート定義は書き換えない方針）。ルーティング名欄の値の一致で確かめる");
+  note("シード表はルーティング名と表示URLを別の値にするが、画面で登録するページはURLの入力値がそのままルーティング名にも表示URLにもなる（別の値にできるのは、アプリに元からあるルート定義のページだけ）。シードのページは同じ値の欄での絞り込みを確かめ、ルーティング名の欄を見て検索していることは、ルーティング名と表示URLが違う既存のページで確かめた");
   await expected(async () => {
     expect.soft(読み込んだ行, "検索の前に読み込まれていた行の数（0件でない）").toBeGreaterThan(0);
     expect.soft(ids, "検索語に一致して表示されたページのID").toEqual([id]);
     expect.soft(ルーティング名欄, "そのページのルーティング名欄").toContain(語);
+    // ルーティング名の欄だけに語がある既存のページ（表示URL・ページ名・ファイル名には語が無い）を探し、その語で検索する
+    await pa.検索ボックス.fill("", { timeout: 30_000 });
+    const 表 = await pa.page.locator("table.table tr[id^='ex-page-']").evaluateAll((rs) => rs.map((r) => {
+      const c = Array.from(r.querySelectorAll("td")).slice(0, 4).map((t) => (t.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase());
+      return { id: r.id.replace("ex-page-", ""), 名: c[0] ?? "", ルート: c[1] ?? "", url: c[2] ?? "", file: c[3] ?? "" };
+    }));
+    const 対象 = 表.find((r) => r.ルート.length >= 8 && r.ルート.includes("_") && !r.名.includes(r.ルート) && !r.url.includes(r.ルート) && !r.file.includes(r.ルート));
+    expect.soft(対象 !== undefined, "ルーティング名と表示URLが別の値のページ（アプリに元からあるもの）がある").toBe(true);
+    if (対象) {
+      const 期待のID = 表.filter((r) => [r.名, r.ルート, r.url, r.file].some((x) => x.includes(対象.ルート))).map((r) => r.id).sort();
+      await pa.検索する(対象.ルート);
+      const 見えたID = (await 並びのID(pa)).sort();
+      expect.soft(見えたID, `ルーティング名「${対象.ルート}」（表示URLは別の値）で検索して表示されたページのID`).toEqual(期待のID);
+      expect.soft(期待のID.includes(対象.id) && !対象.url.includes(対象.ルート), "表示されたページは、ルーティング名の欄だけに語がある（表示URLには語が無い）").toBe(true);
+      await pwExpect.soft(pa.行(対象.id), `ルーティング名「${対象.ルート}」のページ（ID ${対象.id}）の行が表示されている`).toBeVisible();
+    }
   });
 });
 
@@ -732,7 +776,7 @@ caseTest("IT-M09-04-012", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await pa.行(id).scrollIntoViewIfNeeded(); });
   await expected(async () => {
     await pwExpect.soft(pa.行(id), `ID ${id} の行が一覧にある`).toBeVisible();
-    expect.soft(await pa.行(id).locator("a[data-bs-target^='#delete_']").count(), `ID ${id} の行の削除ボタンの数`).toBe(0);
+    await pwExpect.soft(pa.行(id).locator("a[data-bs-target^='#delete_']"), `ID ${id} の行の削除ボタンの数`).toHaveCount(0);
   });
 });
 
@@ -876,9 +920,11 @@ caseTest("IT-M09-04-063", async ({ page, notes, step, expected }) => {
   await step(5, async () => { await pa.行(利用者).scrollIntoViewIfNeeded(); });
   note("検索語「m0904-063」には前の実行の印つきのページも当たるので、2行だけとはせず、この実行の2行が並ぶことで確かめた。開発者作成のページは画面で作った印つきのページをDBで開発者作成にしたもの");
   await expected(async () => {
-    expect.soft(ids.includes(開発者) && ids.includes(利用者), "この実行の開発者作成ページと利用者作成ページの2行が並んでいる").toBe(true);
-    expect.soft(await pa.行(開発者).locator("a[data-bs-target^='#delete_']").count(), `ID ${開発者} の行の削除ボタンの数`).toBe(0);
-    expect.soft(await pa.行(利用者).locator("a[data-bs-target^='#delete_']").count(), `ID ${利用者} の行の削除ボタンの数`).toBe(1);
+    // 2行が並んでいることは、この実行で作った行（ID で決まる）ごとに確かめて枠を付ける（前の実行の残りの行には付けない）
+    await pwExpect.soft(pa.行(開発者), `この実行の開発者作成ページ（ID ${開発者}）の行が並んでいる`).toBeVisible();
+    await pwExpect.soft(pa.行(開発者).locator("a[data-bs-target^='#delete_']"), `ID ${開発者} の行の削除ボタンの数`).toHaveCount(0);
+    await pwExpect.soft(pa.行(利用者), `この実行の利用者作成ページ（ID ${利用者}）の行が並んでいる`).toBeVisible();
+    await pwExpect.soft(pa.行(利用者).locator("a[data-bs-target^='#delete_']"), `ID ${利用者} の行の削除ボタンの数`).toHaveCount(1);
   });
 });
 void rc;
