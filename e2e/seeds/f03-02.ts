@@ -54,6 +54,7 @@ import {
   言語IDの一覧, 子カテゴリを登録する, 商品名で商品IDを読む, 商品を登録する, 入庫して承認する, 行が当たる, 新しい規格,
 } from "../pages/admin/f03_02_seed_ops";
 import { customerIdByEmail, savePublishedClass } from "../pages/admin/f03_07_restock";
+import { readLanguageChoicesFromClassForm } from "../pages/admin/m03_01_product_class";
 import { readExistingGoodsChildCategoryId, readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { createTopByCsv } from "../pages/admin/category";
@@ -196,8 +197,13 @@ type 共通の値 = { 言語: Map<string, string>; 割引率: { value: string; l
 let shared: 共通の値 | null = null;
 async function 共通の値を読む(page: Page, issue: (m: string) => void): Promise<共通の値> {
   if (!shared) {
+    // 商品マスターの検索欄の言語は「日本語・英語・その他言語」だけで、フランス語の番号は無い。商品規格の登録画面の言語欄（全言語）から足す
+    const 言語 = await 言語IDの一覧(page);
+    if (!言語.has("フランス語")) {
+      for (const c of await readLanguageChoicesFromClassForm(page)) if (!言語.has(c.label)) 言語.set(c.label, c.id);
+    }
     shared = {
-      言語: await 言語IDの一覧(page), 割引率: await 割引率の先頭(page),
+      言語, 割引率: await 割引率の先頭(page),
       購入グループ: await readExistingSellGroupName(page), カードのカテゴリ: await readExistingGoodsChildCategoryId(page),
     };
   }
@@ -460,8 +466,9 @@ function defineMemberSeed(seedId: string, local: string, password: string, a: { 
   });
 }
 
-defineMemberSeed("S-F03-02-MEMBER-022", "f0302-member-022", "Passw0rd-F0302-022!");
-defineMemberSeed("S-F03-02-CBMEMBER-126", "cbf0302-126", "Passw0rd-CBF0302126");
+// 会員の表が指す共有の商品（〔商品ID-F0302-共有-ZERO-STOCK〕）の呼び名は、その商品のシードが控える。先に作らせる（会員のシードが先だと「当たる商品を作っていない」で止まった）
+defineMemberSeed("S-F03-02-MEMBER-022", "f0302-member-022", "Passw0rd-F0302-022!", { needs: ["S-F03-02-ZERO-STOCK"] });
+defineMemberSeed("S-F03-02-CBMEMBER-126", "cbf0302-126", "Passw0rd-CBF0302126", { needs: ["S-F03-02-ZERO-STOCK"] });
 defineMemberSeed("S-F03-02-MEMBER-109", "f0302-member-109", "Passw0rd-F0302-109!", {
   needs: ["S-F03-02-NOTIFYWAIT-109"],
   after: async () => { reportSeedIssue("S-F03-02-MEMBER-109", "登録したばかりの会員で、入荷通知依頼は0件（消すものが無い）"); },
