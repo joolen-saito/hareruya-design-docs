@@ -325,9 +325,13 @@ async function 店頭買取を申し込んでIDも読む(browser: Browser, メ�
     await hideDebugToolbar(ctx);
     const page = await ctx.newPage();
     page.setDefaultTimeout(60_000);
-    const 番号 = await applyAsMember(page, STORE_A.支店URL, { メール, パスワード }, { 姓: 申込者.姓, 名: 申込者.名, セイ: "シケン", メイ: "カイイン" });
+    const 完了画面の番号 = await applyAsMember(page, STORE_A.支店URL, { メール, パスワード }, { 姓: 申込者.姓, 名: 申込者.名, セイ: "シケン", メイ: "カイイン" });
     const d = new NetDetailPage(page);
     await d.一覧を開く();
+    // 申込みの完了画面の査定番号は、一覧の買取番号（日付-店舗-連番）の末尾の連番だけを出す。この会員の一覧から連番が合う買取番号を探す
+    const 候補 = (await d.一覧の番号()).filter((n) => n === 完了画面の番号 || n.endsWith(`-${完了画面の番号}`));
+    if (候補.length !== 1) throw new Error(`店頭買取の申込み完了画面の査定番号 ${完了画面の番号} に当たる買取番号が、マイページの買取履歴一覧に ${候補.length} 件（1件のはず。一覧: ${(await d.一覧の番号()).join("、")}）`);
+    const 番号 = 候補[0];
     if ((await d.一覧の番号リンク(番号).count()) === 0) throw new Error(`店頭買取の申込み完了画面の査定番号 ${番号} が、マイページの買取履歴一覧に出ない（一覧: ${(await d.一覧の番号()).join("、")}）`);
     const to = await d.一覧のリンクの宛先(番号);
     if (to.種類 !== "otc") throw new Error(`買取番号 ${番号} のリンクが店頭買取の詳細でない`);

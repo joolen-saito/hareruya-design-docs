@@ -191,7 +191,13 @@ async function 店頭買取を申し込む(browser: Browser, メール: string, 
 /** 店頭買取を申し込み、査定番号（一覧の買取番号）と店頭買取のID（詳細のアドレスの番号）を返す */
 async function 店頭買取を申し込んでIDも読む(browser: Browser, メール: string, パスワード: string, 名: string): Promise<{ 番号: string; ID: string }> {
   return 会員のページ(browser, async (page) => {
-    const 番号 = await applyAsMember(page, STORE_A.支店URL, { メール, パスワード }, { 姓: "晴屋", 名, セイ: "シケン", メイ: "カイイン" });
+    const 完了画面の番号 = await applyAsMember(page, STORE_A.支店URL, { メール, パスワード }, { 姓: "晴屋", 名, セイ: "シケン", メイ: "カイイン" });
+    // 申込みの完了画面の査定番号は、一覧の買取番号（日付-店舗-連番）の末尾の連番だけを出す。一覧では、この会員の一覧から連番が合う買取番号を探す
+    const h = new PurchaseHistoryListPage(page);
+    await h.指定して開く({ pageSize: 50 });
+    const 候補 = (await h.番号の並び()).filter((n) => n === 完了画面の番号 || n.endsWith(`-${完了画面の番号}`));
+    if (候補.length !== 1) throw new Error(`申込みの完了画面の査定番号 ${完了画面の番号} に当たる買取番号が、マイページの買取履歴一覧に ${候補.length} 件（1件のはず。一覧: ${(await h.番号の並び()).join("、")}）`);
+    const 番号 = 候補[0];
     const ID = await 一覧に出ている(page, 番号, "otc");
     return { 番号, ID };
   });
