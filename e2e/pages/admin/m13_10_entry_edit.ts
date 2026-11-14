@@ -7,6 +7,7 @@ import { Locator, Page, expect } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved, topErrorAlerts, withoutEnvBanners } from "./common";
 import { EntryNewPage } from "./m13_12_entry_new";
+import { reportCurrentSeedIssue } from "../../seeds/current_seed";
 
 const T = 30_000;
 const 整える = (s: string) => s.replace(/ /g, " ").replace(/\s+/g, " ").trim();
@@ -132,9 +133,13 @@ export async function 会員IDを氏名から(page: Page, 氏名: string): Promi
  * 氏名が一致する行（1行のはず）のID欄のプレイヤーIDを読む。申込するなら、その行の決定を押して登録し、申込IDも返す。
  * 申込しないなら、決定を押さずに閉じるボタンで閉じ、登録を押さずに画面を離れる。
  */
-export async function プレイヤーIDを読んで申込する(page: Page, イベント名: string, 日程ID: string, 氏名: string, 申込する: boolean): Promise<{ プレイヤーID: string; 申込ID?: string }> {
+export async function プレイヤーIDを読んで申込する(page: Page, イベント名: string, 日程ID: string, 氏名: string, 申込する: boolean, 検索結果に出ない日程 = true): Promise<{ プレイヤーID: string; 申込ID?: string }> {
   const f = new EntryNewPage(page);
-  await f.検索結果から開く(イベント名, 日程ID);
+  if (検索結果に出ない日程) {
+    reportCurrentSeedIssue("日程はシード表の手順どおり（オンライン受付なし）に作ったため、イベント申込登録（検索結果）に出ない（設計書: オンライン受付ありの日程のみ検索対象）。新規申込登録画面は、日程IDのアドレスを直接開いて代えた");
+    await f.日程IDのアドレスから開く(日程ID);
+  }
+  else await f.検索結果から開く(イベント名, 日程ID);
   await f.ポップアップを開く();
   await f.プレイヤーを検索する(氏名);
   const rows = (await f.全ページの結果()).filter((r) => r.名前 === 氏名 || r.名前.startsWith(`${氏名} `));

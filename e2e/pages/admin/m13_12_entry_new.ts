@@ -59,6 +59,16 @@ export class EntryNewPage {
     await this.読み込みを待つ();
   }
 
+  /**
+   * 日程IDのアドレスを直接開き、新規申込登録画面の読み込みを待つ。
+   * オンライン受付なしの日程は、イベント申込登録（検索結果）に出ない（設計書: オンライン受付ありの日程のみ検索対象）ので、
+   * 検索結果の「新規登録」から開けない。シード表の手順どおりに日程を作った（オンライン受付なし）ときの、申込の登録に使う。
+   */
+  async 日程IDのアドレスから開く(日程ID: string): Promise<void> {
+    await this.開く(日程ID);
+    await this.読み込みを待つ();
+  }
+
   /** 画面のスクリプトが動き終わるまで待つ（登録ボタンの有効・無効が決まる） */
   async 読み込みを待つ(): Promise<void> {
     await this.page.waitForLoadState("load");
