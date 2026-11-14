@@ -86,7 +86,9 @@ export async function fillStockEdit(page: Page, v: StockEditInput): Promise<void
   await changeType.selectOption(match[0].value);
   await form.locator("#admin_stock_approval_new_stock_change_reason").fill(v.reason);
   await form.locator("#admin_stock_approval_new_stock_change_quantity").fill(v.quantity);
-  await form.locator("#admin_stock_approval_new_purchase_price").fill(v.purchasePrice);
+  // 廃棄の区分を選ぶと、画面は仕入単価の欄を無効にして入力できなくする。入力できないときは値を入れない（入れようとして時間切れになっていた。2026-11-14 F03-07 の 035）
+  const 仕入単価 = form.locator("#admin_stock_approval_new_purchase_price");
+  if (await 仕入単価.isEnabled()) await 仕入単価.fill(v.purchasePrice);
 
   // 承認通知先: 部署を選ぶと、その部署のメンバーだけが選べる。承認する管理者のいる部署を探して選ぶ
   const department = form.locator("#admin_stock_approval_new_approval_department");
