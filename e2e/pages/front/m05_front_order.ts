@@ -141,12 +141,29 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
   if (代金引換で) await 代金引換を選べる配送にする(page, what);
   const radios = page.locator('input[name="_shopping_order[Payment]"]');
   await expect(radios.first(), `${what}: ご注文手続きの支払方法の選択肢`).toBeAttached();
-  const choices = await radios.evaluateAll((nodes) => nodes.map((n) => ({
+  const readChoices = () => radios.evaluateAll((nodes) => nodes.map((n) => ({
     value: (n as HTMLInputElement).value,
     label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
     checked: (n as HTMLInputElement).checked,
   })));
-  const pick = PAYMENTS.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+  let choices = await readChoices();
+  let pick = PAYMENTS.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+  // 支払方法は配送方法ごとに決まる。いまの配送方法（ほかの試験が作った配送方法のことがある）に選びたい支払方法が無いときは、
+  // 除外されない配送方法を、最初からあった配送方法のほう（一覧の後ろ）から順に選び直して探す
+  if (!pick) {
+    const dsel = 'input[name="_shopping_order[Shippings][0][Delivery]"]';
+    const ds = await page.locator(dsel).evaluateAll((nodes) => nodes.map((n) => ({
+      value: (n as HTMLInputElement).value, checked: (n as HTMLInputElement).checked,
+      label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })));
+    for (const d of ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e))).reverse()) {
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator(`${dsel}[value="${d.value}"]`).check({ force: true })]);
+      await page.waitForLoadState("load");
+      choices = await readChoices();
+      pick = PAYMENTS.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+      if (pick) break;
+    }
+  }
   if (!pick) throw new Error(`${what}: 支払方法に ${PAYMENTS.join("・")} のどれも無い（ある選択肢: ${choices.map((c) => c.label).join("、")}）`);
   if (!pick.checked) {
     await Promise.all([
