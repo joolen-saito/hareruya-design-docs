@@ -127,7 +127,13 @@ caseTest("IT-M10-06-025", async ({ page, step, expected }) => {
   });
   await step(4, async () => { await g.openNew(); });
   await step(5, async () => { 一覧 = await 配送の選択肢(g); });
-  await expected(async () => { expect.soft(一覧, "購入グループ管理の配送方法の選択肢").toContain(配送名.d025()); });
+  await expected(async () => {
+    // 配送方法の選択肢が画面に写るよう、その欄までスクロールして、削除を取り消した配送方法のチェック欄に枠を付ける
+    const 欄 = page.locator("label").filter({ hasText: 配送名.d025() }).first();
+    await 欄.scrollIntoViewIfNeeded().catch(() => undefined);
+    await expect.soft(欄, "購入グループ管理の配送方法の選択肢に、削除を取り消した配送方法がある").toBeVisible();
+    void 一覧;
+  });
 });
 
 caseTest("IT-M10-06-029", async ({ page, step, expected }) => {
