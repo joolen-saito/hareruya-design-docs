@@ -19,6 +19,7 @@
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
+import { scene, 選択肢を広げて撮る } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { データ情報, データ情報を読む } from "../../db/m12_03";
 import { SalesAnalysisPage, 入力欄の日時, 検索条件, 結果の行, 日時を揃える } from "../../pages/admin/m12_03_sales_analysis";
@@ -140,6 +141,8 @@ caseTest("IT-M12-03-002", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(件数, "件数の選択肢").toEqual(["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000", "15000", "20000"]);
     expect.soft(状態, "状態の選択肢").toEqual(["NM", "SP", "MP", "HP"]);
+    // 閉じたままでは選択肢が読めないので、件数の選択肢（全11件）を一覧の形に広げて画面に出して撮る
+    await 選択肢を広げて撮る(p.件数, scene.expectedLabel("件数の選択肢（11件すべてを広げて表示）"), 11);
   });
 });
 
