@@ -381,8 +381,9 @@ caseTest("IT-M10-08-031", async ({ page, step, expected }) => {
   await step(1, async () => { await p.選ぶ("B自動テンプレート-031"); });
   await step(2, async () => { await p.入れる({ 件名: "更新者確認件名-031" }); });
   await step(3, async () => { await 設定を送る(p); });
-  await step(4, async () => { r = テンプレートを読む(10801131); });
-  await expected(async () => { expect.soft(r?.更新者ID, `最終更新者がログイン中の管理者「${M1008_太郎}」（正本の「試験 太郎」）`).toBe(管理者の番号(M1008_ADMIN.loginId)); });
+  let ログイン中の管理者ID = "";
+  await step(4, async () => { ログイン中の管理者ID = 管理者の番号(M1008_ADMIN.loginId); r = テンプレートを読む(10801131); });
+  await expected(async () => { expect.soft(r?.更新者ID, `最終更新者がログイン中の管理者「${M1008_太郎}」（正本の「試験 太郎」。管理者ID ${ログイン中の管理者ID}）`).toBe(ログイン中の管理者ID); });
 });
 
 caseTest("IT-M10-08-032", async ({ page, step, expected }) => {
@@ -393,6 +394,7 @@ caseTest("IT-M10-08-032", async ({ page, step, expected }) => {
   await step(1, async () => { await p.選ぶ("B自動テンプレート-032"); });
   await step(2, async () => { await p.入れる({ 件名: "更新者確認件名-032" }); });
   await step(3, async () => { await 設定を送る(p); });
-  await step(4, async () => { r = テンプレートを読む(10801132); });
-  await expected(async () => { expect.soft(r?.更新者ID, `最終更新者がログイン中の管理者「${M1008_太郎}」（正本の「試験 太郎」）`).toBe(管理者の番号(M1008_ADMIN.loginId)); });
+  let ログイン中の管理者ID = "";
+  await step(4, async () => { ログイン中の管理者ID = 管理者の番号(M1008_ADMIN.loginId); r = テンプレートを読む(10801132); });
+  await expected(async () => { expect.soft(r?.更新者ID, `最終更新者がログイン中の管理者「${M1008_太郎}」（正本の「試験 太郎」。管理者ID ${ログイン中の管理者ID}）`).toBe(ログイン中の管理者ID); });
 });
