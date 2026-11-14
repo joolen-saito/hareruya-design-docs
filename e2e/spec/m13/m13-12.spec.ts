@@ -125,15 +125,25 @@ caseTest("IT-M13-12-005", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     画面 = await f.本文(); 見出し = [...(await f.欄のラベル一覧()), ...(await f.プレイヤー表の見出し())];
     await f.ポップアップを開く();
+    // 開いただけでは結果の一覧が出ない。プレイヤー名を空のまま検索して、結果の一覧（列の見出し・各行）を出してから確かめる
+    await f.プレイヤーを検索する("");
+    note("プレイヤー検索ポップアップ画面は、開いただけでは結果の一覧が出ないため、プレイヤー名を入れずに検索して結果の一覧（列の見出し・各行）を出した状態で見た");
   });
   await expected(async () => {
-    note("プレイヤー検索ポップアップ画面は、手順どおり開いただけ（検索はしていない）の状態で見た");
-    const ポップアップ = 整える(await f.ポップアップ.innerText());
+    const 列 = (await f.結果の一覧.locator("thead th").allInnerTexts()).map(整える).filter(Boolean);
+    expect.soft(列.length, "プレイヤー検索の結果の列の見出しが表示されている").toBeGreaterThan(0);
+    expect.soft(await f.結果の行.count(), "プレイヤー検索の結果に行が表示されている").toBeGreaterThan(0);
+    expect.soft(列.filter((h) => h.includes("DCI")), `プレイヤー検索の結果の列の見出し（${列.join("、")}）にDCIナンバーが無い`).toEqual([]);
+    await expect.soft(f.結果の一覧.locator("thead"), "プレイヤー検索の結果の列の見出しにDCIナンバーが表示されない").not.toContainText("DCI");
+    expect.soft(整える(await f.結果の一覧.innerText()).includes("DCI"), "プレイヤー検索の結果（各行）にDCIナンバーが表示されない").toBe(false);
+    expect.soft(整える(await f.ポップアップ.innerText()).includes("DCI"), "プレイヤー検索ポップアップ画面にDCIナンバーが表示されない").toBe(false);
+    // ここから先は、ポップアップを閉じて（画面を覆う半透明の背景が重ならない状態で）イベント新規申込登録画面の項目を確かめる
+    await f.ポップアップを閉じる();
     for (const w of ["席順", "DCIナンバー", "チームメンバー確認済"]) {
       expect.soft(見出し.filter((h) => h.includes(w)), `イベント新規申込登録画面の項目の見出しに「${w}」が無い`).toEqual([]);
       expect.soft(画面.includes(w), `イベント新規申込登録画面に「${w}」が表示されない`).toBe(false);
+      expect.soft(await f.本文(), `（ポップアップを閉じた後も）イベント新規申込登録画面に「${w}」が表示されない`).not.toContain(w);
     }
-    expect.soft(ポップアップ.includes("DCI"), "プレイヤー検索ポップアップ画面にDCIナンバーが表示されない").toBe(false);
   });
 });
 
