@@ -138,6 +138,7 @@ function 店頭受取の行(前半: string, パスワード: string, n: string, 
       await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
       await x.色を確かめる();
       note("手順の注記", `処理状態: ${await x.結果()}`);
+      note("手順の注記", `注文の種類の裏づけ（照会）: この注文の配送方法は「${注文(n).配送方法}」`);
     });
   };
 }
@@ -168,6 +169,7 @@ function オンライン店舗の行(n: string, BO: string): CaseBody {
       await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
       await x.色を確かめる();
       note("手順の注記", `処理状態: ${await x.結果()}`);
+      note("手順の注記", `注文の種類の裏づけ（照会）: この注文の配送方法は「${注文(n).配送方法}」`);
     });
   };
 }

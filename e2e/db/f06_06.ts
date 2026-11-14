@@ -99,6 +99,12 @@ export function 注文の支払方法(受注ID: string): string {
   return String(r[0].m ?? "");
 }
 
+/** 注文の配送方法の名前（注文の種類の裏づけ。読むだけ。複数あれば「 / 」でつなぐ） */
+export function 注文の配送方法(受注ID: string): string {
+  const r = query(`select string_agg(distinct d.name, ' / ') as n from dtb_shipping s join dtb_delivery d on d.id = s.delivery_id where s.order_id = $1::int`, [受注ID]);
+  return String(r[0]?.n ?? "（配送方法なし）");
+}
+
 /** 先頭の明細を写して、別の商品の明細を足す（金額は先頭の明細のまま） */
 export function 別の商品の明細を足す(受注ID: string, 商品: { 商品ID: string; 規格ID: string; 商品名: string }, 数量: number): void {
   const cols = query(`select column_name from information_schema.columns where table_schema = 'public' and table_name = 'dtb_order_item' order by ordinal_position`)

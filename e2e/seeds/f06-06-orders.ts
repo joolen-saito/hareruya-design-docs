@@ -33,7 +33,7 @@ import { 会員が注文する } from "../pages/front/m05_front_order";
 import { mailOf } from "./f06-06";
 import { 本会員を作る } from "./f06-member";
 
-export type 作った注文 = { 番号: string; ID: string; 店名?: string; 商品名: string[]; 注文日: string; 状態: string; 支払方法: string };
+export type 作った注文 = { 番号: string; ID: string; 店名?: string; 商品名: string[]; 注文日: string; 状態: string; 支払方法: string; 配送方法: string };
 const 記録 = new Map<string, 作った注文>();
 /** 作った注文（キーは「002A」「043元1」など）。シード表が固定の値で書く注文も、このキーで引く */
 export function 注文(キー: string): 作った注文 {
@@ -105,7 +105,7 @@ async function 注文を作る(browser: Browser, notes: Notes, seedId: string, m
   if (!画面で) { 状態 = d6.対応状況を設定(ID, p.状態); done.push(`対応状況を「${状態}」に`); }
   if (状態 !== p.状態) 記す(`BOステータス「${p.状態}」は手元の対応状況マスタに同じ名前が無いので、同じ意味の「${状態}」で代える`);
   if (done.length) 記す(`画面で作った注文 ${番号} は、DBで${done.join("、")}設定した（フロントの注文の画面では作れない値）`);
-  const r: 作った注文 = { 番号, ID, 店名: p.店?.店名, 商品名: d6.注文の商品名(ID), 注文日: d6.注文日の表示(ID), 状態, 支払方法: d6.注文の支払方法(ID) };
+  const r: 作った注文 = { 番号, ID, 店名: p.店?.店名, 商品名: d6.注文の商品名(ID), 注文日: d6.注文日の表示(ID), 状態, 支払方法: d6.注文の支払方法(ID), 配送方法: d6.注文の配送方法(ID) };
   記録.set(p.キー, r);
   if (p.ラベル?.番号) 控える(notes, seedId, p.ラベル.番号, 番号);
   if (p.ラベル?.ID) 控える(notes, seedId, p.ラベル.ID, ID);
