@@ -21,7 +21,7 @@ caseTest("IT-M14-01-008", async ({ page, step, expected }) => {
     await page.waitForTimeout(500);
     取れた = 確認文 !== "";
   });
-  await step(3, async () => { /* 確認ポップアップの「キャンセル」: 画面の確認ダイアログを閉じた（手順2で閉じた） */ note("確認ポップアップは画面の確認ダイアログとして表示され、「キャンセル」で閉じた"); });
+  await step(3, async () => { /* 確認ポップアップの「キャンセル」: 画面の確認ダイアログを閉じた（手順2で閉じた） */ note(`確認ポップアップは画面の確認ダイアログとして表示され、「キャンセル」で閉じた。確認ダイアログの文言: 「${確認文}」`); });
   await expected(async () => {
     expect.soft(取れた, "カード名リスト作成の確認ポップアップが表示された").toBe(true);
     expect.soft(new URL(page.url()).pathname, "表示された画面のアドレス（カード検索）").toMatch(/\/card$/);
