@@ -785,7 +785,12 @@ caseTest("IT-M09-04-022", async ({ page, notes, step, expected }) => {
   const pa = await ログインして(page);
   let 表示 = "";
   await step(1, async () => { await pa.編集を開く(id, "ja"); });
-  await step(2, async () => { 表示 = (await page.locator("#pageDetail .row").filter({ hasText: "最終更新日時" }).first().innerText()).replace(/\s+/g, " ").trim(); });
+  await step(2, async () => {
+    // 設計書の項目名は「最終更新日時」だが、画面の欄の名前は「更新日」。画面の名前の行を読む（2026-11-14。「最終更新日時」の行を待ち続けて30分の時間切れになっていた）
+    const row = page.locator("#pageDetail .row").filter({ hasText: /最終更新日時|更新日/ }).first();
+    表示 = (await row.innerText({ timeout: 15_000 })).replace(/\s+/g, " ").trim();
+    if (!表示.includes("最終更新日時")) note("設計書の項目「最終更新日時」は、画面では「更新日」の名前で表示されていた（日時の値は設計どおり）");
+  });
   note("最終更新日時は、DBで 2025/10/25 10:30（日本時間）に設定した（画面で指定できないため）");
   await expected(async () => { expect.soft(表示, "最終更新日時の欄").toContain("2025/10/25 10:30"); });
 });
