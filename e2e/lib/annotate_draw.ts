@@ -392,10 +392,11 @@ export function findByValue(preds: ValuePred[]): ({ rect: Rect; options?: { text
  * 「無い」ことの確かめ（0件・表示されない）や、エラーの画面を確かめたときに、画面に出ている案内の文言（「〜はありません。」「404 Page Not Found」
  * 「お探しのページが見つかりません」など）を探す。見つかれば、その要素を囲む（上の帯だけでは、画面のどこを見ればよいか分からない）。
  * 文言の短い、いちばん内側の見えている要素。いくつもあれば最初（画面の上）のもの。
+ * 「No 商品コード 商品名 …」のような表の見出し（番号の列）を「No results」の案内と取り違えない（No の後ろが英字のときだけ案内とする）。
  */
 export function findNotice(): { rect: Rect; text: string } | null {
   const norm = (s: string) => s.replace(/\s+/g, " ").trim();
-  const RE = /(ありません|見つかりません|見つかりませんでした|該当.{0,10}(ありません|なし)|Not Found|\b40[34]\b|システムエラー|No .{1,40}\.?$|You have no|There (is|are) no|not found)/i;
+  const RE = /(ありません|見つかりません|見つかりませんでした|該当.{0,10}(ありません|なし)|Not Found|\b40[34]\b|システムエラー|\bNo [A-Za-z][A-Za-z ,'-]{0,39}\.?$|You have no|There (is|are) no|not found)/i;
   const vis = (e: Element) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width >= 4 && r.height >= 4 && cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) > 0.01; };
   const skip = "script,style,noscript,template,header,footer,nav,[data-e2e-evidence],select,option,input,textarea";
   for (const e of Array.from(document.body?.querySelectorAll("*") ?? [])) {
