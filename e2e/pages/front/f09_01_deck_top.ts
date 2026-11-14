@@ -2,7 +2,7 @@
  * 公開側のデッキ検索TOP（F09-01）と、そこから開く画面（デッキ詳細検索のモーダル・アーキタイプの選択画面）。
  * 遷移の先（デッキ検索結果・メタゲーム一覧）は、遷移を確かめるのに要る読み取りだけを置く（それぞれの機能の部品ではない）。
  */
-import { expect, Locator, Page } from "@playwright/test";
+import { expect, Locator, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { フォーマットコード } from "../admin/f09_01_setup";
 
@@ -310,7 +310,14 @@ export class DeckSearchModal {
   async タブを押す(フォーマット名: string): Promise<void> {
     const tab = this.選択画面.locator("label.tab-item").filter({ hasText: new RegExp(`^\\s*${正規(フォーマット名)}\\s*$`) });
     await expect(tab, `選択画面のフォーマットのタブ「${フォーマット名}」`).toHaveCount(1);
-    await tab.click();
+    // タブは、選択画面の「フォーマット」で選ばれたフォーマットの分だけ表示される（何も選ばないとタブは出ず、先頭のフォーマットの候補だけが出る。
+    // 開発環境には試験で作った多数のフォーマットがあり、先頭は今回のものではない）。見えていなければ、まず「フォーマット」でそのフォーマットを選ぶ。
+    // タブが見えないまま押すと、押せるまで待ち続けて試験の時間切れまで止まっていた（2026-11-14 F09-01）。
+    if (!(await tab.isVisible())) {
+      await this.選択画面のフォーマットを選ぶ(フォーマット名);
+      test.info().annotations.push({ type: "手順の注記", description: `選択画面でアーキタイプのフォーマットのタブが出ていなかったので、選択画面の「フォーマット」で ${フォーマット名} を選んでから候補を見た` });
+    }
+    if (!(await this.タブが選ばれている(フォーマット名))) await tab.click({ timeout: 15_000 });
   }
 
   /** 選択画面で、フォーマットのタブが選ばれているか。タブはフォーマットコード（f09_01_setup の フォーマットコード()）で区別される */
