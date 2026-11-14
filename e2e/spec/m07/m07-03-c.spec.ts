@@ -14,7 +14,7 @@ import { M0703B_ADMIN, M0703B_ADMIN_NAME, 作った買取番号を引く, 品 } 
 import { 選んで買取の明細ID } from "../../seeds/m07-db-prep";
 import "../../seeds/m07-03-c";
 import { 買取の値を読む, 実在庫を読む, 実在庫履歴を読む, 選んで買取の明細, 本店の在庫履歴 } from "../../db/m07_03";
-import { まとめて買取の明細を読む, 個別入力商品を読む, 実在庫の件数, 実在庫履歴の件数, 選んで買取の明細の数, 買取金額合計 } from "../../db/m07_03_c";
+import { 商品規格の件数, 存在しない商品規格IDを選ぶ, まとめて買取の明細を読む,個別入力商品を読む, 実在庫の件数, 実在庫履歴の件数, 選んで買取の明細の数, 買取金額合計 } from "../../db/m07_03_c";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const pathOf = (page: Page) => new URL(page.url()).pathname;
@@ -560,25 +560,32 @@ caseTest("IT-M07-03-069", async (ctx) => {
 });
 caseTest("IT-M07-03-070", async (ctx) => {
   const { 番号, e, s } = await 始める(ctx, "070");
+  // 正本の前提「手順で入力する商品規格のデータは0件」を、流す前に照会で確かめて選ぶ（決め打ちにしない。実在する規格だと実在庫が登録されてしまう）
+  const 存在しないID = 存在しない商品規格IDを選ぶ();
+  note(`前提: 商品規格ID ${存在しないID} のデータが0件であることを照会で確かめて使う（正本の 999999 は開発環境に実在したので使わない）`);
   await ctx.step(2, async () => { await s.実在庫登録を押す(品("IND-STOCK-001-070")); });
   let 書き換えた = false;
+  let 止めた = false;
   let 送信 = { 送信された: false, 応答: null as number | null };
   let m!: { 成功: string[]; エラー: string[] };
   // 正本の手順は3つ。手順3で書き換えた要求を送り、その応答のあとの画面を期待結果で見る
   await ctx.step(3, async () => {
     await ctx.page.route(/\/purchase\/\d+\/register-individual-stock\/\d+/, async (route) => {
+      // 送る直前にもう一度、0件であることを確かめる。存在するなら送らずに止める（印の無い商品に在庫を作らない）
+      if (商品規格の件数(存在しないID) !== 0) { 止めた = true; await route.abort(); return; }
       const body = route.request().postData() ?? "";
       if (/(^|&)product_class_id=/.test(body)) 書き換えた = true;
-      await route.continue({ postData: body.replace(/(^|&)product_class_id=[^&]*/, "$1product_class_id=999999") });
+      await route.continue({ postData: body.replace(/(^|&)product_class_id=[^&]*/, `$1product_class_id=${存在しないID}`) });
     });
     送信 = await s.登録の商品を選ぶ(登録の商品);
+    if (止めた) throw new Error(`商品規格ID ${存在しないID} のデータが送る直前に存在したので、送信せずに止めた（前提が成り立たない）`);
     m = await e.画面上部のメッセージ();
   });
   await ctx.expected(async () => {
-    expect.soft(送信.送信された && 書き換えた, "商品規格IDを999999に書き換えた登録の要求が送られ、応答があった").toBe(true);
+    expect.soft(送信.送信された && 書き換えた, `商品規格IDを存在しない ${存在しないID} に書き換えた登録の要求が送られ、応答があった`).toBe(true);
     expect.soft(pathOf(ctx.page), "商品規格の確認後の画面（買取情報編集）").toMatch(編集のパス(番号));
   });
-  note(`送信する商品規格IDを route で 999999 に書き換えた（応答 ${送信.応答 ?? "なし"}）。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」`);
+  note(`送信する商品規格IDを route で ${存在しないID} に書き換えた（応答 ${送信.応答 ?? "なし"}）。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」`);
 });
 caseTest("IT-M07-03-073", async (ctx) => {
   const { 番号, e, s } = await 始める(ctx, "073");
