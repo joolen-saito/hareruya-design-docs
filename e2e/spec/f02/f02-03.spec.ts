@@ -691,6 +691,7 @@ caseTest("IT-F02-03-034", async ({ page, browser, step, expected }) => {
   let 一列目: { id: string; 名前: string }[] = [], 二列目: { id: string; 名前: string }[] = [];
   let 親: { id: string; 名前: string } | undefined;
   let 前: 管理のカテゴリ[] = [];
+  const 子の表示 = new Map<string, { 名前: string; 見える: boolean }>();
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
   await step(2, async () => {
     前 = await 管理画面のカテゴリ(browser);
@@ -704,6 +705,8 @@ caseTest("IT-F02-03-034", async ({ page, browser, step, expected }) => {
     await n.マウスオーバーする(親の項目);
     await expect(n.カテゴリの項目("all", 2).first(), "子カテゴリの列").toBeVisible({ timeout: 30_000 });
     二列目 = await n.カテゴリの項目のIDと名前("all", 2);
+    // 子カテゴリがツリーに見えているかは、ツリーを開いている間（手順2の中）に確かめる（期待結果の確かめで管理画面のCSVを読み直す間にドロップダウンが閉じるため）
+    for (const c of 表示できる子(前, 親.id).slice(0, 8)) 子の表示.set(c.id, { 名前: c.名前, 見える: await n.カテゴリの項目のID("all", 2, c.id).isVisible().catch(() => false) });
     await n.ツリーを開いたまま保つ();
   });
   await expected(async () => {
@@ -715,8 +718,8 @@ caseTest("IT-F02-03-034", async ({ page, browser, step, expected }) => {
     const 子 = ツリーと照らす(前, 後, 二列目, (rows) => rows.filter((r) => r.親 === 親!.id));
     expect.soft(子.欠け, `第一階層「${親!.名前}」にマウスを乗せて出る子カテゴリに、管理画面で支店に表示できる子カテゴリがすべて出る（出ないカテゴリ）`).toEqual([]);
     expect.soft(子.支店非表示, `第一階層「${親!.名前}」の子カテゴリのうち、支店非表示のものはツリーに出ない（出たカテゴリ）`).toEqual([]);
-    for (const c of 表示できる子(後, 親!.id).filter((c) => 表示できる子(前, 親!.id).some((x) => x.id === c.id)).slice(0, 8)) {
-      await expect.soft(n.カテゴリの項目のID("all", 2, c.id), `子カテゴリ「${c.名前}」がツリーに出る`).toBeVisible();
+    for (const c of 表示できる子(後, 親!.id).filter((c) => 子の表示.has(c.id))) {
+      expect.soft(子の表示.get(c.id)!.見える, `子カテゴリ「${c.名前}」がツリーに出る（ツリーを開いている間に確かめた）`).toBe(true);
     }
     note(`ツリーの第一階層（${一列目.length}件）: ${一列目.map((c) => c.名前).join("、")}`);
     note(`第一階層「${親!.名前}」（カテゴリID ${親!.id}）にマウスを乗せて出た子カテゴリ（${二列目.length}件）: ${二列目.map((c) => c.名前).join("、")}`);
