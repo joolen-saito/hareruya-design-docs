@@ -73,6 +73,10 @@ export class SpNavPage {
   readonly お気に入りの商品数 = () => this.page.locator('nav.p-hareruya-bottom-nav a[href*="/mypage/favorite"] .p-hareruya-bottom-nav__badge');
   readonly お気に入りのログインモーダル = () => this.page.locator("#favorite-login-modal");
   readonly ログインマイページ = () => this.page.locator('nav.p-hareruya-bottom-nav a[href*="/mypage/login"], nav.p-hareruya-bottom-nav a[href$="/mypage"], nav.p-hareruya-bottom-nav a[href$="/mypage/"]').first();
+  /** カテゴリのモーダルが開いているか（アプリは開くと is-visible を付ける。is-active は使わない） */
+  async カテゴリモーダルが開いているか(): Promise<boolean> {
+    return this.カテゴリモーダル().evaluate((el) => el.classList.contains("is-visible") && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).display !== "none").catch(() => false);
+  }
   async モーダルが開いているか(l: Locator): Promise<boolean> {
     return l.evaluate((el) => el.classList.contains("is-active") || el.getAttribute("aria-hidden") === "false").catch(() => false);
   }

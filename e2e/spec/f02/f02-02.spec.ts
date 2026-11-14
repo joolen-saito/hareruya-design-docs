@@ -452,7 +452,7 @@ caseTest("IT-F02-02-008", async (ctx) => {
 
 async function カテゴリを開く(ctx: CaseCtx, n: SpNavPage): Promise<void> {
   await n.押す(n.カテゴリアイコン(), "カテゴリアイコン");
-  for (let i = 0; i < 20 && !(await n.モーダルが開いているか(n.カテゴリモーダル())); i++) await ctx.page.waitForTimeout(250);
+  for (let i = 0; i < 20 && !(await n.カテゴリモーダルが開いているか()); i++) await ctx.page.waitForTimeout(250);
 }
 
 caseTest("IT-F02-02-036", async (ctx) => {
@@ -463,7 +463,7 @@ caseTest("IT-F02-02-036", async (ctx) => {
     await n.カテゴリの第一階層の項目().first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
   });
   await ctx.expected(async () => {
-    expect.soft(await n.モーダルが開いているか(n.カテゴリモーダル()), "カテゴリのモーダルが開いている").toBe(true);
+    expect.soft(await n.カテゴリモーダルが開いているか(), "カテゴリのモーダルが開いている").toBe(true);
     await expect.soft(n.カテゴリモーダル(), "カテゴリのモーダル").toBeVisible();
     expect.soft(await n.カテゴリの第一階層の項目().count(), "モーダルにカテゴリ第一階層の項目が表示されている（数）").toBeGreaterThan(0);
   });
@@ -477,7 +477,7 @@ function 閉じるケース(閉じ方: "アイコン" | "閉じるボタン" | "
     await ctx.step(1, async () => { await n.トップを開く(); });
     await ctx.step(2, async () => {
       await カテゴリを開く(ctx, n);
-      開いた = await n.モーダルが開いているか(n.カテゴリモーダル());
+      開いた = await n.カテゴリモーダルが開いているか();
       expect(開いた, "カテゴリのモーダルが開いた").toBe(true);
     });
     await ctx.step(3, async () => {
@@ -495,7 +495,7 @@ function 閉じるケース(閉じ方: "アイコン" | "閉じるボタン" | "
     });
     await ctx.expected(async () => {
       expect.soft(開いた, "閉じる前にモーダルが開いていた").toBe(true);
-      expect.soft(await n.モーダルが開いているか(n.カテゴリモーダル()), "カテゴリのモーダルが閉じている").toBe(false);
+      expect.soft(await n.カテゴリモーダルが開いているか(), "カテゴリのモーダルが閉じている").toBe(false);
     });
   };
 }
