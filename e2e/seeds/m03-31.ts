@@ -218,6 +218,11 @@ async function goodsProductWithOneClass(page: Page, a: {
   return { productId, classId: await displayedClassId(page) };
 }
 
+/** 商品コードは、同じ開発環境で流し直すと前の実行の商品と重複して登録できないので、実行ごとの印を付ける（lib/run_marker.ts。依頼者決定 2026-10-28）。このケース群は商品コードを画面・CSVで照らさない（商品IDと商品規格IDの控えで照らす） */
+function 商品コードの読み替え(正本: string, 実際: string): string {
+  return `読み替え: 正本の商品コード「${正本}」は、開発環境に前の実行の同じ商品コードの商品が残っていると重複で登録できないため、末尾に実行の印を付けた「${実際}」にした（ケースの手順・期待結果は商品コードを画面やCSVで照らさず、控えた商品ID・商品規格IDで照らす）`;
+}
+
 type SingleSpec = {
   no: string; tagA?: boolean; edit?: { 帯URL?: string; セール販売価格?: string };
   file: string; format: FileFormat; row: (p: string) => Row7;
@@ -266,8 +271,10 @@ function expectMethodSays(seedId: string, phrases: string[]): void {
 
 async function buildSingle(browser: Browser, seedId: string, notes: Notes, s: SingleSpec): Promise<void> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
-  const code = `M0331-${s.no}`;
-  expectMethodSays(seedId, [`商品コードに「${code}」`, s.tagA ? `タグ(ID)に${TAG_A}` : "タグ(ID)を空"]);
+  const baseCode = `M0331-${s.no}`;
+  const code = rc(baseCode);
+  issue(商品コードの読み替え(baseCode, code));
+  expectMethodSays(seedId, [`商品コードに「${baseCode}」`, s.tagA ? `タグ(ID)に${TAG_A}` : "タグ(ID)を空"]);
   if (s.edit?.帯URL) expectMethodSays(seedId, [`帯URLに「${s.edit.帯URL}」`]);
   if (s.edit?.セール販売価格) expectMethodSays(seedId, ["セールフラグにチェックを入れ", `販売価格に${s.edit.セール販売価格}`]);
   if (s.noTagId) expectMethodSays(seedId, [`IDが${s.noTagId}の行が無い`]);
@@ -337,19 +344,20 @@ defineSeed("S-M03-31-DATA-012", async ({ browser, seed, notes }) => {
 async function buildFiveClasses(browser: Browser, seedId: string, notes: Notes): Promise<void> {
   const no = seedId.replace("S-M03-31-DATA-", "");
   const issue = (m: string) => reportSeedIssue(seedId, m);
+  issue(商品コードの読み替え(`M0331-${no}A〜E`, rc(`M0331-${no}`) + "（各規格の商品コードの末尾に実行の印）"));
   expectMethodSays(seedId, [`商品コードに「M0331-${no}A」`, `言語に英語、状態にニアミント、商品コードに「M0331-${no}C」`, `高額商品コードに「M0331-${no}HP」`, "その画面で商品規格を削除を押す"]);
   const ids = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    const a = await goodsProductWithOneClass(page, { seedId, no, code: `M0331-${no}A`, tagId: "", onIssue: issue });
+    const a = await goodsProductWithOneClass(page, { seedId, no, code: rc(`M0331-${no}A`), tagId: "", onIssue: issue });
     const base = { 基準価格: "2000", 販売価格: "2000", 買取価格: "500" };
     const add = async (suffix: string, 言語: string, extra: { 高額商品コード?: string } = {}) => {
       await openClassList(page, a.productId);
-      return addClass(page, a.productId, { 言語, 状態: "ニアミント", 商品コード: `M0331-${no}${suffix}`, ...base, ...extra }, `${seedId}: 規格${suffix}`, issue);
+      return addClass(page, a.productId, { 言語, 状態: "ニアミント", 商品コード: rc(`M0331-${no}${suffix}`), ...base, ...extra }, `${seedId}: 規格${suffix}`, issue);
     };
     const b = await add("B", "日本語");
     const c = await add("C", "英語");
     const d = await add("D", "日本語");
     await deleteClassOnEdit(page, `${seedId}: 規格D`, issue);
-    const e = await add("E", "日本語", { 高額商品コード: `M0331-${no}HP` });
+    const e = await add("E", "日本語", { 高額商品コード: rc(`M0331-${no}HP`) });
     return { product: a.productId, A: a.classId, B: b, C: c, D: d, E: e };
   });
   notes.set(`〔商品ID-M0331-${no}〕`, ids.product);
