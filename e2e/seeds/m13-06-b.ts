@@ -90,24 +90,24 @@ defineSeed("S-M13-06-MODAL-056", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
 
 // ---- 申込の一覧表示（新宿店2件・池袋店1件） ----
 
-export const 申込023 = { 語: () => rc("M1306-023"), 姓: (x: "A" | "B" | "C") => rc(`検証M1306-023${x}`), 支払番号: (x: "A" | "B" | "C") => `PAY-M1306-023${x}` };
+export const 申込023 = { 語: () => rc("M1306-023"), 姓: (x: "A" | "B" | "C") => rc(`検証M1306-023${x}`), 支払番号: (x: "A" | "B" | "C") => `PAY-M1306-023${x}`, 開催日: (x: "A" | "B" | "C") => `2026-09-1${"ABC".indexOf(x)} 10:00`, 申込日時: "2026-08-05 09:30" };
 defineSeed("S-M13-06-FILTER-023", { needs: ["S-M13-06-ADM"] }, async ({ browser, notes, seed }) => {
   const k = 申込023.語();
-  開催日の読み替えを残す(seed.シードID, "2026-09-10 10:00");
+  開催日の読み替えを残す(seed.シードID, 申込023.開催日("A"));
   for (const x of ["A", "B", "C"] as const) await 会員を登録する(browser, 検証会員(申込023.姓(x)), `023-${x}`);
   await 池袋店の管理者を用意する(browser);
   const 作る = async (account: typeof M1306_ADMIN, x: "A" | "B" | "C", 店舗: string) =>
     withAdminSession(browser, account, async (page) => {
       const 名日 = `${k}${x}`;
       const id = await registerEvent(page, イベント(名日, 英名(`023${x}`), 店舗));
-      const d = await registerSchedule(page, id, 日程("2026-09-10 10:00"));
+      const d = await registerSchedule(page, id, 日程(申込023.開催日(x)));
       const e = await 申込を登録する(page, 名日, d, 申込023.姓(x));
       notes.set(`〔申込ID-M1306-023${x}〕`, e);
       return e;
     });
   const ids = [await 作る(M1306_ADMIN, "A", 印店名.新宿), await 作る(M1306_ADMIN, "B", 印店名.新宿), await 作る(M1306_IKEBUKURO_ADMIN, "C", 印店名.池袋)];
-  for (const [i, x] of (["A", "B", "C"] as const).entries()) 申込日時と支払番号を設定する(ids[i], null, 申込023.支払番号(x), RUN_MARK);
-  reportSeedIssue(seed.シードID, "一覧に表示する支払番号（PAY-M1306-023A〜C）を、DBで印つきの申込に設定した（画面には設定する操作が無い）。イベント名は検索語に A・B・C を付けた3件");
+  for (const [i, x] of (["A", "B", "C"] as const).entries()) 申込日時と支払番号を設定する(ids[i], 申込023.申込日時, 申込023.支払番号(x), RUN_MARK);
+  reportSeedIssue(seed.シードID, `一覧に表示する申込日時（${申込023.申込日時}。正本は「登録した日時」だが、一覧の表示を値で比べるため決めた）と支払番号（PAY-M1306-023A〜C）を、DBで印つきの申込に設定した（画面には設定する操作が無い）。イベント名は検索語に A・B・C を付けた3件。開催日は A=09-10・B=09-11・C=09-12（シード表どおり）を、実行日以後になるよう年だけ読み替えた`);
 });
 
 // ---- 一括更新（入金待ち2件） ----
