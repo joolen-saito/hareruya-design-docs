@@ -40,7 +40,7 @@ async function 初期表示であることを確かめる(list: EntryListPage): 
   expect.soft((await list.該当件数()) ?? 0, "検索結果の件数").toBe(0);
   const p = await list.いまのページ();
   expect.soft(p ?? "1", "ページ番号（ページ送りが出ていなければ1）").toBe("1");
-  expect.soft(new URL(list.page.url()).pathname, "アドレスのページ番号").not.toMatch(/\/page\/([2-9]|\d{2,})$/);
+  expect.soft(!/\/page\/([2-9]|\d{2,})$/.test(new URL(list.page.url()).pathname), "アドレスが2ページ目以降（/page/2 など）を指していない").toBe(true);
   note(`ページ番号は、ページ送りの表示（${p === null ? "出ていない" : `いまのページ ${p}`}）とアドレス（${new URL(list.page.url()).pathname}）で確かめた。初期表示の画面はページ番号を表示しない`);
 }
 const 申込IDの行 = (rows: 結果の行[], id: string) => rows.filter((r) => r.申込ID === id);

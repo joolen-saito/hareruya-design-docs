@@ -283,7 +283,7 @@ caseTest("IT-M13-05-021", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(編集画面のイベントID(page), "登録されてイベント編集画面へ移っていない").toBe("");
-    await expect.soft(小見出し(page), "再表示された画面の小見出し（新規の登録の画面）").toHaveText("イベント登録");
+    await expect.soft(小見出し(page), "登録されずに同じ画面のままである（小見出しが新規の登録の画面）").toHaveText("イベント登録");
     await expect.soft(form.イベント名日, "イベント名(日)の値").toHaveValue(名.入力保持);
     await expect.soft(form.イベント名英, "イベント名(英)の値（空）").toHaveValue("");
   });

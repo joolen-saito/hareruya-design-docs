@@ -201,17 +201,21 @@ function 一括更新(n: "026" | "074", 開始時間を空にする: boolean, �
       note(`「更新」を押すと、ダイアログ「${r.文}」が出た。OK を押して閉じた`);
       await r.閉じる();
     });
-    const 状況: Record<string, string> = {}; const 後履歴: Record<string, number> = {};
-    await step(4, async () => { for (const id of [A, B]) { 状況[id] = 申込の申込状況(id); 後履歴[id] = 申込の申込履歴の件数(id); } });
+    // 後の値は、DBを読んだ関数の結果をそのまま変数に入れる（確かめの帯に、何をDBで読んだかが書かれるように）
+    let 状況A = "", 状況B = "", 増えたA = -1, 増えたB = -1;
+    await step(4, async () => {
+      状況A = 申込の申込状況(A); 増えたA = 申込の申込履歴の件数(A) - 前履歴[A];
+      状況B = 申込の申込状況(B); 増えたB = 申込の申込履歴の件数(B) - 前履歴[B];
+    });
     await expected(async () => {
-      expect.soft(状況[A], `申込ID ${A} の申込状況`).toBe("申込済み");
-      expect.soft(後履歴[A] - 前履歴[A], `申込ID ${A} の申込履歴の増えた件数`).toBe(1);
+      expect.soft(状況A, `申込ID ${A} の申込状況`).toBe("申込済み");
+      expect.soft(増えたA, `申込ID ${A} の申込履歴の増えた件数`).toBe(1);
       if (両方チェック) {
-        expect.soft(状況[B], `申込ID ${B} の申込状況`).toBe("申込済み");
-        expect.soft(後履歴[B] - 前履歴[B], `申込ID ${B} の申込履歴の増えた件数`).toBe(1);
+        expect.soft(状況B, `申込ID ${B} の申込状況`).toBe("申込済み");
+        expect.soft(増えたB, `申込ID ${B} の申込履歴の増えた件数`).toBe(1);
       } else {
-        expect.soft(状況[B], `選択していない申込ID ${B} の申込状況（入金待ちのまま）`).toBe("入金待ち");
-        expect.soft(後履歴[B] - 前履歴[B], `選択していない申込ID ${B} の申込履歴の増えた件数`).toBe(0);
+        expect.soft(状況B, `選択していない申込ID ${B} の申込状況（入金待ちのまま）`).toBe("入金待ち");
+        expect.soft(増えたB, `選択していない申込ID ${B} の申込履歴の増えた件数`).toBe(0);
       }
     });
     note(`申込状況「入金待ち」は画面で変えて作ったので、申込履歴はシード表の0件でなくケースの始めに ${Object.entries(前履歴).map(([id, c]) => `申込ID ${id}=${c}件`).join("、")}。期待は増えた件数で確かめた`);
