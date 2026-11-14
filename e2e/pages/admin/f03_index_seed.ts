@@ -22,6 +22,7 @@ import { F04大阪承認者, F04大阪登録者, 大阪の管理者を用意す�
 import { registerGoodsCsv } from "./m03_01_goods_register";
 import { 商品のカテゴリを付け替える } from "./a17_05_setup";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId, readLanguageIds } from "./m03_23_seed_products";
+import { openProductEditByCodeAnyStatus } from "./f03_06_products";
 import { searchStockByCode } from "./m04_02_rc_stock";
 import { assignCardOnProductEdit } from "./product_card_assign";
 import { CardsetDetailPage } from "./m14_08_cardset_detail";
@@ -247,7 +248,8 @@ export async function 索引の商品を作る(browser: Browser, what: string, i
     });
     issue(`${what}: グッズ商品CSVの購入グループ名称は既存の購入グループ、そのほか正本が定めない列（買取価格100（販売価格が100円以下の商品は販売価格より1円低い値）・原価単価10・サイズ1・重量1）は試験用の値を入れた`);
     for (const it of items) {
-      const productId = await openProductEditByCode(page, it.商品コード);
+      // 本店非公開の商品は、商品マスターの既定の公開状態（公開だけ）の検索に出ない。公開状態の絞り込みを外して探す（F03-03-006 が「行が 0 件」で止まった。2026-11-14）
+      const productId = it.本店 === "非公開" ? await openProductEditByCodeAnyStatus(page, it.商品コード) : await openProductEditByCode(page, it.商品コード);
       const card = cards.get(it.商品コード) ?? it.既存のカード;
       if (card) {
         await assignCardOnProductEdit(page, {
