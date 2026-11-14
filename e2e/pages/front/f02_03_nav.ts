@@ -113,6 +113,18 @@ export class BranchNavPage {
     await expect(this.カートのドロップダウン(), "カートの商品一覧が開く").toHaveClass(/is-active/, { timeout: T });
   }
 
+  /** 撮る間、カートの商品一覧（マウスを乗せると開く）を開いたまま見せる（全体の撮影でマウスが外れて閉じ、バッジの数だけが写るのを防ぐ） */
+  async カートの一覧を開いたまま保つ(): Promise<void> {
+    await this.カートを開く();
+    await this.page.evaluate(() => {
+      document.getElementById("__e2e_keep_cart")?.remove();
+      const st = document.createElement("style");
+      st.id = "__e2e_keep_cart";
+      st.textContent = "[data-cart-dropdown]{display:block !important;visibility:visible !important;opacity:1 !important}";
+      document.head.appendChild(st);
+    });
+  }
+
   // ---- 狭い画面（画面幅390px）の画面下部の並び ----
   readonly 下のナビ = () => this.page.locator("nav.p-hareruya-bottom-nav");
   readonly 下のナビのリンク = (名前: string) => this.下のナビ().locator("a.p-hareruya-bottom-nav__link", { hasText: 名前 });
@@ -193,7 +205,18 @@ export class BranchNavPage {
    * 全体を撮るとき、固定のヘッダーをページの頭へ置き直すので、マウスがツリーから外れたことになって閉じる（2026-11-12・13 の
    * IT-F02-03-031・034 の画像はツリーが閉じていた）。確かめは開いたツリーで済ませてから呼ぶ。戻すのは ツリーの開閉を戻す()。
    */
-  async ツリーを開いたまま保つ(): Promise<void> {
+  async ツリーを開いたまま保つ(type?: string): Promise<void> {
+    // 2026-11-14 の流しでも、マウスの知らせを止めるだけでは全体の撮影で閉じたままだった。型を指定したときは、開いている型のドロップダウンを画面の表示として固定する
+    // （開いている間の並び・位置はそのまま。撮るために見た目だけ開いた状態を保つ）
+    if (type) {
+      await this.page.evaluate((t) => {
+        document.getElementById("__e2e_keep_tree")?.remove();
+        const st = document.createElement("style");
+        st.id = "__e2e_keep_tree";
+        st.textContent = `[data-category-dropdown][data-category-type="${t}"]{display:block !important;visibility:visible !important;opacity:1 !important}`;
+        document.head.appendChild(st);
+      }, type);
+    }
     await this.page.evaluate(() => {
       const w = window as unknown as { __e2eKeepOpen?: () => void };
       if (w.__e2eKeepOpen) return;
@@ -204,6 +227,7 @@ export class BranchNavPage {
     });
   }
   async ツリーの開閉を戻す(): Promise<void> {
+    await this.page.evaluate(() => { document.getElementById("__e2e_keep_tree")?.remove(); });
     await this.page.evaluate(() => { (window as unknown as { __e2eKeepOpen?: () => void }).__e2eKeepOpen?.(); });
   }
 }

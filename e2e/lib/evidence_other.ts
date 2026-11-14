@@ -225,3 +225,43 @@ export async function DBで読み取った値を撮る(p: Page, 照会: string, 
     await p.evaluate(() => document.getElementById("e2e-db-note")?.remove()).catch(() => undefined);
   }
 }
+
+/**
+ * 画面の裏にある情報（ページの head の対応付けなど、見た目に出ない値）を、画面の上に「注記の枠」として載せて撮り、すぐ外す（足した部品）。
+ * アプリの画面ではない（試験がページから読み取った値）ことを枠の見出しに明記する。画面の他の要素・値は変えない。
+ * 撮れても撮れなくても合否は変えない。
+ */
+export async function ページから読み取った値を撮る(p: Page, 見出し: string, 行: string[][], 場面: string): Promise<void> {
+  if (MODE === "off" || p.isClosed()) return;
+  const ok = await p.evaluate(({ 見出し, 行 }) => {
+    const box = document.createElement("div");
+    box.id = "e2e-page-note";
+    box.setAttribute("style", "all:initial;display:block;margin:8px;padding:8px 12px;border:3px solid #c00;background:#fff;color:#000;font:13px/1.5 sans-serif;overflow:auto;position:relative;z-index:2147483647;");
+    const h = document.createElement("div");
+    h.setAttribute("style", "font-weight:bold;color:#c00;margin-bottom:4px;");
+    h.textContent = `【試験がこのページから読み取った値。画面の見た目ではありません】${見出し}`;
+    box.appendChild(h);
+    const t = document.createElement("table");
+    t.setAttribute("style", "border-collapse:collapse;");
+    行.forEach((r, i) => {
+      const tr = document.createElement("tr");
+      r.forEach((c) => {
+        const td = document.createElement(i === 0 ? "th" : "td");
+        td.setAttribute("style", "border:1px solid #888;padding:2px 8px;text-align:left;" + (i === 0 ? "background:#eee;" : ""));
+        td.textContent = c;
+        tr.appendChild(td);
+      });
+      t.appendChild(tr);
+    });
+    box.appendChild(t);
+    document.body.insertBefore(box, document.body.firstChild);
+    window.scrollTo(0, 0);
+    return true;
+  }, { 見出し, 行 }).catch(() => false);
+  if (!ok) return;
+  try {
+    await 別のブラウザの画面を撮る(p, 場面);
+  } finally {
+    await p.evaluate(() => document.getElementById("e2e-page-note")?.remove()).catch(() => undefined);
+  }
+}

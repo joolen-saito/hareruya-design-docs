@@ -3,6 +3,7 @@ import { Dialog, Page, Response, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
 import { 規格の依頼件数, 有効な依頼件数 } from "../../db/f03_07";
 import { CaseBody, caseTest, expect } from "../../lib/case";
+import { ページから読み取った値を撮る, scene } from "../../lib/evidence_other";
 import { rc } from "../../lib/run_marker";
 import { withAdminSession } from "../../lib/session";
 import { expectNoProductWithId } from "../../pages/admin/m03_30_products";
@@ -128,7 +129,7 @@ async function 開いて確かめる(d: FrontDetail, 入口: string, 商品ID: s
   expect(got.商品名, "商品詳細画面が表示された（商品名の見出し）").toBe(rc(商品名));
 }
 
-caseTest("IT-F03-02-010", async ({ page, notes, step, expected }) => {
+caseTest("IT-F03-02-010", async ({ page, notes, step, expected, capture }) => {
   const d = new FrontDetail(page);
   await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get("〔商品ID-F0302-共有-SUPPLY〕"), "結合試験サプライ"); });
   await expected(async () => {
@@ -141,6 +142,9 @@ caseTest("IT-F03-02-010", async ({ page, notes, step, expected }) => {
     await expect.soft(d.他のバージョンの欄, "他のバージョンの欄").toHaveCount(0);
     await expect.soft(d.掲載記事一覧, "掲載記事一覧").toHaveCount(0);
     await expect.soft(d.カード情報, "カード情報").toHaveCount(0);
+    // 画面が縦に長く全体は撮れないので、上部（言語切替・状態・ボタン）を撮ったあと、カード情報・デッキ・他のバージョンの欄が並ぶはずの位置（商品説明の下）へ画面を送って撮る
+    await capture("上部（言語切替・状態・ボタン）");
+    await d.本体の終わりへ画面を送る();
   });
 });
 
@@ -309,6 +313,9 @@ caseTest("IT-F03-02-069", async ({ page, notes, step, expected }) => {
     n = await d.英語版の対応付け.count();
     const all = await d.言語の対応付け();
     note(`ページの言語の対応付け: ${JSON.stringify(all)}`);
+    // 検索エンジン向けの情報（ページの head）は画面に出ないので、読み取った対応付けの一覧を画像の上に載せて撮る
+    const 行 = all.map((x) => { const i = x.indexOf("="); return [x.slice(0, i), x.slice(i + 1)]; });
+    await ページから読み取った値を撮る(page, "ページの head の言語ごとの対応付け（alternate）", [["言語（hreflang）", "アドレス"], ...(行.length ? 行 : [["（なし）", ""]]), ["英語版（hreflang=en）の件数", String(n)]], scene.stepLabel(2, "ページの head の対応付け"));
   });
   await expected(async () => { expect(n, "英語版ページとの対応付けの数").toBe(0); });
 });
@@ -356,6 +363,9 @@ function もっと見る(a: { 商品ID: string; 商品名: string; 幅: { width:
     await expected(async () => {
       expect.soft(got.ブロック, "スタンダード欄が表示されている（表示されたうえで数える）").toBe(1);
       expect.soft(got.もっと見る, "スタンダード欄のもっと見るリンクの数").toBe(0);
+      // ページが縦に長く見えている範囲だけを撮るので、スタンダード欄が画像に入るよう、画面を欄まで送ってから確かめる（欄が見えていることを要素で確かめ、画像に印を付ける）
+      await d.フォーマットのブロック("スタンダード").first().scrollIntoViewIfNeeded().catch(() => undefined);
+      await expect.soft(d.フォーマットのブロック("スタンダード").first(), "スタンダード欄（画面を送って見せる）").toBeVisible();
     });
   };
 }

@@ -496,6 +496,8 @@ caseTest("IT-F02-03-024", async ({ page, step, expected }) => {
     await expect.soft(n.カートの商品("試験Foilカード-024"), "「試験Foilカード-024」（カート内から削除）").toHaveCount(0, { timeout: T });
     await expect.soft(n.カートの商品("試験サプライ-024"), "「試験サプライ-024」（残る）").toHaveCount(1, { timeout: T });
     await expect.soft(n.カートの商品概要(), "カート内の商品の数").toHaveCount(1, { timeout: T });
+    // 残った商品が画像で読めるよう、撮る間はカートの商品一覧を開いたままにする
+    await n.カートの一覧を開いたまま保つ();
   });
 });
 
@@ -707,7 +709,7 @@ caseTest("IT-F02-03-034", async ({ page, browser, step, expected }) => {
     二列目 = await n.カテゴリの項目のIDと名前("all", 2);
     // 子カテゴリがツリーに見えているかは、ツリーを開いている間（手順2の中）に確かめる（期待結果の確かめで管理画面のCSVを読み直す間にドロップダウンが閉じるため）
     for (const c of 表示できる子(前, 親.id).slice(0, 8)) 子の表示.set(c.id, { 名前: c.名前, 見える: await n.カテゴリの項目のID("all", 2, c.id).isVisible().catch(() => false) });
-    await n.ツリーを開いたまま保つ();
+    await n.ツリーを開いたまま保つ("all");
   });
   await expected(async () => {
     const 後 = await 管理画面のカテゴリ(browser);
@@ -802,7 +804,7 @@ caseTest("IT-F02-03-037", async ({ page, browser, step, expected, capture }) => 
       for (const c of 表示できる子(後, 起点.id).filter((c) => 表示できる子(前, 起点.id).some((x) => x.id === c.id)).slice(0, 6)) {
         await expect.soft(n.カテゴリの項目のID(type, 2, c.id), `フォーマット「${名}」に登録された子カテゴリ「${c.名前}」がツリーに出る`).toBeVisible();
       }
-      await n.ツリーを開いたまま保つ();
+      await n.ツリーを開いたまま保つ(type);
       await 詳細検索モーダルが閉じ切るのを待つ(page);
       await capture(`フォーマット「${名}」のツリー`);
     }
