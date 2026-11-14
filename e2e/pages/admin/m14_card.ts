@@ -460,7 +460,7 @@ export const 検索欄 = {
 } as const;
 
 /** select2 の欄に語を入れ、候補（表示された選択肢の文）を返す。選ぶなら pick=true で語に一致する候補を押す */
-export async function select2に入れる(page: Page, 欄ID: string, 語: string, pick: boolean): Promise<string[]> {
+export async function select2に入れる(page: Page, 欄ID: string, 語: string, pick: boolean, 候補が出た状態で?: () => Promise<void>): Promise<string[]> {
   const container = page.locator(`#${欄ID} + span.select2`);
   await expect(container, `${欄ID} の入力欄`).toBeVisible();
   await container.click();
@@ -477,6 +477,8 @@ export async function select2に入れる(page: Page, 欄ID: string, 語: string
   await page.waitForTimeout(300);
   await expect(options.first(), `${語} の候補`).toBeVisible();
   const texts = (await options.allInnerTexts()).map((t) => t.trim());
+  // 候補が開いている間に撮る（閉じてからだと、サジェストが写らない）
+  if (候補が出た状態で) await 候補が出た状態で().catch(() => undefined);
   if (pick) {
     await options.filter({ hasText: 語 }).first().click();
   } else {

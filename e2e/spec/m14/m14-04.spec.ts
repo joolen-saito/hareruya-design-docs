@@ -2,6 +2,7 @@
 import { test, Page } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
+import { scene, 別のブラウザの画面を撮る, DBで読み取った値を撮る } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import {
   カードの詳細, カードの値, カードの分類, カードのリーガリティ, カード名英でカードID, 詳細の画像, 詳細の件数, 画像の件数, カードの件数,
@@ -60,16 +61,18 @@ caseTest("IT-M14-04-002", async ({ page, notes, step, expected }) => {
     r.更新 = await page.locator("button, a, input[type=submit]").filter({ hasText: /^\s*更新\s*$/ }).count();
     // 画面下部の削除ボタンは4系のカード削除ボタン1つだけ（旧い削除ボタンは別にもう1つ出る作りだった）
     r.削除 = await page.locator("button:visible, a:visible, input[type=button]:visible").filter({ hasText: /^\s*削除\s*$/ }).count();
-    r.画像削除 = await page.locator("button, a").filter({ hasText: /画像.*削除|削除.*画像/ }).count();
+    // ベースの画像削除の部品は「×」(.delImage)。リーガリティ削除の「×」(.delLegality)は数えない
+    r.画像削除 = await page.locator(".delImage").count() + await page.locator("button, a").filter({ hasText: /画像.*削除|削除.*画像/ }).count();
     r.アップロード = await page.locator("input[type=file]").count();
-    r.画像追加 = await page.locator("button, a").filter({ hasText: /画像を追加/ }).count();
+    // ベースの画像追加の部品は「画像追加」(.addImage)
+    r.画像追加 = await page.locator(".addImage").count() + await page.getByText(/^\s*画像追加\s*$/).count();
   });
   await expected(async () => {
     expect.soft(r.更新, "旧「更新」ボタンの数").toBe(0);
     expect.soft(r.削除, "「削除」ボタンの数（4系のカード削除ボタン1つだけ。旧削除ボタンは出ない）").toBe(1);
-    expect.soft(r.画像削除, "カード画像削除ボタンの数").toBe(0);
+    expect.soft(r.画像削除, "画像削除の「×」ボタンの数").toBe(0);
     expect.soft(r.アップロード, "カード画像アップロードの数").toBe(0);
-    expect.soft(r.画像追加, "「画像を追加」ボタンの数").toBe(0);
+    expect.soft(r.画像追加, "「画像追加」ボタンの数").toBe(0);
   });
 });
 
@@ -121,6 +124,8 @@ caseTest("IT-M14-04-005", async ({ page, step, expected }) => {
   const e = new CardEditPage(page);
   const r = { 値: [] as string[], 行: -1, 詳細: -1, action: "" };
   await step(1, async () => { await e.openNew(); });
+  // 画面下の固定のバーが欄に重ならないよう、パワー・タフネス・忠誠度の欄を画面の中央に出してから撮る
+  await e.field("power").evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => undefined);
   await expected(async () => {
     r.値 = await Promise.all(["nameJp", "nameEn", "textJp", "textEn", "manaCost", "cmc", "power", "toughness", "loyalty"].map((f) => e.field(f).inputValue()));
     r.行 = await e.リーガリティ行.count();
@@ -180,9 +185,9 @@ caseTest("IT-M14-04-009", async ({ page, notes, step, expected }) => {
   const 候補: Record<string, string[]> = {};
   await step(1, async () => { await e.open(notes.get("〔カードID-M1404-共有〕")); });
   await step(2, async () => {
-    候補["カードタイプ"] = await select2に入れる(page, "admin_card_cardtypes", "試験カードタイプ", false);
-    候補["サブタイプ"] = await select2に入れる(page, "admin_card_subtypes", "試験サブタイプ", false);
-    候補["特殊タイプ"] = await select2に入れる(page, "admin_card_specialtypes", "試験特殊タイプ", false);
+    候補["カードタイプ"] = await select2に入れる(page, "admin_card_cardtypes", "試験カードタイプ", false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(2, "カードタイプ欄で候補が開いた状態")));
+    候補["サブタイプ"] = await select2に入れる(page, "admin_card_subtypes", "試験サブタイプ", false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(2, "サブタイプ欄で候補が開いた状態")));
+    候補["特殊タイプ"] = await select2に入れる(page, "admin_card_specialtypes", "試験特殊タイプ", false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(2, "特殊タイプ欄で候補が開いた状態")));
   });
   await expected(async () => {
     for (const [欄, 語] of [["カードタイプ", "試験カードタイプ"], ["サブタイプ", "試験サブタイプ"], ["特殊タイプ", "試験特殊タイプ"]]) {
@@ -234,6 +239,8 @@ caseTest("IT-M14-04-013", async ({ page, notes, step, expected }) => {
   const r = { 件数: -1, 欠け: [] as string[] };
   await step(1, async () => { await e.open(notes.get("〔カードID-M1404-共有〕")); before = await e.詳細一覧.count(); });
   await step(2, async () => { await e.詳細情報を追加する(); });
+  // 画面下の固定のバーが追加された詳細情報の欄に重ならないよう、その詳細情報を画面の中央に出してから撮る
+  await e.詳細一覧.last().evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => undefined);
   await expected(async () => {
     const det = e.詳細一覧.last();
     r.件数 = await e.詳細一覧.count();
@@ -313,7 +320,21 @@ caseTest("IT-M14-04-017", async ({ page, notes, step, expected }) => {
   });
   let sent = true;
   await step(4, async () => { const r = await e.登録を押す(); sent = r.sent; if (!r.sent) note("ブラウザの入力チェックが送信を止めた"); });
-  await step(5, async () => { 結果 = 読む(id); });
+  await step(5, async () => {
+    結果 = 読む(id);
+    const c5 = 結果.card, d5 = 結果.details.find((x) => x.詳細ID === A);
+    const n = (v: string | null | undefined) => String((v ?? "").length);
+    await DBで読み取った値を撮る(page, `このカード（ID ${id}）のカードと詳細情報${A}の保存値の文字数`, [
+      ["項目", "文字数（期待）"],
+      ["カード名(日)", `${n(c5?.カード名日)}（255）`], ["カード名(英)", `${n(c5?.カード名英)}（255）`], ["アリーナカード名(日)", `${n(c5?.アリーナ名日)}（255）`], ["アリーナカード名(英)", `${n(c5?.アリーナ名英)}（255）`],
+      ["基本情報のルールテキスト(日)", `${n(c5?.ルールテキスト日)}（1024）`], ["基本情報のルールテキスト(英)", `${n(c5?.ルールテキスト英)}（1024）`],
+      ["マナ・コスト", `${n(c5?.マナ・コスト)}（64）`], ["パワー", `${n(c5?.パワー)}（16）`], ["タフネス", `${n(c5?.タフネス)}（16）`], ["忠誠度", `${n(c5?.忠誠度)}（16）`],
+      ["詳細のコレクターNo", `${n(d5?.コレクターNo)}（16）`], ["詳細の裏面カード詳細ID", `${d5?.裏面詳細ID ?? ""}（999999）`],
+      ["詳細のルールテキスト(日)", `${n(d5?.ルールテキスト日)}（1024）`], ["詳細のルールテキスト(英)", `${n(d5?.ルールテキスト英)}（1024）`],
+      ["詳細のフレーバーテキスト(日)", `${n(d5?.フレーバー日)}（1024）`], ["詳細のフレーバーテキスト(英)", `${n(d5?.フレーバー英)}（1024）`],
+      ["詳細のパワー", `${n(d5?.パワー)}（16）`], ["詳細のタフネス", `${n(d5?.タフネス)}（16）`],
+    ], scene.stepLabel(5, "DBで読み取った保存値の文字数"));
+  });
   await expected(async () => {
     const c = 結果.card, d = 結果.details.find((x) => x.詳細ID === A);
     const len = (v: string | null) => (v ?? "").length;
@@ -397,7 +418,16 @@ caseTest("IT-M14-04-022", async ({ page, notes, step, expected }) => {
     await e.画像言語(det).first().selectOption({ label: "英語" });
   });
   await step(4, async () => { const r = await e.登録を押す(); if (!r.sent) note("ブラウザの入力チェックが送信を止めた"); });
-  await step(5, async () => { 結果 = 読む(id); });
+  await step(5, async () => {
+    結果 = 読む(id);
+    const c5 = 結果.card, d5 = 結果.details.find((x) => x.詳細ID === "240401022");
+    await DBで読み取った値を撮る(page, `このカード（ID ${id}）と詳細ID 240401022 の保存値`, [
+      ["項目", "DBの値（期待）"],
+      ["カード名(日)", `${c5?.カード名日 ?? ""}（更新後カード）`], ["カード名(英)", `${c5?.カード名英 ?? ""}（UpdatedCard）`], ["点数で見たマナ・コスト", `${c5?.点数で見たマナ ?? ""}（3.5）`],
+      ["コレクターNo", `${d5?.コレクターNo ?? ""}（UPDATED-001）`], ["Foil（2=特殊）", `${d5?.Foil ?? ""}（2）`], ["フレーム（1=特殊）", `${d5?.フレーム ?? ""}（1）`],
+      ["画像の言語", `${詳細の画像("240401022")[0]?.言語 ?? ""}（英語）`],
+    ], scene.stepLabel(5, "DBで読み取った保存値"));
+  });
   await expected(async () => {
     const c = 結果.card, d = 結果.details.find((x) => x.詳細ID === "240401022");
     expect.soft([c?.カード名日, c?.カード名英, c?.点数で見たマナ], "カード名(日・英)・点数で見たマナ・コスト").toEqual(["更新後カード", "UpdatedCard", "3.5"]);
@@ -413,7 +443,11 @@ caseTest("IT-M14-04-023", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await e.open(id); });
   await step(2, async () => { await e.基本情報を入れる({ カード名日: "遷移確認更新カード" }); });
   await step(3, async () => { const r = await e.登録を押す(); url = r.url; });
-  await expected(async () => { expect.soft(new URL(url).pathname.endsWith(`/card/${id}/edit`), "遷移先がこのカードの編集画面").toBe(true); });
+  await expected(async () => {
+    expect.soft(new URL(url).pathname.endsWith(`/card/${id}/edit`), "遷移先がこのカードの編集画面").toBe(true);
+    // 入力チェックで失敗して同じ画面が出直した場合と区別する
+    await expect.soft(page.locator(".alert-success").filter({ hasText: "保存しました" }), "保存したことを知らせる表示").toBeVisible();
+  });
 });
 
 caseTest("IT-M14-04-024", async ({ page, notes, step, expected }) => {
