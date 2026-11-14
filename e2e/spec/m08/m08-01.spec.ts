@@ -3,7 +3,7 @@
  * 実装しないケース: 021（12001件の会員を作る＝大量）、043（顧客CSV出力項目の共有の設定を書き換える）、052（メールの受信を確かめる）。
  * 残りは、会員を0件にする初期化を行わず、実行の印つきの語で対象の会員に絞る読み替えで実装した（seeds/m08-01.ts の注記）。
  */
-import { Dialog, Page, test } from "@playwright/test";
+import { Dialog, expect as pwExpect, Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { topErrorAlerts } from "../../pages/admin/common";
@@ -753,6 +753,8 @@ function 遷移(k: "047" | "048" | "049" | "050") {
       const 期待 = k === "047" || k === "048" ? new RegExp(`/customer/${id}/edit$`) : k === "049" ? new RegExp(`/customer/mail/${id}/history$`) : new RegExp(`/customer/manual_mail/${id}(/\\d+)?$`);
       const 画面 = k === "047" || k === "048" ? "会員登録編集画面" : k === "049" ? "メール配信履歴画面" : "手動メール通知画面";
       expect.soft(期待.test(道筋), `会員ID ${id} の${画面}へ遷移（${道筋}）`).toBe(true);
+      // 画面に会員を示すものが出ない画面（メール配信履歴）があるので、帯に画面のアドレス（会員ID を含む）で確かめたことを出す
+      await expect.soft(page, `会員ID ${id} の${画面}のアドレス`).toHaveURL(new RegExp(`/customer/(mail|manual_mail)?/?${id}(/history|/\\d+|/edit)?/?(\\?.*)?$`));
     });
   };
 }
@@ -798,7 +800,10 @@ caseTest("IT-M08-01-053", async ({ page, notes, step, expected }) => {
   const list = await 一覧を開く(page);
   const id = notes.get("〔会員ID-M0801-053〕");
   await step(1, async () => { await list.open(); await list.searchMulti(id); });
-  await step(2, async () => { await list.仮会員メール再送を押す(id); });
+  await step(2, async () => { await list.仮会員メール再送を押す(id);
+    // モーダルが開き切る（フェードが終わる）のを待つ。途中だと半透明で写る
+    await pwExpect(page.locator(`#discontinuance_cus_${id}`)).toHaveCSS("opacity", "1", { timeout: 15_000 });
+  });
   await step(3, async () => { await list.再送モーダルで送信する(id); });
   await expected(async () => {
     expect.soft(isListPath(new URL(page.url()).pathname), `会員一覧画面へ遷移（${new URL(page.url()).pathname}）`).toBe(true);
