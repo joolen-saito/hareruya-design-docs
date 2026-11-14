@@ -63,7 +63,7 @@ export const タイル商品コード = (n: string, suffix: string): string => r
 export const タイルのタグ名 = (正本の名称: string): string => rcFixed(正本の名称);
 
 const SALE_TAG_ID = "8"; // 「固定のセールタグ」: 手元のDBでは名称「sale1(未使用)」のタグ（アプリがセールに使うタグ）
-async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void }, 投入方法: string, ピックアップのみ = false): Promise<void> {
+async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void }, 投入方法: string, ピックアップのみ = false): Promise<string> {
   const 定め = new Set([...投入方法.matchAll(/〔[^〕]+〕/g)].map((m) => m[0]));
   const issue = (m: string) => reportSeedIssue(seedId, m);
   // 商品を画面で1件ずつ作り（カードの指定・タグ・在庫の入庫と承認）、1件に1分ほどかかる。週間販売数の連番（31件。007・008）は
@@ -175,6 +175,7 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
   } else if (タグ正本名) {
     await withAdminSession(browser, SETUP_ADMIN, (page) => 支店トップページにタイルを設定する(page, 支店名(n), タグ名, seedId, issue));
   }
+  return タグID;
 }
 
 const 商品 = (suffix: string, name: string, 他: Partial<タイル商品> = {}): タイル商品 => ({ suffix, name, ...他 });
@@ -269,15 +270,17 @@ export const タイルの定め: Record<string, { シードID: string; タグ: s
  * フィードを送って、一覧に商品が出るまで待つ。030（SALE中の商品の「もっと見る」の先の一覧）は送っていなかったため、作った商品が一覧に無く
  * 確かめにならなかった（2026-11-13。061・062・070・071 は f01-02-shared.ts で送って待つ）
  */
-const 一覧で確かめる: Record<string, { パス: string; 待つ商品: string }> = {
-  "030": { パス: "products/search/tags/8?saleFlg=1", 待つ商品: "F0102-030商品A" },
+const 一覧で確かめる: Record<string, { パス: (タグID: string) => string; 待つ商品: string }> = {
+  "030": { パス: () => "products/search/tags/8?saleFlg=1", 待つ商品: "F0102-030商品A" },
+  // 055: 「もっと見る」の先（タイルのタグの商品一覧）。タグは実行ごとに振られるIDなので、シードが使ったタグのIDで開く
+  "055": { パス: (タグID) => `products/search/tags/${タグID}`, 待つ商品: "F0102-055商品A" },
 };
 for (const [n, d] of Object.entries(タイルの定め)) {
   defineSeed(d.シードID, async ({ browser, notes, seed }) => {
-    await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`, d.ピックアップのみ);
+    const タグID = await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`, d.ピックアップのみ);
     const 一覧 = 一覧で確かめる[n];
     if (一覧) {
-      const url = `${BASE_URL}/ja/${支店URL(n)}/${一覧.パス}`;
+      const url = `${BASE_URL}/ja/${支店URL(n)}/${一覧.パス(タグID)}`;
       const 名前 = rc(一覧.待つ商品);
       await フィードを送って反映を待つ(browser, async (ctx) => {
         const page = await ctx.newPage();
