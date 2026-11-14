@@ -51,13 +51,13 @@ caseTest("IT-M16-04-005", async ({ page, notes, step, expected, capture }) => {
   const m = new MtgMasterEditPage(page);
   await step(1, async () => { await m.open(); });
   await step(2, async () => { await m.種別を選んで表示する("カードタイプ"); });
-  let 名前: string[] = [];
-  await step(3, async () => { 名前 = (await m.全行を読む()).map((r) => 列の値(r, 2)); });
+  // 日本語名の入力欄の値が、試験の名前と完全に一致する行（その行だけを確かめて赤枠で囲む）
+  const 試験の行 = (k: string) => m.一覧の領域.locator("tbody tr").filter({ has: page.locator(`input[value="${印(`試験カードタイプ${k}`)}"]`) });
+  await step(3, async () => { await 試験の行("C").first().scrollIntoViewIfNeeded().catch(() => undefined); });
   note(`${共有の注記}。「カードタイプは3件のみ」は「既存のカードタイプ＋試験の3件」になる。${["A", "B", "C"].map((k) => 対応(`試験カードタイプ${k}`, 印(`試験カードタイプ${k}`))).join("・")}`);
   await expected(async () => {
     for (const k of ["A", "B", "C"]) {
-      const n = 印(`試験カードタイプ${k}`);
-      expect.soft(名前.filter((x) => x === n).length, `「試験カードタイプ${k}」（${n}）の行が一覧に1行表示される`).toBe(1);
+      await expect.soft(試験の行(k), `「試験カードタイプ${k}」（${印(`試験カードタイプ${k}`)}）の行が一覧に1行表示される`).toHaveCount(1);
     }
     await 行を撮る(m, Number(notes.get("〔カードタイプID-M1604-共有A〕")), capture, "試験カードタイプAの行");
   });
