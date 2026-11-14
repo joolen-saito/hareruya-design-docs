@@ -358,6 +358,15 @@ export class DeckSearchModal {
     await expect(l.locator("input"), `選択画面のフォーマット「${フォーマット名}」が選ばれる`).toBeChecked();
   }
 
+  /** 選択画面の「フォーマット」でそのフォーマットが選ばれていなければ選ぶ（選ばれていれば何もしない。押して外してしまわないため）。選んだら true */
+  async 選択画面のフォーマットを選んでおく(フォーマット名: string): Promise<boolean> {
+    const l = this.選択画面.locator(".deckSearch-top-archetypeDetail__fmCheck:not(.deckSearch-top-archetypeDetail__fmCheck--color) label.deckSearch-top__checkbox").filter({ hasText: new RegExp(`^\\s*${正規(フォーマット名)}\\s*$`) });
+    await expect(l, `選択画面のフォーマットの選択肢「${フォーマット名}」`).toHaveCount(1);
+    if (await l.locator("input").isChecked()) return false;
+    await this.選択画面のフォーマットを選ぶ(フォーマット名);
+    return true;
+  }
+
   /** 選択画面の「色」の選択肢を押す */
   async 色を選ぶ(色: string): Promise<void> {
     const l = this.選択画面.locator(".deckSearch-top-archetypeDetail__fmCheck--color label.deckSearch-top__checkbox").filter({ hasText: new RegExp(`^\\s*${正規(色)}\\s*$`) });
