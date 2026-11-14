@@ -115,6 +115,9 @@ export class BuyListPage {
   /** 買取番号（数字）の行 */
   行の(番号: string): Locator { return this.page.locator(`#result_list_main__item--${Number(番号)}`); }
 
+  /** 買取番号（数字）の行の本人確認の欄 */
+  本人確認の欄(番号: string): Locator { return this.page.locator(`#result_list_main__purchase_identification--${Number(番号)}`); }
+
   async 対象にする(番号: string): Promise<void> {
     const row = this.行の(番号);
     await expect(row, `一覧の買取番号「${買取番号の表示(番号)}」の行`).toHaveCount(1, { timeout: OPEN });
