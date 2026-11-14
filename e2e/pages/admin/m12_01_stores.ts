@@ -7,7 +7,7 @@ import { Page } from "@playwright/test";
 import { rc, RUN_MARK } from "../../lib/run_marker";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
-import { findTenantId } from "./tenant";
+import { findTenantId as 店舗IDを探す } from "./tenant";
 
 export type 店舗の定め = { 名前: string; 表示順: number; 公開: "公開" | "非公開"; 開店: "開店" | "閉店"; 売上集計: "表示する" | "表示しない"; カナ: string; 英語: string };
 
@@ -51,6 +51,19 @@ async function 登録する(page: Page, d: 店舗の定め, 店名: string, 略�
   await expectSaved(page, `店舗「${店名}」の登録`);
 }
 
+/**
+ * 店舗一覧で店名の行の店舗IDを読む。店名は実行の印つきでこの実行の店舗だけなので、同じ店名の行が複数あるとき
+ * （登録の応答が遅く、成功の表示を待てないまま登録をやり直して重なったとき）は、最初に登録された（番号の小さい）行を使う。
+ */
+async function findTenantId(page: Page, 店名: string): Promise<string | null> {
+  try { return await 店舗IDを探す(page, 店名); } catch (e) {
+    if (!/複数ある/.test((e as Error).message)) throw e;
+    const ids = (await page.locator("table.table tbody tr").filter({ has: page.getByRole("link", { name: 店名, exact: true }) }).locator("td:nth-child(2)").allInnerTexts())
+      .map((t) => t.trim()).filter((t) => /^\d+$/.test(t)).sort((a, b) => Number(a) - Number(b));
+    return ids[0] ?? null;
+  }
+}
+
 /** 印つきの店舗があれば使い、無ければ店舗登録画面で作る。店舗ID・印つきの店名を返す */
 export async function ensureM1201Store(page: Page, d: 店舗の定め, onIssue: (m: string) => void): Promise<{ id: string; 店名: string }> {
   const 店名 = rc(d.名前);
@@ -59,7 +72,9 @@ export async function ensureM1201Store(page: Page, d: 店舗の定め, onIssue: 
   let failure = "";
   for (let i = 0; i < 6; i++) {
     try { await 登録する(page, d, 店名, 略称候補()); } catch (e) { failure = (e as Error).message.split("\n")[0]; }
-    const id = await findTenantId(page, 店名);
+    let id = await findTenantId(page, 店名);
+    // 登録は行われたのに成功の表示が遅れたことがある。やり直して重ねないよう、店舗一覧に出るまで少し待つ（最大約30秒）
+    for (let k = 0; failure && !id && k < 6; k++) { await page.waitForTimeout(5_000); id = await findTenantId(page, 店名); }
     if (id) {
       if (failure) onIssue(`店舗登録画面で「${店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
       onIssue(`読み替え: 正本の店舗「${d.名前}」は、実行の印つきの店舗「${店名}」（店舗ID ${id}・表示順${d.表示順}・${d.公開}・${d.開店}・売上集計の検索項目「${d.売上集計}」）を新しく作って使った`);
