@@ -145,7 +145,7 @@ caseTest("IT-F06-15-041", async ({ page, notes, step, expected }) => {
 function 承諾して実在庫を見る(前半: string, 呼び名: string, コード: string[], 作られる: boolean[]) {
   return async ({ page, notes, step, expected }: CaseCtx): Promise<void> => {
     const d = new NetDetailPage(page);
-    const 番号 = notes.get(呼び名);
+    const 番号 = 呼び名.startsWith("〔") ? notes.get(呼び名) : (固定の買取番号.get(呼び名) ?? "（シードが作っていない）");
     const n: Record<string, { 実在庫: number; 履歴: number }> = {};
     let 承諾後のボタン = -1;
     let 承諾後の画面 = "";
@@ -364,7 +364,9 @@ caseTest("IT-F06-15-040", async ({ page, notes, step, expected }) => {
 caseTest("IT-F06-15-045", async ({ page, notes, step, expected }) => {
   note("個別入力商品の実在庫の確かめは、シードが紐づけた商品規格の商品コード（F0615-045-I）で、この買取の実在庫と履歴の件数を数える");
   const d = new NetDetailPage(page);
-  const 番号 = notes.get("〔買取番号-F0615-045〕");
+  // シード表は買取番号を決め打ちの 6150451 で書いている（呼び名ではない）ので、シードが画面で作った買取の買取番号に読み替えて使う
+  note("決め打ちの買取番号6150451は、シードが画面で作った買取の買取番号に読み替えた");
+  const 番号 = 固定の買取番号.get("6150451") ?? "（シードが作っていない）";
   let n = { 実在庫: -1, 履歴: -1 };
   let 承諾後のボタン = -1;
     let 承諾後の画面 = "";
@@ -393,7 +395,7 @@ caseTest("IT-F06-15-049", async ({ page, notes, step, expected, capture }) => {
 });
 caseTest("IT-F06-15-052", 売却を切り替える("f0615-052", "〔買取番号-F0615-052〕", "F0615-052-まとめ600", "売却しない", "0", "1"));
 
-caseTest("IT-F06-15-054", 承諾して実在庫を見る("f0615-054", "〔買取番号-F0615-054〕", ["F0615-054-N", "F0615-054-I"], [true, false]));
+caseTest("IT-F06-15-054", 承諾して実在庫を見る("f0615-054", "6150541", ["F0615-054-N", "F0615-054-I"], [true, false]));
 
 /** CB の買取に、500円未満のカードをすべて売却するチェックを入れる／入れずに承諾し、商品コードごとに実在庫と実在庫履歴の件数をDBで読む */
 function 少額の売却を選んで承諾する(n: string, 入れる: boolean, コード: string[], 作られる: boolean[]) {
