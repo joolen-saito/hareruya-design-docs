@@ -134,13 +134,15 @@ caseTest("IT-M09-07-018", async ({ page, notes, step, expected }) => {
   let 日 = ""; let 英 = ""; let 英の画面言語: string | null = null;
   await step(1, async () => { await ba.編集を開く(id); });
   await step(2, async () => { await ba.言語を選ぶ("日本語"); });
-  await step(3, async () => { 日 = (await ba.ファイル名の右横.innerText()).trim(); });
+  await step(3, async () => {
+    日 = (await ba.ファイル名の右横.innerText()).trim();
+    await expect.soft(ba.ファイル名の右横, "日本語選択時のファイル名欄の右横が「.ja.twig」").toHaveText(".ja.twig");
+  });
   await step(4, async () => { await ba.言語を選ぶ("英語"); 英の画面言語 = new URL(page.url()).searchParams.get("locale"); });
   await step(5, async () => { 英 = (await ba.ファイル名の右横.innerText()).trim(); });
   await expected(async () => {
-    expect.soft(日, "日本語選択時のファイル名欄の右横").toBe(".ja.twig");
     expect.soft(英の画面言語, "英語選択時の画面の言語").toBe("en");
-    expect.soft(英, "英語選択時のファイル名欄の右横").toBe(".en.twig");
+    await expect.soft(ba.ファイル名の右横, "英語選択時のファイル名欄の右横が「.en.twig」").toHaveText(".en.twig");
   });
 });
 
