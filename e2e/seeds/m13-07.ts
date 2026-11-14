@@ -192,7 +192,8 @@ defineSeed("S-M13-07-QK-ENTRY-014", { needs: ["S-M13-02-QK-ADM"] }, async ({ bro
     const 開始 = "2030-10-23 10:00";
     const d = await registerSchedule(page, id, { 開始時間: 開始, 受付あり: false, デッキ登録あり: false });
     // 申込状況は初期値のまま登録する
-    const [e] = await registerEntries(page, QKイベント名(), d, 開始, [`${m.姓} ${m.名}`]);
+    const [e] = await registerEntries(page, QKイベント名(), d, 開始, [`${m.姓} ${m.名}`], true);
+    reportCurrentSeedIssue("日程はシード表の手順どおり（オンライン受付なし）に作ったため、イベント申込登録（検索結果）に出ない（設計書: オンライン受付ありの日程のみ検索対象）。新規申込登録画面は、日程IDのアドレスを直接開いて代えた");
     notes.set("〔申込ID-M1307-QK001〕", e);
   });
 });
