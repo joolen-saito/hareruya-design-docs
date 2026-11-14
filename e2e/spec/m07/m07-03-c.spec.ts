@@ -22,12 +22,19 @@ const 編集のパス = (番号: string) => new RegExp(`/purchase/${Number(番�
 const 保存の結果 = (r: { 成功: string[]; エラー: string[] }) => note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`);
 
 /** 事前準備①のログインと、手順1（買取情報編集画面を開く）。n は買取NNN の NNN、呼び名はシード表の〔買取番号-M0703-NNN〕 */
-async function 始める(ctx: CaseCtx, n: string, 呼び名 = `〔買取番号-M0703-${n}〕`): Promise<{ 番号: string; e: M0703EditPage; s: M0703SectionsPage }> {
+async function 始める(ctx: CaseCtx, n: string, 呼び名 = `〔買取番号-M0703-${n}〕`, アドレスで開く = false): Promise<{ 番号: string; e: M0703EditPage; s: M0703SectionsPage }> {
   await loginAdmin(ctx.page, M0703B_ADMIN);
   // シード表が呼び名を書かず買取IDを決め打ちにしたシード（S-M07-03-CASE-003・005）は控えていないので、同じ実行の中だけの表から引く
   const 番号 = ctx.notes.has(呼び名) ? ctx.notes.get(呼び名) : 作った買取番号を引く(`S-M07-03-CASE-${n}`);
   let e!: M0703EditPage;
-  await ctx.step(1, async () => { e = await 一覧から編集を開く(ctx.page, 番号); });
+  await ctx.step(1, async () => {
+    if (!アドレスで開く) { e = await 一覧から編集を開く(ctx.page, 番号); return; }
+    // 買取依頼日・履歴を消した買取は、買取検索一覧の買取依頼日の既定の絞り込みから外れて一覧に出ないので、編集画面のアドレスで開く（手順は「買取情報編集画面を開く」だけで、開き方は書かれていない）
+    e = new M0703EditPage(ctx.page);
+    const 状態 = await e.URLで開く(String(Number(番号)));
+    expect(状態, `買取番号 ${番号} の買取情報編集画面（/purchase/${Number(番号)}/edit）の応答`).toBeLessThan(400);
+    await e.読み込みを待つ();
+  });
   return { 番号, e, s: new M0703SectionsPage(ctx.page) };
 }
 
@@ -52,7 +59,7 @@ const 数字 = (s: string | undefined) => (s ?? "").replace(/[^\d-]/g, "");
 // ---- 日付・履歴 ----
 
 caseTest("IT-M07-03-003", async (ctx) => {
-  const { e } = await 始める(ctx, "003");
+  const { e } = await 始める(ctx, "003", undefined, true);
   let d: Awaited<ReturnType<M0703EditPage["日付群"]>> = [];
   await ctx.step(2, async () => { d = await e.日付群(); });
   await ctx.expected(async () => {
@@ -67,7 +74,7 @@ caseTest("IT-M07-03-003", async (ctx) => {
 });
 
 caseTest("IT-M07-03-005", async (ctx) => {
-  const { e } = await 始める(ctx, "005");
+  const { e } = await 始める(ctx, "005", undefined, true);
   let rows: Awaited<ReturnType<M0703EditPage["履歴の行"]>> = [];
   await ctx.step(2, async () => { await e.履歴の開閉アイコンを押す(); rows = await e.履歴の行(); });
   await ctx.expected(async () => {
