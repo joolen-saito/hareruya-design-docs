@@ -141,3 +141,46 @@ export async function 要素を撮る(l: import("@playwright/test").Locator, 場
     await info.attach(`${name}:撮れなかった`, { body: (e as Error).message.split("\n")[0], contentType: "text/plain" }).catch(() => {});
   }
 }
+
+
+/**
+ * ダウンロードしたファイル（CSV）の中身を、画面の上に「注記の枠」として載せて撮り、すぐ外す（足した部品）。
+ * アプリの画面ではない（試験が読み取ったファイルの内容）ことを枠の見出しに明記する。画面の他の要素・値は変えない。
+ * 撮れても撮れなくても合否は変えない。
+ */
+export async function ダウンロードしたCSVの内容を撮る(p: Page, 行: string[][], 場面: string, 最大行数 = 40): Promise<void> {
+  if (MODE === "off" || p.isClosed()) return;
+  const 表 = 行.slice(0, 最大行数);
+  const 添える = 行.length > 最大行数 ? `（先頭 ${最大行数} 行まで。全 ${行.length} 行）` : `（全 ${行.length} 行）`;
+  const ok = await p.evaluate(({ 表, 添える }) => {
+    const box = document.createElement("div");
+    box.id = "e2e-csv-note";
+    box.setAttribute("style", "all:initial;display:block;margin:8px;padding:8px 12px;border:3px solid #c00;background:#fff;color:#000;font:13px/1.5 sans-serif;overflow:auto;position:relative;z-index:2147483647;");
+    const h = document.createElement("div");
+    h.setAttribute("style", "font-weight:bold;color:#c00;margin-bottom:4px;");
+    h.textContent = `【試験が読み取ったダウンロードファイル（CSV）の内容。アプリの画面ではありません】${添える}`;
+    box.appendChild(h);
+    const t = document.createElement("table");
+    t.setAttribute("style", "border-collapse:collapse;");
+    表.forEach((r, i) => {
+      const tr = document.createElement("tr");
+      r.forEach((c) => {
+        const td = document.createElement(i === 0 ? "th" : "td");
+        td.setAttribute("style", "border:1px solid #888;padding:2px 8px;text-align:left;" + (i === 0 ? "background:#eee;" : ""));
+        td.textContent = c;
+        tr.appendChild(td);
+      });
+      t.appendChild(tr);
+    });
+    box.appendChild(t);
+    document.body.insertBefore(box, document.body.firstChild);
+    window.scrollTo(0, 0);
+    return true;
+  }, { 表, 添える }).catch(() => false);
+  if (!ok) return;
+  try {
+    await 別のブラウザの画面を撮る(p, 場面);
+  } finally {
+    await p.evaluate(() => document.getElementById("e2e-csv-note")?.remove()).catch(() => undefined);
+  }
+}
