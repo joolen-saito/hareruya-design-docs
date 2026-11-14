@@ -152,7 +152,8 @@ async function 商品を作る(page: Page, 前: 前提, seedId: string, n: strin
     const tag = 略称タグ名(n);
     const tp = new ShortTagPage(page);
     await tp.openNew();
-    await tp.register({ 名称: tag, 並び順: "99999", アルファベット順: false }, `${seedId}: 略称タグ ${tag} の登録`);
+    // 並び順は 0〜32767 の範囲（超えると「登録できませんでした」になる）。実行の印つきの略称タグを一番後ろに並べる大きい値にする
+    await tp.register({ 名称: tag, 並び順: "32767", アルファベット順: false }, `${seedId}: 略称タグ ${tag} の登録`);
     await 商品をカードにする(page, productId, { 商品名: name, 略称タグ: tag }, issue);
   }
   const rows = await 商品規格一覧を読む(page, productId);
