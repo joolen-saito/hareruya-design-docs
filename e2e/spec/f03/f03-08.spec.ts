@@ -166,9 +166,12 @@ caseTest("IT-F03-08-006", async ({ page, step, expected }) => {
   const { productId } = productOf("EXIST-001-006");
   let n = -1;
   await step(1, async () => { await loginAs(front, "f0308-a-006"); });
-  await step(2, async () => { await front.openDetail(productId); });
-  await step(3, async () => {
+  await step(2, async () => {
+    await front.openDetail(productId);
+    // 押す前の状態は、押す前の画面（手順2の画像）で確かめる（手順3の画像は押した後なので、赤枠が押した後のボタンに付いていた。2026-11-14 の 006）
     expect(await front.登録済みの表示か(), "押す前のお気に入りボタンが登録済み状態").toBe(true);
+  });
+  await step(3, async () => {
     noteResult("登録済み状態のお気に入りボタンを押した", await front.押す());
   });
   await step(4, async () => { n = お気に入り件数(m.id, productId, "JP"); });
@@ -236,7 +239,7 @@ caseTest("IT-F03-08-011", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F03-08-012", async ({ page, step, expected }) => {
+caseTest("IT-F03-08-012", async ({ page, step, expected, capture }) => {
   const front = new FrontFavorite(page);
   const name = rc("LANG-LIST-001-012");
   let languages: string[] = [];
@@ -246,6 +249,16 @@ caseTest("IT-F03-08-012", async ({ page, step, expected }) => {
     const cards = front.一覧のカードの商品(name);
     languages = [];
     for (const c of await cards.all()) languages.push(await front.一覧の言語(c));
+    // 一覧のカードには言語が表示されない（2行とも同じ商品名）ので、各行の商品詳細へのリンクを開き、アドレスの言語（lang=）を画像に残す。最後に一覧へ戻る
+    const links: string[] = [];
+    for (const c of await cards.all()) links.push((await c.locator('a[href*="lang="]').first().getAttribute("href").catch(() => "")) ?? "");
+    for (const [i, href] of links.entries()) {
+      if (!href) continue;
+      await page.goto(new URL(href, page.url()).toString());
+      await page.waitForLoadState("load");
+      await capture(`${i + 1}行目の商品詳細（リンクの言語 ${languages[i]}）`);
+    }
+    await front.openFavoriteList();
   });
   await expected(async () => {
     expect.soft(languages.length, "多言語商品LANG-LIST-001-012の行の数").toBe(2);
@@ -262,7 +275,7 @@ caseTest("IT-F03-08-013", async ({ page, step, expected }) => {
   await step(3, async () => { await front.openDetail(productId, "EN"); state.英語 = await front.登録済みの表示か(); });
   await expected(async () => {
     expect.soft(state.日本語, "日本語の商品詳細のお気に入りボタンが登録済み状態").toBe(true);
-    expect.soft(state.英語, "英語の商品詳細のお気に入りボタンが登録済み状態（未登録のはず）").toBe(false);
+    expect.soft(state.英語, "英語の商品詳細のお気に入りボタンが登録済み状態").toBe(false);
   });
 });
 
@@ -438,7 +451,7 @@ caseTest("IT-F03-08-026", async ({ page, step, expected }) => {
   await expected(async () => {
     // 押しても登録の通信が出なければ「未登録状態のまま」は何もしなくても成り立つので、登録の通信を実際に遮断したことを確かめる
     expect.soft(遮断した, "遮断したお気に入り登録の通信の数（ボタンを押して通信が出た）").toBeGreaterThan(0);
-    expect.soft(await front.登録済みの表示か(), "お気に入りボタンが登録済み状態（未登録状態に戻っているはず）").toBe(false);
+    expect.soft(await front.登録済みの表示か(), "お気に入りボタンが登録済み状態").toBe(false);
     expect.soft(pathOf(page), "いまの画面のパス（商品詳細画面に留まる）").toBe(`/ja/products/detail/${productId}`);
   });
 });
