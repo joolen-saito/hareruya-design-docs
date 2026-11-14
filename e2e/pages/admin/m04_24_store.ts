@@ -106,6 +106,11 @@ export async function ensureStore(page: Page, v: M0424StoreInput, onIssue: (mess
       failure = (e as Error).message.split("\n")[0];
     }
     id = await findOpenStoreId(page, v.店名, v.会社名);
+    // 同じ店舗を別のケースが同時に登録しているとき（並列の流し）、こちらは略称の重複で登録できない。向こうの登録は数分かかるので、店舗一覧に出るまで待つ（最大5分）
+    for (let k = 0; !id && /登録済の略称/.test(failure) && k < 20; k++) {
+      await page.waitForTimeout(15_000);
+      id = await findOpenStoreId(page, v.店名, v.会社名);
+    }
     if (!id) throw new Error(`店舗「${v.店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
     if (failure) onIssue(`店舗登録画面で「${v.店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
   }
