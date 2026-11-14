@@ -39,9 +39,13 @@ caseTest("IT-M13-03-012", async ({ page, notes, step, expected }) => {
     const [p] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), s.イベントページURLのリンク.click({ timeout: 30_000 })]);
     popup = p;
     await p.waitForLoadState("load");
+    // フロントの「イベント検索」パネルが閉じ切る（半透明で重ならない）まで待ってから撮る
+    await p.waitForFunction(() => document.querySelectorAll(".p-hareruya-search-modal.is-visible").length === 0, undefined, { timeout: 15_000 }).catch(() => undefined);
+    await p.waitForTimeout(500);
   });
   await expected(async () => {
     expect.soft(popup?.url() ?? "", "開いたフロントのイベントページのアドレス").toMatch(new RegExp(`/events/${日程ID}/detail`));
+    if (popup) await expect.soft(popup.locator(".p-hareruya-event-detail h1").first(), "開いたフロントのイベントページのイベント名（編集したイベント）").toContainText(rc("M1303-012編集イベント"));
   });
 });
 
