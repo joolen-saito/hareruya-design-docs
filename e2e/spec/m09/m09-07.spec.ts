@@ -244,30 +244,26 @@ caseTest("IT-M09-07-036", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ブロックID-M0907-036〕");
   const ba = await ログインして(page);
   let 初期英 = ""; let 日 = ""; let 英 = "";
-  await step(1, async () => { await ba.編集を開く(id, "en"); 初期英 = (await ba.コードを読む()).trim(); });
+  await step(1, async () => { await ba.編集を開く(id, "en"); 初期英 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "英語の編集画面を開いたときのコード欄が「編集前EN」").toContainText("編集前EN"); });
   await step(2, async () => { await ba.言語を選ぶ("日本語"); });
   await step(3, async () => { await ba.コードを入れる("更新後JA"); 結果の注記(await ba.登録して結果を読む()); });
-  await step(4, async () => { await ba.編集を開く(id, "ja"); 日 = (await ba.コードを読む()).trim(); });
+  await step(4, async () => { await ba.編集を開く(id, "ja"); 日 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "開き直した日本語のコード欄が「更新後JA」").toContainText("更新後JA"); });
   await step(5, async () => { await ba.言語を選ぶ("英語"); 英 = (await ba.コードを読む()).trim(); });
   await expected(async () => {
-    expect.soft(初期英, "英語の編集画面を開いたときのコード欄").toBe("編集前EN");
-    expect.soft(日, "日本語のコード欄").toBe("更新後JA");
-    expect.soft(英, "英語のコード欄（更新前のまま）").toBe("編集前EN");
+    await expect.soft(ba.コード欄, "英語のコード欄（更新前のまま）が「編集前EN」").toContainText("編集前EN");
   });
 });
 caseTest("IT-M09-07-045", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ブロックID-M0907-045〕");
   const ba = await ログインして(page);
   let 初期日 = ""; let 英 = ""; let 日 = "";
-  await step(1, async () => { await ba.編集を開く(id, "ja"); 初期日 = (await ba.コードを読む()).trim(); });
+  await step(1, async () => { await ba.編集を開く(id, "ja"); 初期日 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "日本語の編集画面を開いたときのコード欄が「編集前JA-M0907-045」").toContainText("編集前JA-M0907-045"); });
   await step(2, async () => { await ba.言語を選ぶ("英語"); });
   await step(3, async () => { await ba.コードを入れる("更新後EN-M0907-045"); 結果の注記(await ba.登録して結果を読む()); });
-  await step(4, async () => { await ba.編集を開く(id, "en"); 英 = (await ba.コードを読む()).trim(); });
+  await step(4, async () => { await ba.編集を開く(id, "en"); 英 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "開き直した英語のコード欄が「更新後EN-M0907-045」").toContainText("更新後EN-M0907-045"); });
   await step(5, async () => { await ba.言語を選ぶ("日本語"); 日 = (await ba.コードを読む()).trim(); });
   await expected(async () => {
-    expect.soft(初期日, "日本語の編集画面を開いたときのコード欄").toBe("編集前JA-M0907-045");
-    expect.soft(英, "英語のコード欄").toBe("更新後EN-M0907-045");
-    expect.soft(日, "日本語のコード欄（更新前のまま）").toBe("編集前JA-M0907-045");
+    await expect.soft(ba.コード欄, "日本語のコード欄（更新前のまま）が「編集前JA-M0907-045」").toContainText("編集前JA-M0907-045");
   });
 });
 

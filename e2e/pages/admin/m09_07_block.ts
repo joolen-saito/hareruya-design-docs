@@ -78,6 +78,8 @@ export class ブロック管理 {
     await this.page.waitForLoadState("load");
     await this.エディタを待つ();
   }
+  /** コード欄（エディタ）の表示。印を付けるため */
+  get コード欄(): Locator { return this.page.locator(".ace_editor .ace_content").first(); }
   async コードを読む(): Promise<string> {
     return this.page.evaluate(() => (window as unknown as { editor: { getValue(): string } }).editor.getValue());
   }
