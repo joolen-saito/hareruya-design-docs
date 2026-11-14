@@ -63,7 +63,11 @@ export class EvidenceCamera {
       pages = [];
     }
     // ケースの画面を先に。about:blank（まだ何も開いていない）は撮らない
-    pages = [this.page, ...pages.filter((p) => p !== this.page)].filter((p) => !p.isClosed() && p.url() !== "about:blank");
+    // 何も開いていない about:blank は撮らない。ただし、別ウィンドウに本文を書き込んだ画面（戻しリストPDFのポップアップなど。URL は about:blank のまま）は、中身があれば撮る
+    const 中身がある = async (p: Page) => !p.isClosed() && (p.url() !== "about:blank" || (await p.evaluate(() => (document.body?.innerText ?? "").trim().length > 0).catch(() => false)));
+    const keep: Page[] = [];
+    for (const p of [this.page, ...pages.filter((p) => p !== this.page)]) if (await 中身がある(p)) keep.push(p);
+    pages = keep;
     if (pages.length === 0) {
       // 撮る画面が無いときも、理由を残す（黙って飛ばすと、エビデンスの検査が「画面が無い（理由も無い）」と誤りにする。M04-09 の124）
       const why = this.page.isClosed() ? "ケースの画面が閉じている（手順の中でブラウザのセッションを閉じた など）" : "撮る画面が無い（どのタブもまだ何も開いていない）";

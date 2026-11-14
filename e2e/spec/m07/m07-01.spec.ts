@@ -238,7 +238,11 @@ caseTest("IT-M07-01-053", async ({ page, notes, step, expected }) => {
   const 番号 = notes.get("〔買取番号-M0701-053〕");
   await step(1, async () => { await l.open(); });
   await step(2, async () => { await l.買取番号を入れる(番号); await l.検索する(); });
-  await step(3, async () => { await l.三点リーダーを押す(番号); });
+  await step(3, async () => {
+    await l.三点リーダーを押す(番号);
+    // 結果の表の下端でメニューが切れて見えないので、撮るために表のはみ出し隠しを外して余白を足す（メニューの中身・押す操作は変えない）
+    await l.メニューが切れないようにする(番号);
+  });
   const 一回目: boolean[] = [];
   const 項目 = ["編集", "削除", "メール通知"];
   await step(4, async () => {
