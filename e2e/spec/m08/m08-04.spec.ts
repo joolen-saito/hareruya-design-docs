@@ -823,10 +823,11 @@ caseTest("IT-M08-04-080", async ({ page, browser, notes, step, expected }) => {
     await step(1, async () => { await 会員としてログインする(A, QH会員のメール("001"), QH会員のパスワード("001")); });
     await step(2, async () => {
       変更 = new ChangePage(A); await 変更.開いて待つ();
-      expect(await 変更.値("name][name01"), "更新前のお名前(姓)").toBe("旧姓001");
-      expect(await 変更.値("company_name"), "更新前の会社名").toBe("旧会社M0804QH001");
-      expect(await 変更.値("address][addr01"), "更新前の住所1").toBe("千代田区旧町001");
-      expect(await 変更.値("address][addr02"), "更新前の住所2").toBe("旧ビル001");
+      await expect(変更.f("name][name01"), "更新前のお名前(姓)").toHaveValue("旧姓001");
+      await expect(変更.f("company_name"), "更新前の会社名").toHaveValue("旧会社M0804QH001");
+      await expect(変更.f("address][addr01"), "更新前の住所1").toHaveValue("千代田区旧町001");
+      await expect(変更.f("address][addr02"), "更新前の住所2").toHaveValue("旧ビル001");
+      await 別のブラウザの画面を印つきで撮る(A, scene.stepLabel(2, "ブラウザA（会員）の更新前の会員情報変更画面"));
     });
     await step(3, async () => { await loginAdmin(page, M0804_QH_ADMIN); });
     await step(4, async () => { e = new M08CustomerEditPage(page); if ((await e.open(id)) !== 200) throw new Error(`会員ID ${id} の会員登録/編集画面を開けない`); });
@@ -838,10 +839,17 @@ caseTest("IT-M08-04-080", async ({ page, browser, notes, step, expected }) => {
     await step(7, async () => {
       await 変更.開いて待つ();
       後 = { 姓: await 変更.値("name][name01"), 会社: await 変更.値("company_name"), 住所1: await 変更.値("address][addr01"), 住所2: await 変更.値("address][addr02") };
+      await 別のブラウザの画面を撮る(A, scene.stepLabel(7, "ブラウザA（会員）の会員情報変更画面を開き直したところ"));
     });
     await expected(async () => {
       expect.soft(後.姓, "お名前(姓)").toBe("新姓001"); expect.soft(後.会社, "会社名").toBe("新会社M0804QH001");
       expect.soft(後.住所1, "住所(住所1)").toBe("港区新町001"); expect.soft(後.住所2, "住所(住所2)").toBe("新ビル001");
+      // 確かめた欄は、ブラウザAの会員情報変更画面（開き直したまま）の欄で確かめ直して枠にする
+      await expect.soft(変更.f("name][name01"), "ブラウザAの画面のお名前(姓)").toHaveValue("新姓001");
+      await expect.soft(変更.f("company_name"), "ブラウザAの画面の会社名").toHaveValue("新会社M0804QH001");
+      await expect.soft(変更.f("address][addr01"), "ブラウザAの画面の住所(住所1)").toHaveValue("港区新町001");
+      await expect.soft(変更.f("address][addr02"), "ブラウザAの画面の住所(住所2)").toHaveValue("新ビル001");
+      await 別のブラウザの画面を印つきで撮る(A, scene.expectedLabel("ブラウザA（会員）の会員情報変更画面"));
       for (const old of ["旧姓001", "旧会社M0804QH001", "千代田区旧町001", "旧ビル001"]) expect.soft(Object.values(後), `更新前の「${old}」は表示されない`).not.toContain(old);
     });
   } finally { await ctx.close(); }

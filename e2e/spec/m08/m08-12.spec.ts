@@ -8,6 +8,7 @@ import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { BASE_URL } from "../../config/env";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
+import { DBで読み取った値を撮る, 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { 支払方法の名前, 顧客グループの件数, 顧客グループIDの保存内容, 顧客グループ名の保存内容, 名称の顧客グループの件数 } from "../../db/m08_12";
 import { M08CustomerGroupPage } from "../../pages/admin/m08_customer_group";
 import { LoginPage } from "../../pages/front/f06_03_login";
@@ -55,7 +56,8 @@ caseTest("IT-M08-12-011", async ({ page, step, expected }) => {
     note(r.sent ? `登録の要求はサーバーへ送られた（応答 ${r.status ?? "なし"}）` : "ブラウザの入力チェックが送信を止めた（登録の要求は送られていない）");
   });
   await expected(async () => {
-    expect.soft(new URL(page.url()).pathname, "顧客グループ管理画面のまま").toMatch(/^\/admin\/customer\/customer_group/);
+    // 送信がブラウザの入力チェックで止まったときは、サーバーが画面を出し直したのではなく、画面に留まっている。そのとおりに画像の文へ書く
+    expect.soft(new URL(page.url()).pathname, r.sent ? "顧客グループ管理画面が出し直されている" : "顧客グループ管理画面に留まっている（ブラウザの必須チェックで送信が止まり、サーバーは画面を出し直していない）").toMatch(/^\/admin\/customer\/customer_group/);
     expect.soft(await page.locator("table tbody tr").count(), "顧客グループの一覧の行数（一覧を伴って表示されている）").toBeGreaterThan(0);
   });
 });
@@ -187,6 +189,8 @@ function マイページ系(メール前半: string, pw: string) {
           await tab.waitForLoadState("load");
           const text = await tab.locator("body").innerText();
           結果.push({ 名前: 画面[i][0], status: res?.status() ?? 0, path: new URL(tab.url()).pathname, エラー: /システムエラー/.test(text) });
+          // 新しいタブで開いた画面は、閉じる前に画像に残す（自動の撮影はケースの画面のタブしか撮らない）
+          await 別のブラウザの画面を撮る(tab, scene.stepLabel(i + 2, `新しいタブで開いた${画面[i][0]}`));
         } finally { await tab.close(); }
       });
     }
@@ -195,7 +199,7 @@ function マイページ系(メール前半: string, pw: string) {
         const r = 結果[i];
         expect.soft(r?.status ?? 0, `${画面[i][0]}の応答のHTTPステータス`).toBeLessThan(400);
         expect.soft(r?.path ?? "", `${画面[i][0]}のアドレス（対象のマイページ系画面のまま）`).toBe(画面[i][1]);
-        expect.soft(r?.エラー ?? true, `${画面[i][0]}にシステムエラーが表示されている`).toBe(false);
+        expect.soft(r !== undefined && !r.エラー, `${画面[i][0]}にシステムエラーが表示されない`).toBe(true);
       }
     });
   };
@@ -353,7 +357,8 @@ caseTest("IT-M08-12-013", async ({ page, step, expected }) => {
     note(r.sent ? `登録の要求はサーバーへ送られた（応答 ${r.status ?? "なし"}）` : "ブラウザの入力チェックが送信を止めた（登録の要求は送られていない）");
   });
   await expected(async () => {
-    expect.soft(new URL(page.url()).pathname, "顧客グループ管理画面のまま").toMatch(/^\/admin\/customer\/customer_group/);
+    // 送信がブラウザの入力チェックで止まったときは、サーバーが画面を出し直したのではなく、画面に留まっている。そのとおりに画像の文へ書く
+    expect.soft(new URL(page.url()).pathname, r.sent ? "顧客グループ管理画面が出し直されている" : "顧客グループ管理画面に留まっている（ブラウザの必須チェックで送信が止まり、サーバーは画面を出し直していない）").toMatch(/^\/admin\/customer\/customer_group/);
     expect.soft(await page.locator("table tbody tr").count(), "顧客グループの一覧の行数（一覧を伴って表示されている）").toBeGreaterThan(0);
   });
 });
@@ -409,6 +414,8 @@ function 更新トークン不正(db: boolean, k: string) {
       else {
         // 要求が送られなければ「更新されない」は何もしなくても成り立つので、更新の要求が送られたことを確かめる
         expect.soft(status, "更新の要求が送られた（応答がある）").not.toBeNull();
+        // 保存されなかった入力が一覧に映って更新されたように見えるため、DB の名称（更新されていない）を画像に残す
+        await DBで読み取った値を撮る(page, `顧客グループID ${id} の名称`, [["顧客グループID", "名称"], [id, name]], scene.expectedLabel("DBで読み取った名称（更新されていない）"));
         expect.soft(name, `顧客グループID ${id} の名称（「編集前顧客グループ-${k}」から更新されない）`).toBe(名称(`編集前顧客グループ-${k}`));
       }
     });

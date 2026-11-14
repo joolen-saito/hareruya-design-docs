@@ -15,7 +15,7 @@ import { M08CustomerListPage } from "../../pages/admin/m08_customer_list";
 import { M08CustomerMailPage, M08MailHistoryPage } from "../../pages/admin/m08_customer_mail";
 import { M0802_ADMIN, M0802_RH_ADMIN, M0802_店舗設定, RH検索語, ページング語, 検索語 } from "../../seeds/m08-02";
 import { mailOf } from "../../seeds/m08-common";
-import { 受けたメール, 受け口を控える, 届いたメール, メールのソース } from "../../pages/admin/m05_06_mailbox";
+import { 受けたメール, 受け口を控える as メールの受け口で数えた, 届いたメール, メールのソース } from "../../pages/admin/m05_06_mailbox";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -426,7 +426,7 @@ caseTest("IT-M08-02-011", async (ctx) => {
   const list = await 結果を開く(ctx, 検索語("011"));
   const 表示 = await list.結果の会員ID();
   expect(表示, "事前準備: 検索結果に会員ID の会員だけが表示されている").toEqual([id]);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, [宛先]);
   const m = new M08CustomerMailPage(page);
   let r: { 遷移した: boolean; ダイアログ: string | null } = { 遷移した: false, ダイアログ: null };
@@ -452,7 +452,7 @@ caseTest("IT-M08-02-015", async (ctx) => {
   const 宛先 = [mailOf("customer100-m0802-015"), mailOf("customer200-m0802-015")];
   宛先の注記("customer100-m0802-015@example.test・customer200-m0802-015@example.test", 宛先.join("・"));
   await loginAdmin(page, M0802_ADMIN);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, 宛先);
   const m = new M08CustomerMailPage(page);
   const 本文 = "本文Body-01 {{ Customer.name01 }}";
@@ -486,7 +486,7 @@ caseTest("IT-M08-02-016", async (ctx) => {
   宛先の注記("customer100-m0802-016@example.test", 宛先);
   const v = M0802_店舗設定;
   await loginAdmin(page, M0802_ADMIN);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, [宛先]);
   const m = new M08CustomerMailPage(page);
   let x: 受けたメール | undefined; let ソース: Record<string, string> = {};
@@ -524,7 +524,7 @@ caseTest("IT-M08-02-019", async (ctx) => {
   const 人 = [{ id: a, 宛先: mailOf("customer100-m0802-019") }, { id: b, 宛先: mailOf("customer300-m0802-019") }];
   宛先の注記("customer100-m0802-019@example.test・customer300-m0802-019@example.test", 人.map((p) => p.宛先).join("・"));
   await loginAdmin(page, M0802_ADMIN);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, 人.map((p) => p.宛先));
   const m = new M08CustomerMailPage(page);
   let 並び: string[] = [];
@@ -550,7 +550,7 @@ caseTest("IT-M08-02-021", async (ctx) => {
   const 宛先 = [mailOf("customer100-m0802-021"), mailOf("customer200-m0802-021")];
   宛先の注記("customer100-m0802-021@example.test・customer200-m0802-021@example.test", 宛先.join("・"));
   await loginAdmin(page, M0802_ADMIN);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, 宛先);
   const m = new M08CustomerMailPage(page);
   let 届いた: 受けたメール[][] = [];
@@ -578,7 +578,7 @@ caseTest("IT-M08-02-026", async (ctx) => {
   const 宛先 = mailOf("customer100-m0802-026");
   宛先の注記("customer100-m0802-026@example.test", 宛先);
   await loginAdmin(page, M0802_ADMIN);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, [宛先]);
   const m = new M08CustomerMailPage(page);
   const 本文 = "日本語本文さしすせそ";
@@ -609,7 +609,7 @@ caseTest("IT-M08-02-030", async (ctx) => {
   const 宛先 = [mailOf("customer100-m0802-030"), mailOf("customer200-m0802-030")];
   宛先の注記("customer100-m0802-030@example.test・customer200-m0802-030@example.test", 宛先.join("・"));
   await loginAdmin(page, M0802_ADMIN);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, 宛先);
   const m = new M08CustomerMailPage(page);
   let 届いた: 受けたメール[][] = []; let 履歴: ReturnType<typeof 件名の送信履歴> = [];
@@ -637,7 +637,7 @@ caseTest("IT-M08-02-031", async (ctx) => {
   const 宛先 = mailOf("customer100-m0802-031");
   宛先の注記("customer100-m0802-031@example.test", 宛先);
   await loginAdmin(page, M0802_ADMIN);
-  const 控え = await 受け口を控える();
+  const 控え = await メールの受け口で数えた();
   受け口の注記(控え, [宛先]);
   const m = new M08CustomerMailPage(page);
   let 届いた: 受けたメール[] = []; let 履歴: ReturnType<typeof 会員の送信履歴> = [];
