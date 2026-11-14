@@ -367,7 +367,7 @@ caseTest("IT-F03-07-021", async ({ page, step, expected }) => {
 
 /** 022・023: ログインモーダルでログインし、戻り先の画面を確かめる */
 function returnTargetCase(n: "022" | "023"): CaseBody {
-  return async ({ page, step, expected }) => {
+  return async ({ page, step, expected, capture }) => {
     const front = new FrontRestock(page);
     const local = `f0307-a-${n}`;
     const { productId, classId } = classOf(`UNIT-NM-${n}`);
@@ -384,14 +384,20 @@ function returnTargetCase(n: "022" | "023"): CaseBody {
     });
     await step(4, async () => {
       await page.locator("#notify-login-form button[type=submit]").click();
+      // ログイン後の画面の読み込みが終わり、ヘッダーがログイン済みの表示になるまで待つ（待たずに撮ると、ヘッダーが「ログイン」のままの画像になっていた。2026-11-14 の 022）
+      await page.waitForURL((u) => u.pathname === detailPath, { timeout: 30_000 }).catch(() => undefined);
       await page.waitForLoadState("load");
-      await page.waitForTimeout(1500);
+      await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+      await page.locator("header").getByText("ログイン", { exact: true }).first().waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+      await page.waitForTimeout(1000);
       note(`ログインを押した後の画面: ${pathOf(page)}`);
     });
     await step(5, async () => {
       await front.openMypage();
       landed.push(pathOf(page));
       if (n === "023") {
+        // 1回目にマイページを開いた後の画面（商品詳細へ戻った画面）を残す
+        await capture("1回目にマイページを開いた後の画面");
         await front.openMypage();
         landed.push(pathOf(page));
       }
@@ -467,12 +473,18 @@ function listPressCase(a: { local?: string; name: string; expect: "login" | "noC
     // （手順の中の確かめにすると、前提が満たせなかったのに不合格になっていた。2026-11-13 の 039〜041）
     const カード = await expect(front.listCard(name)).toHaveCount(1, { timeout: 60_000 }).then(() => 1, async () => front.listCard(name).count());
     if (カード !== 1) throw new Error(`事前準備を満たさない: 本店の商品一覧（商品名「${name}」で絞り込み）に商品のカードが ${カード} 件（1件のはず。検索サービスの索引に載っていない）。通知ボタンを押せないので止める`);
+    // 取消のケースは、押す前の一覧のボタンが「通知待ち」であることが前提（そうでなければ取消の操作にならない。2026-11-14 の 041 は「入荷時に通知」を押していた）
+    if (a.expect === "cancelDone" || a.expect === "noCancelConfirm") {
+      const 文言 = await front.見えている文言(front.listNotify(name).first());
+      if (!文言.includes("通知待ち")) throw new Error(`事前準備を満たさない: 商品一覧の「${name}」の通知ボタンが「通知待ち」でない（見えている文言「${文言}」）。取消の操作にならないので止める`);
+    }
     await step(s++, async () => {
       r = await front.press(front.listNotify(name).first());
       noteResult("一覧の通知ボタンを押した", r);
     });
     await expected(async () => {
-      if (a.expect === "login") expect.soft(r.ログインモーダルが開いた, "ログインモーダルが表示された").toBe(true);
+      // 開いたログインモーダルそのものを確かめる（押したボタンを読んだ値で確かめると、赤枠が後ろの商品のカードに付いていた。2026-11-14 の 036）
+      if (a.expect === "login") await expect.soft(front.ログインモーダル, "ログインモーダルが表示された").toBeVisible();
       if (a.expect === "noConfirm") expect.soft(r.確認のモーダルが開いた, "入荷通知依頼確認モーダルが表示された").toBe(false);
       if (a.expect === "done") expect.soft(r.通知が出た && /設定|完了/.test(r.通知の文), "入荷通知完了モーダルが表示された").toBe(true);
       if (a.expect === "cancelDone") expect.soft(r.通知が出た && /解除|キャンセル/.test(r.通知の文), "入荷通知キャンセル完了モーダルが表示された").toBe(true);
@@ -783,6 +795,11 @@ async function 在庫を0から1にする(page: Page, browser: Browser, 正本�
   if (欄.入力欄 > 0) throw new Error(`商品規格登録編集画面に在庫の入力欄がある（${欄.入力欄}個）。この画面で在庫を変える作りを実装していない`);
   supplement(`商品規格 ${classOf(正本の商品コード).商品コード} の商品規格登録編集画面の在庫数は表示だけ（「${欄.表示}」）で入力欄が無い。在庫の変更は、在庫編集（入庫/その他・在庫増減数1・仕入単価0）を登録し、別の管理者が承認して本店のEC-CUBE在庫を0から1にした`);
   await 在庫を増減して承認する(browser, caseId, [{ 商品コード: classOf(正本の商品コード).商品コード, 数: 1, 区分: "入庫/その他", 承認後の在庫: 1 }], (m) => note(m));
+  // 在庫が1になったことを、この画面（試験管理者）の在庫検索一覧で確かめ、手順の画像に残す（画像が在庫0の商品規格登録画面のままだった。2026-11-14 の 029・032・033）
+  const 店 = await 本店の店名(page);
+  const 商品コード = classOf(正本の商品コード).商品コード;
+  const s = await searchStockByCode(page, { 商品コード, 店舗: 店, 在庫区分: "EC-CUBE" });
+  expect(await stockInRow(s.row(商品コード, 店, "EC-CUBE")), `在庫検索一覧の商品規格 ${商品コード} の本店のEC-CUBE在庫（0から1になった）`).toBe(1);
 }
 
 type 一通の形 = { n: string; local: string; code: string; 設定: "送信する" | "送信しない"; 期待: number; 商品名: string };
