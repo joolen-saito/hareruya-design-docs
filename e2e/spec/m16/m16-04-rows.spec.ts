@@ -420,18 +420,21 @@ caseTest("IT-M16-04-046", async ({ page, step, expected, capture }) => {
   await step(1, async () => { await m.open(); });
   await step(2, async () => { await m.選択欄.selectOption({ label: "お問い合わせ件名" }); });
   await step(3, async () => { await m.選択を押す(); });
-  let 行の数 = 0, 見出し: string[] = [], 入力できない: boolean[] = [];
+  let 行の数 = 0, 見出し: string[] = [], 入力できない: boolean[] = [], 対象の番号 = 0;
   await step(4, async () => {
     見出し = await m.見出し();
-    const r = m.番号の行(46);
-    行の数 = await r.count();
-    if (行の数 === 1) { 入力できない = await m.入力できない列(r); await r.scrollIntoViewIfNeeded(); await capture("ID 46 の行"); }
+    const 番号たち = (await m.全行を読む()).map((x) => x.番号);
+    対象の番号 = 番号たち.length ? Math.min(...番号たち) : 0;
+    const r = m.番号の行(対象の番号);
+    行の数 = 対象の番号 ? await r.count() : 0;
+    if (行の数 === 1) { 入力できない = await m.入力できない列(r); await r.scrollIntoViewIfNeeded(); await capture(`ID ${対象の番号} の行`); }
   });
-  note("読み替え: シード表の「既存の件名を消し、DBで採番を46に合わせて M1604-046-件名 を登録する」は、共有のデータを消す・DBを書き換えるので行わない。画面に既にある ID 46 の行（値は書き換えない）の2列目が入力できるかで確かめた");
+  note(`読み替え: シード表の「既存の件名を消し、DBで採番を46に合わせて M1604-046-件名 を登録する」は、共有のデータを消す・DBを書き換えるので行わない。ID 46 の行は環境に無いので、画面に既にある行のうち識別番号が最も小さい行（ID ${対象の番号}）の2列目が入力できるかで確かめた（行の値は書き換えない）。確かめたいのは「主キーの値が小さい行でもロックされない」こと`);
   await expected(async () => {
-    expect(行の数, "ID 46 の行がある（既存の行）").toBe(1);
+    expect(行の数, `主キーが最も小さい既存の行（ID ${対象の番号}）がある`).toBe(1);
+    expect.soft(対象の番号, "確かめた行のID（46以下＝主キーの値が小さい行）").toBeLessThanOrEqual(46);
     expect.soft(見出し[1], "2列目の見出し").toBe("subject");
-    expect.soft(入力できない[1], "ID 46 の行の2列目が読み取り専用にならず入力できる").toBe(false);
+    expect.soft(入力できない[1], `ID ${対象の番号} の行の2列目が読み取り専用にならず入力できる`).toBe(false);
   });
 });
 
