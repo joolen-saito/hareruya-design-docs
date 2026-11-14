@@ -310,7 +310,11 @@ caseTest("IT-M05-11-219", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
   let pt = -1;
-  await step(1, async () => { p = await 開く(browser, page, notes.get(key("219"))); });
+  await step(1, async () => {
+    p = await 開く(browser, page, notes.get(key("219")));
+    // 事前準備の開始時の保持ポイント（1000）を、ステータスを変える前に読んで確かめる
+    expect.soft(会員ポイント(notes.get(key("219"))), "ステータスを変える前の会員の保持ポイント（開始時）").toBe(1000);
+  });
   await step(2, async () => { await p.ステータスを選ぶ("出荷完了"); });
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
   await step(4, async () => { pt = 会員ポイント(notes.get(key("219"))); });
