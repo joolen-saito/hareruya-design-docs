@@ -231,7 +231,7 @@ caseTest("IT-M08-12-002", async ({ page, notes, step, expected }) => {
     expect.soft(await page.locator(".card-title").first().innerText(), "入力欄の見出し").toContain("編集");
     expect.soft(await g.name.inputValue(), "名称").toBe(名称("編集前顧客グループ-002"));
     expect.soft(await g.percentage.inputValue(), "ポイント還元率").toBe("5");
-    expect.soft(await g.shopFront.isChecked(), "店内注文専用アカウントが未選択").toBe(false);
+    expect.soft(!(await g.shopFront.isChecked()), "店内注文専用アカウントが未選択").toBe(true);
     expect.soft(await g.branchFront.isChecked(), "支店店内注文専用アカウントが選択").toBe(true);
     expect.soft(await g.選択中の支払方法ID(), `支払方法は試験支払B（${支払方法の名前(notes.get(支払ラベル.B))}）だけが選択済み`).toEqual(支払ids(notes, "B"));
   });
@@ -247,8 +247,8 @@ caseTest("IT-M08-12-003", async ({ page, notes, step, expected }) => {
     expect.soft(new URL(page.url()).pathname, "顧客グループ管理画面").toBe(GROUP_PATH);
     expect.soft(await g.新規追加の状態か(), "新規追加の状態").toBe(true);
     expect.soft(await g.percentage.inputValue(), "ポイント還元率が空").toBe("");
-    expect.soft(await g.shopFront.isChecked(), "店内注文専用アカウントが未選択").toBe(false);
-    expect.soft(await g.branchFront.isChecked(), "支店店内注文専用アカウントが未選択").toBe(false);
+    expect.soft(!(await g.shopFront.isChecked()), "店内注文専用アカウントが未選択").toBe(true);
+    expect.soft(!(await g.branchFront.isChecked()), "支店店内注文専用アカウントが未選択").toBe(true);
     await expect.soft(g.支払方法の欄, "支払方法の欄（すべての支払方法のチェック欄）が見えている").toBeVisible();
     expect.soft(await g.選択中の支払方法ID(), "支払方法がすべて未選択").toEqual([]);
   });

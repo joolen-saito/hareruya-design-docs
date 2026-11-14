@@ -180,7 +180,7 @@ caseTest("IT-M12-03-005", async ({ page, step, expected }) => {
     note("表示されている店舗は、画面に出ている店舗をそのまま使った（店舗は作らない）");
     expect.soft(Object.keys(オン).length, "表示されている店舗がある").toBeGreaterThan(0);
     expect.soft(Object.values(オン).every(Boolean), `チェックON後は表示されている全店舗がチェックON（${JSON.stringify(オン)}）`).toBe(true);
-    expect.soft(Object.values(オフ).some(Boolean), `チェックOFF後は表示されている全店舗がチェックOFF（${JSON.stringify(オフ)}）`).toBe(false);
+    expect.soft(!Object.values(オフ).some(Boolean), `チェックOFF後は表示されている全店舗がチェックOFF（${JSON.stringify(オフ)}）`).toBe(true);
   });
 });
 

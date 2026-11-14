@@ -213,7 +213,7 @@ caseTest("IT-M12-01-018", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(状態.from, "集計日(From)").toBe("2026-04-15");
     expect.soft(状態.to, "集計日(To)").toBe("2026-04-15");
-    expect.soft(状態.通販, "集計対象(通販)がチェックOFF").toBe(false);
+    expect.soft(状態.通販 === false, "集計対象(通販)がチェックOFF").toBe(true);
     expect.soft(状態.店舗, "チェックONの店舗は「TC東京」だけ").toEqual([名.東京]);
   });
 });

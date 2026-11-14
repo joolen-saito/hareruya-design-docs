@@ -109,7 +109,7 @@ caseTest("IT-M07-02-006", async (ctx) => {
 caseTest("IT-M07-02-007", async (ctx) => {
   const 番号 = 買取(ctx, "007");
   const l = await 検索まで(ctx, { 買取番号: 番号 }, 1);
-  expect(await l.行の(番号).locator('input[type="checkbox"]').isChecked(), "選択が解除されている").toBe(false);
+  expect(!(await l.行の(番号).locator('input[type="checkbox"]').isChecked()), "選択が解除されている").toBe(true);
   let 結果!: Awaited<ReturnType<typeof コンソールで送る>>;
   let 前 = 0;
   await ctx.step(1, async () => { await 結果画面を開く(l); });

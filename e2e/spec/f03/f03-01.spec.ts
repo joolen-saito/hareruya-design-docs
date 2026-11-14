@@ -852,7 +852,7 @@ caseTest("IT-F03-01-086", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(a?.お気に入り済み, `お気に入り登録済みの「${a?.表示名}」（F0301-086-A に読み替え）の♡が塗りつぶし（登録済みの表示）`).toBe(true);
     expect.soft(b?.お気に入りボタン, `未登録の「${b?.表示名}」（F0301-086-B に読み替え）の♡が表示されている`).toBe(true);
-    expect.soft(b?.お気に入り済み, `未登録の「${b?.表示名}」の♡が白（未登録の表示）`).toBe(false);
+    expect.soft(b?.お気に入り済み === false, `未登録の「${b?.表示名}」の♡が白（未登録の表示）`).toBe(true);
   });
 });
 
