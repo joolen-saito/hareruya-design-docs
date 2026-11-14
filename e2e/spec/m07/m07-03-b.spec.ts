@@ -118,11 +118,14 @@ caseTest("IT-M07-03-007", async (ctx) => {
 caseTest("IT-M07-03-008", async (ctx) => {
   const { e } = await 始める(ctx, "〔買取番号-M0703-008〕");
   let url = "";
-  await ctx.step(2, async () => { const p = await e.依頼者情報の詳細を押す(); url = new URL(p.url()).pathname; await p.close(); });
+  let opened: Page | undefined;
+  await ctx.step(2, async () => { opened = await e.依頼者情報の詳細を押す(); url = new URL(opened.url()).pathname; });
   await ctx.expected(async () => {
     expect(url, "開いた画面（会員詳細＝会員登録編集）").toMatch(new RegExp(`/customer/${ctx.notes.get("〔会員番号-M0703-008〕")}/edit$`));
   });
-  note("「詳細」は会員登録編集を別のタブで開く。開いたタブの URL で確かめた");
+  // 開いた会員登録編集のタブは、期待結果の画像（開いているタブをすべて撮る）に写るよう、期待結果のあとで閉じる
+  await opened?.close();
+  note("「詳細」は会員登録編集を別のタブで開く。開いたタブの URL で確かめ、そのタブの画面を画像に残した");
 });
 
 caseTest("IT-M07-03-009", async (ctx) => {
@@ -503,7 +506,13 @@ caseTest("IT-M07-03-052", async (ctx) => {
 caseTest("IT-M07-03-053", async (ctx) => {
   const { e } = await 始める(ctx, "〔買取番号-M0703-053〕");
   let s: ReturnType<typeof 本店の在庫> = null;
-  await ctx.step(2, async () => { await e.買取状況を選ぶ("入庫済み"); });
+  await ctx.step(2, async () => {
+    // 事前準備の開始時の在庫（総在庫10・総原価10000）を、入庫の前にDBで読んで確かめる
+    const 開始 = 本店の在庫(品("SKU-STK-001-053"));
+    expect.soft(開始?.在庫 ?? null, "入庫の前のDBの総在庫（開始時）").toBe(10);
+    expect.soft(開始?.総原価 ?? null, "入庫の前のDBの総原価（開始時）").toBe(10000);
+    await e.買取状況を選ぶ("入庫済み");
+  });
   await ctx.step(3, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.step(4, async () => { s = 本店の在庫(品("SKU-STK-001-053")); });
   await ctx.expected(async () => {

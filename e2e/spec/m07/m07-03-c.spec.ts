@@ -13,7 +13,7 @@ import { M0703SectionsPage } from "../../pages/admin/m07_03_sections";
 import { M0703B_ADMIN, M0703B_ADMIN_NAME, 作った買取番号を引く, 品 } from "../../seeds/m07-03-b";
 import { 選んで買取の明細ID } from "../../seeds/m07-db-prep";
 import "../../seeds/m07-03-c";
-import { 買取の値を読む, 実在庫を読む, 実在庫履歴を読む, 選んで買取の明細, 本店の在庫履歴 } from "../../db/m07_03";
+import { 買取の値を読む, 実在庫を読む, 実在庫履歴を読む, 選んで買取の明細 as DBの選んで買取の明細, 本店の在庫履歴 } from "../../db/m07_03";
 import { 商品規格の件数, 存在しない商品規格IDを選ぶ, まとめて買取の明細を読む,個別入力商品を読む, 実在庫の件数, 実在庫履歴の件数, 選んで買取の明細の数, 買取金額合計 } from "../../db/m07_03_c";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -146,14 +146,15 @@ caseTest("IT-M07-03-013", async (ctx) => {
       開いている: await s.まとめてが開いているか(), 行数: await s.まとめての行群().count(), まとめて: await s.まとめての合計(),
       個別: await s.個別の合計(), 個別の行数: await s.個別の行群().count(),
     };
+    // 初期表示の確かめは、開く前のこの手順の画面に印を付けるため、手順の中で確かめる（期待結果の画像は開いたあとの画面）
+    expect.soft(初期?.開いている === false, "初期表示でまとめて買取の明細が閉じている").toBe(true);
+    expect.soft(初期?.行数, "初期表示でまとめて買取の明細の行は表示されない").toBe(0);
   });
   await ctx.step(3, async () => { await s.まとめての開閉を押す(); await s.まとめての行群().first().waitFor({ timeout: 30_000 }).catch(() => null); 開いた = { 開いている: await s.まとめてが開いているか(), 行数: await s.まとめての行群().count() }; });
   await ctx.expected(async () => {
     expect.soft(選.length, "選んで買取の明細の数").toBe(2);
     // 査定価格・数量の欄は「1,000」のように桁区切りで出るので、数字だけを読む
     expect.soft(選.reduce((a, x) => a + Number(数字(x.査定価格)) * Number(数字(x.数量)), 0), "選んで買取の査定合計").toBe(2000);
-    expect.soft(初期?.開いている === false, "初期表示でまとめて買取の明細が閉じている").toBe(true);
-    expect.soft(初期?.行数, "初期表示でまとめて買取の明細の行は表示されない").toBe(0);
     expect.soft(初期?.まとめて.査定金額合計, "まとめて買取の査定金額合計").toBe("3000");
     expect.soft(初期?.まとめて.査定承諾金額合計, "まとめて買取の査定承諾金額合計").toBe("2700");
     expect.soft(初期?.個別の行数, "個別入力商品情報の行の数").toBe(2);
@@ -214,7 +215,7 @@ caseTest("IT-M07-03-017", async (ctx) => {
 type 売却の3区分 = { 選: string[]; まとめて: string[]; 個別: string[] };
 async function 一括売却登録を試す(ctx: CaseCtx, n: string, 答え: "OK" | "キャンセル"): Promise<{ 文: string[]; 前: 売却の3区分; 後: 売却の3区分 }> {
   const { 番号, e } = await 始める(ctx, n);
-  const 読む = (): 売却の3区分 => ({ 選: 選んで買取の明細(番号).map((x) => x.売却), まとめて: まとめて買取の明細を読む(番号).map((x) => x.売却), 個別: 個別入力商品を読む(番号).map((x) => x.売却) });
+  const 読む = (): 売却の3区分 => ({ 選: DBの選んで買取の明細(番号).map((x) => x.売却), まとめて: まとめて買取の明細を読む(番号).map((x) => x.売却), 個別: 個別入力商品を読む(番号).map((x) => x.売却) });
   const 前 = 読む();
   let 文: string[] = [];
   let 後!: 売却の3区分;
@@ -253,7 +254,7 @@ caseTest("IT-M07-03-148", async (ctx) => {
     // まとめて買取の3件の売却が画像で見えるように、閉じている「まとめて買取」を開く（開くだけで値は変えない）
     await new M0703SectionsPage(ctx.page).まとめてを開く(3);
   });
-  await ctx.step(4, async () => { 選 = 選んで買取の明細(番号).map((x) => x.売却); まとめて = まとめて買取の明細を読む(番号).map((x) => x.売却); });
+  await ctx.step(4, async () => { 選 = DBの選んで買取の明細(番号).map((x) => x.売却); まとめて = まとめて買取の明細を読む(番号).map((x) => x.売却); });
   await ctx.expected(async () => {
     expect.soft(まとめて, "まとめて買取3件の売却状況").toEqual(["する", "する", "する"]);
     expect.soft(選, "選んで買取2件の売却状況").toEqual(["する", "する"]);
@@ -363,13 +364,13 @@ caseTest("IT-M07-03-123", async (ctx) => {
 
 caseTest("IT-M07-03-022", async (ctx) => {
   const { 番号, e } = await 始める(ctx, "022", "〔買取番号-M0703-022A〕");
-  let csv!: Awaited<ReturnType<M0703EditPage["古物台帳CSV出力を押す"]>>;
-  await ctx.step(2, async () => { csv = await e.古物台帳CSV出力を押す(); });
-  await ctx.step(3, async () => { note(`ダウンロードされたCSVの見出し: ${csv.見出し.join("・")}（${csv.行.length}行）`); });
+  let ダウンロードしたCSV!: Awaited<ReturnType<M0703EditPage["古物台帳CSV出力を押す"]>>;
+  await ctx.step(2, async () => { ダウンロードしたCSV = await e.古物台帳CSV出力を押す(); });
+  await ctx.step(3, async () => { note(`ダウンロードされたCSVの見出し: ${ダウンロードしたCSV.見出し.join("・")}（${ダウンロードしたCSV.行.length}行）`); });
   await ctx.expected(async () => {
-    expect.soft(csv.見出し, "CSVの項目構成（定義順）").toEqual(["日付", "受注番号", "氏名", "住所", "年齢", "職業", "電話番号", "身分証", "点数", "金額", "区別", "品目", "特徴", "利用回数", "前回利用日"]);
-    expect.soft(csv.行.length, "CSVのデータ行の数（当該買取だけ）").toBe(1);
-    const r = csv.行[0] ?? {};
+    expect.soft(ダウンロードしたCSV.見出し, "CSVの項目構成（定義順）").toEqual(["日付", "受注番号", "氏名", "住所", "年齢", "職業", "電話番号", "身分証", "点数", "金額", "区別", "品目", "特徴", "利用回数", "前回利用日"]);
+    expect.soft(ダウンロードしたCSV.行.length, "CSVのデータ行の数（当該買取だけ）").toBe(1);
+    const r = ダウンロードしたCSV.行[0] ?? {};
     const want: Record<string, string> = {
       日付: "2026/08/10", 受注番号: String(Number(番号)), 氏名: "晴屋　CSV", 住所: "東京都 千代田区 神田1-2-3",
       年齢: String(new Date().getFullYear() - 1990), 職業: "会社員", 電話番号: "09012345678", 身分証: "自動車運転免許証",
