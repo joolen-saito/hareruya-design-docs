@@ -26,6 +26,7 @@ import { カード商品にする } from "../pages/admin/m07_03_card";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 条件つきで申込む } from "../pages/front/m07_03_apply";
 import { ログインする } from "../pages/front/m07_net_buy";
+import { 選んで買取の明細ID } from "./m07-db-prep";
 import { 会員のパスワード, 会員を用意する, 保存まで行う, 保存の内容, 商品IDを画面で引く, 品 } from "./m07-03-b";
 import "./m07-01";
 
@@ -338,8 +339,13 @@ defineSeed("S-M07-01-CBSORT-093", { needs: ADM }, async ({ browser, notes, seed 
     保存: [{ 査定: [{ コード: "M0701-CB093-X2", 数量: "3", 売却: "する" }, { コード: "M0701-CB093-Y", 数量: "2", 売却: "する" }] }],
   }]);
   notes.set("〔買取番号-M0701-093〕", n);
+  // 正本の前提「商品IDの大きい方（X2）の明細を先に登録」: 明細IDの順（作られた順）をDBで読んで確かめる。成り立たなければ未判定で止める
+  const x2Detail = Number(選んで買取の明細ID(n, 品("M0701-CB093-X2"))), yDetail = Number(選んで買取の明細ID(n, 品("M0701-CB093-Y")));
+  if (!(x2Detail < yDetail)) throw new Error(`正本の前提が成り立たない: 商品IDの大きい X2 の明細ID ${x2Detail} が、Y の明細ID ${yDetail} より小さくない（X2 の明細が先に登録されていない）`);
+  notes.set("〔明細ID-M0701-093-X2〕", String(x2Detail));
+  notes.set("〔明細ID-M0701-093-Y〕", String(yDetail));
   issue(印つきの姓(姓, "M0701-CB093-X"));
-  issue("シード作成時の問題: 明細はDBで登録する定めだが、画面で作った: 商品IDの大きい X2 を先に、Y をあとに買取カートへ入れて申し込み（明細はカートの順に作られる想定）、「査定編集」で2行とも売却「する」にして保存した。商品はグッズ商品CSV登録（基準価格1000・買取価格500。シード表の100・10では買取商品詳細に「カートに追加」が出ない）。商品コードとメールアドレスは実行の印つき");
+  issue("シード作成時の問題: 明細はDBで登録する定めだが、画面で作った: 商品IDの大きい X2 を先に、Y をあとに買取カートへ入れて申し込み（X2 の明細が先に作られたことは、明細IDの順をDBで読んで確かめた）、「査定編集」で2行とも売却「する」にして保存した。商品はグッズ商品CSV登録（基準価格1000・買取価格500。シード表の100・10では買取商品詳細に「カートに追加」が出ない）。商品コードとメールアドレスは実行の印つき");
 });
 
 defineSeed("S-M07-01-CBSORT-095", { needs: ADM }, async ({ browser, notes, seed }) => {
