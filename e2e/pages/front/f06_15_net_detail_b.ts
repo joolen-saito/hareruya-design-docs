@@ -35,6 +35,14 @@ export class NetDetailPageB extends NetDetailPage {
     if ((await row.count()) === 0) return null;
     return ((await row.locator("dd").first().innerText({ timeout: T })) ?? "").replace(/\s+/g, " ").trim();
   }
+  /** 基本情報の項目の値の欄（画面の要素。赤枠を付けて確かめるために使う） */
+  項目の欄(見出し: string): Locator {
+    return this.page.locator(".p-hareruya-history-detail__order-info-row").filter({ has: this.page.locator("dt", { hasText: new RegExp(`^\\s*${見出し}\\s*$`) }) }).first().locator("dd").first();
+  }
+  /** 明細の査定価格の欄（画面の要素） */
+  明細の査定価格の欄(商品名: string): Locator { return this.明細の行(商品名).locator(".p-hareruya-purchase-list__col-assessment-price dd").first(); }
+  /** 明細の領域全体（件数・明細の表・まとめて買取の欄を含む） */
+  get 明細の領域(): Locator { return this.page.locator(".p-hareruya-history-detail__table").first(); }
   /** 金額欄の数値（桁区切りと通貨記号を除く） */
   async 金額(見出し: string): Promise<number | null> {
     const v = await this.項目(見出し);

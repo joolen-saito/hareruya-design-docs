@@ -49,6 +49,12 @@ export class ContactDetailPage extends ContactHistoryPage {
   // ---- 詳細の画面の項目 ----
   get 詳細の枠(): Locator { return this.page.locator(".p-hareruya-history-detail--contact"); }
   get お問い合わせ情報(): Locator { return this.page.locator(".p-hareruya-contact-detail__header"); }
+  get 詳細の番号の表示(): Locator { return this.page.locator(".p-hareruya-contact-detail__number"); }
+  /** 詳細に表示されているお問い合わせ番号（数字だけ。無ければ空） */
+  async 詳細の番号(): Promise<string> {
+    if ((await this.詳細の番号の表示.count()) === 0) return "";
+    return ((await this.詳細の番号の表示.first().innerText()).match(/\d+/) ?? [""])[0];
+  }
   get お問い合わせ時氏名(): Locator { return this.page.locator(".p-hareruya-contact-detail__name"); }
   get お問い合わせ内容(): Locator { return this.page.locator(".p-hareruya-contact-detail__text"); }
   get 戻る(): Locator { return this.page.locator(".p-hareruya-history-detail__btn a").first(); }

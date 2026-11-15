@@ -104,7 +104,10 @@ caseTest("IT-F06-15-012", async (ctx) => {
   const 値: Record<string, string | null> = {};
   await ctx.step(3, async () => { for (const k of ["査定日", "承諾日", "振込日"]) 値[k] = await d.項目(k); });
   await ctx.expected(async () => {
-    for (const k of ["査定日", "承諾日", "振込日"]) expect.soft(値[k], `${k}の表示（項目はあり、値は空欄）`).toBe("");
+    for (const k of ["査定日", "承諾日", "振込日"]) {
+      expect.soft(値[k], `${k}の表示（項目はあり、値は空欄）`).toBe("");
+      await expect.soft(d.項目の欄(k), `${k}の欄（項目はあり、値は空欄）`).toHaveText("");
+    }
   });
 });
 
@@ -116,6 +119,8 @@ caseTest("IT-F06-15-015", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(値["査定金額合計"], "査定金額合計の数値").toBe(25000);
     expect.soft(値["査定承諾金額合計"], "査定承諾金額合計の数値").toBe(18000);
+    await expect.soft(d.項目の欄("査定金額合計"), "査定金額合計の欄").toHaveText(/25,000/);
+    await expect.soft(d.項目の欄("査定承諾金額合計"), "査定承諾金額合計の欄").toHaveText(/18,000/);
   });
 });
 
@@ -165,6 +170,8 @@ caseTest("IT-F06-15-031", async (ctx) => {
     expect.soft(await d.まとめて買取の一覧.count(), "まとめて買取の一覧の数").toBe(0);
     expect.soft(文, "500円未満カードの一覧は表示されない").not.toContain("円未満のカード");
     expect.soft(await d.全部売却するチェック.count(), "500円未満のカードをすべて売却するかどうかの選択の数").toBe(0);
+    // 無いことの確かめは、明細の領域全体に赤枠を付ける
+    await expect.soft(d.明細の領域, "明細の領域（まとめて買取・500円未満カード・すべて売却するの選択は表示されない）").not.toContainText("円未満のカード");
   });
 });
 
@@ -209,6 +216,8 @@ caseTest("IT-F06-15-037", async (ctx) => {
     expect.soft(欄["A"], "商品Aの査定価格欄").toContain("査定中");
     expect.soft(欄["B"], "商品Bの査定価格欄は「査定中」でない").not.toContain("査定中");
     expect.soft(欄["B"], "商品Bの査定価格欄").toMatch(/800/);
+    await expect.soft(d.明細の査定価格の欄(品名("037", "A")), "商品Aの査定価格欄（画面）").toContainText("査定中");
+    await expect.soft(d.明細の査定価格の欄(品名("037", "B")), "商品Bの査定価格欄（画面）").toContainText(/800/);
   });
 });
 
