@@ -28,7 +28,7 @@ import { searchStockList, stockRow, stockRowValues } from "../../pages/admin/m04
 import { numberOf, StockHistoryPage } from "../../pages/admin/m04_17_stock_history";
 import {
   chooseHistoryShopAndSource, logoutAdmin, onSplitJoinList, openSplitJoinList, pageAlerts, pressSplitJoinCsvButton, searchSplitJoinByStore,
-  SplitJoinCsvKind, splitJoinCsvModal, SplitJoinCsvModal, splitJoinListRows, SPLIT_JOIN_LIST_PATH,
+  SplitJoinCsvKind, splitJoinCsvModal, SplitJoinCsvModal, splitJoinListRows, splitJoinListRowByName, SPLIT_JOIN_LIST_PATH,
 } from "../../pages/admin/m04_23_split_join_csv";
 import {
   m0423Admin, m0423Case, M0423CaseData, m0423Master, M0423L_ADMIN, RD_APR, RD_OP, 一般三郎, 承認一郎, 承認次郎,
@@ -357,6 +357,7 @@ function listAfterRegister(kind: SplitJoinCsvKind, caseNo: string, head: string,
     const modal = new SplitJoinCsvModal(page, kind);
     note(`店舗は ${d.store.店名} に読み替え、商品名は正本の値に実行の印を付けた「${d.name(head)}」で作った。一覧の商品名の欄は、商品名のあとに規格・状態が付くことがあるので、商品名で始まる行を探す`);
     let rows: Awaited<ReturnType<typeof splitJoinListRows>> = [];
+    let target: Awaited<ReturnType<typeof splitJoinListRowByName>>;
     await step(1, async () => { await loginAdmin(page, M0423L_ADMIN); await openSplitJoinList(page); });
     await step(2, () => modal.openOnList());
     await step(3, async () => {
@@ -368,12 +369,13 @@ function listAfterRegister(kind: SplitJoinCsvKind, caseNo: string, head: string,
       returned = await listObs(page, "手順4: 「登録」のあと");
       await searchSplitJoinByStore(page, d.store.店名);
     });
-    await step(5, async () => { rows = await splitJoinListRows(page); });
+    await step(5, async () => { rows = await splitJoinListRows(page); target = await splitJoinListRowByName(page, d.name(head)); });
     await expected(async () => {
       for (const o of returned) expect.soft(o.実際, o.何).toEqual(o.期待);
       const hit = rows.filter((r) => r.商品名.startsWith(d.name(head)));
       expect.soft(hit.length, `検索結果一覧の、商品名が「${d.name(head)}」の行の数`).toBe(1);
-      expect.soft(hit[0] && { 種別: hit[0].種別, 店舗: hit[0].店舗, 在庫区分: hit[0].在庫区分, 点数: hit[0].点数, ステータス: hit[0].ステータス }, "その行の種別・店舗・在庫区分・点数・ステータス")
+      // 点数は、画面の「10点」の数の部分（単位の「点」は除く）で比べる。種別の表記は正本どおり比べる
+      expect.soft(target && { 種別: target.種別, 店舗: target.店舗, 在庫区分: target.在庫区分, 点数: target.点数.replace(/点$/, "").trim(), ステータス: target.ステータス }, "その行の種別・店舗・在庫区分・点数・ステータス")
         .toEqual({ 種別: want.種別, 店舗: d.store.店名, 在庫区分: "EC-CUBE", 点数: want.点数, ステータス: want.ステータス });
     });
   };

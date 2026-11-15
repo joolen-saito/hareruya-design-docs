@@ -95,9 +95,12 @@ export class OtcListPage {
     else await sel.selectOption({ label: 名 }, { timeout: OPEN });
   }
 
-  /** 検索欄で選ばれている買取店舗の表示名（未選択は空） */
+  /** 検索欄で選ばれている買取店舗の表示名（未選択は空。未選択は、選択肢の値が空かで判定する。画面は未選択のとき「店舗を選択」を出す） */
   async 買取店舗の選択を読む(): Promise<string> {
-    return this.box("shop").locator("select").evaluate((s) => ((s as HTMLSelectElement).selectedOptions[0]?.textContent ?? "").trim());
+    return this.box("shop").locator("select").evaluate((s) => {
+      const o = (s as HTMLSelectElement).selectedOptions[0];
+      return !o || o.value === "" ? "" : (o.textContent ?? "").trim();
+    });
   }
 
   /** 検索欄の申込者名の入力値 */
