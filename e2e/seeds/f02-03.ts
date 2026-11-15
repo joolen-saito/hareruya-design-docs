@@ -29,28 +29,25 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
-import { ensureBranch, 支店の入力 } from "../pages/admin/f02_03_store";
+import { findTenantId } from "../pages/admin/tenant";
+import { 読み替えの文, 店舗で表す, 試験支店 } from "../lib/store_pick";
+export type { 試験支店 };
 import { カート商品の定義, カート用商品を作る, 作った商品, 印つきの商品の在庫を0にする } from "../pages/admin/f02_03_cart_setup";
 import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
 import { 支店のゲストカートを作る, 試験カート } from "../pages/front/f02_03_cart";
 import { 本会員を作る, markedMail } from "./f06-member";
 
 export const FIXTURES = path.resolve(__dirname, "../fixtures/f02-03");
-export const 支店A: 支店の入力 = {
-  店名: "試験支店A", 店名カナ: "シケンシテンエー", 店名英語: "Test Branch A", 支店URL: "f0203a", 店名略称3文字: "F2A", ショップ名略称: "試験支店A",
-  郵便番号: "100-0001", 都道府県: "東京都", 住所1: "千代田区試験", 住所2: "1-1", 電話番号: "03-0000-0001",
-  地図URL: "https://replace-dev.hareruyamtg.com:8443/maps/branch-a", 営業時間: "10:00～20:00", 画像: path.join(FIXTURES, "branch-a.png"),
-};
-export const 支店B: 支店の入力 = {
-  店名: "試験支店B", 店名カナ: "シケンシテンビー", 店名英語: "Test Branch B", 支店URL: "f0203b", 店名略称3文字: "F2B", ショップ名略称: "試験支店B",
-  郵便番号: "530-0001", 都道府県: "大阪府", 住所1: "大阪市試験", 住所2: "2-2", 電話番号: "06-0000-0002",
-  地図URL: "https://replace-dev.hareruyamtg.com:8443/maps/branch-b", 営業時間: "11:00～21:00", 画像: path.join(FIXTURES, "branch-b.png"),
-};
-export const 支店B056: 支店の入力 = {
-  店名: "試験支店B-056", 店名カナ: "シケンシテンビーゼロゴロク", 店名英語: "Test Branch B Extra", 支店URL: "f0203b056", 店名略称3文字: "F2C", ショップ名略称: "試験支店B-056",
-  郵便番号: "530-0001", 都道府県: "大阪府", 住所1: "大阪市試験", 住所2: "2-2", 電話番号: "06-0000-0002",
-  地図URL: "https://replace-dev.hareruyamtg.com:8443/f0203-056/map",
-};
+/**
+ * 支店A・B・B056。店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。店名・住所・電話番号・営業時間・地図URLが入っている、
+ * 元からある店舗（読むだけ）で表す: 支店A=成田店（店舗ID 2）・支店B=福岡店（3）・支店B056=札幌店（4）。値は店舗のいまの登録値を読み、画面と比べる。
+ * ご当地晴れる屋くんの画像は、正本の branch-a.png・branch-b.png を店舗へ上げられない（店舗の登録内容を書き換えない）ので、画像の同一を比べる 002 は止める。
+ */
+export const 支店A = 店舗で表す("2");
+export const 支店B = 店舗で表す("3");
+export const 支店B056 = 店舗で表す("4");
+/** 空白を除いて比べる（画面は改行・空白を整えて出すことがある） */
+export const 空白なし = (t: string): string => t.replace(/\s+/g, "");
 
 export const 会員メール = () => markedMail("f02-03-member");
 export const 会員パスワード = "F0203Member!";
@@ -61,18 +58,25 @@ export const 会員055パスワード = "Passw0rd-F0203055";
 defineSeed("S-F02-03-ENV", { needs: ["S-F02-03-STORE"] }, async () => { /* 画面幅1280pxは基盤の既定 */ });
 defineSeed("S-F02-03-CART-EMPTY-052", async () => { /* カートに触れない */ });
 
+async function 店舗を確かめる(page: import("@playwright/test").Page, v: 試験支店, 正本の店名: string, issue: (m: string) => void): Promise<string> {
+  const id = await findTenantId(page, v.店名);
+  if (id !== v.id) throw new Error(`店舗ID ${v.id} が店舗一覧に無い（店名「${v.店名}」で探して ${id ?? "なし"}）`);
+  issue(読み替えの文(正本の店名, { id, 店名: v.店名 }, "住所・電話番号・営業時間・地図URL は店舗の登録値を読んで画面と比べる。ご当地晴れる屋くんの画像は正本の画像ファイルを上げない"));
+  return id;
+}
+
 defineSeed("S-F02-03-STORE", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    notes.set("〔店舗ID-F0203-共有A〕", await ensureBranch(page, 支店A, (m) => reportSeedIssue(seed.シードID, m)));
-    notes.set("〔店舗ID-F0203-共有B〕", await ensureBranch(page, 支店B, (m) => reportSeedIssue(seed.シードID, m)));
+    notes.set("〔店舗ID-F0203-共有A〕", await 店舗を確かめる(page, 支店A, "試験支店A", (m) => reportSeedIssue(seed.シードID, m)));
+    notes.set("〔店舗ID-F0203-共有B〕", await 店舗を確かめる(page, 支店B, "試験支店B", (m) => reportSeedIssue(seed.シードID, m)));
   });
 });
 
 defineSeed("S-F02-03-STORE-056", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    notes.set("〔店舗ID-F0203-056〕", await ensureBranch(page, 支店B056, (m) => reportSeedIssue(seed.シードID, m)));
+    notes.set("〔店舗ID-F0203-056〕", await 店舗を確かめる(page, 支店B056, "試験支店B-056", (m) => reportSeedIssue(seed.シードID, m)));
   });
 });
 
@@ -110,14 +114,14 @@ function 控える(seedId: string, notes: Notes, made: 作った商品[], 割当
 }
 
 /** 支店Aの在庫を入れる管理者（支店Aだけを編集できる。承認は別の管理者）。決まった印で1度だけ作って使い回す */
-const 支店A在庫登録者: Account = { loginId: rcFixed("f0203_branch_stock").toLowerCase(), password: "Passw0rd!F0203BS" };
+const 支店A在庫登録者: Account = { loginId: `${rcFixed("f0203_branch_stock")}${支店A.id}`.toLowerCase(), password: "Passw0rd!F0203BS" };
 /**
  * 支店Aの在庫の入庫を承認する管理者。決まった印で1度だけ作って使い回す。
  * 承認通知先に選べて承認できるのは、在庫の店舗（支店A）を編集できる承認の権限を持つ管理者だけで（アプリ origin/develop:
  * StockApprovalType::getMemberChoices・MemberRepository::canApprove）、準備用の管理者（SETUP_ADMIN）の編集可能店舗に支店Aは無い
  * （2026-11-13 07時台、承認通知先のメンバーが登録者1人だけで「『管理者』がいる部署が無い」で止まった）。共有の管理者の編集可能店舗は書き換えない。
  */
-const 支店A在庫承認者: Account = { loginId: rcFixed("f0203_branch_appr").toLowerCase(), password: "Passw0rd!F0203BA" };
+const 支店A在庫承認者: Account = { loginId: `${rcFixed("f0203_branch_appr")}${支店A.id}`.toLowerCase(), password: "Passw0rd!F0203BA" };
 async function 支店A在庫登録者を用意する(page: import("@playwright/test").Page): Promise<void> {
   await ensureMember(page, {
     名前: rcFixed("F02-03支店A在庫登録者"), 所属店舗: 支店A.店名, ログインID: 支店A在庫登録者.loginId, メールアドレス: `${支店A在庫登録者.loginId}@example.test`,

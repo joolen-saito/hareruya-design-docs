@@ -6,7 +6,8 @@
  * - 元からある店舗（ID 1〜31）は読むだけ。印つきのデータ（受注・在庫・買取）を足すのはよいが、店舗の設定は書き換えない。
  */
 import { E2Eの店舗, 元からある店舗, 使い回す店舗 } from "./store_create_ban";
-import { available, query } from "./db";
+import { available } from "./db";
+import { 店舗の保存値 } from "../db/m10_15";
 
 export type 店舗の要求 = {
   本店?: boolean; 公開?: boolean; 開店?: boolean; 売上集計?: boolean;
@@ -49,18 +50,43 @@ export function 店舗ID(id: string): 使い回す店舗 {
 export type 店舗の実際 = { id: string; 店名: string; 支店URL: string; 本店: boolean };
 const 控え = new Map<string, 店舗の実際>();
 
-/** 選んだ店舗のいまの店名・支店URL を読む（参照だけ。実行の中で1回だけ読み、控える） */
+/** 店舗の保存値（業務の項目名。db/m10_15.ts）。実行の中で1回だけ読んで控える（参照だけ） */
+const 値の控え = new Map<string, Record<string, string | null>>();
+export function 店舗の値(id: string): Record<string, string | null> {
+  const c = 値の控え.get(id);
+  if (c) return c;
+  const t = 店舗ID(id);
+  if (!available) throw new Error(`店舗ID ${id}（${t.店名}）の値を読めない（DB の参照ができない）`);
+  const r = 店舗の保存値(id);
+  if (!r) throw new Error(`店舗ID ${id} が店舗の情報に無い`);
+  値の控え.set(id, r);
+  return r;
+}
+
+/** 選んだ店舗のいまの店名・支店URL を読む（参照だけ） */
 export function 店舗の実際を読む(id: string): 店舗の実際 {
   const c = 控え.get(id);
   if (c) return c;
-  const t = 店舗ID(id);
-  if (!available) throw new Error(`店舗ID ${id}（${t.店名}）の支店URLを読めない（DB の参照ができない）`);
-  const r = query(`select shop_name, html_class_name, is_main_shop from dtb_base_info where id = $1`, [id])[0];
-  if (!r) throw new Error(`店舗ID ${id} が店舗の情報に無い`);
-  const v: 店舗の実際 = { id, 店名: r.shop_name ?? t.店名, 支店URL: r.html_class_name ?? "", 本店: r.is_main_shop === "true" || r.is_main_shop === "t" };
+  const r = 店舗の値(id);
+  const v: 店舗の実際 = { id, 店名: r["店名"] ?? 店舗ID(id).店名, 支店URL: r["支店URL"] ?? "", 本店: r["店舗種別"] === "本店" };
   控え.set(id, v);
   return v;
 }
+
+/** 画面と比べる店舗の値（郵便番号・住所・電話番号・地図URL・営業時間）。店舗の登録値を読む。空の項目は、比べる値にならないので止める */
+export type 試験支店 = { id: string; 店名: string; 支店URL: string; 郵便番号: string; 都道府県: string; 住所1: string; 住所2: string; 電話番号: string; 地図URL: string; 営業時間: string };
+function 店舗の項目(id: string, 項目: string): string {
+  const v = (店舗の値(id)[項目] ?? "").trim();
+  if (!v) throw new Error(`店舗ID ${id}（${店舗の実際を読む(id).店名}）の「${項目}」が空で、画面と比べる値にならない`);
+  return v;
+}
+export const 店舗で表す = (id: string): 試験支店 => ({
+  id,
+  get 店名() { return 店舗の実際を読む(id).店名; }, get 支店URL() { return 店舗の実際を読む(id).支店URL; },
+  get 郵便番号() { const d = 店舗の項目(id, "郵便番号").replace(/\D/g, ""); return d.length === 7 ? `${d.slice(0, 3)}-${d.slice(3)}` : d; },
+  get 都道府県() { return 店舗の項目(id, "都道府県"); }, get 住所1() { return 店舗の項目(id, "住所"); }, get 住所2() { return (店舗の値(id)["番地"] ?? "").trim(); },
+  get 電話番号() { return 店舗の項目(id, "電話番号"); }, get 地図URL() { return 店舗の項目(id, "Google map埋め込みURL"); }, get 営業時間() { return 店舗の項目(id, "店舗営業時間"); },
+});
 
 /** 読み替えの文（reportSeedIssue に渡す） */
 export function 読み替えの文(正本の店名: string, s: { id: string; 店名: string }, 理由 = ""): string {

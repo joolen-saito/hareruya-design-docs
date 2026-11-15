@@ -41,31 +41,9 @@ const 上部のカートの注記 = () => note("画面上部の帯のカート�
 
 // ---- ナビゲーションとフッタの表示（001） ----
 caseTest("IT-F02-04-001", async (ctx) => {
-  const n = nav(ctx);
-  const r: Record<string, string> = {};
-  const bytes: Record<string, Buffer | null> = {};
-  const 読む = async (k: string) => {
-    r[`${k}上`] = await n.文(n.上部の店名()); r[`${k}下`] = await n.文(n.下部の店名());
-    bytes[k] = await n.ご当地晴れる屋くんのバイト列();
-    r[`${k}郵便`] = await n.文(n.郵便番号()); r[`${k}住所`] = await n.文(n.住所());
-    r[`${k}電話`] = await n.文(n.電話番号()); r[`${k}営業`] = await n.文(n.営業時間());
-    r[`${k}著作権`] = await n.文(n.著作権表示());
-  };
-  note("ご当地晴れる屋くんの画像は、正本がファイル名（branch-a-hareruya.png・branch-b-hareruya.png）だけを定めるため、色の違う小さな画像を試験用に作って使った（正本の外の補い）");
-  await ctx.step(1, async () => { await n.支店トップを開く(支店A.支店URL); await 読む("A"); });
-  await ctx.step(2, async () => { await n.支店トップを開く(支店B.支店URL); await 読む("B"); });
-  await ctx.expected(async () => {
-    for (const [k, s, f] of [["A", 支店A, "branch-a-hareruya.png"], ["B", 支店B, "branch-b-hareruya.png"]] as const) {
-      expect.soft(r[`${k}上`], `支店${k}の画面上部の店舗名`).toBe(s.店名);
-      expect.soft(r[`${k}下`], `支店${k}のフッタの店舗名`).toBe(s.店名);
-      expect.soft(bytes[k] !== null && bytes[k]!.equals(fs.readFileSync(path.join(FIXTURES, f))), `支店${k}に表示されたご当地晴れる屋くんの画像が、登録した画像（${f}）と同じか`).toBe(true);
-      expect.soft(r[`${k}郵便`], `支店${k}の郵便番号`).toContain(s.郵便番号);
-      expect.soft(r[`${k}住所`], `支店${k}の住所`).toContain(`${s.都道府県}${s.住所1}${s.住所2}`);
-      expect.soft(数字(r[`${k}電話`]), `支店${k}の電話番号（数字）`).toContain(数字(s.電話番号));
-      expect.soft(r[`${k}営業`], `支店${k}の営業時間`).toContain(s.営業時間);
-      expect.soft(r[`${k}著作権`], `支店${k}の店舗名を用いた著作権表示`).toContain(s.店名);
-    }
-  });
+  void ctx;
+  // 正本は支店A・Bに別の画像（branch-a-hareruya.png・branch-b-hareruya.png）を登録して、画面の画像が同じかを比べる。店舗は作れず、元からある店舗の登録内容は書き換えない決まりなので、登録できない
+  throw new Error("店舗を作らない（依頼者 2026-11-15）: 支店A・Bに正本の画像（branch-a-hareruya.png・branch-b-hareruya.png）を登録できない（元からある店舗の登録内容は書き換えない）");
 });
 
 // ---- 店舗名・総合TOP・通販サイトのリンク（002・003・009） ----
