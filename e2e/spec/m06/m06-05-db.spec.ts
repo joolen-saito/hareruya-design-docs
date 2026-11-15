@@ -19,7 +19,7 @@ import { rc } from "../../lib/run_marker";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { 会員IDを調べる, 商品コードの査定ID, 実在庫履歴を消す } from "../../db/m06_05";
 import { HistoryPage, 履歴の行 } from "../../pages/admin/m06_05_history";
-import { M0605_ALL, M0605_TOKYO } from "../../seeds/m06-05";
+import { M0605_ALL, M0605_TOKYO, 大阪店の店名 } from "../../seeds/m06-05";
 import "../../seeds/m06-05-more";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -486,7 +486,7 @@ caseTest("IT-M06-05-044", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await 査定IDで検索(h, id); });
   await step(3, async () => { rows = await h.行を読む(); });
   await expected(async () => {
-    expect.soft(基準の行(rows, rc("M0605-044-P"))?.買取店舗, "商品M0605-044-Pの行の買取店舗").toBe("大阪店");
+    expect.soft(基準の行(rows, rc("M0605-044-P"))?.買取店舗, "商品M0605-044-Pの行の買取店舗").toBe(大阪店の店名());
   });
   note("買取は買取店舗Aで申込み、買取店舗をDBで既存の店舗「大阪店」にした");
 });
