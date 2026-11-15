@@ -71,7 +71,7 @@ caseTest("IT-M13-05-003", async ({ page, notes, step, expected }) => {
   let 選択肢: string[] = [];
   await step(1, async () => { form = await openEventCopy(page, notes.get("〔イベントID-M1305-003〕")); });
   await step(2, async () => { await form.店舗.click(); 選択肢 = await form.options(form.店舗); await page.keyboard.press("Escape"); });
-  note("店舗A・店舗B・店舗Cは印つきの店舗（" + 印店名.A + "・" + 印店名.B + "・" + 印店名.C + "）を作って使った");
+  note("店舗A・店舗B・店舗Cは、店舗を作らず、使い回す店舗（" + 印店名.A + "・" + 印店名.B + "・" + 印店名.C + "）に読み替えた（依頼者 2026-11-15）");
   await expected(async () => {
     expect.soft(選択肢, "店舗の選択肢に店舗Aがある").toContain(印店名.A);
     expect.soft(選択肢, "店舗の選択肢に店舗Bがある").toContain(印店名.B);
