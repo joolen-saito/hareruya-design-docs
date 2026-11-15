@@ -318,13 +318,22 @@ function 複製されない(n: string, 回数: string | undefined, 入力方法:
   return async ({ page, notes, step, expected }) => {
     await login(page);
     await 編集画面を開く(page, step, `${語(n)}-デッキ`, デッキID(n, notes));
+    let 画面の上限: string | null = null;
     await step(3, async () => {
       await 複製保存を押す(page, 回数, 入力方法);
+      if (n === "095") {
+        // 画面の属性（回数の欄の max）を読む。画面が移っていれば読めない
+        画面の上限 = await 回数の欄(page).getAttribute("max", { timeout: 3_000 }).catch(() => null);
+        if (画面の上限 !== null && Number(画面の上限) < 311) note(`311 の複製保存を止めたのは、ブラウザの入力チェック（回数の欄の max 属性＝${画面の上限}。画面の属性を読んだ値）で、設計の上限 310 での拒否ではない。設計の上限（310）と画面の上限（${画面の上限}）が違う（101〜310 も同じく止まる）。件数が1件のまま、という期待結果の文には合う`);
+      }
       if (回数 === "abc") note(`回数の欄は数値の欄で、「abc」を入力しようとしたあとの欄の値は「${await 回数の欄(page).inputValue().catch(() => "（画面が移った）")}」`);
     });
     let r = { 件数: -1, 名前: [] as string[] };
     await step(4, async () => { r = await 検索して数える(page, `${語(n)}-デッキ`); });
-    await expected(async () => { expect.soft(r.件数, "検索結果の該当件数（1件のまま）").toBe(1); });
+    await expected(async () => {
+      if (n === "095") expect.soft(Number(画面の上限), "複製の回数の欄の上限（画面の max 属性を読んだ値。設計の上限は 310）").toBeGreaterThan(0);
+      expect.soft(r.件数, "検索結果の該当件数（1件のまま）").toBe(1);
+    });
   };
 }
 caseTest("IT-M15-05-093", 複製されない("093", ""));
@@ -471,18 +480,47 @@ async function 新規登録のイベント検索を開く(page: Page, step: Step
 }
 const イベント結果 = (page: Page) => page.locator("#event_search_results");
 
-caseTest("IT-M15-05-107", async ({ page, step, expected }) => {
+/** イベント検索の結果を、最後のページまで読む（イベントID・イベント名の列、ページ数）。ページごとに capture で撮る。A があるページは A のイベントIDに赤枠 */
+async function 結果を最後まで読む(page: Page, capture: (label: string) => Promise<void>, 目印のID?: string): Promise<{ ids: string[]; names: string[]; ページ数: number }> {
+  const ids: string[] = [], names: string[] = [];
+  let n = 1;
+  for (;;) {
+    const 結果 = イベント結果(page);
+    ids.push(...(await 結果.locator("tbody td[rowspan]:nth-child(1)").allInnerTexts()).map((t) => t.trim()));
+    names.push(...(await 結果.locator("tbody td[rowspan]:nth-child(2)").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()));
+    if (目印のID) {
+      const 目印 = 結果.locator("tbody td[rowspan]:nth-child(1)").filter({ hasText: new RegExp(`^\\s*${目印のID}\\s*$`) });
+      if (await 目印.count()) await expect.soft(目印.first(), `${n}ページ目にあるイベントA（イベントID ${目印のID}）`).toBeVisible();
+    }
+    await 結果.scrollIntoViewIfNeeded();
+    await capture(`イベント検索の結果の${n}ページ目`);
+    const 次 = 結果.locator(".pagination li:not(.disabled) a.event-page", { hasText: "次へ" });
+    if (!(await 次.count()) || n >= 30) break;
+    n++;
+    await 次.click();
+    await expect(結果.locator(".pagination li.active a.event-page"), "検索結果の現在のページ").toHaveText(String(n), { timeout: 30_000 });
+  }
+  return { ids, names, ページ数: n };
+}
+
+caseTest("IT-M15-05-107", async ({ page, notes, step, expected, capture }) => {
   await login(page);
   await 新規登録のイベント検索を開く(page, step);
+  let 読んだ = { ids: [] as string[], names: [] as string[], ページ数: 0 };
   await step(4, async () => {
     await page.locator("#event_search_shop").selectOption({ label: 店舗名.甲 });
     await page.locator("#btn_search_event").click();
     await expect(イベント結果(page).locator("table, p").first(), "検索結果").toBeVisible({ timeout: 30_000 });
+    // 結果は1ページに収まらないことがあるので、最後のページまで読む（件数・ページ数も控える）
+    読んだ = await 結果を最後まで読む(page, capture, notes.get("〔イベントID-M1505-107-A〕"));
+    note(`店舗甲で検索した結果は ${読んだ.ページ数} ページ、イベント ${読んだ.ids.length} 件（最後のページまで読んだ）。イベントBは店舗乙のイベント（イベントID ${notes.get("〔イベントID-M1505-107-B〕")}）`);
   });
   await expected(async () => {
-    const t = await イベント結果(page).innerText();
-    expect.soft(t, "イベントAの名前").toContain(`${語("107")}-甲大会`);
-    expect.soft(t, "イベントBの名前（表示されない）").not.toContain(`${語("107")}-乙大会`);
+    const A = notes.get("〔イベントID-M1505-107-A〕"), B = notes.get("〔イベントID-M1505-107-B〕");
+    expect.soft(読んだ.ids, `店舗甲の検索結果の全ページ（${読んだ.ページ数}ページ・${読んだ.ids.length}件）のイベントID（イベントA ${A} がある）`).toContain(A);
+    expect.soft(読んだ.names.join(" / "), "イベントAの名前").toContain(`${語("107")}-甲大会`);
+    expect.soft(読んだ.ids, `店舗甲の検索結果の全ページ（${読んだ.ページ数}ページ・${読んだ.ids.length}件）のイベントID（イベントB ${B} は表示されない）`).not.toContain(B);
+    expect.soft(読んだ.names.join(" / "), "イベントBの名前（表示されない）").not.toContain(`${語("107")}-乙大会`);
   });
 });
 
@@ -514,10 +552,11 @@ caseTest("IT-M15-05-126", async ({ page, notes, step, expected }) => {
     await expect(イベント結果(page).locator("table, p").first(), "検索結果").toBeVisible({ timeout: 30_000 });
   });
   await expected(async () => {
-    const t = (await イベント結果(page).innerText()).replace(/\s+/g, " ").replace(/-/g, "/");
+    const t = (await イベント結果(page).innerText()).replace(/\s+/g, " ");
     expect.soft(t, "イベントID").toContain(notes.get("〔イベントID-M1505-126〕"));
-    expect.soft(t, "イベント名").toContain(`${語("126")}-甲大会`.replace(/-/g, "/"));
-    expect.soft(t, "開催日(2026/03/10 10:00)").toContain("2026/03/10 10:00");
+    expect.soft(t, "イベント名").toContain(`${語("126")}-甲大会`);
+    // 開催日の書式だけ区切りをそろえる（イベント名・イベントIDは置き換えない）
+    expect.soft(t.replace(/(\d{4})-(\d{2})-(\d{2})/g, "$1/$2/$3"), "開催日(2026/03/10 10:00)").toContain("2026/03/10 10:00");
   });
 });
 
@@ -619,6 +658,7 @@ caseTest("IT-M15-05-115", async ({ page, notes, step, expected }) => {
   const B = await page.context().newPage();
   B.setDefaultTimeout(60_000);
   await step(3, async () => {
+    note("正本の「ブラウザB」は、同じブラウザ（同じ管理者のログイン）の別タブで行った（別のログインの画面ではない）。デッキが削除済みになることは、どの画面で削除しても同じ");
     await B.goto(adminUrl(`/deck/${id}/edit`)); await B.waitForLoadState("load");
     B.once("dialog", (d) => { void d.accept(); });
     await Promise.all([B.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), B.locator("#btn_delete").click({ noWaitAfter: true })]);
@@ -662,6 +702,7 @@ caseTest("IT-M15-05-120", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(候補あり, `入力に対する候補に「${名("標準")}」が表示される`).toBe(true);
     expect.soft(await 選択済み(page, "Format"), "フォーマット").toEqual([名("標準")]);
+    await expect.soft(page.locator("#admin_deck_Format + .select2-container .select2-selection__rendered"), "フォーマット欄の表示").toContainText(名("標準"));
   });
 });
 
@@ -679,6 +720,7 @@ caseTest("IT-M15-05-121", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(候補あり, `入力に対する候補に「${名("型甲")}」が表示される`).toBe(true);
     expect.soft(await 選択済み(page, "Archetype"), "アーキタイプ").toEqual([名("型甲")]);
+    await expect.soft(page.locator("#admin_deck_Archetype + .select2-container .select2-selection__rendered"), "アーキタイプ欄の表示").toContainText(名("型甲"));
   });
 });
 
@@ -697,5 +739,6 @@ caseTest("IT-M15-05-122", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(候補あり, `入力に対する候補に「${名("タグ一")}」が表示される`).toBe(true);
     expect.soft(await 選択済み(page, "DeckTags"), "タグ").toEqual([名("タグ一")]);
+    await expect.soft(page.locator("#admin_deck_DeckTags + .select2-container .select2-selection"), "タグ欄の表示").toContainText(名("タグ一"));
   });
 });
