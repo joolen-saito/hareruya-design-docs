@@ -20,7 +20,7 @@
  * - 商品コードは正本の値の頭に F0501U- を付け、末尾に実行の印を付ける。正本に商品コードが無い商品は「F0501U-ケース番号-記号」。商品名は正本の値に実行の印。
  * - 高額商品コードは試験用の値 F0501HP-ケース番号。
  */
-import { Browser, BrowserContext } from "@playwright/test";
+import { Browser, BrowserContext, chromium } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
@@ -38,6 +38,17 @@ import { defineSeed } from "./current_seed";
 
 /** 印つきの商品の商品コードの頭（前の実行の残りを見分ける） */
 export const F0501U = "F0501U-";
+
+/**
+ * ケースの終わりの戻し（registerRestore）で使うブラウザ。テストのブラウザが先に閉じていたら、戻すためだけのブラウザを開く
+ * （2026-11-15 の 010・011 で「browser has been closed」で戻せず、共有のタグの対象商品が残って STOP になった）。
+ */
+let 戻し専用: Browser | null = null;
+async function 戻し用のブラウザ(browser: Browser): Promise<Browser> {
+  if (browser.isConnected()) return browser;
+  if (!戻し専用 || !戻し専用.isConnected()) 戻し専用 = await chromium.launch();
+  return 戻し専用;
+}
 export const 目玉 = "5";
 export const 特集モダン = "633";
 /** 買取特集コーナーの6つのタグ（アプリの決め打ち。画面の並び順） */
@@ -95,7 +106,7 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
   const 読み替え = (m: string) => issue(`シード作成時の問題（読み替え）: ${m}`);
   const タグたち = [...new Set([...k.品.flatMap((p) => p.タグ), ...(k.優先 ?? []).map((x) => x.タグ)])];
   // ケースの終わりに最後に動く: フィードを送り直す（登録の逆順で戻すので、いちばん先に登録する）
-  registerRestore("検索サービスの索引（タグを外したあとにフィードを送り直す）", { タグ: タグたち }, async () => { await フィードを送る(browser); });
+  registerRestore("検索サービスの索引（タグを外したあとにフィードを送り直す）", { タグ: タグたち }, async () => { await フィードを送る(await 戻し用のブラウザ(browser)); });
   let made: 作った索引の商品[] = [];
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
@@ -109,13 +120,13 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
     for (const t of タグたち) {
       const before = await タグの商品IDを読む(page, t);
       registerRestore(`タグID ${t} の対象商品`, { 件数: before.length, 商品ID: before }, async () => {
-        await withAdminSession(browser, SETUP_ADMIN, async (p) => {
+        await withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
           p.setDefaultTimeout(60_000);
           for (const id of await タグの商品IDを読む(p, t, F0501U)) {
             if (!before.includes(id)) await 商品編集で選んで登録する(p, id, { タグを外す: [t] }, `足した印つきの商品（商品ID ${id}）からタグID ${t} を外す`, () => undefined);
           }
         });
-      }, async () => withAdminSession(browser, SETUP_ADMIN, async (p) => JSON.stringify(await タグの商品IDを読む(p, t)) === JSON.stringify(before)));
+      }, async () => withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => JSON.stringify(await タグの商品IDを読む(p, t)) === JSON.stringify(before)));
       issue(`タグID ${t} の対象商品 ${before.length} 件を控えた（ケースの終わりに、足した印つきの商品からタグを外し、元と同じかを確かめる）`);
     }
     // 発売日つきのカードセット（ずれごとに1つ）
@@ -140,13 +151,13 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
       await tag.openEdit(pr.タグ);
       await tag.openOtherSettings();
       const 元 = (await tag.inputValues()).優先表示商品;
-      const 戻す = async () => withAdminSession(browser, SETUP_ADMIN, async (p) => {
+      const 戻す = async () => withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
         const t = new TagPage(p);
         await t.openEdit(pr.タグ);
         await t.openOtherSettings();
         await t.register({ 優先表示商品: 元 }, `タグID ${pr.タグ} の優先表示商品を元に戻す`);
       });
-      registerRestore(`タグID ${pr.タグ} の優先表示商品`, { 元 }, 戻す, async () => withAdminSession(browser, SETUP_ADMIN, async (p) => {
+      registerRestore(`タグID ${pr.タグ} の優先表示商品`, { 元 }, 戻す, async () => withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
         const t = new TagPage(p);
         await t.openEdit(pr.タグ);
         await t.openOtherSettings();
