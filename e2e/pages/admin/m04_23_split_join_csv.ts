@@ -253,14 +253,24 @@ export async function searchSplitJoinByStore(page: Page, storeName: string): Pro
   ]);
 }
 
-/** 在庫分割結合検索/一覧の検索結果の行（点数は、分割数・結合数の欄の1段目） */
-export async function splitJoinListRows(page: Page): Promise<SplitJoinListRow[]> {
-  return page.locator("#stock_split_join_list tbody tr").filter({ has: page.locator("td:first-child a") }).evaluateAll((trs) => trs.map((tr) => {
+const SPLIT_JOIN_ROW_READ = (trs: Element[]): SplitJoinListRow[] => trs.map((tr) => {
     const tds = tr.querySelectorAll(":scope > td");
     const td = (i: number) => (tds[i]?.textContent ?? "").replace(/\s+/g, " ").trim();
     const first = (tds[5]?.querySelector("div")?.textContent ?? tds[5]?.textContent ?? "").replace(/\s+/g, " ").trim();
     return { ID: td(0), 種別: td(1), 店舗: td(2), 在庫区分: td(3), 商品名: td(4), 点数: first, ステータス: td(8) };
-  }));
+});
+
+/** 在庫分割結合検索/一覧の検索結果の行（点数は、分割数・結合数の欄の1段目） */
+export async function splitJoinListRows(page: Page): Promise<SplitJoinListRow[]> {
+  return page.locator("#stock_split_join_list tbody tr").filter({ has: page.locator("td:first-child a") }).evaluateAll(SPLIT_JOIN_ROW_READ);
+}
+
+/** 商品名が指定の文字で始まる行の1行目だけを読む（エビデンスの赤枠が、その行だけを囲むように、行を絞って読む） */
+export async function splitJoinListRowByName(page: Page, namePrefix: string): Promise<SplitJoinListRow | undefined> {
+  const tr = page.locator("#stock_split_join_list tbody tr").filter({ has: page.locator("td:first-child a") }).filter({ hasText: namePrefix }).first();
+  if ((await tr.count()) === 0) return undefined;
+  const [row] = await tr.evaluateAll(SPLIT_JOIN_ROW_READ);
+  return row;
 }
 
 // ---- 店舗一覧（店舗IDの有無） ----
