@@ -30,7 +30,8 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
 import { findTenantId } from "../pages/admin/tenant";
-import { 読み替えの文, 店舗で表す, 試験支店 } from "../lib/store_pick";
+import { 読み替えの文, 店舗で表す, 試験支店, 店名を読む, 支店URLを読む } from "../lib/store_pick";
+import { 店舗の画像と値をケースの間だけ設定する } from "../pages/admin/store_setting_restore";
 export type { 試験支店 };
 import { カート商品の定義, カート用商品を作る, 作った商品, 印つきの商品の在庫を0にする } from "../pages/admin/f02_03_cart_setup";
 import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
@@ -191,3 +192,17 @@ defineReadSeed("S-F02-03-UNISEARCH", "外部の検索索引（ユニサーチ）
 defineReadSeed("S-F02-03-CATEGORY", "カテゴリは共有のマスタなので、最新セット・スタンダードなどの既存カテゴリへ試験用の子カテゴリを足さず、環境にある既存のカテゴリのツリーで代えた");
 defineReadSeed("S-F02-03-CBBROWSER-059", "専用ブラウザプロファイルは作らず、ケースのブラウザの表示領域を幅390pxにして代えた（会員未ログイン・カートに商品なしはケースの新しいブラウザの状態）");
 defineReadSeed("S-F02-03-CBBROWSER-060", "専用ブラウザプロファイルは作らず、ケースのブラウザで試験会員でログインし、表示領域を幅390pxにして代えた");
+
+/**
+ * 002 用: 支店A・Bに別の画像（branch-a.png・branch-b.png）を、E2E の店舗（A=4973・B=5006）へケースの間だけ上げ、終わりに元へ戻す（依頼者 2026-11-15）。
+ * 画像を書き換えるので 002 は solo_cases.tsv の一人で流す回で流す。
+ */
+export async function 画像の支店を用意する(browser: import("@playwright/test").Browser): Promise<{ A: { 店名: string; 支店URL: string }; B: { 店名: string; 支店URL: string } }> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const issue = (m: string) => reportSeedIssue("S-F02-03-STORE", m);
+    await 店舗の画像と値をケースの間だけ設定する(page, "4973", path.join(FIXTURES, "branch-a.png"), {}, "支店Aの画像", issue);
+    await 店舗の画像と値をケースの間だけ設定する(page, "5006", path.join(FIXTURES, "branch-b.png"), {}, "支店Bの画像", issue);
+  });
+  return { A: { 店名: 店名を読む("4973"), 支店URL: 支店URLを読む("4973") }, B: { 店名: 店名を読む("5006"), 支店URL: 支店URLを読む("5006") } };
+}

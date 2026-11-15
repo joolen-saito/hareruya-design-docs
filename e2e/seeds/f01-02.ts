@@ -16,6 +16,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
 import { findTenantId } from "../pages/admin/tenant";
+import { 店舗の設定をケースの間だけ書き換える } from "../pages/admin/store_setting_restore";
 import { 店舗の実際を読む, 読み替えの文 } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";
 import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
@@ -50,7 +51,9 @@ export async function 決まった支店を用意する(page: Page, n: string, i
     const { 店名 } = 非公開支店;
     const id = (await findTenantId(page, 店名)) ?? "";
     if (id !== 非公開支店ID) throw new Error(`非公開の支店（店舗ID ${非公開支店ID}）が店舗一覧に無い`);
-    issue(読み替えの文("テスト支店B（非公開・開店）", { id, 店名 }, "正本は公開=非公開・開店=開店だが、表に開店の非公開の店舗は無く、非公開・閉店の店舗で表した。閉店でも支店ECTOPが出ないことは同じ画面で確かめる"));
+    // 非公開・開店の店舗は表に無いので、E2E の店舗 4974（非公開・閉店）をケースの間だけ開店にして表す（終わりに閉店へ戻す。依頼者 2026-11-15）
+    await 店舗の設定をケースの間だけ書き換える(page, id, { 開店: "開店" }, `支店 ${n}（${店名}）を開店にする`, issue);
+    issue(読み替えの文("テスト支店B（非公開・開店）", { id, 店名 }, "公開=非公開のまま、開店をケースの間だけ「開店」にして正本の状態にした"));
     await 店舗の公開を確かめる(page, id, "非公開", `支店 ${n}（${店名}）`);
     issue(`非公開の支店は、決まった名前の「${店名}」（店舗ID ${id}）を使い、公開の区分が「非公開」であることを店舗登録画面で確かめた`);
     return id;

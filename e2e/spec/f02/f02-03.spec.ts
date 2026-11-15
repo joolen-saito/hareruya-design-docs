@@ -17,11 +17,9 @@ import { LoginPage } from "../../pages/front/f06_03_login";
 import { BranchNavPage } from "../../pages/front/f02_03_nav";
 import { 詳細検索モーダルが閉じ切るのを待つ } from "../../pages/front/f03_03_detail_search";
 import { CategoryPage } from "../../pages/admin/category";
-import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056, 空白なし } from "../../seeds/f02-03";
+import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056, 空白なし, 画像の支店を用意する } from "../../seeds/f02-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
-/** 正本は支店A・Bに別の画像（branch-a.png・branch-b.png）を登録して画面の画像が同じかを比べる。店舗は作れず、元からある店舗の登録内容は書き換えない決まりなので登録できない */
-function 画像を登録できないので止める(): void { throw new Error("店舗を作らない（依頼者 2026-11-15）: 支店A・Bに正本の画像（branch-a.png・branch-b.png）を登録できない（元からある店舗の登録内容は書き換えない）"); }
 const 画像の注記 = () => note("ご当地晴れる屋くんの画像は、正本がファイル名（branch-a.png・branch-b.png）だけを定めるため、色の違う小さな画像を試験用に作って使った（正本の外の補い）");
 
 /** 試験会員でログインする（事前準備の「ログイン済みの状態」） */
@@ -46,12 +44,12 @@ caseTest("IT-F02-03-001", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F02-03-002", async ({ page, step, expected }) => {
-  画像を登録できないので止める();
+caseTest("IT-F02-03-002", async ({ page, browser, step, expected }) => {
+  const 画像の店 = await 画像の支店を用意する(browser);
   const n = new BranchNavPage(page);
   const bytes: Record<string, Buffer | null> = {};
-  await step(1, async () => { await n.支店トップを開く(支店A.支店URL); bytes.A = await n.ご当地晴れる屋くんのバイト列(); });
-  await step(2, async () => { await n.支店トップを開く(支店B.支店URL); bytes.B = await n.ご当地晴れる屋くんのバイト列(); });
+  await step(1, async () => { await n.支店トップを開く(画像の店.A.支店URL); bytes.A = await n.ご当地晴れる屋くんのバイト列(); });
+  await step(2, async () => { await n.支店トップを開く(画像の店.B.支店URL); bytes.B = await n.ご当地晴れる屋くんのバイト列(); });
   await expected(async () => {
     const a = fs.readFileSync(path.join(FIXTURES, "branch-a.png")), b = fs.readFileSync(path.join(FIXTURES, "branch-b.png"));
     expect.soft(bytes.A !== null && bytes.A.equals(a), "支店Aに表示された画像が、支店A用の画像（branch-a.png）と同じか").toBe(true);
