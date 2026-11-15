@@ -226,7 +226,7 @@ caseTest("IT-F06-13-027", async ({ page, step, expected }) => {
   await step(3, async () => { await p.画像データを書き換える("現在の顔写真", "invalid-image-data"); });
   await step(4, async () => { await p.確定を押す(); 文 = await p.画面の文; });
   await expected(async () => {
-    expect.soft(p.申請完了画面か, "申請完了画面になっていない").toBe(false);
+    expect.soft(await p.申請完了画面か(), "申請完了画面（申請完了の見出しのある画面）になっていない").toBe(false);
     expect.soft(文.includes("画像データのアップロードに失敗しました"), `共通エラー画面の表示（実際の先頭: ${文.slice(0, 80)}）`).toBe(true);
   });
 });

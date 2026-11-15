@@ -4,7 +4,7 @@
  * - 撮影は、画面の「撮影を開始する」の枠を押してカメラを起動し、もう一度枠を押して撮る（画面のスクリプトの作り）。
  *   試験のブラウザには実際のカメラが無いので、カメラ入力（getUserMedia）を、画像形式を判別できる絵を映す入力に差し替える（テスト用カメラ入力）。
  */
-import { BrowserContext, devices, Locator, Page } from "@playwright/test";
+import { BrowserContext, devices, expect, Locator, Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 
 const T = 30_000;
@@ -50,7 +50,8 @@ export class IdentificationPage {
   get path(): string { return new URL(this.page.url()).pathname; }
   get スタート画面か(): boolean { return /\/mypage\/identification\/?$/.test(this.path); }
   get 撮影画面か(): boolean { return /\/mypage\/identification\/photograph\/?$/.test(this.path); }
-  get 申請完了画面か(): boolean { return /\/mypage\/identification\/complete\/?$/.test(this.path); }
+  /** 申請完了画面か。アドレスではなく画面の中身（申請完了画面の見出し・「マイページ」「買取」のボタンの枠）で判定する（失敗時もアドレスは /complete のままになるため） */
+  async 申請完了画面か(): Promise<boolean> { return (await this.page.locator(".p-hareruya-identification-complete .c-hareruya-heading--lev1").count()) > 0; }
   get マイページか(): boolean { return /\/mypage\/?$/.test(this.path); }
   get 本店ECTOPか(): boolean { return /^\/(ja\/?)?$/.test(this.path); }
 
@@ -61,7 +62,12 @@ export class IdentificationPage {
     await this.page.waitForLoadState("load");
     return res?.status() ?? 0;
   }
-  async ログアウトする(): Promise<void> { await this.goto(`${BASE_URL}/logout`); }
+  /** ログアウトのアドレス（/ja/logout）を開き、ログアウトできたこと（応答が正常・ヘッダーにログアウトのリンクが無い）を確かめる */
+  async ログアウトする(): Promise<void> {
+    const status = await this.goto(`${BASE_URL}/ja/logout`);
+    expect(status, "ログアウトのアドレスを開いた応答（404 ならログアウトできていない）").toBeLessThan(400);
+    expect(await this.page.locator('a[href$="/logout"]').count(), "ログアウト後のヘッダーに「ログアウト」のリンクが残っていない（ログアウトできている）").toBe(0);
+  }
 
   // ---- スタート画面 ----
   get QRコード(): Locator { return this.page.locator(".p-hareruya-text-with-qr__qr-img"); }
