@@ -303,6 +303,14 @@ export class OtcListPage {
     await this.page.waitForLoadState("load");
   }
 
+  /** 開いたままの「ダウンロード▼」の選択肢を閉じる（CSVの内容を載せた画面を撮るとき、選択肢が隠さないように）。閉じていれば何もしない */
+  async ダウンロードの選択肢を閉じる(): Promise<void> {
+    if (await this.ダウンロードのメニュー().isVisible().catch(() => false)) {
+      await this.ダウンロードのボタン().click({ timeout: OPEN });
+      await expect(this.ダウンロードのメニュー(), "ダウンロードの選択肢が閉じる").toBeHidden({ timeout: OPEN });
+    }
+  }
+
   /**
    * ダウンロードの項目を押す。ファイルが落ちてきたらそれを、戻しリストPDFで別ウィンドウが開いたらそれを返す。
    * どちらも無く画面が一覧へ戻ったときは file も popup も null（応答の状態は status に返す）。
