@@ -15,7 +15,6 @@
  */
 import { Browser, Locator, Page, expect } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
-import { withCreateOnceLock } from "../../lib/create_once_lock";
 import { FIXED_MARK, rcFixed } from "../../lib/run_marker";
 import { adminUrl, hideDebugToolbar, withAdminSession } from "../../lib/session";
 import { expectSaved } from "./common";
@@ -24,7 +23,8 @@ import { ブロック管理 } from "./m09_07_block";
 import { searchStockByCode } from "./m04_02_rc_stock";
 import { storeNameById } from "./m04_19_masters";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "./stock_edit";
-import { createTenant, findTenantId } from "./tenant";
+import { findTenantId } from "./tenant";
+import { 店舗の実際を読む, 読み替えの文 } from "../../lib/store_pick";
 
 type Issue = (m: string) => void;
 
@@ -32,45 +32,29 @@ type Issue = (m: string) => void;
 // 決まった印の試験支店（店舗は1度だけ作って使い回す。依頼者決定 2026-11-11）
 // ---------------------------------------------------------------------------
 
-/** F01-02 の共有の設定を書き換えるケースと F03-07-004 が使う、決まった印の試験支店 */
-export const F0102試験支店 = { 店名: rcFixed("F0102試験支店"), 支店URL: `f0102${FIXED_MARK.toLowerCase()}` } as const;
+/**
+ * F01-02 の共有の設定を書き換えるケースと F03-07-004 が使う試験支店。店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。
+ * 使い回す店舗の表から、公開・開店・支店の E2E の店舗（店舗ID 5006）を使う。店名・支店URLは、その店舗のいまの値を読む。
+ */
+export const F0102試験支店ID = "5006";
+export const F0102試験支店 = {
+  get 店名(): string { return 店舗の実際を読む(F0102試験支店ID).店名; },
+  get 支店URL(): string { return 店舗の実際を読む(F0102試験支店ID).支店URL; },
+};
 
-function 略称候補(): string {
-  const c = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  return Array.from({ length: 3 }, () => c[Math.floor(Math.random() * c.length)]).join("");
-}
-
-/** 決まった印の試験支店があれば使い、無ければ店舗登録画面で1度だけ作る。店舗一覧の店舗IDを返す */
+/** 試験支店（店舗ID 5006）を使う。作らない。店舗一覧に出ることを確かめ、店舗IDを返す */
 export async function F0102試験支店を用意する(page: Page, issue: Issue): Promise<string> {
   const { 店名, 支店URL } = F0102試験支店;
-  const note = (id: string) => issue(`支店は、決まった名前の試験支店「${店名}」（店舗ID ${id}・支店URL ${支店URL}）を使った（無ければ1度だけ作り、以後は使い回す。依頼者決定 2026-11-11「試験用の店舗は決まった名前で1度だけ作る」）`);
-  const exist = await findTenantId(page, 店名);
-  if (exist) { note(exist); return exist; }
-  return withCreateOnceLock(`store-${店名}`, async () => {
-    const again = await findTenantId(page, 店名);
-    if (again) { note(again); return again; }
-    let failure = "";
-    for (let i = 0; i < 6; i++) {
-      try {
-        await createTenant(page, { 店名, 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL, 店名略称3文字: 略称候補(), ショップ名略称: 店名 });
-      } catch (e) {
-        failure = (e as Error).message.split("\n")[0];
-      }
-      const id = await findTenantId(page, 店名);
-      if (id) {
-        if (failure) issue(`店舗登録画面で「${店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
-        note(id);
-        return id;
-      }
-    }
-    throw new Error(`試験支店「${店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
-  });
+  const id = await findTenantId(page, 店名);
+  if (id !== F0102試験支店ID) throw new Error(`試験支店（店舗ID ${F0102試験支店ID}）が店舗一覧に無い（店名「${店名}」で探して ${id ?? "なし"}）`);
+  issue(読み替えの文("F0102試験支店-E2E", { id, 店名 }, `公開・開店の支店。支店URL ${支店URL}`));
+  return id;
 }
 
 /** 試験支店の在庫を申請する管理者と承認する管理者（決まった印で1度だけ作り、使い回す） */
 export async function 試験支店の管理者(page: Page): Promise<{ 登録者: 管理者; 承認者: 管理者 }> {
   const 本店名 = await storeNameById(page, "1");
-  return 支店の管理者を用意する(page, "sh", FIXED_MARK, F0102試験支店.店名, 本店名);
+  return 支店の管理者を用意する(page, `sh${F0102試験支店ID}`, FIXED_MARK, F0102試験支店.店名, 本店名);
 }
 
 /**

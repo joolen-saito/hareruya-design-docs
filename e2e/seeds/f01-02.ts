@@ -15,7 +15,8 @@ import { FIXED_MARK, rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
-import { ensureFixedTenant } from "../pages/admin/tenant";
+import { findTenantId } from "../pages/admin/tenant";
+import { 店舗の実際を読む, 読み替えの文 } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";
 import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -28,7 +29,9 @@ import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "..
 
 /** 非公開の支店を使うケースの番号（公開の区分そのものを確かめる） */
 const 非公開の番号 = "006";
-const 非公開支店 = { 店名: rcFixed("F0102非公開支店"), 支店URL: `f0102hidden${FIXED_MARK.toLowerCase()}` } as const;
+/** 店舗は作らない（依頼者 2026-11-15）。非公開の店舗は使い回す店舗の表の 店舗ID 4974（非公開・閉店。開店の非公開は表に無い） */
+const 非公開支店ID = "4974";
+const 非公開支店 = { get 店名(): string { return 店舗の実際を読む(非公開支店ID).店名; }, get 支店URL(): string { return 店舗の実際を読む(非公開支店ID).支店URL; } };
 /** ケース n が開く支店の支店URL（006 は非公開の支店、ほかは全部同じ試験支店） */
 export const 支店URL = (n: string): string => (n === 非公開の番号 ? 非公開支店.支店URL : F0102試験支店.支店URL);
 const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
@@ -44,8 +47,10 @@ export const 支店名 = (n: string): string => (n === 非公開の番号 ? 非�
 export async function 決まった支店を用意する(page: Page, n: string, issue: (m: string) => void, 他: { 公開?: "公開" | "非公開"; X公式アカウントURL?: string } = {}): Promise<string> {
   if (n === 非公開の番号 || 他.公開 === "非公開") {
     if (n !== 非公開の番号) throw new Error(`支店 ${n} に非公開の指定がある（非公開の支店は ${非公開の番号} だけが使う）`);
-    const { 店名, 支店URL: url } = 非公開支店;
-    const id = await ensureFixedTenant(page, { 店名, 店名カナ: "シケンシテン", 店名英語: "Branch Shop", 支店URL: url, 店名略称3文字: 略称(url), ショップ名略称: 店名, 公開: "非公開" }, issue, (i) => 略称(`${url}${i}`));
+    const { 店名 } = 非公開支店;
+    const id = (await findTenantId(page, 店名)) ?? "";
+    if (id !== 非公開支店ID) throw new Error(`非公開の支店（店舗ID ${非公開支店ID}）が店舗一覧に無い`);
+    issue(読み替えの文("テスト支店B（非公開・開店）", { id, 店名 }, "正本は公開=非公開・開店=開店だが、表に開店の非公開の店舗は無く、非公開・閉店の店舗で表した。閉店でも支店ECTOPが出ないことは同じ画面で確かめる"));
     await 店舗の公開を確かめる(page, id, "非公開", `支店 ${n}（${店名}）`);
     issue(`非公開の支店は、決まった名前の「${店名}」（店舗ID ${id}）を使い、公開の区分が「非公開」であることを店舗登録画面で確かめた`);
     return id;
