@@ -17,7 +17,7 @@ import { SETUP_ADMIN } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { createStore } from "../pages/admin/m04_24_store";
 import { PageCountConfigPage } from "../pages/admin/m03_01_page_count";
 import { HistoryPage } from "../pages/admin/m06_05_history";

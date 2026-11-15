@@ -28,7 +28,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { DepartmentPage } from "../pages/admin/m03_18_department";
-import { createMemberByStoreIds, expectMemberByStoreIds, M0424MemberInput } from "../pages/admin/m04_24_member";
+import { createMemberByStoreIds, 店舗の付け替えを許して確かめる, M0424MemberInput } from "../pages/admin/m04_24_member";
 import { ensureStore } from "../pages/admin/m04_24_store";
 import { readFixedPriceSection } from "../pages/admin/m06_04_settings";
 import { OtcOrderDetailPage, 一覧から詳細を開く, 申込者名で査定IDを探す, 権限URL, 権限の許可を読む, 拒否している, 許可している } from "../pages/admin/m06_04_status";
@@ -98,7 +98,7 @@ async function ensureM0604Member(page: Page, v: M0424MemberInput): Promise<strin
   const found = await findMemberId(page, v.名前);
   if (!found) return createMemberByStoreIds(page, v);
   await changeMemberAuthority(page, found, v.権限);
-  await expectMemberByStoreIds(page, found, v);
+  await 店舗の付け替えを許して確かめる(page, found, v);
   return found;
 }
 

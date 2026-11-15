@@ -25,7 +25,7 @@ import { カード商品CSVの公開の値, カード商品CSVの見出し, カ�
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
 import { 商品をカードにする, マスタを読む } from "../pages/admin/m07_09_card";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStoreWithThresholds } from "../pages/admin/m04_25_move_chain";
 import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";
 import { ensureCardset } from "../pages/admin/product_masters";

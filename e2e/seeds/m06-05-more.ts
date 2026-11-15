@@ -24,7 +24,7 @@ import {
   実在庫に紐づく個別入力商品を足す, 商品規格を整える, 受注ID,
 } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 一件ずつ申込む, 支店URL } from "./m06-01";

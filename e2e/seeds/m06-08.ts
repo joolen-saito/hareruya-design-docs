@@ -24,7 +24,7 @@ import { 他の部門, 部門を名前で探す } from "../db/m06_08_prep";
 import { reportSeedIssue, SeedBuilder } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore } from "../pages/admin/m04_24_store";
 import { storeInput } from "./m06-common";
 

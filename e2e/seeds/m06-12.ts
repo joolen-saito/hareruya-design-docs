@@ -26,7 +26,7 @@ import { defineSeed } from "./current_seed";
 import { 受注ID, 申込日時と更新日時を設定する } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
 import { 個別入力明細を足す, 商品コードの規格ID, 規格の状態を外す, 規格を商品コードなしにする, 買取明細を足す } from "../db/m06_12";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore } from "../pages/admin/m04_24_store";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { goodsCsvCategoryId } from "../pages/admin/m03_22_product";

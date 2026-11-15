@@ -25,7 +25,7 @@ import { Notes } from "../lib/notes";
 import { 会員を設定する, 受注ID, 実在庫と履歴を足す, 買取明細を足す, 商品規格を整える, 申込者を設定する, 買取店舗を設定する } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
 import { 買取店舗を外す } from "../db/m06_07";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore } from "../pages/admin/m04_24_store";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { storeInput } from "./m06-common";

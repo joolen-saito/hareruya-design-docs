@@ -21,6 +21,7 @@ import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { OtcDetailPage, OtcListPage } from "../../pages/admin/m06_otc_list";
 import { PurchaseHistoryPage } from "../../pages/front/m06_otc_buy";
 import { QG_IT, QG_MEMBER_PASSWORD, qgMemberEmail, restoreFixedPriceSection } from "../../seeds/m06-04";
+import { STORE_A } from "../../seeds/m06-01";
 import {
   ITチームなしの権限, M0604_ACCOUNT, M0604_ACCOUNT_NAME, M0604_IT_A, M0604_IT_A_NAME, M0604_IT_B, M0604_L_IT, M0604_L_IT_NAME, M0604_NONACCOUNT,
   M0604_NONIT, M0604_NONPURCHASE, M0604_PURCHASE, M0604_REVOKE, 読み替えた買取,
@@ -577,7 +578,7 @@ caseTest("IT-M06-04-042", async ({ page, notes, step, expected }) => {
   await step(6, async () => {
     for (let i = 0; i < 3; i++) {
       if (i > 0) { note(`検索結果に査定ID ${査定ID} が出なかったので、検索し直した（${i}回目）`); await page.waitForTimeout(5_000); await list.open(); }
-      await list.買取店舗を選ぶ("買取店舗A");
+      await list.買取店舗を選ぶ(STORE_A.店名);
       await list.日時を空にする();
       await list.査定IDを入れる(査定ID);
       await list.検索する();

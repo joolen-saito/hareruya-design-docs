@@ -106,3 +106,6 @@ async function 店舗を付け替える(page: Page, 管理者ID: string, v: M042
   await page.getByRole("button", { name: "登録", exact: true }).click();
   await expectSaved(page, `メンバー「${v.名前}」の店舗の付け替え`);
 }
+
+/** ensureMemberByStoreIds と同じだが、E2E の管理者の所属・編集可能店舗・デフォルト検索表示店舗が前の店舗のままなら付け替えて使う（店舗は作らず使い回す店舗にしたため。依頼者 2026-11-15） */
+export const ensureMemberByStoreIdsFix = (page: Page, v: M0424MemberInput): Promise<string> => ensureMemberByStoreIds(page, { ...v, 店舗は付け替える: true });
