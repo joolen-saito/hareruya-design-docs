@@ -45,16 +45,16 @@ import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { blacklistRows, ensureBlacklist, readTempMember, setTempMember } from "../pages/admin/f06_masters";
 import { 自動送信メールのテンプレート名 } from "../pages/admin/f08_05_member";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
-import { ensureStore } from "../pages/admin/m04_24_store";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { customerIdByEmail } from "../pages/admin/m06_04_member";
 import { 管理画面で本会員にする } from "../pages/admin/member_activate";
 import { EntryPage } from "../pages/front/f06_01_entry";
 import { 申込入力, 申込者 } from "../pages/front/f08_05_confirm";
 import { registerFrontMember } from "../pages/front/member_entry";
-import { storeInput } from "./m06-common";
 
 export const F0805_ADMIN: Account = { loginId: "f0805pdadmin", password: "Passw0rd-PD0805" };
-export const PD_STORE = storeInput("店頭買取PD0805-003", "テントウカイトリピーディー", "Otc Buy PD Store", "itf0805pd003", "F5P");
+/** 店舗は作らない（依頼者 2026-11-15）。F08-01〜05 共通の店頭買取の店舗は、使い回す E2E の店舗 221（公開・開店の支店）で表す。店名・支店URLは店舗のいまの値 */
+export const PD_STORE = 使い回す店舗の入力("221", "店頭買取PD0805-003");
 export const PD_MEMBER_PASSWORD = "Pw-F0805-PD-003";
 /** 会員のメールアドレス（正本の pd0805-003@example.test の前半に実行の印を付けた値） */
 export const pdMemberEmail = () => `${rc("pd0805-003")}@example.test`;
@@ -119,7 +119,7 @@ for (const n of 申込者の番号) {
 // ---- 店舗 ----
 
 const 店舗の注記 = (店舗: string) =>
-  `店舗「${店舗}」を新しく作らず、F08-05 で共通の試験店舗「${PD_STORE.店名}」（支店URL ${PD_STORE.支店URL}。無ければ登録）に読み替えた。` +
+  `店舗「${店舗}」を新しく作らず、F08-05 で共通の試験店舗「${PD_STORE.店名}」（店舗ID ${PD_STORE.店舗ID}・支店URL ${PD_STORE.支店URL}。店舗は作らない決まり。依頼者 2026-11-15）に読み替えた。` +
   "手順の店舗識別名もこの店舗の支店URLとして読む。査定申込み0件の前提（再実行時はDBで削除）は、申込者の姓に実行の印を付けてこの実行の申込みだけを数えることで代えた";
 
 async function 共通の店舗(browser: Browser, seedId: string): Promise<string> {
@@ -440,6 +440,6 @@ defineSeed("S-F08-05-PD-ADM", { needs: ["S-F08-05-PD-STORE-074"] }, async ({ bro
   const id = notes.get("〔店舗ID-F0805-003〕");
   await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberByStoreIds(page, {
     名前: "F0805 PD確認用管理者", ログインID: F0805_ADMIN.loginId, メールアドレス: "f0805pdadmin@example.test", パスワード: F0805_ADMIN.password,
-    権限: "システム管理者", 所属店舗ID: id, デフォルト検索表示店舗ID: "", 編集可能店舗ID: [id],
+    権限: "システム管理者", 所属店舗ID: id, デフォルト検索表示店舗ID: "", 編集可能店舗ID: [id], 店舗は付け替える: true,
   }));
 });
