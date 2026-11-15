@@ -106,7 +106,10 @@ caseTest("IT-F06-24-008", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     // 「表示されない」を、確かめる文が試験会員Bのお問い合わせに無い・画面が開けなかっただけで合格にしない
     expect.soft(お問い合わせの記録(notes.get(番号B)) ?? "", "試験会員Bのお問い合わせの記録に「会員B秘匿内容」がある（DBの参照）").toContain("会員B秘匿内容");
-    expect.soft(応答 > 0 && 応答 < 500, `置き換えたアドレスを開いて画面の応答があった（応答 ${応答}）`).toBe(true);
+    note("判定の根拠: 設計書（0306 お問い合わせ履歴詳細）は「他会員・存在しない番号を指定したときは当該内容を表示しない。閲覧専用のため画面上の明示エラーは出さない」。当該内容を表示しないことに加え、エラーページ（404 Page Not Found）・エラーの文言を出さないことを確かめた");
+    expect.soft(応答, "明示のエラーを出さない（応答がエラー 400 以上でない）").toBeGreaterThan(0);
+    expect.soft(応答, "明示のエラーを出さない（応答がエラー 400 以上でない）").toBeLessThan(400);
+    await expect.soft(h.エラーページの表示, "明示のエラー（404 Page Not Found などのエラーページ・エラーの文言）を出さない").toHaveCount(0);
     const 文 = await h.画面の文();
     expect.soft(文, "試験会員Bのお問い合わせ時氏名「鈴木 花子」が表示されない").not.toContain("鈴木 花子");
     expect.soft(文, "試験会員Bのお問い合わせ内容「会員B秘匿内容」が表示されない").not.toContain("会員B秘匿内容");

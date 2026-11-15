@@ -78,6 +78,9 @@ caseTest("IT-F09-06-007", async (ctx) => {
   await ctx.step(1, async () => { await v.開く(デッキID(ctx, "007")); });
   await ctx.expected(async () => {
     await expect(v.情報欄の領域, "デッキリスト詳細が表示されている（情報欄）").toBeVisible();
+    // 要点「カードリストに1枚も無い」の場所（カードリストの領域）に赤枠を付ける
+    await expect.soft(v.カードリスト, "カードリストの領域（カードが1枚も表示されない）").toBeVisible();
+    await expect.soft(v.カードリスト.locator(".deckSearch-deckList__deckList__container__text > div:not(.deckSearch-deckList__deckList__totalNumber)"), "カードリストに並ぶカードの行（0）").toHaveCount(0);
     const c = await v.表示されたカード();
     expect.soft(c.行, "カードリストに並ぶカードの行の数").toBe(0);
     expect.soft(c.画像, "カードの画像の数").toBe(0);
@@ -158,7 +161,7 @@ function 画像の選択(ケース: string, 英語: boolean) {
     await ctx.step(1, async () => {
       if (英語) {
         await v.英語に切り替えて開く(デッキID(ctx, ケース));
-        note("日本語表示でデッキリスト詳細を開き、画面上部の言語切替（EN）で英語表示に切り替えた（同じデッキの英語表示の画面へ移る）");
+        note("先にトップ画面で言語切替（EN）を押して英語表示に切り替え、そのあとで初めてこのデッキのデッキリスト詳細を開いた（事前に日本語表示で開いていない）");
         expect(await v.表示言語(), "英語表示に切り替わった").toBe("en");
       } else await v.開く(デッキID(ctx, ケース));
     });
@@ -215,7 +218,7 @@ function 画像なし(ケース: string, 英語: boolean) {
     await ctx.step(1, async () => {
       if (英語) {
         await v.英語に切り替えて開く(デッキID(ctx, ケース));
-        note("日本語表示でデッキリスト詳細を開き、画面上部の言語切替（EN）で英語表示に切り替えた");
+        note("先にトップ画面で言語切替（EN）を押して英語表示に切り替え、そのあとで初めてこのデッキのデッキリスト詳細を開いた（事前に日本語表示で開いていない）");
         expect(await v.表示言語(), "英語表示に切り替わった").toBe("en");
       } else await v.開く(デッキID(ctx, ケース));
     });
@@ -369,6 +372,7 @@ caseTest("IT-F09-06-060", async (ctx) => {
   await ctx.step(2, async () => { i = await 情報欄(ctx.page); });
   await ctx.expected(async () => {
     const t = i["タグ"] ?? "";
+    await expect.soft(new DeckShowPage(ctx.page).情報欄の欄("タグ"), "情報欄のタグの欄").toBeVisible();
     expect.soft([`${N("060", "タグA")}, ${N("060", "タグB")}`, `${N("060", "タグB")}, ${N("060", "タグA")}`], `情報欄のタグの欄（${t}）`).toContain(t);
   });
 });
@@ -607,6 +611,8 @@ caseTest("IT-F09-06-055", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(new URL(要求).pathname, "取得要求の経路（表示言語が英語の経路）").toMatch(/^\/en\/deck\/arena\/\d+$/);
     expect.soft(await v.表示言語(), "画面の表示言語（日本語のまま）").toBe("ja");
+    await expect.soft(v.日本語の文言.first(), "画面に見える見出し・ボタンの文言が日本語のまま").toBeVisible();
+    await expect.soft(v.戻る.first(), "画面下部のボタンの文言（日本語の「戻る」）").toHaveText(/戻る/);
     expect.soft(new URL(ctx.page.url()).pathname, "画面のアドレス（日本語のまま）").toMatch(/^\/ja\/deck\/\d+\/show\/$/);
   });
 });
