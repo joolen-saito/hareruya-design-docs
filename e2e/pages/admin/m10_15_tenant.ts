@@ -292,7 +292,7 @@ async function 全項目を読む(p: TenantEditPage): Promise<控え> {
  * 試験用店舗（E2E の店舗）を書き換える前に、いまの全項目を控えて、ケースの終わりに元へ戻すことを登録する。
  * ページは開いて待ったあとの店舗登録画面。戻したあと、全項目が控えと同じことを確かめる。
  */
-async function 戻すことを登録する(page: Page, 店舗ID: string, 呼び名: string): Promise<void> {
+export async function 戻すことを登録する(page: Page, 店舗ID: string, 呼び名: string): Promise<void> {
   const browser = page.context().browser();
   if (!browser) throw new Error("ブラウザが取れず、試験用店舗を戻す準備ができない");
   const before = await 全項目を読む(new TenantEditPage(page));
@@ -372,7 +372,7 @@ export async function 試験店舗を整える(page: Page, s: 試験店舗, 指�
   return id;
 }
 
-async function 押して保存(p: TenantEditPage, what: string): Promise<void> {
+export async function 押して保存(p: TenantEditPage, what: string): Promise<void> {
   const r = await p.登録を押す();
   if (!r.sent) throw new Error(`${what}: ブラウザの入力チェックで送信が止まった（${r.止めた項目.join(" / ")}）`);
   const errs = await p.エラーの文();
