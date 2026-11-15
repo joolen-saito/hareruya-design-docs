@@ -357,10 +357,24 @@ function 数量のケース(no: "034" | "035" | "036" | "050", 期待: string) {
     await step(1, async () => { await 開く(r, カテゴリで(カテゴリ)); row = await 行(r, 商品); await row.scrollIntoViewIfNeeded(); });
     if (no === "034") await step(2, async () => { note(`${商品} の商品数: ${await r.数量の欄(row!).inputValue()}`); });
     if (no === "035") await step(2, async () => { await r.プラスを押す(row!, 1); });
-    if (no === "036") await step(2, async () => { const d = await r.マイナスを押す(row!, 1); if (d) note("数量1のときマイナスは無効になっていた（その位置を押した）"); });
+    // 036: 正本は「商品数1でマイナスを押すと20に戻る」だが、設計 0305（買取商品一覧 識別ID 8）は 2026/9/14 の改訂（ECCUBE_HARERUYA-3077）で
+    // 「商品数が1の場合は非活性（20に戻るではなく非活性）」になっている。無効のボタンは押せないので、押さずに無効であることを確かめて未判定で止める
+    if (no === "036") await step(2, async () => { note("手順2「マイナスを押す」は、商品数1のときボタンが無効（非活性）で押せないため行えない。無効のボタンを力ずくで押すことはしていない"); });
     if (no === "050") {
       await step(2, async () => { await r.プラスを押す(row!, 2); });
       await step(3, async () => { await r.マイナスを押す(row!, 1); });
+    }
+    if (no === "036") {
+      await expected(async () => {
+        await expect.soft(r.マイナスのボタン(row!), `${商品} のマイナスのボタン（商品数1のときは無効）`).toBeDisabled();
+        expect.soft(await r.数量の欄(row!).inputValue(), `${商品} の商品数（1のまま）`).toBe("1");
+      });
+      // 正本の期待「20になる」は確かめていない。正本が設計 0305 の 2026/9/14 の改訂（商品数1ではマイナスは非活性）より古く、画面で行えない手順を含むので、合格・不合格にしない
+      const text = "合否未判定（正本の問題）。正本の手順2「マイナスを押す」・期待結果「20に戻る」は、設計 0305_基本設計仕様書(フロント_ネット買取) 買取商品一覧 識別ID 8（マイナス）の2026/9/14の改訂" +
+        "（商品数が1の場合は非活性。20に戻るではなく非活性。ECCUBE_HARERUYA-3077）より古い。アプリは改訂後の設計どおり、マイナスが無効で商品数は1のまま。依頼者の判断待ち（正本を改訂に合わせて直す）";
+      note(text);
+      // スキップではなく未判定（正本の問題）にする（F05-01-028 と同じ扱い）
+      throw new Error(text);
     }
     await expected(async () => {
       expect.soft(await r.数量の欄(row!).inputValue(), `${商品} の商品数`).toBe(期待);

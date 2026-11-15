@@ -54,7 +54,7 @@ export async function 別のブラウザの画面を撮る(p: Page, 場面: stri
  * 印になるのは、その画面の要素（Locator）を直接確かめたもの（toHaveText・toBeVisible など）だけ。値の確かめ・ほかの画面の印はケースの画面に残る。
  * 撮れても撮れなくても合否は変えない。
  */
-export async function 別のブラウザの画面を印つきで撮る(p: Page, 場面: string): Promise<void> {
+export async function 別のブラウザの画面を印つきで撮る(p: Page, 場面: string, 見えている範囲だけ = false): Promise<void> {
   if (MODE === "off") return;
   const info = test.info();
   const name = `${EVIDENCE_PREFIX}${場面}`;
@@ -74,7 +74,8 @@ export async function 別のブラウザの画面を印つきで撮る(p: Page, 
       await info.attach(`${name}:撮れなかった`, { body: "画面が応答しない（ブラウザの確認ダイアログが開いている など）", contentType: "text/plain" }).catch(() => {});
       return;
     }
-    let full = MODE === "full" && height <= MAX_HEIGHT;
+    // 見えている範囲だけ: 縦に長い画面で、確かめた要素（メニューの項目 など）を見える大きさで撮る（確かめた要素まで画面を動かして撮る）
+    let full = !見えている範囲だけ && MODE === "full" && height <= MAX_HEIGHT;
     let pr: Prepared | undefined;
     let shot = false;
     let 注記: string | undefined;
@@ -90,6 +91,30 @@ export async function 別のブラウザの画面を印つきで撮る(p: Page, 
     await info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
     await info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
     if (注記) await info.attach(`${name}:注記`, { body: 注記, contentType: "text/plain" });
+  } catch (e) {
+    await info.attach(`${name}:撮れなかった`, { body: (e as Error).message.split("\n")[0], contentType: "text/plain" }).catch(() => {});
+  }
+}
+
+/**
+ * 別のウィンドウ（戻しリストPDFのポップアップなど、アドレスが about:blank のもの）が開いた時点の画面を撮る（足した部品）。
+ * 別のブラウザの画面を撮る は about:blank を撮らないので、こちらで撮る。撮れても撮れなくても合否は変えない。
+ */
+export async function 別のウィンドウの画面を撮る(p: Page, 場面: string): Promise<void> {
+  if (MODE === "off") return;
+  const info = test.info();
+  const name = `${EVIDENCE_PREFIX}${場面}`;
+  if (p.isClosed()) {
+    await info.attach(`${name}:撮れなかった`, { body: "ウィンドウがすでに閉じていた", contentType: "text/plain" }).catch(() => {});
+    return;
+  }
+  seq += 1;
+  const file = info.outputPath(`evidence-other-${String(seq).padStart(3, "0")}.${FORMAT}`);
+  try {
+    await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 3_000 }).catch(() => undefined);
+    await p.screenshot({ path: file, fullPage: false, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 10_000, caret: "initial" });
+    await info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
+    await info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
   } catch (e) {
     await info.attach(`${name}:撮れなかった`, { body: (e as Error).message.split("\n")[0], contentType: "text/plain" }).catch(() => {});
   }
