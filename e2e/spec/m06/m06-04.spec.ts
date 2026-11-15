@@ -189,7 +189,11 @@ caseTest("IT-M06-04-002", async ({ page, notes, step, expected }) => {
   let s: OtcStatusChangePage | undefined;
   let options: string[] = [];
   await step(1, async () => { s = await 変更画面を開く(page, 受注(notes, "002")); });
-  await step(2, async () => { options = await s!.選択肢(); });
+  await step(2, async () => {
+    options = await s!.選択肢();
+    await s!.選択肢の一覧を画面に出す();
+    note(`ブラウザの選択の一覧は画面の外に開いて画像に写らないので、変更後のステータスの選択欄の表示の行数を選択肢の数に広げ、選択肢が画面の中に並ぶようにして撮った（選択肢の中身・選択は変えていない）。並んだ選択肢（「ステータスを選択」を除く ${options.length}件）: ${options.join("、")}。「査定前」と廃止された「${廃止の選択肢.join("」「")}」は無い`);
+  });
   await expected(async () => {
     expect.soft([...options].sort(), "変更後のステータスの選択肢（「ステータスを選択」を除く）").toEqual([...有効な選択肢].sort());
     expect.soft(options.includes("査定前"), "現在の「査定前」が選択肢に無い").toBe(false);
@@ -355,7 +359,9 @@ function 入庫済みを押してDBで見る(固定: string, account: Account, �
       expect.soft(before.ステータス, "押す前のステータス").toBe("入庫待ち");
       expect.soft(after.ステータス, "押したあとのステータス").toBe(後);
     });
-    note(`正本の査定ID ${固定} は、シードが作った査定ID ${r.査定ID}（店頭買取受注ID ${r.受注ID}）に読み替えた。数量1の買取商品・在庫はDBでしか入らないので、明細の無い買取で見た`);
+    note(`正本の査定ID ${固定} は、シードが作った査定ID ${r.査定ID}（店頭買取受注ID ${r.受注ID}）に読み替えた。` + (後 === "入庫済み"
+      ? "数量1の買取商品（商品マスタ登録済みの印つきの商品）・買取店舗Aの在庫5・買取成立日は、シードがDBで入れた"
+      : "入庫の権限が無いので入庫は起きない（明細の無い買取で見た）"));
   };
 }
 caseTest("IT-M06-04-014", 入庫済みを押してDBで見る("600404014", M0604_PURCHASE, "入庫済み"));
@@ -390,7 +396,7 @@ function 日時が入る(no: string, 変更後: string, 前: string, 日時: "�
       if (状態も) expect.soft(after.ステータス, "保存のあとのステータス").toBe(変更後);
       expect.soft(範囲内(after[日時], 始, 終), `保存のあとの${日時}「${時刻(after[日時])}」が保存の時刻（${時刻(始)}〜${時刻(終)}）`).toBe(true);
     });
-    if (/^\d{9}$/.test(no)) note(`正本の査定ID ${no} は、シードが作った査定ID ${r.査定ID}（店頭買取受注ID ${r.受注ID}）に読み替えた。決め打ちの買取成立日・明細・在庫はDBでしか入らないので入れていない`);
+    if (/^\d{9}$/.test(no)) note(`正本の査定ID ${no} は、シードが作った査定ID ${r.査定ID}（店頭買取受注ID ${r.受注ID}）に読み替えた。買取成立日 2026-08-06 10:00・数量1の買取商品（商品マスタ登録済みの印つきの商品）・買取店舗Aの在庫5は、シードがDBで入れた`);
     note("保存の時刻は、試験の端末の時計で「保存」を押す直前から応答のあとまでとした（DBの日時は秒まで）");
   };
 }
