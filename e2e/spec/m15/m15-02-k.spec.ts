@@ -16,7 +16,7 @@ import { アプリの時刻帯, サーバーの時刻 } from "../../lib/app_conf
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { デッキ一括編集 } from "../../pages/admin/m15_04_bulk_edit";
 import {
-  BOMがある, CSVを読む, CSV出力の見張り, CSV出力のトークンを書き換える, CSV出力を押す, UTF8で読む, デッキIDを入れて検索する, デッキ一覧のパスの形,
+  BOMがある, CSVを読む, CSV出力の見張り, CSV出力のトークンを書き換える, CSV出力を押す, UTF8で読む, デッキIDを入れて検索する, デッキ一覧のパスの形, デッキ一覧の見出し,
   一括編集でフォーマットを選ぶ, 上部のメッセージ, 未選択で送る文, 選ぶ, 選択の値を書き換える, 選択済みの数,
 } from "../../pages/admin/m15_02_deck_csv_export";
 import { M1502_ADMIN, ダウンロード先, 参照, 青白コントロール, バーン } from "../../seeds/m15-02-k";
@@ -100,7 +100,8 @@ caseTest("IT-M15-02-008", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const m = await 上部のメッセージ(page);
     expect.soft(m.エラー.length, `管理画面上部のエラーの表示（${m.エラー.join(" / ")}）`).toBeGreaterThan(0);
-    expect.soft(path_(page), "戻った画面（デッキ検索・一覧）").toMatch(デッキ一覧のパスの形());
+    expect.soft(path_(page), "戻った画面（デッキ検索・一覧）のアドレス").toMatch(デッキ一覧のパスの形());
+    await expect.soft(デッキ一覧の見出し(page), "戻った画面の見出し（デッキ一覧）").toContainText("デッキ一覧");
   });
 });
 
