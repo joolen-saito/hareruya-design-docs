@@ -10,11 +10,26 @@ import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { guardStoreCreate } from "./store_once";
+import { 店舗の実際を読む, 読み替えの文 } from "../../lib/store_pick";
 
 export type M0424StoreInput = {
   店名: string; 店名カナ: string; 店名英語: string; 支店URL: string; 店名略称3文字: string; ショップ名略称: string;
   会社名: string; 会社名カナ: string; 郵便番号: string; 都道府県: string; 住所1: string; 住所2: string; 電話番号: string;
+  /** 店舗を作らず使い回す店舗（既存の店舗の入力）の店舗ID。あれば ensureStore は作らず、この店舗が店舗一覧にあることを確かめて返す（依頼者 2026-11-15） */
+  店舗ID?: string; 正本の店名?: string;
 };
+
+/**
+ * 店舗を作らずに、使い回す店舗の表の店舗IDで表す入力。店名・支店URLは、その店舗のいまの値を読む（実行の中で読んだときに決まる）。
+ * 正本の店名（シード表の店名）は、読み替えの記録に使う。
+ */
+export function 使い回す店舗の入力(店舗ID: string, 正本の店名: string): M0424StoreInput {
+  return {
+    get 店名() { return 店舗の実際を読む(店舗ID).店名; }, get 支店URL() { return 店舗の実際を読む(店舗ID).支店URL; },
+    店名カナ: "", 店名英語: "", 店名略称3文字: "", ショップ名略称: "", 会社名: "", 会社名カナ: "", 郵便番号: "", 都道府県: "", 住所1: "", 住所2: "", 電話番号: "",
+    店舗ID, 正本の店名,
+  };
+}
 
 type ListedStore = { id: string; 店名: string; 会社名: string; 開店: string };
 
@@ -93,11 +108,21 @@ export async function expectStore(page: Page, id: string, v: M0424StoreInput): P
   if (diff.length) throw new Error(`店舗「${v.店名}」（店舗ID ${id}）は登録済みだが、内容が違う: ${diff.join(" / ")}`);
 }
 
+/** 使い回す店舗が店舗一覧にあることを確かめて、店舗IDを返す（作らない）。読み替えを onIssue に残す */
+export async function 使い回す店舗を確かめる(page: Page, v: M0424StoreInput, onIssue: (message: string) => void): Promise<string> {
+  const id = v.店舗ID ?? "";
+  const hit = (await listedStores(page)).filter((s) => s.id === id);
+  if (hit.length !== 1) throw new Error(`使い回す店舗（店舗ID ${id}）が店舗一覧に無い`);
+  onIssue(読み替えの文(v.正本の店名 ?? "（正本の店名なし）", { id, 店名: hit[0].店名 }));
+  return id;
+}
+
 /**
  * あれば内容を確かめて使い、無ければ登録する。店舗一覧の行に表示された店舗IDを返す。
  * 登録の送信がエラー画面になっても、店舗一覧に出ていれば内容を確かめて先へ進み、onIssue で知らせる（握りつぶさない）。
  */
 export async function ensureStore(page: Page, v: M0424StoreInput, onIssue: (message: string) => void, 店舗種別: "本店" | "支店" = "支店"): Promise<string> {
+  if (v.店舗ID) return 使い回す店舗を確かめる(page, v, onIssue);
   let id = await findOpenStoreId(page, v.店名, v.会社名);
   if (!id) {
     let failure = "";

@@ -26,6 +26,7 @@ import { Account, withAdminSession } from "../lib/session";
 import { RUN_MARK } from "../lib/run_marker";
 import { createMember, ensureMember } from "../pages/admin/member";
 import { FormatPage } from "../pages/admin/f03_03_masters";
+import { 店名を読む } from "../lib/store_pick";
 import { 決まった試験店舗を用意する } from "../pages/admin/f07_01_setup";
 import {
   デッキ登録締切を直す, フォーマットのランキング表示とイベントに表示が付いている, フォーマットのランキング表示とイベントに表示を付ける, 会員を作る, 会員IDをメールから, 申込登録で選手を読む, 大会を登録する, 日程の設定, 試験会員, 大会,
@@ -182,7 +183,9 @@ const 締切前 = "2099-12-19 23:59";
 // 依頼者の指示 2026-11-12「毎回作らずに1個でいけるやつは使い回す」。以前はフォーマットと管理者を実行ごとに作っていた）。
 // 店舗「連携店F07-04-E2E」・フォーマット「連携形式F07-04-E2E」・管理者 pef0704admine2e。ケースは実行の印つきの大会名で申込を検索して確かめるので、使い回しても取り違えない。
 // イベント登録画面の「店舗」には編集できる店舗だけが並ぶので、大会と日程は、連携店を編集できる PE-REF の管理者で登録する。
-export const 連携店名 = (): string => rcFixed("連携店F07-04");
+/** 店舗は作らない（依頼者 2026-11-15）。連携店は使い回す E2E の店舗 221 で表す（店名は店舗のいまの値） */
+export const 連携店ID = "221";
+export const 連携店名 = (): string => 店名を読む(連携店ID);
 export const 連携形式名 = (): string => rcFixed("連携形式F07-04");
 export let PE管理者: Account = { loginId: "", password: "" };
 /** シード表のパスワード「Passw0rd-PE」は11文字で、管理画面の規則（12文字以上）に合わないので、受け付ける値に代える（ケースはパスワードを確かめない） */
@@ -228,7 +231,7 @@ defineSeed("S-F07-04-PE-REF", async ({ browser, notes, seed }) => {
     page.setDefaultTimeout(60_000);
     notes.set("〔店舗ID-F0704-共有〕", await 決まった試験店舗を用意する(page, 連携店名(), "pe0704", issue));
     notes.set("〔フォーマットID-F0704-共有〕", await 決まったフォーマットを用意する(page, issue));
-    const loginId = `pef0704admin${FIXED_MARK.toLowerCase()}`;
+    const loginId = `pef0704admin${FIXED_MARK.toLowerCase()}s${連携店ID}`;
     // あれば内容（所属・編集可能店舗・権限）を確かめて使い、無ければ登録する
     await ensureMember(page, { 名前: `PE管理者-${FIXED_MARK}`, 所属店舗: 連携店名(), ログインID: loginId, メールアドレス: `${loginId}@example.test`, パスワード: PE管理者のパスワード, 権限: "システム管理者", デフォルト検索表示店舗: 連携店名(), 編集可能店舗: [連携店名()] });
     issue(`管理者は、決まったログインID「${loginId}」の管理者を使い回した（無ければ1度だけ作る）。シード表のパスワード「Passw0rd-PE」は管理画面の規則（12文字以上）に合わないので「${PE管理者のパスワード}」に代えた`);

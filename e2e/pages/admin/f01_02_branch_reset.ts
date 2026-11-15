@@ -13,7 +13,9 @@
  * このケースの商品は、そろえたあとで作るので外さない。
  */
 import { Page, expect } from "@playwright/test";
-import { adminUrl } from "../../lib/session";
+import { adminUrl, withAdminSession } from "../../lib/session";
+import { SETUP_ADMIN } from "../../config/env";
+import { registerRestore } from "../../lib/shared_restore";
 import { expectSaved } from "./common";
 import { describeCsvUpload, ProductCsvUploadScreen, 商品公開CSV登録 } from "./m03_38_product_status_csv";
 import { TenantEditPage } from "./m10_15_tenant";
@@ -112,7 +114,7 @@ export async function 店舗の公開を確かめる(page: Page, 店舗ID: strin
 }
 
 /** 店舗登録画面で、X公式アカウントURLを url にそろえる（同じなら触らない）。保存したあと開き直して値を確かめる */
-export async function 店舗のX公式アカウントURLをそろえる(page: Page, 店舗ID: string, url: string, what: string, issue: Issue): Promise<void> {
+export async function 店舗のX公式アカウントURLをそろえる(page: Page, 店舗ID: string, url: string, what: string, issue: Issue, 戻す側 = false): Promise<void> {
   const p = new TenantEditPage(page);
   const open = async () => {
     const st = await p.直接開く(店舗ID);
@@ -124,6 +126,14 @@ export async function 店舗のX公式アカウントURLをそろえる(page: Pa
   if (now === url) {
     issue(`使い回す試験支店（店舗ID ${店舗ID}）の X公式アカウントURL が「${url}」であることを店舗登録画面で確かめた`);
     return;
+  }
+  // 店舗の設定を書き換えるので、ケースの終わりに元の値へ戻す（依頼者 2026-11-15）。戻す側の保存は、ここ（registerRestore を呼ばない）で同じ手順を踏む
+  if (!戻す側) {
+    const br = page.context().browser();
+    if (!br) throw new Error(`${what}: ブラウザを取れず、X公式アカウントURLを戻す手当てができない`);
+    registerRestore(`店舗ID ${店舗ID} の X公式アカウントURL`, { 店舗ID, 元の値: now },
+      async () => { await withAdminSession(br, SETUP_ADMIN, async (pg) => { await 店舗のX公式アカウントURLをそろえる(pg, 店舗ID, now, `${what}（元へ戻す）`, () => undefined, true); }); },
+      async () => withAdminSession(br, SETUP_ADMIN, async (pg) => { const q = new TenantEditPage(pg); await q.直接開く(店舗ID); await q.待つ(); return (await q.値("X公式アカウントURL")) === now; }));
   }
   const r = await p.入れる("X公式アカウントURL", url);
   if (r) throw new Error(`${what}: ${r}`);

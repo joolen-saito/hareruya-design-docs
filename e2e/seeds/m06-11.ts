@@ -24,7 +24,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
 import { Account, withAdminSession } from "../lib/session";
 import { defineSeed } from "./current_seed";
-import { 申込を行う, 査定IDを読む, 申込者の, storeInput } from "./m06-common";
+import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 規格を整える, カードを登録する, 実在庫に商品を追加する, 略称タグを登録する } from "../pages/admin/m06_11_setup";
 import { カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む, 単体カード配下のカテゴリID, 登録済みの割引率ID } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
@@ -32,8 +32,9 @@ import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
 import { Notes } from "../lib/notes";
 import { 棚番号を全件読む, マスタを読む, 商品をカードにする } from "../pages/admin/m07_09_card";
 import { 行を用意する } from "../pages/admin/m14_04_master";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStoreWithThresholds } from "../pages/admin/m04_25_move_chain";
+import { 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";
 import { ensureCardset } from "../pages/admin/product_masters";
 
@@ -44,9 +45,13 @@ export const M0611_ADMIN: Account = { loginId: "m0611_admin", password: "Passw0r
 // ---------------------------------------------------------------------------
 
 type 店キー = "main" | "branch";
+/**
+ * 店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。本店相当・支店Aは、使い回す E2E の店舗（本店相当=店舗ID 221・支店A=店舗ID 4973）で表し、
+ * 高額商品閾値は、ケースの間だけ求める値に書き換えて、ケースの終わりに元へ戻す（pages/admin/store_setting_restore.ts）。書き換えるので、このシードを使うケースは solo_cases.tsv の一人で流す回に回す。
+ */
 const 店の定義 = {
-  main: { 入力: storeInput("M06-11試験店舗（本店相当）", "エムゼロロクイチイチシケンテンポホンテンソウトウ", "Kaitori Test Main", "m0611main", "K1M"), 閾値: ["1000", "5000", "10000"] as [string, string, string] },
-  branch: { 入力: storeInput("M06-11試験支店A", "エムゼロロクイチイチシケンシテンエー", "Kaitori Test Branch A", "m0611brancha", "K1N"), 閾値: ["2000", "7000", "12000"] as [string, string, string] },
+  main: { 入力: 使い回す店舗の入力("221", "M06-11試験店舗（本店相当）"), 閾値: ["1000", "5000", "10000"] as [string, string, string] },
+  branch: { 入力: 使い回す店舗の入力("4973", "M06-11試験支店A"), 閾値: ["2000", "7000", "12000"] as [string, string, string] },
 };
 export const 支店URLの = (k: 店キー): string => 店の定義[k].入力.支店URL;
 /** 商品仕訳の見出しに使う閾値（円） */

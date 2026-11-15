@@ -119,6 +119,8 @@ export async function chooseFileAndRegister(page: Page, filePath: string): Promi
 export type MemberWithDept = {
   名前: string; ログインID: string; メールアドレス: string; パスワード: string; 権限: string;
   所属店舗ID: string; 所属: string; デフォルト検索表示店舗ID: string; 編集可能店舗ID: string[];
+  /** true なら、登録済みの E2E の管理者の所属店舗・編集可能店舗・デフォルト検索表示店舗だけが違うとき、止めずに付け替えて保存する（店舗は作らず使い回す店舗にしたため。依頼者 2026-11-15） */
+  店舗は付け替える?: boolean;
 };
 
 const mf = (page: Page, name: string): Locator => page.locator(`[name="admin_member[${name}]"]`);
@@ -172,6 +174,14 @@ export async function ensureMemberWithDept(page: Page, v: MemberWithDept): Promi
     デフォルト検索表示店舗ID: v.デフォルト検索表示店舗ID, 編集可能店舗ID: [...v.編集可能店舗ID].sort().join("・"), 稼働: "稼働",
   };
   const diff = Object.keys(want).filter((k) => got[k] !== want[k]).map((k) => `${k}: 「${got[k]}」（求めるのは「${want[k]}」）`);
+  if (diff.length && v.店舗は付け替える && diff.every((d) => /^(所属店舗ID|デフォルト検索表示店舗ID|編集可能店舗ID):/.test(d))) {
+    await mf(page, "baseInfo").selectOption(v.所属店舗ID);
+    await page.locator('[name="admin_member[editableBaseInfos][]"]').selectOption(v.編集可能店舗ID);
+    await mf(page, "defaultSearchBaseInfo").selectOption(v.デフォルト検索表示店舗ID);
+    await page.getByRole("button", { name: "登録", exact: true }).click();
+    await expectSaved(page, `メンバー「${v.名前}」の店舗の付け替え`);
+    return ensureMemberWithDept(page, { ...v, 店舗は付け替える: false });
+  }
   if (diff.length) throw new Error(`メンバー「${v.名前}」（管理者ID ${id}）は登録済みだが、内容が違う: ${diff.join(" / ")}`);
   return id;
 }

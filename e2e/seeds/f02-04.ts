@@ -29,7 +29,8 @@ import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
-import { ensureBranch, 支店の入力 } from "../pages/admin/f02_03_store";
+import { findTenantId } from "../pages/admin/tenant";
+import { 読み替えの文, 店舗で表す, 試験支店 } from "../lib/store_pick";
 import { カート商品の定義, カート用商品を作る } from "../pages/admin/f02_03_cart_setup";
 import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
 import { 支店のゲストカートを作る, 試験カート } from "../pages/front/f02_03_cart";
@@ -74,21 +75,22 @@ export function PC版(browser: Browser): Browser {
 }
 
 export const FIXTURES = path.resolve(__dirname, "../fixtures/f02-04");
-export const 支店A: 支店の入力 = {
-  店名: "テスト支店A", 店名カナ: "テストシテンエー", 店名英語: "Test Branch Alpha", 支店URL: "f0204a", 店名略称3文字: "F4A", ショップ名略称: "テスト支店A",
-  郵便番号: "160-0022", 都道府県: "東京都", 住所1: "新宿区テスト", 住所2: "1-1", 電話番号: "03-1111-2222",
-  地図URL: "https://replace-dev.hareruyamtg.com:8443/maps/f0204-a", 営業時間: "10:00-20:00", 画像: path.join(FIXTURES, "branch-a-hareruya.png"),
-};
-export const 支店B: 支店の入力 = {
-  店名: "テスト支店B", 店名カナ: "テストシテンビー", 店名英語: "Test Branch Bravo", 支店URL: "f0204b", 店名略称3文字: "F4B", ショップ名略称: "テスト支店B",
-  郵便番号: "530-0001", 都道府県: "大阪府", 住所1: "大阪市テスト", 住所2: "2-2", 電話番号: "06-3333-4444",
-  地図URL: "https://replace-dev.hareruyamtg.com:8443/maps/f0204-b", 営業時間: "11:00-19:00", 画像: path.join(FIXTURES, "branch-b-hareruya.png"),
-};
-export const 支店CDA: 支店の入力 = {
-  店名: "テスト支店CD-A", 店名カナ: "テストシテンシーディーエー", 店名英語: "Test Branch Charlie Delta", 支店URL: "f0204cda", 店名略称3文字: "F4C", ショップ名略称: "テスト支店CD-A",
-  郵便番号: "160-0022", 都道府県: "東京都", 住所1: "新宿区テスト", 住所2: "1-1", 電話番号: "03-1111-2222",
-  地図URL: "https://replace-dev.hareruyamtg.com:8443/maps/f0204-cda", 営業時間: "10:00-20:00", 画像: path.join(FIXTURES, "branch-cd-hareruya.png"),
-};
+/**
+ * 支店A・B・CD-A。店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。住所・電話番号・営業時間が入っている、元からある店舗（読むだけ）で表す:
+ * 支店A=名古屋店（店舗ID 6）・支店B=静岡店（7）・支店CD-A=秋葉原店（8）。値は店舗のいまの登録値を読み、画面と比べる。
+ * ご当地晴れる屋くんの画像（正本の画像ファイル）は、店舗の登録内容を書き換えないので上げられず、画像の同一を比べる 001 は止める。
+ */
+export const 支店A = 店舗で表す("6");
+export const 支店B = 店舗で表す("7");
+export const 支店CDA = 店舗で表す("8");
+/** 空白を除いて比べる（画面は改行・空白を整えて出すことがある） */
+export const 空白なし = (t: string): string => t.replace(/\s+/g, "");
+async function 店舗を確かめる(page: import("@playwright/test").Page, v: 試験支店, 正本の店名: string, issue: (m: string) => void): Promise<string> {
+  const id = await findTenantId(page, v.店名);
+  if (id !== v.id) throw new Error(`店舗ID ${v.id} が店舗一覧に無い（店名「${v.店名}」で探して ${id ?? "なし"}）`);
+  issue(読み替えの文(正本の店名, { id, 店名: v.店名 }, "住所・電話番号・営業時間は店舗の登録値を読んで画面と比べる。ご当地晴れる屋くんの画像は正本の画像ファイルを上げない"));
+  return id;
+}
 
 /**
  * 画面が振った番号（店舗ID・カードセットID・会員ID）。シード表はこれらを「控える」と定めていない（呼び名〔…〕が無い）ので、
@@ -129,19 +131,19 @@ defineSeed("S-F02-04-CD-BROWSER-037", async () => { /* 同上 */ });
 defineSeed("S-F02-04-BRANCH-A", async ({ browser, notes, seed }) => {
   await withAdminSession(PC版(browser), SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    番号.set("〔店舗ID-F0204-A〕", await ensureBranch(page, 支店A, (m) => reportSeedIssue(seed.シードID, m)));
+    番号.set("〔店舗ID-F0204-A〕", await 店舗を確かめる(page, 支店A, "テスト支店A", (m) => reportSeedIssue(seed.シードID, m)));
   });
 });
 defineSeed("S-F02-04-BRANCH-B", async ({ browser, notes, seed }) => {
   await withAdminSession(PC版(browser), SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    番号.set("〔店舗ID-F0204-B〕", await ensureBranch(page, 支店B, (m) => reportSeedIssue(seed.シードID, m)));
+    番号.set("〔店舗ID-F0204-B〕", await 店舗を確かめる(page, 支店B, "テスト支店B", (m) => reportSeedIssue(seed.シードID, m)));
   });
 });
 defineSeed("S-F02-04-CD-BRANCH-A", async ({ browser, notes, seed }) => {
   await withAdminSession(PC版(browser), SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    番号.set("〔店舗ID-F0204-CDA〕", await ensureBranch(page, 支店CDA, (m) => reportSeedIssue(seed.シードID, m)));
+    番号.set("〔店舗ID-F0204-CDA〕", await 店舗を確かめる(page, 支店CDA, "テスト支店CD-A", (m) => reportSeedIssue(seed.シードID, m)));
   });
 });
 
@@ -282,7 +284,7 @@ const 索引の束F0204 = new 索引の束<F0204索引の商品>("F02-04（支�
   const out: Partial<F0204索引の商品> = { 注記 };
   await withAdminSession(pc, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    await ensureBranch(page, 支店A, issue);
+    await 店舗を確かめる(page, 支店A, "テスト支店A", issue);
     const sets: Record<string, string> = {
       A: await ensureCardset(page, カードセット名("テストセットA"), カードセット名("テストセットA"), rc("F0204-SET-A"), issue),
       B: await ensureCardset(page, カードセット名("テストセットB"), カードセット名("テストセットB"), rc("F0204-SET-B"), issue),
@@ -346,9 +348,9 @@ defineSeed("S-F02-04-L-ENV", async ({ seed }) => {
 defineSeed("S-F02-04-L-BRANCH", async ({ browser, seed }) => {
   await withAdminSession(PC版(browser), SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    番号.set("〔店舗ID-F0204-A〕", await ensureBranch(page, 支店A, (m) => reportSeedIssue(seed.シードID, m)));
+    番号.set("〔店舗ID-F0204-A〕", await 店舗を確かめる(page, 支店A, "テスト支店A", (m) => reportSeedIssue(seed.シードID, m)));
   });
-  reportSeedIssue(seed.シードID, "連携試験用のテスト支店Aは、BRANCH-A と同じ「テスト支店A」（支店URL f0204a）を使う（あれば内容を確かめて使う）");
+  reportSeedIssue(seed.シードID, "連携試験用のテスト支店Aは、BRANCH-A と同じ店舗（店舗ID 6）を使う");
 });
 defineSeed("S-F02-04-L-CARDSET-031", { needs: ["S-F02-04-L-BRANCH"] }, async ({ browser, seed }) => {
   索引の商品の値 = await 索引の商品を用意する(browser, seed.シードID);

@@ -17,9 +17,11 @@ import { LoginPage } from "../../pages/front/f06_03_login";
 import { BranchNavPage } from "../../pages/front/f02_03_nav";
 import { 詳細検索モーダルが閉じ切るのを待つ } from "../../pages/front/f03_03_detail_search";
 import { CategoryPage } from "../../pages/admin/category";
-import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056 } from "../../seeds/f02-03";
+import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056, 空白なし } from "../../seeds/f02-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+/** 正本は支店A・Bに別の画像（branch-a.png・branch-b.png）を登録して画面の画像が同じかを比べる。店舗は作れず、元からある店舗の登録内容は書き換えない決まりなので登録できない */
+function 画像を登録できないので止める(): void { throw new Error("店舗を作らない（依頼者 2026-11-15）: 支店A・Bに正本の画像（branch-a.png・branch-b.png）を登録できない（元からある店舗の登録内容は書き換えない）"); }
 const 画像の注記 = () => note("ご当地晴れる屋くんの画像は、正本がファイル名（branch-a.png・branch-b.png）だけを定めるため、色の違う小さな画像を試験用に作って使った（正本の外の補い）");
 
 /** 試験会員でログインする（事前準備の「ログイン済みの状態」） */
@@ -37,14 +39,15 @@ caseTest("IT-F02-03-001", async ({ page, step, expected }) => {
   await step(3, async () => { await n.支店トップを開く(支店B.支店URL); });
   await step(4, async () => { r.B上 = await n.テキスト(n.ヘッダの支店名()); r.B下 = await n.テキスト(n.フッタの支店名()); });
   await expected(async () => {
-    expect.soft(r.A上, "支店Aの画面上部の支店名").toBe("試験支店A");
-    expect.soft(r.A下, "支店Aの画面下部の支店名").toBe("試験支店A");
-    expect.soft(r.B上, "支店Bの画面上部の支店名").toBe("試験支店B");
-    expect.soft(r.B下, "支店Bの画面下部の支店名").toBe("試験支店B");
+    expect.soft(r.A上, "支店Aの画面上部の支店名").toBe(支店A.店名);
+    expect.soft(r.A下, "支店Aの画面下部の支店名").toBe(支店A.店名);
+    expect.soft(r.B上, "支店Bの画面上部の支店名").toBe(支店B.店名);
+    expect.soft(r.B下, "支店Bの画面下部の支店名").toBe(支店B.店名);
   });
 });
 
 caseTest("IT-F02-03-002", async ({ page, step, expected }) => {
+  画像を登録できないので止める();
   const n = new BranchNavPage(page);
   const bytes: Record<string, Buffer | null> = {};
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); bytes.A = await n.ご当地晴れる屋くんのバイト列(); });
@@ -167,10 +170,10 @@ caseTest("IT-F02-03-039", async ({ page, step, expected }) => {
   await expected(async () => {
     for (const [k, s] of [["A", 支店A], ["B", 支店B]] as const) {
       expect.soft(r[`${k}郵便`], `支店${k}の郵便番号`).toContain(s.郵便番号);
-      expect.soft(r[`${k}住所`], `支店${k}の住所`).toContain(`${s.都道府県}${s.住所1}${s.住所2}`);
-      // 店舗登録の電話番号の欄は数字だけを受け付け、シードも数字だけで登録している（pages/admin/f02_03_store.ts）。画面は登録した値をそのまま出すので、登録した値（数字だけ）と比べる
-      expect.soft(r[`${k}電話`], `支店${k}の電話番号`).toContain(s.電話番号.replace(/-/g, ""));
-      expect.soft(r[`${k}営業`], `支店${k}の営業時間`).toContain(s.営業時間);
+      expect.soft(空白なし(r[`${k}住所`]), `支店${k}の住所`).toContain(空白なし(`${s.都道府県}${s.住所1}${s.住所2}`));
+      // 画面は登録した値をそのまま出すので、店舗に登録されている値（店舗は作らず、元からある店舗の登録値を読む）と比べる
+      expect.soft(r[`${k}電話`], `支店${k}の電話番号`).toContain(s.電話番号);
+      expect.soft(空白なし(r[`${k}営業`]), `支店${k}の営業時間`).toContain(空白なし(s.営業時間));
     }
   });
 });

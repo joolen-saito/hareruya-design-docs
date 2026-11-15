@@ -5,7 +5,7 @@ import { scene, ダウンロードしたCSVの内容を撮る } from "../../lib/
 import { loginAdmin } from "../../lib/session";
 import { HistoryPage } from "../../pages/admin/m06_05_history";
 import { 生のCSV, 選択した履歴のCSVを取る, 選択した履歴のCSVを押して応答も見る, 商品コードの行にチェックを付ける } from "../../pages/admin/m06_07_history_csv";
-import { M0607_ADMIN, コード, 二十番の商品コード, 会員IDの, 査定IDの } from "../../seeds/m06-07";
+import { M0607_ADMIN, コード, 二十番の商品コード, 会員IDの, 店016の店名, 査定IDの } from "../../seeds/m06-07";
 
 // 買取・商品・実在庫履歴は、シード（seeds/m06-07.ts）が画面で申込んだ実行の印つきの買取に、DBで足したもの。
 // 正本の査定ID（70607013 など）は、画面が振った査定番号に読み替える。商品コードは正本の値の末尾に実行の印を付けた値。
@@ -122,7 +122,7 @@ caseTest("IT-M06-07-016", async ({ page, step, expected }) => {
   note(査定IDの注記("70607016", id));
   await expected(async () => {
     expect.soft(csv?.見出し.slice(7, 9) ?? [], "CSVの左から8番目・9番目の列の見出し").toEqual(["買取店舗", "作業者"]);
-    expect.soft(row[7] ?? "", "左から8番目（買取店舗）").toBe("M0607-016-店舗");
+    expect.soft(row[7] ?? "", "左から8番目（買取店舗）").toBe(店016の店名());
     expect.soft(row[8] ?? "", "左から9番目（作業者）").toBe("M0607-016-作業者");
   });
 });

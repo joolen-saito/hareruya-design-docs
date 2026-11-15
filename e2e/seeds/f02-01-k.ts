@@ -33,7 +33,8 @@ import { reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { カードセットを登録する, グッズ商品を登録する, グッズ商品, 作ったグッズ, 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
-import { ensureBranch, 支店の入力 } from "../pages/admin/f02_03_store";
+import { findTenantId } from "../pages/admin/tenant";
+import { 店舗の実際を読む, 読み替えの文 } from "../lib/store_pick";
 import { カート用商品を作る } from "../pages/admin/f02_03_cart_setup";
 import { ShopBasicPage } from "../pages/admin/m10_01_shop";
 import { CategoryPage, CategoryCsvRow } from "../pages/admin/category";
@@ -82,11 +83,8 @@ export function カートに入れた商品(n: string): 作ったグッズ[] {
   return v;
 }
 
-export const 支店CB078: 支店の入力 = {
-  店名: "試験支店F0201-CB078-A", 店名カナ: "シケンシテンエフゼロニゼロイチ", 店名英語: "Test Branch Suggest", 支店URL: "f0201cb078", 店名略称3文字: "F1A", ショップ名略称: "試験支店F0201",
-  郵便番号: "100-0001", 都道府県: "東京都", 住所1: "千代田区試験", 住所2: "1-1", 電話番号: "03-0000-0201",
-  地図URL: "https://replace-dev.hareruyamtg.com:8443/maps/f0201-cb078",
-};
+/** 078 の支店。店舗は作らない（依頼者 2026-11-15）。公開・開店の支店なら足りるので、使い回す店舗の表の 店舗ID 4973 を使う */
+export const 支店CB078 = { id: "4973", get 店名(): string { return 店舗の実際を読む("4973").店名; }, get 支店URL(): string { return 店舗の実際を読む("4973").支店URL; } };
 
 // ---------------------------------------------------------------------------
 // 部品
@@ -271,7 +269,9 @@ export const カートの商品名 = (正本の名前: string) => rc(正本の�
 defineSeed("S-F02-01-CBBRANCH-078", async ({ browser, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    await ensureBranch(page, 支店CB078, (m) => reportSeedIssue(seed.シードID, m));
+    const id = await findTenantId(page, 支店CB078.店名);
+    if (id !== 支店CB078.id) throw new Error(`支店（店舗ID ${支店CB078.id}）が店舗一覧に無い`);
+    reportSeedIssue(seed.シードID, 読み替えの文("試験支店F0201-CB078-A", { id, 店名: 支店CB078.店名 }, "公開・開店の支店"));
   });
   await フロントで(browser, async (page) => {
     const res = await page.goto(`${BASE_URL}/ja/${支店CB078.支店URL}/`);

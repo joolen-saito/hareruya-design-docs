@@ -16,7 +16,8 @@ import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { pressApprove } from "./m04_09_move";
 import { MoveInstructionSearchPage, pathOf } from "./m04_24_move_instruction";
-import { expectStore, findOpenStoreId, M0424StoreInput } from "./m04_24_store";
+import { expectStore, findOpenStoreId, M0424StoreInput, 使い回す店舗を確かめる } from "./m04_24_store";
+import { 店舗の設定をケースの間だけ書き換える } from "./store_setting_restore";
 import { guardStoreCreate } from "./store_once";
 
 const exact = (text: string) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
@@ -72,6 +73,12 @@ async function createStoreWithThresholds(page: Page, v: ThresholdStoreInput): Pr
  * 登録済みで高額商品閾値が違えば止める（ほかのケースが使っている店舗を書き換えない）。
  */
 export async function ensureStoreWithThresholds(page: Page, v: ThresholdStoreInput, onIssue: (m: string) => void): Promise<string> {
+  if (v.店舗ID) {
+    // 店舗は作らない（依頼者 2026-11-15）。使い回す E2E の店舗の高額商品閾値を、ケースの間だけ求める値にし、終わりに元へ戻す
+    const id = await 使い回す店舗を確かめる(page, v, onIssue);
+    await 店舗の設定をケースの間だけ書き換える(page, id, { 高額商品閾値1: v.高額商品閾値[0], 高額商品閾値2: v.高額商品閾値[1], 高額商品閾値3: v.高額商品閾値[2] }, `店舗ID ${id} の高額商品閾値`, onIssue);
+    return id;
+  }
   let id = await findOpenStoreId(page, v.店名, v.会社名);
   if (!id) {
     let failure = "";

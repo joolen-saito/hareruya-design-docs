@@ -39,8 +39,12 @@ async function カートのブラウザにする(page: Page, seedId: string): Pr
 
 const 上部のカートの注記 = () => note("画面上部の帯のカートの商品数は、アプリの作りでは画面幅が狭いと表示されない欄（ヘッダ右の並び）にある。画面の文字（札の数字）を読んで比べた");
 
+/** 正本は支店A・Bに別の画像（branch-a-hareruya.png・branch-b-hareruya.png）を登録して画面の画像が同じかを比べる。店舗は作れず、元からある店舗の登録内容は書き換えない決まりなので登録できない */
+function 画像を登録できないので止める(): void { throw new Error("店舗を作らない（依頼者 2026-11-15）: 支店A・Bに正本の画像（branch-a-hareruya.png・branch-b-hareruya.png）を登録できない（元からある店舗の登録内容は書き換えない）"); }
+
 // ---- ナビゲーションとフッタの表示（001） ----
 caseTest("IT-F02-04-001", async (ctx) => {
+  画像を登録できないので止める();
   const n = nav(ctx);
   const r: Record<string, string> = {};
   const bytes: Record<string, Buffer | null> = {};

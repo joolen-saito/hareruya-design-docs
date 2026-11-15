@@ -25,12 +25,15 @@ import { Notes } from "../lib/notes";
 import { 会員を設定する, 受注ID, 実在庫と履歴を足す, 買取明細を足す, 商品規格を整える, 申込者を設定する, 買取店舗を設定する } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
 import { 買取店舗を外す } from "../db/m06_07";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
-import { ensureStore } from "../pages/admin/m04_24_store";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
-import { storeInput } from "./m06-common";
+import { 店名を読む } from "../lib/store_pick";
 import { 一件ずつ申込む } from "./m06-01";
 import { 本会員を作る } from "./f06-member";
+
+/** 016 の買取店舗（正本は「M0607-016-店舗」。使い回す E2E の店舗 5007 の、いまの店名） */
+export const 店016の店名 = (): string => 店名を読む("5007");
 
 export const M0607_ADMIN: Account = { loginId: "m0607fgadm", password: "Passw0rd-FGM0607ADM" };
 
@@ -193,17 +196,18 @@ defineSeed("S-M06-07-FGNMB-015", { needs: NEEDS }, async ({ browser, notes, seed
 
 defineSeed("S-M06-07-FGSTO-016", { needs: NEEDS }, async ({ browser, notes, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
-  const 店名 = "M0607-016-店舗";
+  // 店舗は作らない（依頼者 2026-11-15）。「M0607-016-店舗」は、使い回す E2E の店舗 5007（買取店舗Aの 4973 とは別の店舗）で表す
+  const 店名 = 店016の店名();
   const 店ID = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    return ensureStore(page, storeInput(店名, "エムゼロロクゼロナナテンポ", "Test Store M Six Seven", "m0607fg016", "K7F"), issue);
+    return ensureStore(page, 使い回す店舗の入力("5007", "M0607-016-店舗"), issue);
   });
   await 作業者を用意する(browser, notes, "M0607-016-作業者", "m0607_w016");
   const 履歴 = 一件の履歴("016");
   await 品を作る(browser, 履歴, issue);
   await 買取を作る(browser, seed.シードID, { 姓: "M0607-FG016", 履歴, 店: { ID: 店ID, 名: 店名 }, 作業者: "M0607-016-作業者" });
   注記する(seed.シードID,
-    "買取店舗「M0607-016-店舗」は店舗登録画面で、作業者「M0607-016-作業者」はメンバー管理で、決まった名前で1度だけ作り使い回す（あれば内容を確かめて使う）。正本の店舗ID・管理画面ユーザIDは画面が振った値に読み替えた",
+    "買取店舗「M0607-016-店舗」は使い回す E2E の店舗 5007（店舗は作らない決まり。依頼者 2026-11-15）で表した。作業者「M0607-016-作業者」はメンバー管理で、決まった名前で1度だけ作り使い回す（あれば内容を確かめて使う）。正本の店舗ID・管理画面ユーザIDは画面が振った値に読み替えた",
     "買取は買取店舗Aで申込み、DBで買取店舗を「M0607-016-店舗」にした。実在庫履歴の作業者は「M0607-016-作業者」",
     "会員は、ケースが値を見ないので紐づけない（非会員）");
 });

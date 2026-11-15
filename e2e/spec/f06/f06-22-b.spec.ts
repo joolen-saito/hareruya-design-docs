@@ -10,7 +10,7 @@ import { caseTest, expect } from "../../lib/case";
 import { available } from "../../lib/db";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { ContactFormPage } from "../../pages/front/f06_22_contact_form";
-import { 件名を戻す, mailOf, PW_A } from "../../seeds/f06-22-b";
+import { 件名を戻す, mailOf, PW_A, 店10の表示 } from "../../seeds/f06-22-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -334,7 +334,8 @@ caseTest("IT-F06-22-058", async ({ page, step, expected }) => {
 });
 
 // ================= 店舗（公開営業店10など）を使うケース =================
-const 店10 = "公開営業店10";
+/** 公開営業店10（S-F06-22-STORES が選んだ店舗）の、画面での表示名 */
+const 店10 = 店10の表示;
 const 氏名電話2 = { 姓: "試験", 名: "太郎", 電話: ["03", "1234", "5678"] as [string, string, string] };
 const キャンセル入力 = (o: Partial<import("../../pages/front/f06_22_contact_form").入力> = {}) => ({
   件名: 店舗イベント, 詳細: "イベントのキャンセル申込", イベント名: "確認イベント", イベント実施店舗: 店10, 開催日: "2026/09/15", 開始時間: "10:30",

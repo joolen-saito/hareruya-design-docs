@@ -24,12 +24,12 @@ import {
   実在庫に紐づく個別入力商品を足す, 商品規格を整える, 受注ID,
 } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 一件ずつ申込む, 支店URL } from "./m06-01";
 import { 本会員を作る } from "./f06-member";
-import { 東京店のID, 大阪店のID } from "./m06-05";
+import { 東京店のID, 大阪店のID, 東京店の店名, 大阪店の店名 } from "./m06-05";
 
 const NEEDS = ["S-M06-01-SHOPS", "S-M06-05-SHOPS"];
 const L_A = "〔店舗ID-M0601-共有A〕";
@@ -115,7 +115,7 @@ const 名の元 = "M0605太郎";
 /** 申込んだ買取（査定ID）に、DBで値を設定し、実在庫と履歴を足す。履歴IDを返す */
 function 買取に書く(査定ID: string, p: 注文の指定): string {
   買取を整える(受注ID(査定ID), RUN_MARK, { 状態: p.状態 ?? "買取成立", 成立日: p.買取日時 ?? 既定の買取日時, 合計金額: null, キャンセル日: p.キャンセル日 ?? null });
-  if (p.店) 買取店舗を設定する(査定ID, p.店 === "東京店" ? 東京店のID() : 大阪店のID(), p.店);
+  if (p.店) 買取店舗を設定する(査定ID, p.店 === "東京店" ? 東京店のID() : 大阪店のID(), p.店 === "東京店" ? 東京店の店名() : 大阪店の店名());
   const s = p.在庫 ?? {};
   const 数量 = s.数量 ?? 1;
   const 履歴ID = 実在庫と履歴を足す(査定ID, p.商品, {
