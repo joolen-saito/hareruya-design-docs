@@ -86,7 +86,7 @@ caseTest("IT-M16-04-008", async ({ page, notes, step, expected, capture }) => {
 // ---------------------------------------------------------------------------
 // 014: 21種別の「並びA」の並び順を5へ
 // ---------------------------------------------------------------------------
-caseTest("IT-M16-04-014", async ({ page, notes, step, expected }) => {
+caseTest("IT-M16-04-014", async ({ page, notes, step, expected, capture }) => {
   await loginAdmin(page, M1604_ADMIN);
   const A = 種別ごとの番号(notes.get("〔並びA行ID-M1604-014〕"));
   const m = new MtgMasterEditPage(page);
@@ -103,12 +103,15 @@ caseTest("IT-M16-04-014", async ({ page, notes, step, expected }) => {
       let v = "5";
       if (k === "デッキタグ") {
         const 使用 = new Set((await m.全行を読む()).filter((r) => r.番号 !== A[k]).map((r) => 列の値(r, 1)));
-        if (使用.has("5")) { let n = 1; while (使用.has(String(n))) n += 1; v = String(n); note(`デッキタグは並び順が重なると登録できない作り。既存の行に並び順5があるので、並びA を ${v} にした（読み替え）`); }
+        if (使用.has("5")) { let n = 1; while (使用.has(String(n))) n += 1; v = String(n); note(`正本の「5」を、デッキタグだけは確かめられていない。デッキタグは並び順が重なると登録できない作りで、既存の行（印の無い共有の行）に並び順5があるため。その既存の行は書き換えない（共有のマスタの印の無い行は動かさない決まり）ので、並びA を ${v} にして登録した。デッキタグの「並びAの並び順が5で更新される」は未確認（ほかの20種別は5で確かめた）`); }
       }
       await m.列で入れる(A[k], { 1: v });
       入れた[k] = v;
       const r = await m.登録して結果を読む();
       結果[k] = [...r.成功, ...r.エラー];
+      // 種別ごとに、登録のあとの画面（「並びA」の行の並び順の入力欄。赤枠）を残す
+      await expect.soft(m.番号の行(A[k]).locator("input").first(), `${k}: 「並びA」の行（番号 ${A[k]}）の並び順の入力欄（登録のあとの画面。${v}${v === "5" ? "" : "。正本は5だが重なるため"}）`).toHaveValue(v);
+      await 行を撮る(m, A[k], capture, `${k}の「並びA」の行（登録のあと）`);
     }
   });
   const DB: Record<string, string | null> = {};
@@ -116,7 +119,7 @@ caseTest("IT-M16-04-014", async ({ page, notes, step, expected }) => {
   note(`${共有の注記}。各種別の既存の行は残る（「各種別はこの2件のみ」は「既存の行＋2件」）。登録の画面の表示: ${二十一種別.map((k) => `${k}=${(結果[k] ?? []).join(" / ") || "なし"}`).join("、")}`);
   note(`登録の前の「並びA」の並び順: ${二十一種別.map((k) => `${k}=${前の並び[k] ?? ""}`).join("、")}`);
   await expected(async () => {
-    for (const k of 二十一種別) expect.soft(DB[k], `${k}: 「並びA」の行（番号 ${A[k]}）の並び順（DB）`).toBe(入れた[k] ?? "5");
+    for (const k of 二十一種別) expect.soft(DB[k], `${k}: 「並びA」の行（番号 ${A[k]}）の並び順（DB。正本は5${入れた[k] && 入れた[k] !== "5" ? `。${k}は5にできず ${入れた[k]} で確かめた` : ""}）`).toBe(入れた[k] ?? "5");
   });
 });
 
