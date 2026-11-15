@@ -521,6 +521,8 @@ async function 枠を読む(ctx: CaseCtx, 枠: string): Promise<カードの内�
   const purchase = new PurchaseTopPage(ctx.page);
   const 区画 = 枠 === 目玉 ? purchase.目玉の区画 : purchase.特集の枠(枠);
   expect(await purchase.区画の描画を待つ(区画), `${枠の名(枠)}が画面にある`).toBe(true);
+  // 枠の見出しが上の固定ヘッダーに隠れないよう、枠の先頭を少し下げて画面に入れる（画像で見出しと商品が読めるように）
+  await 区画.first().evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -140); });
   const cards = await purchase.カードを読む(purchase.カード(区画));
   note(`${枠の名(枠)}の商品（上から）: ${cards.map((c) => `${c.商品名}（${c.商品ID}・買取${c.買取価格 ?? "—"}）`).join("、") || "なし"}`);
   return cards;

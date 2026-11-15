@@ -375,6 +375,8 @@ caseTest("IT-F05-03-050", 数量のケース("050", "2"));
 async function カートの数量(page: Page, 商品ID: string): Promise<string[]> {
   const cart = new NetBuyCartPage(page);
   await cart.開く();
+  // 「ご案内」のモーダル（まとめて買取の案内）が明細の行を覆い、商品名・数量が読めない（エビデンスに写らない）ので、閉じてから読む
+  if (await cart.ご案内を閉じる()) note("ネット買取カートを開いたときに出た「ご案内」のモーダル（まとめて買取の案内）は、明細の行を覆うので「閉じる」で閉じてから確かめた（正本の外の補い）");
   return cart.数量(商品ID);
 }
 
