@@ -35,10 +35,17 @@ caseTest("IT-M13-14-002", async ({ page, step, expected }) => {
   await loginAdmin(page, M1314_ADMIN("002"));
   const p = new BannerSettingPage(page);
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.画像設定へのリンク.click(); });
+  await step(2, async () => {
+    await p.画像設定へのリンク.click();
+    // 画面が画像設定欄まで動き終わるのを待つ（動いている途中や、動く前の画面を手順の画像に撮らない）
+    await expect(page.locator("#upload_wrap"), "画像設定欄まで画面が動いた").toBeInViewport({ timeout: 15_000 });
+    await page.waitForTimeout(800);
+  });
   await expected(async () => {
     expect.soft(new URL(page.url()).hash, "移った先のアドレスの位置（画像設定欄）").toBe("#upload_wrap");
     await expect.soft(page.locator("#upload_wrap"), "画像設定欄").toBeInViewport();
+    // 画面が動いたあとの見えている範囲に、画像設定欄のアップロードの操作が写ることを示す
+    await expect.soft(page.locator("#upload_wrap").getByRole("button", { name: "アップロード", exact: true }), "画像設定欄のアップロードボタンが、画面が動いたあとの見えている範囲に表示されている").toBeInViewport();
   });
 });
 

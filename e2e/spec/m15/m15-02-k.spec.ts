@@ -86,7 +86,11 @@ caseTest("IT-M15-02-007", async ({ page, notes, step, expected }) => {
   let w!: CSV出力の見張り;
   await step(1, async () => { l = await デッキIDを入れて検索する(page, [id]); });
   await step(2, async () => { await 選ぶ(l, [id]); });
-  await step(3, async () => { await 選択の値を書き換える(l, id, "159999007"); });
+  await step(3, async () => {
+    const 元 = await l.選択(id).getAttribute("value");
+    await 選択の値を書き換える(l, id, "159999007");
+    note(`選択済みのチェックボックスの値を「${元}」から「159999007」（存在しないデッキID）に書き換えた（開発者ツールで値を書き換えるのにあたる操作）。書き換え後の値は ${await page.locator('input.searched_deck_id[value="159999007"]').count()} 件の欄が持ち、チェックが入っている`);
+  });
   await step(4, async () => { w = new CSV出力の見張り(page); note(見張りの注記); });
   await step(5, async () => { await l.CSV出力.click(); await w.終わりを待つ(); });
   let 件 = 0;
