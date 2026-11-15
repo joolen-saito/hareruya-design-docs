@@ -244,6 +244,7 @@ caseTest("IT-F05-05-014", async ({ page, step, expected }) => {
 // ---- 015: 空のカート ----
 caseTest("IT-F05-05-015", async ({ page, step, expected }) => {
   const { c } = await 準備する(page, "CUS-015", null);
+  test.info().annotations.push({ type: "手順の注記", description: "正本の期待「商品一覧へ戻るための導線」は、設計 0305 の改訂（2026/7/16「商品一覧ではなくTOPに修正」）に合わせて「TOPへ戻る」ボタンで確かめた（読み替え）" });
   await step(1, async () => { await c.開く(); });
   await expected(async () => {
     expect.soft(await c.明細の行.count(), "明細の行の数").toBe(0);
