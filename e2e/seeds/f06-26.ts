@@ -29,7 +29,8 @@ import { Browser } from "@playwright/test";
 import { SHARED_ENV } from "../config/env";
 import { registerRestore } from "../lib/shared_restore";
 import { 本会員を作る } from "./f06-member";
-import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
+import { findTenantId } from "../pages/admin/tenant";
+import { 店名を読む } from "../lib/store_pick";
 import { グッズ商品を登録する } from "../pages/admin/f02_02_setup";
 import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 import {
@@ -138,9 +139,11 @@ defineSeed("S-F06-26-FGSHOPS", async ({ browser, notes, seed }) => {
     const 本店 = await 店舗登録を全部読む(page, 本店ID);
     const { 公開, 開店 } = await 店舗の公開と開店を読む(page);
     issue(`本店（店舗ID 1）の店舗登録画面: 公開「${公開 || "読めない"}」・開店「${開店 || "読めない"}」（項目 ${Object.keys(本店).length} 個）。本店の公開・開店は共有の設定なので書き換えない`);
-    const id = await ensureMarkedTenant(page, "A", issue);
+    // 店舗は作らない（依頼者 2026-11-15）。支店は使い回す E2E の店舗 5006（公開・開店の支店）で表す
+    const id = (await findTenantId(page, 店名を読む("5006"))) ?? "";
+    if (id !== "5006") throw new Error("使い回す店舗（店舗ID 5006）が店舗一覧に無い");
     notes.set("〔店舗ID-F0626-FG共有〕", id);
-    issue(`シード表の支店「FG0626支店」は、試験用の店舗を増やさない決まりにより、決まった印の試験用の支店「${印店名.A}」（店舗ID ${id}）で代えた（020・022〜025 は支店を使わない）`);
+    issue(`読み替え: シード表の支店「FG0626支店」は、店舗は作らない決まり（依頼者 2026-11-15）により、使い回す店舗「${店名を読む("5006")}」（店舗ID ${id}）で表した（020・022〜025 は支店を使わない）`);
   });
 });
 
