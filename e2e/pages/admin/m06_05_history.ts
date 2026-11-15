@@ -155,7 +155,7 @@ export class HistoryPage {
   async 行を読む(): Promise<履歴の行[]> {
     return this.page.locator('#result_list_main table tbody tr[id^="result_list_main__item--"]').evaluateAll((trs) => trs.map((tr) => {
       const id = tr.id.replace("result_list_main__item--", "");
-      const cell = (name: string) => (tr.querySelector(`#result_list_main__${name}--${id}`)?.textContent ?? "").replace(/\s+/g, " ").trim();
+      const cell = (name: string) => ((tr.querySelector(`#result_list_main__${name}--${id}`) as HTMLElement | null)?.innerText ?? "").replace(/\s+/g, " ").trim();
       return {
         履歴ID: id, 査定番号: cell("assessment_id"), 申込者: cell("applicant"), 商品コード: cell("product_code"), 商品名: cell("product_name"),
         基準価格: cell("standard_price"), 買取価格: cell("buy_price"), 買取店舗: cell("shop"), 作業者: cell("member"), 買取数: cell("buy_quantity"),

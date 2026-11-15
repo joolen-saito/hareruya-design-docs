@@ -6,6 +6,7 @@
  */
 import { BrowserContext, devices, expect, Locator, Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { 本店ECTOPの画面か } from "./f01_01_top";
 
 const T = 30_000;
 export const スマホ端末 = (() => {
@@ -54,6 +55,16 @@ export class IdentificationPage {
   async 申請完了画面か(): Promise<boolean> { return (await this.page.locator(".p-hareruya-identification-complete .c-hareruya-heading--lev1").count()) > 0; }
   get マイページか(): boolean { return /\/mypage\/?$/.test(this.path); }
   get 本店ECTOPか(): boolean { return /^\/(ja\/?)?$/.test(this.path); }
+  /** アドレスに加えて画面の中身でも確かめる版（遷移の確かめ用） */
+  async 本店ECTOPの画面か(): Promise<boolean> { return this.本店ECTOPか && (await 本店ECTOPの画面か(this.page)); }
+  /** マイページの画面か（アドレス＋見出し「マイページ」＋会員名の表示） */
+  async マイページの画面か(): Promise<boolean> {
+    return this.マイページか && (await this.page.locator("h1.c-hareruya-heading--lev1", { hasText: "マイページ" }).count()) > 0 && (await this.page.locator(".p-hareruya-mypage__barcode-name").count()) > 0;
+  }
+  /** オンライン本人確認のスタート画面か（アドレス＋見出し「オンライン本人確認」） */
+  async スタート画面の画面か(): Promise<boolean> {
+    return this.スタート画面か && (await this.page.locator(".p-hareruya-identification h1.c-hareruya-heading--lev1", { hasText: "オンライン本人確認" }).count()) > 0;
+  }
 
   async 開く(): Promise<void> { await this.goto(`${BASE_URL}/ja/mypage/identification`); }
   /** 画面のアドレスを直接開く（応答の状態を返す） */
@@ -95,6 +106,10 @@ export class IdentificationPage {
   get 撮影項目の見出し(): Promise<string[]> {
     return this.page.locator(".p-hareruya-identification-photograph__section-header h2").allInnerTexts().then((a) => a.map((t) => t.trim()));
   }
+  /** 撮影項目（顔写真・オモテ面・ウラ面・斜め）が並ぶ領域全体 */
+  get 撮影項目の領域(): Locator { return this.page.locator(".p-hareruya-identification-photograph__sections"); }
+  /** 撮影画面の本体（説明・撮影項目・同意・ボタンまで） */
+  get 撮影画面の本体(): Locator { return this.page.locator(".p-hareruya-identification-photograph"); }
   get 選んだ種類の入力(): Locator { return this.page.locator('input[name="identification_image[identification]"]'); }
   get 同意チェック(): Locator { return this.page.locator('input[name="identification_image[agree]"]'); }
   get 確定ボタン(): Locator { return this.page.locator(".submit-button-forward"); }
