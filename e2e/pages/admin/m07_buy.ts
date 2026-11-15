@@ -217,6 +217,15 @@ export class BuyListPage {
   /** ダウンロード▼を開く */
   async ダウンロードを開く(): Promise<void> { await this.ダウンロードのボタン().click({ timeout: OPEN }); }
 
+  /** 開いたままの「ダウンロード▼」の選択肢を閉じる（一覧の画面を撮るとき、選択肢が一覧の列を隠さないように）。閉じていれば何もしない */
+  async ダウンロードの選択肢を閉じる(): Promise<void> {
+    const menu = this.page.locator("#result_list__custom_csv_menu .dropdown-menu");
+    if (await menu.isVisible().catch(() => false)) {
+      await this.ダウンロードのボタン().click({ timeout: OPEN });
+      await expect(menu, "ダウンロードの選択肢が閉じる").toBeHidden({ timeout: OPEN });
+    }
+  }
+
   /**
    * ダウンロードの項目を押す。CSV はファイル、戻しリストPDFは別ウィンドウ（ポップアップ）を返す。
    * 警告のアラートは文を返し、出力が始まらない。

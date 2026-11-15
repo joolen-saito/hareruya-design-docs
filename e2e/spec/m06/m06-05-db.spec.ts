@@ -382,7 +382,7 @@ caseTest("IT-M06-05-031", async ({ page, step, expected }) => {
   await step(2, async () => { records = await h.CSVを取る("選択した商品履歴取得", 8_000); });
   await expected(async () => {
     expect.soft(records, "ダウンロードされない").toBeNull();
-    await expect.soft(h.上部のエラーの帯().first(), "管理画面上部にエラーが表示される").toBeVisible();
+    await expect.soft(h.上部のエラーの帯().filter({ hasText: "1つ以上の商品を選択してください" }).first(), "管理画面上部のエラー（「1つ以上の商品を選択してください」）").toBeVisible();
     expect.soft(new URL(page.url()).pathname, "移った先の画面（検索直後の買取商品履歴(検索結果)）").toMatch(/\/otcbuyorder\/history(\/page\/\d+)?$/);
     expect.soft((await h.行を読む()).length, "検索結果の履歴の件数（検索直後の3件）").toBe(3);
   });
