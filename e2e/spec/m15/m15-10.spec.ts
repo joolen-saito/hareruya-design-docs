@@ -6,6 +6,8 @@
 import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { CSVの内容を画面の枠に出す, CSVの枠を外す } from "../../lib/evidence_other";
 import { アーキタイプを探す } from "../../db/m15_10_archetype";
 import { csvの文面, アーキタイプCSV取込 } from "../../pages/admin/m15_10_archetype";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
@@ -22,13 +24,21 @@ async function login(page: Page, a = M1510_ADMIN): Promise<void> {
   await loginAdmin(page, a);
 }
 
-/** 手順 開始〜開始+2: 取込画面を開く・ファイルを選ぶ・アップロードを押す。アップロードへの応答のステータスを返す */
-async function 取り込む(page: Page, step: Step, ファイル名: string, 中身: Buffer, 開始 = 1): Promise<{ 応答: number; 文言: string }> {
+/** 取り込むファイルの中身（見出しの行と、各行の値。目に見えない空の欄は「（空）」）を、画面の上に枠で出す。アップロードの前に 取込ファイルの中身を外す で外す */
+async function 取込ファイルの中身を出す(page: Page, ファイル名: string, 中身: Buffer): Promise<void> {
+  const 全 = parseCsv(decodeCsvBytes(中身)).map((r) => r.map((c) => (c === "" ? "（空）" : c)));
+  const 見出し = 全[0] ?? [];
+  await CSVの内容を画面の枠に出す(page, [{ 題: `取り込むファイル「${ファイル名}」の中身（見出しの行と、各行の値。「（空）」＝値が入っていない欄）`, 行: [見出し, ...全.slice(1)] }]);
+}
+const 取込ファイルの中身を外す = (page: Page) => CSVの枠を外す(page);
+
+/** 手順 開始〜開始+2: 取込画面を開く・ファイルを選ぶ（取り込むファイルの中身を画像に出す）・アップロードを押す。アップロードへの応答のステータスを返す。前に＝アップロードを押す前に読むもの（取込前の状態の確かめ） */
+async function 取り込む(page: Page, step: Step, ファイル名: string, 中身: Buffer, 開始 = 1, 前に?: () => void | Promise<void>): Promise<{ 応答: number; 文言: string }> {
   const 画面 = new アーキタイプCSV取込(page);
   let 応答 = 0;
   await step(開始, async () => { await 画面.開く(); });
-  await step(開始 + 1, async () => { await 画面.ファイルを選ぶ(ファイル名, 中身); });
-  await step(開始 + 2, async () => { 応答 = await 画面.アップロードを押す(); });
+  await step(開始 + 1, async () => { await 画面.ファイルを選ぶ(ファイル名, 中身); await 取込ファイルの中身を出す(page, ファイル名, 中身); });
+  await step(開始 + 2, async () => { await 取込ファイルの中身を外す(page); await 前に?.(); 応答 = await 画面.アップロードを押す(); });
   return { 応答, 文言: await 画面.文言() };
 }
 const 登録完了 = (文言: string) => 文言.includes("CSVファイルをアップロードしました");
@@ -65,8 +75,9 @@ caseTest("IT-M15-10-003", async ({ page, step, expected }) => {
     const chooser = page.waitForEvent("filechooser", { timeout: 15_000 }).then(() => true).catch(() => false);
     await 画面.ファイル選択ボタン.click();
     開いた = await chooser;
+    note("OS 標準のファイル選択ウィンドウは、Playwright が受け取るため画面に出ず、画像にも写せない。そこで、ブラウザがファイル選択ウィンドウを開く要求（filechooser）が起きたことで確かめた");
   });
-  await expected(async () => { expect.soft(開いた, "ファイル選択ウィンドウが表示された").toBe(true); });
+  await expected(async () => { expect.soft(開いた, "ファイル選択ウィンドウを開く要求（filechooser）が起きた（OS のウィンドウそのものは Playwright が受け取るため写せない）").toBe(true); });
 });
 
 // ---- 新規登録・更新 ----
@@ -95,7 +106,11 @@ caseTest("IT-M15-10-006", async ({ page, notes, step, expected, db }) => {
   void db; void notes;
   await login(page); 値の注記();
   const n = 既存名["006"];
-  await 取り込む(page, step, "update-blank-006.csv", csvの文面([行(n.日, n.英)]));
+  note("取り込むファイルの2行目は、代表カード名・色が空（「（空）」）。取込前は非公開のアーキタイプ（シードで非公開で登録）。取込前の公開状態は、アップロードを押す前に DB で読んだ");
+  await 取り込む(page, step, "update-blank-006.csv", csvの文面([行(n.日, n.英)]), 1, () => {
+    const 取込前 = アーキタイプを探す(n.日, n.英, PIONEER);
+    expect.soft(取込前[0]?.公開状態, "取込前の公開状態（非公開）").toBe("非公開");
+  });
   let r: ReturnType<typeof アーキタイプを探す> = [];
   await step(4, async () => { r = アーキタイプを探す(n.日, n.英, PIONEER); });
   await expected(async () => {
@@ -116,10 +131,11 @@ caseTest("IT-M15-10-008", async ({ page, notes, step, expected, db }) => {
     元 = アーキタイプを探す(n.日, n.英, PIONEER);
   });
   await expected(async () => {
-    expect.soft(a.length, "日本語名だけが異なる行のアーキタイプの数").toBe(1);
-    expect.soft(b.length, "英語名だけが異なる行のアーキタイプの数").toBe(1);
-    expect.soft(c.length, "フォーマットだけが異なる行のアーキタイプの数").toBe(1);
-    expect.soft(元.map((x) => x.ID), "もとのアーキタイプ（増えない）").toEqual([notes.get("〔アーキタイプID-M1510-008〕")]);
+    // 行ごとに、確かめの場面で実際のキーで読み直す（帯に、その行の照会の条件と読み取った値が出る）
+    expect.soft(アーキタイプを探す(相違日, n.英, PIONEER).length, `日本語名だけが異なる行（日本語名 ${相違日}・英語名 ${n.英}・${PIONEER}）のアーキタイプの数`).toBe(1);
+    expect.soft(アーキタイプを探す(n.日, 印("Different EN"), PIONEER).length, `英語名だけが異なる行（日本語名 ${n.日}・英語名 ${印("Different EN")}・${PIONEER}）のアーキタイプの数`).toBe(1);
+    expect.soft(アーキタイプを探す(n.日, n.英, "Modern").length, `フォーマットだけが異なる行（日本語名 ${n.日}・英語名 ${n.英}・Modern）のアーキタイプの数`).toBe(1);
+    expect.soft(アーキタイプを探す(n.日, n.英, PIONEER).map((x) => x.ID), `もとのアーキタイプ（日本語名 ${n.日}・英語名 ${n.英}・${PIONEER}。増えない）`).toEqual([notes.get("〔アーキタイプID-M1510-008〕")]);
   });
 });
 
@@ -236,8 +252,8 @@ caseTest("IT-M15-10-029", async ({ page, step, expected }) => {
   const 画面 = new アーキタイプCSV取込(page);
   let 応答 = 0;
   await step(1, async () => { await 画面.開く(); });
-  await step(2, async () => { await 画面.ファイルを選ぶ("csrf-missing.csv", csvの文面([行(印("トークン欠落JP"), 印("Missing Token EN"))])); });
-  await step(3, async () => { await 画面.トークン欄().evaluate((e) => e.remove()); });
+  await step(2, async () => { const 中身 = csvの文面([行(印("トークン欠落JP"), 印("Missing Token EN"))]); await 画面.ファイルを選ぶ("csrf-missing.csv", 中身); await 取込ファイルの中身を出す(page, "csrf-missing.csv", 中身); });
+  await step(3, async () => { await 取込ファイルの中身を外す(page); await 画面.トークン欄().evaluate((e) => e.remove()); });
   await step(4, async () => { 応答 = await 画面.アップロードを押す(); });
   await expected(async () => { expect.soft(応答, "アップロードへの応答（HTTPステータス）").toBe(403); });
 });
@@ -247,8 +263,8 @@ caseTest("IT-M15-10-030", async ({ page, step, expected, db }) => {
   const 画面 = new アーキタイプCSV取込(page);
   const 日 = 印("トークン改ざんJP");
   await step(1, async () => { await 画面.開く(); });
-  await step(2, async () => { await 画面.ファイルを選ぶ("csrf-tamper.csv", csvの文面([行(日, 印("Tampered Token EN"))])); });
-  await step(3, async () => { await 画面.トークン欄().evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
+  await step(2, async () => { const 中身 = csvの文面([行(日, 印("Tampered Token EN"))]); await 画面.ファイルを選ぶ("csrf-tamper.csv", 中身); await 取込ファイルの中身を出す(page, "csrf-tamper.csv", 中身); });
+  await step(3, async () => { await 取込ファイルの中身を外す(page); await 画面.トークン欄().evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
   let 応答 = 0, 文言 = "";
   await step(4, async () => { 応答 = await 画面.アップロードを押す(); 文言 = await 画面.文言(); note(`アップロードへの応答 ${応答}、画面上部の表示: ${文言 || "なし"}`); });
   let n = -1;
@@ -263,17 +279,23 @@ caseTest("IT-M15-10-030", async ({ page, step, expected, db }) => {
 
 // ---- 機能間のつながり ----
 /** 連携のケース: 手順 開始: 取込画面を開く、開始+1: ファイルを選んでアップロードする */
-async function 連携で取り込む(page: Page, step: Step, ファイル名: string, 中身: Buffer, 開始: number): Promise<void> {
+async function 連携で取り込む(page: Page, step: Step, ファイル名: string, 中身: Buffer, 開始: number, capture: (label: string) => Promise<void>): Promise<void> {
   const 画面 = new アーキタイプCSV取込(page);
   await step(開始, async () => { await 画面.開く(); });
-  await step(開始 + 1, async () => { await 画面.ファイルを選ぶ(ファイル名, 中身); await 画面.アップロードを押す(); });
+  await step(開始 + 1, async () => {
+    await 画面.ファイルを選ぶ(ファイル名, 中身);
+    await 取込ファイルの中身を出す(page, ファイル名, 中身);
+    await capture(`${ファイル名} を選んだ画面（取り込むファイルの中身）`);
+    await 取込ファイルの中身を外す(page);
+    await 画面.アップロードを押す();
+  });
 }
 
-caseTest("IT-M15-10-034", async ({ page, step, expected }) => {
+caseTest("IT-M15-10-034", async ({ page, step, expected, capture }) => {
   note("名前（アーキタイプ名・フォーマット名）は、半角英数字だけの欄に合わせ、実行の印を末尾に付けた値で作った。管理者の権限は「システム管理者」");
   const 日 = 連携名("ArcM1510L001"), 形 = 連携名("FmtM1510L001");
   await step(1, async () => { await login(page, M1510L_ADMIN); });
-  await 連携で取り込む(page, step, "ArcM1510L001.csv", csvの文面([[日, 日, "", "", 形]]), 2);
+  await 連携で取り込む(page, step, "ArcM1510L001.csv", csvの文面([[日, 日, "", "", 形]]), 2, capture);
   let 完了 = false;
   await step(4, async () => { 完了 = 登録完了(await new アーキタイプCSV取込(page).文言()) && /\/archetype\/csv_import$/.test(new URL(page.url()).pathname); });
   const l = new デッキ一覧(page);
@@ -288,11 +310,11 @@ caseTest("IT-M15-10-034", async ({ page, step, expected }) => {
     expect.soft(選択肢.some((t) => t.includes(日) && t.includes(形)), `アーキタイプの選択肢に「${日}」とフォーマット名「${形}」の両方を含むものがある`).toBe(true);
   });
 });
-caseTest("IT-M15-10-035", async ({ page, step, expected }) => {
+caseTest("IT-M15-10-035", async ({ page, step, expected, capture }) => {
   note("名前（アーキタイプ名・フォーマット名）は、半角英数字だけの欄に合わせ、実行の印を末尾に付けた値で作った。管理者の権限は「システム管理者」");
   const 日 = 連携名("ArcM1510L002"), 形 = 連携名("FmtM1510L002");
   await step(1, async () => { await login(page, M1510L_ADMIN); });
-  await 連携で取り込む(page, step, "ArcM1510L002.csv", csvの文面([[日, 日, "", "青,白", 形]]), 2);
+  await 連携で取り込む(page, step, "ArcM1510L002.csv", csvの文面([[日, 日, "", "青,白", 形]]), 2, capture);
   let 完了 = false;
   await step(4, async () => { 完了 = 登録完了(await new アーキタイプCSV取込(page).文言()); });
   await step(5, async () => { await 一覧を開く(page); await page.waitForLoadState("load"); });
@@ -313,11 +335,11 @@ caseTest("IT-M15-10-035", async ({ page, step, expected }) => {
     expect.soft(行テキスト, "カラー「青/白」").toMatch(/(青\/白|白\/青)/);
   });
 });
-caseTest("IT-M15-10-036", async ({ page, step, expected }) => {
+caseTest("IT-M15-10-036", async ({ page, step, expected, capture }) => {
   note("名前（アーキタイプ名・フォーマット名）は、半角英数字だけの欄に合わせ、実行の印を末尾に付けた値で作った。管理者の権限は「システム管理者」");
   const 日 = 連携名("ArcM1510L003"), 形 = 連携名("FmtM1510L003");
   await step(1, async () => { await login(page, M1510L_ADMIN); });
-  await 連携で取り込む(page, step, "ArcM1510L003.csv", csvの文面([[日, 日, "", "青,白", 形]]), 2);
+  await 連携で取り込む(page, step, "ArcM1510L003.csv", csvの文面([[日, 日, "", "青,白", 形]]), 2, capture);
   let 完了 = false;
   await step(4, async () => { 完了 = 登録完了(await new アーキタイプCSV取込(page).文言()); });
   await step(5, async () => { await 一覧を開く(page); await page.waitForLoadState("load"); });
@@ -370,9 +392,9 @@ caseTest("IT-M15-10-040", async ({ page, step, expected, db }) => {
   const 一回目 = await 取り込む(page, step, "dpm1510-040-twice.csv", 中身);
   await step(4, async () => {
     expect(登録完了(一回目.文言), `1回目の取込で登録完了メッセージが表示された（${一回目.文言 || "なし"}）`).toBe(true);
-    await 画面.開く(); await 画面.ファイルを選ぶ("dpm1510-040-twice.csv", 中身);
+    await 画面.開く(); await 画面.ファイルを選ぶ("dpm1510-040-twice.csv", 中身); await 取込ファイルの中身を出す(page, "dpm1510-040-twice.csv", 中身);
   });
-  await step(5, async () => { await 画面.アップロードを押す(); });
+  await step(5, async () => { await 取込ファイルの中身を外す(page); await 画面.アップロードを押す(); });
   let r: ReturnType<typeof アーキタイプを探す> = [];
   await step(6, async () => { r = アーキタイプを探す(日, 英, PIONEER); });
   await expected(async () => { expect.soft(r.filter((x) => !x.削除済み).length, "削除されていないアーキタイプの数").toBe(1); });
