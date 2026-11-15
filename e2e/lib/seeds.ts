@@ -8,9 +8,21 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { getSeed, SeedRow } from "./catalog";
 import { Notes } from "./notes";
+import { giveUpError, recordSeedFailure, seedFailedInThisRun } from "./seed_give_up";
+import { pendingCount } from "./shared_restore";
+
+/** いま流しているケースのテストID（タイトルの「@IT-…」）。テストの外で呼ばれたら空 */
+function currentTestId(): string {
+  try {
+    const t = test.info();
+    return /@?(IT-[A-Z]\d{2}-\d{2}-\d{3})/.exec([t.title, ...(t.tags ?? [])].join(" "))?.[1] ?? t.title;
+  } catch {
+    return "";
+  }
+}
 
 export type SeedCtx = {
   browser: Browser;
@@ -75,8 +87,18 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
       notes.merge(sharedDone.get(id)!);
       continue;
     }
+    // 同じ回の中で一度作れなかったシードは作り直さず、すぐ同じ理由で落とす（lib/seed_give_up.ts）
+    const failed = seedFailedInThisRun(id);
+    if (failed) throw giveUpError(id, failed);
     const before = new Set(notes.entries().map(([k]) => k));
-    await registry.get(id)!.build({ browser, seed, notes });
+    const restoresBefore = pendingCount();
+    try {
+      await registry.get(id)!.build({ browser, seed, notes });
+    } catch (e) {
+      recordSeedFailure(id, currentTestId(), e);
+      throw e;
+    }
+    const restores = pendingCount() > restoresBefore; // 元に戻すことを登録したシードは使い回さない（ケースの終わりに戻るため）
     const added = notes.entries().filter(([k]) => !before.has(k));
     // シード表が「控える」と書いた呼び名を、作り方が実際に控えたか／シード表に無い呼び名を勝手に控えていないか
     // 〔カードID-M1209-…〕のように「…」を含む呼び名は、呼び名の書き方を説明する例示で、控える番号ではない
@@ -87,7 +109,7 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
     for (const [l] of added) {
       if (!promised.includes(l)) throw new Error(`${id} の作り方が、シード表に無い呼び名 ${l} を控えた`);
     }
-    if (shared) sharedDone.set(id, added);
+    if (shared && !restores) sharedDone.set(id, added);
   }
   return usedIds;
 }
@@ -107,7 +129,39 @@ const deleteOk: Set<string> = (() => {
 
 /** ケースが使うシード（依存先を含む）に、データを消す作り方のものがあるか。共有環境では、そのケースを実行しない（消してよいと仕分けたものは除く） */
 export function destructiveSeeds(seedIds: string[]): string[] {
-  return order(seedIds).filter((id) => /削除|消す|消して|0件にする/.test(getSeed(id).投入方法) && !deleteOk.has(id));
+  const ok = listFile("shared_ok_seeds.tsv"); // 手元だけ（栗野）: 作り方を読んで消さないと確かめたシード
+  return order(seedIds).filter((id) => /削除|消す|消して|0件にする/.test(getSeed(id).投入方法) && !deleteOk.has(id) && !ok.has(id));
+}
+
+// ---- 手元だけ（栗野・git に入れない）: 共有の設定を書き換えるシードを開発環境で流さない守り ----
+const listCache = new Map<string, Set<string>>();
+function listFile(name: string): Set<string> {
+  let set = listCache.get(name);
+  if (!set) {
+    set = new Set();
+    const f = path.resolve(__dirname, "..", "config", name);
+    if (fs.existsSync(f)) {
+      for (const line of fs.readFileSync(f, "utf8").split("\n")) {
+        const id = line.split("\t")[0].trim();
+        if (id.startsWith("S-")) set.add(id);
+      }
+    }
+    listCache.set(name, set);
+  }
+  return set;
+}
+
+/** ケースが使うシードに、共有の設定を書き換えるもの（投入方法に「≪共有の設定≫」）があるか。共有環境では流さない */
+export function sharedSettingSeeds(seedIds: string[]): string[] {
+  const checkOnly = listFile("parallel_ok_seeds.tsv");
+  const ok = listFile("shared_ok_seeds.tsv");
+  return order(seedIds).filter((id) => {
+    const m = getSeed(id).投入方法;
+    if (!m.includes("≪共有の設定≫")) return false;
+    if (checkOnly.has(id) || ok.has(id)) return false;
+    const note = m.slice(m.indexOf("≪共有の設定≫"));
+    return !(note.includes("設定済みの値を使う") && !/戻す|手元の環境で行う|削除/.test(note));
+  });
 }
 
 // ---- シードだけを作る実行（spec/seed_only.spec.ts）が使う入口 ----
