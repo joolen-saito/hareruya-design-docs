@@ -33,12 +33,13 @@ async function 本文(dl: import("@playwright/test").Download): Promise<string> 
   return decodeCsvBytes(Buffer.concat(chunks));
 }
 /** 選択したデッキのCSVを出力してダウンロードする */
-async function 出力する(page: Page, l: デッキ一覧, 枠に出す = false): Promise<{ 本文: string; ファイル名: string; 応答: { disposition: string; type: string } }> {
+async function 出力する(page: Page, l: デッキ一覧, 枠に出す = false, 応答の頭書きも出す = false): Promise<{ 本文: string; ファイル名: string; 応答: { disposition: string; type: string } }> {
   const [dl, res] = await Promise.all([page.waitForEvent("download", { timeout: 60_000 }), page.waitForResponse((r) => r.url().includes("/deck/csv_export"), { timeout: 60_000 }), l.CSV出力.click()]);
   const h = res.headers();
   const 中 = await 本文(dl);
   // 読んだCSV（ファイル名・見出し・全データ行）を画面の枠に書き出して残す。続く期待結果の確かめはこの枠の要素で行い、赤枠がCSVの値に付く
-  if (枠に出す) await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${dl.suggestedFilename()}`, 行: parseCsv(中) }]);
+  const 頭書き = 応答の頭書きも出す ? `　応答の Content-Disposition：${h["content-disposition"] ?? "なし"}　Content-Type：${h["content-type"] ?? "なし"}` : "";
+  if (枠に出す) await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${dl.suggestedFilename()}${頭書き}`, 行: parseCsv(中) }]);
   return { 本文: 中, ファイル名: dl.suggestedFilename(), 応答: { disposition: h["content-disposition"] ?? "", type: h["content-type"] ?? "" } };
 }
 /** CSVの枠の、データ行（見出し行を除く）のうち、そのデッキIDを値に持つセルのある行 */
@@ -151,13 +152,13 @@ caseTest("IT-M15-02-013", async ({ page, notes, step, expected }) => {
   let 前 = "", 後 = "";
   let r = { 本文: "", ファイル名: "", 応答: { disposition: "", type: "" } };
   await step(3, async () => { 前 = 日時(new Date()); note(`出力直前の日時（この環境の時計・日本時間）: ${前}`); });
-  await step(4, async () => { await l!.選択(id).check(); r = await 出力する(page, l!, true); });
+  await step(4, async () => { await l!.選択(id).check(); r = await 出力する(page, l!, true, true); });
   await step(5, async () => { 後 = 日時(new Date()); note(`出力完了時の日時（日本時間）: ${後}`); });
   await step(6, async () => { note(`応答の Content-Disposition: ${r.応答.disposition} ／ ダウンロードしたファイル名: ${r.ファイル名}`); });
   await expected(async () => {
-    expect.soft(r.応答.disposition, "Content-Disposition").toContain("attachment");
     const m = /^deck_(\d{14})\.csv$/.exec(r.ファイル名);
-    await expect.soft(CSVの枠の題(page, 0), `ダウンロードしたファイル名「${r.ファイル名}」が deck_YYYYMMDDHHmmss.csv の形`).toHaveText(/^ファイル名：deck_\d{14}\.csv（/);
+    await expect.soft(CSVの枠の題(page, 0), `Content-Disposition が attachment（応答の見出しの値：${r.応答.disposition}）`).toContainText(/応答の Content-Disposition：attachment/);
+    await expect.soft(CSVの枠の題(page, 0), `ダウンロードしたファイル名「${r.ファイル名}」が deck_YYYYMMDDHHmmss.csv の形`).toHaveText(/^ファイル名：deck_\d{14}\.csv　応答の/);
     expect.soft(!!m && m[1] >= 前 && m[1] <= 後, `ファイル名の日時が手順3（${前}）から手順5（${後}）の間`).toBe(true);
   });
 });
@@ -183,10 +184,14 @@ caseTest("IT-M15-02-018", async ({ page, notes, step, expected }) => {
   let 前 = "";
   await step(1, async () => { l = await 検索(page, [id]); });
   await step(2, async () => { 前 = await 画面の文言(page); });
-  await step(3, async () => { await l!.選択(id).check(); await 出力する(page, l!); });
+  let r = { 本文: "", ファイル名: "", 応答: { disposition: "", type: "" } };
+  await step(3, async () => { await l!.選択(id).check(); r = await 出力する(page, l!, true, true); });
   let 後 = "";
   await step(4, async () => { await page.waitForTimeout(1_500); 後 = await 画面の文言(page); });
   await expected(async () => {
+    // 正本の「CSVファイルだけが返され」: CSVがダウンロードされ（ファイル名・応答の種類）、画面は移らずメッセージが加わらない
+    await expect.soft(CSVの枠の題(page, 0), `CSVファイルがダウンロードされた（ファイル名：${r.ファイル名}。Content-Disposition：${r.応答.disposition}。Content-Type：${r.応答.type}）`).toHaveText(/^ファイル名：.+\.csv　応答の Content-Disposition：attachment/);
+    expect.soft(r.応答.type, `返されたのはCSVファイル（Content-Type：${r.応答.type}）`).toMatch(/csv/i);
     expect.soft(await page.locator(".alert-success").count(), "成功メッセージ（緑の帯）の数").toBe(0);
     expect.soft(後, "管理画面上部のメッセージ（操作前から変わらない）").toBe(前);
   });
