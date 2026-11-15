@@ -23,6 +23,7 @@
  *   E2E_ANNOTATE=0              確かめた所の赤い枠・文字を書かず、撮る前に画面を整えもしない（lib/annotate.ts。既定は書く）
  */
 import { Page, TestInfo } from "@playwright/test";
+import { 見えている範囲で撮るか } from "./shot_scope";
 import { finishShot, installDialogHook, prepareShot, Prepared, resetForCase, takeMarks } from "./annotate";
 
 const MODE = (process.env.E2E_EVIDENCE || "full").toLowerCase();
@@ -85,7 +86,7 @@ export class EvidenceCamera {
           await this.info.attach(`${name}:撮れなかった`, { body: "画面が応答しない（ブラウザの確認ダイアログが開いている など）", contentType: "text/plain" }).catch(() => {});
           continue;
         }
-        let full = MODE === "full" && height <= MAX_HEIGHT;
+        let full = MODE === "full" && height <= MAX_HEIGHT && !見えている範囲で撮るか(p);
         // 撮る直前に画面を整え（デバッグの表示・開いたままの検索パネルを隠す、固定の表示を外す）、撮ったら必ず戻して印を書く
         let pr: Prepared | undefined;
         let shot = false;
