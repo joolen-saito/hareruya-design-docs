@@ -76,10 +76,12 @@ caseTest("IT-M06-01-003", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.open(); });
   await step(2, async () => { await 全期間で検索する(list); });
   await expected(async () => {
-    expect.soft(await list.買取店舗の選択を読む(), "検索条件に選択された買取店舗").toBe(STORE_A.店名);
+    const 選んだ店 = await list.買取店舗の選択を読む();
+    expect.soft(選んだ店, "検索条件に選択された買取店舗").toBe(STORE_A.店名);
     const rows = await list.行を順に読む(読む上限ページ, [id]);
     expect.soft(rows.map((r) => r.査定ID), "一覧に表示された買取店舗Aの査定ID").toContain(id);
-    expect.soft(rows.filter((r) => r.買取店舗 !== STORE_A.店名).map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗A以外の買取情報（表示されない）").toEqual([]);
+    // 一覧の行（画面）の買取店舗を、画面の選択欄で選ばれた店舗（上で買取店舗Aと確かめた）と比べる
+    expect.soft(rows.filter((r) => r.買取店舗 !== 選んだ店).map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗A以外の買取情報（表示されない）").toEqual([]);
   });
   note(検索対象の注記);
 });
@@ -107,7 +109,7 @@ caseTest("IT-M06-01-005", async ({ page, step, expected }) => {
   const list = new OtcListPage(page);
   await step(1, async () => { await list.open(); });
   await step(2, async () => { await list.買取店舗を選ぶ(STORE_B.店名); await list.日時を空にする(); await list.検索する(); });
-  await step(3, async () => { await list.open(); });
+  await step(3, async () => { await list.メニューから開き直す(); });
   await expected(async () => {
     expect.soft(await list.買取店舗の選択を読む(), "検索条件の買取店舗（デフォルト検索表示店舗の買取店舗A。直近に選んだ買取店舗Bではない）").toBe(STORE_A.店名);
   });
@@ -170,9 +172,12 @@ caseTest("IT-M06-01-019", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.open(); });
   await step(2, async () => { await list.買取店舗を選ぶ(STORE_B.店名); await 全期間で検索する(list); });
   await expected(async () => {
+    const 選んだ店 = await list.買取店舗の選択を読む();
+    expect.soft(選んだ店, "検索条件に選択された買取店舗").toBe(STORE_B.店名);
     const rows = await list.行を順に読む(読む上限ページ, [id]);
     expect.soft(rows.map((r) => r.査定ID), "一覧に表示された買取店舗Bの査定ID").toContain(id);
-    expect.soft(rows.filter((r) => r.買取店舗 !== STORE_B.店名).map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗B以外の買取情報（表示されない）").toEqual([]);
+    // 一覧の行（画面）の買取店舗を、画面の選択欄で選ばれた店舗（上で買取店舗Bと確かめた）と比べる
+    expect.soft(rows.filter((r) => r.買取店舗 !== 選んだ店).map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗B以外の買取情報（表示されない）").toEqual([]);
   });
   note(検索対象の注記);
 });
