@@ -9,6 +9,7 @@ import { 会員, 会員の住所, 会員の選手 } from "../../db/f06_01";
 import { EntryPage, 入力値 } from "../../pages/front/f06_01_entry";
 import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { mailOf, 仮会員機能を戻す } from "../../seeds/f06-01";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -158,7 +159,7 @@ caseTest("IT-F06-01-029", async ({ page, step, expected }) => {
   await step(3, async () => { await e.同意する(); });
   await step(4, async () => { await e.押して遷移する(e.パンくずホーム); });
   await expected(async () => {
-    expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/);
+    expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
   });
 });
 
@@ -462,7 +463,7 @@ caseTest("IT-F06-01-047", async ({ page, browser, step, expected }) => {
     const e = new EntryPage(page);
     await step(1, async () => { await 完了まで(e, "it-f0601-jp-047"); });
     await step(2, async () => { await e.押して遷移する(e.パンくずホーム); });
-    await expected(async () => { expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+    await expected(async () => { expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
   } finally { await 戻す(browser); }
 });
 
@@ -472,7 +473,7 @@ caseTest("IT-F06-01-048", async ({ page, browser, step, expected }) => {
     const e = new EntryPage(page);
     await step(1, async () => { await 完了まで(e, "it-f0601-jp-048"); });
     await step(2, async () => { await e.押して遷移する(page.getByRole("link", { name: /ホームへ戻る/ })); });
-    await expected(async () => { expect.soft(e.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+    await expected(async () => { expect.soft(e.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
   } finally { await 戻す(browser); }
 });
 

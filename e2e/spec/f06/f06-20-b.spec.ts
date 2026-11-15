@@ -15,6 +15,7 @@ import { 住所リンクを押す, 配送先編集の値 } from "../../pages/adm
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { DeliveryPage } from "../../pages/front/f06_20_delivery";
 import { mailOf, PC_ADMIN, PC_PW, PW } from "../../seeds/f06-20-b";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -78,7 +79,7 @@ caseTest("IT-F06-20-003", async ({ page, step, expected }) => {
   const d = await ログイン(page, "f06-20-003");
   await step(1, async () => { await d.一覧を開く(); });
   await step(2, async () => { await d.押して遷移する(d.パンくずのホーム); });
-  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(d.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 caseTest("IT-F06-20-004", async ({ page, step, expected }) => {
@@ -141,7 +142,7 @@ caseTest("IT-F06-20-011", async ({ page, notes, step, expected }) => {
   const d = await ログイン(page, "f06-20-011");
   await step(1, async () => { await d.編集を開く(notes.get("〔配送先ID-F0620-011〕")); });
   await step(2, async () => { await d.押して遷移する(d.パンくずのホーム); });
-  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(d.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 // ---------------------------------------------------------------- 新規入力画面の項目

@@ -220,3 +220,8 @@ export class F0101TopPage {
     return (await this.page.locator(".p-hareruya-product-card__name-text", { hasText: 商品名 }).count()) === 0;
   }
 }
+
+/** 本店ECTOPの画面か（トップだけが持つ body の印 front_page）。遷移の確かめで、アドレスだけでなく画面の中身も見るために使う */
+export async function 本店ECTOPの画面か(page: Page): Promise<boolean> {
+  return (await page.locator("body.front_page").count()) > 0 && (await page.locator("header a.p-hareruya-header__logo-link").count()) > 0;
+}

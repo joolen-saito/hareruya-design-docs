@@ -11,6 +11,7 @@ import { available } from "../../lib/db";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { ContactFormPage } from "../../pages/front/f06_22_contact_form";
 import { 件名を戻す, mailOf, PW_A, 店10の表示 } from "../../seeds/f06-22-b";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -283,7 +284,7 @@ caseTest("IT-F06-22-047", async ({ page, step, expected }) => {
   await step(4, async () => { if (await c.完了画面である()) await c.押して遷移する(c.完了画面のトップへ戻る); });
   await expected(async () => {
     expect.soft(送れた, "確認画面へ進んだ").toBe(true);
-    expect.soft(c.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/);
+    expect.soft(c.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(c.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
   });
 });
 

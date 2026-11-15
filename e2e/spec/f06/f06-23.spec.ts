@@ -6,6 +6,7 @@
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { ContactHistoryPage, 言語 } from "../../pages/front/f06_23_contact_history";
 import { mailOf } from "../../seeds/f06-23";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const 会員 = (区分: string, 文字: string, n: string) => ({ メール: mailOf(`f0623_member_${区分}-${n}`), PW: `F0623Pass${文字}${n}` });
 
@@ -31,7 +32,7 @@ caseTest("IT-F06-23-003", async ({ page, step, expected }) => {
   await h.ログインする(m.メール, m.PW);
   await step(1, async () => { await h.開く(); });
   await step(2, async () => { await h.押して遷移する(h.パンくずホーム); });
-  await expected(async () => { expect.soft(h.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(h.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(h.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-23-004", async ({ page, step, expected }) => {
   const h = new ContactHistoryPage(page);
