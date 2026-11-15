@@ -65,6 +65,11 @@ export class ContactDetailPage extends ContactHistoryPage {
   /** 画面の本文（ヘッダー・フッターを含む、見えている文） */
   async 画面の文(): Promise<string> { return 整える(await this.page.locator("body").innerText()); }
 
+  /** 現在表示中ページの要素に、画面の読み込みごとに消える印を付ける（読み込み直しが起きれば印が消える） */
+  async 読み込みの印を付ける(印: string): Promise<void> {
+    await this.パンくず現在地.evaluate((el, v) => el.setAttribute("data-e2e-load-mark", v), 印);
+  }
+
   /** パンくずの現在表示中ページを押す。アドレスが変わったかを返す */
   async 現在地を押す(): Promise<boolean> {
     const before = this.page.url();
@@ -74,6 +79,9 @@ export class ContactDetailPage extends ContactHistoryPage {
     await this.page.waitForLoadState("load");
     return this.page.url() !== before;
   }
+
+  /** エラーページ（404 Page Not Found・見つからない旨の文）の表示 */
+  get エラーページの表示(): Locator { return this.page.getByText(/Page Not Found|お探しのページが見つかりません|Not Found|システムエラー/i); }
 
   /** 画面に出ているインラインのエラー・警告、フラッシュ、トースト（見えているものの文） */
   async エラーや通知の表示(): Promise<string[]> {

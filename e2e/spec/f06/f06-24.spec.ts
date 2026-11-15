@@ -49,12 +49,18 @@ caseTest("IT-F06-24-004", async ({ page, notes, step, expected }) => {
   await 詳細を開く(h, step, 番号);
   let 前 = "";
   let 動いた = true;
+  const 印 = `load-${Date.now()}`;
   await step(3, async () => {
     前 = page.url();
     await expect(h.パンくず現在地, "パンくずリストの現在表示中ページ").toContainText(番号);
+    await h.読み込みの印を付ける(印);
     動いた = await h.現在地を押す();
   });
   await expected(async () => {
+    note("画面遷移が起きないことは、押す前に現在表示中ページの要素へ付けた印が押したあとも同じ要素に残っている（画面の読み込み直しが起きていない）こと、アドレスが同じこと、現在表示中ページがリンクでない見出し（h1）であることで確かめた");
+    await expect.soft(h.パンくず現在地, "現在表示中ページの要素が押す前と同じまま（画面の読み込み直しが起きていない）").toHaveAttribute("data-e2e-load-mark", 印);
+    await expect.soft(h.パンくず現在地, "現在表示中ページはリンク（a）でない見出し（h1）").toHaveJSProperty("tagName", "H1");
+    expect.soft(await h.現在地がリンクか(), "現在表示中ページが押下可能なリンクになっている").toBe(false);
     expect.soft(動いた, "現在表示中ページを押して画面遷移が起きない").toBe(false);
     expect.soft(page.url(), "押したあとのアドレス（押す前と同じ）").toBe(前);
     expect.soft(await h.詳細画面である(), "お問い合わせ履歴詳細画面に留まる").toBe(true);

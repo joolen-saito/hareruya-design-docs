@@ -92,6 +92,8 @@ export class EventSearchPage {
     const hrefs = await this.page.locator("a.p-hareruya-event-card__link").evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? ""));
     return hrefs.map((h) => /\/events\/(\d+)\/detail/.exec(h)?.[1] ?? h);
   }
+  /** 検索結果の日程の行（カード） */
+  get 結果の行(): Locator { return this.page.locator("a.p-hareruya-event-card__link"); }
   async 総件数の文字(): Promise<string> { return ((await this.page.locator(".p-hareruya-event-list__result-count").first().textContent()) ?? "").trim(); }
   get 結果なしの表示(): Locator { return this.page.locator(".p-hareruya-event-list__result-none"); }
 }
