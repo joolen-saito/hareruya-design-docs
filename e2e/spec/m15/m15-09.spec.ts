@@ -827,8 +827,10 @@ caseTest("IT-M15-09-054", async ({ page, notes, step, expected }) => {
   const l = new アーキタイプ一覧(page);
   await step(1, async () => {
     await l.開く();
-    await l.名前で検索する(id);
-    note(`アーキタイプ管理の検索の欄は「アーキタイプ名」だけ（IDの欄は無い）。その欄に ID ${id} を入れて「検索する」を押した`);
+    const 名 = アーキタイプの保存内容(id)?.名日 ?? "";
+    if (!名) throw new Error(`アーキタイプ ID ${id} の名前をDBから読めない`);
+    await l.名前で検索する(名);
+    note(`読み替え: 正本は「ID ${id} を検索する」だが、アーキタイプ管理の検索の欄は「アーキタイプ名」だけでIDの欄は無い。そこでシードの名前「${名}」を入れて「検索する」を押し、ID ${id} の行を探して登録デッキ数を見る`);
   });
   let 行: { ID: string; 登録デッキ数: string }[] = [];
   await step(2, async () => { 行 = await l.行(); note(`検索結果の行: ${行.length ? 行.map((x) => `ID ${x.ID}（登録デッキ数 ${x.登録デッキ数}）`).join(" / ") : "なし"}`); });
