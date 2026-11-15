@@ -170,4 +170,13 @@ export class HistoryPage {
     const [file] = await Promise.all([this.page.waitForEvent("download", { timeout: 120_000 }), item.click({ timeout: OPEN })]);
     return file;
   }
+
+  /** 開いたままの「CSVダウンロード」の選択肢を閉じる（CSVの内容を載せた画面を撮るとき、選択肢が隠さないように）。閉じていれば何もしない */
+  async CSVダウンロードの選択肢を閉じる(): Promise<void> {
+    const item = this.page.getByRole("button", { name: "選択した商品履歴取得", exact: true });
+    if (await item.isVisible().catch(() => false)) {
+      await this.page.getByRole("button", { name: "CSVダウンロード", exact: true }).click({ timeout: OPEN });
+      await expect(item, "CSVダウンロードの選択肢が閉じる").toBeHidden({ timeout: OPEN });
+    }
+  }
 }

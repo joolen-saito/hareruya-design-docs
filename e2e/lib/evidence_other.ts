@@ -299,6 +299,11 @@ export function CSVの枠のデータ行(p: Page, 表の番号: number): import(
   return p.locator(`${CSV枠} [data-csv-table="${表の番号}"] tr[data-csv-row]`);
 }
 
+/** 読んだCSV（見出しと、見出し→値の組の行）を、見出し行を先頭にした表（CSVの内容を画面の枠に出すの行）にする */
+export function CSVの全行(csv: { 見出し: string[]; 行: Record<string, string>[] }): string[][] {
+  return [csv.見出し, ...csv.行.map((r) => csv.見出し.map((k) => r[k] ?? ""))];
+}
+
 /**
  * DB で読み取った値（照会の説明と、項目ごとの値）を、画面の上に「注記の枠」として載せて撮り、すぐ外す（足した部品）。
  * アプリの画面ではない（試験が DB から読み取った値）ことを枠の見出しに明記する。画面の他の要素・値は変えない。
@@ -377,4 +382,14 @@ export async function ページから読み取った値を撮る(p: Page, 見出
   } finally {
     await p.evaluate(() => document.getElementById("e2e-page-note")?.remove()).catch(() => undefined);
   }
+}
+
+/**
+ * CSVの枠の、「検索列が検索値」の行（全行は見出し行を先頭にした読んだCSV）の列のセル。該当の行が無ければ、無い行を指して確かめが落ちる。
+ * 同じ値の行が複数あるときは先頭の行
+ */
+export function CSVの枠の行のセル(p: Page, 表の番号: number, 全行: string[][], 検索列: string, 検索値: string, 列名: string): import("@playwright/test").Locator {
+  const ci = (全行[0] ?? []).indexOf(検索列);
+  const i = 全行.slice(1).findIndex((r) => ci >= 0 && r[ci] === 検索値);
+  return CSVの枠のセル(p, 表の番号, i, 列名);
 }

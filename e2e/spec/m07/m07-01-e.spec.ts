@@ -13,7 +13,7 @@ import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { CSVを読む, 戻しリストを読む } from "../../pages/admin/m07_buy";
 import { M0701ListPage } from "../../pages/admin/m07_01_list";
-import { CSVを表で見せる } from "../../pages/admin/m07_01_return_config";
+import { CSVの全行, CSVの内容を画面の枠に出す, CSVの枠の列 } from "../../lib/evidence_other";
 import { M0701_ADMIN } from "../../seeds/m07-01";
 import { 注文者名 } from "../../seeds/m07-01-b";
 import { 品065, 商品名065, 控え065, 棚065, 組の商品名, 順の品, 並びの前提 } from "../../seeds/m07-01-e";
@@ -26,7 +26,21 @@ async function 始める(page: Page): Promise<M0701ListPage> {
 }
 
 type 出力 = "戻しリストCSV" | "戻しリストPDF";
-type 読んだもの = { 商品名: string[] };
+type 読んだもの = { 商品名: string[]; CSVの枠: boolean };
+
+const 正規 = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * 行の商品名の並びを確かめる。戻しリストCSVは、ダウンロードしたCSVを画面の枠に出してあるので、その枠の商品名の列で確かめる（赤枠がCSVの値に付く）。戻しリストPDFは読んだ行で確かめる。
+ * 名前を与えると、その名前の行だけを取り出した並びで確かめる
+ */
+async function 商品名の並びを確かめる(page: Page, r: 読んだもの, 説明: string, 期待: string[], 取り出す?: string[]): Promise<void> {
+  if (r.CSVの枠) {
+    const 列 = CSVの枠の列(page, 0, "商品名");
+    await expect.soft(取り出す ? 列.filter({ hasText: new RegExp(`^(${取り出す.map(正規).join("|")})$`) }) : 列, 説明).toHaveText(期待);
+  } else {
+    expect.soft(取り出す ? r.商品名.filter((x) => 取り出す.includes(x)) : r.商品名, 説明).toEqual(期待);
+  }
+}
 
 /** 手順1〜5（一覧を開く → 注文者名で検索 → 買取にチェック → ダウンロード▼の出力 → 中身を読む）。読んだ行の商品名を返す */
 async function 出力して読む(ctx: CaseCtx, 番号のラベル: string, 姓の正本: string, 項目: 出力): Promise<読んだもの> {
@@ -35,7 +49,7 @@ async function 出力して読む(ctx: CaseCtx, 番号のラベル: string, 姓�
   const 番号 = notes.get(番号のラベル);
   let file: Awaited<ReturnType<M0701ListPage["ダウンロードを押す"]>>["file"] = null;
   let popup: Page | null = null;
-  const r: 読んだもの = { 商品名: [] };
+  const r: 読んだもの = { 商品名: [], CSVの枠: 項目 === "戻しリストCSV" };
   await step(1, async () => { await l.open(); });
   await step(2, async () => {
     await l.注文者名を入れる(注文者名(姓の正本));
@@ -54,7 +68,8 @@ async function 出力して読む(ctx: CaseCtx, 番号のラベル: string, 姓�
     if (項目 === "戻しリストCSV") {
       const csv = await CSVを読む(file!);
       r.商品名 = csv.行.map((x) => x["商品名"] ?? "");
-      await CSVを表で見せる(page, `ダウンロードした戻しリストCSV（買取番号 ${番号}）`, csv.見出し, csv.行);
+      await l.ダウンロードの選択肢を閉じる();
+      await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${file!.suggestedFilename()}（買取番号 ${番号}）`, 行: CSVの全行(csv) }]);
     } else {
       const pdf = await 戻しリストを読む(popup!);
       r.商品名 = pdf.行.map((x) => x.商品名);
@@ -77,7 +92,7 @@ function 二品の順(n: string, 姓の正本: string, 項目: 出力, 決める
       note(`商品名は正本の値に実行の印を付けた値（X=${X}、Y=${Y}）。並びを決める段は${決める段}（シード表の値。前の段は2品で同じ、後ろの段は逆にしてある）`);
       const 媒体 = 項目 === "戻しリストCSV" ? "ダウンロードしたCSV" : "表示された戻しリスト";
       expect.soft(r.商品名.length, `${媒体}の行の数（買取の実在庫2件）`).toBe(2);
-      expect.soft(r.商品名, `${媒体}の行の商品名の並び（「${組の商品名(n, "X")}」の行 → 「${組の商品名(n, "Y")}」の行）`).toEqual([X, Y]);
+      await 商品名の並びを確かめる(ctx.page, r, `${媒体}の行の商品名の並び（「${組の商品名(n, "X")}」の行 → 「${組の商品名(n, "Y")}」の行）`, [X, Y]);
     });
   };
 }
@@ -99,9 +114,10 @@ caseTest("IT-M07-01-112", async (ctx) => {
   const r = await 出力して読む(ctx, "〔買取番号-M0701-112〕", "戻組合せ寅", "戻しリストCSV");
   await ctx.expected(async () => {
     note(`商品名は正本の値に実行の印を付けた値（X=${X}、Y=${Y}）。2品は並び順を決める段（金額閾値・棚番号・言語・状態・Foil・略称タグ・レアリティ・色・カード番号・英語名）がすべて同じ`);
-    expect.soft(r.商品名.filter((x) => x === X).length, `CSVの商品名「${組の商品名("112", "X")}」の行の数`).toBe(1);
-    expect.soft(r.商品名.filter((x) => x === Y).length, `CSVの商品名「${組の商品名("112", "Y")}」の行の数`).toBe(1);
-    expect.soft(r.商品名.length, "CSVの行の数（買取の実在庫2件だけ）").toBe(2);
+    const 列 = CSVの枠の列(ctx.page, 0, "商品名");
+    await expect.soft(列.filter({ hasText: new RegExp(`^${正規(X)}$`) }), `CSVの商品名「${組の商品名("112", "X")}」の行の数`).toHaveCount(1);
+    await expect.soft(列.filter({ hasText: new RegExp(`^${正規(Y)}$`) }), `CSVの商品名「${組の商品名("112", "Y")}」の行の数`).toHaveCount(1);
+    await expect.soft(列, "CSVの行の数（買取の実在庫2件だけ）").toHaveCount(2);
   });
 });
 
@@ -146,25 +162,25 @@ caseTest("IT-M07-01-065", async (ctx) => {
       : `${商品名065(p.枝)}（基準価格${p.基準価格}・棚${棚065[p.棚].名称}・${p.言語}・${p.状態}・${p.札.Foil ? "Foil" : "非Foil"}・${p.タグ}・${p.札.レア}・${p.札.色}・番号${p.札.番号}・英語名${p.札.英名}）`);
     note(`期待の並び（設計書の規則で組み立てた。商品名は実行の印つき）: ${並べた.map((p, i) => `${i + 1}. ${説明(p)}`).join(" ／ ")}`);
     note(`並びに使ったマスタの値（シードが画面で読んだもの）: 棚 ${棚065.A1.名称}=${前.棚.A1}・${棚065.A2.名称}=${前.棚.A2}／略称タグの並び順 TAG-A=${前.タグ["TAG-A"].並び順}（アルファベット順）・TAG-C=${前.タグ["TAG-C"].並び順}（コレクター番号順）・TAG-Z（${前.タグ["TAG-Z"].名称}）=${前.タグ["TAG-Z"].並び順}／色順 赤=${前.色.赤}・青=${前.色.青}。「略称タグ（昇順）」は略称タグの並び順の昇順と読んだ`);
-    expect.soft(r.商品名.length, "CSVの行の数（実在庫14件）").toBe(14);
-    expect.soft(r.商品名, "CSVの行の商品名の並び（金額閾値の昇順・サプライ最後、閾値の中は棚番・言語・状態・Foil・略称タグ・レアリティ・色・タグ設定に応じた番号または英語名の順）").toEqual(並べた.map((p) => 名(p.枝)));
+    await expect.soft(CSVの枠の列(ctx.page, 0, "商品名"), "CSVの行の数（実在庫14件）").toHaveCount(14);
+    await 商品名の並びを確かめる(ctx.page, r, "CSVの行の商品名の並び（金額閾値の昇順・サプライ最後、閾値の中は棚番・言語・状態・Foil・略称タグ・レアリティ・色・タグ設定に応じた番号または英語名の順）", 並べた.map((p) => 名(p.枝)));
     // 観点ごとの前後（2行だけを取り出した並び）
-    const 二行 = (a: string, b: string, 観点: string) => {
-      expect.soft(r.商品名.filter((x) => x === 名(a) || x === 名(b)), `${観点}: 「${商品名065(a)}」の行が「${商品名065(b)}」の行より前`).toEqual([名(a), 名(b)]);
+    const 二行 = async (a: string, b: string, 観点: string) => {
+      await 商品名の並びを確かめる(ctx.page, r, `${観点}: 「${商品名065(a)}」の行が「${商品名065(b)}」の行より前`, [名(a), 名(b)], [名(a), 名(b)]);
     };
-    二行("S2", "MID", "金額閾値（1000円未満の棚A2 → 1000円以上5000円未満の棚A1）");
-    二行("MID", "HIGH", "金額閾値（1000円以上5000円未満 → 5000円以上）");
-    二行("HIGH", "SUP", "サプライは最後（5000円以上のカード → 基準価格500円のサプライ）");
-    二行("R", "S2", "棚番（棚A1・仏 → 棚A2・日）");
-    二行("H", "E", "言語（日・HP → 英・NM）");
-    二行("E", "R", "言語（英 → 仏）");
-    二行("F", "H", "状態（NM・Foil → HP・非Foil）");
-    二行("CR", "F", "Foil（非Foil・TAG-C・C → Foil・TAG-Z・M）");
+    await 二行("S2", "MID", "金額閾値（1000円未満の棚A2 → 1000円以上5000円未満の棚A1）");
+    await 二行("MID", "HIGH", "金額閾値（1000円以上5000円未満 → 5000円以上）");
+    await 二行("HIGH", "SUP", "サプライは最後（5000円以上のカード → 基準価格500円のサプライ）");
+    await 二行("R", "S2", "棚番（棚A1・仏 → 棚A2・日）");
+    await 二行("H", "E", "言語（日・HP → 英・NM）");
+    await 二行("E", "R", "言語（英 → 仏）");
+    await 二行("F", "H", "状態（NM・Foil → HP・非Foil）");
+    await 二行("CR", "F", "Foil（非Foil・TAG-C・C → Foil・TAG-Z・M）");
     if (前.タグ["TAG-A"].並び順 < 前.タグ["TAG-C"].並び順) 二行("A2", "C1", "略称タグ（TAG-A → TAG-C。並び順の昇順）");
-    else 二行("CR", "A1", "略称タグ（TAG-C・C → TAG-A・M。並び順の昇順）");
-    二行("CB", "CR", "レアリティ（M・青 → C・赤）");
-    二行("C2", "CB", "色（赤・番号2 → 青・番号1）");
-    二行("C1", "C2", "コレクター番号（TAG-C はコレクター番号順。番号1・英語名Beta → 番号2・英語名Alpha）");
-    二行("A1", "A2", "英語のカード名（TAG-A はアルファベット順。英語名Alpha・番号2 → 英語名Beta・番号1）");
+    else await 二行("CR", "A1", "略称タグ（TAG-C・C → TAG-A・M。並び順の昇順）");
+    await 二行("CB", "CR", "レアリティ（M・青 → C・赤）");
+    await 二行("C2", "CB", "色（赤・番号2 → 青・番号1）");
+    await 二行("C1", "C2", "コレクター番号（TAG-C はコレクター番号順。番号1・英語名Beta → 番号2・英語名Alpha）");
+    await 二行("A1", "A2", "英語のカード名（TAG-A はアルファベット順。英語名Alpha・番号2 → 英語名Beta・番号1）");
   });
 });
