@@ -172,7 +172,10 @@ caseTest("IT-F06-13-041", async ({ page, step, expected }) => {
   const p = await PCでログインする(page, "041");
   await step(1, async () => { await page.goto(`${BASE_URL}/ja/mypage`, { timeout: 60_000 }); await page.waitForLoadState("load"); });
   await step(2, async () => { await p.押して移動する(page.locator(`${メニュー.オンライン本人確認}:visible`).first()); });
-  await expected(async () => { expect.soft(await p.スタート画面の画面か(), `遷移先（オンライン本人確認画面）。実際: ${p.path}`).toBe(true); });
+  await expected(async () => {
+    expect.soft(await p.スタート画面の画面か(), `遷移先（オンライン本人確認画面）。実際: ${p.path}`).toBe(true);
+    await expect.soft(page.locator(".p-hareruya-identification h1.c-hareruya-heading--lev1").first(), "遷移先の見出し（オンライン本人確認）").toHaveText("オンライン本人確認");
+  });
 });
 
 // ---- 046・047: スマホで申請 → 管理画面で確認（PC版の会員。管理者は全権限の管理者で代える） ----

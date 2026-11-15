@@ -342,14 +342,27 @@ caseTest("IT-F06-13-034", async ({ page, step, expected }) => {
   const p = await ログインする(page, "034");
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.押して移動する(p.マイページボタン); });
-  await expected(async () => { expect.soft(await p.マイページの画面か(), `遷移先（マイページ）。実際: ${p.path}`).toBe(true); });
+  await expected(async () => {
+    expect.soft(await p.マイページの画面か(), `遷移先（マイページ）。実際: ${p.path}`).toBe(true);
+    await expect.soft(page.locator("h1.c-hareruya-heading--lev1").first(), "遷移先の見出し（マイページ）").toHaveText("マイページ");
+  });
 });
 
 caseTest("IT-F06-13-035", async ({ page, step, expected }) => {
   const p = await ログインする(page, "035");
-  await step(1, async () => { await 種類を選んで撮影画面を開く(p, 免許); });
+  await step(1, async () => {
+    await p.開く();
+    await p.種類を選ぶ(免許);
+    // 選んだ身分証の種類が画像に写るよう、撮影画面へ進む前の選択欄を撮る
+    await 要素を撮る(p.種類の選択欄, scene.stepLabel(1, `選んだ身分証の種類（${await p.選択中の種類()}）`));
+    await p.撮影画面へ();
+    await expect(p.確定ボタン, "撮影画面").toBeVisible();
+  });
   await step(2, async () => { await p.押して移動する(p.ホームアイコン); });
-  await expected(async () => { expect.soft(await p.本店ECTOPの画面か(), `遷移先（本店ECTOP）。実際: ${p.path}`).toBe(true); });
+  await expected(async () => {
+    expect.soft(await p.本店ECTOPの画面か(), `遷移先（本店ECTOP）。実際: ${p.path}`).toBe(true);
+    await expect.soft(page.locator("header a.p-hareruya-header__logo-link").first(), "遷移先のヘッダーのロゴ（本店ECTOP）").toBeVisible();
+  });
 });
 
 caseTest("IT-F06-13-036", async ({ page, step, expected }) => {
