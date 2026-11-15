@@ -31,9 +31,7 @@ export async function 商品名で検索する(page: Page, 商品名: string, op
     await s.ensureDetailVisible();
     const choices = await s.choiceOptions("card_condition");
     for (const name of opt.状態) {
-      // 開発環境の商品一覧の状態の選択肢は略称（NM・SP・MP など）で出る（2026-11-12）。正式名で渡されたら略称でも探す
-      const 略称 = ({ ニアミント: "NM", スライトリープレイド: "SP", モデレトリープレイド: "MP", ヘビリープレイド: "HP" } as Record<string, string>)[name];
-      const hit = choices.filter((c) => c.label === name || c.label.startsWith(name) || (略称 !== undefined && c.label.trim() === 略称));
+      const hit = choices.filter((c) => c.label === name || c.label.startsWith(name));
       if (hit.length !== 1) throw new Error(`状態の選択肢「${name}」が1件でない（${choices.map((c) => c.label).join("、")}）`);
       await s.setChecked("card_condition", hit[0].value, true);
     }
@@ -44,7 +42,7 @@ export async function 商品名で検索する(page: Page, 商品名: string, op
     await expect(pulldown, "検索結果の表示件数の欄").toBeVisible();
     const value = await pulldown.locator("option").evaluateAll((os, want) => (os as HTMLOptionElement[]).find((o) => (o.textContent ?? "").trim() === `${want}件`)?.value ?? "", opt.件数);
     if (!value) throw new Error(`表示件数に「${opt.件数}件」が無い`);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), pulldown.selectOption(value)]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), pulldown.selectOption(value)]);
   }
 }
 
@@ -63,7 +61,7 @@ export async function 一覧の商品ID(page: Page): Promise<string[]> {
 export async function ページを開く(page: Page, n: number): Promise<void> {
   const link = page.locator(".pagination a.page-link, ul.pagination a").filter({ hasText: new RegExp(`^\\s*${n}\\s*$`) }).first();
   await expect(link, `一覧の ${n} ページ目のリンク`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
 }
 
 /** 一覧の商品を選ぶ（チェックを付ける） */

@@ -177,7 +177,7 @@ export class DeckShowPage {
     for (const e of await l.all()) if (await e.isVisible()) { target = e; break; }
     if (!target) throw new Error(`「${what}」が見えていない`);
     await target.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), target.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), target.click({ noWaitAfter: true })]);
   }
 }
 

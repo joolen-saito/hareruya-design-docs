@@ -108,7 +108,7 @@ export class DeckResultPage {
     await expect(link, `ページ送りの「${n}」`).toHaveCount(1);
     await link.scrollIntoViewIfNeeded();
     const res = 結果の応答(this.page);
-    await Promise.all([this.page.waitForURL((u) => u.searchParams.get("page") === String(n), { waitUntil: "load", timeout: 90_000 }), link.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.searchParams.get("page") === String(n), { waitUntil: "load", timeout: 90_000 }), link.click({ noWaitAfter: true })]);
     const r = await res;
     await this.読み込みを待つ();
     return r;

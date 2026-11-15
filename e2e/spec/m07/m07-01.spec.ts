@@ -61,6 +61,8 @@ caseTest("IT-M07-01-013", async ({ page, step, expected }) => {
   await step(2, async () => { await l.買取番号を入れる("abc"); });
   await step(3, async () => { await l.検索する(); });
   await expected(async () => {
+    // 入力の誤りで検索が行われずに初期表示のままでも行は0件になるので、検索が行われて0件だった（0件の通知が出た）ことも確かめる
+    await expect.soft(page.getByText("検索条件に該当するデータがありませんでした。"), "検索が行われ、0件の通知が表示された").toBeVisible();
     expect.soft(await 結果の件数(l), "検索結果の件数").toBe(0);
   });
 });
@@ -236,7 +238,11 @@ caseTest("IT-M07-01-053", async ({ page, notes, step, expected }) => {
   const 番号 = notes.get("〔買取番号-M0701-053〕");
   await step(1, async () => { await l.open(); });
   await step(2, async () => { await l.買取番号を入れる(番号); await l.検索する(); });
-  await step(3, async () => { await l.三点リーダーを押す(番号); });
+  await step(3, async () => {
+    await l.三点リーダーを押す(番号);
+    // 結果の表の下端でメニューが切れて見えないので、撮るために表のはみ出し隠しを外して余白を足す（メニューの中身・押す操作は変えない）
+    await l.メニューが切れないようにする(番号);
+  });
   const 一回目: boolean[] = [];
   const 項目 = ["編集", "削除", "メール通知"];
   await step(4, async () => {
@@ -359,6 +365,6 @@ caseTest("IT-M07-01-084", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const r = (await l.行()).find((x) => x.番号 === String(Number(番号)));
     expect.soft(r !== undefined, "検索結果に買取番号の行がある").toBe(true);
-    expect.soft(r?.取り消し注記 ?? true, "行にキャンセルを含む旨が表示されない").toBe(false);
+    expect.soft((r?.取り消し注記 ?? true) === false, "行にキャンセルを含む旨が表示されない").toBe(true);
   });
 });

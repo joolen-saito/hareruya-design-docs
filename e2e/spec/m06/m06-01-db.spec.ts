@@ -577,9 +577,14 @@ caseTest("IT-M06-01-073", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0601_ADMIN_A);
   const list = new OtcListPage(page);
   const id = notes.get("〔査定ID-M0601-073〕");
+  let r: 押した結果 | undefined;
   await step(1, async () => { await list.open(); await 査定IDで検索する(list, id); });
   await step(2, async () => { await list.対象にする(id); });
-  await step(3, async () => { await 戻しリストCSVを出す(list); });
+  await step(3, async () => {
+    r = await 戻しリストCSVを出す(list);
+    // 出力に失敗したまま「変わらない」で合格にしないよう、戻しリストCSVが出力されたことを確かめる
+    expect(r.file, "戻しリストCSVがダウンロードされた（出力が行われた）").not.toBeNull();
+  });
   await step(4, async () => { await list.open(); await 査定IDで検索する(list, id); });
   await expected(async () => {
     expect.soft((await list.行()).find((x) => x.査定ID === id)?.ステータス, "検索し直した査定IDのステータス（入庫待ちのまま）").toBe("入庫待ち");

@@ -337,7 +337,7 @@ caseTest("IT-M03-09-048", async (ctx) => {
   await ctx.step(2, async () => { await e.削除ボタン.click(); });
   await ctx.step(3, async () => { await expect(e.削除の確定, "確認の画面").toBeVisible(); await Promise.all([ctx.page.waitForNavigation({ waitUntil: "load" }), e.削除の確定.click()]); });
   await ctx.step(4, async () => { note("DB の参照で確かめる（期待結果の確かめで読む）"); });
-  await ctx.expected(async () => { expect.soft(商品規格の記録(規格(ctx, "048A"))?.削除されていない, "商品規格が論理削除された（削除されていない＝false）").toBe(false); });
+  await ctx.expected(async () => { expect.soft(商品規格の記録(規格(ctx, "048A"))?.削除されていない === false, "商品規格が論理削除された（削除されていない＝false）").toBe(true); });
 });
 caseTest("IT-M03-09-049", async (ctx) => {
   const e = await 始める(ctx);

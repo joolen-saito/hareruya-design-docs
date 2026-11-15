@@ -51,8 +51,10 @@ async function 変更画面を開く(page: Page, 受注ID: string): Promise<OtcS
   return s;
 }
 
+/** 保存を押した結果を注記に残し、変更の要求が送られたことを確かめる（送られていなければ「変わらない」「作り直されない」は確かめにならない） */
 function 保存の結果を残す(r: { sent: boolean; 応答の状態: number | null; 止めた理由: string }, url: string): void {
   note(r.sent ? `保存の送信の応答 ${r.応答の状態}。保存のあとの画面 ${new URL(url).pathname}` : `ブラウザの入力チェックが保存の送信を止めた（${r.止めた理由}）`);
+  expect(r.sent, `「保存」で変更の要求が送られた（${r.sent ? `応答 ${r.応答の状態}` : `ブラウザの入力チェックが止めた: ${r.止めた理由}`}）`).toBe(true);
 }
 
 type 変更の定め = {
@@ -165,6 +167,7 @@ function 経理払い出し済で集計をDBで見る(d: { 受注: (notes: Notes
       if (!ask!.ダイアログ) note("確認のダイアログが出なかった（押したまま送信された）");
       const r = await ask!.確認に答える(true);
       note(`確認のダイアログ「${ask!.ダイアログ?.message() ?? "なし"}」でOK。送信の応答 ${r?.status() ?? "なし"}・上部のメッセージ「${(await detail.上部のメッセージ()).join(" / ")}」`);
+      expect(r, "「経理払い出し済」の要求が送られた（送信の応答がある）").not.toBeNull();
     });
     await step(4, async () => {
       後 = 読む(notes, d.日);

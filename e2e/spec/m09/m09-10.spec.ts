@@ -318,7 +318,7 @@ caseTest("IT-M09-10-033", async ({ page, step, expected }) => {
   await step(3, async () => { await top.開く(LOCALの支店URL("S-M09-10-LOCAL-033")); await top.開いている(); });
   await step(4, async () => {
     await expect(top.バナーのリンク, "リンクつきのバナー画像").toHaveCount(1);
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.バナーのリンク.click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.バナーのリンク.click({ timeout: 20_000, noWaitAfter: true })]);
     名前 = await 商品一覧の商品名(page);
   });
   await expected(async () => {
@@ -408,7 +408,7 @@ function 一件だけのタイル(seedId: string, 支店ID呼び名: string, 見
       タイル = await top.タイルの商品名(top.タイル見出し(見出し));
     });
     await step(3, async () => {
-      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.もっと見る(top.タイル見出し(見出し)).click({ timeout: 20_000 })]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.もっと見る(top.タイル見出し(見出し)).click({ timeout: 20_000, noWaitAfter: true })]);
       一覧 = await 商品一覧の商品名(page);
     });
     await expected(async () => {
@@ -600,6 +600,8 @@ function バナー未設定で登録(確かめる: "DB" | "画面"): CaseBody {
     await expected(async () => {
       if (確かめる === "DB") {
         expect.soft(前設定.バナー画像, "保存前のバナー画像（未設定）").toBe("");
+        // 保存前がすでに M0910バナータグB なら「更新されない」の確かめにならない（使い回す試験店舗なので、前の実行の結果が残りうる）
+        expect.soft(前設定.バナーリンクタグID, "保存前のバナーリンクタグ（M0910バナータグA）").toBe(notes.get("〔タグID-M0910-共有2〕"));
         expect.soft(後設定.バナーリンクタグID, "DBのバナーリンクタグ（保存前の値から更新されない）").toBe(前設定.バナーリンクタグID);
         expect.soft(タイルの値(後タイル), "DBのタイル（保存前の値から更新されない）").toEqual(タイルの値(前タイル));
       } else {
@@ -676,7 +678,7 @@ function もっと見る(見出し名: () => string, 含む: string[], 含まな
     await step(2, async () => {
       const タイル = top.タイル見出し(見出し名());
       await expect(タイル, `タイル「${見出し表示}」`).toHaveCount(1);
-      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.もっと見る(タイル).click({ timeout: 20_000 })]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.もっと見る(タイル).click({ timeout: 20_000, noWaitAfter: true })]);
       一覧 = await 商品一覧の商品名(page);
     });
     await expected(async () => {
@@ -702,6 +704,8 @@ caseTest("IT-M09-10-040", async ({ page, step, expected }) => {
   await expected(async () => {
     const だけ = (names: string[], prefix: string) => names.every((n) => 連番(prefix, 4).some((c) => n.includes(印(c))));
     for (const [k, v] of Object.entries(商品)) expect.soft(v.length, `タイル（${k}）の商品の数（3件以下）`).toBeLessThanOrEqual(3);
+    // 空のタイルでは「〜だけが表示される」の確かめにならないので、各タイルに商品が出ていることも見る（各タグに商品4件を紐づけてある）
+    for (const [k, v] of Object.entries(商品)) expect.soft(v.length, `タイル（${k}）に表示された商品の数（1件以上）`).toBeGreaterThan(0);
     expect.soft(だけ(商品.ピックアップ, "PICK"), "ピックアップ商品のタイルにはPICK系商品だけ").toBe(true);
     expect.soft(だけ(商品.モダン, "FMT"), "モダンのタイルにはモダン特集タグの商品だけ").toBe(true);
     expect.soft(だけ(商品.最新, "LATEST"), "最新エキスパンションのタイルにはM0910最新タグの商品だけ").toBe(true);
@@ -820,7 +824,7 @@ caseTest("IT-M09-10-062", async ({ page, notes, step, expected }) => {
     タイル = await top.タイルの商品名(top.タイル見出し("ピックアップ商品"));
   });
   await step(3, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), top.もっと見る(top.タイル見出し("ピックアップ商品")).click({ timeout: 20_000 })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.もっと見る(top.タイル見出し("ピックアップ商品")).click({ timeout: 20_000, noWaitAfter: true })]);
     一覧 = await 商品一覧の商品名(page);
   });
   await expected(async () => {

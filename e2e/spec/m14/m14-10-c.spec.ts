@@ -134,8 +134,14 @@ caseTest("IT-M14-10-072", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 編集画面を開く(page, id); });
   await step(2, async () => { await 入力する(page, { ルール日: "統率なし更新後-M1410CB072" }); });
   await step(3, async () => { r = await 登録を押す(page); if (!r.sent) note("ブラウザの入力チェックが送信を止めた"); });
-  await step(4, async () => { 後 = 統率の枚数(id); });
-  await expected(async () => { expect.soft(後, "統率上限枚数・統率下限枚数の保存（保存されていない）").toBeNull(); });
+  let ルール: string | null | undefined = null;
+  await step(4, async () => { 後 = 統率の枚数(id); ルール = フォーマットの値(id)?.ルール日; });
+  await expected(async () => {
+    // 登録が行われずに終わっても「保存されていない」は成り立つので、登録が保存された（ルール説明(日)が更新された）ことを確かめる
+    expect.soft(r.sent, "登録の要求が送られた").toBe(true);
+    expect.soft(ルール, "ルール説明(日)が更新された（登録が保存された）").toBe("統率なし更新後-M1410CB072");
+    expect.soft(後, "統率上限枚数・統率下限枚数の保存（保存されていない）").toBeNull();
+  });
 });
 
 caseTest("IT-M14-10-074", async ({ page, notes, step, expected }) => {

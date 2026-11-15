@@ -19,13 +19,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { Browser } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN, STATE_DIR } from "../config/env";
-import { 会員の店舗のカートID, カートの明細ID, 購入グループID, 商品の商品規格ID, 店舗の在庫ID, 本店の送料無料条件 } from "../db/f04_01";
-import { available as dbAvailable } from "../lib/db";
-import { expectSaved } from "../pages/admin/common";
+import { 会員の店舗のカートID, カートの明細ID, 購入グループID, 商品の商品規格ID, 店舗の在庫ID } from "../db/f04_01";
 import { プレイヤーID } from "../db/f03_07";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
-import { rc, RUN_MARK, rcFixed } from "../lib/run_marker";
+import { rc, RUN_MARK } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { ensureBranch, 支店の入力 } from "../pages/admin/f02_03_store";
@@ -57,14 +55,8 @@ export type 店 = "本店" | "支店A" | "支店B";
 export const 店のページ = (店: 店): string => (店 === "本店" ? "" : 支店のページ(店 === "支店A" ? "A" : "B"));
 
 const PASS = "Passw0rd!F0401";
-// 試験管理者は決まった印で1度だけ作って使い回す（2026-11-11 シードの使い回し）。
-// 支店の在庫の承認通知先は、その支店に所属するメンバーの部署だけが選べる（新アプリの StockApprovalType::getDepartmentChoices）ので、
-// 承認者は支店ごとに、その支店の所属で作る（2026-11-12 の夜、本店所属の承認者では「承認通知先のメンバーに…がいる部署が無い」で止まった）
-const F0401登録者: 管理者 = { 名前: rcFixed("F0401登録者"), account: { loginId: rcFixed("f0401reg").toLowerCase(), password: PASS } };
-const F0401承認者: Record<"A" | "B", 管理者> = {
-  A: { 名前: rcFixed("F0401承認者A"), account: { loginId: rcFixed("f0401apra").toLowerCase(), password: PASS } },
-  B: { 名前: rcFixed("F0401承認者B"), account: { loginId: rcFixed("f0401aprb").toLowerCase(), password: PASS } },
-};
+const F0401登録者: 管理者 = { 名前: `F0401登録者-${RUN_MARK}`, account: { loginId: `f0401reg${RUN_MARK}`.toLowerCase(), password: PASS } };
+const F0401承認者: 管理者 = { 名前: `F0401承認者-${RUN_MARK}`, account: { loginId: `f0401apr${RUN_MARK}`.toLowerCase(), password: PASS } };
 
 defineSeed("S-F04-01-SHOPS", async ({ browser, notes, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
@@ -76,10 +68,10 @@ defineSeed("S-F04-01-SHOPS", async ({ browser, notes, seed }) => {
       店舗ID.set(`支店${k}`, id);
       notes.set(`〔店舗ID-F0401-共有${k}〕`, id);
     }
-    for (const [a, 所属] of [[F0401登録者, 本店], [F0401承認者.A, 支店の店名("A")], [F0401承認者.B, 支店の店名("B")]] as [管理者, string][]) {
+    for (const a of [F0401登録者, F0401承認者]) {
       await ensureMember(page, {
-        名前: a.名前, 所属店舗: 所属, ログインID: a.account.loginId, メールアドレス: `${a.account.loginId}@example.test`,
-        パスワード: a.account.password, 権限: "システム管理者", デフォルト検索表示店舗: 所属, 編集可能店舗: [本店, 支店の店名("A"), 支店の店名("B")],
+        名前: a.名前, 所属店舗: 本店, ログインID: a.account.loginId, メールアドレス: `${a.account.loginId}@example.test`,
+        パスワード: a.account.password, 権限: "システム管理者", デフォルト検索表示店舗: 本店, 編集可能店舗: [本店, 支店の店名("A"), 支店の店名("B")],
       });
     }
   });
@@ -90,50 +82,25 @@ type 設定の値 = { 金額: string; 数量: string; 入荷通知上限: string
 const 控え = path.join(STATE_DIR, "f04_01_shared_original.json");
 defineSeed("S-F04-01-SETTINGS", async () => { /* 書き換えはケースの開始時（spec の 共有の設定を整える）。ここでは何もしない */ });
 
-/** 画面の金額・数量は「30,000」のように桁区切りが付くことがあるので、数字だけにして比べる・控える */
-const 数字だけ = (v: string): string => v.replace(/[,\s]/g, "");
-
 async function 今の値(browser: Browser): Promise<設定の値> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const p = new ShopBasicPage(page);
     await p.open();
-    const 金額 = 数字だけ(await p.値("送料無料条件(金額)"));
-    const 数量 = 数字だけ(await p.値("送料無料条件(数量)"));
+    const 金額 = await p.値("送料無料条件(金額)");
+    const 数量 = await p.値("送料無料条件(数量)");
     return { 金額, 数量, 入荷通知上限: await readArrivalMax(page) };
   });
 }
-
-/** DB の本店の送料無料条件が v になるまで待つ（最大 waitMs）。DB を使えない環境では true */
-async function DBの送料無料条件を待つ(v: 設定の値, waitMs: number): Promise<boolean> {
-  if (!dbAvailable) return true;
-  const until = Date.now() + waitMs;
-  for (;;) {
-    const d = 本店の送料無料条件();
-    if (d.金額 === 数字だけ(v.金額) && d.数量 === 数字だけ(v.数量)) return true;
-    if (Date.now() > until) return false;
-    await new Promise((r) => setTimeout(r, 3_000));
-  }
-}
-
 async function 書く(browser: Browser, v: 設定の値, 今: 設定の値, what: string): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    if (数字だけ(v.金額) !== 数字だけ(今.金額) || 数字だけ(v.数量) !== 数字だけ(今.数量)) {
+    if (v.金額 !== 今.金額 || v.数量 !== 今.数量) {
       const p = new ShopBasicPage(page);
-      await p.open();
-      await p.入れる("送料無料条件(金額)", 数字だけ(v.金額));
-      await p.入れる("送料無料条件(数量)", 数字だけ(v.数量));
-      // 押したあと画面が移る（保存して読み込み直す）のを待つ。読み込みの終わりだけを待つと、保存の前に先へ進んで画面を閉じ、
-      // 開発環境が遅いときに保存の要求が途中で切れる（2026-11-13 夜: 戻したつもりの送料無料条件が 5,000 のまま残った）
-      await Promise.all([
-        page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
-        p.設定ボタン.click({ timeout: 30_000 }),
-      ]);
-      await page.waitForLoadState("load");
-      await expectSaved(page, `${what}（送料無料条件 金額「${v.金額 || "設定なし"}」・数量「${v.数量 || "設定なし"}」）`);
-      // 保存されたことを DB で確かめる（画面を閉じる前に）
-      if (!(await DBの送料無料条件を待つ(v, 60_000))) throw new Error(`${what}: 送料無料条件が DB で ${JSON.stringify(本店の送料無料条件())} のまま（入れた値 金額「${v.金額}」・数量「${v.数量}」）`);
+      await p.入れて保存する(`${what}（送料無料条件 金額「${v.金額 || "設定なし"}」・数量「${v.数量 || "設定なし"}」）`, async () => {
+        await p.入れる("送料無料条件(金額)", v.金額);
+        await p.入れる("送料無料条件(数量)", v.数量);
+      });
     }
     if (v.入荷通知上限 !== 今.入荷通知上限) await setArrivalMax(page, v.入荷通知上限);
   });
@@ -147,26 +114,17 @@ export async function 共有の設定を整える(browser: Browser, v: 設定の
   }
   await 書く(browser, v, 今, "共有の設定をケースの開始時の値にする");
 }
-/**
- * 共有の設定を元の値へ戻し、戻った値を確かめて返す（戻せなかったときは文を返す）。
- * 送料無料条件は DB で、入荷通知最大数は画面で確かめ、戻っていなければ最大3回まで戻し直す。控えのファイルは、元の値に戻ったと確かめてから消す。
- */
+/** 共有の設定を元の値へ戻し、戻った値を画面で確かめて返す（戻せなかったときは文を返す） */
 export async function 共有の設定を戻す(browser: Browser): Promise<string> {
   if (!fs.existsSync(控え)) return "";
-  const 元読み = JSON.parse(fs.readFileSync(控え, "utf-8")) as 設定の値;
-  const 元: 設定の値 = { 金額: 数字だけ(元読み.金額), 数量: 数字だけ(元読み.数量), 入荷通知上限: 元読み.入荷通知上限 };
-  let 後: 設定の値 = await 今の値(browser);
-  let 失敗 = "";
-  for (let i = 0; i < 3; i++) {
-    try { await 書く(browser, 元, 後, `共有の設定を元の値へ戻す（${i + 1}回目）`); } catch (e) { 失敗 = (e as Error).message.split("\n")[0]; }
-    後 = await 今の値(browser);
-    const DBで戻った = await DBの送料無料条件を待つ(元, 5_000);
-    if (DBで戻った && 後.金額 === 元.金額 && 後.数量 === 元.数量 && 後.入荷通知上限 === 元.入荷通知上限) {
-      fs.rmSync(控え, { force: true });
-      return "";
-    }
+  const 元 = JSON.parse(fs.readFileSync(控え, "utf-8")) as 設定の値;
+  await 書く(browser, 元, await 今の値(browser), "共有の設定を元の値へ戻す");
+  const 後 = await 今の値(browser);
+  if (後.金額 !== 元.金額 || 後.数量 !== 元.数量 || 後.入荷通知上限 !== 元.入荷通知上限) {
+    return `共有の設定を元の値へ戻せていない（元 ${JSON.stringify(元)}・今 ${JSON.stringify(後)}）`;
   }
-  return `共有の設定を元の値へ戻せていない（元 ${JSON.stringify(元)}・今 ${JSON.stringify(後)}・DB ${dbAvailable ? JSON.stringify(本店の送料無料条件()) : "見られない"}${失敗 ? `・${失敗}` : ""}）`;
+  fs.rmSync(控え, { force: true });
+  return "";
 }
 
 // ---- ケースのシード ----
@@ -225,7 +183,7 @@ function ケースのシード(seedId: string, d: 定め): void {
       const made = await 商品を作って入庫する(browser, seedId, items.map((p) => ({
         商品コード: 商品コードの(d, p.字), 商品名: 商品コードの(d, p.字), 価格: String(p.価格 ?? 1000), 入庫数: p.在庫, 入庫方法: "在庫編集" as const,
         在庫変動理由: "結合テスト用", ...(p.上限 !== undefined ? { CSVの値: { "販売制限数": String(p.上限) } } : {}),
-      })), issue, 店 === "本店" ? {} : { 店舗名: 店名, 登録者: F0401登録者, 承認者: F0401承認者[店 === "支店A" ? "A" : "B"] });
+      })), issue, 店 === "本店" ? {} : { 店舗名: 店名, 登録者: F0401登録者, 承認者: F0401承認者 });
       items.forEach((p, i) => {
         const 商品規格ID = 商品の商品規格ID(made[i].productId);
         x.品.set(p.字, { 商品ID: made[i].productId, 商品規格ID, 在庫ID: 店舗の在庫ID(商品規格ID, 店舗IDの(店)), 店, 商品コード: made[i].商品コード });

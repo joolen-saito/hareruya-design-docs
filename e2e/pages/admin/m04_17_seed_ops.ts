@@ -145,7 +145,7 @@ export async function approveRows(page: Page, ids: string[], what: string, onIss
   await modal.locator("#btn_bulk_approve_submit").click();
   const ok = modal.locator('.modal-footer-confirm button[type="submit"]');
   await expect(ok, "最終確認の「OK」").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click({ noWaitAfter: true })]);
   for (const warning of await expectSaved(page, what)) onIssue(warning);
 }
 
@@ -198,7 +198,7 @@ export async function changeClassPrices(page: Page, v: { 商品コード: string
   // 結果の確かめが移る前の画面で済んでしまわないように）
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-    page.getByRole("button", { name: "商品規格を登録" }).click(),
+    page.getByRole("button", { name: "商品規格を登録" }).click({ noWaitAfter: true }),
   ]);
   for (const warning of await expectSaved(page, `${v.商品コード} の商品規格の価格の変更（${v.価格}）`)) v.onIssue(warning);
   await expect(form.locator("#admin_product_class_standard_price"), `${v.商品コード} の基準価格`).toHaveValue(new RegExp(`^${v.価格.replace(/\B(?=(\d{3})+$)/g, ",?")}$`));

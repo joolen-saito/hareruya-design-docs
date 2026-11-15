@@ -4,12 +4,12 @@
  * 画面が振る番号（店舗ID・イベントID）は、一覧・編集画面のアドレスから読む。
  */
 import { Page } from "@playwright/test";
-import { RUN_MARK } from "../../lib/run_marker";
+import { FIXED_MARK, RUN_MARK } from "../../lib/run_marker";
 import { EventInput, registerEvent } from "./event";
 import { registerSchedule, ScheduleInput } from "./schedule";
 import { Account } from "../../lib/session";
 import { ensureMember } from "./member";
-import { ensureTenant } from "./tenant";
+import { ensureFixedTenant, ensureTenant } from "./tenant";
 
 /** 「他の店舗と重ならない」支店URL（半角英数字）。実行の印と通し番号から作る */
 export const 支店URLを作る = (ns: string): string => `f07${ns.toLowerCase().replace(/[^0-9a-z]/g, "")}${RUN_MARK.toLowerCase()}`;
@@ -20,6 +20,17 @@ export const 略称を作る = (s: string): string => { let h = 0; for (const c 
 export async function 試験店舗を登録する(page: Page, 店名: string, 通番: string, onIssue: (m: string) => void): Promise<string> {
   const url = 支店URLを作る(通番);
   return ensureTenant(page, { 店名, 店名カナ: "シケンテン", 店名英語: "Test Shop", 支店URL: url, 店名略称3文字: 略称を作る(url), ショップ名略称: 店名 }, onIssue);
+}
+
+/** 決まった試験店舗の支店URL（決まった試験店舗を用意する が作る店舗の支店URL） */
+export const 決まった試験店舗の支店URL = (通番: string): string => `f07${通番.toLowerCase().replace(/[^0-9a-z]/g, "")}${FIXED_MARK.toLowerCase()}`;
+/**
+ * 決まった名前（実行の印なし。rcFixed などで作った名前）の試験店舗を、無ければ1度だけ作り、あれば使い回す（依頼者決定 2026-11-11）。
+ * 支店URLは「f07<通番>e2e」。店舗一覧に出た店舗IDを返す。
+ */
+export async function 決まった試験店舗を用意する(page: Page, 店名: string, 通番: string, onIssue: (m: string) => void): Promise<string> {
+  const url = 決まった試験店舗の支店URL(通番);
+  return ensureFixedTenant(page, { 店名, 店名カナ: "シケンテン", 店名英語: "Test Shop", 支店URL: url, 店名略称3文字: 略称を作る(url), ショップ名略称: 店名 }, onIssue, (i) => 略称を作る(`${url}${i}`));
 }
 
 /** 日程の公開状態を「公開」にして、開始時間だけ指定する。受付・デッキ登録・オンライン受付は付けない */
@@ -46,12 +57,14 @@ export function 実行日から(日数: number, 時刻: string): string {
 const PASS = "Passw0rd!F0701";
 /**
  * 登録した試験店舗を編集できる管理者を用意する（イベント登録画面の「店舗」には、編集できる店舗だけが並ぶ）。
- * 所属店舗とデフォルト検索表示店舗は先頭の店舗。ログインIDは実行の印つき。
+ * 所属店舗とデフォルト検索表示店舗は先頭の店舗。ログインIDは通番と決まった印（実行をまたいで使い回す。依頼者の指示 2026-11-12
+ * 「毎回作らずに1個でいけるやつは使い回す」。以前は実行の印つきで、流すたびに管理者が増えていた）。
+ * あれば内容（所属・編集可能店舗など）を確かめて使い、無ければ登録する（ensureMember）。
  */
 export async function 試験店舗の管理者を用意する(page: Page, 通番: string, 店名一覧: string[]): Promise<Account> {
-  const id = `f07a${通番.toLowerCase().replace(/[^0-9a-z]/g, "")}${RUN_MARK.toLowerCase()}`;
+  const id = `f07a${通番.toLowerCase().replace(/[^0-9a-z]/g, "")}${FIXED_MARK.toLowerCase()}`;
   await ensureMember(page, {
-    名前: `F0701管理者${通番}-${RUN_MARK}`, 所属店舗: 店名一覧[0], ログインID: id, メールアドレス: `${id}@example.test`, パスワード: PASS,
+    名前: `F0701管理者${通番}-${FIXED_MARK}`, 所属店舗: 店名一覧[0], ログインID: id, メールアドレス: `${id}@example.test`, パスワード: PASS,
     権限: "システム管理者", デフォルト検索表示店舗: 店名一覧[0], 編集可能店舗: 店名一覧,
   });
   return { loginId: id, password: PASS };

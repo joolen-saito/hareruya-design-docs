@@ -9,6 +9,7 @@ import { Browser, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { 日程の申込の内容, 日程の申込プレイヤーのプレイヤーID, 日程の申込履歴の件数, プレイヤーの日程への申込件数, 日程の申込の件数_削除済みを含む } from "../../db/m13_12";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
+import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { Account, hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { EventForm } from "../../pages/admin/event";
 import { EventListPage } from "../../pages/admin/m13_01_event_list";
@@ -94,8 +95,8 @@ caseTest("IT-M13-12-003", async ({ page, notes, step, expected }) => {
     expect.soft(方法, "支払方法の初期表示").toBe("管理者追加");
     expect.soft(await f.選ばれている(f.申込状況), "選択操作のあとも申込状況は申込済みのまま").toBe("申込済み");
     expect.soft(await f.選ばれている(f.支払方法), "選択操作のあとも支払方法は管理者追加のまま").toBe("管理者追加");
-    expect.soft(f.申込状況, "申込状況の欄は変更できない（操作不可）").toBeDisabled();
-    expect.soft(f.支払方法, "支払方法の欄は変更できない（操作不可）").toBeDisabled();
+    await expect.soft(f.申込状況, "申込状況の欄は変更できない（操作不可）").toBeDisabled();
+    await expect.soft(f.支払方法, "支払方法の欄は変更できない（操作不可）").toBeDisabled();
   });
 });
 
@@ -124,15 +125,25 @@ caseTest("IT-M13-12-005", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     画面 = await f.本文(); 見出し = [...(await f.欄のラベル一覧()), ...(await f.プレイヤー表の見出し())];
     await f.ポップアップを開く();
+    // 開いただけでは結果の一覧が出ない。プレイヤー名を空のまま検索して、結果の一覧（列の見出し・各行）を出してから確かめる
+    await f.プレイヤーを検索する("");
+    note("プレイヤー検索ポップアップ画面は、開いただけでは結果の一覧が出ないため、プレイヤー名を入れずに検索して結果の一覧（列の見出し・各行）を出した状態で見た");
   });
   await expected(async () => {
-    note("プレイヤー検索ポップアップ画面は、手順どおり開いただけ（検索はしていない）の状態で見た");
-    const ポップアップ = 整える(await f.ポップアップ.innerText());
+    const 列 = (await f.結果の一覧.locator("thead th").allInnerTexts()).map(整える).filter(Boolean);
+    expect.soft(列.length, "プレイヤー検索の結果の列の見出しが表示されている").toBeGreaterThan(0);
+    expect.soft(await f.結果の行.count(), "プレイヤー検索の結果に行が表示されている").toBeGreaterThan(0);
+    expect.soft(列.filter((h) => h.includes("DCI")), `プレイヤー検索の結果の列の見出し（${列.join("、")}）にDCIナンバーが無い`).toEqual([]);
+    await expect.soft(f.結果の一覧.locator("thead"), "プレイヤー検索の結果の列の見出しにDCIナンバーが表示されない").not.toContainText("DCI");
+    expect.soft(整える(await f.結果の一覧.innerText()).includes("DCI"), "プレイヤー検索の結果（各行）にDCIナンバーが表示されない").toBe(false);
+    expect.soft(整える(await f.ポップアップ.innerText()).includes("DCI"), "プレイヤー検索ポップアップ画面にDCIナンバーが表示されない").toBe(false);
+    // ここから先は、ポップアップを閉じて（画面を覆う半透明の背景が重ならない状態で）イベント新規申込登録画面の項目を確かめる
+    await f.ポップアップを閉じる();
     for (const w of ["席順", "DCIナンバー", "チームメンバー確認済"]) {
       expect.soft(見出し.filter((h) => h.includes(w)), `イベント新規申込登録画面の項目の見出しに「${w}」が無い`).toEqual([]);
       expect.soft(画面.includes(w), `イベント新規申込登録画面に「${w}」が表示されない`).toBe(false);
+      expect.soft(await f.本文(), `（ポップアップを閉じた後も）イベント新規申込登録画面に「${w}」が表示されない`).not.toContain(w);
     }
-    expect.soft(ポップアップ.includes("DCI"), "プレイヤー検索ポップアップ画面にDCIナンバーが表示されない").toBe(false);
   });
 });
 
@@ -141,9 +152,9 @@ caseTest("IT-M13-12-006", async ({ page, notes, step, expected }) => {
   await step(1, async () => { f = await 開いておく(page, notes.get("〔イベント日程ID-M1312-006〕")); });
   await step(2, async () => { await f.プレイヤー名.scrollIntoViewIfNeeded(); });
   await expected(async () => {
-    expect.soft(f.検索ボタン, "プレイヤー未登録の行に検索ボタンが表示される").toBeVisible();
-    expect.soft(f.削除ボタン, "削除ボタンは表示されない").toBeHidden();
-    expect.soft(f.登録ボタン, "権限を保持する店舗Aのイベントに登録ボタンが表示される").toBeVisible();
+    await expect.soft(f.検索ボタン, "プレイヤー未登録の行に検索ボタンが表示される").toBeVisible();
+    await expect.soft(f.削除ボタン, "削除ボタンは表示されない").toBeHidden();
+    await expect.soft(f.登録ボタン, "権限を保持する店舗Aのイベントに登録ボタンが表示される").toBeVisible();
   });
 });
 
@@ -306,7 +317,7 @@ caseTest("IT-M13-12-020", async ({ page, notes, step, expected }) => {
   let f!: EntryNewPage;
   await step(1, async () => { f = await 開いておく(page, notes.get("〔イベント日程ID-M1312-020〕")); });
   await step(2, async () => {
-    await Promise.all([page.waitForNavigation({ waitUntil: "load" }), f.イベント申込登録リンク.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), f.イベント申込登録リンク.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "イベント申込登録（検索結果）画面へ遷移する").toMatch(/\/entry_registration$/);
@@ -423,25 +434,28 @@ caseTest("IT-M13-12-035", async ({ page, browser, step, expected, capture }) => 
   try {
     let 前 = "";
     await step(1, async () => { await A.ログインする(m.メール, m.パスワード); await A.開く(); 前 = 整える(await page.locator("main, body").first().innerText()); });
-    await step(2, async () => { await loginAdmin(B.page, QK1302_ADMIN); });
+    await step(2, async () => { await loginAdmin(B.page, QK1302_ADMIN); await 別のブラウザの画面を撮る(B.page, scene.stepLabel(2, "ブラウザB（管理者）のログイン後")); });
     const f = new EntryNewPage(B.page);
     await step(3, async () => {
       const s = new EntrySearchPage(B.page);
-      note("開催日(From)の初期値（実行日）はそのまま、店舗は初期表示（QK連携店舗）のままで検索した");
+      // 検索の条件は初期表示のまま（正本はイベント名だけを指定）。0件のときの切り分けのため、検索した条件を記録し、ブラウザBの検索結果を撮る
+      const 条件 = async () => `店舗「${(await s.選ばれている店舗().catch(() => [] as string[])).join("・") || "（指定なし）"}」・開催日(From)「${await s.日付の値(s.開催日From).catch(() => "")}」・開催日(To)「${await s.日付の値(s.開催日To).catch(() => "")}」`;
       const link = B.page.locator("table.table tbody tr").filter({ hasText: QKイベント名() }).getByRole("link", { name: "新規登録" });
       // 共有の開発環境では、登録した直後のイベントが検索結果にすぐ出ないことがある。0件のときは間をおいて検索し直す（最大で約1分）
       let n = 0;
       for (let i = 0; ; i++) {
         await s.開く();
+        if (i === 0) note(`初期表示の検索の条件のまま検索した: ${await 条件()}`);
         await s.検索イベント名.fill(QKイベント名());
         await s.検索する();
         n = await link.count();
         if (n === 1 || i >= 5) break;
         await B.page.waitForTimeout(10_000);
       }
-      if (n !== 1) note(`検索結果に新規登録が ${n} 件だった（約1分おいて検索し直しても同じ）`);
+      await 別のブラウザの画面を撮る(B.page, scene.stepLabel(3, "ブラウザB（管理者）のイベント申込登録の検索結果"));
+      if (n !== 1) note(`検索結果に新規登録が ${n} 件だった（約1分おいて検索し直しても同じ）。検索後の条件: ${await 条件()}・結果の行 ${await s.日程の行数().catch(() => 0)} 行`);
       if (n !== 1) throw new Error(`イベント申込登録の検索結果に、イベント「${QKイベント名()}」の日程の新規登録が ${n} 件（1件のはず）。結果: ${整える(await B.page.locator("table.table, .c-contentsArea").first().innerText()).slice(0, 200)}`);
-      await Promise.all([B.page.waitForURL(/\/entry_registration\/new\/\d+$/, { waitUntil: "load" }), link.click()]);
+      await Promise.all([B.page.waitForURL(/\/entry_registration\/new\/\d+$/, { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
       await f.読み込みを待つ();
     });
     await step(4, async () => {
@@ -453,7 +467,7 @@ caseTest("IT-M13-12-035", async ({ page, browser, step, expected, capture }) => 
       await expect(f.ポップアップ).toBeHidden();
       await f.登録ボタン.click();
       await B.page.waitForLoadState("load");
-      await B.page.screenshot().then((buf) => test.info().attach("ブラウザBの登録後の画面", { body: buf, contentType: "image/png" }));
+      await 別のブラウザの画面を撮る(B.page, scene.stepLabel(4, "ブラウザB（管理者）の登録後の画面"));
     });
     await step(5, async () => { await A.開く(); await capture("ブラウザAのマイイベント・デッキ登録（登録後）"); });
     await expected(async () => {
@@ -482,7 +496,7 @@ caseTest("IT-M13-12-036", async ({ page, notes, step, expected, capture }) => {
     await l.日付を入れる(l.開催日From, ""); await l.日付を入れる(l.開催日To, "");
     await l.名前略称で検索する(RIイベント名());
     await l.編集ボタンを押す(e);
-    await Promise.all([page.waitForURL(new RegExp(`/event/${e}/edit$`), { waitUntil: "load" }), l.メニュー項目(e, "編集").click()]);
+    await Promise.all([page.waitForURL(new RegExp(`/event/${e}/edit$`), { waitUntil: "load", timeout: 120_000 }), l.メニュー項目(e, "編集").click({ noWaitAfter: true })]);
     const form = new EventForm(page);
     await expect(form.日程行(d), "日程一覧に開始時間 2026-12-14 10:00 の日程の行").toBeVisible();
     return form;
@@ -512,7 +526,7 @@ caseTest("IT-M13-12-036", async ({ page, notes, step, expected, capture }) => {
   await step(4, async () => {
     const row = new EntrySearchPage(page).日程の行(d);
     await expect(row, "開始時間 2026-12-14 10:00 の日程の行").toHaveCount(1);
-    await Promise.all([page.waitForURL(new RegExp(`/entry_registration/new/${d}$`), { waitUntil: "load" }), row.getByRole("link", { name: "新規登録" }).click()]);
+    await Promise.all([page.waitForURL(new RegExp(`/entry_registration/new/${d}$`), { waitUntil: "load", timeout: 120_000 }), row.getByRole("link", { name: "新規登録" }).click({ noWaitAfter: true })]);
     await f.読み込みを待つ();
   });
   await step(5, async () => {

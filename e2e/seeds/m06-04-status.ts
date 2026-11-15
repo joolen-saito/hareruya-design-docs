@@ -20,6 +20,7 @@
  * 明細・個別入力商品・金額・買取集計の値がDBでしか入らないシード、MTGバイヤー（買取端末のアプリ）での査定が要るシードは作らない。
  */
 import { Browser, Page } from "@playwright/test";
+import * as prep from "../db/m06_04_prep";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
@@ -269,7 +270,13 @@ type 買取の定め = {
 function defineOrderSeed(seedId: string, needs: string[], o: 買取の定め): void {
   defineSeed(seedId, { needs: [...needs, ...(o.順?.length ? ["S-M06-04-IT-A"] : [])] }, async ({ browser, notes, seed }) => {
     const r = await 店舗Aで申込む(browser, seed.シードID, o.姓, rc(o.名));
-    const after = o.順?.length ? await ステータスを順に変える(browser, r.受注ID, o.順) : undefined;
+    let after = o.順?.length ? await ステータスを順に変える(browser, r.受注ID, o.順) : undefined;
+    // アプリは「買取成立」の保存で続けて「入庫待ち」（個別入力商品なし）にする。シード表の状態が「買取成立」のものは、DBでステータスだけ戻す
+    if (after && o.状態 === "買取成立" && o.順?.[o.順.length - 1] === "買取成立" && after.ステータス === "入庫待ち") {
+      prep.ステータスだけを変える(r.受注ID, rc(o.名), "買取成立");
+      reportSeedIssue(seed.シードID, "アプリは「買取成立」の保存で続けて「入庫待ち」にするので、ステータス変更画面のあと、DBでステータスだけを「買取成立」に戻した");
+      after = { ...after, ステータス: "買取成立" };
+    }
     if (after && after.ステータス !== o.状態) {
       throw new Error(`ステータス変更画面で「${o.順!.join("」→「")}」と変えたが、ステータスが「${after.ステータス}」で、シード表の「${o.状態}」にならない`);
     }

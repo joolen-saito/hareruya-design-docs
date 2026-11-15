@@ -36,6 +36,15 @@ async function chooseSelect2(page: Page, select: Locator, labels: string[], what
   }
   const chosen = await select.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.textContent?.trim() ?? ""));
   expect(chosen, `${what}に選んだもの`).toEqual(labels);
+  // 複数選択の select2 は選んだあとも候補の一覧が開いたままになり、下の欄（在庫区分のチェックなど）の操作を覆う
+  // （2026-11-14 F02-02 のシードで在庫区分のチェックが60秒押せなかった）。m04_32 と同じく閉じたことを確かめる
+  const open = page.locator(".select2-container--open");
+  for (let i = 0; i < 3 && await open.count() > 0; i++) {
+    await page.keyboard.press("Escape");
+    const title = page.locator("h2.c-pageTitle__title").first();
+    if (await open.count() > 0 && await title.count() > 0) await title.click();
+  }
+  await expect(open, `${what}の候補の一覧が閉じた`).toHaveCount(0, { timeout: 5_000 });
 }
 
 // ---- 在庫検索一覧 ----
@@ -56,8 +65,8 @@ export async function searchStockByCode(page: Page, v: { 商品コード: string
   await expect(zone, `在庫区分「${v.在庫区分}」のチェック欄は1つ`).toHaveCount(1);
   await zone.check();
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    list.form.locator('button[type="submit"]').first().click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    list.form.locator('button[type="submit"]').first().click({ noWaitAfter: true }),
   ]);
   return list;
 }
@@ -76,7 +85,7 @@ export async function openBulkEdit(page: Page, row: Locator): Promise<void> {
   await row.locator('input[name="productStockIds[]"]').check();
   const button = page.locator("#bulkEditBtn");
   await expect(button, "「在庫一括編集」が押せる").toBeEnabled();
-  await Promise.all([page.waitForURL(/\/product\/stock\/stock-bulk-approval\/new/, { waitUntil: "load" }), button.click()]);
+  await Promise.all([page.waitForURL(/\/product\/stock\/stock-bulk-approval\/new/, { waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
   await expect(page.locator("form#stock_bulk_approval_form"), "在庫一括編集の画面").toBeVisible();
   await page.waitForLoadState("load");
 }
@@ -115,8 +124,8 @@ export async function fillStockEdit(page: Page, v: StockEditValues): Promise<voi
 /** 在庫編集の「登録」を押し、保存の結果を確かめる */
 export async function submitStockEdit(page: Page, what: string, onIssue: Issue): Promise<void> {
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    page.locator('button[type="submit"][form="stock_approval_form"]').click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="stock_approval_form"]').click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, what)) onIssue(`${what}: ${w}`);
 }
@@ -138,8 +147,8 @@ export async function fillBulkEdit(page: Page, v: StockEditValues & { 行の商�
 /** 在庫一括編集の「登録」を押し、保存の結果を確かめる */
 export async function submitBulkEdit(page: Page, what: string, onIssue: Issue): Promise<void> {
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    page.locator('button[type="submit"][form="stock_bulk_approval_form"]').click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="stock_bulk_approval_form"]').click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, what)) onIssue(`${what}: ${w}`);
 }
@@ -163,7 +172,7 @@ export async function searchApprovals(page: Page, v: { 店舗: string; 登録者
   await chooseSelect2(page, form.locator("#admin_search_stock_approval_list_base_info"), [v.店舗], "在庫編集承認一覧の店舗");
   if (v.未承認) await form.locator('input[name="admin_search_stock_approval_list[approval_status][]"]').and(page.getByLabel("未承認", { exact: true })).check();
   await chooseSelect2(page, form.locator("#admin_search_stock_approval_list_registered_member"), [v.登録者], "登録者（メンバー選択）");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), form.locator('button[type="submit"]').first().click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.locator('button[type="submit"]').first().click({ noWaitAfter: true })]);
   await expect(page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧(検索結果)").toBeVisible();
 }
 
@@ -224,7 +233,7 @@ export async function confirmBulkApprove(page: Page, what: string, onIssue: Issu
   const text = (await body.innerText()).replace(/\s+/g, " ").trim();
   const ok = confirm.locator('button[type="submit"]');
   await expect(ok, "確認の「OK」").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), ok.click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, what)) onIssue(`${what}: ${w}`);
   return text;
 }
@@ -243,15 +252,13 @@ export async function openClassListByName(page: Page, 商品名: string): Promis
   const link = page.locator('tr[id^="ex-product-"] td:nth-child(3) a').filter({ hasText: exact(商品名) });
   await expect(link, `商品マスターの検索結果に商品「${商品名}」が1件`).toHaveCount(1);
   const productId = ((await link.locator("xpath=ancestor::tr[1]").getAttribute("id")) ?? "").replace("ex-product-", "");
-  await Promise.all([page.waitForURL(adminUrl(`/product/product/${productId}/edit`)), link.click()]);
+  await Promise.all([page.waitForURL(adminUrl(`/product/product/${productId}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   await openClassListFromProductEdit(page, productId);
 }
 
 /** 商品規格一覧の、商品コードの行の在庫数（見出し「在庫」の列） */
 export async function classStock(page: Page, 商品コード: string): Promise<number> {
   const table = page.locator("#ex-product_class").first();
-  // 画面の読み込みを待つ（遅い開発環境では、移動の直後は見出しがまだ無く、空の見出しを読んで「在庫の列が無い」と誤っていた）
-  await expect(table.locator("thead th").first(), "商品規格一覧の見出し").toBeVisible({ timeout: 60_000 });
   const heads = (await table.locator("thead th").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   const col = heads.findIndex((h) => /^在庫(数)?$/.test(h));
   if (col < 0) throw new Error(`商品規格一覧の見出しに在庫の列が無い: ${heads.join("、")}`);
@@ -290,7 +297,7 @@ export async function publishImportedClass(page: Page, 商品コード: string, 
   await chooseByLabel(form.locator("#admin_product_class_Status"), "公開");
   await Promise.all([
     page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-    page.getByRole("button", { name: "商品規格を登録" }).click(),
+    page.getByRole("button", { name: "商品規格を登録" }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, what)) onIssue(`${what}: ${w}`);
 }

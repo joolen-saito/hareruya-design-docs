@@ -10,6 +10,7 @@
  * 画面のスクリプトが読み込まれる前に押すと、モーダルや確認が働かないので、読み込みを待ってから押す。
  */
 import { expect, Locator, Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { csvLine } from "../../lib/csv";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
@@ -39,7 +40,7 @@ async function readThresholds(page: Page, id: string): Promise<string[]> {
 /** 店舗登録画面で、M04-24 の部品と同じ値に高額商品閾値1〜3を足して登録する（M04-24 の部品は閾値を入れない） */
 async function createStoreWithThresholds(page: Page, v: ThresholdStoreInput): Promise<void> {
   await guardStoreCreate(page, v.店名, v.会社名, "m04_25_move_chain.createStoreWithThresholds");
-  await page.goto(adminUrl("/mall/tenant/create"));
+  await page.goto(店舗の作成は禁止("pages/admin/m04_25_move_chain.ts"));
   await page.waitForLoadState("load");
   await storeField(page, "company_name").fill(v.会社名);
   await storeField(page, "company_kana").fill(v.会社名カナ);
@@ -61,12 +62,8 @@ async function createStoreWithThresholds(page: Page, v: ThresholdStoreInput): Pr
   await storeField(page, "short_name_jp").fill(v.ショップ名略称);
   await storeField(page, "rank").fill("0");
   for (const [i, n] of [1, 2, 3].entries()) await storeField(page, `expensive_threshold${n}`).fill(v.高額商品閾値[i]);
-  // 店舗の登録は、店舗ごとの在庫の行を作るので、共有の開発環境では数分かかることがある（送信の応答を最大15分待つ。2026-11-12）。
-  // ブラウザの入力チェックで送信されないときは移動しないので、待ち切れても落とさず、下の保存の結果の確かめで原因を出す
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "load", timeout: 900_000 }).catch(() => undefined),
-    page.getByRole("button", { name: "登録", exact: true }).click(),
-  ]);
+  // 店舗の登録は店舗別の在庫の行（開発環境で約36万行）を作るので、送信の応答に1分を超える（2026-11-12・押したあとの画面の移動を待つ間に押す操作の60秒が切れていた）。5分まで待つ
+  await page.getByRole("button", { name: "登録", exact: true }).click({ timeout: 300_000 });
   await expectSaved(page, `店舗「${v.店名}」の登録`);
 }
 
@@ -130,7 +127,7 @@ export async function registerMoveByCsv(page: Page, v: MoveCsvInput, what: strin
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), modal.locator("#stockMoveCsvModalFileSelectBtn").click()]);
   await chooser.setFiles({ name: v.ファイル名, mimeType: "text/csv", buffer: csv });
   await expect(modal.locator("#stockMoveCsvModalFileName"), `${what}: 選んだファイル名`).toHaveText(exact(v.ファイル名));
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator("#stockMoveCsvModalSubmitBtn").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), modal.locator("#stockMoveCsvModalSubmitBtn").click({ noWaitAfter: true })]);
   await expectSaved(page, what);
   const m = /\/product\/stock\/move\/outbound_approval_request\/(\d+)/.exec(page.url());
   if (!m) throw new Error(`${what}: 登録のあと、ピック・出庫承認申請画面へ移らない（${page.url()}）`);
@@ -243,7 +240,7 @@ export class InstructionDetailPage {
   async pressRegister(id: string): Promise<number> {
     await expect(this.登録ボタン, "「登録」が押せる").toBeEnabled();
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && pathOf(r.url()) === pathOf(instructionDetailUrl(id)));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return (await response).status();
   }
 
@@ -285,7 +282,7 @@ export async function requestInboundApproval(page: Page, 在庫移動ID: string,
   await page.locator("#stock_move_inbound_approval_request_submit_btn").click();
   const modal = page.locator("#stockMoveInboundConfirmModal");
   await expect(modal, `${what}: 承認申請の確認`).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), modal.locator('button[type="submit"]').click({ noWaitAfter: true })]);
   await expectSaved(page, what);
   if (!new RegExp(`/product/stock/move/inbound_approval/${在庫移動ID}$`).test(pathOf(page.url()))) {
     throw new Error(`${what}: 承認申請のあと、入庫承認画面へ移らない（${page.url()}）`);

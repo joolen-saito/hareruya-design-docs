@@ -48,8 +48,8 @@ export class CardListPage {
 
   async search(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      this.form.locator('button[type="submit"]').click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      this.form.locator('button[type="submit"]').click({ noWaitAfter: true }),
     ]);
     const outcome = this.page.getByText(/^(検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした)$/);
     await expect(outcome.first(), "カード一覧の検索結果").toBeVisible();
@@ -59,7 +59,7 @@ export class CardListPage {
   async sortBy(value: string): Promise<void> {
     const select = this.page.locator("#sort_key_pulldown");
     await expect(select, "カード一覧の並び順").toBeVisible();
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded" }), select.selectOption(value)]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), select.selectOption(value)]);
     await expect(this.page.getByText(/^検索結果：\d+件が該当しました$/).first(), "並べ替えた検索結果").toBeVisible();
     await expect(this.page.locator("#sort_key_pulldown"), "選んだ並び順").toHaveValue(value);
   }

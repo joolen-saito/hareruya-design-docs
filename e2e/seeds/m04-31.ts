@@ -20,7 +20,6 @@
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { openStoreCount, planCountAll, planCountByName, planCountByPrefix, planCountByStore } from "../db/m04_31_inventory_plan";
-import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession as withAdminSessionRaw } from "../lib/session";
 import {
@@ -30,7 +29,7 @@ import { expectNoProductCodes } from "../pages/admin/m04_17_seed_ops";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore, M0424StoreInput } from "../pages/admin/m04_24_store";
 import {
-  ensureClosedStore, 店舗IDの指定, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, pressDiffConfirm, topMessages,
+  ensureClosedStore, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, pressDiffConfirm, topMessages,
 } from "../pages/admin/m04_31_inventory_plan";
 import { createGoodsProduct } from "../pages/admin/m04_31_seed_ops";
 import { defineRcOrg, rcOrg, RcOrg, RcStore, storeNameOf } from "./m04-02";
@@ -79,8 +78,6 @@ defineSeed("S-M04-31-BASES", async ({ browser, seed }) => {
     storeIds.set("店舗A", await ensureStore(page, STORE_A, issue));
     storeIds.set("店舗B", await ensureStore(page, STORE_B, issue));
     storeIds.set("店舗C", await ensureClosedStore(page, STORE_C, issue));
-    // 同じ店名の店舗が複数ある環境（共有の開発環境）では、使うと決めた店舗を店舗IDで選ぶ
-    for (const n of ["店舗A", "店舗B"]) 店舗IDの指定.set(n, storeIds.get(n) ?? "");
   });
   issue(`店舗A（店舗ID ${storeIds.get("店舗A")}）・店舗B（${storeIds.get("店舗B")}）は M04-22 のシードと同じ値の店舗を使った。店舗C（${storeIds.get("店舗C")}）は閉店で登録した`);
   const open = openStoreCount();
@@ -131,9 +128,7 @@ definePrefixZero("S-M04-31-REGOK-021", "M0431-021-");
 definePrefixZero("S-M04-31-REGNAV-022", "M0431-022-");
 definePrefixZero("S-M04-31-REGB-023", "M0431-023-");
 definePrefixZero("S-M04-31-REGDB-024", "M0431-024-");
-/** 025 の棚卸名の接頭辞（実行ごとの印つき。前の実行の棚卸計画は削除の画面が無く消せないので、印で重ならないようにする。案A）。ケースは棚卸名の書式・文字数・重複を確かめない */
-export const PREFIX025 = `${rc("M0431-025")}-`;
-definePrefixZero("S-M04-31-REGNOMEMO-025", PREFIX025);
+definePrefixZero("S-M04-31-REGNOMEMO-025", "M0431-025-");
 definePrefixZero("S-M04-31-REGMAX-027", "M0431-027-");
 definePrefixZero("S-M04-31-REGNOEDIT-031", "M0431-031-");
 definePrefixZero("S-M04-31-CBREGAS-163", "M0431-CB163-");
@@ -177,9 +172,9 @@ defineRcOrg("S-M04-31-RC-ORG-161", RC161, RC161_STORE);
 defineRcOrg("S-M04-31-RC-ORG-162", RC162, RC162_STORE);
 
 export type RcPlan = { 商品コード: string; 商品名: string; 棚卸名: string; 棚卸数量: string; 呼び名: string };
-export const RC160_PLAN: RcPlan = { 商品コード: rc("RC0431001CODE"), 商品名: rc("RC0431-001-NAME"), 棚卸名: rc("RC0431-001-PLAN"), 棚卸数量: "8", 呼び名: "〔棚卸計画ID-M0431-RC001〕" };
-export const RC161_PLAN: RcPlan = { 商品コード: rc("RC0431002CODE"), 商品名: rc("RC0431-002-NAME"), 棚卸名: rc("RC0431-002-PLAN"), 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC002〕" };
-export const RC162_PLAN: RcPlan = { 商品コード: rc("RC0431003CODE"), 商品名: rc("RC0431-003-NAME"), 棚卸名: rc("RC0431-003-PLAN"), 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC003〕" };
+export const RC160_PLAN: RcPlan = { 商品コード: "RC0431001CODE", 商品名: "RC0431-001-NAME", 棚卸名: "RC0431-001-PLAN", 棚卸数量: "8", 呼び名: "〔棚卸計画ID-M0431-RC001〕" };
+export const RC161_PLAN: RcPlan = { 商品コード: "RC0431002CODE", 商品名: "RC0431-002-NAME", 棚卸名: "RC0431-002-PLAN", 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC002〕" };
+export const RC162_PLAN: RcPlan = { 商品コード: "RC0431003CODE", 商品名: "RC0431-003-NAME", 棚卸名: "RC0431-003-PLAN", 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC003〕" };
 
 /**
  * 商品をグッズ商品CSV登録で作って規格を公開にし、申請者の在庫編集（入庫/その他・試験データ・10・仕入単価100）を承認者が承認して在庫10にする。

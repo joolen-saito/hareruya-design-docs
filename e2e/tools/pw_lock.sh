@@ -29,11 +29,11 @@ pw_lock_exclusive() {
 }
 
 pw_lock_shared() {
-  local wait=${1:-3600} slots=${2:-1} start k fd
+  local wait=${1:-3600} slots=${2:-1} first=${3:-1} start k fd
   mkdir -p "$PW_LOCK_DIR"
   start=$(date +%s)
   while :; do
-    for ((k = 1; k <= slots; k++)); do
+    for ((k = first; k <= slots; k++)); do
       exec {fd}>"$PW_LOCK_DIR/playwright.slot.$k.lock"
       if flock -n "$fd"; then _pw_slot_fd=$fd; PW_LOCK_SLOT=$k; break 2; fi
       exec {fd}>&-

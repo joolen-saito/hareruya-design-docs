@@ -14,7 +14,8 @@
  *   店舗一覧の検索（店名の部分一致）で見つける。無ければ新規登録で作る。シードは、その店舗の全項目をシード表の更新前の値へ
  *   画面で入れ直す（シード表の「店舗を選択せずに店舗登録画面を開く…登録」を「試験用店舗を開いて…登録」に読み替える）。
  */
-import { Browser, BrowserContext, Locator, Page, expect } from "@playwright/test";
+import { Browser, BrowserContext, Locator, Page, expect, test } from "@playwright/test";
+import { 店舗の作成は禁止, 店舗の作成を1回だけ許す } from "../../lib/store_create_ban";
 import { adminUrl, hideDebugToolbar } from "../../lib/session";
 import { BASE_URL } from "../../config/env";
 import { chooseByLabel, expectSaved } from "./common";
@@ -56,9 +57,12 @@ export class TenantEditPage {
     await this.page.waitForLoadState("load");
     await expect(this.欄("店名"), "店舗登録画面の店名の欄").toBeVisible({ timeout: 60_000 });
   }
-  /** 店舗を選ばずに店舗登録画面（新規）を開く */
+  /**
+   * 店舗を選ばずに店舗登録画面（新規）を開く。店舗の作成は禁止（lib/store_create_ban.ts）。
+   * 例外は、登録が成功することを確かめる4件（作ってよいケース）を E2E_STORE_CREATE_ONCE=1 で流したときの1回だけ。
+   */
   async 新規を開く(): Promise<void> {
-    await this.page.goto(adminUrl("/mall/tenant/create"), { timeout: 60_000 });
+    await this.page.goto(店舗の作成を1回だけ許す("pages/admin/m10_15_tenant.ts", test.info().title.split(" ")[0]), { timeout: 60_000 });
     await this.待つ();
   }
   /** 店舗IDの店舗登録画面を直接開く（URL で開く。応答の状態を返す） */
@@ -80,7 +84,7 @@ export class TenantEditPage {
       else await this.page.waitForTimeout(2_000);
     }
     if (!link) throw new Error(`店舗一覧に店舗ID ${店舗ID} の店舗が出ない`);
-    await Promise.all([this.page.waitForURL(new RegExp(`/mall/tenant/detail/${店舗ID}$`), { timeout: 60_000 }), link.click()]);
+    await Promise.all([this.page.waitForURL(new RegExp(`/mall/tenant/detail/${店舗ID}$`), { timeout: 120_000}), link.click({ noWaitAfter: true })]);
     await this.待つ();
   }
   /** 開いている店舗登録画面の店舗ID（URL の末尾）。新規なら null */
@@ -155,7 +159,7 @@ export class TenantEditPage {
       return { sent: false, 止めた項目: blocked };
     }
     // 送信の応答（保存できたら転送先の店舗登録画面、入力エラーなら同じ画面）へ移り終わるまで待つ
-    const [res] = await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), this.登録ボタン.click()]);
+    const [res] = await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return { sent: true, status: res?.status() ?? 0, 止めた項目: [] };
   }
   /** 画面のエラーの文（入力エラー・上部のエラー。開発用の設定の帯は除く） */
@@ -210,8 +214,8 @@ export async function 店舗一覧を検索する(page: Page, 語: string): Prom
   await page.waitForLoadState("load");
   await page.locator('[name="enterprise_admin_search_tenant[id]"]').fill(語);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }),
-    page.locator("form").filter({ has: page.locator('[name="enterprise_admin_search_tenant[id]"]') }).getByRole("button", { name: "検索", exact: true }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000}),
+    page.locator("form").filter({ has: page.locator('[name="enterprise_admin_search_tenant[id]"]') }).getByRole("button", { name: "検索", exact: true }).click({ noWaitAfter: true }),
   ]);
   return page.locator("table.table tbody tr");
 }
@@ -289,7 +293,9 @@ export async function 試験店舗を整える(page: Page, s: 試験店舗, 指�
       await 押して保存(p, `試験用店舗${o}の店名略称を控えの値へどかす`);
     }
   }
-  if (id) await p.直接開く(id); else await p.新規を開く();
+  // 試験用店舗が無くても作らない（店舗の作成は禁止。作ってよい4件の許可をシードが使わないよう、ここは必ず止める。依頼者 2026-11-15）
+  if (!id) 店舗の作成は禁止(`pages/admin/m10_15_tenant.ts 試験用店舗${s}（${v.店名}）`);
+  await p.直接開く(id);
   await p.待つ();
   const 入らない = await p.入れる全部(v);
   for (const m of 入らない) onIssue(`${m}。この項目は入れずに登録した`);
@@ -390,7 +396,7 @@ export class 集計一覧画面 {
   async 月別を選ぶ(): Promise<string> {
     const r = this.page.locator('input[name="admin_summary[summary_type]"][value="monthly"]');
     const label = ((await r.evaluate((n) => (n as HTMLInputElement).labels?.item(0)?.textContent ?? "")) ?? "").trim();
-    await Promise.all([this.page.waitForURL(/\/analysis\/summary\/monthly/, { timeout: 60_000 }), r.check()]);
+    await Promise.all([this.page.waitForURL(/\/analysis\/summary\/monthly/, { timeout: 120_000}), r.check()]);
     await this.page.waitForLoadState("load");
     return label;
   }

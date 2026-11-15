@@ -77,6 +77,8 @@ type 候補 = {
   日本語: boolean;
   /** カードセット名の記号（省略は記号の大文字） */
   セット?: string;
+  /** 登録したカードセットの番号を控える呼び名（手順の中でカードセットを編集するケース） */
+  セットの控え?: string;
 };
 type カード = {
   /** カード名(日)の後半（「山」「術A」など） */
@@ -115,7 +117,8 @@ async function 画像つきのカードを登録する(page: Page, seedId: strin
   const 候補 = [...c.候補!].sort((a, b) => a.順 - b.順);
   for (const k of 候補) {
     const s = k.セット ?? k.記号.toUpperCase();
-    await カードセットを登録する(page, { 名: N(ケース, `SET-${s}`), 略称: `F6${ケース}${s}${印の末尾}`, リリース日: k.発売日, 特殊: k.特殊 }, issue);
+    const setId = await カードセットを登録する(page, { 名: N(ケース, `SET-${s}`), 略称: `F6${ケース}${s}${印の末尾}`, リリース日: k.発売日, 特殊: k.特殊 }, issue);
+    if (k.セットの控え) notes.set(k.セットの控え, setId);
   }
   const 既存 = await readExistingCardValues(page);
   const promo = 候補.some((k) => k.プロモ) ? await readExistingPromotionNameEn(page) : "";
@@ -235,6 +238,16 @@ const 候補なし = (o: Partial<候補> & { 記号: string; 順: number }): 候
 definePlanSeed("S-F09-06-IMGID-023", 基本("023", {
   カード: 術("023", [候補なし({ 記号: "w", 順: 1, 日本語: true }), 候補なし({ 記号: "x", 順: 2, 日本語: true })]), 枚数: 2,
 }));
+// 026・027: 画像の選択結果のキャッシュ（保持600秒）。W・X は値が同じで、詳細IDの小さい W が選ばれる。手順の中で W のカードセットを
+// 特殊セットにする（カードセット管理の編集で行う）ため、W のカードセットの番号を控える
+const キャッシュ = (ケース: string) => 基本(ケース, {
+  カード: 術(ケース, [
+    候補なし({ 記号: "w", 順: 1, 日本語: true, セットの控え: `〔カードセットID-F0906-${ケース}W〕` }),
+    候補なし({ 記号: "x", 順: 2, 日本語: true }),
+  ]), 枚数: 2,
+});
+definePlanSeed("S-F09-06-CACHEIN-026", キャッシュ("026"));
+definePlanSeed("S-F09-06-CACHEOUT-027", キャッシュ("027"));
 definePlanSeed("S-F09-06-NOIMGLINK-025", 基本("025", { カード: 術("025"), 枚数: 2 }));
 definePlanSeed("S-F09-06-CACHEKEY-057", {
   ケース: "057",

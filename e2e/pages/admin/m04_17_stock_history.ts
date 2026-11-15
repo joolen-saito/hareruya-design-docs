@@ -91,8 +91,8 @@ export class StockHistoryPage {
     const button = this.form.locator('button[type="submit"]');
     await expect(button, "検索ボタン").toHaveText(/検索/);
     const [res] = await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-      button.click(),
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      button.click({ noWaitAfter: true }),
     ]);
     await this.page.waitForLoadState("load");
     return res?.status() ?? 0;

@@ -18,6 +18,7 @@ import { pgEnvFromUrl, rethrowMasked } from "./pg_conn";
 import fs from "node:fs";
 import path from "node:path";
 import { DB_CONTAINER, DB_MODE, DB_URL, ENV_NAME } from "../config/env";
+import { execPsqlRetry } from "./db";
 
 type Val = string | number | boolean | null;
 export type Owner = { sql: string; params?: (string | number)[] };
@@ -54,7 +55,7 @@ function runTx(what: string, body: string, vars: string[], logLine: string): str
   let out: string;
   try {
     out = DB_MODE === "url"
-      ? execFileSync("psql", args, opt)
+      ? execPsqlRetry("psql", args, opt)
       : execFileSync("docker", ["exec", "-i", DB_CONTAINER, "sh", "-c",
         'PGPASSWORD="$POSTGRES_PASSWORD" exec psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-eccubedb}" "$@"', "psql", ...args], opt);
   } catch (e) { rethrowMasked(e); }

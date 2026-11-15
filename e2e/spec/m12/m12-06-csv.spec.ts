@@ -149,6 +149,10 @@ caseTest("IT-M12-06-008", async ({ page, step, expected }) => {
   note("会員は、シード表の人数でなく1人が11商品へ依頼した形にした（会員の数が結果に効かないため）。");
   await expected(async () => {
     expect.soft(rows.length, "表示件数として指定した10を上限としたデータ行の数（対象は11件）").toBe(10);
+    // 10行が「CSV表示件数商品01〜11」の行であること（ほかの商品の行で10行になっていない）
+    const names = new Set(Array.from({ length: 11 }, (_, i) => 商品名("CSV表示件数商品", String(i + 1).padStart(2, "0"))));
+    expect.soft(rows.filter((r) => !names.has(r.商品名)).map((r) => r.商品名), "「CSV表示件数商品01〜11」以外の行が無い").toEqual([]);
+    expect.soft(new Set(rows.map((r) => r.商品ID)).size, "10行は重複のない10商品").toBe(10);
   });
 });
 
@@ -158,15 +162,18 @@ caseTest("IT-M12-06-009", async ({ page, step, notes, expected }) => {
   let csv: string[][] = [];
   let リンク数 = 0;
   let 全行 = 0;
+  let 一覧: string[] = [];
   await step(1, async () => { await p.open(); });
   await step(2, async () => { await p.日付を空にしてキーワードを入れる(rc("CSVゼロ件切替対象")); await p.検索する(); });
-  await step(3, async () => { リンク数 = await p.CSVリンク.count(); });
+  await step(3, async () => { リンク数 = await p.CSVリンク.count(); 一覧 = (await p.結果の行()).map((r) => r.商品ID); });
   await step(4, async () => { 商品名を更新する(id, rc("出力対象外Z")); });
   await step(5, async () => { csv = await p.CSVを出力する(); });
   await step(6, async () => { 全行 = csv.length; });
   印の注記();
   await expected(async () => {
     expect.soft(リンク数, "検索結果に入荷通知一覧CSV出力リンクが表示されている（件数）").toBeGreaterThan(0);
+    // 商品名を変える前は、検索結果に対象の商品が出ていたこと（はじめから0件なら、見出し行だけでも確かめにならない）
+    expect.soft(一覧, "手順3の検索結果に商品ID 〔商品ID-M1206-009〕の行がある").toContain(id);
     expect.soft(全行, "CSVの全行の数（見出し行だけ）").toBe(1);
     expect.soft(csv[0], "CSVの見出し行").toEqual(見出し);
   });

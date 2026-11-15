@@ -90,12 +90,16 @@ caseTest("IT-F06-24-007", async ({ page, notes, step, expected }) => {
 caseTest("IT-F06-24-008", async ({ page, notes, step, expected }) => {
   const h = await 試験会員Aでログイン(page);
   await 詳細を開く(h, step, notes.get(番号A));
+  let 応答 = 0;
   await step(3, async () => {
     expect(await h.詳細画面である(), "置き換える前にお問い合わせ履歴詳細画面が表示されている").toBe(true);
-    const s = await h.URLを開く(h.番号を置き換えたURL(notes.get(番号B)));
-    note(`置き換えたアドレスを開いた応答は ${s}`);
+    応答 = await h.URLを開く(h.番号を置き換えたURL(notes.get(番号B)));
+    note(`置き換えたアドレスを開いた応答は ${応答}`);
   });
   await expected(async () => {
+    // 「表示されない」を、確かめる文が試験会員Bのお問い合わせに無い・画面が開けなかっただけで合格にしない
+    expect.soft(お問い合わせの記録(notes.get(番号B)) ?? "", "試験会員Bのお問い合わせの記録に「会員B秘匿内容」がある（DBの参照）").toContain("会員B秘匿内容");
+    expect.soft(応答 > 0 && 応答 < 500, `置き換えたアドレスを開いて画面の応答があった（応答 ${応答}）`).toBe(true);
     const 文 = await h.画面の文();
     expect.soft(文, "試験会員Bのお問い合わせ時氏名「鈴木 花子」が表示されない").not.toContain("鈴木 花子");
     expect.soft(文, "試験会員Bのお問い合わせ内容「会員B秘匿内容」が表示されない").not.toContain("会員B秘匿内容");
@@ -112,15 +116,19 @@ caseTest("IT-F06-24-010", async ({ page, notes, step, expected }) => {
     await expect(link, "お問い合わせ履歴画面のお問い合わせ番号の行").toHaveCount(1, { timeout: 30_000 });
     await h.押して遷移する(link);
     expect(await h.詳細画面である(), "お問い合わせ履歴詳細画面が表示された").toBe(true);
+    // ログアウト後に「表示されない」ことを確かめる文が、ログイン中には表示されていることを先に確かめる
+    await expect(h.詳細の枠, "ログイン中の詳細画面のお問い合わせ内容").toContainText("第一行");
     url = page.url();
     note(`記録したアドレス: ${new URL(url).pathname}`);
   });
   await step(3, async () => { await h.ログアウトする(); });
+  let 応答 = 0;
   await step(4, async () => {
-    const s = await h.URLを開く(url);
-    note(`記録したアドレスを開いた応答は ${s}、表示された画面のアドレスは ${h.path}`);
+    応答 = await h.URLを開く(url);
+    note(`記録したアドレスを開いた応答は ${応答}、表示された画面のアドレスは ${h.path}`);
   });
   await expected(async () => {
+    expect.soft(応答 > 0 && 応答 < 500, `記録したアドレスを開いて画面の応答があった（応答 ${応答}）`).toBe(true);
     const 文 = await h.画面の文();
     expect.soft(文, "お問い合わせ時氏名「山田 太郎」が表示されない").not.toContain("山田 太郎");
     expect.soft(文, "お問い合わせ内容「第一行」が表示されない").not.toContain("第一行");

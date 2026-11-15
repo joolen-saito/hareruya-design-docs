@@ -37,7 +37,7 @@ type 検索 = { 買取番号: string } | { 注文者名: string };
  * 手順1〜5（開く・検索・対象にチェック・ダウンロードの項目を押す・CSVを開く）。
  * 対象は呼び名の買取番号（チェックを付ける）。ダウンロードの項目は 買取商品一覧CSV か 買取商品（キャンセル）CSV。
  */
-async function 標準手順(ctx: CaseCtx, 検索: 検索, 対象: string[], 項目: "買取商品一覧CSV" | "買取商品（キャンセル）CSV" = "買取商品一覧CSV", 数量を見る?: (l: BuyListPage) => Promise<void>, 読んだ後?: () => Promise<void>): Promise<CSV> {
+async function 標準手順(ctx: CaseCtx, 検索: 検索, 対象: string[], 項目: "買取商品一覧CSV" | "買取商品（キャンセル）CSV" = "買取商品一覧CSV", 数量を見る?: (l: BuyListPage) => Promise<void>, 読んだ後?: () => Promise<void>, 一覧に出る明細?: string[]): Promise<CSV> {
   const { page, notes, step } = ctx;
   await loginAdmin(page, M0706_ADMIN);
   const l = new BuyListPage(page);
@@ -49,7 +49,14 @@ async function 標準手順(ctx: CaseCtx, 検索: 検索, 対象: string[], 項�
     if ("買取番号" in 検索) await l.買取番号を入れる(notes.get(検索.買取番号)); else await l.注文者名を入れる(検索.注文者名);
     await l.検索する();
   });
-  await step(n++, async () => { for (const k of 対象) await l.対象にする(notes.get(k)); });
+  await step(n++, async () => {
+    for (const k of 対象) await l.対象にする(notes.get(k));
+    // 「CSVに出ない」を確かめるケースは、出ないはずの明細が買取にあること（一覧の買取詳細に出ていること）を先に見る。明細が無くて出ないのでは確かめにならない
+    if (一覧に出る明細) {
+      const 名 = (await 一覧の買取詳細(page, notes.get(対象[0]))).map((x) => x.商品名);
+      for (const m of 一覧に出る明細) expect(名, `チェックした買取の「買取詳細」に ${m} の明細がある`).toContain(m);
+    }
+  });
   if (数量を見る) await step(n++, async () => { await 数量を見る(l); });
   await step(n++, async () => { file = (await l.ダウンロードを押す(項目)).file; });
   await step(n++, async () => { csv = await 読む(file); if (読んだ後) await 読んだ後(); });
@@ -126,7 +133,7 @@ caseTest("IT-M07-06-008", async (ctx) => {
 });
 
 caseTest("IT-M07-06-009", async (ctx) => {
-  const csv = await 標準手順(ctx, { 買取番号: "〔買取番号-M0706-009〕" }, ["〔買取番号-M0706-009〕"]);
+  const csv = await 標準手順(ctx, { 買取番号: "〔買取番号-M0706-009〕" }, ["〔買取番号-M0706-009〕"], "買取商品一覧CSV", undefined, undefined, [品名("009", "A"), 品名("009", "B")]);
   await ctx.expected(async () => {
     expect.soft(csv.行.length, "CSVのデータ行の数").toBe(1);
     expect.soft(行(csv, 品コード("009", "A")).length, "商品コードM0706-009-Aの行の数").toBe(1);
@@ -139,8 +146,15 @@ caseTest("IT-M07-06-012", async ({ page, notes, step, expected }) => {
   const l = new BuyListPage(page);
   let r: Awaited<ReturnType<BuyListPage["ダウンロードを押す"]>> | null = null;
   await step(1, async () => { await l.open(); });
-  await step(2, async () => { await l.買取番号を入れる(notes.get("〔買取番号-M0706-012〕")); await l.検索する(); });
-  await step(3, async () => { r = await l.ダウンロードを押す("買取商品一覧CSV"); });
+  await step(2, async () => {
+    await l.買取番号を入れる(notes.get("〔買取番号-M0706-012〕")); await l.検索する();
+    // チェックを付けずに押すことの確かめになるよう、対象の買取が検索結果に出ている（チェックを付けられた）ことを見る
+    await expect(l.行の(notes.get("〔買取番号-M0706-012〕")), "検索結果の買取番号M0706-012の行").toHaveCount(1);
+  });
+  await step(3, async () => {
+    await expect(page.locator('#result_list_main input[type="checkbox"]:checked'), "チェックの付いた買取情報").toHaveCount(0);
+    r = await l.ダウンロードを押す("買取商品一覧CSV");
+  });
   let 履歴の追加 = 0;
   await step(4, async () => { /* ブラウザのダウンロード履歴は、手順3で起きたダウンロードのイベントの数で見る */ 履歴の追加 = r!.file ? 1 : 0; });
   await expected(async () => {
@@ -184,7 +198,7 @@ caseTest("IT-M07-06-014", async (ctx) => {
 
 /** 015〜019: 注文者名で検索して1件にチェックし、CSVの項目を押して見出し・行を確かめる */
 async function 組合せの手順(ctx: CaseCtx, n: string, 項目: "買取商品一覧CSV" | "買取商品（キャンセル）CSV"): Promise<CSV> {
-  return 標準手順(ctx, { 注文者名: 注文者名(n) }, [`〔買取番号-M0706-${n}〕`], 項目);
+  return 標準手順(ctx, { 注文者名: 注文者名(n) }, [`〔買取番号-M0706-${n}〕`], 項目, undefined, undefined, [品名(n, "A")]);
 }
 caseTest("IT-M07-06-015", async (ctx) => {
   const csv = await 組合せの手順(ctx, "CB015", "買取商品一覧CSV");

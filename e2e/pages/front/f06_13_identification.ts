@@ -78,7 +78,7 @@ export class IdentificationPage {
   async 種類を選ぶ(表示名: string): Promise<void> { await this.種類の選択欄.selectOption({ label: 表示名 }, { timeout: T }); }
   async 選択中の種類(): Promise<string> { return (await this.種類の選択欄.locator("option:checked").innerText()).trim(); }
   async 撮影画面へ(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.撮影画面へボタン.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.撮影画面へボタン.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -105,7 +105,7 @@ export class IdentificationPage {
   }
   async 同意する(): Promise<void> { await this.同意チェック.check({ timeout: T }); }
   async 確定を押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.確定ボタン.click({ timeout: T })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.確定ボタン.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
   /** 確定を押す。移動せず画面のスクリプトの確認ダイアログが出るときのために、出たダイアログの文を返す */

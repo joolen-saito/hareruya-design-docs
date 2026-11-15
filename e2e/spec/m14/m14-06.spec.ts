@@ -38,7 +38,7 @@ caseTest("IT-M14-06-001", async ({ page, step, expected }) => {
 caseTest("IT-M14-06-006", async ({ page, step, expected }) => {
   await loginAdmin(page, M1406_ADMIN);
   await step(1, async () => { await 一覧を開く(page); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("a.btn").filter({ hasText: /^\s*新規登録\s*$/ }).first().click({ timeout: 20_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.btn").filter({ hasText: /^\s*新規登録\s*$/ }).first().click({ timeout: 20_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname.endsWith("/cardset/new"), "遷移先がカードセット詳細(登録)画面").toBe(true);
     await expect.soft(page.locator("#admin_cardset_nameJp"), "カードセット名(日本語)の入力欄").toBeVisible();
@@ -48,7 +48,7 @@ caseTest("IT-M14-06-006", async ({ page, step, expected }) => {
 caseTest("IT-M14-06-007", async ({ page, step, expected }) => {
   await loginAdmin(page, M1406_ADMIN);
   await step(1, async () => { await 一覧を開く(page); });
-  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.locator("a.btn").filter({ hasText: /ブロックの追加/ }).first().click({ timeout: 20_000 })]); });
+  await step(2, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("a.btn").filter({ hasText: /ブロックの追加/ }).first().click({ timeout: 20_000, noWaitAfter: true })]); });
   await expected(async () => {
     const u = new URL(page.url());
     expect.soft(u.pathname.endsWith("/data/mtg_master_data"), "遷移先がMTGマスターデータ画面").toBe(true);
@@ -198,7 +198,7 @@ caseTest("IT-M14-06-009", async ({ page, notes, step, expected }) => {
     await 探す(L, () => L.行(id), "先頭から", `カードセット ${id}`);
     await L.操作を開く(L.行(id));
   });
-  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load" }), L.編集(L.行(id)).click({ timeout: 20_000 })]); });
+  await step(3, async () => { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), L.編集(L.行(id)).click({ timeout: 20_000, noWaitAfter: true })]); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname.endsWith(`/cardset/${id}/edit`), "遷移先がそのカードセットの詳細(編集・削除)画面").toBe(true);
     await expect.soft(page.locator("#admin_cardset_nameJp"), "カードセット名(日本語)の入力欄").toBeVisible();
@@ -465,8 +465,10 @@ function 二つのセットを選ぶ(n: string): CaseBody {
       expect.soft(r.順, `一覧の並びが SET-A-${n}, SET-B-${n} の順`).toBe(true);
       expect.soft(r.ダウンロード, "ZIPファイルがダウンロードされた").toBe(false);
       expect.soft(r.エラー.length, "エラーメッセージの数").toBeGreaterThan(0);
+      // 033 も、ZIP が出ない理由が SET-B のカード0件であることを確かめる（SET-A の画像は取得できない画像への読み替えなので、
+      // 「画像が無い」のエラーでも ZIP は出ない。それでは正本の「SET-A の画像があっても出ない」を確かめたことにならない）
+      expect.soft(r.エラー.join(" "), `SET-B-${n} にカードがない旨のエラーメッセージ`).toContain("カードがありません");
       if (n === "034") {
-        expect.soft(r.エラー.join(" "), "カードがない旨のエラーメッセージ").toContain("カードがありません");
         expect.soft(r.前, "押す前に表示していたページ（2ページ目以降）").toBeGreaterThanOrEqual(2);
         expect.soft(r.後, "エラー後に戻ったページ（保持していたページ）").toBe(r.前);
       }

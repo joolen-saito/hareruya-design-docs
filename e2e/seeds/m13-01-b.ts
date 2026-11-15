@@ -16,7 +16,7 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { EventInput, registerEvent } from "../pages/admin/event";
 import { ensureMember } from "../pages/admin/member";
-import { ensureTenant } from "../pages/admin/tenant";
+import { ensureFixedTenant } from "../pages/admin/tenant";
 import { 日程を足す, 月次イベント } from "../pages/admin/m13_01_event_list";
 import { en, 登録 } from "./m13-01";
 
@@ -33,7 +33,7 @@ async function 試験店舗を用意する(browser: Browser, seedId: string): Pr
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     for (const [shop, admin, mail] of [[OSAKA, OSAKA_ADMIN, "m1301_osaka_admin@example.test"], [NAGOYA, NAGOYA_ADMIN, "m1301_nagoya_admin@example.test"]] as const) {
-      await ensureTenant(page, shop, issue);
+      await ensureFixedTenant(page, shop, issue, (i) => `Q${i}${shop.店名略称3文字.slice(-1)}`);
       await ensureMember(page, {
         名前: `${shop.店名}管理者`, 所属店舗: shop.店名, ログインID: admin.loginId, メールアドレス: mail,
         パスワード: admin.password, 権限: "店舗オーナー", デフォルト検索表示店舗: shop.店名, 編集可能店舗: [shop.店名],

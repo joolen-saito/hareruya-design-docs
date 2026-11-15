@@ -1,6 +1,6 @@
 /** メンバー管理・メンバー登録（メニュー「システム設定」→「メンバー管理」） */
 import { expect, Page } from "@playwright/test";
-import { 名前のメンバーID } from "../../db/member";
+import { 管理者ID as ログインIDの管理者ID, 名前のメンバーID } from "../../db/member";
 import { available as dbAvailable } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
@@ -74,18 +74,11 @@ export async function expectMember(page: Page, 管理者ID: string, v: MemberInp
   await page.goto(adminUrl(`/setting/system/member/${管理者ID}/edit`));
   const f = (name: string) => page.locator(`[name="admin_member[${name}]"]`);
   const sel = async (name: string) => (await page.locator(`[name="admin_member[${name}]"] option:checked`).allInnerTexts()).map((t) => t.trim()).sort().join("、");
-  const read = async (): Promise<Record<string, string>> => ({
+  const got: Record<string, string> = {
     名前: await f("name").inputValue(), ログインID: await f("login_id").inputValue(), 所属店舗: await sel("baseInfo"), 権限: await sel("Authority"),
     デフォルト検索表示店舗: await sel("defaultSearchBaseInfo"), 編集可能店舗: await sel("editableBaseInfos]["),
     稼働: (await page.getByLabel("稼働", { exact: true }).isChecked()) ? "稼働" : "非稼働",
-  });
-  // 編集可能店舗・デフォルト検索表示店舗の選択肢は画面の読み込み後に入る。共有の開発環境は遅く、読み込み前の空の状態を読むことがあるので、
-  // 求める内容になるまで最長20秒待って読み直す（20秒たっても違えば、そのまま違いとして落とす）
-  let got = await read();
-  for (let i = 0; i < 20 && (got.編集可能店舗 !== [...v.編集可能店舗].sort().join("、") || got.デフォルト検索表示店舗 !== v.デフォルト検索表示店舗); i++) {
-    await page.waitForTimeout(1000);
-    got = await read();
-  }
+  };
   const want: Record<string, string> = {
     名前: v.名前, ログインID: v.ログインID, 所属店舗: v.所属店舗, 権限: v.権限, デフォルト検索表示店舗: v.デフォルト検索表示店舗,
     編集可能店舗: [...v.編集可能店舗].sort().join("、"), 稼働: "稼働",
@@ -105,9 +98,28 @@ export async function changeMemberAuthority(page: Page, 管理者ID: string, 権
   await expectSaved(page, `管理者ID ${管理者ID} の権限の変更（「${now}」→「${権限}」）`);
 }
 
-/** あれば内容を確かめて使い、無ければ登録する */
+/**
+ * ログインIDのメンバーの管理者IDを読む。無ければ null。ログインIDはメンバーの間で重ならない（登録画面が重複を受け付けない）。
+ * 名前は重なりうる（開発環境には、ほかの方の試験や前の実行の「試験 太郎」などが複数いる。2026-11-13 に M10-08 の準備が名前で決められず止まった）ので、
+ * E2E が作るメンバーは、名前でなくログインIDで1人に決める。
+ * DB を使えない環境では、一覧で名前の行を探し、その中からメンバー編集画面のログインIDが一致するものを選ぶ。
+ */
+export async function findMemberIdByLoginId(page: Page, ログインID: string, 名前: string): Promise<string | null> {
+  if (dbAvailable) return ログインIDの管理者ID(ログインID);
+  const res = await page.goto(adminUrl("/setting/system/member"));
+  if (!res || !res.ok()) throw new Error(`メンバー一覧を開けない（応答 ${res?.status() ?? "なし"}）。ログインID「${ログインID}」のメンバーがいるかを確かめられない`);
+  const rows = page.locator('tr[id^="ex-member-"]').filter({ has: page.locator("td").first().getByText(名前, { exact: true }) });
+  const ids = (await rows.evaluateAll((trs) => trs.map((tr) => tr.id))).map((id) => id.replace("ex-member-", ""));
+  for (const id of ids) {
+    await page.goto(adminUrl(`/setting/system/member/${id}/edit`));
+    if ((await page.locator('[name="admin_member[login_id]"]').inputValue()) === ログインID) return id;
+  }
+  return null;
+}
+
+/** あれば内容を確かめて使い、無ければ登録する。あるかどうかは、名前でなくログインIDで決める（名前は重なりうる） */
 export async function ensureMember(page: Page, v: MemberInput): Promise<string> {
-  const found = await findMemberId(page, v.名前);
+  const found = await findMemberIdByLoginId(page, v.ログインID, v.名前);
   if (!found) return createMember(page, v);
   await expectMember(page, found, v);
   return found;

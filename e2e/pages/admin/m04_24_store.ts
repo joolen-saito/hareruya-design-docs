@@ -6,6 +6,7 @@
  * - 郵便番号・電話番号は、画面がハイフンを除いて保存する。
  */
 import { expect, Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { guardStoreCreate } from "./store_once";
@@ -40,7 +41,7 @@ const digits = (v: string) => v.replace(/-/g, "");
 /** 店舗登録画面で登録する（そのほかの必須項目は、正本の「任意の有効な値」として固定の値を入れる） */
 export async function createStore(page: Page, v: M0424StoreInput, 店舗種別: "本店" | "支店" = "支店"): Promise<void> {
   await guardStoreCreate(page, v.店名, v.会社名, "m04_24_store.createStore");
-  await page.goto(adminUrl("/mall/tenant/create"));
+  await page.goto(店舗の作成は禁止("pages/admin/m04_24_store.ts"));
   await page.waitForLoadState("load");
   await field(page, "company_name").fill(v.会社名);
   await field(page, "company_kana").fill(v.会社名カナ);
@@ -61,12 +62,8 @@ export async function createStore(page: Page, v: M0424StoreInput, 店舗種別: 
   await field(page, "shop_digit").fill(v.店名略称3文字);
   await field(page, "short_name_jp").fill(v.ショップ名略称);
   await field(page, "rank").fill("0");
-  // 店舗の登録は、店舗ごとの在庫の行を作るので、共有の開発環境では数分かかることがある（送信の応答を最大15分待つ。2026-11-12）。
-  // ブラウザの入力チェックで送信されないときは移動しないので、待ち切れても落とさず、下の保存の結果の確かめで原因を出す
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "load", timeout: 900_000 }).catch(() => undefined),
-    page.getByRole("button", { name: "登録", exact: true }).click(),
-  ]);
+  // 店舗の登録は店舗別の在庫の行（開発環境で約36万行）を作るので、送信の応答に1分を超える（2026-11-12・押したあとの画面の移動を待つ間に押す操作の60秒が切れていた）。5分まで待つ
+  await page.getByRole("button", { name: "登録", exact: true }).click({ timeout: 300_000 });
   await expectSaved(page, `店舗「${v.店名}」の登録`);
 }
 
@@ -110,6 +107,11 @@ export async function ensureStore(page: Page, v: M0424StoreInput, onIssue: (mess
       failure = (e as Error).message.split("\n")[0];
     }
     id = await findOpenStoreId(page, v.店名, v.会社名);
+    // 同じ店舗を別のケースが同時に登録しているとき（並列の流し）、こちらは略称の重複で登録できない。向こうの登録は数分かかるので、店舗一覧に出るまで待つ（最大5分）
+    for (let k = 0; !id && /登録済の略称/.test(failure) && k < 20; k++) {
+      await page.waitForTimeout(15_000);
+      id = await findOpenStoreId(page, v.店名, v.会社名);
+    }
     if (!id) throw new Error(`店舗「${v.店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
     if (failure) onIssue(`店舗登録画面で「${v.店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
   }

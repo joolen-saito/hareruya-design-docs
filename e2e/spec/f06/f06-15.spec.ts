@@ -145,16 +145,21 @@ caseTest("IT-F06-15-041", async ({ page, notes, step, expected }) => {
 function 承諾して実在庫を見る(前半: string, 呼び名: string, コード: string[], 作られる: boolean[]) {
   return async ({ page, notes, step, expected }: CaseCtx): Promise<void> => {
     const d = new NetDetailPage(page);
-    const 番号 = notes.get(呼び名);
+    const 番号 = 呼び名.startsWith("〔") ? notes.get(呼び名) : (固定の買取番号.get(呼び名) ?? "（シードが作っていない）");
     const n: Record<string, { 実在庫: number; 履歴: number }> = {};
+    let 承諾後のボタン = -1;
+    let 承諾後の画面 = "";
     await step(1, async () => { await ログイン(page, 前半); });
     await step(2, async () => { await d.一覧から開く(番号); });
-    await step(3, async () => { await d.承諾する(); });
+    await step(3, async () => { await d.承諾する(); 承諾後のボタン = await d.承諾ボタンの数(); 承諾後の画面 = d.path; });
     await step(4, async () => {
       const s = 実在庫を読む(番号), h = 実在庫履歴を読む(番号);
       for (const c of コード) n[c] = { 実在庫: s.filter((x) => x.商品コード === 品(c)).length, 履歴: h.filter((x) => x.商品コード === 品(c)).length };
     });
     await expected(async () => {
+      // 「作成されない」を、承諾が通らなかっただけで合格にしない。承諾が通ると承諾確定ボタンが消える
+      expect.soft(承諾後の画面, "承諾したあとの画面（同じ買取の買取履歴詳細へ戻った。画面の誤りでない）").toMatch(/\/mypage\/purchase_history\/net\/\d+\/?$/);
+      expect.soft(承諾後のボタン, "承諾したあとの承諾確定ボタン（「承諾する」）の数（承諾が通った）").toBe(0);
       for (let i = 0; i < コード.length; i++) {
         const c = コード[i];
         if (作られる[i]) {
@@ -359,13 +364,19 @@ caseTest("IT-F06-15-040", async ({ page, notes, step, expected }) => {
 caseTest("IT-F06-15-045", async ({ page, notes, step, expected }) => {
   note("個別入力商品の実在庫の確かめは、シードが紐づけた商品規格の商品コード（F0615-045-I）で、この買取の実在庫と履歴の件数を数える");
   const d = new NetDetailPage(page);
-  const 番号 = notes.get("〔買取番号-F0615-045〕");
+  // シード表は買取番号を決め打ちの 6150451 で書いている（呼び名ではない）ので、シードが画面で作った買取の買取番号に読み替えて使う
+  note("決め打ちの買取番号6150451は、シードが画面で作った買取の買取番号に読み替えた");
+  const 番号 = 固定の買取番号.get("6150451") ?? "（シードが作っていない）";
   let n = { 実在庫: -1, 履歴: -1 };
+  let 承諾後のボタン = -1;
+    let 承諾後の画面 = "";
   await step(1, async () => { await ログイン(page, "f0615-045"); });
   await step(2, async () => { await d.一覧から開く(番号); });
-  await step(3, async () => { await d.承諾する(); });
+  await step(3, async () => { await d.承諾する(); 承諾後のボタン = await d.承諾ボタンの数(); 承諾後の画面 = d.path; });
   await step(4, async () => { n = 商品コードの実在庫と履歴(番号, 品("F0615-045-I")); });
   await expected(async () => {
+    expect.soft(承諾後の画面, "承諾したあとの画面（同じ買取の買取履歴詳細へ戻った。画面の誤りでない）").toMatch(/\/mypage\/purchase_history\/net\/\d+\/?$/);
+      expect.soft(承諾後のボタン, "承諾したあとの承諾確定ボタン（「承諾する」）の数（承諾が通った）").toBe(0);
     expect.soft(n.実在庫, "F0615-045-個別の実在庫は作成されない（件数）").toBe(0);
     expect.soft(n.履歴, "F0615-045-個別の実在庫履歴は作成されない（件数）").toBe(0);
   });
@@ -384,7 +395,7 @@ caseTest("IT-F06-15-049", async ({ page, notes, step, expected, capture }) => {
 });
 caseTest("IT-F06-15-052", 売却を切り替える("f0615-052", "〔買取番号-F0615-052〕", "F0615-052-まとめ600", "売却しない", "0", "1"));
 
-caseTest("IT-F06-15-054", 承諾して実在庫を見る("f0615-054", "〔買取番号-F0615-054〕", ["F0615-054-N", "F0615-054-I"], [true, false]));
+caseTest("IT-F06-15-054", 承諾して実在庫を見る("f0615-054", "6150541", ["F0615-054-N", "F0615-054-I"], [true, false]));
 
 /** CB の買取に、500円未満のカードをすべて売却するチェックを入れる／入れずに承諾し、商品コードごとに実在庫と実在庫履歴の件数をDBで読む */
 function 少額の売却を選んで承諾する(n: string, 入れる: boolean, コード: string[], 作られる: boolean[]) {
@@ -399,11 +410,15 @@ function 少額の売却を選んで承諾する(n: string, 入れる: boolean, 
     await step(1, async () => { await ログイン(page, `cbf0615-${n}`, CBのパスワード(n)); });
     await step(2, async () => { await d.一覧から開く(番号); 初期 = await d.少額チェックの状態(); });
     await step(3, async () => { if (入れる) 入った = await d.少額チェックを入れる(); else 入った = (await d.少額チェックの状態()).チェック済み; });
-    await step(4, async () => { await d.承諾する(); });
+    let 承諾後のボタン = -1;
+    let 承諾後の画面 = "";
+    await step(4, async () => { await d.承諾する(); 承諾後のボタン = await d.承諾ボタンの数(); 承諾後の画面 = d.path; });
     await step(5, async () => { for (const x of コード) c[x] = 商品コードの実在庫と履歴(番号, 品(x)); });
     await expected(async () => {
       expect.soft(初期.ある && !初期.チェック済み, "500円未満のカードをすべて売却するチェックは初期状態でチェックなし").toBe(true);
       expect.soft(入った, 入れる ? "チェックありの状態にできた" : "チェックなしのままである").toBe(入れる);
+      expect.soft(承諾後の画面, "承諾したあとの画面（同じ買取の買取履歴詳細へ戻った。画面の誤りでない）").toMatch(/\/mypage\/purchase_history\/net\/\d+\/?$/);
+      expect.soft(承諾後のボタン, "承諾したあとの承諾確定ボタン（「承諾する」）の数（承諾が通った）").toBe(0);
       for (let i = 0; i < コード.length; i++) {
         const x = コード[i];
         if (作られる[i]) {

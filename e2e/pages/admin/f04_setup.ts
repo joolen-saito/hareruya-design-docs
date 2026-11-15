@@ -10,7 +10,7 @@ import { BASE_URL, ENV_NAME, MAIL_URL, SETUP_ADMIN } from "../../config/env";
 import { customerStateByEmail } from "./customer";
 import { FrontMember, registerFrontMember } from "../front/member_entry";
 import { 在庫承認の最大ID } from "../../db/f03_08";
-import { 未承認の在庫編集ID, 未承認の行の絞り込みの値 } from "../../db/f04_setup";
+import { 未承認の在庫編集ID } from "../../db/f04_setup";
 import { Account, adminUrl, hideDebugToolbar, withAdminSession } from "../../lib/session";
 import { rc, RUN_MARK } from "../../lib/run_marker";
 import { chooseByLabel, expectSaved } from "./common";
@@ -130,15 +130,7 @@ export async function 商品を作って入庫する(browser: Browser, seedId: s
     const registrant = await loggedInMemberName(page);
     await withAdminSession(browser, 承認者.account, async (ap) => {
       const list = new StockApprovalListPage(ap);
-      // 一覧の1ページ目が前の実行の未承認の行で埋まり、今回の行が後ろのページに回る（2026-11-11 の M05-09 で「未承認の行が無い」）。
-      // 今回の行の絞り込みの値を DB で読み、一覧をその値で開く。DB で見つからなければ、これまでどおり1ページ目から探す
-      const srcs = 未承認の行の絞り込みの値(baseline, registrant, total);
-      if (srcs.length > 0) {
-        await ap.goto(adminUrl(`/product/stock/approval_list?id=${srcs[0]}`), { timeout: 60_000 });
-        await ap.waitForLoadState("load");
-      } else {
-        await list.openAll(shop);
-      }
+      await list.open(shop);
       const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant && Number(r.id) > baseline && r.quantity === String(total));
       if (rows.length === 0) throw new Error(`${seedId}: 在庫編集承認一覧に、登録者「${registrant}」の未承認の行（合計 ${total}）が無い`);
       await 承認する(list, shop, [rows[0].id], `${seedId} の在庫変更CSV登録の承認`, issue);
@@ -153,7 +145,7 @@ async function 承認する(list: StockApprovalListPage, shop: string, ids: stri
     await list.approve(ids, what, issue);
   } catch (e) {
     if (!String(e).includes("成功メッセージ")) throw e;
-    await list.openAll(shop);
+    await list.open(shop);
     const remain = (await list.rowValues()).filter((r) => ids.includes(r.id) && r.status === "未承認");
     if (remain.length) throw e;
     issue(`${what}: 成功の表示は出なかったが、承認一覧の該当の行は未承認でなくなった`);
@@ -194,7 +186,7 @@ export async function 会員のお届け先を足す(page: Page, 会員ID: strin
   await f("tel][tel01").fill(tel.slice(0, 2));
   await f("tel][tel02").fill(tel.slice(2, 6));
   await f("tel][tel03").fill(tel.slice(6));
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), page.locator("form button[type=submit]").filter({ hasText: /登録/ }).first().click({ timeout: 30_000 })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), page.locator("form button[type=submit]").filter({ hasText: /登録/ }).first().click({ timeout: 30_000, noWaitAfter: true })]);
   await expectSaved(page, `${what}: お届け先の登録`);
 }
 
@@ -229,7 +221,7 @@ async function 処理中の受注IDを1回読む(page: Page, メール: string, 
     await box.locator('input[type="checkbox"]').evaluateAll((ns) => ns.forEach((n) => { (n as HTMLInputElement).checked = true; }));
     expect(await box.locator('input[type="checkbox"]:not(:checked)').count(), "対応状況がすべて選ばれた").toBe(0);
   }
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator("#search_submit").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
   const ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];

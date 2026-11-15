@@ -61,7 +61,7 @@ caseTest("IT-M06-05-032", async ({ page, step, expected }) => {
   await step(1, async () => { await h.open(); });
   await step(2, async () => { await h.CSVダウンロードで選ぶ("検索結果全件取得"); });
   await expected(async () => {
-    await expect.soft(h.上部のエラー().first(), "管理画面上部にエラーが表示される").toBeVisible();
+    await expect.soft(h.上部のエラーの帯().first(), "管理画面上部にエラーが表示される").toBeVisible();
     expect.soft(new URL(page.url()).pathname, "移った先の画面（買取商品履歴）").toMatch(/\/otcbuyorder\/history(\/page\/\d+)?$/);
     await expect.soft(h.結果の表の行(), "一覧を伴わない").toHaveCount(0);
   });

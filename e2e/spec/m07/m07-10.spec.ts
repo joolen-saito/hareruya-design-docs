@@ -200,11 +200,14 @@ caseTest("IT-M07-10-023", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0710_ADMIN);
   const h = new HistoryPage(page);
   let rows: 履歴の行[] = [];
+  let 件数: number | null = null;
   await step(1, async () => { await h.開く(); });
   await step(2, async () => { await h.買取番号を入れる(String(番号(notes.get(番号の呼び名("023"))))); await h.検索する(); });
   await step(3, async () => { await h.件数を選ぶ(10); });
-  await step(4, async () => { rows = await h.行(); });
+  await step(4, async () => { rows = await h.行(); 件数 = await h.該当件数(); });
   await expected(async () => {
+    // 11行目があること（該当が11件）を見てから数える。該当が10件以下では「11行目が1ページ目に出ない」の確かめにならない
+    expect.soft(件数, "検索結果の該当件数（11行目がある）").toBe(11);
     expect.soft(rows.length, "1ページ目に表示された履歴の行の数").toBe(10);
     expect.soft(rows.length > 10, "11行目が1ページ目に表示される").toBe(false);
   });

@@ -304,6 +304,7 @@ caseTest("IT-F06-09-019", async ({ page, step, expected }) => {
     note(`明細: ${rows.map((r) => `価格「${r.価格の文}」・商品数の欄が見える=${r.商品数が見える}・＋を押せる=${r.商品数を変えられる}`).join(" / ")}`);
   });
   await expected(async () => {
+    expect.soft(rows.length, "明細が表示されている（表示されたうえで商品数の欄の有無を見る）").toBeGreaterThan(0);
     for (const r of rows) expect.soft(r.商品数が見える, `価格「${r.価格の文}」の明細に商品数が表示されない`).toBe(false);
     expect.soft(await list.カートに入れるボタン(card).count(), "カートに入れる操作が表示されない").toBe(0);
   });

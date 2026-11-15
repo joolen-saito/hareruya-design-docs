@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../../config/env";
 import { adminUrl } from "../../lib/session";
-import { chooseByLabel, expectSaved } from "./common";
+import { chooseByLabel, expectSaved, topErrorAlerts } from "./common";
 import { ensureTenant } from "./tenant";
 
 /** 画像の入力ファイル（fixtures/m09-10。中身の作りは同じ場所の README.md） */
@@ -47,7 +47,7 @@ export class 支店トップページ管理 {
   /** なりすまし対策トークンの入力要素 */
   get トークン(): Locator { return this.page.locator('input[name="branch_toppage_management[_token]"]'); }
   get 成功の表示(): Locator { return this.page.locator(".alert-success"); }
-  get エラーの表示(): Locator { return this.page.locator(".alert-danger"); }
+  get エラーの表示(): Locator { return topErrorAlerts(this.page); } // 開発用の設定のときに常に出る帯は除く
   get 画面の見出し(): Locator { return this.page.locator(".c-pageTitle, .c-pageTitle__title").first(); }
   /** 編集欄（トップページ設定のカード）。項目が無いことを数えるときの範囲 */
   get 編集欄(): Locator { return this.page.locator("form#branch_toppage_management_form"); }
@@ -72,7 +72,7 @@ export class 支店トップページ管理 {
     const hit = options.filter((o) => o.label === 支店名);
     if (hit.length !== 1) throw new Error(`支店の選択に「${支店名}」が ${hit.length} 件ある（1件のはず）`);
     if ((await this.支店の選択.inputValue()) !== hit[0].value) {
-      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), this.支店の選択.selectOption(hit[0].value)]);
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), this.支店の選択.selectOption(hit[0].value)]);
     }
     await this.描画を待つ();
     await expect(this.支店の選択, `選んだ支店「${支店名}」`).toHaveValue(hit[0].value);
@@ -139,7 +139,7 @@ export class 支店トップページ管理 {
 
   /** 登録ボタンを押し、送信の結果の画面を待つ */
   async 登録ボタンを押す(): Promise<void> {
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ timeout: 20_000 })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ timeout: 20_000, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 

@@ -177,7 +177,7 @@ async function ネット買取の状況を変える(browser: Browser, seedId: st
   const after = await 管理画面で保存する(browser, 番号, { 査定, 状況 });
   if (状況 === "振込完了") {
     if (!振込完了の先.includes(after)) throw new Error(`買取番号 ${表示} の買取状況を「振込完了」にして保存したが、保存後は「${after}」（処理状態が買取完了の状況でない）`);
-    reportSeedIssue(seedId, `シード作成時の問題: 買取状況の振込完了はDBで入れる定め。管理画面で「振込完了」を選んで保存した（買取番号 ${表示} の保存後の買取状況は「${after}」。処理状態は振込完了と同じ「買取完了」）`);
+    reportSeedIssue(seedId, `シード作成時の問題: 買取状況の振込完了はDBで入れる定め。管理画面で「振込完了」を選んで保存した（買取番号 ${表示} の保存後の買取状況は「${after}」。正本の事前準備は買取状況「振込完了」だが、保存すると画面が「${after}」へ自動で進めるため、振込完了のままにはできない。処理状態は振込完了と同じ「買取完了」なので、この状況で確かめた）`);
   } else if (after !== 状況) {
     throw new Error(`買取番号 ${表示} の買取状況を「${状況}」にして保存したが、保存後は「${after}」`);
   }
@@ -191,7 +191,13 @@ async function 店頭買取を申し込む(browser: Browser, メール: string, 
 /** 店頭買取を申し込み、査定番号（一覧の買取番号）と店頭買取のID（詳細のアドレスの番号）を返す */
 async function 店頭買取を申し込んでIDも読む(browser: Browser, メール: string, パスワード: string, 名: string): Promise<{ 番号: string; ID: string }> {
   return 会員のページ(browser, async (page) => {
-    const 番号 = await applyAsMember(page, STORE_A.支店URL, { メール, パスワード }, { 姓: "晴屋", 名, セイ: "シケン", メイ: "カイイン" });
+    const 完了画面の番号 = await applyAsMember(page, STORE_A.支店URL, { メール, パスワード }, { 姓: "晴屋", 名, セイ: "シケン", メイ: "カイイン" });
+    // 申込みの完了画面の査定番号は、一覧の買取番号（日付-店舗-連番）の末尾の連番だけを出す。一覧では、この会員の一覧から連番が合う買取番号を探す
+    const h = new PurchaseHistoryListPage(page);
+    await h.指定して開く({ pageSize: 50 });
+    const 候補 = (await h.番号の並び()).filter((n) => n === 完了画面の番号 || n.endsWith(`-${完了画面の番号}`));
+    if (候補.length !== 1) throw new Error(`申込みの完了画面の査定番号 ${完了画面の番号} に当たる買取番号が、マイページの買取履歴一覧に ${候補.length} 件（1件のはず。一覧: ${(await h.番号の並び()).join("、")}）`);
+    const 番号 = 候補[0];
     const ID = await 一覧に出ている(page, 番号, "otc");
     return { 番号, ID };
   });

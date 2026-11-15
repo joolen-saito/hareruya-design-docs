@@ -109,7 +109,7 @@ export class TagPage {
   /** 件数欄で表示件数を選ぶ（選ぶと画面を開き直す） */
   async chooseCount(count: string): Promise<void> {
     await Promise.all([
-      this.page.waitForURL((u) => u.searchParams.get("page_count") === count),
+      this.page.waitForURL((u) => u.searchParams.get("page_count") === count, { timeout: 120_000 }),
       this.件数.selectOption(count),
     ]);
     await this.ready();
@@ -139,7 +139,7 @@ export class TagPage {
     await expect(row, `一覧にID ${id} の行が1件`).toHaveCount(1);
     const button = row.getByRole("link", { name: "編集", exact: true });
     await expect(button, `ID ${id} の行の編集ボタン`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL((u) => u.pathname === tagEditPath(id)), button.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === tagEditPath(id), { timeout: 120_000 }), button.click({ noWaitAfter: true })]);
     await this.ready();
   }
 
@@ -211,7 +211,7 @@ export class TagPage {
       return { sent: false, 止めた項目: blocked };
     }
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && /\/product\/tag\/store(\/\d+)?$/.test(new URL(r.url()).pathname));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return { sent: true, status: (await response).status() };
   }
 

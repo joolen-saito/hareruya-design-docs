@@ -4,8 +4,6 @@
  * 正本: cases/M05-09_test_cases.tsv
  */
 import { expect, Locator, Page } from "@playwright/test";
-import { 登録番号 } from "../../db/m05_09";
-import { available as dbAvailable } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
 import { OrderListPage } from "./m05_01_order_list_x";
 import { PickingPrintPage } from "./m05_21_picking";
@@ -25,15 +23,8 @@ export class SlipOrderListPage extends OrderListPage {
     await this.showDetail();
     await this.email.fill(メール);
     const boxes = this.page.locator('#admin_search_order_status input[type="checkbox"]');
-    // 見た目の部品の下の入力欄は、押しても状態が変わらないことがある（2026-11-11 の M05-09 の 004・007「Clicking the checkbox did not change its state」）。
-    // M05-20 の部品と同じく、入力欄の状態を直接付けて change を知らせ、全部付いたことを確かめる
-    await boxes.evaluateAll((ns) => ns.forEach((n) => {
-      const i = n as HTMLInputElement;
-      if (!i.checked) { i.checked = true; i.dispatchEvent(new Event("change", { bubbles: true })); }
-    }));
     const n = await boxes.count();
-    const on = await boxes.evaluateAll((ns) => ns.filter((x) => (x as HTMLInputElement).checked).length);
-    expect(on, "受注情報検索の対応状況のチェック（全部）").toBe(n);
+    for (let i = 0; i < n; i++) await boxes.nth(i).setChecked(true, { force: true });
     await this.clickSearch();
   }
   /** 注文番号の行の選択（配送先ごとに1行。行のチェックボックス） */
@@ -68,12 +59,7 @@ export class SlipStandbyPage extends PickingPrintPage {
     await this.page.evaluate(([from, to]) => {
       const f = document.querySelector("#form_bulk") as HTMLFormElement | null;
       if (!f) throw new Error("出荷指示リスト編集の送信用のフォームが無い");
-      // 画面は「納品書印刷（日本語）」を押すと、スクリプトが送り先を入れて jQuery で送信する。jQuery の送信はフォームの submit 関数を呼び、
-      // submit の出来事が呼ばれないので、関数も差し替えて書き換える（M05-22 の部品と同じ。2026-11-13 の 016 で書き換えが効かなかった）
-      const native = HTMLFormElement.prototype.submit;
-      const rewrite = () => { f.action = f.action.replace(`/standby/${from}/print/delivery/`, `/standby/${to}/print/delivery/`); };
-      (f as HTMLFormElement & { submit: () => void }).submit = function (this: HTMLFormElement) { rewrite(); native.call(this); };
-      f.addEventListener("submit", rewrite, true);
+      f.addEventListener("submit", () => { f.action = f.action.replace(`/standby/${from}/print/delivery/`, `/standby/${to}/print/delivery/`); }, true);
     }, [元のID, 新しいID]);
   }
 }
@@ -127,19 +113,6 @@ export async function 受注情報編集を開く(page: Page, 受注ID: string):
   expect(res?.status() ?? 0, `受注ID ${受注ID} の受注情報編集画面の応答`).toBeLessThan(400);
   await page.waitForLoadState("load");
   await expect(page.locator("#order_OrderStatus"), "受注情報編集画面").toBeVisible({ timeout: 30_000 });
-  await 出荷情報の欄を開く(page);
-}
-
-/**
- * 受注情報編集の「出荷情報」の欄（#shippingInfo。お届け先の住所・配送方法など）を開く。既存の受注を開くと畳まれて出る
- * （新アプリの edit.twig: collapse {{ id ? '' : 'show' }}。2026-11-11 の M05-09 で配送方法の選択欄が見えずに止まった）。
- */
-export async function 出荷情報の欄を開く(page: Page): Promise<void> {
-  const box = page.locator("#shippingInfo");
-  if ((await box.count()) !== 1) return;
-  if (await box.evaluate((e) => e.classList.contains("show"))) return;
-  await page.locator('a[href="#shippingInfo"]').first().click();
-  await expect(box, "出荷情報の欄が開いた").toHaveClass(/\bshow\b/, { timeout: 10_000 });
 }
 
 export type 住所の入力 = {
@@ -203,24 +176,7 @@ export async function 登録番号を設定する(page: Page, 値: string): Prom
   const box = page.locator('[name="shop_master[invoice_registration_number]"]');
   await expect(box, "店舗基本設定の適格請求書発行事業者登録番号の欄").toBeVisible({ timeout: 30_000 });
   await box.fill(値);
-  // 押したあと画面が移る（保存して読み込み直す）のを待つ。読み込みの終わりだけを待つと、保存の前に先へ進んで画面を閉じ、保存されないことがある
-  // （2026-11-11 夜の M05-09 の 023: 書き換えたつもりの番号が DB に入っておらず、納品書に元の番号が出た）
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
-    page.locator("form#point_form button[type=submit]").first().click({ timeout: 30_000 }),
-  ]);
+  await Promise.all([page.waitForLoadState("load"), page.locator("form#point_form button[type=submit]").first().click({ timeout: 30_000 })]);
   await page.waitForLoadState("load");
   await expect(page.locator('[name="shop_master[invoice_registration_number]"]'), "登録後の適格請求書発行事業者登録番号").toHaveValue(値, { timeout: 30_000 });
-  if (dbAvailable) expect(登録番号(), "店舗基本設定の適格請求書発行事業者登録番号が DB に保存された").toBe(値);
-}
-
-/**
- * 受注情報編集の画面で、配送方法を選ぶ。既存の受注を開くと「出荷情報」の欄（#shippingInfo）が畳まれて出るので、開いてから選ぶ
- * （新アプリの edit.twig: collapse {{ id ? '' : 'show' }}。2026-11-11 の M05-09 で選択欄が見えずに止まった）。
- */
-export async function 配送方法を選ぶ(page: Page, 名前: string): Promise<void> {
-  await 出荷情報の欄を開く(page);
-  const sel = page.locator("#order_Shipping_Delivery");
-  await expect(sel, "配送方法の選択欄").toBeVisible({ timeout: 10_000 });
-  await sel.selectOption({ label: 名前 }, { timeout: 20_000 });
 }

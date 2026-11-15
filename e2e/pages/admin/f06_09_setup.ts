@@ -43,7 +43,7 @@ export async function セールの規格にして公開する(page: Page, a: { p
   await form.locator("#admin_product_class_price02").fill(a.販売価格);
   await 部門を選ぶ(page, what, issue);
   await chooseByLabel(form.locator("#admin_product_class_Status"), "公開");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), page.getByRole("button", { name: "商品規格を登録", exact: true }).click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "商品規格を登録", exact: true }).click({ noWaitAfter: true })]);
   for (const w of await expectSaved(page, `${what}: 商品規格の登録`)) issue(`${what}: 警告「${w}」`);
   await expect(form.locator("#admin_product_class_sale_flg"), `${what}: 登録後のセールフラグ`).toBeChecked();
   expect((await form.locator("#admin_product_class_price02").inputValue()).replace(/,/g, ""), `${what}: 登録後の販売価格`).toBe(a.販売価格);

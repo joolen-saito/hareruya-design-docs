@@ -320,13 +320,17 @@ const 範囲 = (ケース: string, 桁: number, 始: number, 終: number) =>
   Array.from({ length: 終 - 始 + 1 }, (_, i) => N(ケース, `P${String(始 + i).padStart(桁, "0")}`));
 
 /** 手順1 TOP・2 クリア、条件の入力（手順3〜）、最後の手順 検索 の形で、一覧に載る・載らないデッキを確かめる */
-function 一覧に載るデッキ(ケース: string, 条件: ((m: DeckSearchModal) => Promise<void>)[], 載る: string[], 載らない: string[], 注記?: string): CaseBody {
+function 一覧に載るデッキ(ケース: string, 条件: ((m: DeckSearchModal) => Promise<void>)[], 載る: string[], 載らない: string[], 注記?: string, 送る条件?: { 欄: string; 値: string; 表示: string }): CaseBody {
   return async ({ page, step, expected }) => {
     if (注記) note(注記);
     const modal = await 開いてクリアする(page, step, ケース);
     for (const [i, 入れる] of 条件.entries()) await step(3 + i, async () => { await 入れる(modal); });
     await step(3 + 条件.length, async () => { await 検索する(page, modal); });
     await expected(async () => {
+      // 選んだ条件が検索に送られたこと（既定の選択と同じ結果になる条件でも、操作が効いたことを確かめる）
+      if (送る条件) {
+        expect.soft(new URL(page.url()).searchParams.get(送る条件.欄), `検索結果のアドレスに、選んだ条件（${送る条件.表示}）が載る`).toBe(送る条件.値);
+      }
       const 並ぶ = await 載るデッキ(page);
       expect.soft(並ぶ, `一覧に載るデッキのプレイヤー名（${載る.join("・")} だけ）`).toEqual(名前(ケース, 載る));
       for (const p of 載らない) expect.soft(並ぶ, `一覧に ${N(ケース, p)} が載らない`).not.toContain(N(ケース, p));
@@ -343,10 +347,11 @@ caseTest("IT-F09-02-007", 一覧に載るデッキ("007",
   "開催日の秒まで（23:59:59・00:00:00）は、デッキ登録CSVアップロードで登録した。開催日時の入力欄には日付（Y/m/d）を入れた"));
 caseTest("IT-F09-02-008", 一覧に載るデッキ("008",
   [(m) => m.入れる("capacityFrom", "8"), (m) => m.入れる("capacityTo", "16")], ["PB", "PC"], ["PA", "PD"]));
-caseTest("IT-F09-02-017", 一覧に載るデッキ("017", [(m) => m.選ぶ("優勝デッキのみ")], ["P1"], ["P2", "P8", "P9"]));
-caseTest("IT-F09-02-018", 一覧に載るデッキ("018", [(m) => m.選ぶ("TOP8以上のみ")], ["P1", "P8"], ["P9"]));
-caseTest("IT-F09-02-019", 一覧に載るデッキ("019", [(m) => m.選ぶ("公開リストのみ")], ["PA"], ["PB"]));
-caseTest("IT-F09-02-020", 一覧に載るデッキ("020", [(m) => m.選ぶ("非公開リストを含む")], ["PA", "PB"], []));
+caseTest("IT-F09-02-017", 一覧に載るデッキ("017", [(m) => m.選ぶ("優勝デッキのみ")], ["P1"], ["P2", "P8", "P9"], undefined, { 欄: "grades", 値: "champion", 表示: "成績 優勝デッキのみ" }));
+caseTest("IT-F09-02-018", 一覧に載るデッキ("018", [(m) => m.選ぶ("TOP8以上のみ")], ["P1", "P8"], ["P9"], undefined, { 欄: "grades", 値: "top8", 表示: "成績 TOP8以上のみ" }));
+caseTest("IT-F09-02-019", 一覧に載るデッキ("019", [(m) => m.選ぶ("公開リストのみ")], ["PA"], ["PB"], undefined, { 欄: "public_status", 値: "public", 表示: "公開/非公開 公開リストのみ" }));
+caseTest("IT-F09-02-020", 一覧に載るデッキ("020", [(m) => m.選ぶ("非公開リストを含む")], ["PA", "PB"], [],
+  "「非公開リストを含む」は画面の既定の選択と同じ。選んだ条件が検索に送られたことを、検索結果のアドレスでも確かめた", { 欄: "public_status", 値: "private", 表示: "公開/非公開 非公開リストを含む" }));
 
 // ---- ページ送り ----
 
