@@ -22,7 +22,7 @@
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 手動送信の店舗, テンプレートがあるか, テンプレートを消す, テンプレートを足す, 使われている番号, 足すテンプレート } from "../db/m10_08_mail";
-import { 通知送信履歴を消す } from "../db/m07_04_mail";
+import { テンプレートを使った通知履歴を消す, 通知送信履歴を消す } from "../db/m07_04_mail";
 import { registerRestore } from "../lib/shared_restore";
 import { 買取用メール送信元の項目, 追加システム設定を書く, 追加システム設定を読む } from "../pages/admin/m07_04_shop";
 import { 本店の基本設定を控えて書き換える } from "./shop-restore";
@@ -71,7 +71,7 @@ function テンプレートを用意する(seedId: string, 行: 足すテンプ�
   const 使用 = 使われている番号(行.map((r) => r.id));
   if (使用.length) throw new Error(`${seedId}: メールテンプレートの番号 ${使用.join("・")} が既に使われているので足さない（既存の行は上書きしない）`);
   const ids = 行.map((r) => r.id);
-  registerRestore(`メールテンプレート ${ids.join("・")}（${seedId}）`, { 足す番号: ids }, async () => { テンプレートを消す(`${seedId} の後始末`, ids); }, async () => !ids.some(テンプレートがあるか));
+  registerRestore(`メールテンプレート ${ids.join("・")}（${seedId}）`, { 足す番号: ids }, async () => { テンプレートを使った通知履歴を消す(`${seedId} の後始末（テンプレートを参照するテストの通知履歴）`, ids); テンプレートを消す(`${seedId} の後始末`, ids); }, async () => !ids.some(テンプレートがあるか));
   テンプレートを足す(seedId, 手動送信の店舗(), 行);
 }
 defineSeed("S-M07-04-TEMPLATES", async ({ seed }) => {

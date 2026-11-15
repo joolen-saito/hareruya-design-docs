@@ -33,3 +33,16 @@ export function 買取受注レコード(買取番号: string): string {
   if (!r.length) throw new Error(`買取番号 ${買取番号} の買取受注がDBに無い`);
   return r[0].j as string;
 }
+
+/**
+ * テストが足したメールテンプレート（番号 ids）を参照する通知履歴のうち、この実行の印つきの買取・会員のものを消す。
+ * テンプレートを消す前に呼ぶ（テストの手順で送った履歴が参照していると、テンプレートを消せず戻しが止まる。2026-11-16 M07-04-018）。
+ */
+export function テンプレートを使った通知履歴を消す(理由: string, ids: number[]): void {
+  const hs = query(`select id::text as id from dtb_mail_history where template_id = any(string_to_array($1, ',')::int[])`, [ids.join(",")]).map((r) => r.id as string);
+  if (hs.length === 0) return;
+  deleteOwnRows(理由, {
+    table: "dtb_mail_history", key: "id", ids: hs,
+    owner: { sql: `select h.id from dtb_mail_history h left join dtb_buy_order o on o.id = h.buy_order_id left join dtb_customer c on c.id = h.customer_id where o.email ilike $1 or c.email ilike $1`, params: [`%${RUN_MARK}%`] },
+  });
+}
