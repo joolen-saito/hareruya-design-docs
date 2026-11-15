@@ -7,6 +7,7 @@ import { test } from "@playwright/test";
 import { 商品の依頼を控える } from "../../db/m12_05";
 import { expect, caseTest } from "../../lib/case";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { CSVの内容を画面の枠に出す, CSVの枠の列 } from "../../lib/evidence_other";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { ProductRequestPage } from "../../pages/admin/m12_analysis";
@@ -255,11 +256,13 @@ caseTest("IT-M12-05-019", async ({ page, step, notes, expected }) => {
     const chunks: Buffer[] = [];
     for await (const c of await dl.createReadStream()) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
     rows = parseCsv(decodeCsvBytes(Buffer.concat(chunks)));
+    // 読んだCSV（ファイル名・見出し・全データ行）を画面の枠に書き出して残す。続く期待結果の確かめはこの枠の要素で行い、赤枠がCSVの値に付く
+    await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${dl.suggestedFilename()}`, 行: rows }]);
   });
   await expected(async () => {
-    const first = rows.map((r) => r[0]);
-    expect.soft(first, "CSVに検索条件と一致する商品ID 〔商品ID-M1205-019A〕が含まれる").toContain(notes.get("〔商品ID-M1205-019A〕"));
-    expect.soft(first, "検索条件と一致しない商品ID 〔商品ID-M1205-019B〕が含まれない").not.toContain(notes.get("〔商品ID-M1205-019B〕"));
+    const 商品ID列 = CSVの枠の列(page, 0, rows[0]?.[0] ?? "商品ID");
+    await expect.soft(商品ID列.filter({ hasText: new RegExp(`^${notes.get("〔商品ID-M1205-019A〕")}$`) }).first(), "CSVに検索条件と一致する商品ID 〔商品ID-M1205-019A〕が含まれる").toBeVisible();
+    await expect.soft(商品ID列.filter({ hasText: new RegExp(`^${notes.get("〔商品ID-M1205-019B〕")}$`) }), "検索条件と一致しない商品ID 〔商品ID-M1205-019B〕が含まれない").toHaveCount(0);
   });
 });
 
