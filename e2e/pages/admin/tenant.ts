@@ -1,5 +1,6 @@
 /** 店舗一覧・店舗登録（メニュー「店舗設定」） */
 import { Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { guardStoreCreate } from "./store_once";
@@ -24,7 +25,7 @@ export async function findTenantId(page: Page, 店名: string): Promise<string |
 
 export async function createTenant(page: Page, v: TenantInput): Promise<void> {
   await guardStoreCreate(page, v.店名, "試験用会社", "tenant.createTenant");
-  await page.goto(adminUrl("/mall/tenant/create"));
+  await page.goto(店舗の作成は禁止("pages/admin/tenant.ts"));
   const f = (name: string) => page.locator(`[name="mall_tenant_shop_master[${name}]"]`);
   await f("company_name").fill("試験用会社");
   await f("company_kana").fill("シケンヨウガイシャ");

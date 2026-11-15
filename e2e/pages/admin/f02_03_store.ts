@@ -4,6 +4,7 @@
  * 画像は、正本が「branch-a.png」「branch-b.png」とだけ定める入力ファイルで、中身は決まっていない。e2e/fixtures/f02-03/ に、色の違う小さな画像を置いた（正本の外の補い）。
  */
 import { expect, Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { findTenantId } from "./tenant";
@@ -19,7 +20,7 @@ const digits = (v: string) => v.replace(/-/g, "");
 
 async function create(page: Page, v: 支店の入力): Promise<void> {
   await guardStoreCreate(page, v.店名, "試験用会社", "f02_03_store.create");
-  await page.goto(adminUrl("/mall/tenant/create"));
+  await page.goto(店舗の作成は禁止("pages/admin/f02_03_store.ts"));
   await page.waitForLoadState("load");
   await f(page, "company_name").fill("試験用会社");
   await f(page, "company_kana").fill("シケンヨウガイシャ");

@@ -6,6 +6,7 @@
  * - 郵便番号・電話番号は、画面がハイフンを除いて保存する。
  */
 import { expect, Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { guardStoreCreate } from "./store_once";
@@ -40,7 +41,7 @@ const digits = (v: string) => v.replace(/-/g, "");
 /** 店舗登録画面で登録する（そのほかの必須項目は、正本の「任意の有効な値」として固定の値を入れる） */
 export async function createStore(page: Page, v: M0424StoreInput, 店舗種別: "本店" | "支店" = "支店"): Promise<void> {
   await guardStoreCreate(page, v.店名, v.会社名, "m04_24_store.createStore");
-  await page.goto(adminUrl("/mall/tenant/create"));
+  await page.goto(店舗の作成は禁止("pages/admin/m04_24_store.ts"));
   await page.waitForLoadState("load");
   await field(page, "company_name").fill(v.会社名);
   await field(page, "company_kana").fill(v.会社名カナ);

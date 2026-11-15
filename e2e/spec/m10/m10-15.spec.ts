@@ -10,6 +10,7 @@
  *   シード表に値の無い必須の項目（郵便番号・番地）は入力チェックを通る値を入れる。
  */
 import { Browser, Page, test } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { RUN_MARK } from "../../lib/run_marker";
@@ -222,7 +223,7 @@ caseTest("IT-M10-15-007", async ({ page, notes, step, expected }) => {
   const p = new TenantEditPage(page);
   const id = notes.get("〔店舗ID-M1015-007〕");
   await step(1, async () => {
-    const res = await page.goto(adminUrl("/mall/tenant/create"), { timeout: 60_000 });
+    const res = await page.goto(店舗の作成は禁止("spec/m10/m10-15.spec.ts"), { timeout: 60_000 });
     await page.waitForLoadState("load");
     note(`店舗登録画面（新規）の応答: ${res?.status() ?? "なし"}`);
   });

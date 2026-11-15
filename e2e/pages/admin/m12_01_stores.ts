@@ -4,10 +4,12 @@
  * 開発環境の店舗は変えない（足すだけ）。店舗一覧は店名の完全一致で探す。
  */
 import { Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { rc, RUN_MARK } from "../../lib/run_marker";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { findTenantId as 店舗IDを探す } from "./tenant";
+import { E2E共用店舗 } from "../../lib/store_create_ban";
 
 export type 店舗の定め = { 名前: string; 表示順: number; 公開: "公開" | "非公開"; 開店: "開店" | "閉店"; 売上集計: "表示する" | "表示しない"; カナ: string; 英語: string };
 
@@ -24,10 +26,9 @@ const 略称候補 = () => {
   return Array.from({ length: 3 }, () => c[Math.floor(Math.random() * c.length)]).join("");
 };
 
-async function 登録する(page: Page, d: 店舗の定め, 店名: string, 略称: string): Promise<void> {
-  await page.goto(adminUrl("/mall/tenant/create"));
+async function 登録する(page: Page, d: 店舗の定め, 店名: string, 略称: string, url = `m1201${RUN_MARK.toLowerCase()}${d.表示順}`): Promise<void> {
+  await page.goto(店舗の作成は禁止("pages/admin/m12_01_stores.ts"));
   const f = (name: string) => page.locator(`[name="mall_tenant_shop_master[${name}]"]`);
-  const url = `m1201${RUN_MARK.toLowerCase()}${d.表示順}`;
   await f("company_name").fill("試験用会社");
   await f("company_kana").fill("シケンヨウガイシャ");
   await f("shop_name").fill(店名);
@@ -82,4 +83,18 @@ export async function ensureM1201Store(page: Page, d: 店舗の定め, onIssue: 
     }
   }
   throw new Error(`店舗「${店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
+}
+
+/**
+ * E2E の共用店舗（lib/store_create_ban.ts の E2E共用店舗。店舗ID 221）を使う。店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止。１個だけを使い回す」）。
+ * 求める属性（公開・開店・売上集計）が共用店舗と違えば、使わずに止める（合否を誤らないため）。店舗一覧で店名と店舗IDが合うことを確かめる。
+ */
+export async function ensureFixedStore(page: Page, d: 店舗の定め, _html_class_name: string, onIssue: (m: string) => void): Promise<{ id: string; 店名: string }> {
+  const s = E2E共用店舗;
+  const 合わない = [d.公開 !== "公開" && "非公開", d.開店 !== "開店" && "閉店", d.売上集計 !== "表示する" && "売上集計に出さない"].filter(Boolean);
+  if (合わない.length) throw new Error(`共用店舗（店舗ID ${s.id}）は 公開・開店・売上集計の対象なので、${合わない.join("・")}の店舗の代わりにならない。店舗は作らない（依頼者 2026-11-15）`);
+  const id = await findTenantId(page, s.店名);
+  if (id !== s.id) throw new Error(`共用店舗「${s.店名}」が店舗一覧で店舗ID ${s.id} として見つからない（見つかったのは ${id ?? "なし"}）。店舗は作らない（依頼者 2026-11-15）`);
+  onIssue(`読み替え: 正本の店舗「${d.名前}」は、E2E の共用店舗「${s.店名}」（店舗ID ${s.id}）で表した（店舗は作らない。依頼者 2026-11-15）`);
+  return { id, 店名: s.店名 };
 }

@@ -14,6 +14,7 @@ import path from "node:path";
 import { adminUrl } from "../../lib/session";
 import { RUN_MARK } from "../../lib/run_marker";
 import { ENV_NAME } from "../../config/env";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 
 const LOG = path.resolve(__dirname, "..", "..", ".runs", "store_creates.log");
 
@@ -33,6 +34,8 @@ async function allStores(page: Page): Promise<{ id: string; 店名: string; 会�
  * @param 呼び出し元 部品の名前（記録に残す）
  */
 export async function guardStoreCreate(page: Page, 店名: string, 会社名: string, 呼び出し元: string): Promise<void> {
+  // 2026-11-15 から店舗の新規作成は禁止（lib/store_create_ban.ts）。以下の確かめには進まない
+  if (Date.now() > 0) 店舗の作成は禁止(`store_once.guardStoreCreate（${呼び出し元}・店名「${店名}」）`);
   if (店名.includes(RUN_MARK)) {
     throw new Error(`店舗「${店名}」は登録しない: 店名に実行の印（${RUN_MARK}）が入っていて、流すたびに店舗が増える。試験用の店舗は決まった名前で1度だけ作り使い回す（依頼者決定 2026-11-11）`);
   }

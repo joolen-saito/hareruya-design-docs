@@ -4,6 +4,7 @@
  * ほかの必須項目（会社名・住所・電話番号・各メールアドレス・店名略称3文字・支店URL）は、任意の有効な値を入れる。
  */
 import { expect, Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { query } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
@@ -16,7 +17,7 @@ const f = (page: Page, name: string) => page.locator(`[name="mall_tenant_shop_ma
 
 async function 登録する(page: Page, v: 店舗の定め): Promise<void> {
   await guardStoreCreate(page, v.店名, "試験用会社", "f06_22_stores.登録する");
-  await page.goto(adminUrl("/mall/tenant/create"));
+  await page.goto(店舗の作成は禁止("pages/admin/f06_22_stores.ts"));
   await page.waitForLoadState("load");
   await f(page, "company_name").fill("試験用会社");
   await f(page, "company_kana").fill("シケンヨウガイシャ");

@@ -11,6 +11,7 @@
  * - 店舗管理: 閉店の店舗の登録（S-M04-31-BASES の店舗C）。開店の店舗は M04-24 の部品（店名・会社名で探して、あれば内容を確かめて使う）。
  */
 import { expect, Locator, Page } from "@playwright/test";
+import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel } from "./common";
 import { M0424StoreInput } from "./m04_24_store";
@@ -353,7 +354,7 @@ export async function ensureClosedStore(page: Page, v: M0424StoreInput, onIssue:
   let hits = await storesNamed(page, v.店名, v.会社名);
   if (hits.length === 0) {
     await guardStoreCreate(page, v.店名, v.会社名, "m04_31_inventory_plan.ensureClosedStore");
-    await page.goto(adminUrl("/mall/tenant/create"));
+    await page.goto(店舗の作成は禁止("pages/admin/m04_31_inventory_plan.ts"));
     await page.waitForLoadState("load");
     await storeField(page, "company_name").fill(v.会社名);
     await storeField(page, "company_kana").fill(v.会社名カナ);
