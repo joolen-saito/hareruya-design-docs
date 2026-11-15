@@ -51,7 +51,7 @@ type 期待 = {
 type 検索の定め = {
   seed: string;
   通販: boolean;
-  店舗: string[];
+  店舗: string[] | (() => string[]);
   /** 手順2で店舗全選択/全解除を一度ONにしてからOFFにする */
   全選択して全解除: boolean;
   条件: (info: データ情報) => 検索条件;
@@ -68,7 +68,7 @@ function 検索の確かめ(v: 検索の定め) {
     await step(2, async () => {
       await p.通販を選ぶ(v.通販);
       if (v.全選択して全解除) await p.全選択して全解除する();
-      await p.店舗だけを選ぶ(v.店舗);
+      await p.店舗だけを選ぶ(typeof v.店舗 === "function" ? v.店舗() : v.店舗);
     });
     await step(3, async () => {
       note(年の注記(info.年));
@@ -529,7 +529,7 @@ caseTest("IT-M12-03-058", 検索の確かめ({
 }));
 
 // ================================================================ 2026-11-12 追加
-const 店の注記 = `正本の「大阪店」は試験店舗「${大阪店}」、「名古屋店」は「${名古屋店}」（決まった名前で1度だけ作り使い回す。売上集計の選択肢の表示名）`;
+const 店の注記 = () => `読み替え: 正本の「大阪店」はE2Eの店舗「${大阪店}」（店舗ID 221）、「名古屋店」はE2Eでない元からある店舗「${名古屋店}」（店舗ID 5。売上集計の対象）で表した（店舗は作らない。依頼者 2026-11-15。売上集計の選択肢の表示名）`;
 const カテゴリの名 = (info: データ情報, 正本: string): string => {
   const c = info.カテゴリ?.[正本];
   if (!c) throw new Error(`シードがカテゴリ「${正本}」を作っていない`);
@@ -554,7 +554,7 @@ caseTest("IT-M12-03-009", async ({ page, step, expected }) => {
   await step(2, async () => { await p.通販を選ぶ(false); });
   await step(3, async () => { await p.全選択して全解除する(); await p.店舗だけを選ぶ([大阪店]); });
   await step(4, async () => {
-    note(年の注記(info.年)); note(店の注記);
+    note(年の注記(info.年)); note(店の注記());
     await p.条件を入れる({ キーワード: "集計対象確認", ...日付範囲("04/01", "05/01"), 集計単位: "商品" }, info.年);
     await p.検索する();
     ({ 行 } = await p.結果を読む());
@@ -580,10 +580,10 @@ caseTest("IT-M12-03-035", 検索の確かめ({
 }));
 
 caseTest("IT-M12-03-037", 検索の確かめ({
-  seed: "S-M12-03-MULTISTORE-037", 通販: false, 店舗: [TC東京, 大阪店], 全選択して全解除: true,
-  条件: () => ({ キーワード: "M1203-037-合算", ...日付範囲("11/01", "12/01"), 集計単位: "商品" }),
+  seed: "S-M12-03-MULTISTORE-037", 通販: false, 店舗: () => [TC東京, 大阪店], 全選択して全解除: true,
+  条件: () => { note(店の注記()); return ({ キーワード: "M1203-037-合算", ...日付範囲("11/01", "12/01"), 集計単位: "商品" }); },
   期待: {
-    説明: `M1203-037-Aの1行だけが表示される（名古屋店の数量40・合計6000を含まない）。${店の注記}`,
+    説明: "M1203-037-Aの1行だけが表示される（名古屋店の数量40・合計6000を含まない）",
     行: [{ c: "M1203-037-A", 数量: 30, 合計: 5000 }], 合計の一部: { 数量: 30, 合計: 5000 },
   },
 }));
@@ -593,7 +593,7 @@ caseTest("IT-M12-03-039", async ({ page, step, expected }) => {
   let 状態: Record<string, boolean> = {};
   await step(1, async () => { await loginAdmin(page, M1203_039_ADMIN); });
   await step(2, async () => { await p.open(); 状態 = await p.全店舗のチェック状態(); });
-  note(店の注記);
+  note(店の注記());
   await expected(async () => {
     expect.soft(状態[TC東京], "「TC東京」にチェックが入っている").toBe(true);
     expect.soft(Object.entries(状態).filter(([, v]) => v).map(([k]) => k), "チェックが入っているのは「TC東京」だけ").toEqual([TC東京]);

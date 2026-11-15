@@ -16,13 +16,12 @@ import { SETUP_ADMIN } from "../config/env";
 import { データを控える, 受注の定め, 受注群を作る, 受注の配送情報ID, 明細の商品と規格, 状態の規格を持つカード商品, 空いている年 } from "../db/m12_03";
 import { 使う売上分析タグ } from "../db/m12_08";
 import { Notes } from "../lib/notes";
-import { rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { ensureMember } from "../pages/admin/member";
 import { SalesAnalysisPage } from "../pages/admin/m12_03_sales_analysis";
-import { ensureTenant } from "../pages/admin/tenant";
+import { E2E共用店舗 } from "../lib/store_create_ban";
 import { defineSeed } from "./current_seed";
 import { 受注を作る as 画面で受注を作る } from "./m05-01";
 import { カテゴリたちを用意する, 商品たちを用意する, 商品の定め } from "./m12-03-products";
@@ -52,30 +51,32 @@ defineSeed("S-M12-03-ADM1STORE-039", async ({ browser, seed, notes }) => {
   reportSeedIssue(seed.シードID, "権限はシステム管理者（分析・集計管理を操作できる）。所属店舗は本店「TC東京」の1店舗だけ。ログイン失敗回数0・ロックなしは、新しく登録したメンバーの状態");
 });
 
-/** 試験の店舗（決まった名前で1度だけ作り、使い回す。依頼者決定 2026-11-11）。正本の「大阪店」「名古屋店」 */
-export const 大阪店 = rcFixed("大阪店-M1203");
-export const 名古屋店 = rcFixed("名古屋店-M1203");
+/**
+ * 店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。正本の「大阪店」は E2E の店舗 221、「名古屋店」は元からある店舗 5（トーナメントセンター 大阪。売上集計の対象）で表す。
+ * 売上集計の選択肢の表示名は店舗のショップ名略称なので、店舗IDのチェック欄から画面で読む（ケースが使う）。
+ */
+export let 大阪店 = "";
+export let 名古屋店 = "";
 export const TC東京 = "TC東京";
+const 大阪店の店舗ID = E2E共用店舗.id;
+const 名古屋店の店舗ID = "5";
 
 defineSeed("S-M12-03-STORES", { needs: ["S-M12-03-ADM"] }, async ({ browser, seed, notes }) => {
   const id = seed.シードID;
   const issue = (m: string) => reportSeedIssue(id, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    for (const [名, url, 略] of [[大阪店, "m1203osaka", "M3O"], [名古屋店, "m1203nagoya", "M3N"]]) {
-      await ensureTenant(page, {
-        店名: 名, 店名カナ: "ウリアゲブンセキシケンテンポ", 店名英語: url.endsWith("osaka") ? "Sales Analysis Osaka" : "Sales Analysis Nagoya",
-        支店URL: url, 店名略称3文字: 略, ショップ名略称: 名,
-      }, issue);
-    }
     const p = new SalesAnalysisPage(page);
     await p.open();
+    大阪店 = await p.店舗の表示名(大阪店の店舗ID);
+    名古屋店 = await p.店舗の表示名(名古屋店の店舗ID);
+    if (大阪店 === 名古屋店) throw new Error("大阪店と名古屋店に同じ店舗を当ててしまった");
     notes.set("〔店舗ID-M1203-共有A〕", await p.店舗の値(TC東京));
-    notes.set("〔店舗ID-M1203-共有B〕", await p.店舗の値(大阪店));
-    notes.set("〔店舗ID-M1203-共有C〕", await p.店舗の値(名古屋店));
+    notes.set("〔店舗ID-M1203-共有B〕", 大阪店の店舗ID);
+    notes.set("〔店舗ID-M1203-共有C〕", 名古屋店の店舗ID);
   });
-  issue(`読み替え: TC東京は既存の本店（売上集計の選択肢「TC東京」）。大阪店・名古屋店は、決まった名前の試験店舗「${大阪店}」「${名古屋店}」（公開・売上集計の検索項目「表示する」）を1度だけ作って使い回す（店舗は消せないため。依頼者決定 2026-11-11）。` +
-    "表示順は、既存の本店の表示順を書き換えない（共有の設定）。ほかの既存の店舗の売上集計の検索項目も書き換えない（選択肢にほかの店舗も並ぶ）。試験管理者の所属店舗は本店だけ");
+  issue(`読み替え: TC東京は既存の本店（売上集計の選択肢「TC東京」）。正本の店舗「大阪店」は E2E の店舗（店舗ID ${大阪店の店舗ID}・選択肢の表示名「${大阪店}」）、「名古屋店」は元からある店舗（店舗ID ${名古屋店の店舗ID}・選択肢の表示名「${名古屋店}」）で表した。どちらも公開・開店・売上集計の対象。店舗は作らない（依頼者 2026-11-15）。` +
+    "表示順は、既存の店舗の表示順を書き換えない（共有の設定）。ほかの既存の店舗の売上集計の検索項目も書き換えない（選択肢にほかの店舗も並ぶ）。試験管理者の所属店舗は本店だけ");
 });
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -332,7 +333,7 @@ defineSalesSeed("S-M12-03-CHANNEL", {
     { 注文日: at(y, "04-15 12:00:00"), 店頭受取: true, 明細: 一(y, "", "TOKYO-001", "集計対象確認・TC東京") },
     { 注文日: at(y, "04-15 12:00:00"), 店頭受取: true, 店舗ID: c.店舗.B, 明細: 一(y, "", "OSAKA-001", "集計対象確認・大阪店") },
   ],
-  注記: [`大阪店の店舗受注は、写した受注の店舗を試験店舗「${大阪店}」にし、配送方法を店頭受取にした`],
+  注記: [`大阪店の店舗受注は、写した受注の店舗を店舗ID 221（正本の「大阪店」の読み替え）にし、配送方法を店頭受取にした`],
 });
 
 const 配送の定義 = (n: string, 名: string) => (y: number): 受注の定め[] => [
@@ -351,7 +352,7 @@ defineSalesSeed("S-M12-03-MULTISTORE-037", {
     { 注文日: at(y, "11-10 12:00:00"), 店頭受取: true, 店舗ID: c.店舗.B, 明細: 一(y, "", "M1203-037-A", "M1203-037-合算", 200, 20) },
     { 注文日: at(y, "11-10 12:00:00"), 店頭受取: true, 店舗ID: c.店舗.C, 明細: 一(y, "", "M1203-037-A", "M1203-037-合算", 150, 40) },
   ],
-  注記: [`大阪店・名古屋店の受注は、写した受注の店舗を試験店舗「${大阪店}」「${名古屋店}」にした`],
+  注記: [`大阪店・名古屋店の受注は、写した受注の店舗を店舗ID 221（正本の「大阪店」の読み替え）・店舗ID 5（正本の「名古屋店」の読み替え）にした`],
 });
 
 /** CB の受注明細（商品コード M1203-CBnnn-01〜、受注時商品名 M1203-CBnnn-判定。単価100） */
