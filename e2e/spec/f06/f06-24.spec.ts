@@ -9,6 +9,7 @@ import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { お問い合わせの記録 } from "../../db/f06_24";
 import { ContactDetailPage } from "../../pages/front/f06_24_contact_detail";
 import { 試験会員A, 試験会員の姓 } from "../../seeds/f06-24";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 番号A = "〔お問い合わせ番号-F0624-共有A〕";
@@ -64,7 +65,7 @@ caseTest("IT-F06-24-005", async ({ page, notes, step, expected }) => {
   const h = await 試験会員Aでログイン(page);
   await 詳細を開く(h, step, notes.get(番号A));
   await step(3, async () => { await h.押して遷移する(h.パンくずホーム); });
-  await expected(async () => { expect.soft(h.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(h.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(h.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 caseTest("IT-F06-24-006", async ({ page, notes, step, expected }) => {

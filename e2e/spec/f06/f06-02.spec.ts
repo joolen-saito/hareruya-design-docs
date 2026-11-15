@@ -7,6 +7,7 @@ import { test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { ActivatePage } from "../../pages/front/f06_02_activate";
 import { 仮会員機能を戻す } from "../../seeds/f06-02";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
 const 削除の補い = "シード表は「DBで0件を確認し、存在すれば試験データを削除」と定めるが、DBへは書き込まない決まりのため、DBの参照で0件であることを確かめるだけにした（シードの作り方の中。秘密鍵は書式を確かめる値なので実行の印を付けていない）";
@@ -67,7 +68,7 @@ function トップへ(開く: (a: ActivatePage) => Promise<number>, 画面: { �
       await a.トップページへを押す();
     });
     await expected(async () => {
-      expect.soft(a.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/);
+      expect.soft(a.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(a.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
     });
   };
 }

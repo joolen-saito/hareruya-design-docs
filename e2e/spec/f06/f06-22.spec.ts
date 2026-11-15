@@ -12,6 +12,7 @@ import { 会員としてログインする, 自動ログイン用Cookie } from "
 import { ContactPage } from "../../pages/front/f06_22_contact_k";
 import { 件名, 会員, 印つきメール, 店舗, 使う店舗 } from "../../seeds/f06-22";
 import { 閉店と非公開の店舗を用意する } from "../../seeds/f06-22-b"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -29,7 +30,7 @@ caseTest("IT-F06-22-014", async ({ page, step, expected }) => {
   const c = new ContactPage(page);
   await step(1, async () => { await c.開く(); });
   await step(2, async () => { await c.押して遷移する(c.パンくずホーム); });
-  await expected(async () => { expect.soft(c.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(c.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(c.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-22-015", async ({ page, step, expected }) => {
   const c = new ContactPage(page);

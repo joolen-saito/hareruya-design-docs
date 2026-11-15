@@ -14,6 +14,7 @@ import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { ChangePage, 会員としてログインする, 完了画面のパス, 変更画面のパス, 自動ログイン用Cookieだけを入れる } from "../../pages/front/f06_18_change";
 import { PC_ADMIN, ブラックリストの値, 会員, 印つきメール, 既定でない配送先, 自動ログインのCookie } from "../../seeds/f06-18";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 送信の注記 = (sent: boolean) => { if (!sent) note("「変更する」を押したが、ブラウザ側の入力チェックが送信を止めた（画面は送り直されていない）"); };
@@ -525,13 +526,13 @@ caseTest("IT-F06-18-052", async ({ page, step, expected }) => {
   const c = await ログインする(page, "S-F06-18-JP");
   await step(1, async () => { await c.開いて待つ(); });
   await step(2, async () => { await c.リンクを押す(c.戻るボタン); });
-  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（ECTOP）").toBe("/ja"); });
+  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（ECTOP）").toBe("/ja"); expect.soft(await 本店ECTOPの画面か(c.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-18-053", async ({ page, step, expected }) => {
   const c = await ログインする(page, "S-F06-18-JP");
   await step(1, async () => { await c.開いて待つ(); });
   await step(2, async () => { await c.リンクを押す(c.パンくずホーム); });
-  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（本店ECTOP）").toBe("/ja"); });
+  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（本店ECTOP）").toBe("/ja"); expect.soft(await 本店ECTOPの画面か(c.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-18-054", async ({ page, step, expected }) => {
   const c = await ログインする(page, "S-F06-18-JP");

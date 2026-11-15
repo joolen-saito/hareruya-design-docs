@@ -7,6 +7,7 @@ import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { EventHistoryPage } from "../../pages/front/f06_14_event_history";
 import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { mailOf, PW } from "../../seeds/f06-14";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 async function 会員で開く(page: CaseCtx["page"]): Promise<EventHistoryPage> {
   const e = new EventHistoryPage(page);
@@ -29,7 +30,7 @@ caseTest("IT-F06-14-022", async ({ page, step, expected }) => {
   const e = await 会員で開く(page);
   await step(1, async () => { await e.開く(); });
   await step(2, async () => { await e.押して遷移する(e.パンくずホーム); });
-  await expected(async () => { expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-14-024", async ({ page, step, expected }) => {
   const e = await 会員で開く(page);

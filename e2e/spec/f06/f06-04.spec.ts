@@ -13,6 +13,8 @@ import { BASE_URL } from "../../config/env";
 import { hideDebugToolbar } from "../../lib/session";
 import { available } from "../../lib/db";
 import { mailIds } from "../../lib/mail";
+import { FrontFavorite } from "../../pages/front/f03_08_favorite";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 import { ForgotPage } from "../../pages/front/f06_04_forgot";
 import { mailOf, キーを替えたURL, 仮会員のキー, 再発行URL, 存在しないキー, 仮会員機能を戻す, 形式不正のメール } from "../../seeds/f06-04";
 import { 届くのを待つ, 待ってから数える } from "../../pages/mail_inbox";
@@ -46,7 +48,7 @@ caseTest("IT-F06-04-003", async ({ page, step, expected }) => {
   const f = new ForgotPage(page);
   await step(1, async () => { await f.再発行画面を開く(); });
   await step(2, async () => { await f.押して遷移する(f.パンくずホーム); });
-  await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 caseTest("IT-F06-04-004", async ({ page, browser, step, expected }) => {
@@ -222,7 +224,7 @@ caseTest("IT-F06-04-015", async ({ page, browser, step, expected }) => {
     const f = new ForgotPage(page);
     await step(1, async () => { await 送信完了まで(f, "f0604-a-015"); });
     await step(2, async () => { await f.押して遷移する(f.パンくずホーム); });
-    await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+    await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
   } finally { await 戻す(browser); }
 });
 caseTest("IT-F06-04-016", async ({ page, browser, step, expected }) => {
@@ -230,7 +232,7 @@ caseTest("IT-F06-04-016", async ({ page, browser, step, expected }) => {
     const f = new ForgotPage(page);
     await step(1, async () => { await 送信完了まで(f, "f0604-a-016"); });
     await step(2, async () => { await expect(f.ホームへ戻る, "「ホームへ戻る」ボタン").toBeVisible({ timeout: 30_000 }); await f.押して遷移する(f.ホームへ戻る); });
-    await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+    await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
   } finally { await 戻す(browser); }
 });
 
@@ -324,7 +326,7 @@ caseTest("IT-F06-04-047", async ({ page, step, expected }) => {
   const f = new ForgotPage(page);
   await step(1, async () => { await f.URLを開く(キーを替えたURL(再発行URL("047"), "Reset-Key")); });
   await step(2, async () => { await f.押して遷移する(f.トップページへ); });
-  await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 // ---- ユーザー存在チェックエラー（E-2） ----
@@ -368,7 +370,7 @@ caseTest("IT-F06-04-048", async ({ page, step, expected }) => {
   const f = new ForgotPage(page);
   await step(1, async () => { await f.URLを開く(再発行URL("048")); });
   await step(2, async () => { await f.押して遷移する(f.トップページへ); });
-  await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 // ---- 再設定画面の表示 ----
@@ -393,7 +395,8 @@ caseTest("IT-F06-04-025", async ({ page, step, expected }) => {
   const f = new ForgotPage(page);
   await step(1, async () => { await f.URLを開く(再発行URL("025")); });
   await step(2, async () => { await f.押して遷移する(f.パンくずホーム); });
-  await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
+  });
 });
 caseTest("IT-F06-04-026", async ({ page, step, expected }) => {
   note(キー読み替え + "。保存パスワードがメールアドレスと同じ会員は、管理画面の会員編集でメールアドレスを替えて作った");
@@ -428,6 +431,10 @@ caseTest("IT-F06-04-030", async ({ page, step, expected }) => {
     expect.soft(v.前 !== null && v.前 !== "", "事前: 会員のパスワードの保存値がある").toBe(true);
     expect.soft(v.後 !== v.前 && !!v.後, "パスワードの保存値が更新されている").toBe(true);
     expect.soft(v.後 !== 新, "保存値は入力した平文ではない").toBe(true);
+    // 保存値が32文字の入力を基にしていること: 入力した32文字のパスワードでログインできる（切り詰め・別の値なら入れない）
+    expect.soft(新.length, "入力したパスワードは半角32文字").toBe(32);
+    const ログインできた = await new FrontFavorite(page).login(メール, 新).then(() => true, () => false);
+    expect.soft(ログインできた, "入力した半角32文字のパスワードで会員としてログインできる（保存値が32文字の入力を基にしている）").toBe(true);
   });
 });
 caseTest("IT-F06-04-031", async ({ page, step, expected }) => {
@@ -502,7 +509,11 @@ caseTest("IT-F06-04-037", async ({ page, step, expected }) => {
   await step(1, async () => { await f.URLを開く(再発行URL("037")); });
   await step(2, async () => { await f.再設定を入力する(メール, "Changed!604A"); });
   await step(3, async () => { await f.変更するを押す(); });
-  await expected(async () => { expect.soft(f.再設定完了画面か, `パスワード再設定完了画面へ遷移する（実際 ${f.path}）`).toBe(true); });
+  await expected(async () => {
+    expect.soft(f.再設定完了画面か, `パスワード再設定完了画面へ遷移する（実際 ${f.path}）`).toBe(true);
+    expect.soft(await page.locator(".p-hareruya-entry-complete").getByText("パスワードを変更しました。").count(), "再設定完了画面の文「パスワードを変更しました。」が表示されている").toBeGreaterThan(0);
+    expect.soft(await f.パンくず現在地.innerText().catch(() => ""), "パンくずの現在地が「パスワード再設定完了」").toContain("パスワード再設定完了");
+  });
 });
 caseTest("IT-F06-04-039", async ({ page, step, expected }) => {
   note(キー読み替え + "。開発者ツールのNetwork記録の代わりに、ブラウザが送るリクエスト（アドレスと送信内容）を記録した");
@@ -518,6 +529,8 @@ caseTest("IT-F06-04-039", async ({ page, step, expected }) => {
   await step(4, async () => { await f.変更するを押す(); });
   await step(5, async () => { await page.waitForLoadState("load"); });
   await expected(async () => {
+    const 項目 = (posts[0]?.body ?? "").split("&").map((kv) => { const [k, v = ""] = kv.split("="); const 名 = decodeURIComponent(k); return /password|pass/i.test(名) ? `${名}=（伏せる）` : /_token/.test(名) ? `${名}=${v.slice(0, 8)}…（先頭8文字）` : /email/.test(名) ? `${名}=${decodeURIComponent(v)}` : 名; });
+    note(`記録した送信（${posts.length}件）: 送信先 ${posts[0]?.url ?? "なし"} ／ 送信内容の項目 ${項目.join("、")}`);
     expect.soft(posts.length >= 1, "パスワード再設定の送信が記録されている").toBe(true);
     expect.soft(posts[0]?.url.includes(`/forgot/reset/${キー(url)}`), "送信先にURLのリセットキーが含まれる").toBe(true);
     expect.soft(/(^|&)_token=[^&]+/.test(posts[0]?.body ?? ""), "送信内容になりすまし対策トークンが含まれる").toBe(true);
@@ -575,10 +588,10 @@ function 完了画面から(n: string, 動作: "現在地" | "ホーム" | "戻�
       await expected(async () => { expect.soft(await f.現在地がリンクか(), "現在表示中ページが押下可能なリンクになっている").toBe(false); });
     } else if (動作 === "ホーム") {
       await step(4, async () => { await f.押して遷移する(f.パンくずホーム); });
-      await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+      await expected(async () => { expect.soft(f.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
     } else {
       await step(4, async () => { await f.押して遷移する(f.戻る); });
-      await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+      await expected(async () => { expect.soft(f.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(f.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
     }
   };
 }

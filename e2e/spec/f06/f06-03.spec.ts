@@ -12,6 +12,7 @@ import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
 import { mailOf, PW, 保持を設定する, 保持を戻す, 保持状態のCookie, 商品の場所, 十一文字のパスワード, 五十一文字のパスワード, 全角入りのパスワード } from "../../seeds/f06-03";
 import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -50,7 +51,7 @@ caseTest("IT-F06-03-010", async ({ page, step, expected }) => {
   const l = new LoginPage(page);
   await step(1, async () => { await l.ログイン画面を開く(); });
   await step(2, async () => { await l.押して遷移する(l.パンくずホーム); });
-  await expected(async () => { expect.soft(l.path(), "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(l.path(), "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(l.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-03-011", async ({ page, step, expected }) => {
   const l = new LoginPage(page);

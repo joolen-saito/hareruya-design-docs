@@ -13,6 +13,7 @@ import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { MypagePage, メニュー名, 言語 } from "../../pages/front/f06_05_mypage";
 import { 会員 } from "../../seeds/f06-05";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const マイページのパス = /^\/ja\/mypage\/?$/;
@@ -115,7 +116,7 @@ caseTest("IT-F06-05-006", async ({ page, step, expected }) => {
   const p = await ログインする(page, BASIC);
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.押して遷移する(p.パンくずホーム); });
-  await expected(async () => { expect.soft(p.path, "遷移した画面（本店ECTOP）").toMatch(ECTOPのパス); });
+  await expected(async () => { expect.soft(p.path, "遷移した画面（本店ECTOP）").toMatch(ECTOPのパス); expect.soft(await 本店ECTOPの画面か(p.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 // ---------------------------------------------------------------------------
@@ -298,7 +299,7 @@ caseTest("IT-F06-05-034", async ({ page, step, expected }) => {
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.メニューを押す("ログアウト"); });
   await expected(async () => {
-    expect.soft(p.path, "遷移した画面（ECTOP）").toMatch(ECTOPのパス);
+    expect.soft(p.path, "遷移した画面（ECTOP）").toMatch(ECTOPのパス); expect.soft(await 本店ECTOPの画面か(p.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
     // ログアウトできたことは、同じブラウザでマイページのアドレスを取得して、ログイン画面へ移されることで確かめる
     const res = await page.context().request.get(`${BASE_URL}/ja/mypage/`, { maxRedirects: 0 });
     v.状態 = res.status();
@@ -311,7 +312,7 @@ caseTest("IT-F06-05-035", async ({ page, step, expected }) => {
   const p = await ログインする(page, BASIC);
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.TOPページへ戻るを押す(); });
-  await expected(async () => { expect.soft(p.path, "遷移した画面（ECTOP）").toMatch(ECTOPのパス); });
+  await expected(async () => { expect.soft(p.path, "遷移した画面（ECTOP）").toMatch(ECTOPのパス); expect.soft(await 本店ECTOPの画面か(p.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 // ---------------------------------------------------------------------------
