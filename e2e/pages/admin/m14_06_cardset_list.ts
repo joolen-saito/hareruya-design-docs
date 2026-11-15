@@ -109,7 +109,8 @@ export class CardsetListPage {
       return null;
     }
     const last = await this.総ページ数();
-    for (let n = last; n >= Math.max(1, last - 5); n--) {
+    // 古いリリース日のセットは後ろのほうにあるが、共有の一覧は長さが変わるので、行が見つかるまで（最大ページ数まで）さかのぼる
+    for (let n = last; n >= Math.max(1, last - 最大ページ数 + 1); n--) {
       await this.ページを開く(n);
       if (await 行().count()) return n;
     }

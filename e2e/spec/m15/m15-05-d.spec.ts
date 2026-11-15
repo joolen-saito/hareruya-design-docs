@@ -66,7 +66,10 @@ const 回数の欄 = (page: Page) => page.locator("#copyModal form[action$='/cop
 async function 複製保存を押す(page: Page, 回数?: string, 入力方法: "fill" | "type" = "fill", 待ち = 30_000): Promise<boolean> {
   await 複製を開く(page);
   if (回数 !== undefined) {
-    if (入力方法 === "fill") await 回数の欄(page).fill(回数); else await 回数の欄(page).pressSequentially(回数);
+    if (入力方法 === "fill") await 回数の欄(page).fill(回数); else {
+      await 回数の欄(page).fill("");
+      await 回数の欄(page).pressSequentially(回数);
+    }
   }
   const 入力が有効 = await 回数の欄(page).evaluate((e) => (e as HTMLInputElement).checkValidity());
   const 実際の待ち = 入力が有効 ? 待ち : 5_000;
