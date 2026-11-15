@@ -37,7 +37,7 @@ export function イベント名のデッキの件数(イベント名: string): n
 /** プレイヤー名のデッキの開催日時（日本時間の「yyyy/mm/dd hh:mm:ss」。無ければ空） */
 export function デッキの開催日時(プレイヤー名: string): string {
   return query(
-    "select min(to_char(event_date at time zone 'Asia/Tokyo', 'YYYY/MM/DD HH24:MI:SS')) as t from dtb_deck where player_name = $1 and deleted_at is null",
+    "select min(to_char(event_date at time zone 'Asia/Tokyo', 'YYYY/MM/DD HH24:MI:SS')) as tt from dtb_deck where player_name = $1 and deleted_at is null",
     [プレイヤー名],
-  )[0]?.t ?? "";
+  )[0]?.tt ?? "";
 }

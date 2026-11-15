@@ -9,9 +9,9 @@ import { RUN_MARK } from "../lib/run_marker";
 export type 通知送信履歴 = { 件名: string; 本文: string; 送信日時あり: boolean; テンプレートID: string; 買取番号: string; 会員ID: string };
 
 export function 通知送信履歴を読む(買取番号: string): 通知送信履歴[] {
-  return query(`select coalesce(mail_subject, '') as s, coalesce(mail_body, '') as b, (send_date is not null) as d, coalesce(template_id::text, '') as t,
+  return query(`select coalesce(mail_subject, '') as s, coalesce(mail_body, '') as b, (send_date is not null) as d, coalesce(template_id::text, '') as tt,
     buy_order_id::text as o, coalesce(customer_id::text, '') as c from dtb_mail_history where buy_order_id = $1::int order by id`, [Number(買取番号)])
-    .map((r) => ({ 件名: r.s ?? "", 本文: r.b ?? "", 送信日時あり: r.d === "true", テンプレートID: r.t ?? "", 買取番号: r.o ?? "", 会員ID: r.c ?? "" }));
+    .map((r) => ({ 件名: r.s ?? "", 本文: r.b ?? "", 送信日時あり: r.d === "true", テンプレートID: r.tt ?? "", 買取番号: r.o ?? "", 会員ID: r.c ?? "" }));
 }
 export function 通知送信履歴の件数(買取番号: string): number {
   return Number(query(`select count(*) as n from dtb_mail_history where buy_order_id = $1::int`, [Number(買取番号)])[0].n);

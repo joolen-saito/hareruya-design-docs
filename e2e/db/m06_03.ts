@@ -140,11 +140,11 @@ export type 実在庫の現状 = { 数量: number; 小計: number };
 /** 買取の実在庫情報（商品コードの商品規格）。無ければ null */
 export function 実在庫の現状(受注ID: string, 商品コード: string): 実在庫の現状 | null {
   const r = query(
-    `select s.quantity as q, s.subtotal as t from dtb_otc_buy_order_stock s join dtb_product_class pc on pc.id = s.product_class_id
+    `select s.quantity as q, s.subtotal as tt from dtb_otc_buy_order_stock s join dtb_product_class pc on pc.id = s.product_class_id
       where s.otc_buy_order_id = $1::int and pc.product_code = $2`, [数字(受注ID), 商品コード]);
   if (r.length === 0) return null;
   if (r.length > 1) throw new Error(`買取 ${受注ID} の商品 ${商品コード} の実在庫が ${r.length} 件`);
-  return { 数量: Number(r[0].q), 小計: Number(r[0].t) };
+  return { 数量: Number(r[0].q), 小計: Number(r[0].tt) };
 }
 
 export type 実在庫履歴の行 = { 変更前: number | null; 変更後: number | null };
@@ -297,9 +297,9 @@ export function 個別入力商品の詳細(受注ID: string): 個別入力商�
 /** 買取の実在庫情報の全部（商品コード・数量・小計。商品規格の番号の順） */
 export function 実在庫の全部(受注ID: string): { 商品コード: string; 数量: number; 小計: number }[] {
   return query(
-    `select pc.product_code as c, s.quantity::text as q, s.subtotal::text as t from dtb_otc_buy_order_stock s join dtb_product_class pc on pc.id = s.product_class_id
+    `select pc.product_code as c, s.quantity::text as q, s.subtotal::text as tt from dtb_otc_buy_order_stock s join dtb_product_class pc on pc.id = s.product_class_id
       where s.otc_buy_order_id = $1::int order by pc.id`, [数字(受注ID)])
-    .map((r) => ({ 商品コード: r.c ?? "", 数量: Number(r.q), 小計: Number(r.t) }));
+    .map((r) => ({ 商品コード: r.c ?? "", 数量: Number(r.q), 小計: Number(r.tt) }));
 }
 
 /** 買取の、商品コードの買取明細の件数 */
@@ -311,8 +311,8 @@ export function 買取明細の件数(受注ID: string, 商品コード: string)
 
 /** 買取の査定合計金額（買取合計金額） */
 export function 買取の合計金額(受注ID: string): number | null {
-  const r = query("select total_price::text as t from dtb_otc_buy_order where id = $1::int", [数字(受注ID)]);
-  return r[0]?.t === null || r[0]?.t === undefined ? null : Number(r[0].t);
+  const r = query("select total_price::text as tt from dtb_otc_buy_order where id = $1::int", [数字(受注ID)]);
+  return r[0]?.tt === null || r[0]?.tt === undefined ? null : Number(r[0].tt);
 }
 
 /** 査定番号の買取の件数（無いことの確かめ） */
