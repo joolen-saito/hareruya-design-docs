@@ -36,6 +36,27 @@ export class OtcListPage {
     await expect(this.検索フォーム(), "買取一覧(検索入力)画面の検索欄").toBeVisible({ timeout: OPEN });
   }
 
+  /** 左のメニュー「店頭買取管理」→「買取一覧」を押して開き直す（折りたたまれていれば親の見出しを順に開く） */
+  async メニューから開き直す(): Promise<void> {
+    const link = this.page.locator('.c-mainNavArea a[href$="/otcbuyorder"]').first();
+    await expect(link, "メニューの「買取一覧」").toHaveCount(1, { timeout: OPEN });
+    for (let i = 0; i < 3 && !(await link.isVisible()); i++) {
+      const ids = await link.evaluate((a) => {
+        const out: string[] = [];
+        for (let e: Element | null = a.parentElement; e; e = e.parentElement) if (e.classList.contains("collapse") && e.id) out.push(e.id);
+        return out.reverse();
+      });
+      for (const id of ids) {
+        if (await this.page.locator(`#${id}`).isVisible()) continue;
+        await this.page.locator(`.c-mainNavArea a[href="#${id}"]`).first().click({ timeout: OPEN });
+        await this.page.waitForTimeout(500);
+      }
+    }
+    await Promise.all([this.page.waitForLoadState("load"), link.click({ timeout: OPEN })]);
+    await this.page.waitForLoadState("load");
+    await expect(this.検索フォーム(), "買取一覧(検索入力)画面の検索欄").toBeVisible({ timeout: OPEN });
+  }
+
   private box(id: string): Locator {
     return this.page.locator(`#search_box__${id}`);
   }
