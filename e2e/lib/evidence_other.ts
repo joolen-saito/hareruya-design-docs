@@ -211,6 +211,94 @@ export async function ダウンロードしたCSVの内容を撮る(p: Page, 行
 }
 
 
+/** ダウンロードしたCSV1つぶんの内容（題＝ファイル名など、行＝見出し行を先頭にした表） */
+export type CSVの表 = { 題: string; 行: string[][] };
+
+const CSV枠 = "#e2e-csv-note";
+
+/**
+ * ダウンロードしたCSVの内容を、画面の上に「試験が読み取った内容」の枠として載せ、そのまま残す（足した部品）。
+ * 撮ったあとに外さないので、続く期待結果の確かめ（CSVの枠のセル・CSVの枠の列・CSVの枠の題で確かめる）の赤枠は、この枠の中の要素に付く。
+ * 期待結果の画像を撮ったあと caseTest が外す（ページを移れば消える）。アプリの画面ではないことを枠の見出しに明記する。画面の他の要素・値は変えない。
+ * 画像を撮らない設定（E2E_EVIDENCE=off）でも、確かめがこの枠の要素を読むので載せる。
+ */
+export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの表[], 最大行数 = 40): Promise<void> {
+  const ok = await p.evaluate(({ 表, 最大行数, sel }) => {
+    document.querySelector(sel)?.remove();
+    const box = document.createElement("div");
+    box.id = sel.slice(1);
+    box.setAttribute("style", "all:initial;display:block;margin:8px;padding:8px 12px;border:3px solid #c00;background:#fff;color:#000;font:13px/1.5 sans-serif;overflow:auto;position:relative;z-index:2147483647;");
+    const h = document.createElement("div");
+    h.setAttribute("style", "font-weight:bold;color:#c00;margin-bottom:4px;");
+    h.textContent = "【試験が読み取ったダウンロードファイル（CSV）の内容。アプリの画面ではありません】";
+    box.appendChild(h);
+    表.forEach((x, ti) => {
+      const wrap = document.createElement("div");
+      wrap.setAttribute("data-csv-table", String(ti));
+      wrap.setAttribute("style", "margin-bottom:8px;");
+      const t0 = document.createElement("div");
+      t0.setAttribute("data-csv-title", String(ti));
+      t0.setAttribute("style", "font-weight:bold;margin:4px 0;");
+      const n = x.行.length - 1;
+      t0.textContent = `${x.題}（データ ${n} 行${n > 最大行数 ? `。先頭 ${最大行数} 行まで表示` : ""}）`;
+      wrap.appendChild(t0);
+      const t = document.createElement("table");
+      t.setAttribute("style", "border-collapse:collapse;");
+      const head = x.行[0] ?? [];
+      x.行.slice(0, 最大行数 + 1).forEach((r, i) => {
+        const tr = document.createElement("tr");
+        if (i > 0) tr.setAttribute("data-csv-row", String(i - 1));
+        r.forEach((c, ci) => {
+          const td = document.createElement(i === 0 ? "th" : "td");
+          td.setAttribute("style", "border:1px solid #888;padding:2px 8px;text-align:left;" + (i === 0 ? "background:#eee;" : ""));
+          td.setAttribute("data-csv-col", i === 0 ? "" : (head[ci] ?? String(ci)));
+          if (i === 0) td.setAttribute("data-csv-head", String(ci));
+          td.textContent = c;
+          tr.appendChild(td);
+        });
+        t.appendChild(tr);
+      });
+      wrap.appendChild(t);
+      box.appendChild(wrap);
+    });
+    document.body.insertBefore(box, document.body.firstChild);
+    window.scrollTo(0, 0);
+    return true;
+  }, { 表, 最大行数, sel: CSV枠 }).catch(() => false);
+  if (!ok) throw new Error("CSVの内容を載せる画面が無い（画面が閉じている）");
+}
+
+/** CSVの枠（CSVの内容を画面の枠に出す）を外す。無ければ何もしない */
+export async function CSVの枠を外す(p: Page): Promise<void> {
+  if (p.isClosed()) return;
+  await p.evaluate((sel) => document.querySelector(sel)?.remove(), CSV枠).catch(() => undefined);
+}
+
+/** CSVの枠の、データ行（0 から数える）の列のセル。列は見出しの名前 */
+export function CSVの枠のセル(p: Page, 表の番号: number, データ行の番号: number, 列名: string): import("@playwright/test").Locator {
+  return p.locator(`${CSV枠} [data-csv-table="${表の番号}"] tr[data-csv-row="${データ行の番号}"] td[data-csv-col="${列名.replace(/"/g, '\\"')}"]`);
+}
+
+/** CSVの枠の、列の全データ行のセル（行の順） */
+export function CSVの枠の列(p: Page, 表の番号: number, 列名: string): import("@playwright/test").Locator {
+  return p.locator(`${CSV枠} [data-csv-table="${表の番号}"] tr[data-csv-row] td[data-csv-col="${列名.replace(/"/g, '\\"')}"]`);
+}
+
+/** CSVの枠の、見出し行の n 番目（0 から）の項目 */
+export function CSVの枠の見出し(p: Page, 表の番号: number, 列の番号: number): import("@playwright/test").Locator {
+  return p.locator(`${CSV枠} [data-csv-table="${表の番号}"] th[data-csv-head="${列の番号}"]`);
+}
+
+/** CSVの枠の題（ファイル名など） */
+export function CSVの枠の題(p: Page, 表の番号: number): import("@playwright/test").Locator {
+  return p.locator(`${CSV枠} [data-csv-title="${表の番号}"]`);
+}
+
+/** CSVの枠の、データ行の全体（行の数・行の有無を確かめる） */
+export function CSVの枠のデータ行(p: Page, 表の番号: number): import("@playwright/test").Locator {
+  return p.locator(`${CSV枠} [data-csv-table="${表の番号}"] tr[data-csv-row]`);
+}
+
 /**
  * DB で読み取った値（照会の説明と、項目ごとの値）を、画面の上に「注記の枠」として載せて撮り、すぐ外す（足した部品）。
  * アプリの画面ではない（試験が DB から読み取った値）ことを枠の見出しに明記する。画面の他の要素・値は変えない。

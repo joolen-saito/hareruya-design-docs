@@ -9,6 +9,7 @@
  */
 import { test } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
+import { scene, 選択肢を広げて撮る } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { EventForm, openEventCreate, openEventEdit } from "../../pages/admin/event";
 import {
@@ -62,6 +63,7 @@ caseTest("IT-M13-05-002", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     await expect.soft(form.イベント名日, "店舗Cのイベントの編集画面が開いている").toHaveValue(名.権限外店舗);
     await expect(form.複製新規ボタン, "「複製新規」ボタンが表示されない").toHaveCount(0);
+    await expect.soft(form.操作部, "画面下部の操作部に「複製新規」ボタンが無い").not.toContainText("複製新規");
   });
 });
 
@@ -70,7 +72,7 @@ caseTest("IT-M13-05-003", async ({ page, notes, step, expected }) => {
   let form!: EventForm;
   let 選択肢: string[] = [];
   await step(1, async () => { form = await openEventCopy(page, notes.get("〔イベントID-M1305-003〕")); });
-  await step(2, async () => { await form.店舗.click(); 選択肢 = await form.options(form.店舗); await page.keyboard.press("Escape"); });
+  await step(2, async () => { await form.店舗.click(); 選択肢 = await form.options(form.店舗); await page.keyboard.press("Escape"); await 選択肢を広げて撮る(form.店舗, scene.stepLabel(2, "店舗の選択肢（広げて表示）"), 40); });
   note("店舗A・店舗B・店舗Cは、店舗を作らず、使い回す店舗（" + 印店名.A + "・" + 印店名.B + "・" + 印店名.C + "）に読み替えた（依頼者 2026-11-15）");
   await expected(async () => {
     expect.soft(選択肢, "店舗の選択肢に店舗Aがある").toContain(印店名.A);
@@ -93,6 +95,8 @@ function 権限外の店舗で登録(n: "004" | "005", イベント名: string, 
     if (DB確認) await step(5, async () => { found = イベント名で探す(イベント名); });
     await expected(async () => {
       if (DB確認) {
+        expect.soft(sent, "登録の送信が行われた（送信されたうえで登録されない）").toBe(true);
+        await expect.soft(店舗のエラー(page).first(), "店舗の欄に「選択した値は無効です。」のエラーが表示されている").toContainText(/選択.*値は無効です/);
         expect(found.map((e) => `イベントID ${e.イベントID}（${e.店舗}）`), "入力したイベント名のイベントが登録されていない").toEqual([]);
         return;
       }
@@ -102,6 +106,7 @@ function 権限外の店舗で登録(n: "004" | "005", イベント名: string, 
       await expect.soft(小見出し(page), "再表示された画面の小見出し（新規の登録の画面）").toHaveText("イベント登録");
       await expect.soft(form.イベント名日, "イベント名(日)の入力値が保持されている").toHaveValue(イベント名);
       await expect.soft(店舗のエラー(page).first(), "店舗の欄にエラーが表示されている").toBeVisible();
+      await expect.soft(店舗のエラー(page).first(), "店舗の欄のエラーの文言が「選択した値は無効です。」").toContainText(/選択.*値は無効です/);
     });
   };
 }
@@ -145,15 +150,17 @@ caseTest("IT-M13-05-009", async ({ page, notes, step, expected }) => {
   let 項目 = -1;
   await step(1, async () => { form = await openEventCopy(page, notes.get("〔イベントID-M1305-009〕")); });
   await step(2, async () => {
+    // 数は帯の確認に使わない（値の確かめは赤枠が広がる）。手順では読むだけ
     for (const h of ["チーム人数", "メールアドレス", "席次"]) 見出し[h] = await 見出しのある入力行の数(page, h);
     項目 = await チーム戦以外のチーム項目の数(page);
   });
   await expected(async () => {
     await expect.soft(form.チーム戦, "チーム戦のチェックボックスが表示されている").toBeVisible();
-    expect.soft(見出し["チーム人数"], "チーム人数の入力欄の数").toBe(0);
-    expect.soft(見出し["メールアドレス"], "チームメンバーのメールアドレスの入力欄の数").toBe(0);
-    expect.soft(見出し["席次"], "席次の入力欄の数").toBe(0);
-    expect.soft(項目, "チーム戦のチェック以外の、チームに関する入力項目の数").toBe(0);
+    // 値（数）で確かめると赤枠が画面の欄ぜんぶに付くので、画面の要素そのもので確かめる（赤枠はチーム戦のチェックだけ。無い欄は帯の文で示す）
+    for (const h of ["チーム人数", "メールアドレス", "席次"]) {
+      await expect.soft(page.locator("#event_form .row").filter({ hasText: h }).filter({ hasNot: page.locator(".row") }).locator("input:not([type=hidden]), select, textarea").filter({ visible: true }), `${h}の入力欄が表示されない`).toHaveCount(0);
+    }
+    await expect.soft(page.locator('#event_form [name^="admin_event["][name*="team" i]:not([name="admin_event[isTeamBattle]"])'), "チーム戦のチェック以外の、チームに関する入力項目が表示されない").toHaveCount(0);
   });
 });
 
