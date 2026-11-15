@@ -309,6 +309,7 @@ const 変更つき = (no: string, 姓: string, 名: string, 順: string[], 状�
 });
 const 決め打ち = (固定: string, 名: string, 順: string[], 状態: string, 読み替え: string): 買取の定め => ({ 姓: "M0604", 名, 順, 状態, 固定, 読み替え });
 const 成立日つき = "決め打ちの買取成立日はDBで入れず、一度「買取成立」にしたときの日時（シードを作った時刻）にした";
+/** 015（入庫の権限が無いので入庫は起きない）だけが使う */
 const 入庫の明細なし = "明細・商品・在庫（数量1の買取商品・ECCUBE在庫5）と決め打ちの買取成立日はDBでしか入らないので、明細の無い買取にした（入庫待ちにするだけ）";
 
 defineOrderSeed("S-M06-04-BASE-001", 店A, 基本("001", "BASE001"));
@@ -323,14 +324,11 @@ defineOrderSeed("S-M06-04-ACCOUNTING-PENDING-010", 店A, 変更つき("010", "M0
 defineOrderSeed("S-M06-04-ACCOUNTING-PENDING-011", 店A, 変更つき("011", "M0604", "PENDING011", ["経理払い出し待ち"], "経理払い出し待ち", "ステータス変更履歴0件はDBでしか作れないので、画面の操作で入った履歴のまま"));
 defineOrderSeed("S-M06-04-ACCOUNTING-WRONG-012", 店A, 基本("012", "WRONG012", ""));
 defineOrderSeed("S-M06-04-ACCOUNTING-WRONG-013", 店A, 基本("013", "WRONG013", ""));
-defineOrderSeed("S-M06-04-STOCKING-PENDING-014", 店A, 決め打ち("600404014", "STOCK014", ["入庫待ち"], "入庫待ち", 入庫の明細なし));
 defineOrderSeed("S-M06-04-STOCKING-PENDING-015", 店A, 決め打ち("600404015", "STOCK015", ["入庫待ち"], "入庫待ち", 入庫の明細なし));
 defineOrderSeed("S-M06-04-BASE-016", 店A, 基本("016", "BASE016", ""));
-defineOrderSeed("S-M06-04-STOCKED-017", 店A, 変更つき("017", "M0604", "STOCKED017", ["入庫済み"], "入庫済み", "決め打ちの買取成立日・入庫日時とステータス変更履歴0件はDBでしか入らないので、画面の操作で入った値のまま（買取成立日は空・入庫日時はシードを作った時刻）"));
 defineOrderSeed("S-M06-04-STOCKED-018", 店A, 変更つき("018", "M0604", "STOCKED018", ["入庫済み"], "入庫済み", "決め打ちの買取成立日・入庫日時とステータス変更履歴0件はDBでしか入らないので、画面の操作で入った値のまま（買取成立日は空・入庫日時はシードを作った時刻）"));
 defineOrderSeed("S-M06-04-BASE-019", 店A, 基本("019", "BASE019"));
 defineOrderSeed("S-M06-04-BASE-020", 店A, 基本("020", "BASE020"));
-defineOrderSeed("S-M06-04-STOCKING-PENDING-021", 店A, 決め打ち("600404021", "STOCK021", ["入庫待ち"], "入庫待ち", 入庫の明細なし));
 defineOrderSeed("S-M06-04-COMPLETE-DATED-022", 店A, 変更つき("022", "M0604", "DATED022", ["買取成立", "管理者取消"], "管理者取消", 成立日つき));
 defineOrderSeed("S-M06-04-BASE-023", 店A, 基本("023", "BASE023"));
 defineOrderSeed("S-M06-04-BASE-024", 店A, 基本("024", "BASE024", "更新日時2026-08-01 09:00:00・担当者seed_owner はDBでしか入らないので、申込で入った更新日時・担当者のまま（ケースは、変更の前の値から変わらないことを見る）"));

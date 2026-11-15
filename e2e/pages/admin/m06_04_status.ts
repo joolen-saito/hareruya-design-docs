@@ -214,6 +214,17 @@ export class OtcStatusChangePage {
     return sel.locator("option").evaluateAll((os) => os.filter((o) => (o as HTMLOptionElement).value !== "").map((o) => (o.textContent ?? "").trim()));
   }
 
+  /**
+   * 変更後のステータスの選択肢を、画面の中に並べて見えるようにする（ブラウザの選択の一覧は画面の外に開き、画像に写らないため）。
+   * 欄の表示の行数（size）を選択肢の数にして、一覧の形で画面に出す。選択肢の中身・選択は変えない
+   */
+  async 選択肢の一覧を画面に出す(): Promise<void> {
+    const sel = this.選択欄();
+    await sel.scrollIntoViewIfNeeded();
+    await sel.evaluate((el) => { const e = el as HTMLSelectElement; e.size = e.options.length; });
+    await expect(sel.locator("option").first(), "変更後のステータスの選択肢が画面に並ぶ").toBeVisible({ timeout: OPEN });
+  }
+
   /** 変更後のステータスを選ぶ */
   async 選ぶ(表示: string): Promise<void> {
     const have = await this.選択肢();
