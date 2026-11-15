@@ -79,16 +79,18 @@ export async function expectMemberByStoreIds(page: Page, 管理者ID: string, v:
 export async function ensureMemberByStoreIds(page: Page, v: M0424MemberInput): Promise<string> {
   const found = await findMemberId(page, v.名前);
   if (!found) return createMemberByStoreIds(page, v);
-  if (v.店舗は付け替える) {
-    try { await expectMemberByStoreIds(page, found, v); } catch (e) {
-      if (!/内容が違う: (所属店舗ID|デフォルト検索表示店舗ID|編集可能店舗ID)/.test((e as Error).message)) throw e;
-      await 店舗を付け替える(page, found, v);
-      await expectMemberByStoreIds(page, found, v);
-    }
-    return found;
-  }
-  await expectMemberByStoreIds(page, found, v);
+  if (v.店舗は付け替える) await 店舗の付け替えを許して確かめる(page, found, v);
+  else await expectMemberByStoreIds(page, found, v);
   return found;
+}
+
+/** 登録済みのメンバーの所属・編集可能・デフォルト検索表示店舗だけが違うときは付け替えて保存し、そのほかが違えば止める */
+export async function 店舗の付け替えを許して確かめる(page: Page, 管理者ID: string, v: M0424MemberInput): Promise<void> {
+  try { await expectMemberByStoreIds(page, 管理者ID, v); } catch (e) {
+    if (!/内容が違う: (所属店舗ID|デフォルト検索表示店舗ID|編集可能店舗ID)/.test((e as Error).message)) throw e;
+    await 店舗を付け替える(page, 管理者ID, v);
+    await expectMemberByStoreIds(page, 管理者ID, v);
+  }
 }
 
 /** メンバー編集画面で、所属店舗・編集可能店舗・デフォルト検索表示店舗を求める店舗に付け替えて保存する（パスワードは触らない） */
