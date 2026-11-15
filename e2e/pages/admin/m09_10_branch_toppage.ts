@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { REPO_ROOT } from "../../config/env";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved, topErrorAlerts } from "./common";
-import { ensureTenant } from "./tenant";
 
 /** 画像の入力ファイル（fixtures/m09-10。中身の作りは同じ場所の README.md） */
 const FIXTURES = join(REPO_ROOT, "e2e", "fixtures", "m09-10");
@@ -167,30 +166,6 @@ export async function 支店トップページを設定する(page: Page, v: ト
   await p.バナーリンクタグを選ぶ(v.バナーリンクタグ);
   for (let i = 0; i < v.タイル.length; i++) await p.タイルを入れる(i + 1, v.タイル[i]);
   await p.登録して保存を確かめる(`${what}: 支店トップページ管理の登録（${v.支店名}）`, onIssue);
-}
-
-// ---- 支店（店舗登録） ----
-
-const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
-
-/**
- * 店舗登録で支店（公開・開店）を登録して店舗IDを返す（あれば使う）。店名略称（3文字）はほかの店舗と重ならない値を選び直す。
- * 店名(英語表記)は半角英字とスペースだけの規則があるので、試験用の固定の英字にする。
- */
-export async function 支店を用意する(page: Page, 店名: string, 支店URL: string, onIssue: (m: string) => void): Promise<string> {
-  let last = "";
-  for (let salt = 0; salt < 6; salt++) {
-    try {
-      return await ensureTenant(page, {
-        店名, 店名カナ: "シケンシテン", 店名英語: "Branch Top Shop", 支店URL, 店名略称3文字: 略称(`${支店URL}${salt || ""}`), ショップ名略称: 店名,
-      }, onIssue);
-    } catch (e) {
-      last = (e as Error).message;
-      if (!/略称/.test(last)) throw e;
-      onIssue(`店名略称が重なって登録できなかったので、略称を変えて登録し直した（${last.split("\n")[0]}）`);
-    }
-  }
-  throw new Error(`店名略称を変えても支店「${店名}」を登録できない: ${last}`);
 }
 
 // ---- メンバーの編集可能店舗 ----
