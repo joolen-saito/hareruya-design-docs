@@ -9,7 +9,7 @@ import { loginAdmin } from "../../lib/session";
 import { EventListPage, M1301_東京店 } from "../../pages/admin/m13_01_event_list";
 import { ページ表示件数マスタの既定値, 登録済みのイベントか } from "../../db/m13_01";
 import { M1301_ADMIN } from "../../seeds/m13-01";
-import { OSAKA } from "../../seeds/m13-01-b";
+import { NAGOYA, OSAKA } from "../../seeds/m13-01-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ids = (s: string) => s.split(",");
@@ -473,7 +473,7 @@ caseTest("IT-M13-01-047", async ({ page, notes, step, expected }) => {
 
 // ================= 店舗が複数・複合条件・権限の違う行 =================
 // 手順の「大阪店」は、機能専用の試験店舗（seeds/m13-01-b.ts）の店名として読む
-const 店舗の読み替え = `手順の「大阪店」「名古屋店」は、同名の店舗が複数あって決められないので、機能専用の試験店舗「${OSAKA.店名}」「M1301名古屋店」として読んだ（シード作成時の問題の読み替え）`;
+const 店舗の読み替え = `手順の「大阪店」は店舗「${OSAKA.店名}」（店舗ID ${OSAKA.店舗ID}）、「名古屋店」は店舗「${NAGOYA.店名}」（店舗ID ${NAGOYA.店舗ID}）として読んだ（店舗は作らない。依頼者 2026-11-15）`;
 
 caseTest("IT-M13-01-011", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1301_ADMIN);

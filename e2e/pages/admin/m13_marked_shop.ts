@@ -1,72 +1,47 @@
 /**
- * M13 のイベント系シードが使う「決まった印の店舗」（店舗A・B・C）。
+ * M13 のイベント系シードが使う店舗A・B・C・新宿店・池袋店（正本の店名）に当てる、使い回す店舗。
  *
- * 開発環境には店名「店舗A」などの店舗が複数あり、店名で探すと「どれを使うか決められない」で準備が止まる。
- * そこで正本の店名「店舗A」に決まった印を付けた店名（「店舗A-E2E」。lib/run_marker.ts の rcFixed）の店舗を、
- * 無ければ店舗登録画面で1度だけ作り、2回目からはその店舗を使い回す（依頼者決定 2026-11-11「試験用の店舗は、決まった名前で1度だけ作って使い回す」。
- * 以前は実行の印つき（店舗A-<実行の印>）で毎回作っていたが、店舗は消せず在庫の行も増えるので、店舗を登録する部品の守り（store_once.ts）が止める）。
- * 店舗を足すだけで、既存の店舗・共有のマスタは変えない。同名が複数なら止まる動き（findTenantId）はそのまま。
+ * 依頼者決定 2026-11-15「店舗は作るのもう禁止。それ以上は絶対店舗増やさないで」により、店舗は作らず、E2E が使ってよい店舗の表
+ * （lib/store_create_ban.ts）から店舗IDで選ぶ。以前は「店舗A-E2E」などの決まった印の店舗を、無ければ店舗登録画面で作っていた。
+ * 店舗の設定は書き換えない（読むだけ）。イベント・メンバーの権限など、店舗にぶら下がるデータを足すだけ。
+ *
+ * 当て方（1つの機能のケースの中で、別々の役割の店舗に同じ店舗を当てない。店舗A・B・C は同じ機能で同時に使う）:
+ *   店舗A・新宿店 = 店舗ID 221（E2E の店舗）、店舗B・池袋店 = 店舗ID 4973（E2E の店舗）、店舗C = 店舗ID 2（元からある店舗「成田店」）。
+ *   新宿店・池袋店を使う機能（M13-06・08・11）は、店舗A・B・C を同じケースで使わない。
  */
 import { Page } from "@playwright/test";
-import { rcFixed } from "../../lib/run_marker";
-import { withCreateOnceLock } from "../../lib/create_once_lock";
-import { createTenant, findTenantId, TenantInput } from "./tenant";
+import { E2Eの店舗, 元からある店舗 } from "../../lib/store_create_ban";
+import { 店舗IDで選ぶ } from "./store_pick";
 
 export type 印店キー = "A" | "B" | "C" | "新宿" | "池袋";
 
-/** 正本の店名「店舗A」に決まった印を付けた店名（実行をまたいで同じ） */
-export const 印店名 = {
-  A: rcFixed("店舗A"),
-  B: rcFixed("店舗B"),
-  C: rcFixed("店舗C"),
-  /** M13-06・M13-08 の正本の「新宿店」「池袋店」（開発環境には同名の店舗が複数あるかもしれず、決まった名前で1度だけ作る） */
-  新宿: rcFixed("新宿店"),
-  池袋: rcFixed("池袋店"),
+const 店舗ID: Record<印店キー, string> = { A: "221", B: "4973", C: "2", 新宿: "221", 池袋: "4973" };
+const 表 = [...E2Eの店舗, ...元からある店舗];
+const 店名の値 = (k: 印店キー): string => {
+  const s = 表.find((x) => x.id === 店舗ID[k]);
+  if (!s) throw new Error(`店舗ID ${店舗ID[k]} が店舗の表に無い`);
+  return s.店名;
 };
 
-const KANA: Record<印店キー, string> = { A: "テンポエー", B: "テンポビー", C: "テンポシー", 新宿: "シンジュクテン", 池袋: "イケブクロテン" };
-/** 店名英語・支店URLに使う英字の呼び名 */
-const ROMA: Record<印店キー, string> = { A: "a", B: "b", C: "c", 新宿: "shinjuku", 池袋: "ikebukuro" };
+/** 店舗A・B・C・新宿店・池袋店に当てた店舗の店名（店名を画面の選択肢で選ぶ値。実行をまたいで同じ） */
+export const 印店名 = {
+  A: 店名の値("A"),
+  B: 店名の値("B"),
+  C: 店名の値("C"),
+  新宿: 店名の値("新宿"),
+  池袋: 店名の値("池袋"),
+};
+/** 店舗の店舗ID（表のとおり） */
+export const 印店ID = 店舗ID;
+
 /** 正本の店名（注記に出す） */
 const 正本の店名: Record<印店キー, string> = { A: "店舗A", B: "店舗B", C: "店舗C", 新宿: "新宿店", 池袋: "池袋店" };
 
-/** 店名略称（3文字・店舗間で重複不可）の候補。乱数で作り、重複で登録できなければ別の候補で作り直す */
-function 略称候補(): string {
-  const c = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  return Array.from({ length: 3 }, () => c[Math.floor(Math.random() * c.length)]).join("");
-}
-
 /**
- * 決まった印の店舗があれば使い、無ければ店舗登録画面で1度だけ作る。店舗一覧に表示された店舗IDを返す。
- * 店名略称の重複などで登録できなかったときは、略称を変えて数回やり直す。登録は行われたが成功が表示されなかったときは onIssue で知らせる。
+ * 当てた店舗が店舗一覧にあり、店名が表のとおりであることを確かめ、店舗IDを返す（店舗は作らない）。
+ * 読み替えを onIssue に残す。
  */
 export async function ensureMarkedTenant(page: Page, key: 印店キー, onIssue: (message: string) => void): Promise<string> {
-  const 店名 = 印店名[key];
-  const note = (id: string) => onIssue(`正本の店名「${正本の店名[key]}」は開発環境に同名の店舗が複数あって決められないため、決まった印の店舗「${店名}」を使った（店舗ID ${id}。無ければ1度だけ作り、以後は使い回す）`);
-  const exist = await findTenantId(page, 店名);
-  if (exist) { note(exist); return exist; }
-  // 並べて流している回どうしが同時に作らない（同じ店名が2つできると、以後ずっと決められない）
-  return withCreateOnceLock(`store-${店名}`, async () => {
-    const again = await findTenantId(page, 店名);
-    if (again) { note(again); return again; }
-    let failure = "";
-    for (let i = 0; i < 6; i++) {
-      const v: TenantInput = {
-        店名, 店名カナ: KANA[key], 店名英語: `Shop ${ROMA[key]}`, 支店URL: `m13${ROMA[key]}e2e`,
-        店名略称3文字: 略称候補(), ショップ名略称: 店名,
-      };
-      try {
-        await createTenant(page, v);
-      } catch (e) {
-        failure = (e as Error).message.split("\n")[0];
-      }
-      const id = await findTenantId(page, 店名);
-      if (id) {
-        if (failure) onIssue(`店舗登録画面で「${店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
-        note(id);
-        return id;
-      }
-    }
-    throw new Error(`店舗「${店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
-  });
+  const s = await 店舗IDで選ぶ(page, 店舗ID[key], 正本の店名[key], onIssue);
+  return s.id;
 }

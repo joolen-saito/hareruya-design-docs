@@ -21,7 +21,7 @@ caseTest("IT-M13-11-001", async ({ page, step, expected }) => {
   await step(1, async () => { await s.開く(); });
   let 店舗: string[] = []; let from = "";
   await step(2, async () => { 店舗 = await s.選ばれている店舗(); from = await s.日付の値(s.開催日From); });
-  note("店舗Aは印つきの店舗（" + 印店名.A + "）を作って使った");
+  note("店舗Aは、店舗を作らず、使い回す店舗（" + 印店名.A + "）に読み替えた（依頼者 2026-11-15）");
   await expected(async () => {
     const d = new Date(); const today = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`;
     expect.soft(店舗, "店舗の初期値").toEqual([印店名.A]);

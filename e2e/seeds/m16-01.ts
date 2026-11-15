@@ -2,10 +2,8 @@
  * M16-01 バナー設定・画像のアップロード（トップバナー管理）のシード（画面操作）。正本: cases/M16-01_seed_data.tsv
  *
  * 読み替え（依頼者の方針 2026-11-11。共有のマスタは書き換えない。共有の設定は、夜の1本流しで控えて必ず戻す）:
- * - 店舗A・店舗B（店舗ID 161601・161602、パス指定値 store-a・store-b）は、E2E が画面で作る印つきの試験店舗（店名の末尾に「-M1601」、店名略称 zw1・zw2）に読み替える。
- *   店名略称はすべての店舗の中で重ならない決まり（重なると「（店名）にて登録済の略称です。」で保存できない）。M13-15 の試験店舗が zx1・zx2・zx3、
- *   M16-02 の試験店舗が zy0・zy1・zy2 を使うので、zw1・zw2 にした（2026-11-14 の開発環境の回で「東京店-M1315にて登録済の略称です。」で作れなかった）。
- *   画像の保管先のフォルダ名は店名略称（保管先の「banner/top/略称/」）。店舗IDは画面が振る。
+ * - 店舗A・店舗B（店舗ID 161601・161602、パス指定値 store-a・store-b）は、店舗を作らず（依頼者 2026-11-15）、E2E の店舗 221（店舗A）・4973（店舗B）に読み替える。
+ *   画像の保管先のフォルダ名は店名略称（保管先の「banner/top/略称/」）。略称は店舗編集画面から読む。M16-02 も同じ2店舗を使う（画像の増えた分・前後の差で見るので共存できる。同時には流さない）。
  * - 管理者 S-M16-01-ADM は、メンバー登録画面で登録する（ログインID m1601_admin）。権限は「システム管理者」にした（データ管理を操作でき、店舗の行の制限を受けず全店舗が選択肢に出る）。
  *   編集可能店舗は店舗Aと店舗B。S-M16-01-NOEDIT-ADM（ログインID m1601_noedit）は同じ権限で、編集可能店舗を店舗Bだけにした（店舗Aは編集不可）。所属店舗はどちらも本店。
  *   S-M16-01-L-ADM（ログインID m1601l_admin）も同じ権限で、所属・編集可能店舗は本店。
@@ -33,19 +31,20 @@ import { reportSeedIssue } from "../lib/seeds";
 import { registerRestore } from "../lib/shared_restore";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { BannerSettingPage, バナー入力, バナー行 } from "../pages/admin/m16_01_banner_setting";
 import { TopBannerPage, 店舗の店名と略称, 画像の種別, 画像の種別を見る, 準備のアップロード } from "../pages/admin/m16_02_top_banner";
 import { TopSlidePage } from "../pages/front/m16_01_top_slide";
-import { ensureTenant } from "../pages/admin/tenant";
+import { 店舗IDで選ぶ, 表の店舗 } from "../pages/admin/store_pick";
 
 export const M1601_ADMIN: Account = { loginId: "m1601_admin", password: "Passw0rd!M1601" };
 export const M1601_NOEDIT: Account = { loginId: "m1601_noedit", password: "Passw0rd!NoEdit" };
 export const M1601L_ADMIN: Account = { loginId: "m1601l_admin", password: "Passw0rd!M1601L" };
 
-export const 店舗A = { 店名: "トップバナー試験店舗A-M1601", 略称: "zw1" };
-export const 店舗B = { 店名: "トップバナー試験店舗B-M1601", 略称: "zw2" };
+/** 依頼者決定 2026-11-15「店舗は作るのもう禁止」: 店舗A = E2E の店舗 221、店舗B = E2E の店舗 4973。略称（保管先のフォルダ名）は S-M16-01-SHOPS が店舗編集画面から読んで入れる */
+export const 店舗A = { 店名: 表の店舗("221").店名, 略称: "" };
+export const 店舗B = { 店名: 表の店舗("4973").店名, 略称: "" };
 
 export const M1601_FILES = path.join(REPO_ROOT, "e2e", "fixtures", "m16-02");
 export const 入力ファイル = (name: string): string => path.join(M1601_FILES, name);
@@ -54,17 +53,14 @@ defineSeed("S-M16-01-SHOPS", async ({ browser, seed }) => {
   const id = seed.シードID;
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    for (const { 店, 英語, url } of [
-      { 店: 店舗A, 英語: "Banner Test Store Alpha", url: "m1601a" },
-      { 店: 店舗B, 英語: "Banner Test Store Bravo", url: "m1601b" },
-    ]) {
-      const sid = await ensureTenant(page, {
-        店名: 店.店名, 店名カナ: "トップバナーシケンテンポ", 店名英語: 英語, 支店URL: url, 店名略称3文字: 店.略称, ショップ名略称: 店.店名,
-      }, (m) => reportSeedIssue(id, m));
-      const v = await 店舗の店名と略称(page, sid);
-      if (v.略称 !== 店.略称) throw new Error(`${id}: 店名「${店.店名}」の店舗（店舗ID ${sid}）の店名略称が「${v.略称}」で、決めた「${店.略称}」と違う（共有の店舗は書き換えない）`);
+    for (const { 店, 店舗ID, 呼び名 } of [{ 店: 店舗A, 店舗ID: "221", 呼び名: "店舗A" }, { 店: 店舗B, 店舗ID: "4973", 呼び名: "店舗B" }]) {
+      const s1 = await 店舗IDで選ぶ(page, 店舗ID, 呼び名, (m) => reportSeedIssue(id, m));
+      const v = await 店舗の店名と略称(page, s1.id);
+      if (!v.略称) throw new Error(`${id}: 店舗ID ${s1.id} の店名略称（保管先のフォルダ名）が空`);
+      店.略称 = v.略称;
     }
-    reportSeedIssue(id, `シード表の店舗A（店舗ID 161601・store-a）・店舗B（161602・store-b）は、画面で作った印つきの試験店舗「${店舗A.店名}」（略称 ${店舗A.略称}）・「${店舗B.店名}」（略称 ${店舗B.略称}）に読み替えた。`);
+    if (店舗A.略称 === 店舗B.略称) throw new Error(`${id}: 店舗A・店舗Bの店名略称が同じ（${店舗A.略称}）`);
+    reportSeedIssue(id, `シード表の店舗A（店舗ID 161601・store-a）・店舗B（161602・store-b）は、E2E の店舗「${店舗A.店名}」（店舗ID 221・略称 ${店舗A.略称}）・「${店舗B.店名}」（店舗ID 4973・略称 ${店舗B.略称}）に読み替えた（店舗は作らない。依頼者 2026-11-15）。`);
   });
 });
 

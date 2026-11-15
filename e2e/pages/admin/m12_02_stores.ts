@@ -52,20 +52,11 @@ async function 登録する(page: Page, d: M1202店舗の定め, 店名: string,
   await expectSaved(page, `店舗「${店名}」の登録`);
 }
 
-/** 印つきの店舗があれば使い、無ければ店舗登録画面で作る（公開・開店・売上集計の検索項目「表示する」）。店舗ID・印つきの店名を返す */
-export async function ensureM1202Store(page: Page, d: M1202店舗の定め, onIssue: (m: string) => void): Promise<{ id: string; 店名: string }> {
-  const 店名 = rc(d.名前);
-  const exist = await findTenantId(page, 店名);
-  if (exist) return { id: exist, 店名 };
-  let failure = "";
-  for (let i = 0; i < 6; i++) {
-    try { await 登録する(page, d, 店名, 略称候補()); } catch (e) { failure = (e as Error).message.split("\n")[0]; }
-    const id = await findTenantId(page, 店名);
-    if (id) {
-      if (failure) onIssue(`店舗登録画面で「${店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
-      onIssue(`読み替え: 正本の店舗「${d.名前}」は、実行の印つきの店舗「${店名}」（店舗ID ${id}・表示順${d.表示順}・売上集計の検索項目「表示する」）を新しく作って使った`);
-      return { id, 店名 };
-    }
-  }
-  throw new Error(`店舗「${店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
+/**
+ * 店舗は作らない（依頼者 2026-11-15）。M12-02 は、ケースごとに売上集計の対象の店舗（東京・大阪の2店）を使い、店舗ごとの日次・月次の集計行を DB で足して、
+ * CSV の行を確かめる。売上集計の対象の店舗は 221・1・5 の3店だけで、集計行は消せず、実行の印の無い固定の店舗には足せない（db/write_adapter.ts。流すたびに同じ日付の行が重なる）。
+ */
+export async function ensureM1202Store(_page: Page, d: M1202店舗の定め, _onIssue: (m: string) => void): Promise<{ id: string; 店名: string }> {
+  throw new Error(`店舗を作らない（依頼者 2026-11-15）: 正本の店舗「${d.名前}」に当てる、集計行を足してよい店舗が無い。`
+    + "店舗ごとの日次・月次の集計行を DB で足すが、集計行は消せず、実行の印の無い固定の店舗には足せない（流すたびに行が重なる）");
 }

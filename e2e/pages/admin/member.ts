@@ -87,6 +87,35 @@ export async function expectMember(page: Page, 管理者ID: string, v: MemberInp
   if (diff.length) throw new Error(`メンバー「${v.名前}」（管理者ID ${管理者ID}）は登録済みだが、内容が違う: ${diff.join(" / ")}`);
 }
 
+/**
+ * ensureMember と同じだが、登録済みのメンバーの所属店舗・権限・デフォルト検索表示店舗・編集可能店舗が求める内容と違うときは、
+ * メンバー編集画面で求める内容へ直して使う（店舗を使い回す店舗へ読み替えたため、前の実行で作ったメンバーの店舗が変わる。依頼者 2026-11-15「店舗は作らない」）。
+ * 名前・ログインID・パスワードは直さない（違えば ensureMember と同じく止める）。何を直したかは onFixed で知らせる。
+ */
+export async function ensureMemberFixed(page: Page, v: MemberInput, onFixed: (m: string) => void = () => {}): Promise<string> {
+  const found = await findMemberIdByLoginId(page, v.ログインID, v.名前);
+  if (!found) return createMember(page, v);
+  try {
+    await expectMember(page, found, v);
+    return found;
+  } catch (e) {
+    const msg = (e as Error).message;
+    if (/名前:/.test(msg)) throw e;
+  }
+  await page.goto(adminUrl(`/setting/system/member/${found}/edit`));
+  const f = (name: string) => page.locator(`[name="admin_member[${name}]"]`);
+  await chooseByLabel(f("baseInfo"), v.所属店舗);
+  await chooseByLabel(f("Authority"), v.権限);
+  await chooseByLabel(page.locator('[name="admin_member[editableBaseInfos][]"]'), v.編集可能店舗);
+  await chooseByLabel(f("defaultSearchBaseInfo"), v.デフォルト検索表示店舗);
+  await page.getByLabel("稼働", { exact: true }).check();
+  await page.getByRole("button", { name: "登録", exact: true }).click();
+  await expectSaved(page, `メンバー「${v.名前}」の所属店舗などの直し`);
+  await expectMember(page, found, v);
+  onFixed(`登録済みのメンバー「${v.名前}」（管理者ID ${found}）の所属店舗・権限・デフォルト検索表示店舗・編集可能店舗を、使い回す店舗に合わせて直した（所属店舗「${v.所属店舗}」・編集可能店舗「${v.編集可能店舗.join("、")}」）`);
+  return found;
+}
+
 /** 登録済みのメンバーの権限を、メンバー編集画面で変えて登録する（ほかの項目は画面の表示のまま） */
 export async function changeMemberAuthority(page: Page, 管理者ID: string, 権限: string): Promise<void> {
   await page.goto(adminUrl(`/setting/system/member/${管理者ID}/edit`));

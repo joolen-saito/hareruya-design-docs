@@ -35,7 +35,7 @@ import { customerStateByEmail } from "../pages/admin/customer";
 import { registerEntries } from "../pages/admin/entry";
 import { EventInput, registerEvent } from "../pages/admin/event";
 import { 申込状況を変える } from "../pages/admin/m13_06_entry_list";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule, ScheduleInput } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { FrontMember, registerFrontMember } from "../pages/front/member_entry";

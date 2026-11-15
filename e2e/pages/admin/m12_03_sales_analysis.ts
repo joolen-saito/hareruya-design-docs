@@ -183,6 +183,13 @@ export class SalesAnalysisPage {
     if (!v) throw new Error(`集計対象の店舗の選択肢「${名前}」が無い（ある選択肢: ${(await this.店舗の名前一覧()).join("、")}）`);
     return v;
   }
+  /** 集計対象のチェック欄（値＝店舗ID）の表示名。店舗IDで選ぶために使う。無ければ止める */
+  async 店舗の表示名(店舗ID: string): Promise<string> {
+    const box = this.店舗一覧.locator(`input[type="checkbox"][value="${店舗ID}"]`);
+    if ((await box.count()) !== 1) throw new Error(`集計対象の店舗の選択肢に店舗ID ${店舗ID} が無い（売上集計の対象でない・非公開など）`);
+    const id = await box.getAttribute("id");
+    return ((await this.店舗一覧.locator(`label[for="${id}"]`).first().innerText()) ?? "").replace(/\s+/g, " ").trim();
+  }
   /** 結果の表の見出し */
   async 結果の見出し(): Promise<string[]> {
     if ((await this.結果の表.count()) === 0) return [];

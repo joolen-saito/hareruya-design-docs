@@ -19,7 +19,7 @@ import { tamperToken } from "../../pages/admin/devtools";
 import { EventHistoryPage } from "../../pages/front/f06_14_event_history_k";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
 import {
-  M1312_ADMIN, M1312_RI_ADMIN, QKイベント名, QK会員, RIイベント名, RI会員の姓, ページ対象の検索語, 会員の姓, 会員の氏名, 権限制御の検索語,
+  M1312_ADMIN, M1312_RI_ADMIN, M1312連携店舗, QKイベント名, QK会員, RIイベント名, RI会員の姓, ページ対象の検索語, 会員の姓, 会員の氏名, 権限制御の検索語,
 } from "../../seeds/m13-12";
 import { 印店名 } from "../../pages/admin/m13_marked_shop";
 
@@ -380,7 +380,7 @@ caseTest("IT-M13-12-032", async ({ page, notes, step, expected }) => {
   await step(1, async () => { f = await 開いておく(page, notes.get("〔イベント日程ID-M1312-032〕")); });
   let 店舗 = ""; let フォーマット = "";
   await step(2, async () => { 店舗 = await f.欄の表示("店舗"); フォーマット = await f.欄の表示("フォーマット"); });
-  note("店舗Aは印つきの店舗（" + 印店名.A + "）を作って使った");
+  note("店舗Aは、店舗を作らず、使い回す店舗（" + 印店名.A + "）に読み替えた（依頼者 2026-11-15）");
   await expected(async () => {
     expect.soft(店舗, "店舗に「店舗A」が表示される").toBe(印店名.A);
     expect.soft(フォーマット, "フォーマットに「スタンダード」が表示される").toBe("スタンダード");
@@ -520,7 +520,7 @@ caseTest("IT-M13-12-036", async ({ page, notes, step, expected, capture }) => {
   await step(3, async () => {
     const s = new EntrySearchPage(page);
     await s.開く();
-    await s.条件を入れて検索する(["連携店舗M1312"], RIイベント名(), "", "");
+    await s.条件を入れて検索する([M1312連携店舗], RIイベント名(), "", "");
   });
   const f = new EntryNewPage(page);
   await step(4, async () => {

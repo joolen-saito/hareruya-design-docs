@@ -297,8 +297,9 @@ caseTest("IT-M16-01-040", async ({ page, step, expected }) => {
   });
 });
 
-function 書き換えて削除(名: string, 呼び名: string, 対象: string) {
+function 書き換えて削除(名: string, 呼び名: string, 対象の値: string | (() => string)) {
   return async ({ page, step, expected }: CaseCtx) => {
+    const 対象 = typeof 対象の値 === "function" ? 対象の値() : 対象の値;
     const p = await 開く(page);
     const del = await 用意する(p, 呼び名);
     let 画像設定画面 = false;
@@ -324,7 +325,7 @@ function 書き換えて削除(名: string, 呼び名: string, 対象: string) {
   };
 }
 // 正本の手順の「変えたリンクを押す」と「確認ダイアログの OK」は、確認ポップアップが押した直後に出るため 1 回の操作で行う（手順4は押したあとの画面の読み）
-caseTest("IT-M16-01-041", 書き換えて削除("041", "delete-target.png-041", 対象名(店舗A.略称, "missing.png-041")));
+caseTest("IT-M16-01-041", 書き換えて削除("041", "delete-target.png-041", () => 対象名(店舗A.略称, "missing.png-041")));
 caseTest("IT-M16-01-044", 書き換えて削除("044", "delete-target.png-044", "other/outside.png"));
 
 // ---- 042 削除のなりすまし対策トークン不正 ----

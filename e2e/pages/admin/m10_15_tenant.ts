@@ -16,8 +16,9 @@
  */
 import { Browser, BrowserContext, Locator, Page, expect, test } from "@playwright/test";
 import { 店舗の作成は禁止, 店舗の作成を1回だけ許す } from "../../lib/store_create_ban";
-import { adminUrl, hideDebugToolbar } from "../../lib/session";
-import { BASE_URL } from "../../config/env";
+import { adminUrl, hideDebugToolbar, withAdminSession } from "../../lib/session";
+import { BASE_URL, SETUP_ADMIN } from "../../config/env";
+import { registerRestore } from "../../lib/shared_restore";
 import { chooseByLabel, expectSaved } from "./common";
 import type { 画像 } from "../../fixtures/m10-15/images";
 
@@ -237,6 +238,11 @@ export async function 店名で探す(page: Page, 語: string): Promise<{ 店舗
 // ---- 試験用店舗（共通の試験データ） ----
 
 export type 試験店舗 = "P1" | "P2";
+/**
+ * 試験用店舗の実体（依頼者 2026-11-15「店舗は作るのもう禁止」。M10-15 の登録が成功する4件が作った E2E の店舗を使い回す）。
+ * P1 = 店舗ID 5006、P2 = 店舗ID 5007。店名は試験用店舗の印つきに書き換えるが、ケースの終わりに書き換える前の全項目へ戻す（registerRestore）。
+ */
+export const 試験店舗の店舗ID: Record<試験店舗, string> = { P1: "5006", P2: "5007" };
 /** 店名の末尾に付ける試験用店舗の印 */
 export const 店舗の印 = (s: 試験店舗): string => `-M1015${s}`;
 /** 正本の店名に、試験用店舗の印を付けた値 */
@@ -269,6 +275,55 @@ export type 整える指定 = {
   晴れる屋くん?: 画像 | "なし";
 };
 
+
+const 画面の項目 = Object.keys(欄名).filter((k) => k !== "ショップカラー") as 項目[];
+const ラジオの項目 = Object.keys(ラジオ) as ラジオ項目[];
+type 控え = { 値: Record<string, string>; 選択: Record<string, string>; アイコン: string; 晴れる屋くん: string };
+
+/** 開いている店舗登録画面の全項目の値を読む（戻すための控え） */
+async function 全項目を読む(p: TenantEditPage): Promise<控え> {
+  const 値: Record<string, string> = {}; const 選択: Record<string, string> = {};
+  for (const k of 画面の項目) if (await p.欄がある(k)) 値[k] = await p.値(k);
+  for (const k of ラジオの項目) { const v = await p.選択(k); if (v !== "（選ばれていない）") 選択[k] = v; }
+  return { 値, 選択, アイコン: await p.画像の値("アイコン").inputValue(), 晴れる屋くん: await p.画像の値("晴れる屋くん").inputValue() };
+}
+
+/**
+ * 試験用店舗（E2E の店舗）を書き換える前に、いまの全項目を控えて、ケースの終わりに元へ戻すことを登録する。
+ * ページは開いて待ったあとの店舗登録画面。戻したあと、全項目が控えと同じことを確かめる。
+ */
+async function 戻すことを登録する(page: Page, 店舗ID: string, 呼び名: string): Promise<void> {
+  const browser = page.context().browser();
+  if (!browser) throw new Error("ブラウザが取れず、試験用店舗を戻す準備ができない");
+  const before = await 全項目を読む(new TenantEditPage(page));
+  registerRestore(`M10-15 試験用店舗${呼び名}（店舗ID ${店舗ID}）の全項目`, before, async () => {
+    await withAdminSession(browser, SETUP_ADMIN, async (pg) => {
+      pg.setDefaultTimeout(60_000);
+      const p = new TenantEditPage(pg);
+      await p.直接開く(店舗ID); await p.待つ();
+      for (const [k, v] of Object.entries(before.値)) { const r = await p.入れる(k as 項目, v); if (r) throw new Error(`戻せない: ${r}`); }
+      for (const [k, v] of Object.entries(before.選択)) await p.入れる(k as ラジオ項目, v);
+      for (const 種類 of ["アイコン", "晴れる屋くん"] as const) {
+        const 元 = 種類 === "アイコン" ? before.アイコン : before.晴れる屋くん;
+        if ((await p.画像の値(種類).inputValue()) === 元) continue;
+        if (元 === "") await p.画像を外す(種類);
+        else await p.画像の値(種類).evaluate((e, v) => { (e as HTMLInputElement).value = v; }, 元);
+      }
+      await 押して保存(p, `試験用店舗${呼び名}（店舗ID ${店舗ID}）を元へ戻す`);
+    });
+  }, async () => {
+    let same = false;
+    await withAdminSession(browser, SETUP_ADMIN, async (pg) => {
+      pg.setDefaultTimeout(60_000);
+      const p = new TenantEditPage(pg);
+      await p.直接開く(店舗ID); await p.待つ();
+      const after = await 全項目を読む(p);
+      same = JSON.stringify(after) === JSON.stringify(before);
+    });
+    return same;
+  });
+}
+
 /**
  * 試験用店舗を用意し、全項目をシードの値（指定の無い項目は既定の値）へ入れ直して登録する。店舗IDを返す。
  * - 店舗一覧で店名に印を含む店舗を探し、無ければ新規登録で作る（1店だけのはず。2店以上は止める）。
@@ -289,6 +344,7 @@ export async function 試験店舗を整える(page: Page, s: 試験店舗, 指�
     await p.直接開く(oid);
     await p.待つ();
     if ((await p.値("店名略称（3文字）")) === v["店名略称（3文字）"]) {
+      await 戻すことを登録する(page, oid, o);
       await p.入れる("店名略称（3文字）", 控えの略称[o]);
       await 押して保存(p, `試験用店舗${o}の店名略称を控えの値へどかす`);
     }
@@ -297,6 +353,7 @@ export async function 試験店舗を整える(page: Page, s: 試験店舗, 指�
   if (!id) 店舗の作成は禁止(`pages/admin/m10_15_tenant.ts 試験用店舗${s}（${v.店名}）`);
   await p.直接開く(id);
   await p.待つ();
+  await 戻すことを登録する(page, id, s);
   const 入らない = await p.入れる全部(v);
   for (const m of 入らない) onIssue(`${m}。この項目は入れずに登録した`);
   if (指定.アイコン === "なし") await p.画像を外す("アイコン");
@@ -325,11 +382,9 @@ async function 押して保存(p: TenantEditPage, what: string): Promise<void> {
 }
 
 /** 試験用店舗の店舗ID（店名に印を含む店舗）。無ければ null */
-export async function 試験店舗のID(page: Page, s: 試験店舗): Promise<string | null> {
-  const found = await 店名で探す(page, 店舗の印(s));
-  const mine = found.filter((f) => f.店名.endsWith(店舗の印(s)));
-  if (mine.length > 1) throw new Error(`試験用店舗${s}の印「${店舗の印(s)}」の店舗が複数ある（${mine.map((m) => `${m.店舗ID}:${m.店名}`).join("、")}）。どれを使うか決められない`);
-  return mine[0]?.店舗ID ?? null;
+export async function 試験店舗のID(_page: Page, s: 試験店舗): Promise<string | null> {
+  // 店名の印で探さず、E2E の店舗の店舗IDで選ぶ（依頼者 2026-11-15）
+  return 試験店舗の店舗ID[s];
 }
 
 // ---- フロント・ほかの画面（下流の確かめ） ----

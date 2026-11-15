@@ -65,24 +65,15 @@ async function findTenantId(page: Page, 店名: string): Promise<string | null> 
   }
 }
 
-/** 印つきの店舗があれば使い、無ければ店舗登録画面で作る。店舗ID・印つきの店名を返す */
-export async function ensureM1201Store(page: Page, d: 店舗の定め, onIssue: (m: string) => void): Promise<{ id: string; 店名: string }> {
-  const 店名 = rc(d.名前);
-  const exist = await findTenantId(page, 店名);
-  if (exist) return { id: exist, 店名 };
-  let failure = "";
-  for (let i = 0; i < 6; i++) {
-    try { await 登録する(page, d, 店名, 略称候補()); } catch (e) { failure = (e as Error).message.split("\n")[0]; }
-    let id = await findTenantId(page, 店名);
-    // 登録は行われたのに成功の表示が遅れたことがある。やり直して重ねないよう、店舗一覧に出るまで少し待つ（最大約30秒）
-    for (let k = 0; failure && !id && k < 6; k++) { await page.waitForTimeout(5_000); id = await findTenantId(page, 店名); }
-    if (id) {
-      if (failure) onIssue(`店舗登録画面で「${店名}」を登録したとき、登録は行われたが画面は成功を表示しなかった（${failure}）`);
-      onIssue(`読み替え: 正本の店舗「${d.名前}」は、実行の印つきの店舗「${店名}」（店舗ID ${id}・表示順${d.表示順}・${d.公開}・${d.開店}・売上集計の検索項目「${d.売上集計}」）を新しく作って使った`);
-      return { id, 店名 };
-    }
-  }
-  throw new Error(`店舗「${店名}」を登録できない: ${failure || "店舗一覧に出ない"}`);
+/**
+ * 店舗は作らない（依頼者 2026-11-15）。M12-01 は、閉店かつ売上集計の対象の店舗・非公開かつ売上集計の対象の店舗を含む5店舗を同時に使い、
+ * 各店舗の日次・月次の集計行を DB で足す。表の店舗には、閉店かつ集計対象・非公開かつ集計対象の店舗が無く、
+ * 集計行を足す先は「実行の印つきの店舗」だけ（db/write_adapter.ts）。固定の店舗に足すと、流すたびに同じ日付の行が重なって行の数が合わなくなる。
+ * 属性を書き換えて戻す手もあるが、集計行は消せないので、止める。
+ */
+export async function ensureM1201Store(_page: Page, d: 店舗の定め, _onIssue: (m: string) => void): Promise<{ id: string; 店名: string }> {
+  throw new Error(`店舗を作らない（依頼者 2026-11-15）: 正本の店舗「${d.名前}」（${d.公開}・${d.開店}・売上集計の検索項目「${d.売上集計}」）に当てる店舗が表に無い。`
+    + "M12-01 は5店舗を同時に使い（閉店かつ集計対象・非公開かつ集計対象を含む）、店舗ごとの日次・月次の集計行を DB で足す。集計行は消せず、実行の印の無い固定の店舗には足せない（流すたびに行が重なる）");
 }
 
 /**

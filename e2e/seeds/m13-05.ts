@@ -28,7 +28,7 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { Page } from "@playwright/test";
 import { EventInput, FreeArea, ensureNoEvent, openEventCreate } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { ensureFormat, 複製元を登録する, 長い名前のイベントを無くす } from "../pages/admin/m13_05_copy";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";
