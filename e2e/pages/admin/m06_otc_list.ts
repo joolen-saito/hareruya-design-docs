@@ -23,6 +23,13 @@ export class OtcListPage {
   readonly 結果の表 = () => this.page.locator("#result_list_main table tbody tr");
   readonly 該当件数の表示 = () => this.page.locator("#search_form .fw-bold");
   readonly ダウンロードのボタン = () => this.page.locator("#result_list__custom_csv_menu button.dropdown-toggle");
+  /** ダウンロードのメニュー（開いたとき）と、その項目 */
+  readonly ダウンロードのメニュー = () => this.page.locator("#result_list__custom_csv_menu .dropdown-menu");
+  readonly ダウンロードのメニューの項目 = () => this.page.locator("#result_list__custom_csv_menu .dropdown-menu button.export-link");
+  /** 検索結果の欄（検索したあとの買取一覧に出る） */
+  readonly 検索結果の欄 = () => this.page.locator("#result_list_main");
+  /** 査定IDの行 */
+  readonly 対象の行 = (査定ID: string) => this.結果の表().filter({ has: this.page.getByRole("link", { name: 査定ID, exact: true }) });
   readonly 表示件数の選択 = () => this.page.locator("#page_count_pulldown");
   readonly ページング = () => this.page.locator("#result_list ul.pagination");
   /** 画面上部のエラーの帯。開発用の設定のときに常に出る帯は除く（それだけで「エラーが出た」にしない） */
@@ -182,14 +189,15 @@ export class OtcListPage {
 
   /** 戻しリストPDFのデータ取得の要求を遮断する（開発者ツールでの要求のブロックと同じ） */
   async 戻しリストPDFの要求を遮断する(): Promise<void> {
-    await this.page.route(this.pdfRoute, (r) => r.abort());
+    // 開いたポップアップを画像に残せるよう、遮断（失敗）を少し遅らせる。失敗した結果は同じ
+    await this.page.route(this.pdfRoute, async (r) => { await new Promise((res) => setTimeout(res, 3_000)); await r.abort().catch(() => undefined); });
   }
 
   /**
    * 「戻しリストPDF」を押し、開いたウィンドウが閉じるまで待つ。
    * ウィンドウが開いたか・閉じたか、ダイアログの文、いまの画面のアドレスを返す。
    */
-  async 戻しリストPDFを押して閉じるのを待つ(): Promise<{ 開いた: boolean; 閉じた: boolean; ダイアログ: string[]; アドレス: string }> {
+  async 戻しリストPDFを押して閉じるのを待つ(開いたとき?: (win: Page) => Promise<void>): Promise<{ 開いた: boolean; 閉じた: boolean; ダイアログ: string[]; アドレス: string }> {
     const dialogs: string[] = [];
     const onDialog = (d: import("@playwright/test").Dialog) => { dialogs.push(d.message()); void d.accept(); };
     this.page.on("dialog", onDialog);
@@ -201,6 +209,7 @@ export class OtcListPage {
       await item.click({ timeout: OPEN });
       const win = await popup;
       let closed = false;
+      if (win && 開いたとき) await 開いたとき(win).catch(() => undefined);
       if (win) {
         closed = win.isClosed() || await win.waitForEvent("close", { timeout: 15_000 }).then(() => true).catch(() => win.isClosed());
       }

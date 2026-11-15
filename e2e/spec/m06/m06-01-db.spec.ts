@@ -26,13 +26,14 @@ import { 姓を設定する, 棚戻し済みか } from "../../db/m06_01";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
 import { M0601_ADMIN_A, M0601_ADMIN_ALL, STORE_A, STORE_B } from "../../seeds/m06-01";
 import "../../seeds/m06-01-more";
+import { 一覧のアドレス, 一覧へ戻りエラーが出る } from "./m06-01-support";
+import { scene, 別のウィンドウの画面を撮る, 別のブラウザの画面を印つきで撮る } from "../../lib/evidence_other";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
 type 押した結果 = Awaited<ReturnType<OtcListPage["ダウンロードを押す"]>>;
 
 const ALPHA = "ABCDEFGHIJK";
-const 一覧のアドレス = /\/otcbuyorder(\/page\/\d+)?$/;
 const 読む上限ページ = 3;
 
 /** ダウンロードしたファイルの中身を、見出しつきの行にする（ダウンロードの完了を待つ） */
@@ -383,6 +384,9 @@ caseTest("IT-M06-01-041", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(項目, "選択できるダウンロードの項目").toEqual(["古物台帳入力用CSV", "買取商品一覧CSV", "戻しリストCSV", "戻しリストPDF"]);
     expect.soft(項目.filter((t) => /インポート|キャンセル/.test(t)), "選択できないダウンロードの項目（インポート用・買取商品（キャンセル）CSV）").toEqual([]);
+    // 画面のメニューの項目そのものを確かめる（縦に長い一覧の画面でも項目が読める大きさで、赤枠つきで残す）
+    await expect.soft(list.ダウンロードのメニューの項目(), "ダウンロードのメニューに並ぶ4つの項目").toHaveText(["古物台帳入力用CSV", "買取商品一覧CSV", "戻しリストCSV", "戻しリストPDF"]);
+    await 別のブラウザの画面を印つきで撮る(page, scene.expectedLabel("ダウンロードのメニューの項目（拡大）"), true);
   });
 });
 
@@ -471,6 +475,12 @@ caseTest("IT-M06-01-051", async ({ page, notes, step, expected }) => {
   await step(4, async () => { 済み = 棚戻し済みか(id); });
   await expected(async () => {
     expect.soft(r!.popup, "戻しリストPDFが開く").not.toBeNull();
+    // 開いた別ウィンドウの中身が、戻しリスト（ピッキングリストの見出しと、実在庫の商品）であること
+    if (r!.popup) {
+      const win = r!.popup;
+      await expect.soft(win.locator(".multipage").first().locator("div").first(), "開いたウィンドウの見出し（ピッキングリスト）").toContainText("ピッキングリスト", { timeout: 30_000 });
+      await expect.soft(win.locator("tr.data").filter({ hasText: rc("M0601-STK") }).first(), "開いたウィンドウの明細（実在庫の商品）").toBeVisible({ timeout: 30_000 });
+    }
     expect.soft(済み, "棚戻し済みフラグ（棚戻し済みに更新される）").toBe(true);
   });
   note(在庫の注記);
@@ -505,7 +515,7 @@ caseTest("IT-M06-01-055", async ({ page, step, expected }) => {
   await step(3, async () => { r = await list.ダウンロードを押す("買取商品一覧CSV"); });
   await expected(async () => {
     expect.soft(r!.file, "買取商品一覧CSVがダウンロードされない（買取情報にチェックを付けていない）").toBeNull();
-    expect.soft(new URL(page.url()).pathname, "移った先の画面（買取一覧）").toMatch(一覧のアドレス);
+    await 一覧へ戻りエラーが出る(list, "選択なし");
   });
   note(検索対象の注記);
 });
@@ -522,7 +532,7 @@ caseTest("IT-M06-01-056", async ({ page, notes, step, expected }) => {
   await step(4, async () => { r = await list.ダウンロードを押す("戻しリストCSV"); });
   await expected(async () => {
     expect.soft(r!.file, "戻しリストCSVがダウンロードされない（存在しない内部ID）").toBeNull();
-    expect.soft(new URL(page.url()).pathname, "移った先の画面（買取一覧）").toMatch(一覧のアドレス);
+    await 一覧へ戻りエラーが出る(list, "データなし");
   });
 });
 
@@ -538,7 +548,7 @@ caseTest("IT-M06-01-063", async ({ page, notes, step, expected }) => {
   await step(4, async () => { r = await list.ダウンロードを押す("戻しリストPDF"); });
   await expected(async () => {
     expect.soft(r!.popup, "戻しリストPDFが開かない（存在しない内部ID）").toBeNull();
-    expect.soft(new URL(page.url()).pathname, "移った先の画面（買取一覧）").toMatch(一覧のアドレス);
+    await 一覧へ戻りエラーが出る(list, "データなし");
   });
 });
 
@@ -551,10 +561,17 @@ caseTest("IT-M06-01-065", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.open(); await 査定IDで検索する(list, id); });
   await step(2, async () => { await list.対象にする(id); });
   await step(3, async () => { await list.戻しリストPDFの要求を遮断する(); });
-  await step(4, async () => { r = await list.戻しリストPDFを押して閉じるのを待つ(); });
+  await step(4, async () => {
+    // ポップアップが開いた時点の画面を残す（取得に失敗すると閉じるので、閉じる前に撮る）
+    r = await list.戻しリストPDFを押して閉じるのを待つ((win) => 別のウィンドウの画面を撮る(win, scene.stepLabel(4, "開いたポップアップ（戻しリストPDF）")));
+  });
   await expected(async () => {
     expect.soft(r!.開いた && r!.閉じた, "開いたポップアップが閉じる").toBe(true);
     expect.soft(new URL(r!.アドレス).pathname, "留まった画面（買取一覧）").toMatch(一覧のアドレス);
+    // 買取一覧の画面に留まっている（読み込み直されず、検索結果の行とチェックが残っている）
+    await expect.soft(list.検索結果の欄(), "買取一覧の検索結果").toBeVisible();
+    await expect.soft(list.対象の行(id), "検索結果に残った査定IDの行").toBeVisible();
+    await expect.soft(list.対象の行(id).locator('input[type="checkbox"]'), "査定IDの行のチェック（付けたまま）").toBeChecked();
   });
   note(在庫の注記);
 });
@@ -693,7 +710,7 @@ caseTest("IT-M06-01-078", async ({ page, notes, step, expected }) => {
   await step(5, async () => { 済み = 棚戻し済みか(a); });
   await expected(async () => {
     expect.soft(r!.file, "戻しリストCSVがダウンロードされない").toBeNull();
-    expect.soft(new URL(page.url()).pathname, "移った先の画面（買取一覧）").toMatch(一覧のアドレス);
+    await 一覧へ戻りエラーが出る(list, "対象外のステータス");
     expect.soft(済み, "入庫待ちの査定IDの棚戻し済みフラグ（棚戻し未完了のまま）").toBe(false);
   });
   note(`申込者名は実行の印を付けた値。${在庫の注記}`);

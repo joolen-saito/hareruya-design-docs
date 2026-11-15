@@ -348,6 +348,8 @@ function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, v
     case "メール": return `メールで確認${fn ? `：${fn}` : ""}${got}`;
     // ダウンロードが始まったか（真偽）の確かめは、ファイルの中身を見ていない。「ダウンロードしたファイルで確認」と書かない（2026-11-14 IT-M05-01-033 の「ダウンロードされないこと」）
     case "ダウンロードしたファイル": if (typeof value === "boolean") return `ダウンロードが始まったかで確認${ok ? (value ? " → 始まった" : " → 始まらなかった") : got}`;
+      // 値が無い（null）のは、ファイルが落ちてこなかった・ウィンドウが開かなかったとき。ファイルの中身を読んではいない（2026-11-16 M06-01 の戻しリストの「ダウンロードしたファイルで確認 → 空（null）」）
+      if (value === null) return /popup|ウィンドウ|タブ/.test(o.expr ?? "") ? "新しいウィンドウが開いたかで確認 → 開かなかった" : "ダウンロードが始まったかで確認 → 始まらなかった";
       return `${o.origin}で確認${got}`;
     case "Cookie": case "HTTP の応答": return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認${got}`;
     case "URL": return `URL で確認（開いていた画面：${urlText(safe(() => mainPage?.url()))}）`;
