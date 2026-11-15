@@ -20,11 +20,11 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
 import { registerEvent } from "../pages/admin/event";
-import { 申込を登録する } from "../pages/admin/m13_06_entry_list";
+import { プレイヤーのデッキを登録する, 申込を登録する } from "../pages/admin/m13_06_entry_list";
 import { registerSchedule, ScheduleInput } from "../pages/admin/schedule";
 import {
   defineEntrySeed, M1306_ADMIN, M1306_IKEBUKURO_ADMIN, イベント, 会員を登録する, 日程, 検証会員, 池袋店の管理者を用意する, 申込, 英名,
-  開催日の読み替えを残す,
+  開催日の読み替えを残す, 読み替えた開催日,
 } from "./m13-06";
 
 /** シード表のまま（開催日を読み替えない）の日程。オンライン受付ありなら 2026-08-01〜08-31 */
@@ -70,11 +70,11 @@ defineSeed("S-M13-06-MODAL-006", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
       // 以前は全部を控えて「シード表に無い呼び名 〔イベントID-M1306-006B〕 を控えた」で止まっていた。2026-11-12・M13-06-006）
       const 両端 = (c: string, 末: string) => c === "A" || c === 末;
       if (両端(文字[i - 1], "K")) notes.set(`〔イベントID-M1306-006${文字[i - 1]}〕`, id);
-      const 日程ID = await registerSchedule(page, id, 日程("2026-09-10 10:00"));
+      const 日程ID = await registerSchedule(page, id, 日程(`2026-09-${nn} 10:00`));
       // 日程の呼び名は、シード表の状態・属性が「006A〜006L」、作り方が「006A〜006K」（11件目のイベントの1つ目の日程）と「006L」（2つ目）を書く。
       // 書かれた A・K・L を控える（以前は K を控えず「作り方が控えていない」で止まっていた。2026-11-14）
       if (両端(文字[i - 1], "K")) notes.set(`〔日程ID-M1306-006${文字[i - 1]}〕`, 日程ID);
-      if (i === 11) notes.set("〔日程ID-M1306-006L〕", await registerSchedule(page, id, 日程("2026-09-11 10:00")));
+      if (i === 11) notes.set("〔日程ID-M1306-006L〕", await registerSchedule(page, id, 日程("2026-09-12 10:00")));
     }
   });
 });
@@ -103,11 +103,13 @@ defineSeed("S-M13-06-FILTER-023", { needs: ["S-M13-06-ADM"] }, async ({ browser,
       const d = await registerSchedule(page, id, 日程(申込023.開催日(x)));
       const e = await 申込を登録する(page, 名日, d, 申込023.姓(x));
       notes.set(`〔申込ID-M1306-023${x}〕`, e);
+      // シード表: 〔申込ID-M1306-023A〕と〔申込ID-M1306-023C〕はデッキあり（Bは作らない）。デッキ一覧の新規登録で、プレイヤーとイベントの日程を選んで作る
+      if (x !== "B") await プレイヤーのデッキを登録する(page, { デッキ名: rc("M1306-023-DECK"), プレイヤー名: 申込023.姓(x), イベント名: 名日, 店舗, 日程ID: d, 開催日: 読み替えた開催日(申込023.開催日(x)).slice(0, 10).replace(/-/g, "/") });
       return e;
     });
   const ids = [await 作る(M1306_ADMIN, "A", 印店名.新宿), await 作る(M1306_ADMIN, "B", 印店名.新宿), await 作る(M1306_IKEBUKURO_ADMIN, "C", 印店名.池袋)];
   for (const [i, x] of (["A", "B", "C"] as const).entries()) 申込日時と支払番号を設定する(ids[i], 申込023.申込日時, 申込023.支払番号(x), RUN_MARK);
-  reportSeedIssue(seed.シードID, `一覧に表示する申込日時（${申込023.申込日時}。正本は「登録した日時」だが、一覧の表示を値で比べるため決めた）と支払番号（PAY-M1306-023A〜C）を、DBで印つきの申込に設定した（画面には設定する操作が無い）。イベント名は検索語に A・B・C を付けた3件。開催日は A=09-10・B=09-11・C=09-12（シード表どおり）を、実行日以後になるよう年だけ読み替えた`);
+  reportSeedIssue(seed.シードID, `一覧に表示する申込日時（${申込023.申込日時}。正本は「登録した日時」だが、一覧の表示を値で比べるため決めた）と支払番号（PAY-M1306-023A〜C）を、DBで印つきの申込に設定した（画面には設定する操作が無い）。イベント名は検索語に A・B・C を付けた3件。シード表どおり A・C にはデッキを画面で登録した（B は作らない）。開催日は A=09-10・B=09-11・C=09-12（シード表どおり）を、実行日以後になるよう年だけ読み替えた`);
 });
 
 // ---- 一括更新（入金待ち2件） ----

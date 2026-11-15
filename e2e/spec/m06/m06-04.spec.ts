@@ -421,6 +421,10 @@ function 成立日が変わらない(no: string, 変更後: string, 前: string,
       if (状態も) expect.soft(after.ステータス, "保存のあとのステータス").toBe(変更後);
       expect.soft(before.買取成立日 !== null, `変更の前の買取成立日が入っている（${時刻(before.買取成立日)}）`).toBe(true);
       expect.soft(時刻(after.買取成立日), "保存のあとの買取成立日（変更の前の値のまま）").toBe(時刻(before.買取成立日));
+      // 画面の「買取成立日時」の欄（買取詳細）にも、変更の前の値のまま表示されていることを確かめる（赤枠はこの欄に付く）
+      const 前の表示 = new Date((before.買取成立日 ?? 0) * 1000).toLocaleString("sv-SE", { timeZone: "Asia/Tokyo" }).replace(/-/g, "/");
+      const 詳細 = new OtcOrderDetailPage(page);
+      if (詳細.開いている(id)) await expect.soft(詳細.項目の欄("買取成立日時"), "画面の買取成立日時（変更の前の値のまま）").toHaveText(前の表示);
     });
     note(`正本の決め打ちの買取成立日はDBでしか入らないので、シードで一度「買取成立」にしたときの日時（${時刻(before.買取成立日)}）に読み替え、その値から書き換わらないことを見た`);
     note(`保存のあとのステータスは「${after.ステータス}」（変更の前は「${before.ステータス}」）`);

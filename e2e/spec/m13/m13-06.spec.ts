@@ -9,6 +9,7 @@ import { 印店名 } from "../../pages/admin/m13_marked_shop";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { adminUrl, loginAdmin } from "../../lib/session";
+import { 支払方法の表示順 } from "../../db/m13_06_payment";
 import { EntryListPage, 結果の行, プレイヤーを決定する, プレイヤーを検索する } from "../../pages/admin/m13_06_entry_list";
 import { M1306_ADMIN, イベント057, イベント名064, デッキだけの会員, 新規参加者, 支払方法の並び, 申込状況の並び, 読み替えた開催日 } from "../../seeds/m13-06";
 
@@ -69,6 +70,8 @@ caseTest("IT-M13-06-002", async ({ page, step, expected }) => {
   await step(2, async () => { 店舗 = await list.選ばれている店舗(); from = await list.開始時間From.inputValue(); });
   await expected(async () => {
     expect.soft(店舗, "店舗の初期値").toEqual([印店名.新宿]);
+    // 店舗の欄（検索条件の「店舗」の選択欄）に赤枠を付ける
+    await expect.soft(page.locator("#admin_search_event_base_info + .select2"), "店舗の欄に表示された初期値").toContainText(印店名.新宿);
     // 開始時間は日時の入力欄（例「2026-11-09T00:00」）。日付の部分を画面を開いた日と比べる
     note(`開始時間(From)の欄は日時の入力欄で、「${from}」が入っていた。日付の部分を画面を開いた日と比べた`);
     expect.soft(from.slice(0, 10), "開始時間(From)の日付（画面を開いた日）").toBe(今日());
@@ -110,18 +113,28 @@ caseTest("IT-M13-06-020", async ({ page, step, expected }) => {
 
 caseTest("IT-M13-06-022", async ({ page, step, expected }) => {
   const list = await ログインして開く(page);
-  await step(1, async () => { await list.開く(); });
+  // 前提②（支払方法の表示順がコンビニ決済=1・クレジットカード決済=2・管理者追加=3）は共有の設定なので書き換えず、DBで読んで確かめる。
+  // 画面の選択肢の並びは表示順で決まるので、画面の並びだけを見ても前提の確かめにならない
+  let 表示順: { 支払方法: string; 表示順: number }[] = [];
+  await step(1, async () => { 表示順 = 支払方法の表示順(); await list.開く(); });
   let 選択肢: string[] = [];
   await step(2, async () => { 選択肢 = await list.選択肢の一覧を開く(list.支払方法); });
+  const 前提 = (rows: { 支払方法: string; 表示順: number }[]) => rows.map((r) => `${r.支払方法}=${r.表示順}`);
+  if (JSON.stringify(前提(表示順)) !== JSON.stringify(支払方法の並び.map((m, i) => `${m}=${i + 1}`))) {
+    note(`前提の不成立: 正本の事前準備は支払方法の表示順を コンビニ決済=1・クレジットカード決済=2・管理者追加=3 にすることだが、共有の設定なので書き換えず、今の値は ${前提(表示順).join("・")} だった。前提が成り立たないので未判定にした`);
+    throw new Error(`前提が成り立たない: 支払方法の表示順が ${前提(表示順).join("・")}（正本の前提は コンビニ決済=1・クレジットカード決済=2・管理者追加=3）`);
+  }
   await expected(async () => {
+    expect.soft(前提(表示順), "前提: 支払方法の表示順（DBの設定）").toEqual(支払方法の並び.map((m, i) => `${m}=${i + 1}`));
     expect.soft(選択肢, "支払方法の選択肢の並び（上から）").toEqual(支払方法の並び);
   });
+  note("前提の支払方法の表示順は共有の設定なので書き換えず、DBで読んで確かめた（コンビニ決済=1・クレジットカード決済=2・管理者追加=3）");
 });
 
 caseTest("IT-M13-06-029", async ({ page, step, expected }) => {
   const list = await ログインして開く(page);
   const 開く出力項目設定 = async () => {
-    await list.CSVダウンロードボタン.click({ timeout: 30_000 });
+    await list.CSV出力メニューのボタン.click({ timeout: 30_000 });
     await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), list.出力項目設定リンク.click({ noWaitAfter: true })]);
     return new URL(page.url()).pathname;
   };
