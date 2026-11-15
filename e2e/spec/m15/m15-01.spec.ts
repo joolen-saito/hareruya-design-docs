@@ -9,6 +9,7 @@ import { expect, caseTest, CaseBody } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { CSVの内容を画面の枠に出す, CSVの枠のデータ行 } from "../../lib/evidence_other";
 import { デッキ一覧, デッキのタグ, 基線のアーキタイプ, 選んだ店舗 } from "../../pages/admin/m15_deck";
 import { chooseByLabel, withoutEnvBanners } from "../../pages/admin/common";
 import { デッキ一括編集, デッキIDで検索する } from "../../pages/admin/m15_04_bulk_edit";
@@ -322,14 +323,17 @@ caseTest("IT-M15-01-051", async ({ page, step, expected, notes }) => {
     const chunks: Buffer[] = [];
     for await (const c of await dl.createReadStream()) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
     text = decodeCsvBytes(Buffer.concat(chunks));
+    // 読んだCSV（ファイル名・見出し・全データ行）を画面の枠に書き出して残す。続く期待結果の確かめはこの枠の要素で行い、赤枠がCSVの値に付く
+    await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${dl.suggestedFilename()}`, 行: parseCsv(text) }]);
   });
   let rows: string[][] = [];
   await step(4, async () => { rows = parseCsv(text); });
   await expected(async () => {
-    const all = rows.flat();
-    expect.soft(rows.length > 1, "CSVがダウンロードされ、見出しのほかに行がある").toBe(true);
-    expect.soft(all.includes(A) && all.includes(B), "選択したデッキ（A・B）の情報が出力されている").toBe(true);
-    expect.soft(all.includes(C), "選択しなかったデッキ（C）が出力に含まれている").toBe(false);
+    const 値のセル = (id: string) => page.locator("#e2e-csv-note td, #e2e-csv-note th").filter({ hasText: new RegExp(`^${id}$`) });
+    await expect.soft(CSVの枠のデータ行(page, 0).first(), "CSVがダウンロードされ、見出しのほかに行がある").toBeVisible();
+    await expect.soft(値のセル(A).first(), "選択したデッキAの情報が出力されている").toBeVisible();
+    await expect.soft(値のセル(B).first(), "選択したデッキBの情報が出力されている").toBeVisible();
+    await expect.soft(値のセル(C), "選択しなかったデッキ（C）が出力に含まれている").toHaveCount(0);
   });
 });
 
