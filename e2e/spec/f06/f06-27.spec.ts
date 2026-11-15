@@ -47,9 +47,11 @@ caseTest("IT-F06-27-003", async ({ page, step, expected }) => {
 caseTest("IT-F06-27-021", async ({ page, step, expected }) => {
   const p = new PolicyPage(page);
   await step(1, async () => { await p.直接開く(); });
+  note(`未ログインでパスワード設定（ポリシー違反用）画面のアドレスを開いた結果、移った先は ${p.path}。正本の「マイページへリダイレクトされる」は、未ログインではログインの誘導が先に働くため、最終の画面がマイページにならない場合がある。期待結果の判定は正本どおり（移った先がマイページか）で行い、画面の要点（設定画面が表示されない）は画面の部品の有無でも確かめる`);
   await expected(async () => {
     expect.soft(p.path, "遷移した画面（マイページ）").toMatch(/^\/ja\/mypage\/?$/);
     expect.soft(await p.設定画面である(), "パスワード設定（ポリシー違反用）画面が表示されない").toBe(false);
+    await expect.soft(p.フォーム, "パスワード設定（ポリシー違反用）画面の入力フォームが画面に無い").toHaveCount(0);
   });
 });
 

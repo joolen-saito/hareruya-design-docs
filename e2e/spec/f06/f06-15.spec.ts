@@ -335,7 +335,8 @@ caseTest("IT-F06-15-039", async ({ page, notes, step, expected }) => {
   let A: Page | null = null, B: Page | null = null;
   let リンクA = true, リンクB = true;
   await step(1, async () => { await ログイン(page, "f0615-039"); });
-  await step(2, async () => { await d.一覧から開く(notes.get("〔買取番号-F0615-039〕")); });
+  note("決め打ちの買取番号6150391は、シードが画面で作った買取の買取番号に読み替えた");
+  await step(2, async () => { await d.一覧から開く(固定の買取番号.get("6150391") ?? "（シードが作っていない）"); });
   await step(3, async () => {
     リンクA = (await d.明細(名A)).リンク; リンクB = (await d.明細(名B)).リンク;
     A = await d.商品名を押す(名A); B = await d.商品名を押す(名B);
@@ -353,7 +354,8 @@ caseTest("IT-F06-15-040", async ({ page, notes, step, expected }) => {
   const 名 = 品("F0615-040-削除済み商品");
   let 数 = -1;
   await step(1, async () => { await ログイン(page, "f0615-040"); });
-  await step(2, async () => { await d.一覧から開く(notes.get("〔買取番号-F0615-040〕")); });
+  note("決め打ちの買取番号6150401は、シードが画面で作った買取の買取番号に読み替えた。前提の「商品と商品規格は削除済み」は、商品の廃止・商品規格の非表示（論理削除）で読み替えている。期待結果（買取履歴詳細に商品名の明細が1件表示される）は読み替えても弱めていない");
+  await step(2, async () => { await d.一覧から開く(固定の買取番号.get("6150401") ?? "（シードが作っていない）"); });
   await step(3, async () => { 数 = await d.明細の数(名); });
   await expected(async () => {
     expect.soft(await d.詳細画面である(), "買取履歴詳細画面が表示される").toBe(true);

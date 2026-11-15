@@ -163,9 +163,9 @@ export function 受注のポイント(注文番号: string): { 使用: number; �
 
 /** 受注の会員の累計注文金額 */
 export function 会員の累計注文金額(注文番号: string): number {
-  const r = query(`select c.buy_total::text as t from dtb_order o join dtb_customer c on c.id = o.customer_id where o.order_number = $1 and o.base_info_id = 1 order by o.id desc limit 1`, [注文番号])[0];
+  const r = query(`select c.buy_total::text as tt from dtb_order o join dtb_customer c on c.id = o.customer_id where o.order_number = $1 and o.base_info_id = 1 order by o.id desc limit 1`, [注文番号])[0];
   if (!r) throw new Error(`注文番号「${注文番号}」の会員が無い`);
-  return Number(r.t ?? "0");
+  return Number(r.tt ?? "0");
 }
 
 /** 商品コードの規格の在庫値（在庫の行が複数なら最初の行。値が空なら null、行が無ければ "なし"） */
