@@ -24,7 +24,7 @@ import { loginAdmin } from "../../lib/session";
 import { Notes } from "../../lib/notes";
 import { 姓を設定する, 棚戻し済みか } from "../../db/m06_01";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
-import { M0601_ADMIN_A, M0601_ADMIN_ALL } from "../../seeds/m06-01";
+import { M0601_ADMIN_A, M0601_ADMIN_ALL, STORE_A, STORE_B } from "../../seeds/m06-01";
 import "../../seeds/m06-01-more";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -76,10 +76,10 @@ caseTest("IT-M06-01-003", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await list.open(); });
   await step(2, async () => { await 全期間で検索する(list); });
   await expected(async () => {
-    expect.soft(await list.買取店舗の選択を読む(), "検索条件に選択された買取店舗").toBe("買取店舗A");
+    expect.soft(await list.買取店舗の選択を読む(), "検索条件に選択された買取店舗").toBe(STORE_A.店名);
     const rows = await list.行を順に読む(読む上限ページ, [id]);
     expect.soft(rows.map((r) => r.査定ID), "一覧に表示された買取店舗Aの査定ID").toContain(id);
-    expect.soft(rows.filter((r) => r.買取店舗 !== "買取店舗A").map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗A以外の買取情報（表示されない）").toEqual([]);
+    expect.soft(rows.filter((r) => r.買取店舗 !== STORE_A.店名).map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗A以外の買取情報（表示されない）").toEqual([]);
   });
   note(検索対象の注記);
 });
@@ -95,8 +95,8 @@ caseTest("IT-M06-01-004", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(await list.買取店舗の選択を読む(), "検索条件の買取店舗（未選択）").toBe("");
     const rows = await list.行を順に読む(読む上限ページ, [a, b]);
-    expect.soft(rows.find((r) => r.査定ID === a)?.買取店舗, "買取店舗Aの査定IDの買取店舗").toBe("買取店舗A");
-    expect.soft(rows.find((r) => r.査定ID === b)?.買取店舗, "買取店舗Bの査定IDの買取店舗").toBe("買取店舗B");
+    expect.soft(rows.find((r) => r.査定ID === a)?.買取店舗, "買取店舗Aの査定IDの買取店舗").toBe(STORE_A.店名);
+    expect.soft(rows.find((r) => r.査定ID === b)?.買取店舗, "買取店舗Bの査定IDの買取店舗").toBe(STORE_B.店名);
   });
   note(検索対象の注記);
 });
@@ -106,10 +106,10 @@ caseTest("IT-M06-01-005", async ({ page, step, expected }) => {
   await loginAdmin(page, M0601_ADMIN_A);
   const list = new OtcListPage(page);
   await step(1, async () => { await list.open(); });
-  await step(2, async () => { await list.買取店舗を選ぶ("買取店舗B"); await list.日時を空にする(); await list.検索する(); });
+  await step(2, async () => { await list.買取店舗を選ぶ(STORE_B.店名); await list.日時を空にする(); await list.検索する(); });
   await step(3, async () => { await list.open(); });
   await expected(async () => {
-    expect.soft(await list.買取店舗の選択を読む(), "検索条件の買取店舗（デフォルト検索表示店舗の買取店舗A。直近に選んだ買取店舗Bではない）").toBe("買取店舗A");
+    expect.soft(await list.買取店舗の選択を読む(), "検索条件の買取店舗（デフォルト検索表示店舗の買取店舗A。直近に選んだ買取店舗Bではない）").toBe(STORE_A.店名);
   });
 });
 
@@ -168,11 +168,11 @@ caseTest("IT-M06-01-019", async ({ page, notes, step, expected }) => {
   const list = new OtcListPage(page);
   const id = notes.get("〔査定ID-M0601-019〕");
   await step(1, async () => { await list.open(); });
-  await step(2, async () => { await list.買取店舗を選ぶ("買取店舗B"); await 全期間で検索する(list); });
+  await step(2, async () => { await list.買取店舗を選ぶ(STORE_B.店名); await 全期間で検索する(list); });
   await expected(async () => {
     const rows = await list.行を順に読む(読む上限ページ, [id]);
     expect.soft(rows.map((r) => r.査定ID), "一覧に表示された買取店舗Bの査定ID").toContain(id);
-    expect.soft(rows.filter((r) => r.買取店舗 !== "買取店舗B").map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗B以外の買取情報（表示されない）").toEqual([]);
+    expect.soft(rows.filter((r) => r.買取店舗 !== STORE_B.店名).map((r) => `${r.査定ID}（${r.買取店舗}）`), "買取店舗B以外の買取情報（表示されない）").toEqual([]);
   });
   note(検索対象の注記);
 });
@@ -303,7 +303,7 @@ caseTest("IT-M06-01-035", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const r = (await list.行()).find((x) => x.査定ID === id);
     expect.soft(r?.査定ID, "一覧の査定ID").toBe(id);
-    expect.soft(r?.買取店舗, "一覧の買取店舗").toBe("買取店舗A");
+    expect.soft(r?.買取店舗, "一覧の買取店舗").toBe(STORE_A.店名);
     expect.soft(r?.最終更新者, "一覧の最終更新者").toBe("M06-01試験管理者A");
     expect.soft(r?.ステータス, "一覧のステータス").toBe("査定前");
   });

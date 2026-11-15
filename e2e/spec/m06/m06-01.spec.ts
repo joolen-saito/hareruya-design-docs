@@ -12,7 +12,7 @@ import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { Notes } from "../../lib/notes";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
-import { M0601_ADMIN_A, M0601_ADMIN_ALL } from "../../seeds/m06-01";
+import { M0601_ADMIN_A, M0601_ADMIN_ALL, STORE_A, STORE_B } from "../../seeds/m06-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -82,7 +82,7 @@ caseTest("IT-M06-01-058", async ({ page, notes, step, expected }) => {
   const list = new OtcListPage(page);
   const id = notes.get("〔査定ID-M0601-058〕");
   let r: Awaited<ReturnType<OtcListPage["ダウンロードを押す"]>> | undefined;
-  await step(1, async () => { await list.open(); await 検索して対象にする(list, "買取店舗B", id)(); });
+  await step(1, async () => { await list.open(); await 検索して対象にする(list, STORE_B.店名, id)(); });
   await step(2, async () => { await list.対象にする(id); });
   await step(3, async () => { r = await list.ダウンロードを押す("戻しリストCSV"); });
   await expected(async () => {
@@ -132,7 +132,7 @@ caseTest("IT-M06-01-061", async ({ page, notes, step, expected }) => {
   const list = new OtcListPage(page);
   const id = notes.get("〔査定ID-M0601-061〕");
   let r: Awaited<ReturnType<OtcListPage["ダウンロードを押す"]>> | undefined;
-  await step(1, async () => { await list.open(); await 検索して対象にする(list, "買取店舗B", id)(); });
+  await step(1, async () => { await list.open(); await 検索して対象にする(list, STORE_B.店名, id)(); });
   await step(2, async () => { await list.対象にする(id); });
   await step(3, async () => { r = await list.ダウンロードを押す("戻しリストPDF"); });
   await expected(async () => {

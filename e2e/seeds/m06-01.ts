@@ -22,15 +22,19 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
-import { ensureStore } from "../pages/admin/m04_24_store";
-import { 申込を行う, 査定IDを読む, 申込者の, storeInput } from "./m06-common";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
+import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 申込者を覚える, 覚えた申込者の姓 } from "../db/m06_01";
 
+
+/**
+ * 店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。買取店舗A・Bは、使い回す E2E の店舗で表す: A=店舗ID 4973・B=店舗ID 5007（どちらも公開・開店の支店）。
+ * 正本は買取店舗Aを「本店」とするが、本店は店舗ID 1 だけで、本店の戻しリストの棚番ソート（053・080）はもともと実装していない（spec/m06/m06-01-card.spec.ts）。
+ */
+export const STORE_A = 使い回す店舗の入力("4973", "買取店舗A");
+export const STORE_B = 使い回す店舗の入力("5007", "買取店舗B");
 export const M0601_ADMIN_A: Account = { loginId: "m0601_admin_a", password: "Passw0rd!M0601A" };
 export const M0601_ADMIN_ALL: Account = { loginId: "m0601_admin_all", password: "Passw0rd!M0601All" };
-
-export const STORE_A = storeInput("買取店舗A", "カイトリテンポエー", "Kaitori Store A", "m0601a", "K1A");
-export const STORE_B = storeInput("買取店舗B", "カイトリテンポビー", "Kaitori Store B", "m0601b", "K1B", "530-0001", "大阪府", "大阪市北区梅田1-1-1", "晴ビル2F", "06-2222-2222");
 
 const L_A = "〔店舗ID-M0601-共有A〕";
 const L_B = "〔店舗ID-M0601-共有B〕";
@@ -48,7 +52,7 @@ defineSeed("S-M06-01-ADM-A", { needs: ["S-M06-01-SHOPS"] }, async ({ browser, no
   const a = notes.get(L_A);
   await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberByStoreIds(page, {
     名前: "M06-01試験管理者A", ログインID: M0601_ADMIN_A.loginId, メールアドレス: "m0601_admin_a@example.test", パスワード: M0601_ADMIN_A.password,
-    権限: "システム管理者", 所属店舗ID: a, デフォルト検索表示店舗ID: a, 編集可能店舗ID: [a],
+    権限: "システム管理者", 所属店舗ID: a, デフォルト検索表示店舗ID: a, 編集可能店舗ID: [a], 店舗は付け替える: true,
   }));
 });
 
@@ -58,7 +62,7 @@ defineSeed("S-M06-01-ADM-ALL", { needs: ["S-M06-01-SHOPS"] }, async ({ browser, 
   const b = notes.get(L_B);
   await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberByStoreIds(page, {
     名前: "M06-01試験全店管理者", ログインID: M0601_ADMIN_ALL.loginId, メールアドレス: "m0601_admin_all@example.test", パスワード: M0601_ADMIN_ALL.password,
-    権限: "システム管理者", 所属店舗ID: a, デフォルト検索表示店舗ID: "", 編集可能店舗ID: [a, b],
+    権限: "システム管理者", 所属店舗ID: a, デフォルト検索表示店舗ID: "", 編集可能店舗ID: [a, b], 店舗は付け替える: true,
   }));
 });
 

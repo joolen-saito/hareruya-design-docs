@@ -12,6 +12,8 @@ import { findMemberId, openMemberNew } from "./member";
 export type M0424MemberInput = {
   名前: string; ログインID: string; メールアドレス: string; パスワード: string; 権限: string;
   所属店舗ID: string; デフォルト検索表示店舗ID: string; 編集可能店舗ID: string[];
+  /** true なら、登録済みの E2E の管理者の所属・デフォルト検索表示・編集可能店舗が違うとき、止めずに店舗の付け替えを保存する（店舗を作らず使い回す店舗に替えたため。依頼者 2026-11-15） */
+  店舗は付け替える?: boolean;
 };
 
 const f = (page: Page, name: string) => page.locator(`[name="admin_member[${name}]"]`);
@@ -77,6 +79,28 @@ export async function expectMemberByStoreIds(page: Page, 管理者ID: string, v:
 export async function ensureMemberByStoreIds(page: Page, v: M0424MemberInput): Promise<string> {
   const found = await findMemberId(page, v.名前);
   if (!found) return createMemberByStoreIds(page, v);
+  if (v.店舗は付け替える) {
+    try { await expectMemberByStoreIds(page, found, v); } catch (e) {
+      if (!/内容が違う: (所属店舗ID|デフォルト検索表示店舗ID|編集可能店舗ID)/.test((e as Error).message)) throw e;
+      await 店舗を付け替える(page, found, v);
+      await expectMemberByStoreIds(page, found, v);
+    }
+    return found;
+  }
   await expectMemberByStoreIds(page, found, v);
   return found;
+}
+
+/** メンバー編集画面で、所属店舗・編集可能店舗・デフォルト検索表示店舗を求める店舗に付け替えて保存する（パスワードは触らない） */
+async function 店舗を付け替える(page: Page, 管理者ID: string, v: M0424MemberInput): Promise<void> {
+  await page.goto(adminUrl(`/setting/system/member/${管理者ID}/edit`));
+  await page.waitForLoadState("load");
+  await expectOptions(page, '[name="admin_member[baseInfo]"]', [v.所属店舗ID], "所属店舗");
+  await f(page, "baseInfo").selectOption(v.所属店舗ID);
+  await expectOptions(page, '[name="admin_member[editableBaseInfos][]"]', v.編集可能店舗ID, "編集可能店舗");
+  await editable(page).selectOption(v.編集可能店舗ID);
+  await expectOptions(page, '[name="admin_member[defaultSearchBaseInfo]"]', [v.デフォルト検索表示店舗ID], "デフォルト検索表示店舗");
+  await f(page, "defaultSearchBaseInfo").selectOption(v.デフォルト検索表示店舗ID);
+  await page.getByRole("button", { name: "登録", exact: true }).click();
+  await expectSaved(page, `メンバー「${v.名前}」の店舗の付け替え`);
 }
