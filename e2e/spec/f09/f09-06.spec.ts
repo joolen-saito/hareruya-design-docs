@@ -577,13 +577,16 @@ function 通知のケース(k: "049" | "056", 入口: string) {
       await ctx.page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(ctx.page.url()).origin });
       await v.入口を押して要求を待つ(入口);
     });
+    // 通知は自動で消えるので、出た直後（手順の中）に読んで控え、期待結果は控えで判定する
     let 文 = "";
+    let 出た = false;
     await ctx.step(3, async () => {
-      await v.通知.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
-      文 = (await v.通知.count()) ? (await v.通知.first().innerText()).trim() : "";
+      出た = await v.通知.first().waitFor({ state: "visible", timeout: 30_000 }).then(() => true, () => false);
+      // 閉じるボタンの「×」を除いた本文だけを控える
+      if (出た) 文 = (await v.通知.first().innerText()).replace(/^\s*[×✕✖]\s*/, "").trim();
     });
     await ctx.expected(async () => {
-      await expect.soft(v.通知.first(), "書き出し完了の通知").toBeVisible();
+      expect.soft(出た, "書き出し完了の通知が出た").toBe(true);
       expect.soft(文, "通知の文").toMatch(/^クリップボードにコピーしました。/);
     });
   };

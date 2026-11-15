@@ -496,7 +496,7 @@ export function actualText(ci: CheckInfo, observed: string, boolForm?: "stmt" | 
 // 画面の要素でない確かめの、値の出どころ（spec の書き方から判定する）
 // ---------------------------------------------------------------------------------------------
 
-export type Origin = "DB" | "メール" | "URL" | "画面の題" | "Cookie" | "HTTP の応答" | "新しいタブ" | "ダウンロードしたファイル";
+export type Origin = "DB" | "メール" | "URL" | "画面の題" | "Cookie" | "HTTP の応答" | "新しいタブ" | "ダウンロードしたファイル" | "受け渡し領域（dataLayer）";
 
 type FileInfo = {
   text: string; lines: number[]; dbIds: Set<string>; mailIds: Set<string>; exportsDb: Set<string>; exportsMail: Set<string>;
@@ -618,6 +618,8 @@ function firstArgAt(fi: FileInfo, line: number, col: number): { arg: string; at:
 const READ_CALL_RE = /\.(inputValue|textContent|innerText|innerHTML|getAttribute|isVisible|isHidden|isChecked|isEnabled|isDisabled|isEditable|count|allInnerTexts|allTextContents|evaluateAll|evaluate|waitForSelector)\s*\(/g;
 
 const ORIGIN_PATTERNS: [Origin, RegExp][] = [
+  // 受け渡し領域（dataLayer）の確かめ。注記に画面のアドレスを書く関数を通るため、URL の確かめと取り違えないよう先に見る（2026-11-16 F10 の帯の「URL で確認」）
+  ["受け渡し領域（dataLayer）", /dataLayer|受け渡し領域/],
   ["Cookie", /cookies?\s*\(|[Cc]ookie/],
   ["HTTP の応答", /\.status\(\)|\.headers\(\)|allHeaders\(|\.ok\(\)|[Rr]esponse|waitForResponse|request\.(get|post|fetch)|\bfetch\(|\.statusText\(\)/],
   ["ダウンロードしたファイル", /[Dd]ownload|suggestedFilename|ダウンロード/],
