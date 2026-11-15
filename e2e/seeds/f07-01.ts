@@ -15,14 +15,16 @@
  */
 import { SETUP_ADMIN } from "../config/env";
 import { 店舗が登録されている } from "../db/f07_01";
-import { rc, rcFixed } from "../lib/run_marker";
+import { rc } from "../lib/run_marker";
+import { 店名を読む } from "../lib/store_pick";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
 import { イベントと日程を登録する, 実行日から, 試験店舗の管理者を用意する, 決まった試験店舗の支店URL, 決まった試験店舗を用意する, 日程 } from "../pages/admin/f07_01_setup";
 
-const 試験店A = { 店名: rcFixed("F0701試験店A"), 通番: "0701a" } as const;
-const 試験店B = { 店名: rcFixed("F0701試験店B"), 通番: "0701b" } as const;
+/** 店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。試験店A=E2E の店舗 5007・試験店B=E2E の店舗 5006（どちらも公開・開店の支店）。店名・支店URLは店舗のいまの値 */
+const 試験店A = { id: "5007", get 店名(): string { return 店名を読む("5007"); }, 通番: "0701a" } as const;
+const 試験店B = { id: "5006", get 店名(): string { return 店名を読む("5006"); }, 通番: "0701b" } as const;
 /** シード表の「東京試験店-<番号>」は試験店A、「大阪試験店-<番号>」は試験店B */
 export const 店名 = (_n: string, 種別 = "東京試験店"): string => (種別 === "大阪試験店" ? 試験店B.店名 : 試験店A.店名);
 /** シード表の「F0701-<番号>-店」は試験店A */
@@ -30,7 +32,7 @@ export const 店名F = (_n: string): string => 試験店A.店名;
 /** シード表の「F0701-119-他店」は試験店B */
 const 他店 = (): string => 試験店B.店名;
 /** 店名の店舗の支店URL（店舗の詳細ページのアドレス） */
-export const 店の支店URL = (名: string): string => 決まった試験店舗の支店URL(名 === 試験店B.店名 ? 試験店B.通番 : 試験店A.通番);
+export const 店の支店URL = (名: string): string => 決まった試験店舗の支店URL(名 === 試験店B.店名 ? 試験店B.通番 : 試験店A.通番, 名);
 
 /** 店名の決まった試験店舗を用意し、店舗IDを返す（無ければ1度だけ作る） */
 async function 試験店を用意する(page: import("@playwright/test").Page, 名: string, issue: (m: string) => void): Promise<string> {

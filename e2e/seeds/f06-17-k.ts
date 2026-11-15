@@ -35,6 +35,7 @@
  * CASE-010（ケースの手順がDBで選手情報を消す）、CASE-011（イベントのフォーマット0件をDBで設定）、CASE-013（デッキ登録なしの日程の登録期限をDBで設定）、
  * CASE-025（ログイン会員の選手情報をDBで消す）。
  */
+import { 店名を読む } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { プレイヤーID } from "../db/f03_07";
@@ -63,7 +64,8 @@ import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
 // 共有の値
 // ---------------------------------------------------------------------------
 
-export const 店名 = "晴れる屋テスト店";
+/** 店舗は作らない（依頼者 2026-11-15）。「晴れる屋テスト店」は使い回す E2E の店舗 5007 で表す */
+export const 店名 = 店名を読む("5007");
 const 管理者名 = "F0617試験管理者";
 export const F0617_ADMIN: Account = { loginId: "f0617_admin", password: "Passw0rd!F0617adm" };
 
@@ -368,7 +370,7 @@ defineCBSeed("S-F06-17-CBUPD-048", "048", CB("048", { セイ: "スズキ", メ�
 // 連携（PE）: 管理画面のイベント申込一覧・デッキ一覧への連携
 // ---------------------------------------------------------------------------
 
-export const 連携店名 = "連携店F06-17";
+export const 連携店名 = 店名を読む("221");
 export const 連携形式 = { 名日: "連携形式F06-17", 名英: "Link Format F0617" };
 export const 連携カード = [
   { 名日: "連携稲妻", 名英: "Link Bolt" },

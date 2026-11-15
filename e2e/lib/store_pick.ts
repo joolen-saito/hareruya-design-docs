@@ -8,6 +8,7 @@
 import { E2Eの店舗, 元からある店舗, 使い回す店舗 } from "./store_create_ban";
 import { available } from "./db";
 import { 店舗の保存値 } from "../db/m10_15";
+import { いまの店名の一覧 } from "../db/store_pick";
 
 export type 店舗の要求 = {
   本店?: boolean; 公開?: boolean; 開店?: boolean; 売上集計?: boolean;
@@ -91,4 +92,27 @@ export const 店舗で表す = (id: string): 試験支店 => ({
 /** 読み替えの文（reportSeedIssue に渡す） */
 export function 読み替えの文(正本の店名: string, s: { id: string; 店名: string }, 理由 = ""): string {
   return `読み替え: 正本の店舗「${正本の店名}」は店舗「${s.店名}」（店舗ID ${s.id}）で表した（依頼者 2026-11-15「店舗は作るのもう禁止」${理由 ? `。${理由}` : ""}）`;
+}
+
+/** 表の店舗の店名の読みを実行の中で控える（店名から店舗を探すために1回で全部読む） */
+let 店名の控え: Map<string, string> | null = null;
+function 表の店名(): Map<string, string> {
+  if (!店名の控え) 店名の控え = いまの店名の一覧([...E2Eの店舗, ...元からある店舗].map((s) => s.id));
+  return 店名の控え;
+}
+
+/** 店名から、使い回す店舗の表の店舗を探す。同じ店名が2店以上、または無ければ止める（作らない） */
+export function 店名で使い回す店舗を探す(店名: string): 使い回す店舗 {
+  const hit = [...E2Eの店舗, ...元からある店舗].filter((s) => 表の店名().get(s.id) === 店名);
+  if (hit.length !== 1) throw new Error(`店舗を作らない（依頼者 2026-11-15）: 店名「${店名}」の使い回す店舗が ${hit.length} 店（1店のはず）`);
+  return hit[0];
+}
+
+/** 店舗IDのいまの店名。DB が読めない場面（一覧の取り出しなど）では表の店名で代える */
+export function 店名を読む(id: string): string {
+  try { return 店舗の実際を読む(id).店名; } catch { return 店舗ID(id).店名; }
+}
+/** 店舗IDのいまの支店URL。DB が読めない場面では空 */
+export function 支店URLを読む(id: string): string {
+  try { return 店舗の実際を読む(id).支店URL; } catch { return ""; }
 }

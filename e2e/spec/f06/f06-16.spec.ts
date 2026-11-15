@@ -6,6 +6,7 @@ import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { DeckEditPage, 前面 } from "../../pages/front/f06_16_deck_entry";
 import * as DB from "../../db/f06_16";
 import { 会員一覧, 大会一覧 } from "../../seeds/f06-16";
+import { 店名 } from "../../pages/admin/f06_16_setup";
 import "../../seeds/f06-16";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -48,7 +49,7 @@ caseTest("IT-F06-16-003", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(大会名, "大会名（フォーマットつき）").toBe(`${d.大会名}（Standard）`);
-    expect.soft(情報, "開催店舗").toContain("晴れる屋2");
+    expect.soft(情報, "開催店舗").toContain(店名);
     expect.soft(/2099[-/]0?12[-/]0?20\s+10:00/.test(情報), `開催日時（2099-12-20 10:00。区切りは-と/を同じとみなす）。実際: ${情報}`).toBe(true);
     expect.soft(画面, "プレイヤー名（大会デッキ登録編集画面の本体に表示）").toContain("YAMADA TARO");
   });

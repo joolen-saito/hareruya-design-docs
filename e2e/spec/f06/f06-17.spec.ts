@@ -5,7 +5,7 @@ import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { DeckEditPage, 前面 } from "../../pages/front/f06_16_deck_entry";
 import { DeckCheckPage } from "../../pages/front/f06_17_deck_check";
 import * as DB from "../../db/f06_16";
-import { カード名 } from "../../pages/admin/f06_17_setup";
+import { カード名, 店名17 } from "../../pages/admin/f06_17_setup";
 import { 会員一覧, 大会一覧, 提出したデッキ } from "../../seeds/f06-17";
 import "../../seeds/f06-17";
 
@@ -198,7 +198,7 @@ caseTest("IT-F06-17-017", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(r.名, "大会名にフォーマットが括弧付きで添えられる").toMatch(new RegExp(`^${d.大会名}[（(]スタンダード試験[）)]$`));
-    expect.soft(r.情報, "開催店舗").toContain("晴れる屋テスト店");
+    expect.soft(r.情報, "開催店舗").toContain(店名17);
     expect.soft(r.情報, "選手の英字姓名").toContain("TEST TARO");
     expect.soft(行(r.main), "メインボードの登録内容").toEqual([`1 ${A()}`]);
     expect.soft(行(r.side), "サイドボードの登録内容").toEqual([`1 ${B()}`]);

@@ -9,28 +9,34 @@ import { EventInput, registerEvent } from "./event";
 import { registerSchedule, ScheduleInput } from "./schedule";
 import { Account } from "../../lib/session";
 import { ensureMember } from "./member";
-import { ensureFixedTenant, ensureTenant } from "./tenant";
+import { findTenantId } from "./tenant";
+import { 店名で使い回す店舗を探す, 店舗の実際を読む } from "../../lib/store_pick";
 
 /** 「他の店舗と重ならない」支店URL（半角英数字）。実行の印と通し番号から作る */
 export const 支店URLを作る = (ns: string): string => `f07${ns.toLowerCase().replace(/[^0-9a-z]/g, "")}${RUN_MARK.toLowerCase()}`;
 /** 「他の店舗と重ならない」店名略称（3文字）。支店URLから決まる英大文字 */
 export const 略称を作る = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
 
-/** 公開・開店で、支店URLを持つ（店舗の詳細ページがある）試験店舗を登録し、店舗一覧に出た店舗IDを返す */
-export async function 試験店舗を登録する(page: Page, 店名: string, 通番: string, onIssue: (m: string) => void): Promise<string> {
-  const url = 支店URLを作る(通番);
-  return ensureTenant(page, { 店名, 店名カナ: "シケンテン", 店名英語: "Test Shop", 支店URL: url, 店名略称3文字: 略称を作る(url), ショップ名略称: 店名 }, onIssue);
+/**
+ * 公開・開店で、支店URLを持つ（店舗の詳細ページがある）試験店舗の店舗IDを返す。店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。
+ * 店名は、使い回す店舗の表の店舗のいまの店名（呼び出し側が店舗IDから読んだ名）。店舗一覧にあることを確かめる。
+ */
+export async function 試験店舗を登録する(page: Page, 店名: string, _通番: string, onIssue: (m: string) => void): Promise<string> {
+  const s = 店名で使い回す店舗を探す(店名);
+  const id = await findTenantId(page, 店名);
+  if (id !== s.id) throw new Error(`使い回す店舗「${店名}」（店舗ID ${s.id}）が店舗一覧に無い（${id ?? "なし"}）`);
+  onIssue(`試験店舗は作らず、使い回す店舗「${店名}」（店舗ID ${id}）を使った（依頼者 2026-11-15「店舗は作るのもう禁止」）`);
+  return id;
 }
 
-/** 決まった試験店舗の支店URL（決まった試験店舗を用意する が作る店舗の支店URL） */
-export const 決まった試験店舗の支店URL = (通番: string): string => `f07${通番.toLowerCase().replace(/[^0-9a-z]/g, "")}${FIXED_MARK.toLowerCase()}`;
-/**
- * 決まった名前（実行の印なし。rcFixed などで作った名前）の試験店舗を、無ければ1度だけ作り、あれば使い回す（依頼者決定 2026-11-11）。
- * 支店URLは「f07<通番>e2e」。店舗一覧に出た店舗IDを返す。
- */
+/** 決まった試験店舗の支店URL。店舗は作らないので、店名の店舗のいまの支店URLを読む（通番は使わない） */
+export const 決まった試験店舗の支店URL = (_通番: string, 店名?: string): string => {
+  if (!店名) throw new Error("決まった試験店舗の支店URL: 店名を渡す（店舗は作らず、使い回す店舗の支店URLを読む）");
+  return 店舗の実際を読む(店名で使い回す店舗を探す(店名).id).支店URL;
+};
+/** 使い回す店舗の店舗IDを返す（作らない）。試験店舗を登録する と同じ */
 export async function 決まった試験店舗を用意する(page: Page, 店名: string, 通番: string, onIssue: (m: string) => void): Promise<string> {
-  const url = 決まった試験店舗の支店URL(通番);
-  return ensureFixedTenant(page, { 店名, 店名カナ: "シケンテン", 店名英語: "Test Shop", 支店URL: url, 店名略称3文字: 略称を作る(url), ショップ名略称: 店名 }, onIssue, (i) => 略称を作る(`${url}${i}`));
+  return 試験店舗を登録する(page, 店名, 通番, onIssue);
 }
 
 /** 日程の公開状態を「公開」にして、開始時間だけ指定する。受付・デッキ登録・オンライン受付は付けない */
@@ -62,7 +68,9 @@ const PASS = "Passw0rd!F0701";
  * あれば内容（所属・編集可能店舗など）を確かめて使い、無ければ登録する（ensureMember）。
  */
 export async function 試験店舗の管理者を用意する(page: Page, 通番: string, 店名一覧: string[]): Promise<Account> {
-  const id = `f07a${通番.toLowerCase().replace(/[^0-9a-z]/g, "")}${FIXED_MARK.toLowerCase()}`;
+  // 店舗が替わっても前の内容と食い違わないよう、店舗IDをログインIDに含める（依頼者 2026-11-15: 店舗は作らず使い回す店舗にした）
+  const 店舗IDs = 店名一覧.map((n) => 店名で使い回す店舗を探す(n).id).join("");
+  const id = `f07a${通番.toLowerCase().replace(/[^0-9a-z]/g, "")}${FIXED_MARK.toLowerCase()}s${店舗IDs}`;
   await ensureMember(page, {
     名前: `F0701管理者${通番}-${FIXED_MARK}`, 所属店舗: 店名一覧[0], ログインID: id, メールアドレス: `${id}@example.test`, パスワード: PASS,
     権限: "システム管理者", デフォルト検索表示店舗: 店名一覧[0], 編集可能店舗: 店名一覧,
