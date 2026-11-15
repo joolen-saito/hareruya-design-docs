@@ -56,7 +56,8 @@ export class ForgotPage {
   get 再設定画面である(): Promise<boolean> { return this.新しいパスワード欄.isVisible(); }
   get エラー画面(): Locator { return this.page.locator(".p-hareruya-error"); }
   async エラーの見出し(): Promise<string> {
-    const h = this.エラー画面.locator("h2").first();
+    // E-1 などの画面は h2、共通エラー画面（404 Page Not Found）は h1 が見出し
+    const h = this.エラー画面.locator("h2, h1").first();
     return (await h.count()) === 0 ? "" : ((await h.innerText()) ?? "").replace(/\s+/g, " ").trim();
   }
   async エラーの文(): Promise<string> {

@@ -203,6 +203,7 @@ function トークン(n: string, 操作: (c: NetBuyCart05Page) => Promise<void>,
     await step(2, async () => { await expect(c.トークン入力, "なりすまし対策トークンの入力要素").toHaveCount(1); await 操作(c); });
     await step(3, async () => { 応答 = await c.更新の応答を待つ(() => c.削除ボタン(A.規格ID).click()); note(`削除の要求の応答: ${応答 ?? "なし"}`); });
     await step(4, async () => { await c.再読み込みして整える(); 再読込後 = await 画面(c, [A, B]); });
+    note(`${c.届いた要求の注記}`);
     note(`${注}。画面が出した alert: ${c.アラート.join(" / ") || "なし"}`);
     await expected(async () => {
       送られた(応答, "規格Aの削除ボタンを押したとき");
@@ -211,8 +212,14 @@ function トークン(n: string, 操作: (c: NetBuyCart05Page) => Promise<void>,
     });
   };
 }
-caseTest("IT-F05-05-012", トークン("012", (c) => c.トークン入力.evaluate((e) => e.remove()), "手順2は、画面のスクリプトでフォームのトークンの入力要素を削除した"));
-caseTest("IT-F05-05-013", トークン("013", (c) => c.トークン入力.evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }), "手順2は、画面のスクリプトでフォームのトークンの値を「invalid-token」に変えた"));
+caseTest("IT-F05-05-012", トークン("012", async (c) => {
+  await c.トークン入力.evaluate((e) => e.remove());
+  await c.要求の本文を書き換える((p) => { p.delete("_token"); });
+}, "手順2は、フォームのトークンの入力要素を削除し、さらに画面のスクリプトが meta から付けるトークンも含めて、サーバーへ送る要求の本文から _token を取り除いた"));
+caseTest("IT-F05-05-013", トークン("013", async (c) => {
+  await c.トークン入力.evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; });
+  await c.要求の本文を書き換える((p) => { p.set("_token", "invalid-token"); });
+}, "手順2は、フォームのトークンの値を「invalid-token」に変え、さらにサーバーへ送る要求の本文の _token も「invalid-token」に書き換えた"));
 
 // ---- 014: 同一セッションの2つの画面 ----
 caseTest("IT-F05-05-014", async ({ page, step, expected }) => {
@@ -494,10 +501,16 @@ caseTest("IT-F05-05-037", async ({ page, step, expected }) => {
   const { A } = 商品;
   let 再読込後!: 画面の値;
   await step(1, async () => { await c.開いて整える(); });
-  await step(2, async () => { await c.数量欄(A.規格ID).evaluate((e) => e.removeAttribute("name")); });
+  await step(2, async () => {
+    await c.数量欄(A.規格ID).evaluate((e) => e.removeAttribute("name"));
+    // 画面のスクリプトは name ではなく .qty-input から数量を集めるため、サーバーへ送る要求の本文から qty を取り除く
+    await c.要求の本文を書き換える((p) => { for (const k of [...p.keys()]) if (/^qty(\[|$)/.test(k)) p.delete(k); });
+  });
   let 応答: number | null = null;
   await step(3, async () => { 応答 = await c.更新の応答を待つ(() => c.数量を入れて外す(A.規格ID, "4")); note(`数量の一覧の更新の応答: ${応答 ?? "なし"}`); });
   await step(4, async () => { await c.再読み込みして整える(); 再読込後 = await 画面(c, [A]); });
+  note(`数量の欄の name 属性を外し、さらに送る要求の本文から qty を取り除いた。${c.届いた要求の注記}`);
+  expect(c.届いた要求の本文.length > 0 && c.届いた要求の本文.every((b) => !/qty/.test(b)), "サーバーへ届いた要求に数量の一覧（qty）が含まれていない").toBe(true);
   await expected(async () => {
     送られた(応答, "規格F0505-CB037-Aの欄から外したとき");
     expect.soft(再読込後.行[A.商品コード], "規格F0505-CB037-Aの数量（2のまま）と商品ごとの合計金額").toEqual(行(2, "1,200"));
