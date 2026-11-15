@@ -9,7 +9,7 @@ import { Browser, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { 日程の申込の内容, 日程の申込プレイヤーのプレイヤーID, 日程の申込履歴の件数, プレイヤーの日程への申込件数, 日程の申込の件数_削除済みを含む } from "../../db/m13_12";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
-import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
+import { ページから読み取った値を撮る, 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { Account, hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { EventForm } from "../../pages/admin/event";
 import { EventListPage } from "../../pages/admin/m13_01_event_list";
@@ -558,6 +558,7 @@ caseTest("IT-M13-12-036", async ({ page, notes, step, expected, capture }) => {
   });
   await expected(async () => {
     note(`ツールチップは、一括削除用チェックボックスに付く説明（カーソルを合わせると出る文）で確かめた。登録前: 「${前のヒント ?? ""}」、登録後: 「${後のヒント ?? ""}」`);
+    note("ツールチップはブラウザの標準の表示（title 属性）で、画面の画像には写らない。title 属性の値を読み取って確かめ、読み取った値を期待結果の画像（「ツールチップ（title 属性）の読み取った値」）に出した。赤枠は、その説明が付いているチェックボックス");
     expect.soft(前の人数.split("/")[0].trim(), "手順2の申込人数は0件").toBe("0");
     expect.soft(前のヒント ?? "", "手順2ではツールチップが表示されない").toBe("");
     expect.soft(前に入った, "手順2ではクリックでチェックを入れられる").toBe(true);
@@ -565,5 +566,10 @@ caseTest("IT-M13-12-036", async ({ page, notes, step, expected, capture }) => {
     expect.soft(後のヒント, "カーソルを合わせると「申込があるため削除できません」が表示される").toBe("申込があるため削除できません");
     expect.soft(後に入った, "チェックを入れられない").toBe(false);
     await expect.soft(form.日程チェック(d), "一括削除用チェックボックスは操作できない状態").toBeDisabled();
+    await ページから読み取った値を撮る(page, "一括削除用チェックボックスの説明（title 属性。ブラウザの標準のツールチップで、画面には写らない）", [
+      ["場面", "チェックボックスの説明（title 属性）の読み取った値", "チェックを入れられるか"],
+      ["登録前（手順2。申込人数 " + 前の人数 + "）", 前のヒント ? `「${前のヒント}」` : "（空。ツールチップは出ない）", 前に入った ? "入れられた" : "入れられなかった"],
+      ["登録後（手順8。申込人数 " + 後の人数 + "）", 後のヒント ? `「${後のヒント}」` : "（空。ツールチップは出ない）", 後に入った ? "入れられた" : "入れられなかった"],
+    ], scene.expectedLabel("ツールチップ（title 属性）の読み取った値"));
   });
 });
