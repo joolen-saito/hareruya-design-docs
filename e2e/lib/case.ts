@@ -24,6 +24,7 @@ import { assertRunnable, ENV_NAME, SHARED_ENV } from "../config/env";
 import { hideDebugToolbar } from "./session";
 import { EVIDENCE_PREFIX, EvidenceCamera, scene } from "./evidence";
 import { Check, startRecording, stopRecording } from "./evidence_expect";
+import { CSVの枠を外す } from "./evidence_other";
 
 /** spec はこの expect を使う（Playwright の expect と同じ。期待結果の確かめでは、期待と実際の状態を記録する） */
 export { expect } from "./evidence_expect";
@@ -127,6 +128,7 @@ export function caseTest(testId: string, body: CaseBody): void {
           // 手順の中で控えた呼び名もエビデンスに出るよう、控えた番号を添え直す（報告は最後に添えたものを読む）
           await test.info().attach(`${EVIDENCE_PREFIX}控えた番号`, { body: JSON.stringify([...notes.entries(), ...markedForEvidence]), contentType: "application/json" }).catch(() => {});
           await camera.shoot(scene.expected);
+          await CSVの枠を外す(page); // 期待結果の画像を撮ったら、CSVの内容を載せた枠を外す
         }
         checked += 1;
       },

@@ -260,6 +260,11 @@ caseTest("IT-M10-06-008", async ({ page, step, expected }) => {
   });
 });
 
+/** 都道府県別送料の、地域・サイズ・送料（表示は桁区切り）が一致する行 */
+function 送料の行(d: DeliveryPage, 地域: string, サイズ: string, 送料表示: string) {
+  return d.送料の行の絞り込み(地域, サイズ).filter({ has: d.送料の行.page().locator(".display-label-fee", { hasText: new RegExp(`^\\s*${送料表示}\\s*$`) }) });
+}
+
 caseTest("IT-M10-06-011", async ({ page, step, expected }) => {
   await loginAdmin(page, M1006L_ADMIN);
   const d = new DeliveryPage(page);
@@ -271,8 +276,11 @@ caseTest("IT-M10-06-011", async ({ page, step, expected }) => {
   await step(5, async () => { await d.編集を開く(配送名.d011()); });
   await step(6, async () => { 時間 = await d.お届け時間の一覧(); });
   await expected(async () => {
-    expect.soft(時間, "お届け時間設定の入力欄").toContain("午前M1006-011-A");
-    expect.soft(時間, "お届け時間設定の入力欄").toContain("午後M1006-011-B");
+    const 入力欄 = page.locator('#delivery-time-group input[name*="[delivery_time]"]');
+    for (const 名 of ["午前M1006-011-A", "午後M1006-011-B"]) {
+      expect.soft(時間, "お届け時間設定の入力欄").toContain(名);
+      await expect.soft(入力欄.nth(時間.indexOf(名)), `お届け時間設定の入力欄に「${名}」がある`).toHaveValue(名);
+    }
   });
 });
 
@@ -293,7 +301,10 @@ caseTest("IT-M10-06-012", async ({ page, step, expected }) => {
   await step(5, async () => { expect.soft(await 保存メッセージ(page), "一覧画面の完了メッセージ").toContain("保存しました"); });
   await step(6, async () => { await d.編集を開く(配送名.d012()); });
   await step(7, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行.some((r) => r.サイズ === "60" && r.送料 === "1500"), `東京都の行（${行.map((r) => `${r.サイズ}/${r.送料}`).join(" , ")}）に、サイズ60・送料1500の行がある`).toBe(true); });
+  await expected(async () => {
+    expect.soft(行.some((r) => r.サイズ === "60" && r.送料 === "1500"), `東京都の行（${行.map((r) => `${r.サイズ}/${r.送料}`).join(" , ")}）に、サイズ60・送料1500の行がある`).toBe(true);
+    await expect.soft(送料の行(d, "東京都", "60", "1,500"), "都道府県別送料に東京都・サイズ60・送料1500の行がある（その行だけを囲む）").toHaveCount(1);
+  });
 });
 
 caseTest("IT-M10-06-013", async ({ page, step, expected }) => {
@@ -428,6 +439,9 @@ caseTest("IT-M10-06-019", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(行.some((r) => r.地域 === "東京都" && r.サイズ === "60" && r.送料 === "1500"), "東京都・サイズ60・送料1500の行").toBe(true);
     expect.soft(行.some((r) => r.地域 === "大阪府" && r.サイズ === "80" && r.送料 === "1800"), "大阪府・サイズ80・送料1800の行").toBe(true);
+    // 画面の行そのものを確かめる（赤枠は期待の2行だけに付く。ほかの都道府県の行は囲まない）
+    await expect.soft(送料の行(d, "東京都", "60", "1,500"), "東京都・サイズ60・送料1500の行がある").toHaveCount(1);
+    await expect.soft(送料の行(d, "大阪府", "80", "1,800"), "大阪府・サイズ80・送料1800の行がある").toHaveCount(1);
   });
 });
 
