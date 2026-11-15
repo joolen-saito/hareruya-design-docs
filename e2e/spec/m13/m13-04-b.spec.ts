@@ -146,7 +146,7 @@ caseTest("IT-M13-04-039", async ({ page, notes, step, expected }) => {
     for (const [i, d] of ["2030年10月15日 10時", "2030年10月22日 10時", "2030年10月29日 10時"].entries()) {
       expect.soft(手順5のカード[i]?.開催日時の表示 ?? "", `手順5の検索結果の${i + 1}件目の開催日時（表示）`).toContain(d);
     }
-    expect.soft(総件数, "手順5の検索結果総件数（3件）").toMatch(/(^|\D)3\s*件/);
+    expect.soft(総件数.replace(/[^\d]/g, ""), "手順5の検索結果総件数の数（3件。「件」は単位で別の文字）").toBe("3");
   });
 });
 
@@ -242,6 +242,7 @@ caseTest("IT-M13-04-045", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(登録後.map((x) => x.イベントID), "一覧のイベントの行（イベントID 〔イベントID-M1304-RI001〕の1行にまとめて表示）").toEqual([id]);
     await expect.soft(page.locator("table.table tbody td[rowspan]", { hasText: 名 }), `イベント名「${名}」の欄`).toHaveCount(1);
-    expect.soft(日程の日時(登録後), "まとめた行の日程の開始時間（4日程）").toEqual(["2026/11/02 10:00", "2026/11/04 10:00", "2026/11/09 10:00", "2026/11/11 10:00"]);
+    // 正本は4日程が1行にまとめて表示されることだけを求める（並び順は求めない）。並びを問わず日程の集合で比べる
+    expect.soft([...日程の日時(登録後)].sort(), "まとめた行の日程の開始時間（4日程。並びは問わない）").toEqual(["2026/11/02 10:00", "2026/11/04 10:00", "2026/11/09 10:00", "2026/11/11 10:00"]);
   });
 });

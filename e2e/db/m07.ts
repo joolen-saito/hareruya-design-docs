@@ -67,3 +67,8 @@ export function 棚番号の件数(名称: string): number {
 export function 次の棚並び順(): number {
   return Number(query("select coalesce(max(sort_no), 0) + 1 as n from dtb_shelf_number")[0].n);
 }
+
+/** 買取状況マスタの名前を表示順（昇順）に並べたもの（参照だけ） */
+export function 買取状況マスタの表示順(): string[] {
+  return query("select name as v from mtb_buy_order_status order by rank, id").map((r) => r.v as string);
+}
