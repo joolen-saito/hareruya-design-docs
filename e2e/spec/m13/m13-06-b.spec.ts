@@ -11,7 +11,7 @@ import { loginAdmin } from "../../lib/session";
 import { 申込の申込履歴の件数, 申込の申込状況 } from "../../db/m13_07";
 import { EntryListPage, 結果の行 } from "../../pages/admin/m13_06_entry_list";
 import { BulkEditPage } from "../../pages/admin/m13_07_bulk_edit";
-import { M1306_ADMIN } from "../../seeds/m13-06";
+import { M1306_ADMIN, 英名 } from "../../seeds/m13-06";
 import { 読み替えた開催日 } from "../../seeds/m13-06";
 import { モーダル005, モーダル006の語, 晴屋031, 晴大会, 申込023, 申込日時062, 申込日時067 } from "../../seeds/m13-06-b";
 
@@ -59,6 +59,9 @@ caseTest("IT-M13-06-005", async ({ page, step, expected }) => {
 
 caseTest("IT-M13-06-006", async ({ page, step, expected }) => {
   const list = await ログインして開く(page);
+  // 1ページ目の10件がモーダルの中で途中で切れずに全部写るよう、画面を縦に大きくする（モーダルは画面の高さに収まるまでしか伸びない）
+  await page.setViewportSize({ width: 1280, height: 2600 });
+  note("モーダルの一覧10件が途中で切れずに写るよう、画面の高さを大きくして撮った（操作は同じ）");
   await step(1, async () => {
     await list.開く(); await list.モーダルを開く();
     await list.モーダルのイベント名.fill(モーダル006の語());
@@ -71,6 +74,7 @@ caseTest("IT-M13-06-006", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(p1.length, "1ページ目に表示された日程の数").toBe(10);
     expect.soft(p2.length, "2ページ目に表示された日程の数").toBe(2);
+    await expect.soft(list.モーダルの結果.locator("button.set-event"), "2ページ目に表示された日程の行（モーダルの一覧）").toHaveCount(2);
     expect.soft(p2.filter((x) => p1.includes(x)).length, "1ページ目と2ページ目で重なる日程の数").toBe(0);
   });
 });
@@ -112,20 +116,24 @@ caseTest("IT-M13-06-023", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(件数 ?? rows.length, "該当件数").toBe(3);
     const a = 申込IDの行(rows, A)[0], b = 申込IDの行(rows, B)[0], c = 申込IDの行(rows, C)[0];
+    const 正規表現の文字 = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const 欄 = (r: 結果の行 | undefined, n: number) => (r?.行 ?? page.locator("#__no_such_row__")).locator(":scope > td").nth(n);
     for (const [x, r, 店舗, 姓] of [["A", a, 印店名.新宿, 申込023.姓("A")], ["C", c, 印店名.池袋, 申込023.姓("C")]] as const) {
+      const 名日 = `${申込023.語()}${x}`, 英 = 英名(`023${x}`);
+      const 開催 = 読み替えた開催日(申込023.開催日(x));
       expect.soft(r?.申込ID, `申込${x}の申込ID`).toBeTruthy();
-      expect.soft(r?.プレイヤー欄 ?? "", `申込${x}のプレイヤー名、デッキ登録状況`).toContain(姓);
-      expect.soft(r?.プレイヤー欄 ?? "", `申込${x}のデッキ登録状況`).toContain("デッキ未登録");
-      expect.soft(r?.イベント欄 ?? "", `申込${x}のイベント名・店舗`).toContain(店舗);
-      expect.soft(r?.イベント欄 ?? "", `申込${x}の開催日`).toContain(ymd(読み替えた開催日(申込023.開催日(x))));
-      expect.soft(r?.申込欄 ?? "", `申込${x}の申込日時`).toContain(`${ymd(申込023.申込日時)} ${申込023.申込日時.slice(11)}`);
-      expect.soft((r?.申込欄.split("\n")[1] ?? "").trim(), `申込${x}の支払状況（申込済み）`).toBe("申込済み");
-      expect.soft(r?.申込欄 ?? "", `申込${x}の支払番号`).toContain(申込023.支払番号(x));
+      // 一覧の欄ごとに、欄の文字全体を比べる（赤枠はその欄に付く）。プレイヤー名は姓・名とも完全一致、デッキ登録状況は「（登録日時）にデッキ登録」
+      await expect.soft(欄(r, 1), `申込${x}の申込ID`).toHaveText(x === "A" ? A : C);
+      await expect.soft(欄(r, 2), `申込${x}のプレイヤー名、デッキ登録状況（デッキあり）`).toHaveText(new RegExp(`^${正規表現の文字(`${姓} 一郎`)} \\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}にデッキ登録$`));
+      await expect.soft(欄(r, 3), `申込${x}のイベント名・店舗・開催日`).toHaveText(`${名日} ${英} ${店舗} ${ymd(開催)} ${開催.slice(11)}`);
+      await expect.soft(欄(r, 4), `申込${x}の申込日時・支払状況・支払番号`).toHaveText(`${ymd(申込023.申込日時)} ${申込023.申込日時.slice(11)} 申込済み ${申込023.支払番号(x)}`);
     }
-    expect.soft(b?.チェックあり, "新宿店の申込Bのチェックボックス").toBe(true);
-    expect.soft(a?.チェックあり, "新宿店の申込Aのチェックボックスが表示される").toBe(true);
-    expect.soft(c?.チェックあり, "編集権限のない池袋店の申込Cのチェックボックスが表示されない").toBe(false);
+    await expect.soft(欄(b, 2), "申込Bのデッキ登録状況（デッキなし）").toContainText("デッキ未登録");
+    await expect.soft(欄(a, 0).locator("input.playerCheck"), "新宿店の申込Aのチェックボックスが表示される").toHaveCount(1);
+    await expect.soft(欄(b, 0).locator("input.playerCheck"), "新宿店の申込Bのチェックボックスが表示される").toHaveCount(1);
+    await expect.soft(欄(c, 0).locator("input.playerCheck"), "編集権限のない池袋店の申込Cのチェックボックスが表示されない").toHaveCount(0);
   });
+  note("シード表のとおり、申込Aと申込Cはデッキを画面で登録し（デッキ一覧の新規登録）、申込Bはデッキなし。一覧のデッキ登録状況は、Aと Cが「（登録日時）にデッキ登録」、Bが「デッキ未登録」");
 });
 
 caseTest("IT-M13-06-030", async ({ page, notes, step, expected }) => {

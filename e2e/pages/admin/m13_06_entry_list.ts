@@ -53,7 +53,7 @@ export class EntryListPage {
   get 一括編集リンク() { return this.page.locator('a[data-bs-target="#bulkUpdateModal"]'); }
   get 一括編集のモーダル() { return this.page.locator("#bulkUpdateModal"); }
   get 表示件数() { return this.page.locator("#page_count_pulldown"); }
-  get CSVダウンロードボタン() { return this.page.locator("#entryCsvDownloadDropDown"); }
+  get CSV出力メニューのボタン() { return this.page.locator("#entryCsvDownloadDropDown"); }
   get 出力項目設定リンク() { return this.page.locator("#result_list_main__csv_menu").getByRole("link", { name: "出力項目設定", exact: true }); }
   /** 並び順のメニューの中の、並べ替えのリンク（昇順・降順） */
   get 並べ替えのリンク() { return this.page.locator("#result_list_main__sort_menu .dropdown-menu-sort a.dropdown-item"); }

@@ -10,7 +10,7 @@
  * - 買取詳細の「ステータス変更履歴」は 変更日時（年/月/日 時:分:秒）・ステータス・変更者 の表で、新しい順に並ぶ。
  * - 権限管理は、権限（行）ごとに、アクセスURLの権限（列）のチェック欄を持つ表。チェックが付いている＝許可、外れている＝拒否。
  */
-import { Dialog, expect, Page, Response } from "@playwright/test";
+import { Dialog, expect, Locator, Page, Response } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { OtcListPage } from "./m06_otc_list";
 
@@ -104,6 +104,11 @@ export class OtcOrderDetailPage {
     const v = this.page.locator(`xpath=//div[contains(@class,"row")][div[contains(@class,"col-3")]/strong[normalize-space()="${見出し}"]]/div[contains(@class,"col-9")]`).first();
     await expect(v, `買取詳細の「${見出し}」`).toBeAttached({ timeout: OPEN });
     return ((await v.textContent({ timeout: OPEN })) ?? "").replace(/\s+/g, " ").trim();
+  }
+
+  /** 操作履歴の欄の項目の値の欄（赤枠を付けるために、欄そのものを返す） */
+  項目の欄(見出し: string): Locator {
+    return this.page.locator(`xpath=//div[contains(@class,"row")][div[contains(@class,"col-3")]/strong[normalize-space()="${見出し}"]]/div[contains(@class,"col-9")]`).first();
   }
 
   /** ステータス変更履歴（画面の並び＝新しい順） */

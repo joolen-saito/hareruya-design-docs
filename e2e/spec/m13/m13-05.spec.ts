@@ -381,9 +381,10 @@ caseTest("IT-M13-05-030", async ({ page, notes, step, expected }) => {
   await step(4, async () => { got = { A: イベント名で探す(名.選択肢A), B: イベント名で探す(名.選択肢B), C: イベント名で探す(名.選択肢C) }; });
   await expected(async () => {
     const 値 = (es: 保存イベント[]) => es.map((e) => ({ ルール適用度: e.ルール適用度, 公開状態: e.公開状態, イベント規模: e.イベント規模, チーム戦: e.チーム戦 }));
-    expect.soft(値(got.A), "選択肢イベントA").toEqual([{ ルール適用度: "初心者歓迎", 公開状態: "公開", イベント規模: "大型イベント", チーム戦: "偽" }]);
-    expect.soft(値(got.B), "選択肢イベントB").toEqual([{ ルール適用度: "カジュアル対戦", 公開状態: "非公開", イベント規模: "特別イベント", チーム戦: "真" }]);
-    expect.soft(値(got.C), "選択肢イベントC（イベント規模は未選択＝空）").toEqual([{ ルール適用度: "上級者向け", 公開状態: "限定公開", イベント規模: "", チーム戦: "偽" }]);
+    // 確かめる直前に、そのイベントをDBから読む（確かめの帯に、イベントごとの照会条件が出るように）
+    expect.soft(値(イベント名で探す(名.選択肢A)), "選択肢イベントA").toEqual([{ ルール適用度: "初心者歓迎", 公開状態: "公開", イベント規模: "大型イベント", チーム戦: "偽" }]);
+    expect.soft(値(イベント名で探す(名.選択肢B)), "選択肢イベントB").toEqual([{ ルール適用度: "カジュアル対戦", 公開状態: "非公開", イベント規模: "特別イベント", チーム戦: "真" }]);
+    expect.soft(値(イベント名で探す(名.選択肢C)), "選択肢イベントC（イベント規模は未選択＝空）").toEqual([{ ルール適用度: "上級者向け", 公開状態: "限定公開", イベント規模: "", チーム戦: "偽" }]);
   });
 });
 
@@ -427,12 +428,24 @@ caseTest("IT-M13-05-033", async ({ page, notes, step, expected }) => {
   await step(2, async () => { form = await openEventCopy(page, 元); });
   await step(3, async () => { await form.イベント名日.fill(名.複製元非更新); });
   await step(4, async () => { await 登録を押す(form); });
-  await step(5, async () => { 後 = 保存されているイベント(元); });
+  // 期待結果の画像が複製元の画面になるよう、登録のあとに複製元の編集画面を開き直して、DBの値を読む
+  await step(5, async () => { await openEventEdit(page, 元); 後 = 保存されているイベント(元); });
   await expected(async () => {
     expect(後, "複製元のイベントがDBにある").not.toBeNull();
-    expect.soft(入力項目(後!), "複製元の入力項目（登録前に記録した値と同じ）").toEqual(入力項目(前!));
+    // 全項目を1項目ずつ（帯に値が切れずに出るように）、登録前に記録した値と比べる
+    const 項目 = (e: 保存イベント): [string, string][] => {
+      const { イベントID: _i, 登録者の管理者ID: _m, 更新日時: _u, フリー入力エリア, ...rest } = e;
+      return [
+        ...Object.entries(rest).map(([k, v]): [string, string] => [k, Array.isArray(v) ? v.join("・") : String(v)]),
+        ...フリー入力エリア.map((a, i): [string, string] => [`フリー入力エリア${i + 1}`, Object.values(a).join("／")]),
+      ];
+    };
+    const 前の値 = new Map(項目(前!));
+    for (const [k, v] of 項目(後!)) expect.soft(v, `複製元の${k}（登録前に記録した値と同じ）`).toBe(前の値.get(k));
+    expect.soft(後!.更新日時, "複製元の更新日時（登録前と同じ）").toBe(前!.更新日時);
     note(`複製元の更新日時: 登録前 ${前!.更新日時} ／ 登録後 ${後!.更新日時}`);
   });
+  note("登録のあとに複製元の編集画面を開き直して撮った（期待結果の画像は複製元の画面）");
 });
 
 caseTest("IT-M13-05-035", async ({ page, notes, step, expected }) => {
