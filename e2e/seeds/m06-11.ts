@@ -239,6 +239,12 @@ function 買取シード(seedId: string, 申込者の姓: string, d: 定義): vo
   defineSeed(seedId, { needs: ["S-M06-11-ADM", "S-M06-11-REF"] }, async ({ browser, notes, seed }) => {
     const ids = await 作る(browser, seedId, 申込者の姓, d);
     d.買取.forEach((b, i) => notes.set(b.ラベル, ids[i]));
+    // シード表の〔実在庫ID-…〕は、画面に表示されない実在庫を「買取詳細画面の実在庫情報で、前記の商品名の行を指す呼び名」と定めたもの。
+    // 控える番号は無いので、呼び名の英字の順に、買取の商品を並べた順の商品名（実行の印つき）を控える（ケースは商品名で行を指す）
+    const 実在庫ラベル = [...new Set(Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔実在庫ID-M0611-[^〕…]+〕$/.test(l)))].sort();
+    const 商品名の並び = d.買取.flatMap((b) => b.品.map((x) => rc(x.名)));
+    実在庫ラベル.forEach((l, i) => { if (i < 商品名の並び.length) notes.set(l, 商品名の並び[i]); });
+    if (実在庫ラベル.length) reportSeedIssue(seedId, `${実在庫ラベル.join("・")} は、画面に表示されない実在庫を商品名の行で指す呼び名なので、買取の商品を並べた順に商品名を控えた`);
     // シード表が店舗IDを控えると定めるもの（ケース専用の支店）は、代わりに使った試験用の店舗の店舗IDを控える
     const 店ラベル = Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔店舗ID-M0611-[^〕]+〕$/.test(l));
     if (店ラベル.length) {

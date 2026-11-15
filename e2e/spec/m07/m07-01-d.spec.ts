@@ -93,7 +93,7 @@ caseTest("IT-M07-01-034", async ({ page, notes, step, expected }) => {
 
 // ---- 会員（019〜022）。買取依頼日 2026/08/20 ----
 
-function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表示: string[], 出ない: string[], 行の条件: (r: { 本人確認: string; 利用回数: string }) => boolean, 条件の名: string): CaseBody {
+function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表示: string[], 出ない: string[], 行の条件: (r: { 本人確認: string; 利用回数: string }) => boolean, 条件の名: string, 手順3に検索を含む = false): CaseBody {
   return async ({ page, notes, step, expected }) => {
     const l = await 始める(page);
     const 番号 = (x: string) => notes.get(`〔買取番号-M0701-共有会員${x}〕`);
@@ -102,8 +102,9 @@ function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表
       await l.日付を入れる("request", "from", "2026-08-20");
       await l.日付を入れる("request", "to", "2026-08-20");
     });
-    await step(3, async () => { await 手順3(l); });
-    await step(4, async () => { await l.検索する(); });
+    // 正本の手順は 020 までは4つ（3 が入力、4 が検索）。021・022 は3つ（3 が入力と検索）なので、手順4を作らない
+    await step(3, async () => { await 手順3(l); if (手順3に検索を含む) await l.検索する(); });
+    if (!手順3に検索を含む) await step(4, async () => { await l.検索する(); });
     await expected(async () => {
       const rows = await l.行();
       note(共有の環境);
@@ -140,11 +141,11 @@ caseTest("IT-M07-01-020", 会員の絞り込み(
 ));
 caseTest("IT-M07-01-021", 会員の絞り込み(
   async (l) => { await l.利用回数を入れる("from", "2"); },
-  ["B", "C"], ["A"], (r) => Number(r.利用回数) >= 2, "利用回数が2回以上",
+  ["B", "C"], ["A"], (r) => Number(r.利用回数) >= 2, "利用回数が2回以上", true,
 ));
 caseTest("IT-M07-01-022", 会員の絞り込み(
   async (l) => { await l.利用回数を入れる("to", "2"); },
-  ["A", "B"], ["C"], (r) => Number(r.利用回数) <= 2, "利用回数が2回以下",
+  ["A", "B"], ["C"], (r) => Number(r.利用回数) <= 2, "利用回数が2回以下", true,
 ));
 
 // ---- 状況ごとの日付（069・071〜077） ----

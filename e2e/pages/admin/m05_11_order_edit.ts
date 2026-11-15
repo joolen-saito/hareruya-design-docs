@@ -41,31 +41,38 @@ async function 全ステータスを選ぶ(page: Page): Promise<void> {
 
 /** 受注一覧をメールアドレスで検索し、その受注の受注情報編集画面を開く。受注IDと注文番号を返す（1件のはず） */
 export async function メールで受注を開く(page: Page, メール: string, 本店: string, what: string): Promise<{ 受注ID: string; 注文番号: string }> {
-  await page.goto(adminUrl("/order"));
-  await page.waitForLoadState("load");
-  const form = page.locator("form#search_form");
-  await expect(form, "受注情報検索の検索欄").toBeVisible();
-  const tenants = form.locator("#admin_search_order_tenants");
-  if ((await tenants.count()) > 0) {
-    const selected = await tenants.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.value));
-    if (selected.length === 0) {
-      await tenants.evaluate((node, shop) => {
-        const s = node as HTMLSelectElement;
-        const hit = Array.from(s.options).find((o) => (o.textContent ?? "").trim() === shop) ?? s.options[0];
-        hit.selected = true;
-        const w = window as unknown as { jQuery?: (e: Element) => { trigger: (ev: string) => void } };
-        if (w.jQuery) w.jQuery(s).trigger("change");
-        else s.dispatchEvent(new Event("change", { bubbles: true }));
-      }, 本店);
+  // 注文した直後は、混んでいる時間帯に受注一覧へ出るのが遅れて 0 件になることがある（2026-11-15 の開発環境で M05-11 の 105・122・129 が0件で止まった。
+  // 注文完了の画面には注文番号が出ていた）。出るまで、間をあけて検索し直す（最大4回。1件に決まらなければ従来どおり止める）
+  let ids: string[] = [];
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await page.waitForTimeout(15_000);
+    await page.goto(adminUrl("/order"));
+    await page.waitForLoadState("load");
+    const form = page.locator("form#search_form");
+    await expect(form, "受注情報検索の検索欄").toBeVisible();
+    const tenants = form.locator("#admin_search_order_tenants");
+    if ((await tenants.count()) > 0) {
+      const selected = await tenants.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.value));
+      if (selected.length === 0) {
+        await tenants.evaluate((node, shop) => {
+          const s = node as HTMLSelectElement;
+          const hit = Array.from(s.options).find((o) => (o.textContent ?? "").trim() === shop) ?? s.options[0];
+          hit.selected = true;
+          const w = window as unknown as { jQuery?: (e: Element) => { trigger: (ev: string) => void } };
+          if (w.jQuery) w.jQuery(s).trigger("change");
+          else s.dispatchEvent(new Event("change", { bubbles: true }));
+        }, 本店);
+      }
     }
+    const emailBox = form.locator("#admin_search_order_email");
+    await 表示する(page, emailBox);
+    await emailBox.fill(メール);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
+    await page.waitForLoadState("load");
+    const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+    ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
+    if (ids.length > 0) break;
   }
-  const emailBox = form.locator("#admin_search_order_email");
-  await 表示する(page, emailBox);
-  await emailBox.fill(メール);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
-  await page.waitForLoadState("load");
-  const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
-  const ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
   if (ids.length !== 1) throw new Error(`${what}: 受注一覧でメールアドレス「${メール}」の受注が ${ids.length} 件（1件のはず）`);
   await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`), { timeout: 120_000 }), page.locator(`a.action-edit[href$="/order/${ids[0]}/edit"]`).first().click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");

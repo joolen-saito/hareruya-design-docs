@@ -56,6 +56,21 @@ async function 店舗の管理者で登録(browser: Browser, account: Account, i
   return ids;
 }
 
+// 店舗が東京・大阪・名古屋の3件（E・F・G）と、フォーマット・ルール適用度で絞る4件（A〜D）
+defineSeed("S-M13-01-FILTER", { needs: ["S-M13-01-MASTER"] }, async ({ browser, notes, seed }) => {
+  await 試験店舗を用意する(browser, seed.シードID);
+  const [a, b, c, d, e] = await 登録(browser, [
+    { 名日: `${rc("形式確認")}A`, 名英: en("M1301 FILTER A") },
+    { 名日: `${rc("形式確認")}B`, 名英: en("M1301 FILTER B"), over: { フォーマット: ["モダン"] } },
+    { 名日: `${rc("ルール確認")}C`, 名英: en("M1301 FILTER C"), over: { ルール適用度: "競技" } },
+    { 名日: `${rc("ルール確認")}D`, 名英: en("M1301 FILTER D") },
+    { 名日: `${rc("店舗複数確認")}E`, 名英: en("M1301 FILTER E") },
+  ]);
+  const [f] = await 店舗の管理者で登録(browser, OSAKA_ADMIN, [{ 名日: `${rc("店舗複数確認")}F`, 名英: en("M1301 FILTER F"), 店舗: OSAKA.店名 }]);
+  const [g] = await 店舗の管理者で登録(browser, NAGOYA_ADMIN, [{ 名日: `${rc("店舗複数確認")}G`, 名英: en("M1301 FILTER G"), 店舗: NAGOYA.店名 }]);
+  [a, b, c, d, e, f, g].forEach((id, i) => notes.set(`〔イベントID-M1301-共有-FILTER-${"ABCDEFG"[i]}〕`, id));
+});
+
 // 複合条件の5件（2026/08/15 10:00 などの日程つき）
 defineSeed("S-M13-01-COMBINATION", { needs: ["S-M13-01-MASTER"] }, async ({ browser, notes, seed }) => {
   await 試験店舗を用意する(browser, seed.シードID);

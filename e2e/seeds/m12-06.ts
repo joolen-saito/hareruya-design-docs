@@ -218,7 +218,8 @@ defineM1206Seed("S-M12-06-CBBULKPEND-016", {
 
 defineM1206Seed("S-M12-06-CBBULKDELOVER-017", {
   sfx: "CBBULKDELOVER-017", members: ["017A", "017B"],
-  keep: (l) => !/入荷通知依頼ID/.test(l) || /-017-(01A|11B)〕$/.test(l),
+  // シード表は商品規格IDを控えると定めない（商品IDと入荷通知依頼IDの2つだけ）ので、商品規格IDは控えない
+  keep: (l) => !/商品規格ID/.test(l) && (!/入荷通知依頼ID/.test(l) || /-017-(01A|11B)〕$/.test(l)),
   products: range(11).map((n) => ({ s: `017-${n}`, base: "組合せCSV商品単位削除", suffix: n, price: 1000 })),
   requests: range(11).flatMap((n) => [
     { id: `017-${n}A`, m: "017A", p: `017-${n}`, at: DEF_AT, deleted: DEF_DEL, bulk: true },

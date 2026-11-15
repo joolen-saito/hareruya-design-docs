@@ -649,7 +649,7 @@ caseTest("IT-M13-10-012", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-M13-10-014", async ({ page, browser, notes, step, expected }) => {
-  const 検索ID = notes.get("〔追加プレイヤーID-M1310-014〕");
+  const 検索ID = notes.get("〔検索プレイヤーID-M1310-014〕");
   const [, 氏名2] = await entryMemberNames(browser, 2);
   await loginAdmin(page, M1310_ADMIN_A);
   let e!: EntryEditPage; let ok = false;
@@ -694,7 +694,7 @@ function 決定できない(申込: string, 検索語を決める: (browser: Bro
 }
 
 caseTest("IT-M13-10-017", 決定できない("〔編集中イベント申込ID-M1310-017〕", async (b) => (await entryMemberNames(b, 2))[1], "〔重複プレイヤーID-M1310-017〕", "同じ日程の別の申込に登録されているプレイヤーを"));
-caseTest("IT-M13-10-018", 決定できない("〔イベント申込ID-M1310-018〕", async (b) => (await entryMemberNames(b, 1))[0], "〔参加者プレイヤーID-M1310-018A〕", "編集中の申込ですでに選ばれているプレイヤーを"));
+caseTest("IT-M13-10-018", 決定できない("〔イベント申込ID-M1310-018〕", async (b) => (await entryMemberNames(b, 1))[0], "〔プレイヤーID-M1310-018〕", "編集中の申込ですでに選ばれているプレイヤーを"));
 
 caseTest("IT-M13-10-041", async ({ page, browser, notes, step, expected }) => {
   const id = notes.get("〔編集中イベント申込ID-M1310-041〕"); const 編集中 = notes.get("〔編集中プレイヤーID-M1310-041〕"); const 別日程 = notes.get("〔別日程プレイヤーID-M1310-041〕");
@@ -723,7 +723,7 @@ async function 外す(e: EntryEditPage, pid: string): Promise<number | null> {
 
 caseTest("IT-M13-10-042", async ({ page, browser, notes, step, expected }) => {
   const id = notes.get("〔イベント申込ID-M1310-042〕");
-  const A = notes.get("〔参加者プレイヤーID-M1310-042A〕"); const 外すID = notes.get("〔参加者プレイヤーID-M1310-042B〕"); const C = notes.get("〔参加者プレイヤーID-M1310-042C〕"); const 追加 = notes.get("〔追加プレイヤーID-M1310-042〕");
+  const A = notes.get("〔継続プレイヤーID-M1310-042A〕"); const 外すID = notes.get("〔外すプレイヤーID-M1310-042〕"); const C = notes.get("〔継続プレイヤーID-M1310-042C〕"); const 追加 = notes.get("〔追加プレイヤーID-M1310-042〕");
   const 追加氏名 = (await 申込の会員(browser, 4))[3];
   await loginAdmin(page, M1310_ADMIN_DPA);
   let e!: EntryEditPage; let 行: number | null = null; let ok = false; let 後: string[] = [];
@@ -744,9 +744,8 @@ caseTest("IT-M13-10-042", async ({ page, browser, notes, step, expected }) => {
 });
 
 caseTest("IT-M13-10-044", async ({ page, notes, step, expected }) => {
-  const id = notes.get("〔イベント申込ID-M1310-044〕");
-  const 参加者 = ["A", "B", "C"].map((x) => notes.get(`〔参加者プレイヤーID-M1310-044${x}〕`));
-  const 履歴A = notes.get("〔申込履歴ID-M1310-044A〕");
+  const id = notes.get("〔イベント申込ID-M1310-CB044〕");
+  const 参加者 = ["A", "B", "C"].map((x) => notes.get(`〔継続プレイヤーID-M1310-CB044${x}〕`));
   await loginAdmin(page, M1310_ADMIN_DPA);
   let e!: EntryEditPage; let 前: 状態 = 申込の状態(id); let 後: 状態 = 前;
   await step(1, async () => { 前 = 申込の状態(id); e = await 開く(page, id); });
@@ -755,7 +754,7 @@ caseTest("IT-M13-10-044", async ({ page, notes, step, expected }) => {
   await step(4, async () => { 後 = 申込の状態(id); note(`DB: 申込状況 ${後.申込状況}・参加者 ${後.参加者.join("、")}・申込履歴 ${後.申込履歴.length} 件`); });
   await expected(async () => {
     expect(前.申込状況, "更新前の申込状況は申込済み（事前準備）").toBe("申込済み");
-    expect(前.申込履歴, "更新前の申込履歴は控えた1件（事前準備）").toEqual([履歴A]);
+    expect(前.申込履歴.length, "更新前の申込履歴は1件（事前準備）").toBe(1);
     expect(数順(前.参加者), "更新前の参加者は3人（事前準備）").toEqual(数順(参加者));
     expect.soft(後.申込状況, "申込状況がキャンセル済みに更新される").toBe("キャンセル済み");
     expect.soft(数順(後.参加者), "参加者が3人のまま").toEqual(数順(参加者));
@@ -764,9 +763,8 @@ caseTest("IT-M13-10-044", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-M13-10-045", async ({ page, notes, step, expected }) => {
-  const id = notes.get("〔イベント申込ID-M1310-045〕");
-  const A = notes.get("〔参加者プレイヤーID-M1310-045A〕"); const 外すID = notes.get("〔参加者プレイヤーID-M1310-045B〕"); const C = notes.get("〔参加者プレイヤーID-M1310-045C〕");
-  const 履歴A = notes.get("〔申込履歴ID-M1310-045A〕");
+  const id = notes.get("〔イベント申込ID-M1310-CB045〕");
+  const A = notes.get("〔継続プレイヤーID-M1310-CB045A〕"); const 外すID = notes.get("〔外すプレイヤーID-M1310-CB045〕"); const C = notes.get("〔継続プレイヤーID-M1310-CB045C〕");
   await loginAdmin(page, M1310_ADMIN_DPA);
   let e!: EntryEditPage; let 前: 状態 = 申込の状態(id); let 後: 状態 = 前; let 行: number | null = null;
   await step(1, async () => { 前 = 申込の状態(id); e = await 開く(page, id); });
@@ -774,7 +772,7 @@ caseTest("IT-M13-10-045", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await 登録を試す(e); });
   await step(4, async () => { 後 = 申込の状態(id); note(`DB: 参加者 ${後.参加者.join("、")}・申込履歴 ${後.申込履歴.length} 件`); });
   await expected(async () => {
-    expect(前.申込履歴, "更新前の申込履歴は控えた1件（事前準備）").toEqual([履歴A]);
+    expect(前.申込履歴.length, "更新前の申込履歴は1件（事前準備）").toBe(1);
     expect(数順(前.参加者), "更新前の参加者は3人（事前準備）").toEqual(数順([A, 外すID, C]));
     expect.soft(行 !== null, "外すプレイヤーの行の削除ボタンを押せた").toBe(true);
     expect.soft(数順(後.参加者), "参加者が継続の2人となる").toEqual(数順([A, C]));

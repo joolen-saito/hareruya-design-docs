@@ -29,6 +29,7 @@ import { 申込に参加者を足す, 申込の申込履歴ID } from "../db/m13_
 import { rc, RUN_MARK, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed, reportCurrentSeedIssue } from "./current_seed";
+import { Notes } from "../lib/notes";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { openEventCreate, registerEvent } from "../pages/admin/event";
 import { プレイヤーIDを読んで申込する, 会員IDを氏名から, 何も変えずに登録する } from "../pages/admin/m13_10_entry_edit";
@@ -341,38 +342,79 @@ const 追加の注記 = "画面で代えられない DB の設定（チーム人
  * 控える: 〔イベント申込ID〕・〔参加者プレイヤーID-A〕（1人目）・〔参加者プレイヤーID-B〕（2人目）・〔参加者プレイヤーID-C〕（3人目）・
  * 〔追加プレイヤーID〕（足さずに検索で選ぶ会員。追加が有るときだけ）・申込履歴
  */
-function defineMultiSeed(seedId: string, v: { n: string; 参加者: number; 追加検索: boolean; 履歴1件?: boolean; account: Account; needs: string }): void {
+function defineMultiSeed(seedId: string, v: { n: string; 参加者: number; 追加検索: boolean; 履歴1件?: boolean; account: Account; needs: string; 表の呼び名?: boolean;
+  /** シード表が参加者ごと・追加の検索ごとに別の呼び名を定めるもの（042・044・045）。呼び名の接頭（既定は番号）と、参加者の順の呼び名 */
+  独自?: { 番号: string; 参加者: { プレイヤー: string; 会員: string }[]; 追加?: { プレイヤー: string; 会員: string } } }): void {
   defineSeed(seedId, { needs: [v.needs] }, async ({ browser, notes, seed }) => {
     const names = await 申込の会員(browser, v.参加者 + (v.追加検索 ? 1 : 0));
     const 名日 = イベント名(v.n);
     const [e, d] = await イベントと日程を登録する(browser, v.account, { 名日, 名英: `M1310-${v.n} Event`, 店舗: 印店名.A });
-    notes.set(`〔イベントID-M1310-${v.n}〕`, e);
-    notes.set(`〔イベント日程ID-M1310-${v.n}〕`, d);
+    const 番号 = v.独自?.番号 ?? v.n;
+    notes.set(`〔イベントID-M1310-${番号}〕`, e);
+    notes.set(`〔イベント日程ID-M1310-${番号}〕`, d);
     const r = await 申込する(browser, v.account, 名日, d, names[0]);
-    notes.set(`〔イベント申込ID-M1310-${v.n}〕`, r.申込ID);
-    notes.set(`〔参加者プレイヤーID-M1310-${v.n}A〕`, r.プレイヤーID);
+    notes.set(`〔イベント申込ID-M1310-${番号}〕`, r.申込ID);
+    // 控える呼び名は、シード表が定めたものだけ（表に無い呼び名を控えると止まる）。表の呼び名を使う seed（表の呼び名: true）は、表のとおりに控える
+    const 表 = v.表の呼び名 ? new Set(Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) : null;
+    const 控える = (l: string, 値: string) => { if (!表 || 表.has(l)) notes.set(l, 値); };
+    const pids: string[] = [r.プレイヤーID];
     for (let i = 1; i < v.参加者; i++) {
       const pid = await プレイヤーIDだけ読む(browser, v.account, 名日, d, names[i]);
       申込に参加者を足す(r.申込ID, pid, i + 1, RUN_MARK);
-      notes.set(`〔参加者プレイヤーID-M1310-${v.n}${"ABC"[i]}〕`, pid);
+      pids.push(pid);
     }
-    if (v.追加検索) notes.set(`〔追加プレイヤーID-M1310-${v.n}〕`, await プレイヤーIDだけ読む(browser, v.account, 名日, d, names[v.参加者]));
-    if (v.履歴1件) 履歴IDを控える(notes, r.申込ID, [`〔申込履歴ID-M1310-${v.n}A〕`]);
-    reportSeedIssue(seed.シードID, `参加者の会員は、シード表の姓の会員を作らず、会員登録済みの会員「${names.join("」「")}」で代えた（会員を作らない）。${追加の注記}${v.参加者 > 1 ? `。2人目以降の参加者は、DBで申込（実行の印つき）に足した` : ""}`);
+    const 検索 = v.追加検索 ? await プレイヤーIDだけ読む(browser, v.account, 名日, d, names[v.参加者]) : "";
+    if (v.独自) {
+      // シード表が参加者ごと（継続・外す）と追加の検索に別の呼び名を定めるもの。会員IDは、画面の会員一覧から氏名で読む
+      for (let i = 0; i < v.参加者; i++) {
+        notes.set(v.独自.参加者[i].プレイヤー, pids[i]);
+        notes.set(v.独自.参加者[i].会員, await 会員IDを読む(browser, names[i]));
+      }
+      if (v.独自.追加) {
+        notes.set(v.独自.追加.プレイヤー, 検索);
+        notes.set(v.独自.追加.会員, await 会員IDを読む(browser, names[v.参加者]));
+      }
+    } else if (!表) {
+      pids.forEach((pid, i) => notes.set(`〔参加者プレイヤーID-M1310-${v.n}${"ABC"[i]}〕`, pid));
+      if (v.追加検索) notes.set(`〔追加プレイヤーID-M1310-${v.n}〕`, 検索);
+    } else {
+      // 参加者1人なら末尾の英字なし、複数なら A・B・C。会員は、画面の会員一覧から氏名で会員IDを読む
+      const 末尾 = (i: number) => (v.参加者 > 1 ? "ABC"[i] : "");
+      for (let i = 0; i < v.参加者; i++) {
+        控える(`〔プレイヤーID-M1310-${v.n}${末尾(i)}〕`, pids[i]);
+        控える(`〔参加者プレイヤーID-M1310-${v.n}${末尾(i)}〕`, pids[i]);
+        if (表.has(`〔会員ID-M1310-${v.n}${末尾(i)}〕`) || 表.has(`〔参加者会員ID-M1310-${v.n}${末尾(i)}〕`) || (i === 0 && 表.has(`〔支払会員ID-M1310-${v.n}〕`))) {
+          const 会員ID = await 会員IDを読む(browser, names[i]);
+          控える(`〔会員ID-M1310-${v.n}${末尾(i)}〕`, 会員ID);
+          控える(`〔参加者会員ID-M1310-${v.n}${末尾(i)}〕`, 会員ID);
+          if (i === 0) 控える(`〔支払会員ID-M1310-${v.n}〕`, 会員ID);
+        }
+      }
+      if (v.追加検索) {
+        控える(`〔検索プレイヤーID-M1310-${v.n}〕`, 検索);
+        if (表.has(`〔検索会員ID-M1310-${v.n}〕`)) 控える(`〔検索会員ID-M1310-${v.n}〕`, await 会員IDを読む(browser, names[v.参加者]));
+      }
+    }
+    if (v.履歴1件 && !v.独自) 履歴IDを控える(notes, r.申込ID, [`〔申込履歴ID-M1310-${v.n}A〕`]);
+    if (v.履歴1件 && v.独自 && 申込の申込履歴ID(r.申込ID).length !== 1) throw new Error(`申込 ${r.申込ID} の申込履歴が ${申込の申込履歴ID(r.申込ID).length} 件（シード表では 1 件）`);
+    reportSeedIssue(seed.シードID, `参加者の会員は、シード表の姓の会員を作らず、会員登録済みの会員「${names.join("」「")}」で代えた（会員を作らない）。${追加の注記}${v.参加者 > 1 ? `。2人目以降の参加者は、DBで申込（実行の印つき）に足した` : ""}${表 ? "。支払会員は参加者の会員のままで、支払会員IDにはその会員の会員IDを控えた" : ""}`);
   });
 }
 
-defineMultiSeed("S-M13-10-DATA-003", { n: "003", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-DATA-004", { n: "004", 参加者: 3, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-DATA-006", { n: "006", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-DATA-010", { n: "010", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-DATA-011", { n: "011", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-DATA-012", { n: "012", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-DATA-014", { n: "014", 参加者: 1, 追加検索: true, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-DATA-018", { n: "018", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A" });
-defineMultiSeed("S-M13-10-KEEPSWAP-042", { n: "042", 参加者: 3, 追加検索: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA" });
-defineMultiSeed("S-M13-10-CBKEEPALL-044", { n: "044", 参加者: 3, 追加検索: false, 履歴1件: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA" });
-defineMultiSeed("S-M13-10-CBREMOVEONLY-045", { n: "045", 参加者: 3, 追加検索: false, 履歴1件: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA" });
+defineMultiSeed("S-M13-10-DATA-003", { n: "003", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-DATA-004", { n: "004", 参加者: 3, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-DATA-006", { n: "006", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-DATA-010", { n: "010", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-DATA-011", { n: "011", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-DATA-012", { n: "012", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-DATA-014", { n: "014", 参加者: 1, 追加検索: true, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-DATA-018", { n: "018", 参加者: 1, 追加検索: false, account: M1310_ADMIN_A, needs: "S-M13-10-ADM-A", 表の呼び名: true });
+defineMultiSeed("S-M13-10-KEEPSWAP-042", { n: "042", 参加者: 3, 追加検索: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA",
+  独自: { 番号: "042", 参加者: [{ プレイヤー: "〔継続プレイヤーID-M1310-042A〕", 会員: "〔継続会員ID-M1310-042A〕" }, { プレイヤー: "〔外すプレイヤーID-M1310-042〕", 会員: "〔外す会員ID-M1310-042〕" }, { プレイヤー: "〔継続プレイヤーID-M1310-042C〕", 会員: "〔継続会員ID-M1310-042C〕" }], 追加: { プレイヤー: "〔追加プレイヤーID-M1310-042〕", 会員: "〔追加会員ID-M1310-042〕" } } });
+defineMultiSeed("S-M13-10-CBKEEPALL-044", { n: "044", 参加者: 3, 追加検索: false, 履歴1件: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA",
+  独自: { 番号: "CB044", 参加者: ["A", "B", "C"].map((x) => ({ プレイヤー: `〔継続プレイヤーID-M1310-CB044${x}〕`, 会員: `〔継続会員ID-M1310-CB044${x}〕` })) } });
+defineMultiSeed("S-M13-10-CBREMOVEONLY-045", { n: "045", 参加者: 3, 追加検索: false, 履歴1件: true, account: M1310_ADMIN_DPA, needs: "S-M13-10-ADM-DPA",
+  独自: { 番号: "CB045", 参加者: [{ プレイヤー: "〔継続プレイヤーID-M1310-CB045A〕", 会員: "〔継続会員ID-M1310-CB045A〕" }, { プレイヤー: "〔外すプレイヤーID-M1310-CB045〕", 会員: "〔外す会員ID-M1310-CB045〕" }, { プレイヤー: "〔継続プレイヤーID-M1310-CB045C〕", 会員: "〔継続会員ID-M1310-CB045C〕" }] } });
 
 // 017: 編集中の申込（会員1）と、同じ日程の別の申込（会員2＝重複選手）。028・029 と同じ作り
 defineDupSeed("S-M13-10-DATA-017", "017", false);
@@ -397,5 +439,8 @@ defineSeed("S-M13-10-OTHERDATE-041", { needs: ["S-M13-10-ADM-DPA"] }, async ({ b
   const b = await 申込する(browser, M1310_ADMIN_DPA, 名日, y, 氏名2);
   notes.set("〔別日程イベント申込ID-M1310-041〕", b.申込ID);
   notes.set("〔別日程プレイヤーID-M1310-041〕", b.プレイヤーID);
+  // シード表は編集中・別日程の会員IDも控えると定める（参加者の会員は会員登録済みの会員で代えたので、その会員の会員ID）
+  notes.set("〔編集中会員ID-M1310-041〕", await 会員IDを読む(browser, 氏名1));
+  notes.set("〔別日程会員ID-M1310-041〕", await 会員IDを読む(browser, 氏名2));
   reportSeedIssue(seed.シードID, `編集中の申込の参加者は「${氏名1}」、別の日程の申込の参加者（別日程プレイヤー）は「${氏名2}」で代えた（会員を作らない）。${追加の注記}`);
 });

@@ -10,7 +10,7 @@ import { CustomCsvPage, ProductCustomCsvPage, 在庫カスタムCSV出力を押�
 import { openStockList, resultCount, searchByCode } from "../../pages/admin/m04_16_recommend_csv";
 import { 出力項目の属性, 定義の出力項目, 定義を読む } from "../../db/m10_13";
 import { M1013_ADMIN } from "../../seeds/m10-13";
-import { M1013L_ADMIN, 既存商品名, 商品コードP, 商品コード039, 商品検索CSV名, 在庫商品コード } from "../../seeds/m10-13-c";
+import { M1013L_ADMIN, 既存商品名, 商品コードP, 商品コード039, 商品検索CSV名, 在庫商品コード, 無効の項目 } from "../../seeds/m10-13-c";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 注記_項目 = "出力項目は、正本の「CSV公開状態」「CSV商品コード」（画面に無い）の代わりに、画面にある「公開ステータス名称」「商品コード」にしたシードの上で行った";
@@ -30,17 +30,18 @@ caseTest("IT-M10-13-006", async ({ page, step, expected }) => {
   await loginAdmin(page, M1013_ADMIN);
   const p = new CustomCsvPage(page);
   let 出力: string[] = [], 非出力: string[] = [];
+  const [無効A, 無効B] = 無効の項目();
   await step(1, async () => { await p.open(); });
   await step(2, async () => { await p.種別を選ぶ("商品CSV"); });
   await step(3, async () => { await p.定義を選ぶ(既存商品名("006")); });
   await step(4, async () => {
     出力 = await p.出力する項目名(); 非出力 = await p.出力しない項目名();
-    note("正本の「CSV公開状態」（無効）「CSV商品コード」（有効）「CSV商品名」（無効）「CSV商品ID」（有効）は画面に無い。有効・無効を確かめるため、出力側を無効の「送料」と有効の「商品コード」にした。出力しない側は画面の項目の並び順（商品IDが先頭）なので、「商品名」「商品ID」の並びは確かめず、無効の「税率」と有効の「商品ID」が含まれることを確かめた");
+    note(`正本の「CSV公開状態」（無効）「CSV商品コード」（有効）「CSV商品名」（無効）「CSV商品ID」（有効）は画面に無い。有効・無効を確かめるため、出力側を無効の「${無効A}」と有効の「商品コード」にした。出力しない側は画面の項目の並び順（商品IDが先頭）なので、「商品名」「商品ID」の並びは確かめず、無効の「${無効B}」と有効の「商品ID」が含まれることを確かめた`);
   });
   await expected(async () => {
-    expect.soft(出力, "CSV出力する項目（上から）").toEqual(["送料", コード]);
-    expect.soft(非出力.includes("税率") && 非出力.includes("商品ID") && !非出力.includes("送料") && !非出力.includes(コード), "CSV出力しない項目に、無効の「税率」と有効の「商品ID」が含まれ、出力側の項目は含まれない").toBe(true);
-    expect.soft(出力.includes("送料") && 出力.includes(コード) && 非出力.includes("税率") && 非出力.includes("商品ID"), "有効・無効の出力項目が両方のリストに含まれる（無効: 送料・税率／有効: 商品コード・商品ID）").toBe(true);
+    expect.soft(出力, "CSV出力する項目（上から）").toEqual([無効A, コード]);
+    expect.soft(非出力.includes(無効B) && 非出力.includes("商品ID") && !非出力.includes(無効A) && !非出力.includes(コード), `CSV出力しない項目に、無効の「${無効B}」と有効の「商品ID」が含まれ、出力側の項目は含まれない`).toBe(true);
+    expect.soft(出力.includes(無効A) && 出力.includes(コード) && 非出力.includes(無効B) && 非出力.includes("商品ID"), `有効・無効の出力項目が両方のリストに含まれる（無効: ${無効A}・${無効B}／有効: 商品コード・商品ID）`).toBe(true);
   });
 });
 

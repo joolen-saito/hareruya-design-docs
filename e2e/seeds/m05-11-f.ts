@@ -147,7 +147,10 @@ export async function 入庫する(browser: Browser, seedId: string, items: { co
 type 設定 = {
   番号: string; メール前半: string; 商品: 商品[];
   /** 受注番号を控える呼び名（既定は〔受注番号-M0511-番号〕。シード表が別の呼び名で定めるとき） */
-  注文番号の呼び名?: string; 注文?: { code: string; 数量: number }[];
+  注文番号の呼び名?: string;
+  /** false にすると、受注番号を notes に控えない（シード表が受注番号を「控える」と定めていないとき。作り方が表に無い呼び名を控えると止まるため。番号は「最後に」などの引数で受け取る） */
+  注文番号をnotesに控える?: boolean;
+  注文?: { code: string; 数量: number }[];
   /** 手元に既にある商品（商品ID）を注文する（商品を作らない。画像つきの商品など。シードの実行時に求める） */
   既存商品?: () => { 商品ID: string; 数量: number }[];
   /** 会員のポイントを付ける（会員情報編集の「ポイント履歴追加」で、注文番号は空のまま） */
@@ -179,7 +182,7 @@ export function 商品注文のシード(seedId: string, s: 設定): void {
     await 会員が注文する(browser, m, lines, seed.シードID, { 配送: s.配送, 支払候補: s.支払候補 });
     const shop = await 店舗Aの店名(browser);
     const no = await withAdminSession(browser, M0511_ADMIN_A, async (page) => (await メールで受注を開く(page, m.メール, shop, seedId)).注文番号);
-    notes.set(s.注文番号の呼び名 ?? `〔受注番号-M0511-${s.番号}〕`, no);
+    if (s.注文番号をnotesに控える !== false) notes.set(s.注文番号の呼び名 ?? `〔受注番号-M0511-${s.番号}〕`, no);
     if (s.ポイント) await withAdminSession(browser, M0511_ADMIN_A, async (page) => ポイントを付与する(page, await 会員IDを一覧から読む(page, m.メール), s.ポイント!));
     if (s.注文後) await s.注文後(browser, seedId, { m, 注文番号: no, notes });
     if (s.整える || (s.状態 ?? []).length > 0) {
