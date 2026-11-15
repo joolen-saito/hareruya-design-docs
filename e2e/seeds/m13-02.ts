@@ -14,6 +14,7 @@ import { registerDeck } from "../pages/admin/deck";
 import { registerEntries } from "../pages/admin/entry";
 import { registerSchedule, ScheduleInput, turnOffOnlineEntry } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
+import { 開催日の年のずれ, 開催日の読み替えを残す } from "./m13-06";
 
 /** S-M13-02-ADM の試験管理者（店舗Aだけに編集権限を持つ） */
 // 店舗を決まった名前の試験店舗（m13_marked_shop.ts）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（同名の別の店舗に所属した前の管理者とぶつけない）
@@ -267,6 +268,9 @@ defineNoAuthSeed("S-M13-02-NOAUTH-083", "083", evt("083", { 店舗: 印店名.B 
 
 const オンライン日程 = (開始時間: string, 開始: string, 終了: string): ScheduleInput => ({ 開始時間, 受付あり: false, デッキ登録あり: false, オンライン受付: { 開始, 終了 } });
 const 十一月オンライン = オンライン日程("2026-11-01 10:00", "2026-10-25 12:00", "2026-10-31 23:00");
+/** 開始時間が実行日より前だと、申込一覧の開始時間の初期値（画面を開いた日）で絞られて出ないため、実行日以後になるよう年だけずらした日程（M13-06 と同じ読み替え）。ずらした年数はオンライン受付の期間にも足す */
+const 年ずらし = (日時: string, n: number) => `${Number(日時.slice(0, 4)) + n}${日時.slice(4)}`;
+const 十一月オンライン実行日以後 = (() => { const n = 開催日の年のずれ("2026-11-01 10:00"); return オンライン日程(年ずらし("2026-11-01 10:00", n), 年ずらし("2026-10-25 12:00", n), 年ずらし("2026-10-31 23:00", n)); })();
 const 十二月オンライン = オンライン日程("2026-12-01 10:00", "2026-11-24 12:00", "2026-11-30 23:00");
 
 
@@ -295,7 +299,7 @@ defineEntrySeed("S-M13-02-DATES-004", "004", dateEvent("004", 無料), [["A", �
 // 申込を登録したあと、日程編集画面で「オンライン受付あり」を外して保存する（オンライン受付なしにする）
 defineEntrySeed("S-M13-02-APPLIED-033", "033", dateEvent("033", { イベント名日: "申込済みイベント-033", イベント名英: "Applied Event-033", ...無料, ...クレカ }), [["", 十一月オンライン]], { suffix: "", labels: [""] }, turnOffOnlineEntry);
 defineDatesSeed("S-M13-02-PAID-ONLINE-034", "034", dateEvent("034", { イベント名日: "有料オンライン受付イベント-034", イベント名英: "Paid Online Event-034", ...クレカ }), [["", 十一月オンライン]]);
-defineEntrySeed("S-M13-02-DATES-039", "039", dateEvent("039", 無料), [["", 十一月オンライン]], { suffix: "", labels: ["A", "B"] });
+defineEntrySeed("S-M13-02-DATES-039", "039", dateEvent("039", 無料), [["", 十一月オンライン実行日以後]], { suffix: "", labels: ["A", "B"] }, async () => { 開催日の読み替えを残す("S-M13-02-DATES-039", "2026-11-01 10:00"); });
 defineEntrySeed("S-M13-02-DATES-047", "047", dateEvent("047", 無料), [["", 十一月オンライン]], { suffix: "", labels: [""] });
 defineEntrySeed("S-M13-02-DATES-049", "049", dateEvent("049", 無料), [["", 十一月オンライン]], { suffix: "", labels: [""] });
 defineEntrySeed("S-M13-02-DATES-051", "051", dateEvent("051", 無料), [["A", 日程("2026-11-01 10:00")], ["B", 十二月オンライン]], { suffix: "B", labels: [""] });

@@ -109,7 +109,8 @@ caseTest("IT-M10-06-021", async ({ page, step, expected }) => {
   await step(5, async () => { await d.編集を開く(配送名.d021()); });
   await step(6, async () => { 選択 = (await d.選ばれた支払方法()).filter((n) => [連携支払L(), 支払名.条件付()].includes(n)); });
   await expected(async () => {
-    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), `管理画面上部の警告（${警告.join(" / ") || "なし"}）`).toBe(true);
+    note(`画面上部に実際に出ていた警告: ${警告.join(" / ") || "なし"}`);
+    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), "管理画面上部の警告（○○の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。）が出る").toBe(true);
     expect.soft(選択.includes(支払名.条件付()), "条件付支払が選択されている").toBe(true);
     expect.soft(選択.includes(連携支払L()), "連携支払L が選択されている").toBe(false);
   });
@@ -447,7 +448,8 @@ caseTest("IT-M10-06-020", async ({ page, step, expected }) => {
   await step(7, async () => { 選択 = (await d.選ばれた支払方法()).filter((n) => n === 支払名.条件付020() || n === 連携支払L()); });
   await expected(async () => {
     expect.soft(編集のまま, "配送方法編集画面に留まっている").toBe(true);
-    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), `管理画面上部の警告（${警告.join(" / ") || "なし"}）`).toBe(true);
+    note(`画面上部に実際に出ていた警告: ${警告.join(" / ") || "なし"}`);
+    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), "管理画面上部の警告（○○の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。）が出る").toBe(true);
     expect.soft(選択, "開き直した編集画面で選択されている支払方法").toEqual([支払名.条件付020()]);
   });
 });

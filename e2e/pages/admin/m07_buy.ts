@@ -272,7 +272,7 @@ export async function 戻しリストを読む(popup: Page): Promise<{ 作成日
     });
   }));
   const 印刷ボタン = await popup.locator("#printButton").isVisible().catch(() => false);
-  return { 作成日時, 行: 行.filter((r) => r.商品名 !== "" && !/^全\d+\s*個$/.test(r.商品名.replace(/\s/g, ""))), 印刷ボタン, 全文 };
+  return { 作成日時, 行: 行.filter((r) => r.商品名 !== "" && !/^全\d+[個点]$/.test(r.商品名.replace(/\s/g, ""))), 印刷ボタン, 全文 };
 }
 
 /** ダウンロードしたCSVを読む（UTF-8でなければ Shift_JIS として読む）。1行目を見出しとして、行を 見出し→値 の組にする */
