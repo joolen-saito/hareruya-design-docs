@@ -30,7 +30,8 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
 import { findTenantId } from "../pages/admin/tenant";
-import { 読み替えの文, 店舗で表す, 試験支店 } from "../lib/store_pick";
+import { 読み替えの文, 店舗で表す, 試験支店, 店名を読む, 支店URLを読む } from "../lib/store_pick";
+import { 店舗の画像と値をケースの間だけ設定する } from "../pages/admin/store_setting_restore";
 import { カート商品の定義, カート用商品を作る } from "../pages/admin/f02_03_cart_setup";
 import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
 import { 支店のゲストカートを作る, 試験カート } from "../pages/front/f02_03_cart";
@@ -358,3 +359,26 @@ defineSeed("S-F02-04-L-CARDSET-031", { needs: ["S-F02-04-L-BRANCH"] }, async ({ 
 defineSeed("S-F02-04-L-PRODUCT-031", { needs: ["S-F02-04-L-CARDSET-031"] }, async ({ browser, seed }) => {
   索引の商品の値 = await 索引の商品を用意する(browser, seed.シードID);
 });
+
+/**
+ * 001 用: 支店A・Bに、正本の画像・郵便番号・住所・電話番号・営業時間を、E2E の店舗（A=4973・B=5006）へケースの間だけ設定し、終わりに元へ戻す（依頼者 2026-11-15）。
+ * 書き換えるので 001 は solo_cases.tsv の一人で流す回で流す。
+ */
+export type 画像の支店 = { 店名: string; 支店URL: string; 郵便番号: string; 都道府県: string; 住所1: string; 住所2: string; 電話番号: string; 営業時間: string };
+export async function 画像の支店を用意する(browser: Browser): Promise<{ A: 画像の支店; B: 画像の支店 }> {
+  const 定め = {
+    A: { id: "4973", 画像: "branch-a-hareruya.png", 郵便番号: "160-0022", 都道府県: "東京都", 住所1: "新宿区テスト", 住所2: "1-1", 電話番号: "03-1111-2222", 営業時間: "10:00-20:00" },
+    B: { id: "5006", 画像: "branch-b-hareruya.png", 郵便番号: "530-0001", 都道府県: "大阪府", 住所1: "大阪市テスト", 住所2: "2-2", 電話番号: "06-3333-4444", 営業時間: "11:00-19:00" },
+  } as const;
+  await withAdminSession(PC版(browser), SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const issue = (m: string) => reportSeedIssue("S-F02-04-BRANCH-A", m);
+    for (const d of [定め.A, 定め.B]) {
+      await 店舗の画像と値をケースの間だけ設定する(page, d.id, path.join(FIXTURES, d.画像), {
+        郵便番号: d.郵便番号.replace("-", ""), 都道府県: d.都道府県, 住所: d.住所1, 番地: d.住所2, 電話番号: d.電話番号.replace(/-/g, ""), 店舗営業時間: d.営業時間,
+      }, `店舗ID ${d.id} の画像と店舗情報`, issue);
+    }
+  });
+  const 作る = (d: (typeof 定め)["A"] | (typeof 定め)["B"]): 画像の支店 => ({ 店名: 店名を読む(d.id), 支店URL: 支店URLを読む(d.id), 郵便番号: d.郵便番号, 都道府県: d.都道府県, 住所1: d.住所1, 住所2: d.住所2, 電話番号: d.電話番号, 営業時間: d.営業時間 });
+  return { A: 作る(定め.A), B: 作る(定め.B) };
+}
