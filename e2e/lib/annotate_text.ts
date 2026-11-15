@@ -640,6 +640,15 @@ function messageAtSite(rest: string, message: string): boolean {
   return pieces.some((x) => message.includes(x));
 }
 
+/**
+ * 配列・オブジェクトの展開（`[...r.カラー].sort()` の `...`）を空白にする。
+ * 展開の点が名前の手前の「.」と読まれ、展開した中の変数（DB を読んだ値など）を出どころの手がかりに拾えなかった。
+ * `Array.from(…)`・`.slice()`・`.map()`・`.sort()`・`.join()` で包んだ式は、もともと中の名前を拾えている。
+ */
+export function unspread(s: string): string {
+  return s.replace(/\.\.\.(?=\s*[\p{L}_$\[({])/gu, "   ");
+}
+
 /** 値の出どころ。DB・メールは、読む関数の名前（照会の要約に使う）も返す */
 export function originOf(stack: string | undefined, message?: string): { origin?: Origin; fn?: string; expr?: string; readCalls?: string[]; sites?: { file: string; from: number; to: number }[] } {
   const site = callSite(stack);
@@ -676,7 +685,7 @@ export function originOf(stack: string | undefined, message?: string): { origin?
   for (let d = 0; d < 3 && queue.length; d++) {
     const next: string[] = [];
     for (const t of queue) {
-      for (const tok of new Set(t.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "").match(/(?<![\p{L}\p{N}_$.])[\p{L}_$][\p{L}\p{N}_$]*(?:\??\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? [])) {
+      for (const tok of new Set(unspread(t.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "")).match(/(?<![\p{L}\p{N}_$.])[\p{L}_$][\p{L}\p{N}_$]*(?:\??\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? [])) {
         // 「m.買取」は、まず「m.買取 = …」を探し、無ければ「m」の右辺（オブジェクトなら「買取: …」の値を先に）を見る
         const parts = tok.replace(/\?\./g, ".").split(".");
         for (let k = parts.length; k >= 1; k--) {
@@ -721,7 +730,7 @@ export function originOf(stack: string | undefined, message?: string): { origin?
   // 画面の要素を読む操作（locator.inputValue() など）で作った値か。読んだ要素は lib/annotate.ts が実行の記録から引く。
   // 呼んでいる関数（同じファイルの関数・取り込んだ画面の部品の関数）の本文も1段だけ見る
   const bodies = [all];
-  for (const m of all.matchAll(/(?<![\p{L}\p{N}_$.])([\p{L}_$][\p{L}\p{N}_$]*)\s*\(/gu)) {
+  for (const m of unspread(all).matchAll(/(?<![\p{L}\p{N}_$.])([\p{L}_$][\p{L}\p{N}_$]*)\s*\(/gu)) {
     const name = m[1];
     const local = fi.chunks.get(name);
     if (local) { bodies.push(local); continue; }
