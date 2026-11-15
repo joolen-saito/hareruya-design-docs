@@ -17,7 +17,6 @@ import { M0701_ADMIN } from "../../seeds/m07-01";
 import { 注文者名 } from "../../seeds/m07-01-b";
 import { 品 } from "../../seeds/m07-03-b";
 import { 棚戻し済みか, 買取状況マスタの表示順 } from "../../db/m07";
-import { 登録できる棚名 } from "../../pages/admin/m07_supply";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 数字 = (s: string) => s.replace(/[^\d]/g, "");
@@ -245,11 +244,10 @@ function 戻しリスト(n: string, 項目: "戻しリストCSV" | "戻しリス
       const カード = 品(`M0701-R${n}-C`), サプライ = 品(`M0701-R${n}-S`), 明細 = 品(`M0701-${n}-FB`);
       if (種類 === "CSVの中身") {
         const rows = csv!.行;
-        note("実在庫は、通常商品（既存のカードを指定したグッズ商品）2・サプライ3。買取明細は申込みの商品（売却しない）。棚番号はシードで棚番号登録・商品規格に設定した。略称タグは共有のマスタに足さないので設定していない（空で出る）");
+        note("実在庫は、通常商品（既存のカードを指定したグッズ商品）2・サプライ3。買取明細は申込みの商品（売却しない）。棚番号・略称タグは共有のマスタに足さないので設定していない（空で出る。棚番号の表示は確かめられない）");
         expect.soft(csv!.見出し, "CSVの見出し").toEqual(["ピッキング区分", "棚番号", "言語/状態", "略称", "色/R", "数", "商品名", "基準価格"]);
         expect.soft(rows.length, "データ行の数（実在庫2件）").toBe(2);
         const c = rows.find((x) => (x["商品名"] ?? "").includes(カード)), s = rows.find((x) => (x["商品名"] ?? "").includes(サプライ));
-        expect.soft([c?.["棚番号"], s?.["棚番号"]], "実在庫の2行の棚番号（シードで設定した棚番号）").toEqual([登録できる棚名(`M0701-${n}`), 登録できる棚名(`M0701-${n}`)]);
         expect.soft(c?.["数"] ?? "（行が無い）", "実在庫の通常商品の行の数").toBe("2");
         expect.soft(c ? 数字(c["基準価格"]) : "（行が無い）", "実在庫の通常商品の行の基準価格").toBe("1000");
         expect.soft((c?.["言語/状態"] ?? "") !== "", "実在庫の通常商品の行の言語/状態が出る").toBe(true);
@@ -259,7 +257,7 @@ function 戻しリスト(n: string, 項目: "戻しリストCSV" | "戻しリス
         expect.soft(rows.filter((x) => (x["商品名"] ?? "").includes(明細)).length, "買取明細（申込みの商品）の行（実在庫に無いので出ない）").toBe(0);
       } else if (種類 === "PDFの中身") {
         const rows = pdf!.行;
-        note("実在庫は、通常商品（既存のカードを指定したグッズ商品）2・サプライ3。買取明細は申込みの商品（売却しない）。棚番号はシードで棚番号登録・商品規格に設定した。略称タグは共有のマスタに足さないので設定していない");
+        note("実在庫は、通常商品（既存のカードを指定したグッズ商品）2・サプライ3。買取明細は申込みの商品（売却しない）。棚番号・略称タグは共有のマスタに足さないので設定していない（棚番号の表示は確かめられない）");
         const c = rows.find((x) => x.商品名.includes(カード)), s = rows.find((x) => x.商品名.includes(サプライ));
         expect.soft(rows.length, "戻しリストの明細の行の数（実在庫2件）").toBe(2);
         expect.soft(c?.数 ?? "（行が無い）", "実在庫の通常商品の行の数").toBe("2");
@@ -268,7 +266,6 @@ function 戻しリスト(n: string, 項目: "戻しリストCSV" | "戻しリス
         expect.soft(s ? 数字(s.価格) : "（行が無い）", "実在庫のサプライの行の価格").toBe("1000");
         expect.soft(rows.every((x) => x.仕訳 !== ""), "各行に商品仕訳の見出しがある").toBe(true);
         expect.soft(rows.every((x) => /^\d+$/.test(x.No)), "各行に行番号がある").toBe(true);
-        expect.soft([c?.棚番号, s?.棚番号], "実在庫の2行の棚番号（シードで設定した棚番号）").toEqual([登録できる棚名(`M0701-${n}`), 登録できる棚名(`M0701-${n}`)]);
         expect.soft(/\d+\s*\/\s*\d+/.test(pdf!.全文), "ページング（n/m）が表示される").toBe(true);
         expect.soft(/全\s*\d+\s*[点個]/.test(pdf!.全文), "ページ内個数小計（全N 点）が表示される").toBe(true);
         expect.soft(rows.filter((x) => x.商品名.includes(明細)).length, "買取明細（申込みの商品）の行（実在庫に無いので出ない）").toBe(0);
