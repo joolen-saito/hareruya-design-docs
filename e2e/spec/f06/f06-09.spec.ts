@@ -577,6 +577,8 @@ caseTest("IT-F06-09-028", async ({ page, step, expected }) => {
   await step(2, async () => { await list.押して遷移する(list.マイページボタン); });
   await expected(async () => {
     expect.soft(list.path, "遷移した画面（マイページ）").toMatch(/^\/ja\/mypage\/?$/);
+    expect.soft(await page.locator("h1.c-hareruya-heading--lev1", { hasText: "マイページ" }).count(), "マイページの見出しが表示されている").toBeGreaterThan(0);
+    expect.soft(await page.locator(".p-hareruya-mypage__barcode-name").count(), "マイページの会員名の表示がある").toBeGreaterThan(0);
   });
 });
 
@@ -759,7 +761,10 @@ function 行の有無(前半: string, code: string, 出る: boolean) {
     });
   };
 }
-caseTest("IT-F06-09-045", 行の有無("cbf0609-045", "F0609-CB045-A", true));
+caseTest("IT-F06-09-045", async (c) => {
+  note("このケースの要点は高額商品コード。商品規格の登録画面で高額商品コード F0609-CB045-HIGH を入れたシード（公開・高額商品コードあり・在庫あり）の商品 F0609-CB045-A が、一覧に出ることを確かめる");
+  await 行の有無("cbf0609-045", "F0609-CB045-A", true)(c);
+});
 caseTest("IT-F06-09-046", 行の有無("cbf0609-046", "F0609-CB046-A", true));
 caseTest("IT-F06-09-047", 行の有無("cbf0609-047", "F0609-CB047-A", false));
 caseTest("IT-F06-09-048", 行の有無("cbf0609-048", "F0609-CB048-A", true));
