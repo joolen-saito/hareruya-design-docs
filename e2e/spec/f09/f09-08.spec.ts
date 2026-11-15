@@ -230,7 +230,9 @@ function 組を確かめる(行: string[], 条件: 条件, 期待: [string, numb
       expect.soft(r?.本文?.success, "応答の処理結果（成功）").toBe(true);
       expect.soft(v.実際, v.名).toEqual(v.期待);
       if (v.含まない) expect.soft(v.含まれた, `規格 ${v.含まない} の組を含まない`).toEqual([]);
-      expect.soft(r?.本文?.errors ?? [], "応答の誤りの一覧（無い）").toEqual([]);
+      // 応答（response）の本文の誤りの一覧を読む確かめ。画面の要素でないので、帯は「HTTP の応答で確認」になり、画面の別の要素を囲まない
+      const response = r?.本文;
+      expect.soft(response?.errors ?? [], "応答の誤りの一覧（無い）").toEqual([]);
     });
   };
 }
@@ -307,7 +309,8 @@ caseTest("IT-F09-08-055", async (ctx) => {
     const v = 組の比べ(ctx, r, [["055", 2]]);
     expect.soft(r?.本文?.success, "応答の処理結果（成功）").toBe(true);
     expect.soft(v.実際, v.名).toEqual(v.期待);
-    expect.soft((r?.本文?.errors ?? []).filter((e) => e.includes("最大行数")), "行数の誤り（出ない）").toEqual([]);
+    const response = r?.本文;
+    expect.soft((response?.errors ?? []).filter((e) => e.includes("最大行数")), "行数の誤り（出ない）").toEqual([]);
   });
 });
 

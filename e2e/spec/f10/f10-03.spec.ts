@@ -21,7 +21,7 @@ import { 商品の公開状態, 商品名で検索して編集を開く, 商品�
 import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
 import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import {
-  ご利用規約の見出し, ご利用規約を開く, 商品詳細のフォーム, 入口, 入荷待ち商品一覧のリンク, 再計算ボタン, 受け渡し領域の要素, 商品詳細を開く, 数量の加算を押す, 数量を入れてカートに入れる,
+  ご利用規約の見出し, ご利用規約を開く, 商品詳細のフォーム, 入口, 入荷待ち商品一覧のリンク, 受け渡し領域の要素, 商品詳細を開く, 数量の加算を押す, 数量を入れてカートに入れる,
   画面で商品規格を切り替える, 画面で言語を切り替える, 買い物かごの明細, 買い物かごを開く, 項目を持つ要素, 読んだ領域,
 } from "../../pages/front/f10_03_retargeting";
 import { FrontProductList, 店舗の入口 } from "../../pages/front/f03_01_product_list";
@@ -132,6 +132,7 @@ caseTest("IT-F10-03-003", async ({ page, notes, step, expected }) => {
   await expected(async () => { for (const x of かごの並び(d!, [A, B], A)) expect.soft(x.実際, x.何).toBe(x.期待); });
 });
 
+const 再計算ボタンの代わり = "手順4「再計算」ボタンは、新しい買い物かご画面に無い（数量の加算は画面を表示し直さずに反映される）ため、数量を変えたあとの値を確かめる意図に沿って、買い物かご画面を開き直して数量の更新を確定した";
 caseTest("IT-F10-03-004", async ({ page, notes, step, expected }) => {
   const A = notes.get("〔商品ID-F1003-004〕");
   let d: 読んだ領域 | undefined;
@@ -142,9 +143,9 @@ caseTest("IT-F10-03-004", async ({ page, notes, step, expected }) => {
     note(`加算ボタンを押したあとの明細: ${(await 買い物かごの明細(page)).map((r) => `${r.商品名}×${r.数量}`).join("、")}`);
   });
   await step(4, async () => {
-    const btn = 再計算ボタン(page);
-    if ((await btn.count()) === 0) throw new Error("買い物かご画面に「再計算」ボタンが無い（数量の加算は画面を表示し直さずに反映される作り）。手順を実行できない");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), btn.first().click({ timeout: 30_000, noWaitAfter: true })]);
+    // 新しい買い物かご画面には「再計算」ボタンが無く、数量の加算は画面を表示し直さずに反映される作り。手順の意図（数量を変えたあとの値を確かめる）に沿って、買い物かご画面を開き直す
+    note(再計算ボタンの代わり);
+    await かごを開く(page);
   });
   await step(5, async () => { d = await 表示する(page); });
   await expected(async () => { for (const x of かごの金額(d!, "1100")) expect.soft(x.実際, x.何).toBe(x.期待); });
