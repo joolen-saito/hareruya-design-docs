@@ -1,4 +1,5 @@
 /** M13-01 イベント一覧（検索入力・検索結果）の画面操作。セレクタはここだけに書く */
+import { 印店名 } from "./m13_marked_shop";
 import { Locator, Page, expect } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { EventInput, openEventEdit, registerEvent } from "./event";
@@ -8,7 +9,7 @@ import { registerSchedule } from "./schedule";
  * M13-01 の正本の「東京店」に当たる試験店舗の店名（決まった名前。無ければ1度だけ作り、以後は使い回す。依頼者決定 2026-11-11）。
  * 開発環境には店名「東京店」の店舗が複数あり、店名で選べない（「どれを使うか決められない」で準備が止まっていた。2026-11-11 夜に27件）。
  */
-export const M1301_東京店 = "M1301東京店";
+export const M1301_東京店 = 印店名.A; // 正本の「東京店」は店舗ID 221（店舗は作らない。依頼者 2026-11-15）
 
 export class EventListPage {
   constructor(readonly page: Page) {}

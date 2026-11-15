@@ -9,7 +9,7 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { Page } from "@playwright/test";
 import { EventInput, FreeArea, ensureNoEvent, openEventCreate, openEventSearchPage, registerEvent } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerDeck } from "../pages/admin/deck";
 import { registerEntries } from "../pages/admin/entry";
 import { registerSchedule, ScheduleInput, turnOffOnlineEntry } from "../pages/admin/schedule";

@@ -32,7 +32,7 @@ import { defineSeed, reportCurrentSeedIssue } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { openEventCreate, registerEvent } from "../pages/admin/event";
 import { プレイヤーIDを読んで申込する, 会員IDを氏名から, 何も変えずに登録する } from "../pages/admin/m13_10_entry_edit";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { FrontMember, registerFrontMember } from "../pages/front/member_entry";

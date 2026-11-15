@@ -16,7 +16,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { EventInput, openEventCreate, registerEvent } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { 印店名 } from "../pages/admin/m13_marked_shop";
 import { ensureFixedTenant } from "../pages/admin/tenant";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";

@@ -15,7 +15,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { openEventCreate } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { ensureTenant } from "../pages/admin/tenant";
 
 export const QK1302_ADMIN: Account = { loginId: "qk1302admin", password: "Passw0rd-QK-M1302" };

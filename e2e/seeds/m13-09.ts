@@ -35,7 +35,7 @@ import { 会員IDをメールから } from "../pages/admin/f07_04_setup";
 import { EntryListPage, 申込状況を変える } from "../pages/admin/m13_06_entry_list";
 import { 出力する項目を読む } from "../pages/admin/m13_09_entry_csv";
 import { EntryNewPage, 金額 } from "../pages/admin/m13_12_entry_new";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureTenant } from "../pages/admin/tenant";
 import { registerFrontMember } from "../pages/front/member_entry";

@@ -34,7 +34,7 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureNoEvent, openEventCreate, registerEvent, searchEventIds } from "../pages/admin/event";
 import { EventBulkCsvPage, ダウンロードした文字, 所属店舗の選択肢, 雛形の見出し } from "../pages/admin/m13_13_event_bulk_csv";
-import { changeMemberAuthority, ensureMember, findMemberId } from "../pages/admin/member";
+import { changeMemberAuthority, ensureMemberFixed as ensureMember, findMemberId } from "../pages/admin/member";
 import { ensureTenant } from "../pages/admin/tenant";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";
 

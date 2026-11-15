@@ -37,7 +37,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { BannerImagePage, ファイル名, 店舗の支店URL } from "../pages/admin/m13_15_banner_image";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { ensureTenant } from "../pages/admin/tenant";
 import { QK1302_ADMIN } from "./m13-02-qk";
 

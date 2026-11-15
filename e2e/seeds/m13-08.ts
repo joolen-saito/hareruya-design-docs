@@ -40,7 +40,7 @@ import { registerEvent } from "../pages/admin/event";
 import { 会員IDをメールから } from "../pages/admin/f07_04_setup";
 import { EntryNewPage } from "../pages/admin/m13_12_entry_new";
 import { カードを用意する, 大会デッキを登録する } from "../pages/admin/m13_08_deck_display";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { registerFrontMember } from "../pages/front/member_entry";

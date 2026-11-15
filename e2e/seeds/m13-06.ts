@@ -19,7 +19,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { EventInput, registerEvent, searchEventIds } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { EntryListPage, フォーマットを用意する, プレイヤーのデッキを登録する, プレイヤーを検索する, プレイヤー検索の行を読む, 新規申込登録画面を開く, 申込を登録する, 申込状況を変える } from "../pages/admin/m13_06_entry_list";
 import { registerSchedule, ScheduleInput } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";

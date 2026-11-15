@@ -36,7 +36,7 @@ import { BASE_URL } from "../config/env";
 import { openEventCreate, registerEvent } from "../pages/admin/event";
 import { 会員IDをメールから } from "../pages/admin/f07_04_setup";
 import { EntryNewPage, 会員を本会員にする, 金額 } from "../pages/admin/m13_12_entry_new";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { ensureTenant } from "../pages/admin/tenant";
