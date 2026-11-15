@@ -210,7 +210,7 @@ async function 店頭買取のステータスを変える(browser: Browser, 名:
     const 査定ID = await 申込者名で査定IDを探す(page, `晴屋 ${名}`, STORE_A.店名);
     await 一覧から詳細を開く(page, 査定ID);
     await new OtcDetailPage(page).ステータスを変える(変更後);
-    return 店頭買取のステータスを読む(page, `晴屋 ${名}`, STORE_A.店名).catch((e: Error) => `（読めない: ${e.message.slice(0, 120)}）`);
+    return 店頭買取のステータスを読む(page, `晴屋 ${名}`, STORE_A.店名, 変更後 === "買取キャンセル" ? 変更後 : undefined).catch((e: Error) => `（読めない: ${e.message.slice(0, 120)}）`);
   });
 }
 
@@ -508,6 +508,7 @@ defineSeed("S-F06-11-CASE-008", { needs: OTC_NEEDS }, async ({ browser, notes, s
   控える(notes, id, "〔買取番号-F0611-008A〕", a.表示); 控える(notes, id, "〔買取番号-F0611-008B〕", b.番号);
   控える(notes, id, "〔買取番号-F0611-008C〕", c.表示); 控える(notes, id, "〔買取番号-F0611-008D〕", d.番号);
   控える(notes, id, "〔買取番号-F0611-008E〕", e.表示); 控える(notes, id, "〔買取番号-F0611-008F〕", f.番号);
+  控える(notes, id, "〔店舗ID-F0611-008〕", notes.get("〔店舗ID-M0601-共有A〕"));
   店舗の読み替え(id, "晴れる屋テスト店-008（支店URL f0611case008）");
   DB書き込み注記(id, "ネット買取の査定承諾金額合計（振込待ち12345円・買取完了34567円）は、申込みの明細の査定価格×1（売却する）をDBで設定して作った。買取状況（査定内容承諾・振込完了）もDBで設定した。店頭買取の査定金額合計とステータスもDBで設定した");
 });
@@ -523,11 +524,23 @@ defineSeed("S-F06-11-CASE-009", { needs: OTC_NEEDS }, async ({ browser, notes, s
   const b = await 店頭買取を申し込んでIDも読む(browser, 印, m.パスワード, rc("F0611O09B"));
   店頭買取をDBで設定する(b.ID, 印, { 状況: "査定中", 査定金額合計: 88888 });
   控える(notes, id, "〔買取番号-F0611-009A〕", a.表示); 控える(notes, id, "〔買取番号-F0611-009B〕", b.番号);
+  控える(notes, id, "〔店舗ID-F0611-009〕", notes.get("〔店舗ID-M0601-共有A〕"));
   店舗の読み替え(id, "晴れる屋テスト店-009（支店URL f0611case009）");
   DB書き込み注記(id, "ネット買取（注文のまま）の査定承諾金額99999円は、申込みの明細の査定価格をDBで設定して作った。店頭買取の査定中のステータスと査定金額合計88888円もDBで設定した");
 });
 
 // ---- 016・023（依頼内容。共有可）----
+
+/**
+ * 正本が会員ID・買取番号を決め打ちにし、シード表が呼び名〔…〕で「控える」と定めていないシード（CONTENT・017）の、画面が振った番号。
+ * 控えた番号（notes）に入れると基盤（lib/seeds.ts）が「シード表に無い呼び名を控えた」で止めるので、同じ実行の中だけの表から引く
+ */
+export const 作った番号 = new Map<string, string>();
+export function 作った番号を引く(呼び名: string): string {
+  const v = 作った番号.get(呼び名);
+  if (!v) throw new Error(`${呼び名} の番号を、そのシードがまだ作っていない（シードを作っていないか、呼び名の誤り）`);
+  return v;
+}
 
 defineSeed("S-F06-11-CONTENT", async ({ browser, notes, seed }) => {
   const id = seed.シードID;
@@ -541,9 +554,9 @@ defineSeed("S-F06-11-CONTENT", async ({ browser, notes, seed }) => {
     { c: "F0611-CT-M1", 名: "F0611-CT-商品M1", 設定: { 区分: "まとめて買取", 査定価格: 700, 数量: 1, 売却: "する", 状態の定義順: 1 } },
   ]);
   個別入力商品をDBで作る(r.番号, r.印, [{ 名前: 品("F0611-CT-個別M2"), 査定金額: 800, 数量: 1, 売却: "する" }]);
-  notes.set("〔会員ID-F0611-CONTENT〕", r.会員ID);
-  notes.set("〔買取番号-F0611-CONTENT〕", r.表示);
-  notes.set("〔買取ID-F0611-CONTENT〕", r.番号);
+  作った番号.set("〔会員ID-F0611-CONTENT〕", r.会員ID);
+  作った番号.set("〔買取番号-F0611-CONTENT〕", r.表示);
+  作った番号.set("〔買取ID-F0611-CONTENT〕", r.番号);
   DB書き込み注記(id, "決め打ちの買取番号6111001は、画面が振った買取番号に読み替えた。商品A〜E・M1は申込みで作った明細（商品はグッズ商品CSV登録で作った印つきの商品）をDBで書き換えて作った（売却対象外Dは売却しない・数量0のEは数量0）。個別入力商品M2はDBで足した");
 });
 
@@ -554,8 +567,8 @@ defineSeed("S-F06-11-CASE-017", async ({ browser, notes, seed }) => {
   const m = { 前半: "deleted-f0611-017", パスワード: "F0611PwdCase017", 名: "会員017" };
   const r = await 明細つきネット買取を作る(browser, id, m, [{ c: "F0611-DEL-017", 名: "論理削除済み商品-017", 設定: { 査定価格: 1000, 数量: 1, 売却: "する" } }]);
   商品を論理削除済みにDBで設定する(品("F0611-DEL-017"));
-  notes.set("〔会員ID-F0611-017〕", r.会員ID);
-  notes.set("〔買取番号-F0611-017〕", r.表示);
+  作った番号.set("〔会員ID-F0611-017〕", r.会員ID);
+  作った番号.set("〔買取番号-F0611-017〕", r.表示);
   DB書き込み注記(id, "決め打ちの買取番号6112001・明細ID・商品ID・規格IDは、画面が振った番号に読み替えた。商品名は実行の印つきの「論理削除済み商品-017」");
 });
 

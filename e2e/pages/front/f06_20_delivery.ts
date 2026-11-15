@@ -165,6 +165,14 @@ export class DeliveryPage {
     }
     if (v.住所1 !== undefined) await this.住所1欄.fill(v.住所1, { timeout: T });
     if (v.住所2 !== undefined) await this.住所2欄.fill(v.住所2, { timeout: T });
+    // 郵便番号の住所の自動入力が、あとから住所の欄を書き換えることがある（住所2が空になり「住所を入力してください」で止まった）。入れた値と違えば、落ち着くのを待って入れ直す
+    for (let 回 = 0; 回 < 3; 回++) {
+      const ずれ = (v.住所1 !== undefined && (await this.住所1欄.inputValue()) !== v.住所1) || (v.住所2 !== undefined && (await this.住所2欄.inputValue()) !== v.住所2);
+      if (!ずれ) break;
+      await this.page.waitForTimeout(1500);
+      if (v.住所1 !== undefined) await this.住所1欄.fill(v.住所1, { timeout: T });
+      if (v.住所2 !== undefined) await this.住所2欄.fill(v.住所2, { timeout: T });
+    }
     if (v.住所3 !== undefined && (await this.住所3欄.count()) > 0) await this.住所3欄.fill(v.住所3, { timeout: T });
     if (v.電話 !== undefined) {
       const parts = v.電話.includes("-") ? v.電話.split("-") : [v.電話.slice(0, 2), v.電話.slice(2, 6), v.電話.slice(6)];

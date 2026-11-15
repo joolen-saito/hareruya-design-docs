@@ -149,7 +149,17 @@ function definePlanSeed(seedId: string, p: 計画): void {
         }, seedId, issue));
       }
       for (const [i, t] of (p.タグ ?? []).entries()) {
-        await 行を用意する(page, "デッキタグ", n(t), `F${英字(p.ケース)}Tag${"ABCDEFGH"[i]}${英字(RUN_MARK)}`, `${seedId} のデッキタグ`);
+        // 表示順は「いまの最大値＋1」を入れる。同じ時間にほかの実行が同じ表示順で登録すると「表示順が重複しています」で拒まれるので、開き直して最大値を読み直し、登録し直す（最大4回）
+        for (let 回 = 1; ; 回++) {
+          try {
+            await 行を用意する(page, "デッキタグ", n(t), `F${英字(p.ケース)}Tag${"ABCDEFGH"[i]}${英字(RUN_MARK)}`, `${seedId} のデッキタグ`);
+            break;
+          } catch (e) {
+            if (回 >= 4 || !/表示順が重複しています/.test(String(e))) throw e;
+            issue(`デッキタグ「${n(t)}」の登録が「表示順が重複しています」で拒まれたので、最大値を読み直して登録し直した（${回}回目）`);
+            await page.waitForTimeout(2_000 * 回);
+          }
+        }
       }
       const 作った = new Set<string>();
       for (const d of p.デッキ) {

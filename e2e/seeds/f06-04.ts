@@ -185,7 +185,8 @@ defineSeed("S-F06-04-NOKEY-020", async () => {
 for (const n of ["021", "048"]) {
   defineSeed(`S-F06-04-RESET-EXPIRED-${n}`, async ({ browser }) => {
     const 前半 = `f0604-expired-${n}`;
-    await リセット会員を作る(browser, n, { 前半, パスワード: "BeforeReset!Expired", 氏名: "期限切れ本会員" });
+    await リセット会員を作る(browser, n, { 前半, パスワード: "BeforeReset!Expired1", 氏名: "期限切れ本会員" });
+    記す("ログイン用パスワードは、正本の「BeforeReset!Expired」に数字の1を足した「BeforeReset!Expired1」にした（会員情報登録の入力チェックが英字と数字をそれぞれ1文字以上求めるため。ケースはこのパスワードを使わない）");
     prep.有効期限を設定する(mailOf(前半), "2000-01-01 00:00:00");
     記す("DBで会員のリセットキーの有効期限を2000-01-01 00:00:00に設定した（画面では、発行時刻の24時間後より前にできない）。会員IDは画面が振った番号（正本の決め打ちの会員IDからの読み替え）");
   });
