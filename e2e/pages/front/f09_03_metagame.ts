@@ -105,8 +105,10 @@ export class MetagamePage {
   get 戻る(): Locator { return this.page.locator(".button__container-return a.eventSearch__button-return").filter({ hasText: /^\s*戻る\s*$/ }); }
   async 戻るを押す(): Promise<void> {
     await expect(this.戻る, "画面下部の「戻る」").toHaveCount(1);
-    await this.戻る.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForURL((u) => /\/deck\/$/.test(u.pathname), { waitUntil: "load", timeout: 90_000 }), this.戻る.click({ noWaitAfter: true })]);
+    // 「戻る」のリンクが落ち着かない（動き続ける）と、押す前の「安定するまで待つ」が終わらず、操作の時間切れがないので30分待って試験の時間切れになった
+    // （2026-11-16 IT-F09-03-028・029）。画面を下へ動かして「戻る」を見える位置に置き、安定の確認を省いて押す。押したあとの画面のアドレスは、下の待ちで確かめる
+    await this.戻る.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await Promise.all([this.page.waitForURL((u) => /\/deck\/$/.test(u.pathname), { waitUntil: "load", timeout: 90_000 }), this.戻る.click({ noWaitAfter: true, force: true, timeout: 30_000 })]);
   }
 }
 
