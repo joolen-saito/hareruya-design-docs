@@ -39,15 +39,20 @@ caseTest("IT-F06-16-063", async ({ page, step, expected }) => {
   await step(8, async () => { await page.context().clearCookies(); await loginAdmin(page, S.管理者); await l.開く(); });
   await step(9, async () => { await l.検索種別をデッキ登録にする(); await l.イベント名で検索する(d.大会名); });
   let 表示: Awaited<ReturnType<typeof デッキ表示の内容>> | undefined;
-  await step(10, async () => { const p = await l.デッキ表示を開く(); 表示 = await デッキ表示の内容(p); });
+  let 表示画面: import("@playwright/test").Page | undefined;
+  await step(10, async () => { const p = await l.デッキ表示を開く(); 表示画面 = p; 表示 = await デッキ表示の内容(p); });
   await expected(async () => {
+    const p = 表示画面!;
+    // 区画ごと（メイン・サイド）に見る。画面の要素を直接確かめるので、画像に赤枠が付く
+    const サイド = p.locator(".decklist-type").filter({ has: p.locator(".decklist-type__title", { hasText: "サイドボード" }) });
+    const メイン = p.locator(".decklist-type").filter({ hasNot: p.locator(".decklist-type__title", { hasText: "サイドボード" }) });
     expect.soft(表示?.ページ数, "デッキ表示画面のデッキの数").toBe(1);
-    expect.soft(表示?.名前, "Name欄の英字姓名").toContain("OMEGA TARO");
-    expect.soft(表示?.カード行.some((t) => t.includes(`2 ${稲妻.日}`)), "メインの「上書稲妻」2枚").toBe(true);
-    expect.soft(表示?.カード行.some((t) => t.includes(`10 ${島.日}`)), "メインの「上書島」10枚").toBe(true);
-    expect.soft(表示?.メイン見出し, "メイン枚数").toContain("(12)");
-    expect.soft(表示?.カード行.some((t) => t.includes(`3 ${稲妻.日}`)), "サイドの「上書稲妻」3枚").toBe(true);
-    expect.soft(表示?.区画見出し.some((t) => t.includes("(3)")), "サイド枚数").toBe(true);
+    expect.soft(p.locator(".decklist-header__name-value").first(), "Name欄の英字姓名").toContainText("OMEGA TARO");
+    expect.soft(p.locator(".decklist-mainboard__title").first(), "メイン枚数").toContainText("(12)");
+    expect.soft(メイン.locator(".decklist-type__row").filter({ hasText: `2 ${稲妻.日}` }), "メインの「上書稲妻」2枚の行").toHaveCount(1);
+    expect.soft(メイン.locator(".decklist-type__row").filter({ hasText: `10 ${島.日}` }), "メインの「上書島」10枚の行").toHaveCount(1);
+    expect.soft(サイド.locator(".decklist-type__title"), "サイドボードの枚数（3枚）").toContainText("(3)");
+    expect.soft(サイド.locator(".decklist-type__row").filter({ hasText: `3 ${稲妻.日}` }), "サイドの「上書稲妻」3枚の行").toHaveCount(1);
     expect.soft(表示?.カード行.some((t) => t.includes(`4 ${稲妻.日}`) || t.includes(`1 ${島.日}`)), "手順3で登録した「上書稲妻」4枚・「上書島」1枚が表示される").toBe(false);
   });
 });

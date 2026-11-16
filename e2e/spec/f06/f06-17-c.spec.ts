@@ -59,18 +59,23 @@ caseTest("IT-F06-17-039", async ({ page, step, expected }) => {
   await step(5, async () => { await 管理者でログインする(page); await l.開く(); });
   await step(6, async () => { await l.検索種別をデッキ登録にする(); await l.イベント名で検索する(大会("003").大会名); });
   let 表示: Awaited<ReturnType<typeof デッキ表示の内容>> | undefined;
-  await step(7, async () => { const p = await l.デッキ表示を開く(); 表示 = await デッキ表示の内容(p); });
+  let 表示画面: Page | undefined;
+  await step(7, async () => { const p = await l.デッキ表示を開く(); 表示画面 = p; 表示 = await デッキ表示の内容(p); });
   const [稲妻, 島, 否認] = S.カード;
   await expected(async () => {
+    const p = 表示画面!;
+    // 区画（メイン・サイド）ごとに、表示画面の要素を直接確かめる（画像では、その要素に赤枠が付く）
+    const サイド = p.locator(".decklist-type").filter({ has: p.locator(".decklist-type__title", { hasText: "サイドボード" }) });
+    const メイン = p.locator(".decklist-type").filter({ hasNot: p.locator(".decklist-type__title", { hasText: "サイドボード" }) });
     expect.soft(表示?.ページ数, "デッキ表示画面のデッキの数").toBe(1);
-    expect.soft(表示?.名前, "Name欄").toContain("CHARLIE TARO");
-    expect.soft(表示?.イベント, "Event欄のイベント名(英)").toContain(大会("003").大会名英);
-    expect.soft(表示?.日付, "Date欄の開催日").toContain("2099/12/20");
-    expect.soft(表示?.カード行.some((t) => t.includes(`4 ${稲妻.日}`) && t.includes(稲妻.英)), "メインの「連携稲妻」4枚（英語名が続く）").toBe(true);
-    expect.soft(表示?.カード行.some((t) => t.includes(`20 ${島.日}`) && t.includes(島.英)), "メインの「連携島」20枚（英語名が続く）").toBe(true);
-    expect.soft(表示?.カード行.some((t) => t.includes(`3 ${否認.日}`) && t.includes(否認.英)), "サイドの「連携否認」3枚（英語名が続く）").toBe(true);
-    expect.soft(表示?.メイン見出し, "メイン枚数").toContain("(24)");
-    expect.soft(表示?.区画見出し.some((t) => t.includes("(3)")), "サイド枚数").toBe(true);
+    await expect.soft(p.locator(".decklist-header__name-value").first(), "Name欄").toContainText("CHARLIE TARO");
+    await expect.soft(p.locator(".decklist-meta__item").nth(0).locator(".decklist-meta__value"), "Event欄のイベント名(英)").toContainText(大会("003").大会名英);
+    await expect.soft(p.locator(".decklist-meta__item").nth(1).locator(".decklist-meta__value"), "Date欄の開催日").toContainText("2099/12/20");
+    await expect.soft(メイン.locator(".decklist-type__row").filter({ hasText: `4 ${稲妻.日}` }).filter({ hasText: 稲妻.英 }), "メインの「連携稲妻」4枚（英語名が続く）の行").toHaveCount(1);
+    await expect.soft(メイン.locator(".decklist-type__row").filter({ hasText: `20 ${島.日}` }).filter({ hasText: 島.英 }), "メインの「連携島」20枚（英語名が続く）の行").toHaveCount(1);
+    await expect.soft(サイド.locator(".decklist-type__row").filter({ hasText: `3 ${否認.日}` }).filter({ hasText: 否認.英 }), "サイドの「連携否認」3枚（英語名が続く）の行").toHaveCount(1);
+    await expect.soft(p.locator(".decklist-mainboard__title").first(), "メイン枚数").toContainText("(24)");
+    await expect.soft(サイド.locator(".decklist-type__title"), "サイド枚数（3枚）").toContainText("(3)");
   });
 });
 
@@ -82,10 +87,12 @@ caseTest("IT-F06-17-040", async ({ page, step, expected }) => {
   let 行文: string[] = [];
   await step(7, async () => { 行文 = (await l.結果の行の文()).filter((t) => t.includes(大会("004").大会名)); });
   await expected(async () => {
+    const 行 = l.結果の行.filter({ hasText: 大会("004").大会名 });
     expect.soft(行文.length, "イベント名の行の数").toBe(1);
-    expect.soft(行文[0] ?? "", "イベント名").toContain(大会("004").大会名);
-    expect.soft(行文[0] ?? "", "店舗").toContain(S.店名);
-    expect.soft(行文[0] ?? "", "開催日").toContain("2099/12/20");
+    // 結果の行の、イベント名・店舗・開催日の欄それぞれを確かめる（画像では、その欄に赤枠が付く）
+    await expect.soft(行.getByText(大会("004").大会名).first(), "結果の行のイベント名").toBeVisible();
+    await expect.soft(行.getByText(S.店名).first(), "結果の行の店舗").toBeVisible();
+    await expect.soft(行.getByText("2099/12/20").first(), "結果の行の開催日").toBeVisible();
   });
 });
 
@@ -94,7 +101,12 @@ async function デッキ一覧で検索する(page: Page, n: string, step: Step)
   const l = new デッキ検索(page);
   const r = { 日付の値: ["", ""] };
   await step(5, async () => { await 管理者でログインする(page); await l.開く(); });
-  await step(6, async () => { await l.日付クリア.click({ timeout: 30_000 }); r.日付の値 = [await l.開催日From.inputValue(), await l.開催日To.inputValue()]; });
+  await step(6, async () => {
+    await l.日付クリア.click({ timeout: 30_000 });
+    r.日付の値 = [await l.開催日From.inputValue(), await l.開催日To.inputValue()];
+    await expect(l.開催日From, "日付クリア後のイベント開催日(From)が空").toHaveValue("");
+    await expect(l.開催日To, "日付クリア後のイベント開催日(To)が空").toHaveValue("");
+  });
   await step(7, async () => { await l.イベント名.fill(大会(n).大会名); await l.検索する(); });
   return r;
 }

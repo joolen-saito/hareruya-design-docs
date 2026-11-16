@@ -3,10 +3,12 @@ import { Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
+import { DeckCheckPage } from "../../pages/front/f06_17_deck_check";
 import { DeckEditPage, 前面 } from "../../pages/front/f06_16_deck_entry";
 import * as DB from "../../db/f06_16";
 import { 会員一覧, 大会一覧 } from "../../seeds/f06-16";
 import { 店名 } from "../../pages/admin/f06_16_setup";
+import { カードをStandardで使用可にする } from "../../pages/admin/f06_16_card_legal";
 import "../../seeds/f06-16";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -154,7 +156,7 @@ caseTest("IT-F06-16-013", async ({ page, step, expected }) => {
   const e = await ログイン(page, "013");
   await e.開く(大会("013").日程ID);
   await step(1, async () => { await e.インポートを開く(); });
-  await step(2, async () => { await page.mouse.click(5, 5); });
+  await step(2, async () => { await page.mouse.click(5, 5); await page.mouse.move(640, 400); }); // 押したあと、マウスを左上のヘッダーのメニューから外す（メニューが開いた状態で写らないように）
   await expected(async () => {
     await expect.soft(e.インポートの画面, "インポート用ポップアップ画面").toBeHidden({ timeout: 10_000 });
   });
@@ -175,8 +177,9 @@ caseTest("IT-F06-16-014", async ({ page, step, expected }) => {
 });
 
 // ---- カード名から登録 ----
-caseTest("IT-F06-16-021", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-021", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "021");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   await step(1, async () => { await e.開く(大会("021").日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.ボード選択("main").click({ timeout: 60_000 }); });
   await step(3, async () => { await e.カード名入力.fill("Island"); });
@@ -186,8 +189,9 @@ caseTest("IT-F06-16-021", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F06-16-022", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-022", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "022");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   await step(1, async () => { await e.開く(大会("022").日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.ボード選択("side").click({ timeout: 60_000 }); });
   await step(3, async () => { await e.カード名入力.fill("Negate"); });
@@ -200,8 +204,9 @@ caseTest("IT-F06-16-022", async ({ page, step, expected }) => {
 });
 
 // ---- 提出と保存内容 ----
-caseTest("IT-F06-16-023", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-023", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "023");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   const d = 大会("023");
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.フォーマットを選ぶ("Standard"); });
@@ -228,8 +233,9 @@ caseTest("IT-F06-16-023", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F06-16-024", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-024", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "024");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   const d = 大会("024");
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.フォーマットを選ぶ("Standard"); });
@@ -243,19 +249,22 @@ caseTest("IT-F06-16-024", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F06-16-025", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-025", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "025");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   await step(1, async () => { await e.開く(大会("025").日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.フォーマットを選ぶ("Standard"); });
   await step(3, async () => { await e.入力する("メイン", "4 Island"); });
   await step(4, async () => { await e.提出する(); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先（デッキ登録完了画面）").toMatch(/^\/ja\/deckentry\/\d+\/check\/?$/);
+    await expect.soft(new DeckCheckPage(page).見出し, "デッキ登録完了画面の見出し").toHaveText("デッキ登録完了");
   });
 });
 
-caseTest("IT-F06-16-029", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-029", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "029");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   const d = 大会("029");
   note(`事前準備の「Unknown Card」という現行カード情報が無いことは、DBの参照で確かめた（${DB.カードの件数("Unknown Card")}件）`);
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
@@ -314,8 +323,9 @@ caseTest("IT-F06-16-040", async ({ page, step, expected }) => {
 });
 
 // ---- 開発者ツールでの改変 ----
-caseTest("IT-F06-16-041", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-041", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "041");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   const d = 大会("041");
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.入力する("メイン", "4 Island"); });
@@ -342,8 +352,9 @@ caseTest("IT-F06-16-042", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F06-16-043", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-043", async ({ page, browser, step, expected }) => {
   const e = await ログイン(page, "043");
+  await カードをStandardで使用可にする(browser, ["Island", "Negate"], note); // 正本の事前準備（Standard で使える Island・Negate）
   const d = 大会("043");
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.フォーマットを選ぶ("Standard"); });
@@ -514,7 +525,7 @@ caseTest("IT-F06-16-060", async ({ page, step, expected }) => {
   await step(2, async () => { await e.マイデッキを開く(); });
   let 表示 = false;
   await step(3, async () => { 表示 = (await e.マイデッキ(名).count()) > 0; });
-  await step(4, async () => { await page.mouse.click(5, 5); });
+  await step(4, async () => { await page.mouse.click(5, 5); await page.mouse.move(640, 400); }); // 押したあと、マウスを左上のヘッダーのメニューから外す
   await expected(async () => {
     expect.soft(表示, "ポップアップにF0616-060-Deckが表示されている").toBe(true);
     await expect.soft(e.マイデッキの画面, "マイデッキ取得用ポップアップ画面").toBeHidden({ timeout: 10_000 });
