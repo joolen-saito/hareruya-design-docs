@@ -1,7 +1,7 @@
 /**
  * F03-06 最近チェックした商品。正本: cases/F03-06_test_cases.tsv
  *
- * 実装しなかったケース: 010（商品規格のカード状態をDBへ直接設定するシード）・014（DBフィクチャで投入するシード）。
+ * 2026-11-16 に書いた: 010（商品規格の販売価格・状態は E2E が作った商品の規格の行だけ DB で書く）・014（PC版の商品画像の拡大）。
  * 記録 e2e/review/F03-06_progress_2026-10-30.md
  *
  * 閲覧履歴のCookieの設定（ブラウザーのCookie編集）は、ケースの事前準備としてここで行う。
@@ -300,5 +300,41 @@ caseTest("IT-F03-06-021", async ({ page, notes, step, expected }) => {
   await step(2, async () => { 並び = await r.商品名の並び(); });
   await expected(async () => {
     expect.soft(並び, "本店の最近チェックした商品欄に、支店表示フラグが立っていないF0306-021-NOFLAGが表示される").toContain(rc("F0306-021-NOFLAG"));
+  });
+});
+
+// ---- 010 ----
+caseTest("IT-F03-06-010", async ({ page, notes, step, expected }) => {
+  await 閲覧履歴を設定(page.context(), [notes.get("〔商品ID-F0306-010A〕"), notes.get("〔商品ID-F0306-010B〕"), notes.get("〔商品ID-F0306-010C〕")]);
+  const r = new FrontRecent(page);
+  let 並び: string[] = [];
+  await step(1, async () => { await r.商品一覧を開く(入口.本店); });
+  await step(2, async () => { 並び = await r.商品名の並び(); });
+  note("EX-ONLY-010（EX販売価格100円・NM規格なし）は、アプリの状態のマスタに EX が無いので、NM以外の状態 SP（販売価格100円）の規格だけを持つ商品で読み替えた。NM-PRICE-ZERO-010 のNM販売価格0円は、E2E が作った商品の規格の行に DB で書いた");
+  await expected(async () => {
+    expect.soft(並び, "NMの規格を持ち、その販売価格が100円のELIGIBLE-NM-010が表示される").toContain(rc("ELIGIBLE-NM-010"));
+    expect.soft(並び, "NMの販売価格が0円のNM-PRICE-ZERO-010が表示されない").not.toContain(rc("NM-PRICE-ZERO-010"));
+    expect.soft(並び, "NMの規格を持たないEX-ONLY-010が表示されない").not.toContain(rc("EX-ONLY-010"));
+  });
+});
+
+// ---- 014 ----
+caseTest("IT-F03-06-014", async ({ page, notes, step, expected }) => {
+  await 閲覧履歴を設定(page.context(), [notes.get("〔商品ID-F0306-014〕")]);
+  const r = new FrontRecent(page);
+  let 拡大画像が見える = false;
+  let 拡大画像の元 = "";
+  await step(1, async () => { await page.setViewportSize({ width: 1280, height: 800 }); await r.商品一覧を開く(入口.本店); });
+  await step(2, async () => {
+    const 画像 = r.商品画像(rc("UI-SALE-014"));
+    await 画像.click({ timeout: 30_000 });
+    await r.拡大画像.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+    拡大画像が見える = (await r.拡大画像.count()) > 0 && (await r.拡大画像.first().isVisible());
+    拡大画像の元 = (await r.拡大画像.count()) > 0 ? ((await r.拡大画像.first().getAttribute("src")) ?? "") : "";
+  });
+  note("シード表の固定の番号（商品ID 930601401 など）は、画面が振る番号に読み替えた（閲覧履歴の Cookie は控えた商品IDで入れた）");
+  await expected(async () => {
+    expect.soft(拡大画像が見える, "UI-SALE-014の商品画像の拡大画像が表示される").toBe(true);
+    expect.soft(拡大画像の元, "拡大画像の画像の取得元が空でない").not.toBe("");
   });
 });
