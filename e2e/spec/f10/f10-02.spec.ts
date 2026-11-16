@@ -205,6 +205,15 @@ caseTest("IT-F10-02-031", async ({ page, step, expected }) => {
   });
 });
 
+// 028: 売上の値は、先頭部に置いた試験用ブロックの要素より前に積まれる
+caseTest("IT-F10-02-028", 標準("028", (d) => {
+  const 売上 = 売上の要素(d);
+  const 目印 = 項目を持つ要素(d, "marker-F1002-028");
+  expect.soft(売上.length, "項目名 transactionId を持つ要素の数").toBe(1);
+  expect.soft(目印.length, "項目名 marker-F1002-028 を持つ試験用ブロックの要素の数").toBe(1);
+  expect.soft(売上[0]?.番号 ?? Infinity, `項目名 transactionId を持つ要素の位置（${売上[0]?.番号 ?? "無い"}）が、項目名 marker-F1002-028 の要素の位置（${目印[0]?.番号 ?? "無い"}）より前`).toBeLessThan(目印[0]?.番号 ?? -1);
+}));
+
 // 032: 明細2行でも、受注1件につき要素1件
 caseTest("IT-F10-02-032", 標準("032", (d) => expect.soft(売上の要素(d).length, `項目名 transactionId を持つ要素の数（積まれた値: ${値の並び(d, "transactionId")}）`).toBe(1)));
 

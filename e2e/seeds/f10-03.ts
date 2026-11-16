@@ -33,6 +33,7 @@ import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { ページの先頭部へ試験用ブロックを置く } from "../pages/admin/f10_marker_layout";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { 言語IDの一覧, 規格を足す, 入庫して承認する } from "../pages/admin/f03_02_seed_ops";
@@ -214,6 +215,18 @@ defineGoodsSeed("S-F10-03-CART-LANGDUP-049", [
 ], 10);
 defineGoodsSeed("S-F10-03-NOUPD-CART-051", [一つ("051")], 10);
 defineGoodsSeed("S-F10-03-NOUPD-PROD-052", [一つ("052")], 10);
+
+/**
+ * MARKER-046（2026-11-16）: 商品A（商品名F1003-046-A・本店公開・在庫10・日本語版NM・税込550円）と、買い物かご画面（ページ管理の URL が「cart」のページ）の
+ * PCのレイアウトの先頭部の最後に置く試験用ブロック（項目名 marker・値 F1003-046 の要素を1件積む）。共有のレイアウトなので、書き換える前の並びを控え、
+ * ケースの終わりに戻す（このシードを使うケースは1本だけで流す）。
+ */
+defineSeed("S-F10-03-MARKER-046", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [一つ("046", { コード: "F1003-046-A" })], 10);
+  await ページの先頭部へ試験用ブロックを置く(browser, {
+    ページのURL: "cart", ブロック名: rc("試験用ブロックF1003-046"), ファイル名: "f1003_046_marker_", 項目名: "marker", 値: "F1003-046", what: seed.シードID,
+  }, (m) => reportSeedIssue(seed.シードID, m));
+});
 
 // 商品詳細
 defineGoodsSeed("S-F10-03-DET-ID-011", [一つ("011")]);
