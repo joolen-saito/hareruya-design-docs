@@ -2,9 +2,7 @@
  * M13-04 繰返日程追加（追加分: 025・026・043 未登録のイベントID、039・040 QK連携の公開側、045 申込登録の検索）。正本: cases/M13-04_test_cases.tsv
  * シードは seeds/m13-04-b.ts（イベントID 999999 は DB で削除も確かめもしない。前例 M13-03-c）。
  *
- * 書いていないケースと理由:
- * - 027・028: 「店舗情報なし」のイベント（店舗の無いイベント）は、イベント登録画面の店舗の欄が必須の選択（空の選択肢が無い）で、画面から作れない。
- *   028 はそのうえ DB での日程の確かめ。
+ * 027・028（2026-11-16 足した）: 「店舗情報なし」「編集できない店舗」のイベントは、店舗Aで画面から登録したイベントの店舗を DB で付け替えて作る（seeds/m13-04.ts）。
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
@@ -19,6 +17,7 @@ import {
 } from "../../pages/front/m13_04_front";
 import { 押して移るのを待つ } from "../../pages/front/nav_click";
 import { M1304_ADMIN } from "../../seeds/m13-04";
+import { イベントの日程の件数 } from "../../db/m13_04_write";
 import { M1304B名, M1304_RI_ADMIN, M1304連携店舗 } from "../../seeds/m13-04-b";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
 
@@ -246,3 +245,44 @@ caseTest("IT-M13-04-045", async ({ page, notes, step, expected }) => {
     expect.soft([...日程の日時(登録後)].sort(), "まとめた行の日程の開始時間（4日程。並びは問わない）").toEqual(["2026/11/02 10:00", "2026/11/04 10:00", "2026/11/09 10:00", "2026/11/11 10:00"]);
   });
 });
+
+// ---- 027・028（2026-11-16 足した）: 編集できない店舗・店舗情報なしのイベントの繰返日程追加 ----
+/** 繰返日程追加画面をアドレスで開き（イベント編集画面のボタンを使えない店舗のイベントも同じ画面）、応答の状態を返す */
+async function 繰返日程追加画面をアドレスで開く(page: Page, イベントID: string): Promise<number> {
+  const res = await page.goto(adminUrl(`/event/${イベントID}/repeatSchedule/create`), { waitUntil: "load" });
+  return res?.status() ?? 0;
+}
+/** 有効な期間・曜日・時刻を入れ、登録ボタンの無効状態を外して押す。押したあとの画面のアドレスを返す */
+async function 入れて無効を外して押す(page: Page, r: RepeatScheduleFormPage): Promise<string> {
+  await r.入力する({ 期間From: "2026/09/09", 期間To: "2026/09/11", 曜日: ["木曜日"], 開始時間: "18:00", ...すべてオフ });
+  const 無効だった = await r.登録ボタンの無効状態を解除する();
+  note(`登録ボタンの無効状態を、開発者ツールの操作の代わりにスクリプトで外した（外す前は${無効だった ? "無効" : "有効"}）`);
+  const st = await 登録を押して応答を読む(page, r);
+  note(`登録を押したあとの応答 ${st ?? "なし"}・画面 ${new URL(page.url()).pathname}`);
+  return new URL(page.url()).pathname;
+}
+function 店舗の無い繰返(n: "027" | "028") {
+  return async ({ page, notes, step, expected }: import("../../lib/case").CaseCtx): Promise<void> => {
+    await loginAdmin(page, M1304_ADMIN);
+    const A = notes.get(`〔イベントID-M1304-${n}A〕`), B = notes.get(`〔イベントID-M1304-${n}B〕`);
+    const r = new RepeatScheduleFormPage(page);
+    let 後A = "", 後B = "";
+    await step(1, async () => { note(`イベントID ${A} の繰返日程追加画面の応答 ${await 繰返日程追加画面をアドレスで開く(page, A)}`); });
+    await step(2, async () => { 後A = await 入れて無効を外して押す(page, r); });
+    await step(3, async () => { note(`イベントID ${B} の繰返日程追加画面の応答 ${await 繰返日程追加画面をアドレスで開く(page, B)}`); });
+    await step(4, async () => { 後B = await 入れて無効を外して押す(page, r); });
+    let 件数A = -1, 件数B = -1;
+    if (n === "028") await step(5, async () => { 件数A = イベントの日程の件数(A); 件数B = イベントの日程の件数(B); });
+    await expected(async () => {
+      if (n === "027") {
+        expect.soft(後A, `編集権限のない店舗のイベント（${A}）で、押したあとの画面（繰返日程追加画面）`).toMatch(new RegExp(`/event/${A}/repeatSchedule/create$`));
+        expect.soft(後B, `店舗情報のないイベント（${B}）で、押したあとの画面（繰返日程追加画面）`).toMatch(new RegExp(`/event/${B}/repeatSchedule/create$`));
+      } else {
+        expect.soft(件数A, `イベントID ${A} の日程の件数（0件のまま）`).toBe(0);
+        expect.soft(件数B, `イベントID ${B} の日程の件数（0件のまま）`).toBe(0);
+      }
+    });
+  };
+}
+caseTest("IT-M13-04-027", 店舗の無い繰返("027"));
+caseTest("IT-M13-04-028", 店舗の無い繰返("028"));
