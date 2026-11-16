@@ -452,6 +452,8 @@ export class OrderItemsEdit {
     if (v.手数料 !== undefined) await this.page.locator("#order_charge").fill(v.手数料, { timeout: 20_000 });
     if (v.値引き !== undefined) await this.page.locator("#order_discount").fill(v.値引き, { timeout: 20_000 });
   }
+  /** 送料の欄（入力欄の要素） */
+  get 送料の欄(): Locator { return this.page.locator("#order_delivery_fee_total"); }
 }
 
 /** 受注情報の日付の「クリア」を押す（押すと画面が再読込される）。ピック中は注文確定日 */
