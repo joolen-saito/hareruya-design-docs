@@ -32,7 +32,8 @@
  *
  * 作らないシード（ケースを実装しない）: 大会デッキのカード情報・マイデッキの作成日・選手情報の削除をDBへ直接設定するもの
  * （CASE-001・009・015・018・026・027・030・032・034・035・037・050・051、CBEX*-065〜068・071）、試験環境のメール受信サービスの停止（MAIL）、
- * レイアウトのブロック配置（ARENABLOCK-054）、連携試験（PE-REF・PE-CASE-063）。
+ * 連携試験（PE-REF・PE-CASE-063）。
+ * 2026-11-16 に作った: ARENABLOCK-054（大会デッキ登録編集のページのレイアウトから、ブロック「デッキ登録 インポート方法」を外した状態にする。書き換える前の並びを registerRestore で戻す）。
  */
 import { 店名を読む } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";
@@ -45,6 +46,9 @@ import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
+import { registerRestore } from "../lib/shared_restore";
+import { ページのレイアウト, 共有のレイアウトを書き換える } from "../pages/admin/f01_02_layout";
+import { ブロックを外した並び, ページ名 as アリーナのページ名 } from "../pages/admin/f06_16_arena_block";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { registerEvent } from "../pages/admin/event";
 import { 申込を登録する } from "../pages/admin/f06_14_setup";
@@ -406,3 +410,13 @@ defineCaseSeed("S-F06-16-CBEXFAMUNM-066", "066", { 会員: CB("066", { 姓: "Joh
 defineCaseSeed("S-F06-16-CBEXGIVALL-067", "067", { 会員: CB("067", { 英名: undefined }), 大会: 組合せ大会("067"), あと: CBデッキ("067", false) });
 defineCaseSeed("S-F06-16-CBEXBOTHUNM-068", "068", { 会員: CB("068", { 姓: "佐藤", 名: "花子", セイ: "サトウ", メイ: "ハナコ", 英姓: undefined, 英名: undefined }), 大会: 組合せ大会("068"), あと: CBデッキ("068", true) });
 defineCaseSeed("S-F06-16-CBEXOVRALL-071", "071", { 会員: CB("071", { 姓: "John", 名: "Smith", 海外: true }), 大会: 組合せ大会("071"), あと: CBデッキ("071", false) });
+
+// 054: 大会デッキ登録編集のページのレイアウトに、ブロック「デッキ登録 インポート方法」が置かれていない状態にする（共有のレイアウト。書き換える前の並びを控え、ケースの終わりに戻す）
+defineCaseSeed("S-F06-16-ARENABLOCK-054", "054", {
+  大会: 二つの大会("054"),
+  あと: async ({ browser, seedId }) => {
+    const レイアウト = await 管理画面(browser, (page) => ページのレイアウト(page, アリーナのページ名));
+    await 共有のレイアウトを書き換える(browser, レイアウト, ブロックを外した並び, seedId, (m) => reportSeedIssue(seedId, m), registerRestore);
+    reportSeedIssue(seedId, `ページ「${アリーナのページ名}」のPCのレイアウト「${レイアウト.名前}」（ID ${レイアウト.id}）で、ブロック「デッキ登録 インポート方法」が置かれていない状態にした（置かれていたときは未使用へ移した。ケースの終わりに控えた並びへ戻す）。管理者 F0616-054-admin は新しく作らず、全権限の管理者（SETUP_ADMIN）で代える`);
+  },
+});
