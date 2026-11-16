@@ -18,12 +18,32 @@ import { test, expect, Browser, Page } from "@playwright/test";
 import { CaseRow, getCase, getSeed, seedIdsOf, stepsOf } from "./catalog";
 import { markedIn } from "./run_marker";
 import { Notes } from "./notes";
-import { buildSeeds, destructiveSeeds, seedIssues } from "./seeds";
+import { buildSeeds, destructiveSeeds, seedIssues, sharedSettingSeeds } from "./seeds";
+import nodeFs from "node:fs";
+import nodePath from "node:path";
+
+// 手元だけ（栗野・git に入れない）: config/solo_cases.tsv のケース（共有の設定を書き換える・全体を数える）は共有環境で流さない
+let soloMap: Map<string, string> | undefined;
+function soloReason(testId: string): string {
+  if (!soloMap) {
+    soloMap = new Map();
+    const f = nodePath.resolve(__dirname, "..", "config", "solo_cases.tsv");
+    if (nodeFs.existsSync(f)) for (const line of nodeFs.readFileSync(f, "utf8").split("\n")) {
+      const [id, why] = line.split("\t");
+      if (id && !id.startsWith("#")) soloMap.set(id.trim(), (why || "").trim());
+    }
+  }
+  const fid = testId.replace(/^IT-/, "").replace(/-\d{3}$/, "");
+  return soloMap.get(testId) ?? soloMap.get(fid) ?? "";
+}
 import * as dbm from "./db";
 import { assertRunnable, ENV_NAME, SHARED_ENV } from "../config/env";
+import { beginCase, runRestores, STOP_FILE } from "./shared_restore";
+import fs from "node:fs";
 import { hideDebugToolbar } from "./session";
 import { EVIDENCE_PREFIX, EvidenceCamera, scene } from "./evidence";
 import { Check, startRecording, stopRecording } from "./evidence_expect";
+import { CSVの枠を外す } from "./evidence_other";
 
 /** spec はこの expect を使う（Playwright の expect と同じ。期待結果の確かめでは、期待と実際の状態を記録する） */
 export { expect } from "./evidence_expect";
@@ -64,6 +84,14 @@ export function caseTest(testId: string, body: CaseBody): void {
     test.skip(withDb && !dbm.available, `E2E_ENV=${ENV_NAME} はDB確認の接続先が無いので、「ブラウザ+DB確認」のケースは実行しない`);
     const destructive = SHARED_ENV ? destructiveSeeds(seedIdsOf(c)) : [];
     test.skip(destructive.length > 0, `E2E_ENV=${ENV_NAME} は複数人が使う環境。データを消すシード（${destructive.join("、")}）を使うケースは実行しない`);
+    const allowShared = process.env.E2E_ALLOW_SHARED === "1"; // 共有の書き換えを1本だけで流す回（tools/run_shared_solo.sh）だけ
+    test.skip(allowShared && fs.existsSync(STOP_FILE), `共有の設定を元に戻せなかった記録がある（${STOP_FILE}）。確かめて消すまで共有の書き換えは流さない`);
+    const soloWhy = SHARED_ENV && !allowShared ? soloReason(c.テストID) : "";
+    test.skip(!!soloWhy, `E2E_ENV=${ENV_NAME} は複数人が使う環境。共有のデータを書き換える・全体を数えるケース（config/solo_cases.tsv: ${soloWhy}）は実行しない`);
+    const sharedSetting = SHARED_ENV && !allowShared ? sharedSettingSeeds(seedIdsOf(c)) : [];
+    test.skip(sharedSetting.length > 0, `E2E_ENV=${ENV_NAME} は複数人が使う環境。共有の設定を書き換えるシード（${sharedSetting.join("、")}）を使うケースは実行しない`);
+    beginCase(c.テストID);
+    try {
     await hideDebugToolbar(page.context());
     const notes = new Notes();
     let markedForEvidence: [string, string][] = [];
@@ -127,6 +155,7 @@ export function caseTest(testId: string, body: CaseBody): void {
           // 手順の中で控えた呼び名もエビデンスに出るよう、控えた番号を添え直す（報告は最後に添えたものを読む）
           await test.info().attach(`${EVIDENCE_PREFIX}控えた番号`, { body: JSON.stringify([...notes.entries(), ...markedForEvidence]), contentType: "application/json" }).catch(() => {});
           await camera.shoot(scene.expected);
+          await CSVの枠を外す(page); // 期待結果の画像を撮ったら、CSVの内容を載せた枠を外す
         }
         checked += 1;
       },
@@ -147,5 +176,10 @@ export function caseTest(testId: string, body: CaseBody): void {
     await body(ctx);
     expect(done.size, `${testId}: 正本の手順 ${steps.length} 個のうち ${done.size} 個しか実行していない`).toBe(steps.length);
     expect(checked, `${testId}: 期待結果を確かめていない`).toBeGreaterThan(0);
+    } finally {
+      // 共有の設定・共有のデータを書き換えたら、成否によらず元に戻す（lib/shared_restore.ts）
+      const notRestored = await runRestores();
+      if (notRestored.length) throw new Error(`共有の設定を元に戻せなかった: ${notRestored.join("、")}`);
+    }
   });
 }
