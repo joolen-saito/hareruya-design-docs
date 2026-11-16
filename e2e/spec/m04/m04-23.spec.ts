@@ -125,9 +125,11 @@ caseTest("IT-M04-23-006", async ({ page, step, expected }) => {
   await step(1, () => modal.open());
   await step(2, () => modal.chooseStore(m.A.店名));
   await step(3, () => modal.chooseMembers([承認一郎]));
-  await step(4, () => modal.chooseDepartment(m.承認部));
+  await step(4, async () => { await modal.chooseDepartment(m.承認部); await page.waitForTimeout(1000); /* 画面のスクリプトが選択肢を差し替えるのを待つ */ });
   await expected(async () => {
+    await modal.memberListReopen();
     const options = await modal.memberChoices();
+    note(`所属「${m.承認部}」に変更した後の承認通知先（メンバー選択）の選択肢の状態: ${(await modal.memberChoicesDetail()).map((o) => `${o.名前}（所属属性「${o.所属}」・${o.選べる ? "選べる" : "選べない"}・${o.選択 ? "選択済み" : "未選択"}）`).join("、") || "選択肢なし"}`);
     const selectable = options.filter((o) => o.選べる).map((o) => o.名前);
     expect.soft(options.filter((o) => o.選択).map((o) => o.名前), "承認一郎の選択が保持されている").toContain(承認一郎);
     expect.soft(selectable, "メンバー選択の選べる選択肢に承認部の承認次郎がある").toContain(承認次郎);

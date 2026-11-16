@@ -199,6 +199,7 @@ defineSeed("S-M04-23-MASTER", async ({ browser, seed, notes }) => {
         所属店舗ID: a, 所属, デフォルト検索表示店舗ID: a, 編集可能店舗ID: editable,
       }));
     }
+    issue(`承認一郎の所属は「${depts[0]}」（在庫部の読み替え）、承認次郎の所属は「${depts[1]}」（承認部の読み替え）。メンバー編集画面で読み戻して、登録した所属のとおりであることを確かめた（ids: ${ids.slice(0, 2).join("・")}）`);
     // ⑦ 在庫区分1・2はシステムに固定で用意されている。在庫変更CSV登録の在庫区分の選択肢で確かめる
     expect(await stockChangeCsvZoneLabels(page), "在庫変更CSV登録の在庫区分の選択肢").toEqual(["EC-CUBE", "スマレジ"]);
     notes.set("〔店舗ID-M0423-共有A〕", a);
