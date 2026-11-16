@@ -81,12 +81,17 @@ caseTest("IT-M14-10-024", async ({ page, notes, step, expected }) => {
     const list = new FormatListPage(page);
     await list.open();
     管理 = (await list.行のフォーマットID()).filter((id) => [A, B, C].includes(id));
+    // 3件の行が見える位置まで送り、画像でも3件を示す（期待結果の枠は、この3件のフォーマット名に付く）
+    for (const id of [A, B, C]) await expect.soft(list.フォーマット名リンク(id), `管理画面のフォーマット一覧に ID ${id} の行がある`).toBeVisible();
+    await list.フォーマット名リンク(B).scrollIntoViewIfNeeded();
   });
   await step(4, async () => {
     await new DeckTopPage(page).開く();
     const m = new DeckSearchModal(page);
     await m.開く();
     公開 = (await m.フォーマットの選択肢()).filter((n) => 名前.includes(n));
+    for (const n of 名前) { await expect.soft(m.フォーマットの選択肢のラベル(n), `フロントのフォーマットの選択肢に「${n}」がある`).toBeVisible(); }
+    await m.フォーマットの選択肢のラベル(名前[1]).scrollIntoViewIfNeeded();
     note("フロントのフォーマット一覧は、デッキ検索TOPの「詳細検索」で開くデッキ詳細検索のフォーマットの選択肢として読んだ（公開側にフォーマットだけを並べる画面は無い）");
   });
   await expected(async () => {
