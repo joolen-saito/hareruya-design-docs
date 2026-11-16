@@ -30,6 +30,7 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
 import { findTenantId } from "../pages/admin/tenant";
+import { 元からある店舗 } from "../lib/store_create_ban";
 import { 読み替えの文, 店舗で表す, 試験支店, 店名を読む, 支店URLを読む } from "../lib/store_pick";
 import { 店舗の画像と値をケースの間だけ設定する } from "../pages/admin/store_setting_restore";
 export type { 試験支店 };
@@ -47,6 +48,15 @@ export const FIXTURES = path.resolve(__dirname, "../fixtures/f02-03");
 export const 支店A = 店舗で表す("2");
 export const 支店B = 店舗で表す("3");
 export const 支店B056 = 店舗で表す("4");
+/** 元からある支店のうち、支店URL・郵便番号・住所・電話番号・営業時間がすべて登録されている最初の店舗（除くの店舗IDは選ばない）。読むだけ */
+export function 登録のそろった支店(除く: string[]): 試験支店 | undefined {
+  for (const t of 元からある店舗) {
+    if (t.本店 || !t.公開 || !t.開店 || 除く.includes(t.id)) continue;
+    const s = 店舗で表す(t.id);
+    try { if (s.支店URL && s.郵便番号 && s.都道府県 && s.住所1 && s.電話番号 && s.営業時間) return s; } catch { /* 未登録の項目がある店舗は選ばない */ }
+  }
+  return undefined;
+}
 /** 空白を除いて比べる（画面は改行・空白を整えて出すことがある） */
 export const 空白なし = (t: string): string => t.replace(/\s+/g, "");
 
