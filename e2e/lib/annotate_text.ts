@@ -209,6 +209,8 @@ export function negateStatement(core: string): string | undefined {
 /** 「〜の数」「〜の件数」の名詞から、数えたもの（「〜」）を取り出す。数の名詞でなければ undefined */
 function countBase(core: string): string | undefined {
   const m = core.match(/^(.+?)の?(件数|個数|数)$/);
+  // 「分割数」「結合数」「在庫数」「人数」など、数量（いくつか）を表す語は、件数ではない（「分割が999999999件」と書かない）。「の件数」「の個数」と書いたものは件数
+  if (m && m[2] === "数" && !/の数$/.test(core) && /(分割|結合|在庫|人|枚|増減|販売|購入|使用|付与)$/.test(m[1])) return undefined;
   return m && m[1].length >= 2 ? m[1] : undefined;
 }
 

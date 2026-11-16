@@ -597,14 +597,18 @@ caseTest("IT-M15-06-049", async ({ page, step, expected, capture }) => {
   await step(5, async () => { await 選んで送る(s, "new-qm001.csv", undefined, capture); note(アップロードの注記); });
   await step(6, async () => { await 店頭で検索(page, 選手); note(クリアの注記); });
   await expected(async () => {
-    const rows = (await r.行()).filter((x) => x.プレイヤー === 選手);
-    expect(rows.length, `一覧のプレイヤー「${選手}」の行の数`).toBe(1);
-    expect.soft(rows[0].アーキタイプ, "アーキタイプ").toBe(`${QM("001", "型")}/${QM("001", "Type")}`);
-    expect.soft(rows[0].大会名, "大会名").toBe("QM1506-001-大会");
-    expect.soft(rows[0].成績, "成績").toBe("QM1506-001-成績");
-    expect.soft(rows[0].参加人数, "参加人数").toBe("16");
-    expect.soft(rows[0].開催日, "開催日").toBe("2025/03/10");
-    expect.soft(rows[0].非公開の印, "デッキリストが非公開であることを示す印").toBe(true);
+    // 一覧の行（画面）の値を、行の要素そのものを確かめて赤枠で示す（「DB で確認」と読まれないよう、値でなく要素で確かめる）
+    const 行 = r.一覧の項目.filter({ has: page.locator(".deckSearch-searchResult__item__playerName__td", { hasText: 選手 }) });
+    await expect(行, `一覧のプレイヤー「${選手}」の行の数`).toHaveCount(1);
+    // アーキタイプの欄は、一覧では長い名前が「…」で省略されて画像に読めない。撮る画面だけ、省略せず全文を出す（値は変えない）
+    await page.addStyleTag({ content: ".deckSearch-searchResult__item__deckName{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;max-width:none!important;-webkit-line-clamp:unset!important;display:block!important}" });
+    note("一覧のアーキタイプの欄は長い名前が省略表示になるため、画像では省略せず全文が読めるよう、撮る画面にだけ表示の指定を足した（値は変えていない）");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__deckName"), "アーキタイプ").toHaveText(`${QM("001", "型")}/${QM("001", "Type")}`);
+    await expect.soft(行.locator(".deckSearch-searchResult__item__tournamentName__td"), "大会名").toHaveText("QM1506-001-大会");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__result__td"), "成績").toHaveText("QM1506-001-成績");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__playerNumber__td"), "参加人数").toHaveText("16");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__tournamentDate__td"), "開催日").toHaveText("2025/03/10");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__link.private"), "デッキリストが非公開であることを示す印").toHaveCount(1);
   });
 });
 

@@ -12,7 +12,7 @@
 import { test } from "@playwright/test";
 import { CaseBody, caseTest, CaseCtx, expect } from "../../lib/case";
 import * as db from "../../db/f08_05";
-import { 会員の査定申込みの数 } from "../../db/f08_02";
+import { メールの会員の保存された登録番号, 会員の査定申込みの数 } from "../../db/f08_02";
 import { StoreEntryPage } from "../../pages/front/f08_store_url";
 import { MemberApplyPage } from "../../pages/front/f08_05_apply";
 import { OtcApplyPage, 申込入力, 申込者 } from "../../pages/front/f08_05_confirm";
@@ -701,6 +701,8 @@ function 会員の登録番号を確かめる(seedId: string, 答え: "はい" |
       expect.soft(v!.登録番号を入力できる, `適格請求書発行事業者登録番号の欄（${答え === "はい" ? "入力できる" : "入力できない"}）`).toBe(答え === "はい");
       期待(v!);
     });
+    // 前提（会員に登録番号が保存されている）が成り立っていたかを、DBの参照で残す（成り立たないまま「反映されない」を合格にしないため）
+    try { note(`DBの参照: 会員（${m.メール}）のネット買取に保存された登録番号 ${JSON.stringify(メールの会員の保存された登録番号(m.メール).map((x) => x.登録番号))}`); } catch { /* DBを参照できない環境 */ }
     note(`${会員の注記(m.メール)}。「入力対象として表示される／されない」は、登録番号の欄に入力できる／できないこととして確かめた（画面は欄を出したまま入力できなくする作り）`);
   };
 }
