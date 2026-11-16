@@ -52,7 +52,10 @@ function SALE(n: string, 出る: string[], 出ない: string[]): CaseBody {
     });
     await expected(async () => {
       if (出る.length) expect.soft(区画, "SALE中の商品の区画の数（1つ）").toBe(1);
-      for (const name of 出る) expect.soft(表示[name] > 0, `「${name}」の表示`).toBe(true);
+      for (const name of 出る) {
+        expect.soft(表示[name] > 0, `「${name}」の表示`).toBe(true);
+        await expect.soft(top.SALE中の商品(rc(name)).first(), `「${name}」の商品カード（SALE中の商品に表示）`).toBeVisible();
+      }
       for (const name of 出ない) expect.soft(表示[name], `「${name}」の表示数`).toBe(0);
     });
   };

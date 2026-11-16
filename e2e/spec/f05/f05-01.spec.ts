@@ -40,17 +40,20 @@ caseTest("IT-F05-01-001", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
   const purchase = new PurchaseTopPage(page);
   note("事前準備の支店は、手元に既にある公開の支店「トーナメントセンター 大阪」（支店URL osaka）を使った（正本は支店を定めない）");
+  // 設計 0301 支店ECTOP No.5「お取り寄せサービス & 高額買取はこちら」の高額買取側は、画面では「買取をご希望の方はこちら 高価買取サービス」のバナー（ネット買取トップへのリンク）
+  const 買取バナー = () => page.locator("a.p-hareruya-branch-top__item-banners-link[href*='purchase']").filter({ has: page.locator("img") });
+  note("「高額買取はこちら」は、支店ECTOPの「買取をご希望の方はこちら 高価買取サービス」のバナー（ネット買取トップへのリンク）と読んだ");
   let 数 = 0;
   await step(1, async () => {
     expect(await top.open("osaka"), "支店ECTOPの応答").toBeLessThan(400);
     await top.開いている();
-    await top.link("高額買取はこちら").first().waitFor({ state: "attached", timeout: 15_000 }).catch(() => undefined); // 読み込みの途中で数えて「無い」と誤らない
-    数 = await top.link("高額買取はこちら").count();
+    await 買取バナー().first().waitFor({ state: "attached", timeout: 15_000 }).catch(() => undefined); // 読み込みの途中で数えて「無い」と誤らない
+    数 = await 買取バナー().count();
   });
   await step(2, async () => {
     // リンクが無いときは押せない。押す操作で待ち続けて時間切れ（未判定）にせず、押さずに期待結果の確かめへ進み、ネット買取トップページへ移っていないことで不合格にする
-    if (数 === 0) note("支店ECTOPに「高額買取はこちら」のリンクが無い（リンクが無いので押さずに、移った先の確かめへ進んだ）");
-    else await purchase.押して移る(top.link("高額買取はこちら").first());
+    if (数 === 0) note("支店ECTOPに買取のバナーが無い（リンクが無いので押さずに、移った先の確かめへ進んだ）");
+    else await purchase.押して移る(買取バナー().first());
   });
   await expected(async () => {
     const u = new URL(page.url());

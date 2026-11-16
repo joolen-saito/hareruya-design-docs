@@ -88,7 +88,7 @@ caseTest("IT-F02-01-025", async ({ page, step, expected }) => {
 
 caseTest("IT-F02-01-027", async ({ page, step, expected }) => {
   const n = new MainNavPage(page);
-  note("送料無料条件（金額）は共有の設定なので書き換えていない。シードがいまの値（10,000円）を確かめている");
+  note("送料無料条件（金額）は共有の設定。シード（S-F02-01-SHOP-CONFIG）がシード表どおり10,000円にした（いまの値が10,000円ならそのまま、違えば元の値を控えて10,000円にし、ケースの終わりに元の値へ戻す。どちらだったかはシードの注記に出る）");
   await ログインしておく(page, "027");
   let 文 = "";
   await step(1, async () => { await n.ECTOPを開く("ja"); });
@@ -104,7 +104,7 @@ caseTest("IT-F02-01-027", async ({ page, step, expected }) => {
 
 caseTest("IT-F02-01-028", async ({ page, step, expected }) => {
   const n = new MainNavPage(page);
-  note("送料無料条件（金額）は共有の設定なので書き換えていない。シードがいまの値（10,000円）を確かめている");
+  note("送料無料条件（金額）は共有の設定。シード（S-F02-01-SHOP-CONFIG）がシード表どおり10,000円にした（いまの値が10,000円ならそのまま、違えば元の値を控えて10,000円にし、ケースの終わりに元の値へ戻す。どちらだったかはシードの注記に出る）");
   await ログインしておく(page, "028");
   let 一覧が出た = false;
   await step(1, async () => { await n.ECTOPを開く("ja"); });

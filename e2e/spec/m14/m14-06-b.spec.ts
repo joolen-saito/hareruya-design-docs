@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
+import { query } from "../../lib/db";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { 画像のデッドリンク, カード名英の詳細IDs, 日本語 } from "../../db/m14_07";
 import { 略称のカードセットID } from "../../db/m14_06_cardset";
@@ -22,6 +23,23 @@ import { カード名 } from "../../seeds/m14-07";
 import { 六十件の英名 } from "../../seeds/m14-06-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+/**
+ * 一覧の行のセット英名が、セット英名の昇順（アプリの並び＝DB の名前の列の昇順。日本語など英字以外の名前の位置は DB の照合順序で決まる）に並んでいるか。
+ * 全カードセットの英名をDBの昇順で読み、各行の英名の順位が上から下へ減らない（同じ英名は同順位）ことで確かめる。順序に反する行の組を返す（空なら昇順）
+ */
+function 昇順でない行(英名: string[]): string[] {
+  const 順 = query("select name_en from mtb_cardset order by name_en asc", []).map((r) => String(r.name_en));
+  const 順位 = new Map<string, number>();
+  順.forEach((n, i) => { if (!順位.has(n)) 順位.set(n, i); });
+  const bad: string[] = [];
+  for (let i = 1; i < 英名.length; i++) {
+    const a = 順位.get(英名[i - 1]); const b = 順位.get(英名[i]);
+    if (a === undefined || b === undefined) bad.push(`${英名[i - 1]} → ${英名[i]}（DBに無い英名）`);
+    else if (a > b) bad.push(`${英名[i - 1]} → ${英名[i]}`);
+  }
+  return bad;
+}
 
 // ---------------------------------------------------------------------------
 // 表示条件の保持
@@ -55,7 +73,7 @@ caseTest("IT-M14-06-004", async ({ page, step, expected }) => {
 caseTest("IT-M14-06-013", async ({ page, step, expected }) => {
   await loginAdmin(page, M1406_ADMIN);
   const L = new CardsetListPage(page);
-  const r = { ページ: 0, 件数: "", 並び順: "", 行: 0, 総数: 0 };
+  const r = { ページ: 0, 件数: "", 並び順: "", 行: 0, 総数: 0, 英名: [] as string[] };
   await step(1, async () => { await L.open(); });
   await step(2, async () => { note(件数の注記); await L.件数を選ぶ(50); });
   await step(3, async () => { await L.並び順を選ぶ("セット英名（昇順）"); });
@@ -66,6 +84,7 @@ caseTest("IT-M14-06-013", async ({ page, step, expected }) => {
     r.並び順 = await 選ばれている表示(page, "並び順");
     r.行 = await L.行すべて.count();
     r.総数 = await L.総ページ数();
+    r.英名 = await 行のセット英名(page);
   });
   await expected(async () => {
     expect.soft(r.ページ, "表示されているページ").toBe(2);
@@ -74,13 +93,14 @@ caseTest("IT-M14-06-013", async ({ page, step, expected }) => {
     // 2ページ目の行数は、最後のページでなければ50件、最後のページなら1〜50件（50件表示の条件で一覧が出ている）
     if (r.総数 > 2) expect.soft(r.行, "2ページ目の行数（表示件数50件。最後のページではない）").toBe(50);
     else { expect.soft(r.行, "2ページ目の行数（最後のページ。1件以上）").toBeGreaterThan(0); expect.soft(r.行, "2ページ目の行数（最後のページ。50件以下）").toBeLessThanOrEqual(50); }
+    expect.soft(昇順でない行(r.英名), "2ページ目の行のセット英名が昇順に並んでいない箇所（なし）").toEqual([]);
   });
 });
 
 caseTest("IT-M14-06-014", async ({ page, step, expected }) => {
   await loginAdmin(page, M1406_ADMIN);
   const L = new CardsetListPage(page);
-  const r = { 応答: 0, 一覧: false, エラー: [] as string[], 件数: "", 並び順: "", 行: 0 };
+  const r = { 応答: 0, 一覧: false, エラー: [] as string[], 件数: "", 並び順: "", 行: 0, 英名: [] as string[] };
   await step(1, async () => { await L.open(); });
   await step(2, async () => { note(件数の注記); await L.件数を選ぶ(50); await L.並び順を選ぶ("セット英名（昇順）"); });
   await step(3, async () => {
@@ -92,6 +112,7 @@ caseTest("IT-M14-06-014", async ({ page, step, expected }) => {
     r.件数 = await 選ばれている表示(page, "表示件数");
     r.並び順 = await 選ばれている表示(page, "並び順");
     r.行 = await L.行すべて.count();
+    r.英名 = await 行のセット英名(page);
   });
   await expected(async () => {
     expect.soft(r.応答, "画面の応答（検証エラーの画面ではない）").toBe(200);
@@ -100,6 +121,7 @@ caseTest("IT-M14-06-014", async ({ page, step, expected }) => {
     expect.soft(r.件数, "表示件数（直前の50件）").toBe("50件");
     expect.soft(r.並び順, "並び順（直前のセット英名（昇順））").toBe("セット英名（昇順）");
     expect.soft(r.行, "一覧の行数（表示件数50件）").toBe(50);
+    expect.soft(昇順でない行(r.英名), "行のセット英名が昇順に並んでいない箇所（なし）").toEqual([]);
   });
 });
 
