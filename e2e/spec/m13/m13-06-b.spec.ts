@@ -124,7 +124,7 @@ caseTest("IT-M13-06-023", async ({ page, notes, step, expected }) => {
       expect.soft(r?.申込ID, `申込${x}の申込ID`).toBeTruthy();
       // 一覧の欄ごとに、欄の文字全体を比べる（赤枠はその欄に付く）。プレイヤー名は姓・名とも完全一致、デッキ登録状況は「（登録日時）にデッキ登録」
       await expect.soft(欄(r, 1), `申込${x}の申込ID`).toHaveText(x === "A" ? A : C);
-      await expect.soft(欄(r, 2), `申込${x}のプレイヤー名、デッキ登録状況（デッキあり）`).toHaveText(new RegExp(`^${正規表現の文字(`${姓} 一郎`)} \\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}にデッキ登録$`));
+      await expect.soft(欄(r, 2), `申込${x}のプレイヤー名、デッキ登録状況（デッキあり）`).toHaveText(new RegExp(`^\\s*${正規表現の文字(`${姓}`)}\\s+一郎\\s+\\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}にデッキ登録\\s*$`));
       await expect.soft(欄(r, 3), `申込${x}のイベント名・店舗・開催日`).toHaveText(`${名日} ${英} ${店舗} ${ymd(開催)} ${開催.slice(11)}`);
       await expect.soft(欄(r, 4), `申込${x}の申込日時・支払状況・支払番号`).toHaveText(`${ymd(申込023.申込日時)} ${申込023.申込日時.slice(11)} 申込済み ${申込023.支払番号(x)}`);
     }

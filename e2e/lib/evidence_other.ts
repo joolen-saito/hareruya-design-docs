@@ -356,9 +356,9 @@ export async function DBで読み取った値を撮る(p: Page, 照会: string, 
  * アプリの画面ではない（試験がページから読み取った値）ことを枠の見出しに明記する。画面の他の要素・値は変えない。
  * 撮れても撮れなくても合否は変えない。
  */
-export async function ページから読み取った値を撮る(p: Page, 見出し: string, 行: string[][], 場面: string): Promise<void> {
+export async function ページから読み取った値を撮る(p: Page, 見出し: string, 行: string[][], 場面: string, 挿入先?: string): Promise<void> {
   if (MODE === "off" || p.isClosed()) return;
-  const ok = await p.evaluate(({ 見出し, 行 }) => {
+  const ok = await p.evaluate(({ 見出し, 行, 挿入先 }) => {
     const box = document.createElement("div");
     box.id = "e2e-page-note";
     box.setAttribute("style", "all:initial;display:block;margin:8px;padding:8px 12px;border:3px solid #c00;background:#fff;color:#000;font:13px/1.5 sans-serif;overflow:auto;position:relative;z-index:2147483647;");
@@ -379,10 +379,12 @@ export async function ページから読み取った値を撮る(p: Page, 見出
       t.appendChild(tr);
     });
     box.appendChild(t);
-    document.body.insertBefore(box, document.body.firstChild);
-    window.scrollTo(0, 0);
+    // 挿入先（CSSセレクタ）が指定され見つかれば、その直前に置いて枠ごと見える位置へ動かす。無ければ従来どおり画面の先頭
+    const at = 挿入先 ? document.querySelector(挿入先) : null;
+    if (at && at.parentNode) { at.parentNode.insertBefore(box, at); box.scrollIntoView({ block: "start" }); }
+    else { document.body.insertBefore(box, document.body.firstChild); window.scrollTo(0, 0); }
     return true;
-  }, { 見出し, 行 }).catch(() => false);
+  }, { 見出し, 行, 挿入先 }).catch(() => false);
   if (!ok) return;
   try {
     await 別のブラウザの画面を撮る(p, 場面);

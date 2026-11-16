@@ -355,10 +355,9 @@ caseTest("IT-M13-07-014", async ({ page, browser, notes, step, expected, capture
     await step(5, async () => { await A.開く(); await capture("ブラウザAのマイイベント・デッキ登録（更新後）"); });
     await expected(async () => {
       expect.soft(前の件数, `手順1の一覧のイベント名「${名}」のカードの数`).toBe(1);
-      note(`手順1の一覧の開催日時の表示: 「${前の日時}」（日時の値で比べた）`);
-      const mm = /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})$/.exec(前の日時);
-      const 値 = mm ? `${mm[1]}年${Number(mm[2])}月${Number(mm[3])}日${mm[4].padStart(2, "0")}時${mm[5]}分` : 前の日時;
-      expect.soft(値, "手順1の一覧の開催日時").toBe("2030年10月23日10時00分");
+      note(`手順1の一覧の開催日時の表示: 「${前の日時}」（画面の文字そのままを比べた）`);
+      // 画面の文字をそのまま、正本・設計（0306）の形「2030年10月23日10時00分」と比べる（形が違えば不合格）
+      expect.soft(前の日時, "手順1の一覧の開催日時").toBe("2030年10月23日10時00分");
       await expect.soft(イベントのカード(page, 名), `手順5の一覧のイベント名「${名}」のカード`).toHaveCount(0);
       await expect.soft(ゼロ件案内(page).first(), "手順5の一覧に「予約済みの大会はありません。」と表示される").toHaveText("予約済みの大会はありません。");
     });
