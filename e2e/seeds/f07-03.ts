@@ -31,6 +31,11 @@ import { デッキ登録締切を直す, 会員を作る, 申込登録で選手�
 import { frontLogin } from "../pages/admin/m04_19_order_shortage";
 import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
 import { EventDetailPage } from "../pages/front/f07_03_event_detail";
+import { 大会と日程の作成更新日時を書く, 日程の受付期間を書く } from "../db/f07_03_x";
+import { RUN_MARK } from "../lib/run_marker";
+import { registerRestore } from "../lib/shared_restore";
+import { ファイルがあるか, ファイルを上げる, ファイルを消す } from "../pages/admin/f01_02_layout";
+import { imageFile } from "../pages/admin/f03_06_products";
 
 /** この実行で作った会員（ケースがログインに使う）。キーはシード番号（例: 050） */
 export const 会員一覧 = new Map<string, Omit<試験会員, "会員ID">>();
@@ -205,3 +210,72 @@ defineCBSeed("S-F07-03-CBDECK-065", { n: "065", 会員: true, オンライン受
 defineCBSeed("S-F07-03-CBPRE-066", { n: "066", オンライン受付: 期間内 });
 defineCBSeed("S-F07-03-CBPRE-067", { n: "067", オンライン受付: 期間外 });
 defineCBSeed("S-F07-03-CBPRE-068", { n: "068" });
+
+
+// =====================================================================================================
+// 2026-11-16 追加（見送っていた 003・010・011・017・037・046 のシード）
+// - 受付開始・受付終了、作成日時・更新日時は、シード表のとおり、画面で作った大会（実行の印つきの名前）の行だけを DB で書く（db/f07_03_x.ts）。
+// - 試験画像（f07-03-prize-010.jpg など）は、中身が正本で決まらないので、小さな単色の画像をファイル管理に上げる。名前には実行の印を付け、
+//   ケースの終わりにファイル管理から消す（共有のファイル置き場に残さない）。
+// =====================================================================================================
+
+const 日時 = (s: string): string => `${s}:00+09`;
+
+defineSeed("S-F07-03-CASE-003", { needs: [REF] }, async (ctx) => {
+  const 名 = rc("F07-03基本大会-003");
+  const r = await 大会を作る(ctx, "003", { イベント名日: 名, 定員: "12", 参加費: "1000", ルール適用度: "初心者向け", 日程: 受付なしの日程("2026-10-10 09:00", "12") });
+  日程の受付期間を書く(ctx.seed.シードID, r.日程ID, 名, { 開始: 日時("2026-10-01 00:00"), 終了: 日時("2026-10-09 23:59") });
+  reportSeedIssue(ctx.seed.シードID, "受付開始 2026-10-01 00:00・受付終了 2026-10-09 23:59 は、シード表のとおり DB で、この大会の日程の行だけに書いた");
+});
+
+defineSeed("S-F07-03-CASE-017", { needs: [REF] }, async (ctx) => {
+  const 名 = rc("F07-03受付終了未設定大会-017");
+  const r = await 大会を作る(ctx, "017", { イベント名日: 名, 日程: 受付なしの日程() });
+  日程の受付期間を書く(ctx.seed.シードID, r.日程ID, 名, { 開始: 日時("2026-10-01 00:00"), 終了: null });
+  reportSeedIssue(ctx.seed.シードID, "受付開始 2026-10-01 00:00（受付終了は未設定）は、シード表のとおり DB で、この大会の日程の行だけに書いた");
+});
+
+defineSeed("S-F07-03-ENDONLY-046", { needs: [REF] }, async (ctx) => {
+  const 名 = rc("F0703-046-受付開始未設定大会");
+  const r = await 大会を作る(ctx, "046", { イベント名日: 名, 日程: 受付なしの日程() });
+  日程の受付期間を書く(ctx.seed.シードID, r.日程ID, 名, { 開始: null, 終了: 日時("2026-10-09 23:59") });
+  reportSeedIssue(ctx.seed.シードID, "受付終了 2026-10-09 23:59（受付開始は未設定）は、シード表のとおり DB で、この大会の日程の行だけに書いた");
+});
+
+defineSeed("S-F07-03-CASE-037", { needs: [REF] }, async (ctx) => {
+  const 名 = rc("F07-03基本大会-037");
+  const r = await 大会を作る(ctx, "037", { イベント名日: 名, 日程: 受付なしの日程() });
+  大会と日程の作成更新日時を書く(ctx.seed.シードID, r.イベントID, r.日程ID, 名, 日時("2026-09-01 09:00"), 日時("2026-09-01 10:00"));
+  reportSeedIssue(ctx.seed.シードID, "大会と日程の作成日時 2026-09-01 09:00・更新日時 10:00 は、シード表のとおり DB で、この大会と日程の行だけに書いた。申込・デッキは登録していない");
+});
+
+/** 試験画像をファイル管理に上げ（名前に実行の印）、ケースの終わりに消すことを登録して、公開側のパスを返す */
+async function 試験画像を上げる(ctx: SeedCtx, 正本の名前: string): Promise<string> {
+  const 名前 = 正本の名前.replace(/\.jpg$/, `-${RUN_MARK.toLowerCase()}.jpg`);
+  const issue = (m: string) => reportSeedIssue(ctx.seed.シードID, m);
+  registerRestore(`E2E がファイル管理に上げた試験画像「${名前}」`, { ファイル名: 名前 },
+    async () => { await withAdminSession(ctx.browser, SETUP_ADMIN, (page) => ファイルを消す(page, 名前)); },
+    async () => withAdminSession(ctx.browser, SETUP_ADMIN, async (page) => !(await ファイルがあるか(page, 名前))));
+  const path = await withAdminSession(ctx.browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return ファイルを上げる(page, { name: 名前, mimeType: "image/jpeg", buffer: imageFile(名前).buffer }, ctx.seed.シードID, issue);
+  });
+  issue(`試験画像「${正本の名前}」は、中身が正本で決まらないので小さな単色の画像（中身は PNG）を「${名前}」（実行の印つき）でファイル管理に上げた。ケースの終わりに消す`);
+  return path;
+}
+
+defineSeed("S-F07-03-CASE-010", { needs: [REF] }, async (ctx) => {
+  const img = await 試験画像を上げる(ctx, "f07-03-prize-010.jpg");
+  await 大会を作る(ctx, "010", { イベント名日: rc("F07-03基本大会-010"), 賞品日: `<p>優勝賞品</p><img src="${img}" alt="賞品画像">`, 日程: 受付なしの日程() });
+});
+
+export const F0703_011の見出し = ["イベント概要", "参加方法", "注意事項"] as const;
+export const F0703_011の段落 = (i: number): string => `${F0703_011の見出し[i - 1]}の説明-011`;
+export const F0703_011の画像alt = (i: number): string => `${F0703_011の見出し[i - 1]}の画像-011`;
+defineSeed("S-F07-03-CASE-011", { needs: [REF] }, async (ctx) => {
+  const imgs: string[] = [];
+  for (const i of [1, 2, 3]) imgs.push(await 試験画像を上げる(ctx, `f07-03-free${i}-011.jpg`));
+  const area = (i: number) => ({ 項目名日: F0703_011の見出し[i - 1], 内容日: `<p>${F0703_011の段落(i)}</p><img src="${imgs[i - 1]}" alt="${F0703_011の画像alt(i)}">`, 初期表示は閉じる: false });
+  await 大会を作る(ctx, "011", { イベント名日: rc("F07-03基本大会-011"), フリー入力エリア: [area(1), area(2), area(3)], 日程: 受付なしの日程() });
+  reportSeedIssue(ctx.seed.シードID, `フリーエリア1〜3の段落の文は「${[1, 2, 3].map(F0703_011の段落).join("」「")}」、画像の代替文は「${[1, 2, 3].map(F0703_011の画像alt).join("」「")}」にした（シード表は段落の文と代替文を定めない）`);
+});

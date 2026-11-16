@@ -30,6 +30,17 @@ export class EventDetailPage {
     return res;
   }
 
+  /** イベント基本情報の欄（見出し → 値の文字。空白は1つにそろえる） */
+  async 基本情報(): Promise<Record<string, string>> {
+    return this.page.locator(".p-hareruya-event-detail__info .p-hareruya-event-detail__info-row").evaluateAll((rows) => Object.fromEntries(rows.map((r) => [
+      (r.querySelector(".p-hareruya-event-detail__info-label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      (r.querySelector(".p-hareruya-event-detail__info-value")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    ])));
+  }
+  /** 参加対象者層（ルール適用度）の札の文字 */
+  async 参加対象者層の札(): Promise<string[]> { return (await this.page.locator(".p-hareruya-event-detail__tags .p-hareruya-event-detail__tag-text").allInnerTexts()).map((t) => t.trim()); }
+  /** 賞品情報の欄（登録したHTMLが入る） */
+  get 賞品の欄(): Locator { return this.page.locator(".p-hareruya-event-detail__prize"); }
   get 本体(): Locator { return this.page.locator(".p-hareruya-event-detail"); }
   get イベント名(): Locator { return this.page.locator(".p-hareruya-event-detail h1").first(); }
   /** 表示している画面の言語（html の lang） */
