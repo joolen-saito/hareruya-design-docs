@@ -182,7 +182,7 @@ caseTest("IT-F02-01-043", async ({ page, step, expected }) => {
   先の注記();
 });
 
-caseTest("IT-F02-01-044", async ({ page, step, expected }) => {
+caseTest("IT-F02-01-044", async ({ page, step, expected, capture }) => {
   const n = new MainNavPage(page);
   const r: Record<string, 遷移> = {};
   const 名前 = ["利用規約", "スタッフ募集", "特定商取引法表示", "個人情報保護指針", "企業情報"];
@@ -191,6 +191,8 @@ caseTest("IT-F02-01-044", async ({ page, step, expected }) => {
     for (const [i, x] of 名前.entries()) {
       if (i > 0 && !r[名前[i - 1]].新しいタブ) { await n.ECTOPを開く("ja"); await n.フッタの欄まで移動する("会社情報"); }
       r[x] = await 押して遷移先を控える(n, x, n.フッタの欄のリンク("会社情報", x));
+      // 移り先の画面が画像に残るよう、個人情報保護指針を押した直後の画面も撮る（これまでは最後の「企業情報」の移り先しか残らなかった）
+      if (x === "個人情報保護指針" && !r[x].新しいタブ) await capture("個人情報保護指針の移り先の画面");
     }
   });
   await expected(async () => {

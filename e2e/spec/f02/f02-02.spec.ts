@@ -486,9 +486,13 @@ function 閉じるケース(閉じ方: "アイコン" | "閉じるボタン" | "
       else {
         const box = await n.カテゴリモーダル().boundingBox();
         const vp = ctx.page.viewportSize()!;
-        // モーダルの中身の外側（画面の端）を押す
-        const x = 3, y = Math.min(vp.height - 3, (box?.y ?? 0) + (box?.height ?? vp.height) - 3);
-        note(`枠外として、画面の座標 (${x}, ${Math.round(y)}) を押した（モーダルの範囲 ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}×${Math.round(box.height)}` : "読めない"}）`);
+        // モーダルの箱の外側（暗くなった背景）を押す。SP ではモーダルが画面の下から高さの95%を覆うので、箱の上の余白（暗くなったヘッダー部分）の真ん中を押す。
+        // 箱の内側（下端の3px上など）は枠外ではない（2026-11-16 検証で指摘）
+        const x = Math.round(vp.width / 2);
+        const 上の余白 = box ? box.y : 0;
+        const y = 上の余白 >= 8 ? Math.round(上の余白 / 2) : 2;
+        if (!box || 上の余白 < 8) note("モーダルの上に余白が無いため、画面の最上端を押した");
+        note(`枠外として、モーダルの箱の外（暗くなった背景）の画面の座標 (${x}, ${y}) を押した（モーダルの範囲 ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}×${Math.round(box.height)}` : "読めない"}）`);
         await ctx.page.mouse.click(x, y);
       }
       await ctx.page.waitForTimeout(800);
