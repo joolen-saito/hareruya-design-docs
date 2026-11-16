@@ -473,13 +473,19 @@ caseTest("IT-F03-02-076", async ({ page, notes, step, expected }) => {
 caseTest("IT-F03-02-131", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
   let shown: string[] = [];
+  let kept: string[] = [];
   await step(1, async () => { await 順に開く(d, notes, Array.from({ length: 18 }, (_, i) => i + 1)); });
   await step(2, async () => { await 順に開く(d, notes, [5]); });
-  await step(3, async () => { shown = await d.最近チェックした商品(); note(`最近チェックした商品の欄: ${JSON.stringify(shown)}`); });
+  await step(3, async () => {
+    shown = await d.最近チェックした商品();
+    kept = ((await 閲覧履歴のCookie(page.context()))?.value ?? "").split(",").filter(Boolean);
+    // 同じ画面の「最近チェックした商品」は、開く前の履歴から作られる（いまの商品を履歴へ足すのは表示のあと）。保存される並びは閲覧履歴（Cookie）で確かめる
+    note(`保存される並びは閲覧履歴のCookieの商品IDで確かめた（同じ画面の「最近チェックした商品」は開く前の履歴で作られるため）: ${JSON.stringify(kept)}／画面の欄: ${JSON.stringify(shown)}`);
+  });
   await expected(async () => {
-    const want = [5, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 4].map(履歴名);
-    expect.soft(shown, "最近チェックした商品の欄の並び（履歴商品05・18〜06・04の15件）").toEqual(want);
-    expect.soft(shown.filter((s) => s === 履歴名(5)).length, "「履歴商品05」の数").toBe(1);
+    const want = [5, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 4].map((n) => 履歴ID(notes, n));
+    expect.soft(kept, "閲覧履歴に保存された商品IDの並び（履歴商品05・18〜06・04の15件）").toEqual(want);
+    expect.soft(kept.filter((s) => s === 履歴ID(notes, 5)).length, "閲覧履歴の「履歴商品05」の数").toBe(1);
   });
 });
 

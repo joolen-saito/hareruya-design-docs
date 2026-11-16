@@ -48,6 +48,13 @@ async function 公開側を開く(page: Page, 言語: "ja" | "en", url: string):
   return r;
 }
 
+/**
+ * URL欄の「user_data/」の扱い（この機能の全ケースで同じ）: 登録画面のURL欄は左に「…/ja/user_data/」の前置きが出ている欄なので、正本・シード表の「user_data/…」は
+ * 前置きの右に続く部分だけを入れる読み替えをする（「user_data/」まで入れると公開アドレスが /ja/user_data/user_data/… になり、正本の期待のアドレスで開けない）。公開アドレスは正本どおり /ja/user_data/…
+ */
+const URL欄に入れる値 = (正本のURL: string): string => 正本のURL.replace(/^user_data\//, "");
+const URL欄の読み替えの注記 = (入れた: string) => note(`読み替え: URL欄は左に「…/ja/user_data/」の前置きが出ている欄なので、正本の「user_data/…」の前置きを除いた「${入れた}」を入れた（公開アドレスは正本どおり /ja/user_data/…。この機能の他のケースも同じ）`);
+
 async function ログインして(page: Page): Promise<ページ管理> {
   await loginAdmin(page, M0904_ADMIN);
   return new ページ管理(page);
@@ -269,6 +276,12 @@ caseTest("IT-M09-04-021", async ({ page, notes, step, expected }) => {
       expect.soft(開いた !== null, "新しいタブが開いた").toBe(true);
       const url = 開いた ? (開いた as Page).url() : "";
       expect.soft(本番名にする(url), "新しいタブのアドレス（手元の環境の名前を本番の名前に置き換えて比べる）").toBe(`${本番ホスト}/ja/${v.URL}`);
+      // 本番の名前に置き換えて比べるので、開いたタブのホストが公開側（フロント）のホストであることは別に確かめる（管理画面のホストではない）
+      let ホスト = "";
+      try { ホスト = new URL(url).host; } catch { /* 空のまま */ }
+      expect.soft(ホスト, "新しいタブのホスト（公開側のホスト）").toBe(new URL(BASE_URL).host);
+      const 本文 = 開いた ? (await (開いた as Page).locator("body").innerText().catch(() => "")).trim() : "";
+      expect.soft(本文.length, "新しいタブの画面に表示されている文字数（空でない）").toBeGreaterThan(0);
     });
   } finally { await (開いた as Page | null)?.close().catch(() => {}); }
 });
@@ -345,7 +358,7 @@ caseTest("IT-M09-04-025", async ({ page, step, expected }) => {
   const pa = await ログインして(page);
   let ja: 公開 | null = null; let en: 公開 | null = null;
   await step(1, async () => { await pa.新規画面を開く("ja"); });
-  await step(2, async () => { await pa.入力する({ ページ名: 名, URL: 場所, ファイル名: 場所, コード: "{% extends 'default_frame.twig' %}{% block main %}日英生成確認{% endblock %}" }); });
+  await step(2, async () => { URL欄の読み替えの注記(URL欄に入れる値(場所)); await pa.入力する({ ページ名: 名, URL: URL欄に入れる値(場所), ファイル名: 場所, コード: "{% extends 'default_frame.twig' %}{% block main %}日英生成確認{% endblock %}" }); });
   await step(3, async () => { const r = await pa.登録して結果を読む(); if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });
   await step(4, async () => { ja = await 公開側を開く(page, "ja", 場所); });
   await step(5, async () => { en = await 公開側を開く(page, "en", 場所); });
@@ -398,7 +411,7 @@ caseTest("IT-M09-04-067", async ({ page, step, expected }) => {
   let ja: 公開 | null = null; let en: 公開 | null = null;
   await step(1, async () => { await pa.一覧を開く(); await pa.新規作成を押す(); await pa.エディタを待つ(); });
   await step(2, async () => { await pa.言語を選ぶ("英語"); });
-  await step(3, async () => { await pa.入力する({ ページ名: 名, URL: 場所, ファイル名: 場所, コード: "{% extends 'default_frame.twig' %}{% block main %}英語選択登録確認M0904CB067{% endblock %}" }); });
+  await step(3, async () => { URL欄の読み替えの注記(URL欄に入れる値(場所)); await pa.入力する({ ページ名: 名, URL: URL欄に入れる値(場所), ファイル名: 場所, コード: "{% extends 'default_frame.twig' %}{% block main %}英語選択登録確認M0904CB067{% endblock %}" }); });
   await step(4, async () => { const r = await pa.登録して結果を読む(); if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });
   await step(5, async () => { ja = await 公開側を開く(page, "ja", 場所); });
   await step(6, async () => { en = await 公開側を開く(page, "en", 場所); });
@@ -524,6 +537,10 @@ caseTest("IT-M09-04-042", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ページID-M0904-042〕");
   const pa = await ログインして(page);
   let ja: 公開 | null = null; let en: 公開 | null = null;
+  // 前提の確かめ: ファイル名を変える前に、公開アドレスでページが表示できていたこと（変更後の表示と取り違えないため）
+  const 前 = await 公開側を開く(page, "ja", v.URL);
+  expect(前.状態, "ファイル名を変える前の日本語のアドレスの応答（ページが表示できている）").toBe(200);
+  note(`ファイル名を変える前の日本語のアドレス /ja/${v.URL} の応答: ${前.状態}`);
   await step(1, async () => { await pa.編集を開く(id, "ja"); });
   await step(2, async () => { await pa.入力する({ ファイル名: 識別("user_data/rename_after") }); });
   await step(3, async () => { const r = await pa.登録して結果を読む(); if (!r.成功) note(`登録できなかった: ${r.システムエラー ? "システムエラー" : r.入力エラー.join(" / ")}`); });

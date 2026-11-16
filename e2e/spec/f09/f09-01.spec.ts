@@ -6,6 +6,7 @@ import { 日付, 表示日付 } from "../../pages/admin/f09_01_setup";
 import { プレイヤー名のデッキの更新日時 } from "../../db/f09_01";
 import { N, アーキタイプの番号, タグの番号, フォーマットの番号 } from "../../seeds/f09-01";
 import "../../seeds/f09-01";
+import { ページから読み取った値を撮る, scene } from "../../lib/evidence_other";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const モーダルの注記 = "検索条件の入力欄は、画面上部の「詳細検索」で開くモーダル（デッキ詳細検索）の中にある。モーダルを開いてから操作した";
@@ -863,6 +864,8 @@ caseTest("IT-F09-01-083", async ({ page, step, expected }) => {
     await page.waitForTimeout(500);
     補助 = await modal.アーキタイプ名の入力補助();
     note("アーキタイプ名の入力補助は、入力欄に結び付いた候補の一覧（ブラウザが入力欄の下に出す）。その一覧の中身を読んだ");
+    // ブラウザが出す候補の一覧は画面に描かれず撮れないので、読み取った候補の値を、読み取りの枠として画面に載せて撮る（アプリの画面ではないと枠に明記する）
+    await ページから読み取った値を撮る(page, "アーキタイプ名の入力欄の入力補助（候補の一覧）の値", [["候補の値"], ...補助.map((v) => [v])], scene.stepLabel(4, "入力補助の候補の一覧"));
   });
   await expected(async () => {
     expect.soft(補助, "アーキタイプ名の入力補助の候補").toContain(N("083", "A1"));

@@ -64,7 +64,7 @@ export function シードのページ(seedId: string): シードのページ {
  * 登録画面のURL欄は左に「…/ja/user_data/」の前置きが出ていて、その右に続く部分を入れる欄なので、「user_data/」まで入れると公開アドレスが /ja/user_data/user_data/… になり、
  * 正本の期待のアドレス（/ja/user_data/…）では開けない（2026-11-14 の判定の見直しで判明）。この番号のシードだけ、「user_data/」を除いた値を入れる
  */
-const URL欄に前置きを重ねないシード = new Set(["S-M09-04-PAGE-021", "S-M09-04-PAGE-041", "S-M09-04-PAGE-046", "S-M09-04-PAGE-060", "S-M09-04-DPEN-064", "S-M09-04-CBEDIT-068"]);
+const URL欄に前置きを重ねないシード = new Set(["S-M09-04-PAGE-021", "S-M09-04-PAGE-041", "S-M09-04-PAGE-046", "S-M09-04-PAGE-060", "S-M09-04-RENAME-042", "S-M09-04-DPEN-064", "S-M09-04-CBEDIT-068"]);
 
 async function シードのページを作る(browser: import("@playwright/test").Browser, seedId: string, 追加: Partial<ページの値> = {}): Promise<string> {
   const v = シードのページ(seedId);
