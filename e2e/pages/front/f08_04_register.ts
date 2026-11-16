@@ -132,6 +132,7 @@ export class RegisterFormPage {
    * いまのページ（about:blank でもよい）の中にフォームを作って送る。最初の POST への応答の状態と、送ったあとのパスを返す。
    */
   async 直接POSTする(url: string): Promise<{ status: number; パス: string }> {
+    const 前 = this.page.url();
     const resP = this.page.waitForResponse((r) => r.request().method() === "POST" && r.url().startsWith(url), { timeout: NAV });
     await this.page.evaluate((u) => {
       const f = document.createElement("form");
@@ -140,6 +141,8 @@ export class RegisterFormPage {
       f.submit();
     }, url);
     const res = await resP;
+    // 送ったあとの画面（移った先。応答が転送なら転送先、画面を返す応答なら送った先）を読み込み終えるまで待つ。移る前のアドレスを読まない
+    await this.page.waitForURL((u) => u.href !== 前, { timeout: NAV, waitUntil: "load" }).catch(() => undefined);
     await this.page.waitForLoadState("load");
     return { status: res.status(), パス: this.パス };
   }
