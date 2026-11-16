@@ -9,6 +9,7 @@
  */
 import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
+import { 商品の販売価格だけを設定する } from "../../db/unisearch_price";
 import { expectSaved } from "./common";
 import { F0504カードを登録する, グッズCSVが受け付けるカードのカテゴリID, 単体カード配下のカテゴリID, 商品規格を削除する } from "./f05_04_products";
 import { 言語IDの一覧, 規格を足す } from "./f03_02_seed_ops";
@@ -84,6 +85,11 @@ export type 索引の商品の定義 = {
   NM以外の状態?: string;
   高額商品コード?: string;
 };
+/**
+ * 販売価格 0 円は、グッズ商品CSV登録も商品規格の登録画面も「販売価格は買取価格より大きい（以上の）価格を設定してください」として受け付けない
+ * （2026-11-16 IT-F05-01-067）。シード表の「販売価格0円は画面で指定できないためDBへ直接設定する」のとおり、CSV には買取価格と同じ値を入れ、取り込みのあとに DB で 0 にする
+ */
+const 販売価格のCSV値 = (d: 索引の商品の定義): string => (d.販売価格 === "0" && Number(d.買取価格 ?? "0") > 0 ? d.買取価格! : d.販売価格);
 export type 作った索引の商品 = { 記号: string; 商品ID: string; 規格ID: string; カードID: string | null; 商品コード: string; 商品名: string };
 
 let cardSeq = 0;
@@ -138,7 +144,7 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
     lines: defs.map((d) => ({
       code: d.商品コード, nameJp: d.商品名, nameEn: d.商品名, productStatus: d.公開 ?? "公開",
       values: {
-        "基準価格": d.基準価格, "販売価格": d.販売価格, "買取価格": d.買取価格,
+        "基準価格": d.基準価格, "販売価格": 販売価格のCSV値(d), "買取価格": d.買取価格,
         "商品カテゴリ(ID)": d.カードセットID ? cardCat : goodsCat,
         ...(d.タグ?.length ? { "タグ(ID)": d.タグ.join(",") } : {}),
         ...(d.言語 ? { "言語(ID)": langs.get(d.言語) ?? (() => { throw new Error(`${what}: 言語「${d.言語}」のIDを画面から読めない`); })() } : {}),
@@ -168,6 +174,10 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
       await 商品規格を削除する(page, 商品ID, rows[0].商品規格ID, `${w}: 取り込みで作られた NM の規格`, issue);
     } else {
       await savePublishedClass(page, { productId: 商品ID, classId: 規格ID, ...(d.高額商品コード ? { highPriceCode: d.高額商品コード } : {}) }, `${w}: 取り込みで作られた規格`, issue);
+    }
+    if (販売価格のCSV値(d) !== d.販売価格) {
+      商品の販売価格だけを設定する(d.商品コード, 0);
+      issue(`${w}: 販売価格 0 円は画面（CSV・規格の登録画面）で指定できないので、取り込みのあとに DB で 0 円にした（シード表の投入方法のとおり。CSV には買取価格と同じ ${販売価格のCSV値(d)} 円を入れた）`);
     }
     out.push({ 記号: d.記号, 商品ID, 規格ID, カードID: card?.カードID ?? null, 商品コード: d.商品コード, 商品名: d.商品名 });
   }
