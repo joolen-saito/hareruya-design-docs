@@ -88,7 +88,7 @@ caseTest("IT-F06-15-010", async ({ page, notes, step, expected }) => {
   let 買取番号 = "";
   await step(1, async () => { await ログイン(page, "f0615-010"); });
   await step(2, async () => { await d.一覧から開く(番号); });
-  await step(3, async () => { 見出し = await d.見出し(); 買取番号 = (await d.値("買取番号")) ?? ""; });
+  await step(3, async () => { await d.基本情報の余白を広げる(); 見出し = await d.見出し(); 買取番号 = (await d.値("買取番号")) ?? ""; });
   await expected(async () => {
     for (const k of ["買取番号", "買取店舗", "買取依頼日", "査定日", "承諾日", "振込日", "買取の承諾方法", "処理状態", "査定金額合計", "査定承諾金額合計"]) {
       expect.soft(見出し, `基本情報に「${k}」の項目（見出し「${見出しの対応[k]}」）`).toContain(見出しの対応[k]);

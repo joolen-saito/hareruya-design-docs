@@ -25,7 +25,7 @@ export function 会員の集計対象の受注数(会員ID: string): number {
 /** 注文番号の受注の対応状況の名前・出荷日・キャンセル日（いちばん新しい受注） */
 export function 受注の状態(注文番号: string): { 受注ID: string; 対応状況: string; 出荷日: string | null; キャンセル日: string | null } {
   const r = query(
-    `select o.id::text as 受注ID, s.name as 対応状況,
+    `select o.id::text as "受注ID", s.name as 対応状況,
             to_char(o.shipping_date, 'YYYY-MM-DD HH24:MI:SS') as 出荷日, to_char(o.cancel_date, 'YYYY-MM-DD HH24:MI:SS') as キャンセル日
        from dtb_order o join mtb_order_status s on s.id = o.order_status_id
       where o.order_number = $1 order by o.id desc limit 1`, [注文番号])[0];

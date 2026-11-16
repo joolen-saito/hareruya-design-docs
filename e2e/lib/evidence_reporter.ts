@@ -377,6 +377,8 @@ export default class EvidenceReporter implements Reporter {
     if (自動判定 === "不合格" && failedScene) {
       const msg3 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
       if (/strict mode violation/.test(msg3)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの部品の誤り）`; }
+      // 控えていない呼び名で止まった（そのシードが控えていない・呼び名の誤り）のは、E2E の誤り。アプリの動きを見ていないので不合格にしない
+      else if (/〔[^〕]+〕 はまだ控えていない/.test(msg3)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの控えの誤り）`; }
     }
     const 時間切れ = result.status === "timedOut";
 

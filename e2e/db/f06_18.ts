@@ -20,7 +20,7 @@ export function 会員の値(会員ID: string): Row | undefined {
 /** ログイン会員の選手情報（本人確認ステータスは名称、更新日時は文字列）。無ければ undefined */
 export function 選手の値(会員ID: string): Row | undefined {
   return query(
-    `select p.id as 選手情報ID, p.email as 連絡先アドレス, p.last_name_en as 英字姓, p.first_name_en as 英字名,
+    `select p.id as "選手情報ID", p.email as 連絡先アドレス, p.last_name_en as 英字姓, p.first_name_en as 英字名,
             p.last_name_jp as 和文姓, p.first_name_jp as 和文名, ics.name_jp as 本人確認ステータス,
             to_char(p.update_date, 'YYYY-MM-DD"T"HH24:MI:SS.US TZH') as 更新日時
        from dtb_player p
@@ -36,7 +36,7 @@ export function 選手情報ID(会員ID: string): string | null {
 /** 会員の配送先（削除されていないもの）。既定 true は既定の配送先 */
 export function 配送先(会員ID: string, 既定: boolean): Row[] {
   return query(
-    `select a.id as 配送先ID, a.name01 as 姓, a.name02 as 名, a.kana01 as セイ, a.kana02 as メイ, a.postal_code as 郵便番号,
+    `select a.id as "配送先ID", a.name01 as 姓, a.name02 as 名, a.kana01 as セイ, a.kana02 as メイ, a.postal_code as 郵便番号,
             a.abroad_postal_code as 海外郵便番号, pref.name as 都道府県, ctry.name as 国, a.addr01 as 住所1, a.addr02 as 住所2, a.addr03 as 住所3,
             a.company_name as 会社名, a.tel01 as 電話1, a.tel02 as 電話2, a.tel03 as 電話3
        from dtb_customer_address a

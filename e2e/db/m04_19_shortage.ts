@@ -10,7 +10,7 @@ export function 試験商品の残り(語の並び: string[]): Row[] {
   const out: Row[] = [];
   for (const 語 of 語の並び) {
     out.push(...query(
-      `select pc.product_id as 商品ID, pc.product_code as 商品コード,
+      `select pc.product_id as "商品ID", pc.product_code as 商品コード,
               (select count(*) from dtb_stock_history h join dtb_product_stock s on s.id = h.product_stock_id
                 where s.product_class_id = pc.id) as 履歴,
               (select count(*) from dtb_stock_history h join dtb_product_stock s on s.id = h.product_stock_id
@@ -25,7 +25,7 @@ export function 試験商品の残り(語の並び: string[]): Row[] {
 /** カテゴリIDごとの名称と親カテゴリID（グッズ商品CSVが受け付けるカテゴリを調べるため） */
 export function カテゴリ(ids: string[]): Row[] {
   return query(
-    `select id as カテゴリID, category_name as 名称, parent_category_id as 親
+    `select id as "カテゴリID", category_name as 名称, parent_category_id as 親
        from dtb_category where id = any(string_to_array($1, ',')::int[]) order by id`, [ids.join(",")]);
 }
 
@@ -37,13 +37,13 @@ export function 表示件数マスタ(): Row[] {
 /** ログインIDのメンバー（メンバーID・名前・ログインID） */
 export function メンバー(ログインIDの並び: string[]): Row[] {
   return query(
-    `select id as メンバーID, name as 名前, login_id as ログインID
+    `select id as "メンバーID", name as 名前, login_id as "ログインID"
        from dtb_member where login_id = any(string_to_array($1, ',')) order by id`, [ログインIDの並び.join(",")]);
 }
 
 /** 店名の店舗（店舗ID・店名） */
 export function 店舗(店名: string): Row[] {
-  return query("select id as 店舗ID, shop_name as 店名 from dtb_base_info where shop_name = $1 order by id", [店名]);
+  return query("select id as \"店舗ID\", shop_name as 店名 from dtb_base_info where shop_name = $1 order by id", [店名]);
 }
 
 /**

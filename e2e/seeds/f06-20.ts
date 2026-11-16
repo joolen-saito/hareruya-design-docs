@@ -220,10 +220,14 @@ function defineCapSeed(id: string, s: 上限): void {
     const all = [...ids];
     if (既定を数える) {
       let 既定: string | null = null;
-      if (available) 既定 = 既定の配送先ID(m.会員ID);
+      let 読めなかった理由 = "この環境はDBの参照ができない";
+      // DBの参照は控えを補うだけ。DBへの接続が一時的に切れていても、事前準備（画面で作った20件）は成り立つので、シードごと止めず代えの番号で続ける
+      if (available) {
+        try { 既定 = 既定の配送先ID(m.会員ID); } catch (e) { 読めなかった理由 = `DBの参照に失敗した（接続が切れていた疑い: ${String((e as Error).message).split("\n")[0].slice(0, 120)}）`; }
+      }
       if (!既定) {
         既定 = ids[ids.length - 1];
-        reportSeedIssue(id, `最後の番号の呼び名には既定の配送先の番号を控える決めだが、この環境はDBの参照ができないので、追加した最後の配送先の番号で代えた`);
+        reportSeedIssue(id, `最後の番号の呼び名には既定の配送先の番号を控える決めだが、${読めなかった理由}ので、追加した最後の配送先の番号で代えた`);
       }
       all.push(既定);
     }

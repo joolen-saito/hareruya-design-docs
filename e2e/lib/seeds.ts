@@ -47,6 +47,7 @@ export type SeedOptions = { needs?: string[] };
 const registry = new Map<string, { build: SeedBuilder; needs: string[] }>();
 /** 共有シードは、ワーカーごとに1回だけ作り方を実行する（控えた番号を持ち回す） */
 const sharedDone = new Map<string, [string, string][]>();
+const sharedDoneExtra = new Map<string, [string, string][]>();
 
 export function defineSeed(seedId: string, build: SeedBuilder): void;
 export function defineSeed(seedId: string, options: SeedOptions, build: SeedBuilder): void;
@@ -85,12 +86,14 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
     const shared = seed.共有.trim() === "共有可";
     if (shared && sharedDone.has(id)) {
       notes.merge(sharedDone.get(id)!);
+      notes.mergeExtra(sharedDoneExtra.get(id) ?? []);
       continue;
     }
     // 同じ回の中で一度作れなかったシードは作り直さず、すぐ同じ理由で落とす（lib/seed_give_up.ts）
     const failed = seedFailedInThisRun(id);
     if (failed) throw giveUpError(id, failed);
     const before = new Set(notes.entries().map(([k]) => k));
+    const extraBefore = new Set(notes.extraEntries().map(([k]) => k));
     const restoresBefore = pendingCount();
     try {
       await registry.get(id)!.build({ browser, seed, notes });
@@ -109,7 +112,7 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
     for (const [l] of added) {
       if (!promised.includes(l)) throw new Error(`${id} の作り方が、シード表に無い呼び名 ${l} を控えた`);
     }
-    if (shared && !restores) sharedDone.set(id, added);
+    if (shared && !restores) { sharedDone.set(id, added); sharedDoneExtra.set(id, notes.extraEntries().filter(([k]) => !extraBefore.has(k))); }
   }
   return usedIds;
 }

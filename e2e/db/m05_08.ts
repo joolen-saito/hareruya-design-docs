@@ -109,7 +109,7 @@ export type 印刷後の受注 = {
 export function 受注の印刷状態(受注ID: string): 印刷後の受注 {
   const rows = query(
     `select s.name as 対応状況, o.browser_print_flg::text as フラグ,
-            to_char(o.confirm_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as 確定日, o.operator_id::text as 担当者ID, m.name as 担当者名
+            to_char(o.confirm_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as 確定日, o.operator_id::text as "担当者ID", m.name as 担当者名
        from dtb_order o
        left join mtb_order_status s on s.id = o.order_status_id
        left join dtb_member m on m.id = o.operator_id

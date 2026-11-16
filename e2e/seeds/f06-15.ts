@@ -59,6 +59,9 @@ export const CBのパスワード = (n: string): string => `Passw0rd-CBF0615${n}
 function 控える(notes: Notes, seedId: string, 呼び名: string, 値: string): void {
   const s = getSeed(seedId);
   if (Notes.labelsIn(s["状態・属性"] + s.投入方法).includes(呼び名)) notes.set(呼び名, 値);
+  // シード表が決め打ちの買取番号（6150232 など）で書いていて呼び名が無いものは、画面が振った番号への読み替えとして、ケースが引くための控え（extra）にする。
+  // 控え損ねたままケースが止まらないように（呼び名が無いのを黙って飛ばさない）
+  else if (呼び名.startsWith("〔買取番号-")) notes.setExtra(呼び名, 値);
 }
 
 defineSeed("S-F06-15-COMMON", async () => { /* 共通パスワードの取り決め。各ケース専用シードの会員の登録で入れる */ });

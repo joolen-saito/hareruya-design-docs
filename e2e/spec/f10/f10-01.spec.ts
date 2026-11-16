@@ -59,7 +59,11 @@ function ログインして開く(seedId: string, 開く: (page: Page) => Promis
     const l = new LoginPage(page);
     let d: 受け渡し領域 | undefined;
     await step(1, async () => { await l.ログイン画面を開く(); });
-    await step(2, async () => { await ログインする(l, seedId); });
+    await step(2, async () => {
+      await ログインする(l, seedId);
+      // ログインできていなければ、会員IDが積まれないのは当然。アプリの合否を見ずに止める（E2Eの止め）
+      if (await l.ログイン画面である()) throw new Error(`E2Eの止め: ログインできなかった（${await l.認証エラー()}）。ログイン後の受け渡し領域を見られない`);
+    });
     await step(3, async () => { await 開く(page); });
     await step(4, async () => { d = await 表示する(page); });
     await expected(async () => {
