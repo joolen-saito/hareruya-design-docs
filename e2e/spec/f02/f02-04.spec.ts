@@ -242,6 +242,7 @@ caseTest("IT-F02-04-013", async (ctx) => {
   await ctx.step(3, async () => { await expect(n.上部のポイントの数字(), "ポイント欄").toBeVisible({ timeout: 30_000 }); 値 = await n.文(n.上部のポイントの数字()); });
   await ctx.expected(async () => {
     expect.soft(数字(値), "ポイント欄の保有ポイント").toBe("1234");
+    await expect.soft(n.上部のポイントの数字(), "ヘッダのポイント欄の保有ポイント（1,234pt）").toHaveText(/1,?234/); // ヘッダのポイントの数字そのものに枠を付ける
   });
 });
 
@@ -345,6 +346,10 @@ caseTest("IT-F02-04-021", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(await n.カテゴリモーダルが開いているか(), "カテゴリモーダルが開いている").toBe(true);
     expect.soft((await n.カテゴリモーダル().innerText()).includes(親), `カテゴリツリーに第一階層の「${親}」がある`).toBe(true);
+    // 第一階層の一覧（第一階層の欄）の中に出ていることを、その行まで送って枠で示す
+    const 第一階層の行 = n.カテゴリモーダル().locator("[data-category-level1-container]").getByText(親, { exact: true }).first();
+    await 第一階層の行.scrollIntoViewIfNeeded().catch(() => undefined);
+    await expect.soft(第一階層の行, `第一階層の一覧の中の「${親}」`).toBeVisible();
   });
 });
 

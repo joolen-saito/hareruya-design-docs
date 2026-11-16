@@ -1,6 +1,7 @@
 /** F06-16 大会デッキ登録編集（フロント）の続き。正本: cases/F06-16_test_cases.tsv。前の担当が未着手だったケースを、f06-16.spec.ts を変えずにここへ書く */
 import { Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
+import { scene, ページから読み取った値を撮る } from "../../lib/evidence_other";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { DeckEditPage } from "../../pages/front/f06_16_deck_entry";
 import { マイデッキのページを選ぶ, 表示中のマイデッキ, 表示中のマイデッキ名 } from "../../pages/front/f06_16_b_deck_entry";
@@ -27,7 +28,12 @@ caseTest("IT-F06-16-017", async ({ page, step, expected }) => {
   await step(1, async () => { await e.開く(大会("017").日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.マイデッキを開く(); });
   let 一頁: string[] = [], 二頁: string[] = [];
-  await step(3, async () => { 一頁 = await 表示中のマイデッキ名(e); });
+  await step(3, async () => {
+    await expect(表示中のマイデッキ(e), "1ページ目の表示（20件）").toHaveCount(20, { timeout: 30_000 });
+    一頁 = await 表示中のマイデッキ名(e);
+    // 窓の中は送らないと全部が見えないので、1ページ目の20件のデッキ名を画像にも出す
+    await ページから読み取った値を撮る(page, "1ページ目に表示されたマイデッキ（20件）", [["件目", "デッキ名"], ...一頁.map((n, i) => [String(i + 1), n])], scene.stepLabel(3, "1ページ目のマイデッキの一覧"));
+  });
   await step(4, async () => { await マイデッキのページを選ぶ(e, 2); });
   await step(5, async () => { await expect(表示中のマイデッキ(e), "2ページ目の表示").toHaveCount(1, { timeout: 30_000 }); 二頁 = await 表示中のマイデッキ名(e); });
   await expected(async () => {
