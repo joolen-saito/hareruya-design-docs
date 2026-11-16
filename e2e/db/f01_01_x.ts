@@ -5,7 +5,7 @@
  * 書く先は、E2E が画面で作った「実行の印つきの商品コード」の商品・商品規格と、E2E が作った会員（実行の印つきのメール）にぶら下がる行だけ:
  * - 週間販売数（本店・EC-CUBE の「1週間販売数」）: 集計バッチが作るデータで、画面から作れない。db/f01_02_prep.ts の 週間販売数を設定する を使う。
  * - 商品のタグ: 手順の「DBでタグの対象商品を変更する」。印つきの商品のタグの行だけを足す・消す。
- * - お気に入りの登録日時: 画面で登録すると登録した時刻になる。印つきの会員のお気に入りの行だけを書き換える。
+ * - お気に入りの登録日時: 画面で登録すると登録した時刻になる。印つきの会員（の選手）のお気に入りの行だけを書き換える。
  */
 import { query } from "../lib/db";
 import { deleteOwnRows, insertOwnRows, updateOwnRows } from "../lib/db_write";
@@ -59,13 +59,14 @@ export function 商品のタグID(商品ID: string): string[] {
   return query(`select tag_id::text as t from dtb_product_tag where product_id = $1::int order by tag_id`, [商品ID]).map((r) => String(r.t));
 }
 
-/** 印つきの会員（メール）の、商品（商品ID）のお気に入りの登録日時を 日時 にする（行は1件のはず） */
+/** 印つきの会員（メール）の、商品（商品ID）のお気に入り（会員の選手に付くもの）の登録日時を 日時 にする（行は1件のはず） */
 export function お気に入りの登録日時を書き換える(what: string, メール: string, 商品ID: string, 日時: string): void {
   const rows = query(
-    `select f.id::text as id from dtb_customer_favorite_product f join dtb_customer c on c.id = f.customer_id where c.email = $1 and f.product_id = $2::int`, [メール, 商品ID]);
+    `select f.id::text as id from dtb_favorite_product f join dtb_player p on p.id = f.player_id join dtb_customer c on c.id = p.customer_id
+      where c.email = $1 and f.product_id = $2::int`, [メール, 商品ID]);
   if (rows.length !== 1) throw new Error(`${what}: 会員 ${メール} の商品ID ${商品ID} のお気に入りが ${rows.length} 件（1件のはず）`);
   updateOwnRows(what, {
-    table: "dtb_customer_favorite_product", key: "id", ids: [String(rows[0].id)], set: { create_date: 日時, update_date: 日時 },
-    owner: { sql: "select f.id from dtb_customer_favorite_product f join dtb_customer c on c.id = f.customer_id where c.email = $1", params: [メール] },
+    table: "dtb_favorite_product", key: "id", ids: [String(rows[0].id)], set: { create_date: 日時 },
+    owner: { sql: "select f.id from dtb_favorite_product f join dtb_player p on p.id = f.player_id join dtb_customer c on c.id = p.customer_id where c.email = $1", params: [メール] },
   });
 }
