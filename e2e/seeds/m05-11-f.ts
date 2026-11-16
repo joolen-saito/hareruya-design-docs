@@ -172,7 +172,12 @@ type 設定 = {
 };
 
 /** 商品→入庫→会員登録→注文→受注番号を控え→（整える）の流れ */
-export function 商品注文のシード(seedId: string, s: 設定): void {
+export function 商品注文のシード(seedId: string, s0: 設定): void {
+  // 商品も注文も決めていないシードは、ほかの方の既存の販売中の商品（開発環境では「国内発送することができません」で注文へ進めない商品に当たった。11/16 M05-11-104）でなく、
+  // このシード用に E2E が作って入庫する商品1点（数量1）を注文する
+  const s: 設定 = (s0.商品.length === 0 && !s0.注文 && !s0.既存商品)
+    ? { ...s0, 商品: [{ code: `ORD-ANY-${s0.番号}`, name: `注文用商品${s0.番号}`, 入庫: [{ 数量: 20, 仕入単価: "100" }] }], 注文: [{ code: `ORD-ANY-${s0.番号}`, 数量: 1 }] }
+    : s0;
   defineSeed(seedId, { needs: ["S-M05-11-ADM-A"] }, async ({ browser, notes, seed }) => {
     await 商品を用意する(browser, seedId, s.商品);
     if (s.注文前) await s.注文前(browser, seedId);
