@@ -95,7 +95,7 @@ export async function ランキング表示か(page: Page, id: string): Promise<
   return フォーマットの欄(page, "rankingFlg").isChecked();
 }
 
-export type 試験フォーマット = { 名: string; メタ日数: string };
+export type 試験フォーマット = { 名: string; メタ日数: string; /** 並び順（省略時 9000） */ 並び順?: string };
 
 /**
  * 試験のフォーマットを「ランキング表示」なしで登録し、番号を返す。登録したらすぐ、ケースの終わりにそのフォーマットのデッキを消して
@@ -104,7 +104,7 @@ export type 試験フォーマット = { 名: string; メタ日数: string };
 export async function 試験フォーマットを登録する(browser: Browser, seedId: string, v: 試験フォーマット, issue: Issue): Promise<string> {
   const 名 = rc(v.名);
   const id = await 管理画面(browser, (page) => フォーマットを登録する(page, {
-    名日: 名, 名英: 名, 並び順: "9000", コード: フォーマットコード(名), メタ日数: v.メタ日数, チェック: { rankingFlg: false },
+    名日: 名, 名英: 名, 並び順: v.並び順 ?? "9000", コード: フォーマットコード(名), メタ日数: v.メタ日数, チェック: { rankingFlg: false },
   }, seedId));
   registerRestore(
     `試験のフォーマット「${名}」(ID ${id})の「ランキング表示」とデッキ`,

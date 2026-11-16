@@ -124,6 +124,16 @@ export class F0101TopPage {
       return { 太さ: s.fontWeight, 下線: s.textDecorationLine, 下の枠線: `${s.borderBottomStyle} ${s.borderBottomWidth} / 後ろの飾り ${a.content} ${a.borderBottomStyle} ${a.height}` };
     });
   }
+  /** 選ばれている（is-active の）タブの文字の太さと、下に引かれる線（タブの ::before の帯）の高さ・色。選ばれたタブが無ければ null */
+  async 選択中のタブの太さと下線(): Promise<{ 名前: string; 太さ: string; 下線の高さ: string; 下線の色: string } | null> {
+    const tab = this.フォーマットのタブ().and(this.page.locator(".is-active")).first();
+    if ((await tab.count()) === 0) return null;
+    return tab.evaluate((n) => {
+      const s = getComputedStyle(n);
+      const b = getComputedStyle(n, "::before");
+      return { 名前: (n.textContent ?? "").replace(/\s+/g, " ").trim(), 太さ: s.fontWeight, 下線の高さ: b.content === "none" ? "0px" : b.height, 下線の色: b.backgroundColor };
+    });
+  }
   /** フォーマットのタブを押し、そのタブの中身が表示中になるまで待つ */
   async フォーマットを選ぶ(名前: string): Promise<void> {
     const tab = this.フォーマットのタブ名(名前);
@@ -141,6 +151,22 @@ export class F0101TopPage {
       SALE: !!n.querySelector(".p-hareruya-product-card__sale-label"),
       言語: (n.querySelector(".p-hareruya-product-card__language-label")?.textContent ?? "").trim(),
     })));
+  }
+
+  // ---- 売れ筋アイテムランキング欄（Block/ranking の2つ目の塊。見出し h3「売れ筋アイテムランキング」。商品カードは Block/_product_card_simple） ----
+  readonly 売れ筋欄 = (): Locator => this.ランキング欄().locator(".p-hareruya-top__ranking-inner").filter({ has: this.page.locator("h3.c-hareruya-heading--lev3", { hasText: /^\s*売れ筋アイテムランキング\s*$/ }) });
+  /** 売れ筋アイテムランキング欄の商品（slick の複製の枠の中のものを除く。順位の順）: 順位・商品名・SALEラベルの有無・カード言語 */
+  async 売れ筋の商品(): Promise<{ 順位: string; 商品名: string; SALE: boolean; 言語: string }[]> {
+    return this.売れ筋欄().locator(".p-hareruya-product-carousel__item").evaluateAll((ns) => ns.filter((n) => !n.closest(".slick-cloned")).map((n) => ({
+      順位: (n.querySelector(".p-hareruya-ranking__number")?.textContent ?? "").trim(),
+      商品名: (n.querySelector(".p-hareruya-product-card__name-text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      SALE: !!n.querySelector(".p-hareruya-product-card__sale-label"),
+      言語: (n.querySelector(".p-hareruya-product-card__language-label")?.textContent ?? "").trim(),
+    })));
+  }
+  /** ランキングの塊（表示中のデッキ採用枚数ランキング・売れ筋）の中の、商品名に 名前 を含む本物の商品のカード */
+  ランキングの商品のカード(塊: Locator, 名前: string): Locator {
+    return this.本物のカード(塊).filter({ has: this.page.locator(".p-hareruya-product-card__name-text", { hasText: 名前 }) }).first();
   }
 
   // ---- あなたのお気に入り欄 ----
