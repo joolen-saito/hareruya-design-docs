@@ -150,14 +150,21 @@ caseTest("IT-F05-03-016", async ({ page, step, expected }) => {
   let rows: 一覧の行[] = [];
   note(印の注記);
   await step(1, async () => { await 開く(r, カテゴリで("マナコスト確認カテゴリ-016")); });
+  let マナの選択肢の数 = -1;
   await step(2, async () => {
     const mana = page.locator('#purchase-search-form [data-qf-row="cmc"], #purchase-search-form [data-qf-row="manaCost"], #purchase-search-form [data-filter="mana-cost"]').filter({ hasText: /^\s*3\s*$/ });
-    const n = await mana.count();
-    if (n === 0) throw new Error(`一覧の絞り込みにマナコストの選択肢が無い（絞り込みの行: ${(await page.locator("#purchase-search-form [data-filter-row]").evaluateAll((es) => es.map((e) => e.getAttribute("data-filter-row")))).join("、")}）`);
+    マナの選択肢の数 = await mana.count();
+    if (マナの選択肢の数 === 0) {
+      // 選択肢が無ければ押せない。例外（未判定）にせず、期待結果の確かめへ進んで、選択肢が無いこと・3の商品だけにならないことで不合格にする
+      note(`一覧の絞り込みにマナコストの選択肢が無い（絞り込みの行: ${(await page.locator("#purchase-search-form [data-filter-row]").evaluateAll((es) => es.map((e) => e.getAttribute("data-filter-row")))).join("、")}）`);
+      rows = await 読む(r, "絞り込みのない一覧");
+      return;
+    }
     await r.絞り込みを押す(mana.first());
     rows = await 読む(r, "絞り込みのあとの一覧");
   });
   await expected(async () => {
+    expect.soft(マナの選択肢の数, "絞り込みのマナコスト3の選択肢の数").toBeGreaterThan(0);
     expect.soft(rows.map((x) => x.商品ID), "マナコスト3の MANA-3-016 だけが表示された（MANA-4-016 は表示されない）").toEqual([f0503商品("MANA-3-016").商品ID]);
   });
 });

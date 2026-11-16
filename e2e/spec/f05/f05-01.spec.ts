@@ -44,11 +44,13 @@ caseTest("IT-F05-01-001", async ({ page, step, expected }) => {
   await step(1, async () => {
     expect(await top.open("osaka"), "支店ECTOPの応答").toBeLessThan(400);
     await top.開いている();
+    await top.link("高額買取はこちら").first().waitFor({ state: "attached", timeout: 15_000 }).catch(() => undefined); // 読み込みの途中で数えて「無い」と誤らない
     数 = await top.link("高額買取はこちら").count();
   });
   await step(2, async () => {
-    if (数 === 0) note("支店ECTOPに「高額買取はこちら」のリンクが無い");
-    await purchase.押して移る(top.link("高額買取はこちら").first());
+    // リンクが無いときは押せない。押す操作で待ち続けて時間切れ（未判定）にせず、押さずに期待結果の確かめへ進み、ネット買取トップページへ移っていないことで不合格にする
+    if (数 === 0) note("支店ECTOPに「高額買取はこちら」のリンクが無い（リンクが無いので押さずに、移った先の確かめへ進んだ）");
+    else await purchase.押して移る(top.link("高額買取はこちら").first());
   });
   await expected(async () => {
     const u = new URL(page.url());
