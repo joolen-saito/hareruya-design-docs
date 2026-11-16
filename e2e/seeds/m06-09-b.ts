@@ -18,6 +18,7 @@ import { SETUP_ADMIN } from "../config/env";
 import { 管理者IDを探す, 集計データを入れ替える, 集計行, 部門を名前で探す } from "../db/m06_09_prep";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
+import { 正本の部門を用意する } from "./m06-sections";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
@@ -58,9 +59,11 @@ export function 既存の部門(名前: "カード" | "サプライ") {
   return r[0];
 }
 
-const 部門の注記 = "部門は共有のマスタなので登録せず、既存の部門「カード」「サプライ」を使った（正本の部門ID 60909011/60909012・コード D01/D02 ではなく、既存の値。ケースの期待の D01・D02 は既存の部門コードとして確かめる）";
+const 部門の注記 = "部門は共有のマスタなので、あれば既存の部門（無ければ部門登録の画面で正本の名前・コードで登録した部門）「カード」「サプライ」を使った（正本の部門ID 60909011/60909012・コード D01/D02 ではなく、既存の値。ケースの期待の D01・D02 は既存の部門コードとして確かめる）";
 
-defineSeed("S-M06-09-MASTER", async ({ seed }) => {
+defineSeed("S-M06-09-MASTER", async ({ browser, seed }) => {
+  const 作った = await 正本の部門を用意する(browser, ["カード", "サプライ"]);
+  if (作った.length) reportSeedIssue(seed.シードID, `開発環境に部門「${作った.join("」「")}」が無かったので、部門登録の画面で登録した（正本のコード D01・D02）`);
   既存の部門("カード");
   既存の部門("サプライ");
   reportSeedIssue(seed.シードID, `${部門の注記}。店頭買取ステータス「買取成立」はこのケースで使わない`);
@@ -84,6 +87,7 @@ function defineData(seedId: string, 控え: { label: string; 店: 店キー }[],
   defineSeed(seedId, async ({ browser, notes, seed }) => {
     const issue = (m: string) => reportSeedIssue(seed.シードID, m);
     const idOf = {} as Record<string, string>;
+    await 正本の部門を用意する(browser, ["カード", "サプライ"]); // MASTER より先に使うシードがあるので、ここでも（あれば作らない）
     for (const k of new Set([...控え.map((c) => c.店), ...行({ カード: "0", サプライ: "0" }).map((r) => r.店)])) idOf[k] = await 店舗を用意する(browser, k, issue);
     for (const c of 控え) notes.set(c.label, idOf[c.店]);
     const カード = 既存の部門("カード").部門ID, サプライ = 既存の部門("サプライ").部門ID;
