@@ -133,7 +133,11 @@ caseTest("IT-F09-01-010", async ({ page, step, expected }) => {
     // 区画が読めていること（首位のアーキタイプが出ている）を前提に、4位の名前が無いことを見る
     expect.soft(名前, "区画に示されたアーキタイプ（読み取りの前提）").toContain(N("010", "A1"));
     expect.soft(区画.文.includes(N("010", "A4")), "4位のアーキタイプF0901-010-A4の名称が区画の表示に現れる").toBe(false);
-    expect.soft(区画.リンク.filter((h) => h.includes(N("010", "A4"))), `区画のリンク先に、4位のアーキタイプF0901-010-A4の名称を含むものが無い（区画のリンク先 ${区画.リンク.length}件）`).toEqual([]);
+    // 区画のリンクはアーキタイプの番号（archetypeIds=番号）で作られ、名前を含まない。名前でなく番号で照らす（CSS で隠れただけのリンクも区画の HTML にあれば数える）
+    const a4 = アーキタイプの番号("010", "A4", "F1");
+    const a4のリンク = 区画.リンク.filter((h) => { try { return (new URL(h).searchParams.get("archetypeIds") ?? "").split(",").includes(a4); } catch { return false; } });
+    if (a4のリンク.length > 0) note("4位のアーキタイプへのリンクが区画の HTML にある（画面の幅によっては CSS で隠れて見えない行のリンクも数えた）");
+    expect.soft(a4のリンク, `区画のリンク先に、4位のアーキタイプF0901-010-A4（識別子 ${a4}）へのリンクが無い（区画のリンク先 ${区画.リンク.length}件）`).toEqual([]);
   });
 });
 

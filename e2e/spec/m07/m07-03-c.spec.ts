@@ -367,7 +367,8 @@ caseTest("IT-M07-03-123", async (ctx) => {
 // ---- 買取状況の変更と実在庫 ----
 
 caseTest("IT-M07-03-022", async (ctx) => {
-  const { 番号, e } = await 始める(ctx, "022", "〔買取番号-M0703-022A〕");
+  const { 番号, e } = await 始める(ctx, "022", "〔買取番号-M0703-022A〕", true);
+  note("買取依頼日が 2026/08/10 の買取は、買取検索一覧の買取依頼日の既定の絞り込み（2026/08/14〜）に入らず一覧に出ないので、手順1の「買取情報編集画面を開く」は編集画面のアドレスで開いた");
   let ダウンロードしたCSV!: Awaited<ReturnType<M0703EditPage["古物台帳CSV出力を押す"]>>;
   await ctx.step(2, async () => { ダウンロードしたCSV = await e.古物台帳CSV出力を押す(); });
   await ctx.step(3, async () => { note(`ダウンロードされたCSVの見出し: ${ダウンロードしたCSV.見出し.join("・")}（${ダウンロードしたCSV.行.length}行）`); });
