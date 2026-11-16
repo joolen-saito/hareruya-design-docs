@@ -148,9 +148,18 @@ caseTest("IT-M14-07-012", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await L.open(); });
   await step(2, async () => { note(`カードセットは控えたIDで探した。${注記_固定の番号}${注記_画像}取得できない日本語画像は実体の無い画像URL。`); await セットを選ぶ(L, [s]); });
   await step(3, async () => { d = await L.画像ダウンロードを押す("セット別"); });
-  await step(4, async () => { z = await ZIPを受け取る(d); });
+  let 英語の画像 = "";
+  await step(4, async () => {
+    z = await ZIPを受け取る(d);
+    note("中身が英語画像かは、同じカードセットの言語別ダウンロードで得た英語の画像の内容（ハッシュ）と照らして確かめた（取得した画像は既存のカードの画像で、内容を正本の画像と比べられないため）");
+    await L.open();
+    await セットを選ぶ(L, [s]);
+    const zl = await ZIPを受け取る(await L.画像ダウンロードを押す("言語別"));
+    英語の画像 = 内容(zl, `download/EN/${詳細ID}.jpg`);
+  });
   await expected(async () => {
     expect.soft(z.ファイル, "ZIPのファイル（取得できない日本語画像の次にある英語画像が、カード詳細ID.jpg として入る）").toEqual([`download/${略称("LANG-FALLBACK-012")}/${詳細ID}.jpg`]);
+    if (z.ファイル.length === 1) expect.soft(内容(z, z.ファイル[0]) === 英語の画像, "カード詳細ID.jpg の内容が、言語別ZIPの英語画像（ハッシュ）と一致する（英語画像の内容になっている）").toBe(true);
   });
 });
 

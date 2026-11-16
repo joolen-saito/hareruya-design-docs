@@ -43,3 +43,14 @@ export function デッドリンクを設定する(詳細ID: string | number, 言
     最大行数: 2,
   });
 }
+
+/** カード詳細のプロモーションを未設定（空）にする（カードCSVはプロモ種別が空でも「Non Promotion」を入れるので、画面では未設定にできない） */
+export function プロモーションを未設定にする(詳細ID: string | number, 理由: string): number {
+  return writeTestData({
+    理由,
+    sql: `update mtb_card_detail set promotion_id = null where id = $1::int`,
+    params: [String(詳細ID)],
+    ...確かめ(詳細ID),
+    最大行数: 1,
+  });
+}

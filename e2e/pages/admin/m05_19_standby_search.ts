@@ -169,6 +169,10 @@ export class StandbySearchPage {
   // ---- 出荷指示リスト作成条件（生成欄） ----
   /** 作成条件の見出し（文字） */
   get 作成条件の見出し(): Locator { return this.page.locator("#generate_form .card-title"); }
+  /** 作成条件の見出しの行（見出しの文字と、右端の開閉の矢印を含む） */
+  get 作成条件の見出しの行(): Locator { return this.page.locator("#generate_form .card-header"); }
+  /** 見出しの行の右端にある、作成条件を開閉する矢印 */
+  get 作成条件の開閉の矢印(): Locator { return this.page.locator('#generate_form .card-header a[data-bs-toggle="collapse"]'); }
   get 作成条件の本体(): Locator { return this.page.locator("#generateList"); }
   get 注文番号の範囲の欄(): Locator { return this.page.locator('#generate_form [name="admin_generate_shipping_standby[order_id_from]"], #generate_form [name="admin_generate_shipping_standby[order_id_to]"]'); }
   get 注文日の範囲の欄(): Locator { return this.page.locator('#generate_form [name="admin_generate_shipping_standby[order_date_from]"], #generate_form [name="admin_generate_shipping_standby[order_date_to]"]'); }

@@ -53,3 +53,9 @@ export function 画像ID(詳細ID: string | number, 言語: number): string | nu
 export function より新しいセットの数(カードセットID: string | number): number {
   return Number(query(`select count(*) as n from mtb_cardset where release_date > (select release_date from mtb_cardset where id = $1)`, [カードセットID])[0].n);
 }
+
+/** カード詳細のプロモーションID（未設定なら null） */
+export function プロモーションID(詳細ID: string | number): string | null {
+  const r = query(`select promotion_id::text as p from mtb_card_detail where id = $1::int`, [String(詳細ID)]);
+  return r.length ? (r[0].p ?? null) : null;
+}
