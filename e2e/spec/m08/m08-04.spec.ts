@@ -45,6 +45,7 @@ const 保存後メッセージを注記 = async (e: M08CustomerEditPage) => {
 // ---- 基本の更新 ----
 caseTest("IT-M08-04-004", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-004〕");
+  supplement(`メールアドレスは、正本の「updated8004@example.test」を実行の印つき「${更新後メール004()}」に読み替えて入力・確認した（共有の開発環境で、ほかの実行や既存の会員と重ならないようにするため）。事前準備③「同じアドレスの会員を削除する」も、既存の会員を消さずに、印つきのアドレスでまだ誰も使っていない状態を使うことで代えている`);
   let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => { await e.set("name][name01", "更新"); await e.set("address][addr03", "海外住所更新"); await e.set("email", 更新後メール004()); });

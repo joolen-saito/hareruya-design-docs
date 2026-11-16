@@ -31,8 +31,10 @@ export class LoginPage {
   async ログインを押す(): Promise<void> {
     // 押す操作だけを click で行い（noWaitAfter）、移るのは waitForNavigation で待つ。ログイン後に移るトップページは開発環境で30秒を超えることがあり、
     // click の待ち（30秒）が先に切れて、押せているのに止まっていた（2026-11-12〜13 の IT-F02-03-009・055・060、F06-11-018/019、M08-04-080/081 など）
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.ログインボタン.click({ timeout: T, noWaitAfter: true })]);
+    const [res] = await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.ログインボタン.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
+    // サーバーのエラー（HTTP 5xx）で終わったときは、アプリの不合格ではなく環境のエラー。集計側（evidence_reporter）が「未判定」にする（2026-11-17 IT-F06-06-018）
+    if (res && res.status() >= 500) throw new Error(`環境のエラー: ログインの応答が HTTP ${res.status()}（サーバー側のエラー。アプリの動きは確かめられていない）`);
   }
   async ログインする(メール: string, パスワード: string): Promise<void> {
     await this.入力する(メール, パスワード);

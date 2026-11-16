@@ -210,6 +210,8 @@ caseTest("IT-F09-01-085", async ({ page, step, expected }) => {
     f2 = await top.アーキタイプ(N("085", "F2"));
   });
   await expected(async () => {
+    // F1 の区画の見出しが画像の上端で切れないよう、F1 の区画を画面の中ほどへ出してから確かめる（2つの区画が続けて写る）
+    await top.区画の見出し(N("085", "F1")).evaluate((e) => e.scrollIntoView({ block: "center" }));
     expect.soft(f1.length, "F1の区画に示されたアーキタイプの件数").toBe(0);
     await expect.soft(top.もっと見る(N("085", "F1")), "F1の区画のメタゲーム一覧への入口「もっと見る」").toHaveText(/^\s*もっと見る\s*$/);
     expect.soft(f2.find((x) => x.名前 === N("085", "A1"))?.デッキ数, "F2の区画のアーキタイプF0901-085-A1の「デッキ数：」付きの表示").toBe("デッキ数：1");
@@ -251,6 +253,9 @@ caseTest("IT-F09-01-025", async ({ page, step, expected }) => {
     expect.soft(a, "フォーマットF0901-025-Faの入口の位置（0始まり）").toBeGreaterThanOrEqual(0);
     expect.soft(b, "フォーマットF0901-025-Fbの入口の位置（0始まり）").toBeGreaterThanOrEqual(0);
     expect.soft(a < b, `Fa（${a + 1}番目）が Fb（${b + 1}番目）より上に並ぶ`).toBe(true);
+    // 画像に、2つの入口（Fa・Fb）へ赤枠を付ける
+    await expect.soft(top.その他フォーマットのリンク(N("025", "Fa")), "フォーマットF0901-025-Faの入口").toHaveCount(1);
+    await expect.soft(top.その他フォーマットのリンク(N("025", "Fb")), "フォーマットF0901-025-Fbの入口").toHaveCount(1);
   });
 });
 
@@ -386,11 +391,12 @@ caseTest("IT-F09-01-034", async ({ page, step, expected }) => {
     await Promise.all([page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
-    const r = await 結果を読む(page);
-    expect.soft(r.パス, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
-    expect.soft(r.名前, "デッキ検索結果に並ぶプレイヤー名（P1が並ぶ）").toContain(N("034", "P1"));
-    expect.soft(r.名前, "デッキ検索結果に並ぶプレイヤー名（集計期間の開始日より前のP2は並ばない）").not.toContain(N("034", "P2"));
-    expect.soft(r.名前, "デッキ検索結果に並ぶプレイヤー名（別のアーキタイプのP3は並ばない）").not.toContain(N("034", "P3"));
+    // アドレスと画面の名前は別々に読む（まとめて読むと、画面の名前の確かめが「URL で確認」になり、画面に枠が付かない）
+    expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
+    const 名前 = await new DeckResultView(page).プレイヤー名();
+    expect.soft(名前, "デッキ検索結果に並ぶプレイヤー名（P1が並ぶ）").toContain(N("034", "P1"));
+    expect.soft(名前, "デッキ検索結果に並ぶプレイヤー名（集計期間の開始日より前のP2は並ばない）").not.toContain(N("034", "P2"));
+    expect.soft(名前, "デッキ検索結果に並ぶプレイヤー名（別のアーキタイプのP3は並ばない）").not.toContain(N("034", "P3"));
   });
 });
 
@@ -468,10 +474,10 @@ caseTest("IT-F09-01-038", async ({ page, step, expected }) => {
     要求 = decodeURIComponent((await nav).url());
   });
   await expected(async () => {
-    const r = await 結果を読む(page);
-    expect.soft(r.パス, "開いた画面のアドレス（その他デッキ一覧）").toBe("/ja/deck/others/");
+    expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（その他デッキ一覧）").toBe("/ja/deck/others/");
     expect.soft(要求.includes(N("038", "Zzz")), "その他デッキ一覧への要求に、入力したプレイヤー名が条件として入る").toBe(false);
-    expect.soft(r.名前, "その他デッキ一覧に並ぶプレイヤー名（P1が並ぶ）").toContain(N("038", "P1"));
+    const 名前 = await new DeckResultView(page).プレイヤー名();
+    expect.soft(名前, "その他デッキ一覧に並ぶプレイヤー名（P1が並ぶ）").toContain(N("038", "P1"));
   });
 });
 
@@ -515,7 +521,11 @@ caseTest("IT-F09-01-043", async ({ page, step, expected }) => {
     await modal.選択を押す();
   });
   await step(4, async () => { await modal.入れる("dateFrom", "2026/03/01"); await modal.入れる("dateTo", "2026/03/31"); });
-  await step(5, async () => { await modal.入れる("capacityFrom", "10"); await modal.入れる("capacityTo", "64"); });
+  await step(5, async () => {
+    await modal.入れる("capacityFrom", "10"); await modal.入れる("capacityTo", "64");
+    // 参加人数（下限・上限）の欄が画像に写るよう、モーダルの上から下までが入る高さに画面を広げて撮る
+    note(`手順5の画像は、参加人数の欄（下限10・上限64）が写るよう、モーダルの入力欄が上から下まで入る高さ（${await modal.全体が写るように広げる()}px）に画面を広げて撮った`);
+  });
   await step(6, async () => { await modal.タグを選ぶ(N("043", "T1")); });
   await step(7, async () => { await modal.入れる("card", N("043", "Card")); });
   await step(8, async () => { await modal.入れる("player", N("043", "Player")); });
@@ -523,6 +533,17 @@ caseTest("IT-F09-01-043", async ({ page, step, expected }) => {
   await step(10, async () => {
     const before = await modal.入力欄の状態();
     expect(before.アーキタイプ, "クリアの前に、アーキタイプが選ばれている").not.toBe("");
+    // クリアで空になったことが意味を持つよう、クリアの前に10項目すべてへ値が入っていたことを確かめる
+    expect(before.選ばれたフォーマット, "クリアの前のフォーマットの選ばれた数（1以上）").toBeGreaterThan(0);
+    expect(before.選ばれたアーキタイプの表示, "クリアの前のアーキタイプ（選んだものの表示）").not.toBe("");
+    expect(before.開催日開始, "クリアの前の開催日時（開始）").toBe("2026/03/01");
+    expect(before.開催日終了, "クリアの前の開催日時（終了）").toBe("2026/03/31");
+    expect(before.参加人数下限, "クリアの前の参加人数（下限）").toBe("10");
+    expect(before.参加人数上限, "クリアの前の参加人数（上限）").toBe("64");
+    expect(before.選ばれたタグ, "クリアの前のタグの選ばれた数（1以上）").toBeGreaterThan(0);
+    expect(before.カード名, "クリアの前のカード名").toBe(N("043", "Card"));
+    expect(before.プレイヤー名, "クリアの前のプレイヤー名").toBe(N("043", "Player"));
+    expect(before.大会名, "クリアの前の大会名").toBe(N("043", "Event"));
     await modal.クリアする();
   });
   await expected(async () => {

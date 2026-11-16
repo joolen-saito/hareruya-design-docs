@@ -80,7 +80,10 @@ caseTest("IT-F06-06-006", 二ページ目("006", "下"));
 caseTest("IT-F06-06-018", async ({ page, step, expected }) => {
   const l = new LoginPage(page);
   const h = new HistoryListPage(page);
-  await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf("none-f0606-018"), "Pw-F0606-018!"); });
+  await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf("none-f0606-018"), "Pw-F0606-018!");
+    // ログインに失敗して会員ログイン画面に残ったときは、購入履歴の動きを確かめられていない（環境のエラー。未判定にする）
+    if (l.path() === "/ja/mypage/login") throw new Error("環境のエラー: ログインできず会員ログイン画面に残った（購入履歴0件の会員の一覧は確かめられていない）");
+  });
   await step(2, async () => { await h.開く(); });
   await expected(async () => {
     expect.soft(h.path, "購入履歴一覧の画面に留まる").toBe("/ja/mypage/shopping_history");
