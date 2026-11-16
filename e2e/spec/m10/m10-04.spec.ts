@@ -233,7 +233,7 @@ caseTest("IT-M10-04-018", async ({ page, step, expected }) => {
     note(`画像追加の通信: 送信先 ${送信先}／項目名 payment_register[payment_image_file]／なりすまし対策トークンはヘッダーで渡る`);
   });
   await step(4, async () => { 結果 = await p.画像追加を送る({ name: "G018M1004n018-memo.txt", mimeType: "text/plain", buffer: Buffer.from("memo") }, { 非同期の見出し: true }); });
-  await expected(async () => { expect.soft(結果.status, "画像ではないファイルの追加の応答（HTTPエラー）").toBeGreaterThanOrEqual(400); });
+  await expected(async () => { expect.soft(結果.status, `画像ではないファイルの追加の応答（HTTPエラー）: 実際の応答 ${結果.status}`).toBeGreaterThanOrEqual(400); });
 });
 
 caseTest("IT-M10-04-025", async ({ page, step, expected }) => {
@@ -326,7 +326,7 @@ caseTest("IT-M10-04-054", async ({ page, step, expected }) => {
     await p.ロゴを選ぶ(画像("G054M1004n054-ref.gif")); await req;
   });
   await step(4, async () => { 結果 = await p.画像追加を送る(画像("G054M1004n054-a.gif"), { 非同期の見出し: false }); });
-  await expected(async () => { expect.soft(結果.status, "非同期でない追加の要求の応答（HTTPエラー）").toBeGreaterThanOrEqual(400); });
+  await expected(async () => { expect.soft(結果.status, `非同期でない追加の要求の応答（HTTPエラー）: 実際の応答 ${結果.status}`).toBeGreaterThanOrEqual(400); });
 });
 
 caseTest("IT-M10-04-055", async ({ page, step, expected }) => {
@@ -363,7 +363,7 @@ caseTest("IT-M10-04-067", async ({ page, step, expected }) => {
   await step(2, async () => { await p.openNew(); });
   await step(3, async () => { await p.入れる(新規入力(名.p067(), "K067M1004n067-en", "0")); note(条件付き注記); await p.登録を押す(); await expectSaved(page, "支払方法の登録"); });
   await step(4, async () => { db = 支払方法を読む(名.p067()); });
-  await expected(async () => { expect.soft(Number(db.手数料), "保存された手数料").toBe(0); });
+  await expected(async () => { expect.soft(db.手数料 === null ? Number.NaN : Number(db.手数料), `保存された手数料（DBの値 ${db.手数料 === null ? "空（null）" : db.手数料}。空を0として扱わない）`).toBe(0); });
 });
 
 caseTest("IT-M10-04-068", async ({ page, step, expected }) => {

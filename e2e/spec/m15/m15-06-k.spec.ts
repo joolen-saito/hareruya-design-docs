@@ -601,9 +601,9 @@ caseTest("IT-M15-06-049", async ({ page, step, expected, capture }) => {
     const 行 = r.一覧の項目.filter({ has: page.locator(".deckSearch-searchResult__item__playerName__td", { hasText: 選手 }) });
     await expect(行, `一覧のプレイヤー「${選手}」の行の数`).toHaveCount(1);
     // アーキタイプの欄は、一覧では長い名前が「…」で省略されて画像に読めない。撮る画面だけ、省略せず全文を出す（値は変えない）
-    await page.addStyleTag({ content: ".deckSearch-searchResult__item__deckName{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;max-width:none!important;-webkit-line-clamp:unset!important;display:block!important}" });
-    note("一覧のアーキタイプの欄は長い名前が省略表示になるため、画像では省略せず全文が読めるよう、撮る画面にだけ表示の指定を足した（値は変えていない）");
-    await expect.soft(行.locator(".deckSearch-searchResult__item__deckName"), "アーキタイプ").toHaveText(`${QM("001", "型")}/${QM("001", "Type")}`);
+    const 全文 = await r.アーキタイプの全文を出す();
+    note("一覧のアーキタイプの欄は長い名前が省略表示になるため、画像では省略せず全文が読めるよう、撮る画面にだけ表示の指定を足した（値は変えていない）。読んだ全文: " + 全文.join(" / "));
+    await expect.soft(行.locator(".deckSearch-searchResult__item__deckName"), `アーキタイプ（画面の全文: ${全文.join(" / ")}）`).toHaveText(`${QM("001", "型")}/${QM("001", "Type")}`);
     await expect.soft(行.locator(".deckSearch-searchResult__item__tournamentName__td"), "大会名").toHaveText("QM1506-001-大会");
     await expect.soft(行.locator(".deckSearch-searchResult__item__result__td"), "成績").toHaveText("QM1506-001-成績");
     await expect.soft(行.locator(".deckSearch-searchResult__item__playerNumber__td"), "参加人数").toHaveText("16");

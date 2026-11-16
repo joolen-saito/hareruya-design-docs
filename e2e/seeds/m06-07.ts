@@ -22,7 +22,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { defineSeed } from "./current_seed";
 import { Notes } from "../lib/notes";
-import { 会員を設定する, 受注ID, 実在庫と履歴を足す, 買取明細を足す, 商品規格を整える, 申込者を設定する, 買取店舗を設定する } from "../db/m06_05";
+import { 会員を設定する, 受注ID, 実在庫と履歴を足す, 買取明細を足す, 商品規格を整える, 申込者を設定する, 買取店舗を設定する, 査定IDを一意にする } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
 import { 買取店舗を外す } from "../db/m06_07";
 import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
@@ -115,7 +115,8 @@ export function 査定IDの(seedId: string): string {
 
 /** 申込んで、DB で買取を整え、実在庫・実在庫履歴・買取明細を足す。査定IDを返す */
 async function 買取を作る(browser: Browser, seedId: string, p: 買取の指定): Promise<string> {
-  const 査定ID = await 一件ずつ申込む(browser, "A", rc(p.姓), rc("M0607太郎"), "カイトリシケン", "イチロウ");
+  // 並列で流れるケースが同じ査定番号を振られて買取を取り合わないよう、申込の直後に、ほかの買取と重ならない査定IDへ付け替える
+  const 査定ID = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc(p.姓), rc("M0607太郎"), "カイトリシケン", "イチロウ"));
   買取を整える(受注ID(査定ID), RUN_MARK, {
     状態: p.状態 ?? "買取成立", 成立日: p.買取日時 === undefined ? 既定の買取日時 : p.買取日時, 合計金額: null, キャンセル日: p.キャンセル日 ?? null,
   });

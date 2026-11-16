@@ -168,7 +168,12 @@ caseTest("IT-M07-03-142", async ({ page, browser, notes, step, expected }) => {
     let 前 = "", 後 = "";
     let 編集: BuyEditPage;
     await step(1, async () => { await h.一覧を開く(); await Aを撮る(A.page, 1, "買取履歴一覧"); });
-    await step(2, async () => { 前 = (await h.箱の文(番号)).全文; await Aを撮る(A.page, 2, "買取履歴一覧"); });
+    await step(2, async () => {
+      前 = (await h.箱の文(番号)).全文;
+      // 手順2（一括売却登録の前）の買取依頼内容の欄は、代表商品＋「ほか1件」（売却しない明細は数えない）。確かめた欄に赤枠と帯を付けて撮る
+      await expect.soft(h.依頼内容の欄(番号), "手順2の買取依頼内容の欄（ほか1件）").toContainText("ほか1件");
+      await 別のブラウザの画面を印つきで撮る(A.page, scene.stepLabel(2, "ブラウザA（会員）の買取履歴一覧"));
+    });
     await step(3, async () => { await loginAdmin(page, M0703_ADMIN); 編集 = await 編集を開く(page, 番号); });
     await step(4, async () => { await 編集!.一括売却登録する("OK"); });
     await step(5, async () => { await h.一覧を開く(); 後 = (await h.箱の文(番号)).全文; await Aを撮る(A.page, 5, "買取履歴一覧"); });

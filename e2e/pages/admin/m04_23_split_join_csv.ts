@@ -171,7 +171,7 @@ export class SplitJoinCsvModal {
     const box = this.メンバー.locator("xpath=following-sibling::span[contains(@class,'select2')]").last();
     await expect(box, "承認通知先（メンバー選択）の欄").toBeVisible();
     await box.locator(".select2-selection").click();
-    await expect(this.page.locator(".select2-container--open"), "承認通知先（メンバー選択）の候補の一覧").toBeVisible();
+    await expect(this.page.locator(".select2-container--open .select2-dropdown").first(), "承認通知先（メンバー選択）の候補の一覧").toBeVisible(); // 開いている印は欄と一覧の両方に付くので、一覧の1つに絞る
   }
 
   /** 承認通知先（メンバー選択）で、名前の候補を1つずつ選ぶ（select2 の欄を開いて候補を押す） */

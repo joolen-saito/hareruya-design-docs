@@ -23,7 +23,7 @@ async function ログイン(page: Page, n: string): Promise<DeckEditPage> {
 const カード要約 = (id: string): string[] => DB.デッキのカード情報(id).map((c) => `${c.ボード}:${c.カード名}:${c.枚数}`).sort();
 
 // ---- 017: マイデッキ21件のページ送り ----
-caseTest("IT-F06-16-017", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-017", async ({ page, step, expected, capture }) => {
   const e = await ログイン(page, "017");
   await step(1, async () => { await e.開く(大会("017").日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.マイデッキを開く(); });
@@ -37,8 +37,13 @@ caseTest("IT-F06-16-017", async ({ page, step, expected }) => {
   await step(4, async () => { await マイデッキのページを選ぶ(e, 2); });
   await step(5, async () => { await expect(表示中のマイデッキ(e), "2ページ目の表示").toHaveCount(1, { timeout: 30_000 }); 二頁 = await 表示中のマイデッキ名(e); });
   await expected(async () => {
-    // 「1ページ目が20件」は、1ページ目を表示した手順3で件数を確かめ、1ページ目の画像・読み取り表に付ける（ここは2ページ目を表示しているので、
-    // ここに置くと帯が2ページ目の画像に付いてしまう）。ここでは1ページ目の20件と2ページ目の1件が合わせて21件になることで重ねて確かめる
+    // 1ページ目が20件: 1ページ目の画面に戻して確かめ、帯を付けた1ページ目の画像を撮る（2ページ目の確かめは、2ページ目の画面に戻して行う）
+    await マイデッキのページを選ぶ(e, 1);
+    await expect.soft(表示中のマイデッキ(e), "1ページ目の件数（20件）").toHaveCount(20, { timeout: 30_000 });
+    expect.soft((await 表示中のマイデッキ名(e)).length, "1ページ目の件数（画面から読んだデッキ名の数）").toBe(20);
+    await capture("1ページ目のマイデッキの一覧（20件）");
+    await マイデッキのページを選ぶ(e, 2);
+    await expect.soft(表示中のマイデッキ(e), "2ページ目の表示（1件）").toHaveCount(1, { timeout: 30_000 });
     expect.soft(二頁.length, "2ページ目の件数").toBe(1);
     const 全部 = [...一頁, ...二頁];
     expect.soft(全部.length, "1ページ目の20件と2ページ目の1件を合わせた件数（21件）").toBe(21);

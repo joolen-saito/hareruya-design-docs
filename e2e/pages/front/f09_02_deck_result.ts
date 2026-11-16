@@ -66,7 +66,7 @@ export class DeckResultPage {
    * 読んだ全文（上から順）を返す
    */
   async アーキタイプの全文を出す(): Promise<string[]> {
-    await this.page.addStyleTag({ content: ".deckSearch-searchResult__item__deckName{white-space:normal !important;overflow:visible !important;text-overflow:clip !important;max-width:none !important;display:block !important;-webkit-line-clamp:unset !important;height:auto !important;max-height:none !important;word-break:break-all !important}" });
+    await this.page.addStyleTag({ content: ".deckSearch-searchResult__item__deckName{white-space:normal !important;overflow:visible !important;text-overflow:clip !important;max-width:none !important;display:block !important;-webkit-line-clamp:unset !important;height:auto !important;max-height:none !important;word-break:break-all !important}.deckSearch-searchResult__item__deckName *{white-space:normal !important;overflow:visible !important;text-overflow:clip !important;max-width:none !important;-webkit-line-clamp:unset !important;height:auto !important;max-height:none !important;word-break:break-all !important}" });
     return this.一覧の項目.locator(".deckSearch-searchResult__item__deckName").evaluateAll((es) => es.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
   }
 

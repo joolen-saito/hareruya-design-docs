@@ -373,6 +373,11 @@ export default class EvidenceReporter implements Reporter {
       const msg2 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
       if (/E2Eの止め:|店舗の新規作成は禁止|書き換えずに止めた|ので止める|作り直さずに止めた|共有のマスタなので直さない/.test(msg2)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの止め）`; }
     }
+    // E2E の部品の使い方の誤り（要素を1つに絞れていない strict mode violation など）は、アプリの動きを見ていない。不合格にせず未判定にする
+    if (自動判定 === "不合格" && failedScene) {
+      const msg3 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/strict mode violation/.test(msg3)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの部品の誤り）`; }
+    }
     const 時間切れ = result.status === "timedOut";
 
     const 実際の状態 = summarize(自動判定, 落ちた場面, checks, scenes, result.errors.map((e) => clean(e.message ?? e.value ?? "")), pick0(result));

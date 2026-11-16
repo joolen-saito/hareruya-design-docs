@@ -11,6 +11,7 @@
  */
 import { test, Browser, Locator, Page } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
+import { scene, 別のブラウザの画面を印つきで撮る } from "../../lib/evidence_other";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { 支店トップページ管理, 新バナー画像, 旧バナー画像, 画像ファイル } from "../../pages/admin/m09_10_branch_toppage";
 import { 支店トップ, 商品一覧の商品名, 画像の中身, 写しを避けて画像の中身 } from "../../pages/front/m09_10_branch_top";
@@ -364,15 +365,20 @@ caseTest("IT-M09-10-048", async ({ page, browser, notes, step, expected, capture
       expect((await top.タイルの商品名(top.タイル見出し(甲))).some((n) => n.includes(商品甲)), "タイル「QIタグ甲-001のカード」の「QIタイル商品甲-001」").toBe(true);
       await expect(top.タイル見出し(乙), "タイル「QIタグ乙-001のカード」（無い）").toHaveCount(0);
     });
-    await step(2, async () => { await p.開いて支店を選ぶ(店名); });
+    await step(2, async () => {
+      await p.開いて支店を選ぶ(店名);
+      await 別のブラウザの画面を印つきで撮る(admin, scene.stepLabel(2, "管理画面の支店トップページ管理（支店を選んだ画面）"));
+    });
     await step(3, async () => {
       await expect(p.タイル属性(1).locator("option:checked"), "1行目のタイル属性（その他のまま）").toHaveText(/^\s*その他\s*$/);
       await p.タイルタグ(1).selectOption({ label: 印("QIタグ乙-001") }, { timeout: 20_000 });
+      await expect(p.タイルタグ(1).locator("option:checked"), "1行目のタイルタグ（QIタグ乙-001を選んだ）").toHaveText(new RegExp(`^\\s*${印("QIタグ乙-001")}\\s*$`));
+      await 別のブラウザの画面を印つきで撮る(admin, scene.stepLabel(3, "管理画面の1行目のタイルタグを乙にした画面"));
     });
     await step(4, async () => {
       await p.登録ボタンを押す();
       await expect(p.成功の表示, "「保存しました」").toContainText("保存しました");
-      await admin.screenshot().then((b) => test.info().attach("手順4の管理画面", { body: b, contentType: "image/png" })).catch(() => {});
+      await 別のブラウザの画面を印つきで撮る(admin, scene.stepLabel(4, "管理画面で登録して「保存しました」が出た画面"));
     });
     await step(5, async () => { await top.開く(url); await top.開いている(); });
     await expected(async () => {
@@ -383,7 +389,7 @@ caseTest("IT-M09-10-048", async ({ page, browser, notes, step, expected, capture
       await capture("手順5の支店ECTOP");
     });
   } finally { await actx.close(); }
-  note("手順2〜4は管理画面用の別のブラウザの状態で操作したので、自動の画面（公開側）には映らない。手順4の管理画面は添付「手順4の管理画面」に残した");
+  note("手順2〜4は管理画面用の別のブラウザの状態で操作したので、公開側の画面には映らない。手順2〜4の画像は、その管理画面のブラウザの画面を撮って各手順の画像にした");
 });
 
 caseTest("IT-M09-10-052", async ({ page, notes, step, expected }) => {
