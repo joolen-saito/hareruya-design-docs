@@ -37,9 +37,11 @@ caseTest("IT-F06-16-017", async ({ page, step, expected }) => {
   await step(4, async () => { await マイデッキのページを選ぶ(e, 2); });
   await step(5, async () => { await expect(表示中のマイデッキ(e), "2ページ目の表示").toHaveCount(1, { timeout: 30_000 }); 二頁 = await 表示中のマイデッキ名(e); });
   await expected(async () => {
-    expect.soft(一頁.length, "1ページ目の件数").toBe(20);
+    // 「1ページ目が20件」は、1ページ目を表示した手順3で件数を確かめ、1ページ目の画像・読み取り表に付ける（ここは2ページ目を表示しているので、
+    // ここに置くと帯が2ページ目の画像に付いてしまう）。ここでは1ページ目の20件と2ページ目の1件が合わせて21件になることで重ねて確かめる
     expect.soft(二頁.length, "2ページ目の件数").toBe(1);
     const 全部 = [...一頁, ...二頁];
+    expect.soft(全部.length, "1ページ目の20件と2ページ目の1件を合わせた件数（21件）").toBe(21);
     expect.soft(new Set(全部).size, "重複なく表示されたデッキ名の数").toBe(21);
     expect.soft([...全部].sort(), "表示された21件のデッキ名（欠落なし）").toEqual(Array.from({ length: 21 }, (_, i) => `PageDeck${String(i + 1).padStart(2, "0")}`));
   });

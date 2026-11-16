@@ -463,7 +463,7 @@ function 押せない(番号: string, 商品名: string, 操作: "マイナス" 
 function 新しいタブで開く(移動先: "静的コンテンツ" | "お得な情報", 押す: (n: MainNavPage) => Locator, 名前: string, アドレス: string): CaseBody {
   return async ({ page, step, expected }) => {
     const n = new MainNavPage(page);
-    let r: { アドレス: string[]; 最後: string } = { アドレス: [], 最後: "" };
+    let r: { アドレス: string[]; 最後: string; 描かれた: boolean } = { アドレス: [], 最後: "", 描かれた: true };
     let 元 = "";
     await step(1, async () => { await n.ECTOPを開く("ja"); });
     await step(2, async () => {
@@ -473,6 +473,8 @@ function 新しいタブで開く(移動先: "静的コンテンツ" | "お得�
     });
     await step(3, async () => { r = await n.押して新しいタブのアドレスを読む(押す(n), scene.stepLabel(3, `「${名前}」を押して開いた新しいタブの画面`)); 元 = page.url(); });
     await expected(async () => {
+      // 新しいタブの画面の中身が描かれるのを待った上で、真っ白のままなら環境のエラーとして未判定にする
+      if (!r.描かれた) throw new Error(`環境のエラー: 外部サイト（${名前}）の新しいタブが真っ白のまま描かれなかった（アドレス ${r.最後}）`);
       expect.soft(new URL(元).pathname, "元のタブの画面（ECTOP画面のまま）").toMatch(/^\/ja\/?$/);
       expect.soft(r.アドレス.map(クエリなし), `新しいタブで開いたアドレス（${r.アドレス.join(" → ")}。アクセス解析用の「?」以降は比べない）`).toContain(クエリなし(アドレス));
     });

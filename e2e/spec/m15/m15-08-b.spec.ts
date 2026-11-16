@@ -45,6 +45,17 @@ caseTest("IT-M15-08-012", async ({ page, notes, step, expected }) => {
     const 位置 = 三つ.map((n) => 一覧.indexOf(n));
     expect.soft(位置.every((i) => i >= 0), `選択肢に印つきの3件がある（${三つ.join("・")}）`).toBe(true);
     expect.soft(一覧.filter((n) => 三つ.includes(n)), "選択肢の中での3件の順（スタンダード・レガシー・モダン）").toEqual(三つ);
+    // 画像に印つきの3件が写るよう、開いている候補の一覧の高さの制限を外して並べる（確かめの最後なので戻さない）
+    await page.locator(".select2-container--open .select2-results__options").evaluate((el) => {
+      const e = el as HTMLElement;
+      e.style.maxHeight = "none"; e.style.height = "auto"; e.style.overflow = "visible";
+      (e.closest(".select2-results") as HTMLElement | null)?.style.setProperty("max-height", "none");
+    }).catch(() => undefined);
+    for (const n of 三つ) {
+      const 行 = page.locator(".select2-container--open .select2-results__option").filter({ hasText: new RegExp(`^\\s*${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }).first();
+      await 行.scrollIntoViewIfNeeded().catch(() => undefined);
+      await expect.soft(行, `候補の一覧に印つきの「${n}」が表示されている`).toBeVisible();
+    }
   });
 });
 

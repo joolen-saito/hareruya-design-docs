@@ -9,6 +9,7 @@ import { test, Page } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { BASE_URL } from "../../config/env";
 import { カードの記録 as 記録, type カードの記録 } from "../../db/m14_01";
 import { CardSearchPage, select2に入れる, 検索欄, 展開式を選ぶ } from "../../pages/admin/m14_card";
@@ -236,7 +237,13 @@ async function ブラウザで開く(page: Page, 名前: string, 目印?: string
 /** バッチの結果が反映されるまで（目印のカード名が入るまで）待ってから、ファイルを読む */
 async function 反映後に開く(page: Page, 名前: string, 目印: string): Promise<ファイル> {
   let f: ファイル = { 状態: 0, 配列: null };
-  await expect.poll(async () => { f = await リストを開く(page, 名前); return f.配列?.includes(目印) ?? false; }, { timeout: 60_000, message: `${名前} にカード名「${目印}」が入るまで` }).toBe(true).catch(() => undefined);
+  // 反映待ちは expect.poll にしない（時間切れが手順の中の確かめの ✗ として残り、合格の結果と食い違うため）。自分で繰り返し、最後に読んだ内容を返す（含まれるかの確かめは期待結果で行う）
+  const 期限 = Date.now() + 150_000;
+  for (;;) {
+    f = await リストを開く(page, 名前);
+    if (f.配列?.includes(目印) || Date.now() > 期限) break;
+    await page.waitForTimeout(3_000);
+  }
   return f;
 }
 
@@ -246,7 +253,13 @@ async function 作成する(page: Page, step: (n: number, f: () => Promise<void>
   let 実行!: () => Promise<string[]>;
   let msgs: string[] = [];
   await step(1, async () => { await l.open(); });
-  await step(2, async () => { const r = await l.カード名リスト作成を押す(); 実行 = r.実行する; });
+  await step(2, async () => {
+    // 押すと確認ダイアログが開き、開いている間は画面を撮れないので、押す前の画面（押すリンクが見えている）を手順2の画像として撮る
+    await expect(page.getByRole("link", { name: "カード名リスト作成", exact: true }), "押す「カード名リスト作成」のリンク").toBeVisible();
+    await 別のブラウザの画面を撮る(page, scene.stepLabel(2, "「カード名リスト作成」を押す前の画面（押すと確認ダイアログが開く）"));
+    const r = await l.カード名リスト作成を押す(); 実行 = r.実行する;
+    note(`確認ダイアログの文: 『${r.確認の文}』（ダイアログは画面に描かれず撮れないので、文を注記に出した）`);
+  });
   await step(3, async () => { msgs = await 実行(); note(`確認ポップアップは画面の確認ダイアログとして表示された。完了の表示: ${msgs[1]}`); });
   return msgs;
 }

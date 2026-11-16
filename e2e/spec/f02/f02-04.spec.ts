@@ -12,6 +12,7 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { BranchSpPage, 数字 } from "../../pages/front/f02_04_branch_sp";
 import { アドレスの本体 } from "../../pages/front/f02_02_sp_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
+import { 新しいタブが描かれた } from "../../lib/evidence_other";
 import { FrontProductList } from "../../pages/front/f03_01_product_list";
 import { FIXTURES, カートのブラウザたち, カテゴリ名, カードセット名, スマホ, 会員, 会員036, 支店A, 支店B, 支店CDA, 画像の支店を用意する, 番号, 検索の商品名, 連携の値, 索引の商品 } from "../../seeds/f02-04";
 
@@ -116,6 +117,12 @@ caseTest("IT-F02-04-004", async (ctx) => {
       await n.カードセットの選択肢の(名前).scrollIntoViewIfNeeded().catch(() => undefined);
       await expect.soft(n.カードセットの選択肢の(名前), `「${名前}」が表示されている`).toBeVisible();
     }
+    // 画像にテストセットAとBの両方が写るよう、選択肢の枠の高さの制限を外して選択肢を全部並べる（最後の確かめなので戻さない）
+    await ctx.page.locator("[data-search-category-dropdown]").first().evaluate((el) => {
+      const e = el as HTMLElement;
+      e.style.maxHeight = "none"; e.style.height = "auto"; e.style.overflow = "visible";
+    }).catch(() => undefined);
+    await n.カードセットの選択肢の(カードセット名("テストセットA")).scrollIntoViewIfNeeded().catch(() => undefined);
   });
 });
 
@@ -409,7 +416,7 @@ caseTest("IT-F02-04-037", async (ctx) => {
 function 外部リンク(名前: string, 先: string, 転送を許す?: (url: string) => string) {
   return async (ctx: CaseCtx): Promise<void> => {
     const n = nav(ctx);
-    let 開いた先 = "", リンク先 = "", タブ数 = 0, 元の先 = "";
+    let 開いた先 = "", リンク先 = "", タブ数 = 0, 元の先 = "", 描かれた = true;
     await ctx.step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
     await ctx.step(2, async () => { await n.最下部までスクロールする(); await n.押す(n.開閉ボタン支店("お得な情報"), "お得な情報開閉ボタン"); await ctx.page.waitForTimeout(800); });
     await ctx.step(3, async () => {
@@ -418,6 +425,9 @@ function 外部リンク(名前: string, 先: string, 転送を許す?: (url: st
       const r = await n.押して新しいタブを開く(l, 名前);
       開いた先 = r.開いた先;
       supplementTab.push(r.タブ);
+      // 外部サイトの画面の中身が描かれるのを待った上で、描かれたかを控える（真っ白のままなら、環境のエラーとして未判定にする）
+      描かれた = await 新しいタブが描かれた(r.タブ);
+      note(`新しいタブの画面の中身: ${描かれた ? "描かれた" : "描かれなかった（真っ白）"}／アドレス ${r.タブ.url()}`);
     });
     await ctx.step(4, async () => {
       const pages = ctx.page.context().pages();
@@ -426,6 +436,8 @@ function 外部リンク(名前: string, 先: string, 転送を許す?: (url: st
       note(`開いているタブ: ${pages.map((p) => p.url()).join(" ／ ")}`);
     });
     await ctx.expected(async () => {
+      if (!描かれた) throw new Error(`環境のエラー: 外部サイト（${名前}）の新しいタブが真っ白のまま描かれなかった（アドレス ${開いた先}）`);
+      await expect.soft(n.支店フッタの項目("お得な情報", 名前), `「お得な情報」の欄の「${名前}」のリンクが表示されている（押したリンク）`).toBeVisible();
       const 正規 = 転送を許す ? 転送を許す(開いた先) : 開いた先;
       expect.soft(タブ数, "開いているタブの数").toBe(2);
       expect.soft(アドレスの本体(リンク先), `リンク先（${名前}）`).toBe(アドレスの本体(先));

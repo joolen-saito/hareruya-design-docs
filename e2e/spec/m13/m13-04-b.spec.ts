@@ -17,7 +17,7 @@ import {
 } from "../../pages/front/m13_04_front";
 import { 押して移るのを待つ } from "../../pages/front/nav_click";
 import { M1304_ADMIN } from "../../seeds/m13-04";
-import { イベントの日程の件数 } from "../../db/m13_04_write";
+import { イベントAの日程の件数, イベントBの日程の件数 } from "../../db/m13_04_write";
 import { M1304B名, M1304_RI_ADMIN, M1304連携店舗 } from "../../seeds/m13-04-b";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
 
@@ -272,7 +272,7 @@ function 店舗の無い繰返(n: "027" | "028") {
     await step(3, async () => { note(`イベントID ${B} の繰返日程追加画面の応答 ${await 繰返日程追加画面をアドレスで開く(page, B)}`); });
     await step(4, async () => { 後B = await 入れて無効を外して押す(page, r); });
     let 件数A = -1, 件数B = -1;
-    if (n === "028") await step(5, async () => { 件数A = イベントの日程の件数(A); 件数B = イベントの日程の件数(B); });
+    if (n === "028") await step(5, async () => { 件数A = イベントAの日程の件数(A); 件数B = イベントBの日程の件数(B); });
     await expected(async () => {
       if (n === "027") {
         expect.soft(後A, `編集権限のない店舗のイベント（${A}）で、押したあとの画面（繰返日程追加画面）`).toMatch(new RegExp(`/event/${A}/repeatSchedule/create$`));

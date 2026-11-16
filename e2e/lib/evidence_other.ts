@@ -414,3 +414,9 @@ export async function 新しいタブの描画を待つ(p: Page): Promise<void> 
   await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 15_000 }).catch(() => undefined);
   await p.waitForTimeout(500).catch(() => undefined);
 }
+
+/** 新しいタブの画面に文字が描かれているか（描画を待ったあとに呼ぶ。真っ白なら false） */
+export async function 新しいタブが描かれた(p: Page): Promise<boolean> {
+  if (p.isClosed()) return false;
+  return p.evaluate(() => (document.body?.innerText ?? "").trim().length > 0).catch(() => false);
+}

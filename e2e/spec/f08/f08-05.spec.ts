@@ -279,6 +279,9 @@ caseTest("IT-F08-05-053", async (c) => {
   await c.step(n++, async () => {
     await a.入力する(共通入力, 申込者の("053"));
     expect(await a.次のページへ進む(), "「次のページへ進む」で移った画面（会員登録フォーム）").toMatch(/\/register_customer$/);
+    // 移った先の会員登録フォームが描かれて落ち着くまで待ってから撮る（前回は撮る瞬間に画面が応答せず、手順3の画像が無かった）
+    await expect(a.会員登録フォーム(), "会員登録フォーム").toBeVisible({ timeout: 30_000 });
+    await c.page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
   });
   await c.step(n++, async () => {
     body = await a.会員登録の入力をして進み応答を読む(申込メール("f0805-053"), F0805_PASSWORD);

@@ -31,7 +31,7 @@ async function CSVまで(ctx: CaseCtx, n: string): Promise<商品一覧CSV | nul
   await step(4, async () => {
     ダウンロードしたCSV = await 商品一覧CSVを読む(file!);
     await list.ダウンロードの選択肢を閉じる();
-    await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${file!.suggestedFilename()}`, 行: CSVの全行(ダウンロードしたCSV) }]);
+    await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${file!.suggestedFilename()}`, 行: CSVの全行(ダウンロードしたCSV) }], 40, "14px 12px");
     expect(ダウンロードしたCSV.見出し, "CSVの見出し").toEqual(見出し);
   });
   note(検索の注記);

@@ -67,9 +67,9 @@ caseTest("IT-M13-03-054", async ({ page, notes, step, expected }) => {
   await step(5, async () => { 後 = await 検索(); 後件数 = await front.総件数の文字(); });
   await expected(async () => {
     expect.soft(前, "手順1の検索結果の日程（2030年10月17日10時の1件）").toEqual([日17]);
-    expect.soft(前件数.replace(/\s+/g, ""), "手順1の検索結果総件数").toMatch(/(^|[^\d])1件/);
+    expect.soft(前件数.replace(/[^\d]/g, ""), "手順1の検索結果総件数の数（画面の「検索結果: N 件」のNの要素）").toBe("1");
     expect.soft(後, "手順5の検索結果の日程（2030年10月16日14時・17日10時の2件が開催日の昇順）").toEqual([日16, 日17]);
-    expect.soft(後件数.replace(/\s+/g, ""), "手順5の検索結果総件数").toMatch(/(^|[^\d])2件/);
+    expect.soft(後件数.replace(/[^\d]/g, ""), "手順5の検索結果総件数の数（画面の「検索結果: N 件」のNの要素）").toBe("2");
   });
 });
 

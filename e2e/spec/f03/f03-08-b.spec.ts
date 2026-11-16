@@ -6,6 +6,7 @@ import { Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { caseTest, expect } from "../../lib/case";
 import { hideDebugToolbar } from "../../lib/session";
+import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { お気に入り件数, お気に入り総数 } from "../../db/f03_08";
 import { FrontFavorite, 押した結果 } from "../../pages/front/f03_08_favorite";
 import { memberOf, productOf } from "../../seeds/f03-08";
@@ -84,8 +85,18 @@ caseTest("IT-F03-08-020", async ({ page, browser, step, expected }) => {
     await hideDebugToolbar(ctx);
     const b = new FrontFavorite(await ctx.newPage());
     await step(1, async () => { await a.login(m.mail, m.password); await a.openDetail(pid); });
-    await step(2, async () => { await b.login(m.mail, m.password); await b.openDetail(pid); note(`ブラウザBで押した結果: ${結果の文(await b.押す()) || "表示なし"}`); });
-    await step(3, async () => { r = await a.押す(); });
+    await step(2, async () => {
+      await b.login(m.mail, m.password); await b.openDetail(pid);
+      const rb = await b.押す();
+      // 手順2はブラウザBの操作なので、ケースの画面（ブラウザA）ではなく、追加した通知が出ているブラウザBの画面を撮る
+      await 別のブラウザの画面を撮る(b.page, scene.stepLabel(2, "ブラウザBの画面（お気に入りに追加した結果の通知）"));
+      note(`ブラウザBで押した結果: ${結果の文(rb) || "表示なし"}`);
+    });
+    await step(3, async () => {
+      r = await a.押す();
+      // 上限超過の通知は短い間で消えるので、消える前に、期待結果の画像として撮っておく
+      await 別のブラウザの画面を撮る(a.page, scene.expectedLabel("ブラウザAの画面（上限超過の通知が出ている間）"));
+    });
   } finally { await ctx.close(); }
   補い();
   note(`ブラウザAで押した結果: ${結果の文(r) || "表示なし"}`);

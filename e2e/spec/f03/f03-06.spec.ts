@@ -300,8 +300,13 @@ caseTest("IT-F03-06-021", async ({ page, notes, step, expected }) => {
   const r = new FrontRecent(page);
   let 並び: string[] = [];
   await step(1, async () => { await r.商品一覧を開く(入口.本店); });
-  await step(2, async () => { 並び = await r.商品名の並び(); });
+  await step(2, async () => {
+    // 見出し「最近チェックした商品」とカードが一緒に画像へ写るよう、そのブロックを画面の中央へ出す
+    await r.ブロック.first().scrollIntoViewIfNeeded().catch(() => undefined);
+    並び = await r.商品名の並び();
+  });
   await expected(async () => {
+    await expect.soft(r.見出し.first(), "「最近チェックした商品」の見出し（このブロックのカードを確かめる）").toBeVisible();
     expect.soft(並び, "本店の最近チェックした商品欄に、支店表示フラグが立っていないF0306-021-NOFLAGが表示される").toContain(rc("F0306-021-NOFLAG"));
   });
 });

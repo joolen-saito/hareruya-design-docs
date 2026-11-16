@@ -21,3 +21,10 @@ export function イベントの店舗を設定する(イベントID: string, 店
 export function イベントの日程の件数(イベントID: string): number {
   return Number(query("select count(*) as n from dtb_event_detail where event_id = $1::int and deleted_at is null", [イベントID])[0].n);
 }
+
+/**
+ * 2つのイベント（A・B）の日程の件数を別々に確かめるときの照会。確かめの帯の「DB で確認」の照会の名前と条件が、項目ごとに
+ * 自分のイベントの照会になるよう、別の名前で呼ぶ（同じ名前だと、あとから呼んだ側のイベントIDが両方の帯に出る）
+ */
+export function イベントAの日程の件数(イベントID: string): number { return イベントの日程の件数(イベントID); }
+export function イベントBの日程の件数(イベントID: string): number { return イベントの日程の件数(イベントID); }
