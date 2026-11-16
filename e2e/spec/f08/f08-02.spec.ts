@@ -18,7 +18,7 @@ import { MemberApplyPage } from "../../pages/front/f08_05_apply";
 import { OtcApplyPage, 申込入力, 申込者 } from "../../pages/front/f08_05_confirm";
 import { OtcInputPage, 会員登録フォームのURL, 入力画面のURL, 入力欄の値, 言語 } from "../../pages/front/f08_02_input";
 import {
-  CBSKIPの申込者, CB海外の入力, F0802の会員, IN_EN, IN_ENの申込者, IN_JP, IN_JPの申込者, IN_MINOR, IN_MINORの申込者, IN_REGNO_058,
+  CBSKIPの申込者, CB海外の入力, F0802の会員, IN_EN, IN_ENの申込者, IN_JP, IN_JPの申込者, IN_MINOR, IN_MINORの申込者, IN_REGNO_058, 登録番号058,
   IN_SUPPLY1_059, IN_SUPPLY_045, IN_TEL5_044, PD_STORE, 住所ブラックリスト, 印つきメール,
 } from "../../seeds/f08-02";
 
@@ -58,8 +58,15 @@ async function 入力して進む(p: 部品, v: 申込入力, who: 申込者): P
   await p.a.入力する(v, who);
   await p.i.次のページへ進むを押す();
   const shown = await p.i.会員登録フォームか();
-  if (!shown) note(`「次のページへ進む」を押したあと、会員登録フォームが表示されなかった（${p.i.パス}）`);
+  if (!shown) note(`「次のページへ進む」を押したあと、会員登録フォームが表示されなかった（${p.i.パス}）。入力画面の入力欄の誤りの表示: ${await 入力欄の誤りの文(p)}`);
   return shown;
+}
+
+/** 入力画面に出ている、入力欄の誤りの表示（フォームの誤り・知らせ）の文。会員登録フォームへ進めなかった原因を残す */
+async function 入力欄の誤りの文(p: 部品): Promise<string> {
+  const t = await p.i.page.locator(".invalid-feedback, .c-hareruya-form-error, .is-invalid ~ .invalid-feedback, .ec-errorMessage, .p-hareruya-form__error, [class*='error']:visible").allInnerTexts().catch(() => [] as string[]);
+  const s = [...new Set(t.map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))];
+  return s.length ? s.join(" / ") : "なし";
 }
 
 /** 手順「会員登録フォームで保持された査定申込情報を確認する」: 会員登録フォームから「会員登録をスキップする」で確認画面へ移る。確認画面へ移れたかを返す */
@@ -569,9 +576,10 @@ caseTest("IT-F08-02-058", async (c) => {
   await c.step(3, async () => { ok = await 保持された申込情報を開く(p, shown); });
   await c.expected(async () => {
     expect(ok, "会員登録フォームから、保持された申込情報を表示する確認画面へ移れた").toBe(true);
-    expect.soft(await p.a.確認の値("適格請求書発行事業者確認"), "保持された適格請求書発行事業者確認と登録番号").toMatch(/^はい／登録番号:\s*TF0802-058$/);
+    expect.soft(await p.a.確認の値("適格請求書発行事業者確認"), "保持された適格請求書発行事業者確認と登録番号").toMatch(new RegExp(`^はい／登録番号:\\s*${登録番号058}$`));
   });
   note(店舗の読み替え);
+  note(`登録番号は、正本の「TF0802-058」でなく「${登録番号058}」に読み替えた。正本の値は14文字でも半角英数字だけでもない（ハイフンを含み10文字）ので、画面が「14文字ちょうどで入力してください」「全角を含むことは出来ません」の誤りで受け付けず、会員登録フォームへ進めない。保持の確かめは、14文字の半角英数字（Tと数字13桁）で行った`);
 });
 
 caseTest("IT-F08-02-059", async (c) => {
