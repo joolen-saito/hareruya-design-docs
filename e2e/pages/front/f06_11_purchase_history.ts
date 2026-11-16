@@ -81,8 +81,12 @@ export class PurchaseHistoryListPage extends PurchaseHistoryPage {
   番号リンク(番号: string): Locator {
     return this.page.locator(".p-hareruya-history-list__box a.c-hareruya-link").filter({ hasText: new RegExp(`^\\s*${文字を逃がす(番号)}\\s*$`) });
   }
+  /** 行の中から探すときの番号リンク（行の中は a.c-hareruya-link だけ。行の外の「.p-hareruya-history-list__box」から始めると行の中では必ず0件になる） */
+  private 行の中の番号リンク(番号: string): Locator {
+    return this.page.locator("a.c-hareruya-link").filter({ hasText: new RegExp(`^\\s*${文字を逃がす(番号)}\\s*$`) });
+  }
   /** 買取番号の行 */
-  行(番号: string): Locator { return this.履歴の行.filter({ has: this.番号リンク(番号) }); }
+  行(番号: string): Locator { return this.履歴の行.filter({ has: this.行の中の番号リンク(番号) }); }
   /** 行の「詳細を見る」ボタン */
   詳細を見る(番号: string): Locator { return this.行(番号).locator(".p-hareruya-history-list__more-btn a"); }
 
