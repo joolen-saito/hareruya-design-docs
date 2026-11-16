@@ -167,9 +167,13 @@ async function メニューを開く(page: Page, blockId: string): Promise<Locat
 
 /** 「…」→「移動」で、ブロックを置き場（番号）の末尾へ移す */
 async function ブロックを移す(page: Page, blockId: string, 置き場: string): Promise<void> {
-  const pop = await メニューを開く(page, blockId);
-  await pop.locator(".context-movesection").click();
   const modal = page.locator("#clickStreamConfirm");
+  // 「…」のメニューは出てすぐ押すと、画面の側の「移動」の押下の処理がまだ付いておらず、移動先の選択が開かないことがある。開かなければメニューから押し直す
+  for (let i = 0; i < 4; i++) {
+    const pop = await メニューを開く(page, blockId);
+    await pop.locator(".context-movesection").click();
+    if (await modal.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false)) break;
+  }
   await expect(modal, "移動先の選択").toBeVisible({ timeout: 20_000 });
   await modal.locator("#move-section").selectOption(置き場);
   await modal.locator("#move-to-section").click();
