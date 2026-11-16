@@ -7,7 +7,7 @@
  *   （検索語 T は rc(T) に、カード名の中の T も同じ rc(T) にする。ケース側も同じ置き換えをするので、前の実行のカードと混ざらない）。
  * FILTER・DELETE-READ: 画面で作り、更新日時だけ DB で設定する（印つきのカードに限る。db/m14_01.ts）。
  * LISTFILES・BATCH-006/007・LISTFMT-066/079・DPNOCODE-084・CBLIST-102: カードは画面で作る。カード名リストのファイルは消さない（共有のデータ）。
- * 作らないシード: PAGING（12001件）・CSV-045（共有のマスターへ試験の値を足す）・LISTOW-064/LISTALL-065/CBLIST-101/103（ファイルの書き換え・特別サジェストの追加）。
+ * 作らないシード: CSV-045（共有のマスターへ試験の値を足す）・LISTALL-065（特別サジェストの追加）。PAGING は60件に読み替え、LISTOW-064/CBLIST-101/103 はファイルを直接書かずに作る（2026-11-16 足した。各シードの注記）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
@@ -20,6 +20,8 @@ import { ensureCardset } from "../pages/admin/product_masters";
 import { CardSearchPage, カード入力, カードを登録する, ensureFormatByName, ensureMaster } from "../pages/admin/m14_card";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { カードの更新日時を設定する } from "../db/m14_01";
+import { カードを一覧から消す, カード名を書き換える, カード名リストを作成して待つ } from "../pages/admin/m14_01_card_name_list";
+import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, uploadCardCsv } from "../pages/admin/card_csv";
 
 export const M1401_ADMIN: Account = { loginId: "m1401_admin", password: "Passw0rd!M1401" };
 
@@ -333,3 +335,65 @@ defineSeed("S-M14-01-CBLIST-102", { needs: ["S-M14-01-MASTER"] }, async ({ brows
   ], 呼び名("M1401-102", 2));
   reportSeedIssue(seed.シードID, "シード作成時の問題: カード名リストのファイルを開始時に消す操作は、共有のデータのため行わない。カード名（英）は実行の印つきにした（スラッシュを含む名前も、印を付けた形で登録した）。");
 });
+
+// ---- 038（2026-11-16 足した）: 表示件数50件の保持を見るだけなので、12001件でなく60件（50件より多い）を作る ----
+/** PAGING のカードの件数（シード表は12001件。実装したケース 038 は50件表示の保持だけを見るので、50件より多い60件で足りる） */
+export const PAGINGの件数 = 60;
+defineSeed("S-M14-01-PAGING", { needs: ["S-M14-01-MASTER"] }, async ({ browser, seed }) => {
+  const T = "M1401PAGE";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    const 既存 = await readExistingCardValues(page);
+    const headers = await downloadCardCsvTemplate(page);
+    const rows = Array.from({ length: PAGINGの件数 }, (_, i) => {
+      const k = String(i + 1).padStart(3, "0");
+      return { name_jp: `${rc(T)}-${k}`, name_en: `${rc(T)}-${k}`, rarity: 既存.rarity, layout: 既存.layout, image_en: 既存.imageEn, image_jp: "", card_detail_id: "" };
+    });
+    await uploadCardCsv(page, buildCardCsv(headers, rows), `${seed.シードID.toLowerCase()}-${Date.now()}.csv`, `${seed.シードID}: カードCSVアップロード`, (w) => reportSeedIssue(seed.シードID, `カードCSVの警告「${w}」`));
+    const l = new CardSearchPage(page);
+    await l.open();
+    await l.キーワードで検索する(rc(T));
+    const n = await l.検索結果件数();
+    if (n !== PAGINGの件数) throw new Error(`${seed.シードID}: 「${rc(T)}」で検索した件数が ${n}（${PAGINGの件数} 件のはず）`);
+    reportSeedIssue(seed.シードID, `シード作成時の問題: 12001件（ID 150001〜162001）は作らず、カード名に「${rc(T)}」（実行の印つき）を含むカード ${PAGINGの件数} 件をカードCSVアップロードで作った（実装したケース 038 は50件表示の保持だけを見るため。共有の環境に大量のカードを残さない）。レアリティ・レイアウト・画像URL(英語)は既存のカードにある値`);
+  });
+});
+
+// ---- 064・101・103（2026-11-16 足した）: 作成前のファイルに「…-OLD」が入っている状態 ----
+// 共有のファイルを直接書かない。カード名(英)「…-OLD」（実行の印つき）のカードをスタンダード・モダンに所属させて登録し、カード名リスト作成を1度実行して、
+// 3つのファイル（全体・スタンダード・モダン）に OLD が入ったことを確かめる。そのあと、064 は同じカードのカード名を「…-A」へ書き換え、
+// 101・103 は OLD のカードをカード一覧から削除してから X・Y を登録する。ファイルの中身が「OLD だけ」になる前提は作れない（共有のデータ。ほかのカード名も入る）。
+const 三つのファイル = ["cardNameList.json", "cardNameList_St.json", "cardNameList_Mo.json"];
+async function OLDの入ったリストを作る(browser: Browser, seedId: string, T: string): Promise<string> {
+  const OLD = 印(T, `${T}-OLD`);
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const id = await カードを登録する(page, { カード名英: OLD, 点数で見たマナ: "0", リーガリティ: [標準, 現代], 詳細: { Foil: "なし", フレーム: "通常" } }, `${seedId} ${OLD}`, (m) => reportSeedIssue(seedId, m));
+    await カード名リストを作成して待つ(page, OLD, 三つのファイル, seedId);
+    reportSeedIssue(seedId, `シード作成時の問題: 作成前の3つのファイルに「${OLD}」を入れるため、カード名(英)「${OLD}」（カードID ${id}・スタンダードとモダンに所属）を登録してカード名リスト作成を1度実行し、3つのファイルに入ったことを確かめた。ファイルの中身を「OLD だけ」にはしていない（共有のデータ）`);
+    return id;
+  });
+}
+
+defineSeed("S-M14-01-LISTOW-064", { needs: ["S-M14-01-MASTER"] }, async ({ browser, notes, seed }) => {
+  const T = "M1401-064";
+  const id = await OLDの入ったリストを作る(browser, seed.シードID, T);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    await カード名を書き換える(page, id, { 日: rc("カード名リスト試験064A"), 英: 印(T, `${T}-A`) }, seed.シードID);
+  });
+  notes.set("〔カードID-M1401-064〕", id);
+  reportSeedIssue(seed.シードID, `カード ${id} のカード名を、カード詳細(編集)画面で(日)「${rc("カード名リスト試験064A")}」・(英)「${印(T, `${T}-A`)}」へ書き換えた（ファイルは作成し直していないので、作成前の3つのファイルは OLD を含むまま）`);
+});
+
+for (const n of ["101", "103"]) {
+  defineSeed(`S-M14-01-CBLIST-${n}`, { needs: ["S-M14-01-MASTER"] }, async ({ browser, notes, seed }) => {
+    const T = `M1401-CB${n}`;
+    const old = await OLDの入ったリストを作る(browser, seed.シードID, T);
+    await withAdminSession(browser, SETUP_ADMIN, (page) => カードを一覧から消す(page, 印(T, `${T}-OLD`), old));
+    await カードの組を作る(browser, seed.シードID, notes, T, [
+      { 日: `カード名リスト試験${T}-X`, 英: n === "103" ? `${T}/${T}-X` : `${T}-X`, リーガリティ: [現代] },
+      { 日: `カード名リスト試験${T}-Y`, 英: `${T}-Y`, リーガリティ: [標準] },
+    ], [`〔カードID-M1401-${n}X〕`, `〔カードID-M1401-${n}Y〕`]);
+    reportSeedIssue(seed.シードID, `OLD のカード（カードID ${old}）は、カード一覧の「削除」で消してから X・Y を登録した（ファイルは作成し直していないので、作成前のファイルは OLD を含むまま）。カード名は実行の印つき`);
+  });
+}
