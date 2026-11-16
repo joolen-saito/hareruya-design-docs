@@ -157,7 +157,9 @@ async function 商品を作る(page: Page, 前: 前提, seedId: string, n: strin
     await 商品をカードにする(page, productId, { 商品名: name, 略称タグ: tag }, issue);
   }
   const rows = await 商品規格一覧を読む(page, productId);
-  const target = 規格IDを選ぶ(rows, 言語, "NM");
+  // 状態SPの明細は、取り込みで自動で作られるSPの規格を使う（NMの規格をDBでSPに書き換えると、同じ商品に状態SPの規格が2つできて、CSVに2行出る）
+  const target = 規格IDを選ぶ(rows, 言語, d.SP ? "SP" : "NM");
+  if (d.SP) issue(`シード作成時の問題: 状態SPの規格は、カード商品CSVの取り込みで自動で作られたSPの規格に商品コード・買取価格・基準価格を入れて使った（NMの規格をDBでSPにはしていない。SPの規格は商品に1つだけ）`);
   await 商品規格を登録する(page, productId, target, { 商品コード: code, 買取価格: price }, `${seedId}: ${n}-${d.枝} の規格`, issue);
   if (言語 === "EN") {
     // 買取商品詳細で英語の規格が入れられるよう、日本語の規格は削除する
@@ -226,7 +228,6 @@ async function 買取を作る(
     const num = 番号.get(b.ラベル)!;
     for (const d of b.明細) {
       if (d.SP) {
-        商品規格の状態をDBで設定する(品コード(n, d.枝), "SP");
         選んで買取の価格と状態をDBで設定する(num, メール, 品コード(n, d.枝), d.買取価格 ?? d.基準価格, "SP");
       } else if (d.買取価格 !== undefined) {
         選んで買取の査定価格をDBで設定する(num, メール, 品コード(n, d.枝), d.買取価格);
