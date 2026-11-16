@@ -38,6 +38,7 @@ caseTest("IT-F05-04-002", async ({ page, notes, step, expected }) => {
     expect(await d.開く(notes.get("〔商品ID-F0504-002〕")), "ネット買取商品詳細（SP版）の応答").toBeLessThan(400);
     await expect(d.商品名, "ネット買取商品詳細の商品名の見出し").toBeVisible();
   });
+  await d.パンくずを折り返して全部見せる(); // SP の狭い画面では先頭のホームアイコン・カテゴリ名が画面の外へ送られるので、折り返して全項目を撮る（見せ方だけ）
   await expected(async () => {
     const b = await パンくずを読む(d);
     note(`パンくずの並び: ${b.全体.join(" ＞ ")}。カテゴリ「タルキール：龍嵐録」は、最上位に作った実行の印つきのカテゴリ「${rc(F0504最上位カテゴリ002)}」に代えた。画面は現在のページの項目（商品名）も出す`);

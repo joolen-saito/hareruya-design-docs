@@ -627,7 +627,12 @@ caseTest("IT-F09-01-048", async ({ page, step, expected }) => {
   const modal = new DeckSearchModal(page);
   let 候補: string[] = [];
   await step(1, async () => { await top.開く(); });
-  await step(2, async () => { await modal.開く(); note(モーダルの注記); await modal.選択画面を開く(); });
+  await step(2, async () => {
+    await modal.開く(); note(モーダルの注記); await modal.選択画面を開く();
+    // 選択画面は、フォーマットを選ばないとタブが出ず候補が見えない。色の絞り込みが候補に掛かるよう、先にフォーマットを選んでから色を選ぶ（正本に無い操作）
+    await modal.選択画面のフォーマットを選ぶ(N("048", "F1"));
+    note(`正本に無い操作として、色を選ぶ前に選択画面の「フォーマット」でアーキタイプのフォーマットF0901-048-F1を選んだ（選ばないと候補のタブが出ない）`);
+  });
   await step(3, async () => { await modal.色を選ぶ("赤"); });
   await step(4, async () => {
     // 選択画面は、フォーマットのタブごとに候補を見せる。両方のアーキタイプが属するフォーマット F1 のタブで候補を見る
@@ -636,6 +641,7 @@ caseTest("IT-F09-01-048", async ({ page, step, expected }) => {
       note("選択画面はフォーマットのタブごとに候補を見せるので、アーキタイプのフォーマットF0901-048-F1のタブを押してから候補を見た");
     }
     候補 = await modal.見えている候補();
+    await modal.候補の一覧を見せる();
   });
   await expected(async () => {
     expect.soft(候補, "選択画面に並ぶアーキタイプの候補（赤のA1が並ぶ）").toContain(N("048", "A1"));
