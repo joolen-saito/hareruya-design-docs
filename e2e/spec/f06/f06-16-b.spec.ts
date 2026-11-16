@@ -51,7 +51,11 @@ caseTest("IT-F06-16-019", async ({ page, notes, step, expected }) => {
     note(`「Own New」の対象デッキIDを、他会員所有の「Other Deck」のID（${他人のデッキID}）へ、開発者ツールと同じく要素の属性を書き換えて変更した`);
   });
   let m = "", s = "";
-  await step(4, async () => { await e.マイデッキ("Own New").click({ timeout: 60_000 }); m = await e.メイン.inputValue(); s = await e.サイド.inputValue(); });
+  await step(4, async () => {
+    await e.マイデッキ("Own New").click({ timeout: 60_000 });
+    m = await e.メイン.inputValue(); s = await e.サイド.inputValue();
+    await e.マイデッキを閉じる(); // 取り込まれず窓が残ったときも、メイン・サイドの欄が画像に写るようにする
+  });
   await expected(async () => {
     expect.soft(行(m), "メインボード").toEqual(["4 Island"]);
     expect.soft(行(s), "サイドボード").toEqual(["1 Negate"]);
@@ -66,7 +70,10 @@ caseTest("IT-F06-16-020", async ({ page, step, expected }) => {
   await step(2, async () => { await e.マイデッキを開く(); });
   await step(3, async () => { await e.マイデッキ("Commander Import").click({ timeout: 60_000 }); });
   let m = "", c = "";
-  await step(4, async () => { m = await e.メイン.inputValue(); c = await e.統率.inputValue(); });
+  await step(4, async () => {
+    m = await e.メイン.inputValue(); c = await e.統率.inputValue();
+    await e.マイデッキを閉じる(); // 取り込まれず窓が残ったときも、メインボード・統率領域の欄が画像に写るようにする
+  });
   await expected(async () => {
     expect.soft(行(m)[0], "メインボードの先頭（統率領域）").toBe(`1 ${N.統率()}`);
     expect.soft(行(m), "メインボードの行（統率領域→日本語名のある島→日本語名の無いOpt）").toEqual([`1 ${N.統率()}`, `4 ${N.島()}`, `2 ${N.Opt()}`]);
@@ -130,6 +137,8 @@ caseTest("IT-F06-16-070", async ({ page, step, expected }) => {
   const e = await ログイン(page, "070");
   const d = 大会("070");
   note(`事前準備の「Unknown Card という現行カード情報が無い」ことは、DBの参照で確かめた（${DB.カードの件数("Unknown Card")}件）`);
+  const 英字 = DB.選手の英字姓名(会員("070").選手ID);
+  note(`事前準備の「選手の英字姓＝YAMADA・英字名が空」を、DBの参照で確かめた（選手ID ${会員("070").選手ID}：英字姓「${英字.姓}」・英字名「${英字.名}」）`);
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
   await step(2, async () => { await e.フォーマットを選ぶ("Standard"); });
   await step(3, async () => { await e.入力する("メイン", "4 Island\n2 Unknown Card"); });
@@ -156,7 +165,7 @@ caseTest("IT-F06-16-074", async ({ page, step, expected }) => {
     await e.マイデッキ("F0616-CB074-Commander").click({ timeout: 60_000 });
   });
   let fmt = "", m = "";
-  await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); });
+  await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); await e.マイデッキを閉じる(); });
   await expected(async () => {
     expect.soft(fmt, "選択フォーマット").toBe("Commander");
     expect.soft(行(m), "Commanderのメインボード（統率領域→メイン）").toEqual([`1 ${N.統率()}`, `4 ${N.島()}`]);
@@ -173,7 +182,7 @@ caseTest("IT-F06-16-075", async ({ page, step, expected }) => {
     await e.マイデッキ("F0616-CB075-Commander").click({ timeout: 60_000 });
   });
   let fmt = "", m = "";
-  await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); });
+  await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); await e.マイデッキを閉じる(); });
   await expected(async () => {
     expect.soft(fmt, "選択フォーマット").toBe("Standard");
     expect.soft(行(m), "Standardのメインボード（統率領域→メイン）").toEqual([`1 ${N.統率()}`, `4 ${N.島()}`]);

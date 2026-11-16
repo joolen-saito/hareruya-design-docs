@@ -37,6 +37,12 @@ export function 会員の選手ID(会員ID: string): string | null {
   return query(`select id from dtb_player where customer_id = $1::int and deleted_at is null`, [会員ID])[0]?.id ?? null;
 }
 
+/** 選手の英字の姓・名（空なら空文字）。プレイヤー名の決まり方の前提（英字姓名）を、実行の記録に残すために読む */
+export function 選手の英字姓名(選手ID: string): { 姓: string; 名: string } {
+  const r = query(`select last_name_en, first_name_en from dtb_player where id = $1::int`, [選手ID])[0];
+  return { 姓: s(r?.last_name_en ?? null), 名: s(r?.first_name_en ?? null) };
+}
+
 /** 指定した番号のイベント詳細がある件数 */
 export function イベント詳細の件数(日程ID: string): number {
   return Number(query(`select count(*) as n from dtb_event_detail where id = $1::int`, [日程ID])[0].n);
