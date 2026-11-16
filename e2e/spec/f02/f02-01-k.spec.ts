@@ -8,6 +8,7 @@ import { BASE_URL } from "../../config/env";
 import { 会員のカートの商品の数量 } from "../../db/f02_01";
 import { expect, caseTest, type CaseBody } from "../../lib/case";
 import { Notes } from "../../lib/notes";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { MainNavPage, 通信記録, 送信内容の指定を読む, 文字を打つ, 言語 } from "../../pages/front/f02_01_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { カートの商品名, 会員, 支店CB078, 日本語限定商品, 日英対応商品, 試験セットA, 試験セットB } from "../../seeds/f02-01-k";
@@ -34,19 +35,21 @@ const クエリなし = (u: string): string => u.split(/[?#]/)[0];
 type 遷移 = { 名前: string; 新しいタブ: boolean; アドレス: string[]; 状態: number; 題名: string };
 
 /** リンクを押し、移った先（同じタブならアドレス・応答・題名、新しいタブならそのタブが移ったアドレスの並び）を控える */
-async function 押して遷移先を控える(n: MainNavPage, 名前: string, l0: Locator): Promise<遷移> {
+async function 押して遷移先を控える(n: MainNavPage, 名前: string, l0: Locator, 工程?: number): Promise<遷移> {
+  const 場面 = 工程 === undefined ? undefined : scene.stepLabel(工程, `「${名前}」を押した移り先の画面`);
   await expect(l0.first(), `「${名前}」のリンク`).toBeVisible();
   // 同じ名前の見えているリンクが複数あっても（パソコン用とスマートフォン用の並び など）、移り先が同じなら先頭を押す。移り先が違うときは止める
   const 移り先 = [...new Set(await l0.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? "")))];
   expect(移り先.length, `「${名前}」のリンクの移り先が1つに定まる（${移り先.join(" / ")}）`).toBe(1);
   const l = l0.first();
   if ((await l.getAttribute("target")) === "_blank") {
-    const r = await n.押して新しいタブのアドレスを読む(l);
+    const r = await n.押して新しいタブのアドレスを読む(l, 場面);
     return { 名前, 新しいタブ: true, アドレス: r.アドレス, 状態: 0, 題名: "" };
   }
   // 押す操作だけを待ち（noWaitAfter）、移るのは waitForNavigation で待つ。重い ECTOP（同じ /ja/ へ移る「ショップ」など）で、押せているのに click の待ちが時間切れにならないようにする
   const [res] = await Promise.all([n.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 90_000 }), l.click({ timeout: 30_000, noWaitAfter: true })]);
   await n.page.waitForLoadState("load");
+  if (場面) await 別のブラウザの画面を撮る(n.page, 場面); // 移り先の画面を画像に残す
   return { 名前, 新しいタブ: false, アドレス: [n.page.url()], 状態: res?.status() ?? 0, 題名: (await n.page.title()).trim() };
 }
 
@@ -102,6 +105,9 @@ caseTest("IT-F02-01-001", async ({ page, notes, step, expected }) => {
     await n.カードセット選択メニュー().click();
     await n.表示されている(n.カードセットの選択肢の名前(試験セットA()), "カードセットの選択肢");
     選択肢 = (await n.カードセットの選択肢().allInnerTexts()).map((t) => t.trim());
+    // 選択肢の一覧は枠の中で送られるので、試験セットAとBが画像に写るよう、その位置まで送る
+    await n.カードセットの選択肢の名前(試験セットA()).scrollIntoViewIfNeeded().catch(() => undefined);
+    await n.カードセットの選択肢の名前(試験セットB()).scrollIntoViewIfNeeded().catch(() => undefined);
   });
   await step(3, async () => { await n.カードセットの選択肢の名前(試験セットA()).click(); });
   await expected(async () => {
@@ -124,11 +130,11 @@ caseTest("IT-F02-01-002", async ({ page, step, expected }) => {
     const 押す先: [string, () => Locator][] = [["HARERUYA", () => n.ロゴ()],
       ...["ショップ", "買取", "記事", "デッキ検索", "デッキ構築", "イベント", "店舗一覧"].map((x): [string, () => Locator] => [x, () => n.ナビのリンク(x)])];
     for (const [名前, l] of 押す先) {
-      r[名前] = await 押して遷移先を控える(n, 名前, l());
+      r[名前] = await 押して遷移先を控える(n, 名前, l(), 2);
       await n.ECTOPを開く("ja");
     }
   });
-  await step(3, async () => { await n.フッタのロゴ().scrollIntoViewIfNeeded(); r.下 = await 押して遷移先を控える(n, "画面最下部のHARERUYA", n.フッタのロゴ()); });
+  await step(3, async () => { await n.フッタのロゴ().scrollIntoViewIfNeeded(); r.下 = await 押して遷移先を控える(n, "画面最下部のHARERUYA", n.フッタのロゴ(), 3); });
   await expected(async () => {
     expect.soft(Object.keys(r).length, "押して移り先を控えたリンクの数").toBe(9);
     遷移を確かめる(r.HARERUYA, 画面.ECTOP); 遷移を確かめる(r.ショップ, 画面.ECTOP); 遷移を確かめる(r.下, 画面.ECTOP);
@@ -148,7 +154,7 @@ caseTest("IT-F02-01-012", async ({ page, step, expected }) => {
     for (const [i, x] of 名前.entries()) {
       if (i > 0) { await n.ECTOPを開く("ja"); await n.マウスオーバーする(n.メニュー表示アイコン()); }
       await n.表示されている(n.メニュー(), "メニュー");
-      r[x] = await 押して遷移先を控える(n, x, n.メニューのリンク(x));
+      r[x] = await 押して遷移先を控える(n, x, n.メニューのリンク(x), 3);
     }
   });
   await expected(async () => {
@@ -169,7 +175,7 @@ caseTest("IT-F02-01-043", async ({ page, step, expected }) => {
   await step(2, async () => {
     for (const [i, x] of 名前.entries()) {
       if (i > 0 && !r[名前[i - 1]].新しいタブ) { await n.ECTOPを開く("ja"); await n.フッタの欄まで移動する("サイトマップ"); }
-      r[x] = await 押して遷移先を控える(n, x, n.フッタの欄のリンク("サイトマップ", x));
+      r[x] = await 押して遷移先を控える(n, x, n.フッタの欄のリンク("サイトマップ", x), 2);
     }
   });
   await expected(async () => {
@@ -461,12 +467,12 @@ function 新しいタブで開く(移動先: "静的コンテンツ" | "お得�
       else await page.locator("footer .p-hareruya-footer__banners").scrollIntoViewIfNeeded().catch(() => undefined);
       await n.表示されている(押す(n), 名前);
     });
-    await step(3, async () => { r = await n.押して新しいタブのアドレスを読む(押す(n)); 元 = page.url(); });
+    await step(3, async () => { r = await n.押して新しいタブのアドレスを読む(押す(n), scene.stepLabel(3, `「${名前}」を押して開いた新しいタブの画面`)); 元 = page.url(); });
     await expected(async () => {
       expect.soft(new URL(元).pathname, "元のタブの画面（ECTOP画面のまま）").toMatch(/^\/ja\/?$/);
       expect.soft(r.アドレス.map(クエリなし), `新しいタブで開いたアドレス（${r.アドレス.join(" → ")}。アクセス解析用の「?」以降は比べない）`).toContain(クエリなし(アドレス));
     });
-    note("新しいタブは、そのタブが移ったアドレス（リダイレクトを含む）のどれかが正本のアドレスと一致するかで見た。外のサイトの中身は確かめない");
+    note("新しいタブは、そのタブが移ったアドレス（リダイレクトを含む）のどれかが正本のアドレスと一致するかで見た。外のサイトの中身は確かめない。新しいタブの画面は閉じる前に撮った（外のサイトが自動のブラウザで描画しないときは白く写る）");
   };
 }
 caseTest("IT-F02-01-061", 新しいタブで開く("静的コンテンツ", (n) => n.フッタのバナー("晴れる屋で働こう!"), "晴れる屋で働こう!の画像",
