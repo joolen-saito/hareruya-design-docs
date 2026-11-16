@@ -170,6 +170,22 @@ export class DeckTopPage {
       return { 開催日: t("date"), フォーマット: t("format"), 大会名: t("title"), 参加人数: t("number") };
     }));
   }
+  /** 直近の大会の行のフォーマットの札が、人の目に見えるか（文字の色と札の地の色が違い、地が透明でない）。白地に白文字だと見えない */
+  async 直近の大会の札の見え方(大会名: string): Promise<{ 文字色: string; 地の色: string; 見える: boolean }> {
+    const li = this.page.locator(".deckSearch-top__tournamentList__item", { has: this.page.locator(".title", { hasText: new RegExp(`^\\s*${正規(大会名)}\\s*$`) }) }).first();
+    return li.locator(".deckSearch-top__tournamentList__item__container.format").evaluate((box) => {
+      const inner = box.querySelector("span") ?? box;
+      const 文字色 = getComputedStyle(inner).color;
+      // 札の地の色は、札から外へたどって最初の透明でない色
+      let 地の色 = "rgba(0, 0, 0, 0)";
+      for (let e: Element | null = box; e; e = e.parentElement) {
+        const c = getComputedStyle(e).backgroundColor;
+        if (c && c !== "rgba(0, 0, 0, 0)" && c !== "transparent") { 地の色 = c; break; }
+      }
+      const 透明 = 地の色 === "rgba(0, 0, 0, 0)";
+      return { 文字色, 地の色, 見える: !透明 && 文字色 !== 地の色 };
+    });
+  }
   直近の大会のリンク(大会名: string): Locator {
     return this.page.locator("a.deckSearch-top__tournamentList__item__wrapper", { has: this.page.locator(".title", { hasText: new RegExp(`^\\s*${正規(大会名)}\\s*$`) }) });
   }

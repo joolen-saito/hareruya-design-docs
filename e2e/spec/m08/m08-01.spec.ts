@@ -424,7 +424,7 @@ caseTest("IT-M08-01-004", async ({ page, step, expected }) => {
   });
   await step(3, async () => { await list.条件をクリアする(); クリア後 = await list.空でない欄(); });
   await expected(async () => {
-    expect.soft(クリア後, "入力した検索条件がすべて空欄または未選択（残っている欄）").toEqual([]);
+    expect.soft(クリア後, "クリア後に、入力や選択が残っている欄が無い（すべて空欄または未選択）").toEqual([]);
   });
 });
 
@@ -700,20 +700,21 @@ function 未選択で押す(k: "044" | "045") {
     const list = await 一覧を開く(page);
     const csv = new 会員CSVPage(page);
     const mail = new M08CustomerMailPage(page);
-    let ダウンロードなし: { 画面の文: string[] } | undefined; let 遷移した = true; let ダイアログ: string | null = null;
+    let ダウンロードなし: { 画面の文: string[]; ダイアログ: string | null } | undefined; let 遷移した = true; let ダイアログ: string | null = null; let ダウンロードされた = true;
     await step(1, async () => { note(読み替え注記); await list.open(); await list.searchMulti(組の語("csv", k)); });
     await step(2, async () => {
       note("会員を選ばずに押すと、画面の動き（ブラウザの警告のダイアログ）でエラーが出て、送信されない");
-      if (k === "044") { const r = await csv.CSVダウンロードを選ぶ(); ダウンロードなし = r.ダウンロードなし; }
+      if (k === "044") { const r = await csv.CSVダウンロードを選ぶ(); ダウンロードなし = r.ダウンロードなし; ダイアログ = r.ダウンロードなし?.ダイアログ ?? null; ダウンロードされた = r.ダウンロードなし === undefined; }
       else { const r = await mail.その他からメール一括送信を押す(); 遷移した = r.遷移した; ダイアログ = r.ダイアログ; }
+      note(`ブラウザの警告ダイアログの文: ${ダイアログ === null ? "出なかった" : `「${ダイアログ}」`}${k === "044" ? `。CSVのダウンロード: ${ダウンロードされた ? "来た" : "20秒待っても来なかった"}` : ""}`);
     });
     await expected(async () => {
       if (k === "044") {
-        expect.soft(ダウンロードなし !== undefined, "CSVファイルがダウンロードされない").toBe(true);
-        expect.soft((ダウンロードなし?.画面の文 ?? []).join(" "), "画面に表示されたエラー（選択されていない旨）").toContain("選択されていません");
+        expect.soft(ダウンロードされた, "CSVファイルがダウンロードされない（20秒待っても来ない）").toBe(false);
+        expect.soft(ダイアログ ?? "", `ブラウザの警告ダイアログの文（選択されていない旨。実際: ${ダイアログ === null ? "出なかった" : `「${ダイアログ}」`}）`).toContain("選択されていません");
       } else {
         expect.soft(遷移した, "メール一括送信画面へ遷移しない").toBe(false);
-        expect.soft(ダイアログ ?? "", "会員検索一覧画面に表示されたエラー（選択されていない旨）").toContain("選択されていません");
+        expect.soft(ダイアログ ?? "", `会員検索一覧画面に表示されたエラー＝ブラウザの警告ダイアログの文（選択されていない旨。実際: ${ダイアログ === null ? "出なかった" : `「${ダイアログ}」`}）`).toContain("選択されていません");
         expect.soft(await list.form.isVisible(), "会員検索一覧画面のまま").toBe(true);
       }
     });

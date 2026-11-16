@@ -24,7 +24,16 @@ async function ログイン(page: Page): Promise<void> {
   await loginAdmin(page, M1511_ADMIN);
 }
 
+const 札の注記 = "フォーマットコードはシード表に定めが無い。札に地の色が付くのは既知のコード（st・pi・mo・le・vi・co・pa・sp・li・pm）だけで、無いコードでは白地に白文字で見えないため、試験のフォーマットにコード「pm」を入れた（シード表からの読み替え）";
+
 const 空の行: 大会の行 = { 開催日時: "", フォーマット: "", 大会名日: "", 大会名英: "", 参加人数: "" };
+
+/** フォーマットの札が人の目に見える（文字の色と札の地の色が違う）こと */
+async function 札が見える(大会名: string, top: DeckTopPage): Promise<void> {
+  note(札の注記);
+  const v = await top.直近の大会の札の見え方(大会名);
+  expect.soft(v.見える, `行のフォーマットの札が見える（文字色 ${v.文字色}・札の地の色 ${v.地の色}。同じ色や地が透明だと見えない）`).toBe(true);
+}
 
 /** 押した結果を注記に残す（ブラウザの入力チェックが止めたとき・応答が異常のとき） */
 function 押した結果の注記(r: Awaited<ReturnType<LatestEventDeckPage["設定を押す"]>>): void {
@@ -69,6 +78,7 @@ caseTest("IT-M15-11-024", async ({ page, step, expected }) => {
     expect.soft(r?.大会名, "大会名「QM1511-001-大会」の行").toBe("QM1511-001-大会");
     expect.soft(r?.開催日, "行の開催日（2026-09-01）").toBe("2026/09/01");
     expect.soft(r?.フォーマット, "行のフォーマット").toBe(fmt);
+    await 札が見える("QM1511-001-大会", top);
     expect.soft(r?.参加人数, "行の参加人数（48）").toMatch(/^48\D*$/);
   });
 });
@@ -113,6 +123,7 @@ caseTest("IT-M15-11-026", async ({ page, step, expected }) => {
     expect.soft(r?.大会名, "大会名「DPM1511-026-新大会」の行").toBe("DPM1511-026-新大会");
     expect.soft(r?.開催日, "行の開催日（2026-10-15）").toBe("2026/10/15");
     expect.soft(r?.フォーマット, "行のフォーマット").toBe(fmt);
+    await 札が見える("DPM1511-026-新大会", top);
     expect.soft(r?.参加人数, "行の参加人数（72）").toMatch(/^72\D*$/);
     expect.soft(行.map((x) => x.大会名), "直近の大会の行の大会名（旧大会は出ない）").not.toContain("DPM1511-026-旧大会");
   });

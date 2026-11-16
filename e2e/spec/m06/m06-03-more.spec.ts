@@ -15,6 +15,7 @@ import { Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { Notes } from "../../lib/notes";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { rc, rcFixed } from "../../lib/run_marker";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
 import {
@@ -764,8 +765,11 @@ async function 一覧から詳細を開く(pageB: Page, 番号: string): Promise
 /** 開いている買取詳細で「経理払い出し済」を押し、確認のポップアップで確定する */
 async function 経理払い出し済にする(pageB: Page): Promise<void> {
   const d = new OtcDetail(pageB);
+  await 別のブラウザの画面を撮る(pageB, scene.stepLabel(4, "ブラウザB（管理画面）の買取詳細（「経理払い出し済」を押す前）"));
   await d.経理払い出し済を押す();
   await d.確認ダイアログに応える(true);
+  await pageB.waitForLoadState("load").catch(() => undefined);
+  await 別のブラウザの画面を撮る(pageB, scene.stepLabel(4, "ブラウザB（管理画面）の買取詳細（「経理払い出し済」を押して確認に応えた後）"));
 }
 
 const 今日 = () => {
@@ -785,7 +789,7 @@ caseTest("IT-M06-03-082", async ({ page, browser, notes, step, expected }) => {
     let r2 = { 処理状態: "", 買取金額合計: "" }; let r5 = { 処理状態: "", 買取金額合計: "" };
     await step(1, async () => { await frontLogin(page, { メール: email, パスワード: QG_MEMBER_PASSWORD }); await a.openList(); });
     await step(2, async () => { r2 = await a.一覧の行(no); });
-    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); });
+    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); await 別のブラウザの画面を撮る(pageB, scene.stepLabel(3, "ブラウザB（管理画面）で開いた買取詳細")); });
     await step(4, async () => { await 経理払い出し済にする(pageB); });
     await step(5, async () => { await a.openList(); r5 = await a.一覧の行(no); });
     await expected(async () => {
@@ -812,7 +816,7 @@ caseTest("IT-M06-03-083", async ({ page, browser, notes, step, expected }) => {
     let s2 = ""; let s5 = ""; let d5 = "";
     await step(1, async () => { await frontLogin(page, { メール: email, パスワード: QG_MEMBER_PASSWORD }); await a.openList(); });
     await step(2, async () => { await a.openDetail(no); s2 = await a.detailValue("処理状態"); });
-    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); });
+    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); await 別のブラウザの画面を撮る(pageB, scene.stepLabel(3, "ブラウザB（管理画面）で開いた買取詳細")); });
     let 押した日 = 今日();
     await step(4, async () => { 押した日 = 今日(); await 経理払い出し済にする(pageB); });
     await step(5, async () => { await a.openList(); await a.openDetail(no); s5 = await a.detailValue("処理状態"); d5 = await a.detailValue("成立日"); });
