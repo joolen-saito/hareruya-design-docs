@@ -140,9 +140,15 @@ caseTest("IT-F06-11-038", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, CB("038"));
   let r: 一覧の行 | null = null;
-  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-038〕")); });
+  let 保存: ReturnType<typeof 買取の保存値> | null = null;
+  await step(3, async () => {
+    r = await h.行を読む(notes.get("〔買取番号-F0611-038〕"));
+    // 行の詳細の宛先の番号（買取ID）で、シードが入れた明細をDBから読んで帯に示す（読むだけ）
+    保存 = 買取の保存値((await h.リンクの宛先(notes.get("〔買取番号-F0611-038〕"))).番号);
+  });
   await expected(async () => {
     note(`買取金額合計の表示は「${r?.買取金額合計 ?? ""}」。金額は桁区切り・通貨記号を除いた数字で比べた`);
+    note(`シードがDBに入れた明細（商品コード/買取区分/数量/査定価格/売却）: ${保存?.明細.join("、") ?? ""}（査定承諾金額合計は売却する明細の査定価格×数量の合計）`);
     expect.soft(r?.店舗 ?? "", "買取店舗").toBe("オンラインショップ");
     expect.soft(数字(r?.買取金額合計 ?? ""), "買取金額合計（円）").toBe("51038");
   });
