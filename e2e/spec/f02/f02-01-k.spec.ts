@@ -11,6 +11,8 @@ import { Notes } from "../../lib/notes";
 import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { MainNavPage, 通信記録, 送信内容の指定を読む, 文字を打つ, 言語 } from "../../pages/front/f02_01_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
+import { FrontProductList } from "../../pages/front/f03_01_product_list";
+import { 検索の商品, 検索の商品を用意する } from "../../seeds/f02-01-x";
 import { 検索履歴 } from "../../pages/front/f02_01_history";
 import { rc } from "../../lib/run_marker";
 import { カートの商品名, 会員, 支店CB078, 日本語限定商品, 日英対応商品, 試験セットA, 試験セットB } from "../../seeds/f02-01-k";
@@ -628,5 +630,31 @@ caseTest("IT-F02-01-048", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(後.some((x) => x.includes(A)), `履歴サジェストから「${A}」が削除される`).toBe(false);
     expect.soft(後.some((x) => x.includes(B)), `履歴サジェストに「${B}」は表示される`).toBe(true);
+  });
+});
+
+// ---- 013: カードセット「試験セットA」と商品名「検索商品」の両方に一致する SEARCH-A だけが商品一覧に出る ----
+caseTest("IT-F02-01-013", async ({ page, browser, notes, step, expected }) => {
+  test.setTimeout(2_400_000);
+  const A = notes.get("〔カードセットID-F0201-共有A〕"), B = notes.get("〔カードセットID-F0201-共有B〕");
+  const 用意 = await 検索の商品を用意する(browser, { A, B });
+  const n = new MainNavPage(page);
+  let 一覧: string[] = [];
+  let 商品ID: string[] = [];
+  await step(1, async () => { await n.ECTOPを開く("ja"); });
+  await step(2, async () => { await n.カードセット選択メニュー().click(); await n.カードセットの選択肢の名前(試験セットA()).click(); });
+  await step(3, async () => { await n.商品検索テキストボックス().fill(検索の商品.検索商品); });
+  await step(4, async () => {
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), n.検索ボタン().click({ noWaitAfter: true })]);
+    await page.waitForLoadState("load");
+    const list = new FrontProductList(page);
+    await list.結果を待つ().catch(() => undefined);
+    const cards = await list.カードを読む();
+    一覧 = cards.map((c) => c.商品名);
+    商品ID = cards.map((c) => c.商品ID);
+  });
+  note(`ケースの前に、SEARCH-A（検索商品・試験セットA）・SEARCH-B（検索商品・試験セットB）・SEARCH-C（別商品・試験セットA）を画面で作り、ユニサーチフィードで送って公開側の検索に出るまで待った。商品ID: A ${用意.A}・B ${用意.B}・C ${用意.C}。表示された商品: ${一覧.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(商品ID, "商品一覧画面に表示されたのは SEARCH-A だけ").toEqual([用意.A]);
   });
 });
