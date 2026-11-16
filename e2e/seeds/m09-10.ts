@@ -38,7 +38,7 @@ import { E2Eの店舗 } from "../lib/store_create_ban";
 import { 店舗の実際を読む } from "../lib/store_pick";
 import { 店舗IDで選ぶ } from "../pages/admin/store_pick";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMember, ensureMemberFixed } from "../pages/admin/member";
 import { タグを付けて商品を登録する, タグを用意する } from "../pages/admin/f01_02_setup";
 import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -71,6 +71,9 @@ export const 標準のタイル = (): タイル入力[] => [
 ];
 /** 正本の例「4行とも『ピックアップ商品』でタイルタグは選ばない」 */
 const 全部ピックアップ = (): タイル入力[] => ([1, 2, 3, 4] as const).map((位置) => ({ 位置, 属性: "ピックアップ商品", タグ: null }));
+
+/** タイルが2行だけの状態（正本）を作る。画面は、足りない行（3・4行目）を「ピックアップ商品以外・タグ無し」で足して送り、保存できないので、3・4行目はピックアップ商品で登録し、あとで DB で消す */
+const 二行と仮のピックアップ2行 = (): タイル入力[] => [...標準のタイル().slice(0, 2), { 位置: 3, 属性: "ピックアップ商品", タグ: null }, { 位置: 4, 属性: "ピックアップ商品", タグ: null }];
 
 const issueOf = (seedId: string) => (m: string) => reportSeedIssue(seedId, m);
 
@@ -192,10 +195,11 @@ const QIのID = new Map<string, string>();
 async function QIメンバーを用意する(browser: Browser, who: typeof QI管理者, key: string): Promise<void> {
   const shop = await 本店の店名(browser);
   const a = who.account();
-  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMember(page, {
+  // 前の実行・前のケースで支店ごとに編集可能店舗を足してあるので、本店だけの前提へ直して使う（直すのは編集可能店舗だけ。支店は各ケースのシードが足す）
+  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberFixed(page, {
     名前: who.名前(), 所属店舗: shop, ログインID: a.loginId, メールアドレス: `${a.loginId}@example.test`, パスワード: a.password,
     権限: "システム管理者", デフォルト検索表示店舗: shop, 編集可能店舗: [shop],
-  }));
+  }, (m) => reportSeedIssue(`S-M09-10-QI-${key}`, m)));
   QIのID.set(key, id);
 }
 defineSeed("S-M09-10-QI-ADM", async ({ browser }) => { await QIメンバーを用意する(browser, QI管理者, "ADM"); });
@@ -325,12 +329,12 @@ const LOCAL: Record<string, 支店の定め> = {
   "S-M09-10-LOCAL-031": { 支店ID呼び名: "〔支店ID-M0910-031〕", 画像名: "m0910-old-banner-031.png", タイル: 全部ピックアップ },
   ...共通適用の支店("006"), ...共通適用の支店("007"), ...共通適用の支店("008"),
   "S-M09-10-PARTIAL": {
-    支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: () => 標準のタイル().slice(0, 2),
-    タイルID呼び名: ["〔タイルID-M0910-共有D1〕", "〔タイルID-M0910-共有D2〕"],
+    支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: 二行と仮のピックアップ2行,
+    タイルID呼び名: ["〔タイルID-M0910-共有D1〕", "〔タイルID-M0910-共有D2〕"], 後処理: (c) => タイルを消す(c, "ピックアップ商品"),
   },
   "S-M09-10-PARTIAL-015": {
-    支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: () => 標準のタイル().slice(0, 2),
-    タイルID呼び名: ["〔タイルID-M0910-015A〕", "〔タイルID-M0910-015B〕"],
+    支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: 二行と仮のピックアップ2行,
+    タイルID呼び名: ["〔タイルID-M0910-015A〕", "〔タイルID-M0910-015B〕"], 後処理: (c) => タイルを消す(c, "ピックアップ商品"),
   },
   "S-M09-10-NO-BANNER": {
     支店ID呼び名: "〔支店ID-M0910-共有C〕", 画像名: "m0910-c-banner.png", タイル: 標準のタイル,

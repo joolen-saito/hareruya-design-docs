@@ -134,7 +134,7 @@ caseTest("IT-M09-10-030", async ({ page, step, expected }) => {
   await loginAdmin(page, M0910_ADMIN);
   const p = new 支店トップページ管理(page);
   await step(1, async () => { await p.開いて支店を選ぶ(東京()); await expect(p.バナー画像欄の画像, "登録済みのバナー画像").toBeVisible(); });
-  await step(2, async () => { await p.バナー画像削除ボタン.click({ timeout: 20_000 }); });
+  await step(2, async () => { await p.バナー画像欄の画像.hover({ timeout: 20_000 }); /* 削除の×は、画像にマウスを載せたときだけ出る */ await p.バナー画像削除ボタン.click({ timeout: 20_000 }); });
   await expected(async () => {
     await expect.soft(p.バナー画像欄の画像, "バナー画像欄の画像").toHaveCount(0);
     expect.soft(await p.バナー画像選択.evaluate((e) => (e as HTMLInputElement).files?.length ?? 0), "バナー画像選択で選んだファイルの数").toBe(0);
