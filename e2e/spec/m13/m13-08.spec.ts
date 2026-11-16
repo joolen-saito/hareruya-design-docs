@@ -19,7 +19,7 @@ import {
   デッキ表示のパス, デッキ表示のページ, デッキ表示を開く, デッキ表示を読む, デッキ表示をアドレスで開く, ページ番号, プレイヤーのページ,
   入力項目, 印刷の命令の回数, 印刷の命令を数える, 印刷ボタン,
 } from "../../pages/admin/m13_08_deck_display";
-import { M1308_ADMIN, 印, 大会018, 権限003, 表示プレイヤー名, 表示大会名, プレイヤー018 } from "../../seeds/m13-08";
+import { M1308_ADMIN, 印, 大会018, 権限003, 表示プレイヤー名, 表示大会名, プレイヤー018, カナ007, 代替名大会007 } from "../../seeds/m13-08";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -199,6 +199,39 @@ caseTest("IT-M13-08-011", 表示大会(() => 表示大会名("011"), "2026-10-15
   async (popup) => {
     expect.soft(プレイヤーのページ(await デッキ表示を読む(popup), 表示プレイヤー名("011")).length, "「晴屋 太郎-011」のデッキのページ数（1以上。画面が表示されている）").toBeGreaterThan(0);
     expect.soft((await 入力項目(popup)).join("、"), "デッキ表示の画面にある、利用者が値を入力する項目（入力欄・選択欄・文の入力欄）").toBe("");
+  }));
+
+// ---- 006・007・009（2026-11-16 足した。シードが画面で作った印つきの行だけ DB で整える） ----
+caseTest("IT-M13-08-006", 表示大会(() => 表示大会名("006"), "2026-10-15",
+  async (popup, ctx) => { await プレイヤーのページを見る(popup, 表示プレイヤー名("006"), ctx); },
+  async (popup) => {
+    const ps = プレイヤーのページ(await デッキ表示を読む(popup), 表示プレイヤー名("006"));
+    expect(ps.length, `「${表示プレイヤー名("006")}」のデッキのページ数（1以上）`).toBeGreaterThan(0);
+    note("Name は画面に表示された文字（ブラウザが表示する文字。前後の空白は画面に出ない）を読んだ。デッキのプレイヤー名はシードが DB で前後に空白を付けた値");
+    const p = ps[0];
+    expect.soft(p.名前欄.replace(/\s*\d+\s*\/\s*\d+$/, ""), "Name（前後の空白を除いたプレイヤー名）").toBe(表示プレイヤー名("006"));
+    expect.soft(p.イベント, "Event").toBe(印("M1308-006 Display Tournament"));
+    expect.soft(p.日付, "Date").toBe("2026/10/15");
+  }));
+
+caseTest("IT-M13-08-007", 表示大会(() => 代替名大会007(), "2026-10-16",
+  async (popup, ctx) => { await プレイヤーのページを見る(popup, `${カナ007.姓} ${カナ007.名}`, ctx); },
+  async (popup) => {
+    const pages = await デッキ表示を読む(popup);
+    名前欄の注記(pages);
+    expect.soft(pages.length, "デッキ表示のページ数（1以上）").toBeGreaterThan(0);
+    expect.soft(pages.map((p) => p.名前欄.replace(/\s*\d+\s*\/\s*\d+$/, "")), "Name（会員のカナ姓とカナ名を半角空白で連結）").toContain(`${カナ007.姓} ${カナ007.名}`);
+  }));
+
+caseTest("IT-M13-08-009", 表示大会(() => 表示大会名("009"), "2026-10-15",
+  async (popup, ctx) => { await プレイヤーのページを見る(popup, 表示プレイヤー名("009"), ctx); },
+  async (popup) => {
+    const ps = プレイヤーのページ(await デッキ表示を読む(popup), 表示プレイヤー名("009"));
+    expect(ps.length, `「${表示プレイヤー名("009")}」のデッキのページ数（1以上）`).toBeGreaterThan(0);
+    for (const 項目 of ["DCI Number", "Deck Check Rd", "Status", "Judge"]) {
+      expect.soft(ps.some((p) => p.全文.includes(項目)), `デッキ情報欄とデッキ下部に「${項目}」の項目が表示されない`).toBe(false);
+    }
+    expect.soft(ps.some((p) => p.全文.includes("M1308-009-DCI")), "プレイヤーの DCI 番号「M1308-009-DCI」が表示されない").toBe(false);
   }));
 
 caseTest("IT-M13-08-018", 表示大会(() => 大会018(), "2026-12-01",

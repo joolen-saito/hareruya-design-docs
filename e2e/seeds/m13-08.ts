@@ -24,8 +24,7 @@
  *   シードの注記に残し、条件付きとする。
  *
  * 作らないシード（ケースを実装しない）:
- * - DB への直接の設定がケースの確かめに要るもの: S-M13-08-DISPLAY-006（プレイヤー名の前後の空白。006 は空白を除いて表示するかを見る）、
- *   S-M13-08-FALLBACK-007（会員のカナ姓「アメミヤ-007」）、S-M13-08-DISPLAY-009（プレイヤーのDCI番号）。
+ * - （2026-11-16 足した）DISPLAY-006・FALLBACK-007・DISPLAY-009 は、画面で作った印つきの行だけ DB で整えて作る（db/m13_08_write.ts）。
  * - 共有の環境のカードのマスタに大量のカードを残すもの: S-M13-08-PAGE40-012・PAGE41-013・CBNOSIDE2P-019（41〜43件のカードを毎回登録する）。
  */
 import { Browser } from "@playwright/test";
@@ -44,6 +43,7 @@ import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { registerFrontMember } from "../pages/front/member_entry";
+import { デッキのプレイヤー名を設定する, 会員のカナを設定する, プレイヤーのDCI番号を設定する } from "../db/m13_08_write";
 
 // 店舗を決まった名前の試験店舗（m13_marked_shop.ts）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（同名の別の店舗に所属した前の管理者とぶつけない）
 export const M1308_ADMIN: Account = { loginId: rcFixed("m1308_admin").toLowerCase(), password: "Passw0rd!M1308" };
@@ -212,6 +212,32 @@ defineSideSeed("S-M13-08-DISPLAY-005", 表示側("005"), 空白の注記("005"))
 defineSideSeed("S-M13-08-DISPLAY-008", 表示側("008"), 空白の注記("008"));
 defineSideSeed("S-M13-08-DISPLAY-010", 表示側("010"), 空白の注記("010"));
 defineSideSeed("S-M13-08-DISPLAY-011", 表示側("011"), 空白の注記("011"));
+
+// ---- 006・007・009（2026-11-16 足した）: 画面で作れない値（プレイヤー名の前後の空白・空、会員のカナ、DCI 番号）は、画面で作った印つきの行だけ DB で整える ----
+function 整えるシード(seedId: string, s: 側, 整える: (notes: Notes, issue: (m: string) => void) => void): void {
+  defineSeed(seedId, { needs: ["S-M13-08-ADM"] }, async ({ browser, notes, seed }) => {
+    const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+    await 側を作る(browser, notes, s, issue);
+    整える(notes, issue);
+  });
+}
+整えるシード("S-M13-08-DISPLAY-006", 表示側("006")[0], (notes, issue) => {
+  デッキのプレイヤー名を設定する(notes.get("〔デッキID-M1308-006〕"), ` ${表示プレイヤー名("006")} `);
+  issue(`DB で、デッキのプレイヤー名を前後に空白の付いた「 ${表示プレイヤー名("006")} 」にした（画面の入力では作れない。実行の印つきのデッキだけ）`);
+});
+/** 007 の会員のカナ（シード表の値。値そのものを確かめるので印を付けない） */
+export const カナ007 = { 姓: "アメミヤ-007", 名: "ハナコ" };
+export const 代替名大会007 = () => 印("M1308-007代替名大会");
+整えるシード("S-M13-08-FALLBACK-007", 側("007", 印店名.新宿, 代替名大会007(), "2026-10-16", 印("代替名仮-007"), "m1308-007", { メイン: "1 稲妻" }), (notes, issue) => {
+  デッキのプレイヤー名を設定する(notes.get("〔デッキID-M1308-007〕"), null);
+  会員のカナを設定する(notes.get("〔会員ID-M1308-007〕"), カナ007.姓, カナ007.名);
+  issue(`DB で、デッキのプレイヤー名を空にし（デッキ登録の画面ではプレイヤー名「${印("代替名仮-007")}」で登録した）、会員のカナ姓・カナ名を「${カナ007.姓}」「${カナ007.名}」にした（記号・数字を含むカナは画面の入力チェックを通らない。実行の印つきの会員だけ）`);
+});
+整えるシード("S-M13-08-DISPLAY-009", 表示側("009")[0], (notes, issue) => {
+  デッキのプレイヤー名を設定する(notes.get("〔デッキID-M1308-009〕"), ` ${表示プレイヤー名("009")} `);
+  プレイヤーのDCI番号を設定する(notes.get("〔プレイヤーID-M1308-009〕"), "M1308-009-DCI");
+  issue(`DB で、デッキのプレイヤー名を前後に空白の付いた「 ${表示プレイヤー名("009")} 」にし、プレイヤーの DCI 番号を「M1308-009-DCI」にした（画面に入力欄が無い。実行の印つきの行だけ）`);
+});
 
 // 018: メインは稲妻4枚と島20枚、サイドは空
 export const 大会018 = () => 印("M1308-CB018無サイド一頁大会");
