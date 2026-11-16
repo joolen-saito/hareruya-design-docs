@@ -560,6 +560,8 @@ caseTest("IT-M08-04-008", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await e.登録する(); await 保存後メッセージを注記(e); });
   await step(4, async () => { r = 保存内容(id); });
   await expected(async () => {
+    // 帯の「DB で確認」が国の行にも付くよう、確かめの直前に保存内容を読み直す（5項目とも同じ照会の値）
+    r = 保存内容(id);
     expect.soft(r.国, "国").toBe(国); expect.soft(r.都道府県, "都道府県").toBe(都道府県); expect.soft(r.性別, "性別").toBe(性別);
     expect.soft(r.職業, "職業").toBe(職業); expect.soft(r.顧客グループ, "顧客グループ").toBe(グループ);
   });
