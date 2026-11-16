@@ -94,7 +94,7 @@ caseTest("IT-M07-01-034", async ({ page, notes, step, expected }) => {
 
 // ---- 会員（019〜022）。買取依頼日 2026/08/20 ----
 
-function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表示: string[], 出ない: string[], 行の条件: (r: { 本人確認: string; 利用回数: string }) => boolean, 条件の名: string, 手順3に検索を含む = false): CaseBody {
+function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表示: string[], 出ない: string[], 行の条件: (r: { 本人確認: string; 利用回数: string }) => boolean, 条件の名: string, 手順3に検索を含む = false, 全ページを見る = false): CaseBody {
   return async ({ page, notes, step, expected }) => {
     const l = await 始める(page);
     const 番号 = (x: string) => notes.get(`〔買取番号-M0701-共有会員${x}〕`);
@@ -114,6 +114,13 @@ function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表
       for (const x of 出ない) expect.soft(!rows.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が表示されない`).toBe(true);
       一ページ目で見てよい(rows, 出ない.map(番号), await l.該当件数());
       expect.soft(rows.filter((r) => !行の条件(r)).map((r) => `${r.買取番号}:本人確認=${r.本人確認}・利用回数=${r.利用回数}`), `${条件の名}に合わない行`).toEqual([]);
+      if (全ページを見る) {
+        // 正本は「条件に合う履歴だけが表示される」。2ページ目以降も含め、全ページの行が条件に合うことを確かめる
+        const 全部 = await l.全ページの行();
+        note(`全ページの行 ${全部.length} 件（ページ送りで集めた）`);
+        expect.soft(全部.filter((r) => !行の条件(r)).map((r) => `${r.買取番号}:本人確認=${r.本人確認}・利用回数=${r.利用回数}`), `${条件の名}に合わない行（全ページ）`).toEqual([]);
+        for (const x of 出ない) expect.soft(!全部.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が全ページのどこにも表示されない`).toBe(true);
+      }
     });
   };
 }
@@ -142,11 +149,11 @@ caseTest("IT-M07-01-020", 会員の絞り込み(
 ));
 caseTest("IT-M07-01-021", 会員の絞り込み(
   async (l) => { await l.利用回数を入れる("from", "2"); },
-  ["B", "C"], ["A"], (r) => Number(r.利用回数) >= 2, "利用回数が2回以上", true,
+  ["B", "C"], ["A"], (r) => Number(r.利用回数) >= 2, "利用回数が2回以上", true, true,
 ));
 caseTest("IT-M07-01-022", 会員の絞り込み(
   async (l) => { await l.利用回数を入れる("to", "2"); },
-  ["A", "B"], ["C"], (r) => Number(r.利用回数) <= 2, "利用回数が2回以下", true,
+  ["A", "B"], ["C"], (r) => Number(r.利用回数) <= 2, "利用回数が2回以下", true, true,
 ));
 
 // ---- 状況ごとの日付（069・071〜077） ----

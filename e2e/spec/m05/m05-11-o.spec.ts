@@ -383,7 +383,7 @@ caseTest("IT-M05-11-013", async ({ page, browser, notes, step, expected }) => {
   const no = notes.get("〔受注番号-M0511-013〕");
   let x!: OrderEditMore; let moved = false; let 前 = "";
   await step(1, async () => { await 開く(browser, page, no); x = new OrderEditMore(page); 前 = new URL(page.url()).pathname; });
-  await step(2, async () => { moved = await x.クリアを押す(受注の日付の欄.入金日, onDialog); });
+  await step(2, async () => { moved = await x.入金日のクリアを押す(onDialog); });
   await expected(async () => {
     expect.soft(moved, "「クリア」のあと画面が読み込み直される（再遷移）").toBe(true);
     expect.soft(new URL(page.url()).pathname, "再遷移した先（同じ受注の受注情報編集画面）").toBe(前);

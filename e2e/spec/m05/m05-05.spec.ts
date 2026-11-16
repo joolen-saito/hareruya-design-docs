@@ -158,6 +158,6 @@ caseTest("IT-M05-05-036", async ({ page, notes, step, expected }) => {
     expect.soft(i, "見出し行に「お名前(姓)」の列がある（位置）").toBeGreaterThanOrEqual(0);
     const v = i >= 0 ? (r?.行[1] ?? [])[i] : undefined;
     expect.soft(v, "会員受注のお名前(姓)列に会員の姓が出力される").toBe("試験M0505036");
-    expect.soft(v === "非会員", "「非会員」と出力される").toBe(false);
+    expect.soft(v, "お名前(姓)列に「非会員」と出力されない（ダウンロードしたCSVの値で確認）").not.toBe("非会員");
   });
 });

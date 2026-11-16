@@ -208,6 +208,13 @@ caseTest("IT-M06-03-077", async ({ page, notes, step, expected }) => {
     expect.soft(rows.length, "個別入力商品情報の行数").toBe(1);
     const r = rows[0] ?? [];
     expect.soft([r[0], r[2], 数(r[4] ?? ""), r[5], 数(r[6] ?? "")], "1行目（No・商品名・買取金額・数量・小計）").toEqual(["1", rc("M0603-077-個別商品"), 1500, "2", 3000]);
+    // 確かめた列（No・商品名・買取金額・数量・小計）のセルだけに枠が付くよう、セルを画面で1つずつ確かめる（基準価格・商品コードの列は確かめない）
+    const 行 = d.表の行の要素("買取情報", "実在庫情報登録").first();
+    await expect.soft(行.locator("td").nth(0), "No のセル").toHaveText(/^\s*1\s*$/);
+    await expect.soft(行.locator("td").nth(2), "商品名のセル").toContainText(rc("M0603-077-個別商品"));
+    await expect.soft(行.locator("td").nth(4), "買取金額のセル（1,500円）").toHaveText(/^\D*1,?500\D*$/);
+    await expect.soft(行.locator("td").nth(5), "数量のセル").toHaveText(/^\s*2\s*$/);
+    await expect.soft(行.locator("td").nth(6), "小計のセル（3,000円）").toHaveText(/^\D*3,?000\D*$/);
   });
 });
 

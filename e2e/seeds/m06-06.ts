@@ -19,7 +19,7 @@ import { Account, withAdminSession } from "../lib/session";
 import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 買取を整える } from "../db/m06_04_prep";
-import { 会員を設定する, 実在庫と履歴を足す, 買取明細を足す, 受注ID, 商品規格を整える } from "../db/m06_05";
+import { 会員を設定する, 実在庫と履歴を足す, 買取明細を足す, 受注ID, 商品規格を整える, 査定IDを一意にする } from "../db/m06_05";
 import { 在庫数量を設定する } from "../db/m06_06";
 import { 一件ずつ申込む } from "./m06-01";
 import { 本会員を作る } from "./f06-member";
@@ -80,7 +80,7 @@ export async function 買取を作る(browser: Browser, no: string, p: 買取の
   });
   for (const h of p.履歴) 商品規格を整える(rc(h.コード), { 基準価格: h.基準価格 ?? 3000, 販売価格: h.基準価格 ?? 3000 });
   const 会員ID = await 本会員を作る(browser, { 姓: `M0606${no}試験`, 名: "会員", セイ: "シケン", メイ: "カイイン", 前半: `m0606-${no}`, パスワード: "Passw0rd!M0606K" });
-  const 査定ID = await 一件ずつ申込む(browser, "A", rc(p.姓), rc(`M0606-${no}名`), "カイトリシケン", "イチロウ");
+  const 査定ID = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc(p.姓), rc(`M0606-${no}名`), "カイトリシケン", "イチロウ")); // 日時を動かす前に、ほかの買取と重ならない査定IDにする
   買取を整える(受注ID(査定ID), RUN_MARK, { 状態: "買取成立", 成立日: 買取日時, 合計金額: null, キャンセル日: null });
   会員を設定する(査定ID, 会員ID);
   for (const h of p.履歴) {
