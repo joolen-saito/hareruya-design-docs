@@ -19,6 +19,7 @@ import { 詳細検索モーダルが閉じ切るのを待つ } from "../../pages
 import { CategoryPage } from "../../pages/admin/category";
 import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056, 空白なし, 画像の支店を用意する, 登録のそろった支店 } from "../../seeds/f02-03";
 import type { 試験支店 } from "../../lib/store_pick";
+import { 地図URLのある店舗を探す } from "../../lib/store_pick";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 画像の注記 = () => note("ご当地晴れる屋くんの画像は、正本がファイル名（branch-a.png・branch-b.png）だけを定めるため、色の違う小さな画像を試験用に作って使った（正本の外の補い）");
@@ -186,11 +187,14 @@ caseTest("IT-F02-03-039", async ({ page, step, expected }) => {
 
 caseTest("IT-F02-03-040", async ({ page, step, expected }) => {
   const n = new BranchNavPage(page);
-  await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
+  // 地図URLの入った既存の店舗に読み替える（支店Aの成田店には登録が無い）。比べる値を、操作の前に読んで決める
+  const 店 = 地図URLのある店舗を探す([], "支店A（GOOGLE MAP URL の入った店舗）");
+  note(`支店Aは、店舗の登録に Google map埋め込みURL の入った既存の店舗「${店.店名}」（店舗ID ${店.id}・支店URL ${店.支店URL}）に読み替えた（店舗は作らず、登録値は読むだけ）。期待する新しいタブのアドレスは、その店舗の登録値「${店.地図URL}」`);
+  await step(1, async () => { await n.支店トップを開く(店.支店URL); });
   let tab: import("@playwright/test").Page | null = null;
   await step(2, async () => { tab = await n.押して新しいタブを開く(n.地図のリンク()); });
   await expected(async () => {
-    expect.soft(tab?.url() ?? "", "新しいタブで開いたアドレス").toBe(支店A.地図URL);
+    expect.soft(tab?.url() ?? "", "新しいタブで開いたアドレス（店舗ごとに設定されているGOOGLE MAPのURL）").toBe(店.地図URL);
   });
 });
 
@@ -257,11 +261,13 @@ caseTest("IT-F02-03-055", async ({ page, step, expected }) => {
 
 caseTest("IT-F02-03-056", async ({ page, step, expected }) => {
   const n = new BranchNavPage(page);
-  await step(1, async () => { await n.支店トップを開く(支店B056.支店URL); });
+  const 店 = 地図URLのある店舗を探す([], "支店B-056（GOOGLE MAP URL の入った店舗）");
+  note(`試験支店B-056は、店舗の登録に Google map埋め込みURL の入った既存の店舗「${店.店名}」（店舗ID ${店.id}・支店URL ${店.支店URL}）に読み替えた（店舗は作らず、登録値は読むだけ）。期待する新しいタブのアドレスは、その店舗の登録値「${店.地図URL}」`);
+  await step(1, async () => { await n.支店トップを開く(店.支店URL); });
   let tab: import("@playwright/test").Page | null = null;
   await step(2, async () => { tab = await n.押して新しいタブを開く(n.地図のリンク()); });
   await expected(async () => {
-    expect.soft(tab?.url() ?? "", "新しいタブで開いたアドレス").toBe(支店B056.地図URL);
+    expect.soft(tab?.url() ?? "", "新しいタブで開いたアドレス（店舗ごとに設定されているGOOGLE MAPのURL）").toBe(店.地図URL);
   });
 });
 

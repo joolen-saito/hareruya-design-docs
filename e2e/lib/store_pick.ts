@@ -116,3 +116,18 @@ export function 店名を読む(id: string): string {
 export function 支店URLを読む(id: string): string {
   try { return 店舗の実際を読む(id).支店URL; } catch { return ""; }
 }
+
+/**
+ * 店舗の登録に「Google map埋め込みURL」が入っている、公開・開店の使い回す店舗を探す（読むだけ。店舗は作らず、登録値も書き換えない）。
+ * 画面の「GOOGLE MAP」リンクが店舗ごとの設定のURLを開くことを確かめるケース用。支店URLも空でない店舗に限る。無ければ止める（比べる値が無い）
+ */
+export function 地図URLのある店舗を探す(除く: string[] = [], 役割 = "地図URLの入った店舗"): 試験支店 {
+  const 候補 = [...元からある店舗, ...E2Eの店舗].filter((s) => s.公開 && s.開店 && !s.本店 && !除く.includes(s.id));
+  for (const s of 候補) {
+    try {
+      const v = (店舗の値(s.id)["Google map埋め込みURL"] ?? "").trim();
+      if (v && 店舗の実際を読む(s.id).支店URL) return 店舗で表す(s.id);
+    } catch { /* 読めない店舗は候補にしない */ }
+  }
+  throw new Error(`${役割}が使い回す店舗の中に無い（公開・開店の店舗 ${候補.length} 店のどれも「Google map埋め込みURL」が空）。店舗は作らず、店舗の登録値は書き換えないので、比べる値が無い`);
+}
