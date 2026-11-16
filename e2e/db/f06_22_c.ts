@@ -16,8 +16,8 @@ export function 事前予約期間の終了を書く(what: string, 日程ID: str
 
 /** 日程の事前予約期間の終了日時（日本時間「YYYY-MM-DD HH:MI」） */
 export function 事前予約期間の終了(日程ID: string): string {
-  const r = query(`select to_char(online_entry_end_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI') as t from dtb_event_detail where id = $1::int`, [日程ID]);
-  return String(r[0]?.t ?? "");
+  const r = query(`select to_char(online_entry_end_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI') as v from dtb_event_detail where id = $1::int`, [日程ID]);
+  return String(r[0]?.v ?? "");
 }
 
 /** 会員（メールアドレス）の選手のID（1件のはず） */

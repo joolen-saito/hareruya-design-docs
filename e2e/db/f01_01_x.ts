@@ -56,7 +56,7 @@ export function 印つき商品のタグを外す(what: string, 商品ID: string
 
 /** 商品に付いているタグのID */
 export function 商品のタグID(商品ID: string): string[] {
-  return query(`select tag_id::text as t from dtb_product_tag where product_id = $1::int order by tag_id`, [商品ID]).map((r) => String(r.t));
+  return query(`select tag_id::text as v from dtb_product_tag where product_id = $1::int order by tag_id`, [商品ID]).map((r) => String(r.v));
 }
 
 /** 印つきの会員（メール）の、商品（商品ID）のお気に入り（会員の選手に付くもの）の登録日時を 日時 にする（行は1件のはず） */

@@ -125,6 +125,15 @@ export class IdentificationPage {
   }
   /** 撮影項目（顔写真・オモテ面・ウラ面・斜め）が並ぶ領域全体 */
   get 撮影項目の領域(): Locator { return this.page.locator(".p-hareruya-identification-photograph__sections"); }
+  /** 撮影項目の見出し（h2）。見出しの文字で絞る（1項目ずつ画面に写すため） */
+  撮影項目の見出しの要素(文字?: string): Locator {
+    const h = this.page.locator(".p-hareruya-identification-photograph__section-header h2");
+    return 文字 === undefined ? h : h.filter({ hasText: 文字 });
+  }
+  /** 撮影項目1つ分（見出し・枠）。領域全体は縦に長く、スマホ版では撮ると下が白紙になるため、1項目ずつ撮る */
+  撮影項目(文字: string): Locator {
+    return this.page.locator(".p-hareruya-identification-photograph__section").filter({ has: this.撮影項目の見出しの要素(文字) });
+  }
   /** 撮影画面の本体（説明・撮影項目・同意・ボタンまで） */
   get 撮影画面の本体(): Locator { return this.page.locator(".p-hareruya-identification-photograph"); }
   get 選んだ種類の入力(): Locator { return this.page.locator('input[name="identification_image[identification]"]'); }

@@ -52,6 +52,11 @@ async function 受け付けられなかったことを確かめる(p: TenantEdit
   expect.soft(知らせ.length > 0, `登録が受け付けられなかった知らせ（${r.sent ? "送った結果の画面の入力エラー" : "ブラウザの入力チェック"}: ${知らせ.join(" / ") || "なし"}）`).toBe(true);
   await expect.soft(p.成功の表示, "「保存しました」の表示（出ない）").toHaveCount(0);
 }
+/** 登録が成功した画面（システムエラーでない・「保存しました」が出ている）を確かめる。DB に店舗があるだけでは、登録の操作が失敗で終わっていても通ってしまうため */
+async function 登録の結果を確かめる(p: TenantEditPage): Promise<void> {
+  await expect.soft(p.page.getByText("システムエラーが発生しました"), "登録後の画面に「システムエラーが発生しました」が出ていない").toHaveCount(0);
+  await expect.soft(p.成功の表示, "登録後の画面の「保存しました」の表示").toBeVisible();
+}
 async function 入れて注記(p: TenantEditPage, v: 店舗の値): Promise<void> {
   for (const m of await p.入れる全部(v)) note(m);
 }
@@ -114,7 +119,7 @@ async function 新規登録の手順(ctx: CaseCtx, v: 店舗の値): Promise<{ p
   await step(2, async () => {
     await 入れて注記(p, v);
     欄 = await page.locator('[name*="login_id"], [name*="plain_password"]').count();
-    if (欄 === 0) note("管理者情報（ログインID・パスワード・パスワード（確認））の入力欄は店舗登録画面に無い");
+    if (欄 === 0) note("管理者情報（ログインID・パスワード・パスワード（確認））の入力欄は店舗登録画面に無い（設計0209の店舗登録の管理者情報 3-1〜3-3 は 2026/10/13 に削除済み。シード表にも値が無いので確かめから外した）");
   });
   await step(3, async () => { await 押す(p); });
   return { p, 管理者情報の欄: 欄 };
@@ -249,7 +254,7 @@ caseTest("IT-M10-15-008", async (ctx) => {
   const { page, step, expected } = ctx;
   await loginAdmin(page, M1015_ADMIN);
   const v = 新規の値("008");
-  const { 管理者情報の欄 } = await 新規登録の手順(ctx, v);
+  const { p, 管理者情報の欄 } = await 新規登録の手順(ctx, v);
   let ids: string[] = []; let got: Record<string, string | null> = {};
   await step(4, async () => {
     ids = 店名の店舗(v.店名!);
@@ -258,7 +263,8 @@ caseTest("IT-M10-15-008", async (ctx) => {
   await expected(async () => {
     expect.soft(ids.length, `店名「${v.店名}」の店舗の数`).toBe(1);
     for (const [k, want] of Object.entries(v)) expect.soft(形(k, got[k]), `保存された${k}`).toBe(形(k, want ?? ""));
-    expect.soft(管理者情報の欄, "管理者情報（ログインID・パスワード）の入力欄の数（管理者情報を入れて保存するため）").toBeGreaterThan(0);
+    void 管理者情報の欄; // 管理者情報の欄は設計から削除済み（注記に出した）ので確かめない
+    await 登録の結果を確かめる(p);
   });
 });
 
@@ -266,10 +272,11 @@ caseTest("IT-M10-15-012", async (ctx) => {
   const { page, step, expected } = ctx;
   await loginAdmin(page, M1015_ADMIN);
   const v = 必須の値("012");
-  await 新規登録の手順(ctx, v);
+  const { p } = await 新規登録の手順(ctx, v);
   let ids: string[] = []; let got: Record<string, string | null> = {};
   await step(4, async () => { ids = 店名の店舗(v.店名!); if (ids.length) got = 保存値(ids[0]); });
   await expected(async () => {
+    await 登録の結果を確かめる(p);
     expect.soft(ids.length, `店名「${v.店名}」の店舗の数`).toBe(1);
     for (const k of 任意の項目) expect.soft(形(k, got[k]), `任意項目「${k}」は空`).toBe("");
     for (const k of ["会社名", "店名", "店名略称（3文字）", "表示順"]) expect.soft(形(k, got[k]), `保存された${k}`).toBe(形(k, v[k as 項目] ?? ""));
@@ -280,10 +287,11 @@ caseTest("IT-M10-15-063", async (ctx) => {
   const { page, step, expected } = ctx;
   await loginAdmin(page, M1015_ADMIN);
   const v = 新規の値("063");
-  await 新規登録の手順(ctx, v);
+  const { p } = await 新規登録の手順(ctx, v);
   let ids: string[] = []; let n = { 注文番号: [] as string[], 店頭注文番号: [] as string[] };
   await step(4, async () => { ids = 店名の店舗(v.店名!); if (ids.length) n = 採番(ids[0]); });
   await expected(async () => {
+    await 登録の結果を確かめる(p);
     expect.soft(ids.length, `店名「${v.店名}」の新しい店舗の数`).toBe(1);
     expect.soft(n.注文番号, "新しい店舗の注文番号の採番値").toEqual(["0"]);
     expect.soft(n.店頭注文番号, "新しい店舗の店頭注文番号の採番値").toEqual(["0"]);
@@ -295,10 +303,11 @@ caseTest("IT-M10-15-064", async (ctx) => {
   await loginAdmin(page, M1015_ADMIN);
   const v = 新規の値("064");
   note("基準店舗（TC東京）の在庫は、開発環境に既にある在庫をそのまま使った（SKU-INIT-A・B の値は確かめない）");
-  await 新規登録の手順(ctx, v);
+  const { p } = await 新規登録の手順(ctx, v);
   let ids: string[] = []; let 件数 = 0;
   await step(4, async () => { ids = 店名の店舗(v.店名!); if (ids.length) 件数 = 在庫の様子(ids[0]).件数; });
   await expected(async () => {
+    await 登録の結果を確かめる(p);
     expect.soft(ids.length, `店名「${v.店名}」の新しい店舗の数`).toBe(1);
     expect.soft(件数, "新しい店舗に紐づく在庫の件数").toBeGreaterThan(0);
   });
@@ -327,7 +336,7 @@ caseTest("IT-M10-15-068", async ({ page, step, expected }) => {
   await step(2, async () => { await 入れて注記(p, v); });
   await step(3, async () => {
     欄 = await page.locator('[name*="login_id"], [name*="plain_password"]').count();
-    if (欄 === 0) note("管理者情報のログインID・パスワード・パスワード（確認）の入力欄が店舗登録画面に無いので、「m1015_owner」「Passw0rd!M1015」を入れられなかった");
+    if (欄 === 0) note("管理者情報のログインID・パスワード・パスワード（確認）の入力欄が店舗登録画面に無いので、「m1015_owner」「Passw0rd!M1015」を入れられなかった（設計0209の管理者情報 3-1〜3-3 は 2026/10/13 に削除済みで、入力欄の有無は確かめない）");
   });
   await step(4, async () => { await 押す(p); });
   await step(5, async () => {
@@ -337,7 +346,7 @@ caseTest("IT-M10-15-068", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(ids.length, `店名「${v.店名}」の店舗の数`).toBe(1);
-    expect.soft(欄, "管理者情報（ログインID・パスワード）の入力欄の数").toBeGreaterThan(0);
+    await 登録の結果を確かめる(p);
     expect.soft(所属, "m1015_owner の所属店舗（新しい店舗のシステム管理者）").toBe(ids[0] ?? "（店舗が無い）");
   });
 });

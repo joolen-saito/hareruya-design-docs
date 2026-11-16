@@ -240,6 +240,13 @@ export function 店舗の先頭(n: number): { id: string; 店名: string }[] {
   return r.map((x) => ({ id: String(x.id), 店名: String(x.shop_name) }));
 }
 
+/** 注文の店舗（店舗ID・店名）。本店（店舗ID 1）かどうかを確かめるために読む */
+export function 注文の店舗(注文番号: string): { 店舗ID: string; 店名: string } {
+  const r = query(`select o.base_info_id::text as "i", b.shop_name as "n" from dtb_order o join dtb_base_info b on b.id = o.base_info_id where o.order_number = $1 and upper(o.email) like $2 order by o.id desc limit 1`, [注文番号, `%${印}%`]);
+  if (r.length === 0) throw new Error(`注文番号「${注文番号}」の店舗を読めない`);
+  return { 店舗ID: String(r[0].i), 店名: String(r[0].n) };
+}
+
 /** 受注ID の注文が未登録か（注文IDの存在を確かめる） */
 export function 注文IDが未登録か(注文ID: string): boolean {
   return query(`select id from dtb_order where id = $1::int`, [注文ID]).length === 0;

@@ -363,7 +363,7 @@ export default class EvidenceReporter implements Reporter {
     // （2026-11-13 不合格の見直しで、こうした「止まった」不合格が46件あり、誤った起票の元になっていた）
     if (自動判定 === "不合格" && failedScene && failedScene.種類 === "手順") {
       const msg = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
-      if (/環境のエラー:/.test(msg)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（環境のエラー）`; }
+      if (/環境のエラー:|E2Eの照会の誤り:/.test(msg)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（環境のエラー）`; }
       if (/TimeoutError|Timeout \d+ms exceeded|Target page, context or browser has been closed/.test(msg) && !/expect\(/.test(msg)) {
         自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（操作の時間切れ）`;
       }

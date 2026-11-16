@@ -12,7 +12,7 @@
  */
 import { Page } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
-import { 商品の現在価格, 注文のポイント, 注文の金額 } from "../../db/f06_07_k";
+import { 商品の現在価格, 注文のポイント, 注文の店舗, 注文の金額 } from "../../db/f06_07_k";
 import { HistoryDetailPage, 数字 } from "../../pages/front/f06_07_history";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { PointHistoryPage } from "../../pages/front/f06_10_point_history";
@@ -151,6 +151,9 @@ caseTest("IT-F06-07-011", async (ctx) => {
 caseTest("IT-F06-07-012", async (ctx) => {
   const h = await 注文を開く(ctx, "012", "012");
   await ctx.expected(async () => {
+    // 画面の店舗欄はEC注文では「オンラインショップ」と出て、支店かどうかが画面から読めない。注文の店舗を DB で確かめ、本店（店舗ID 1）でないことを示す
+    const 店 = 注文の店舗(注文("012").番号);
+    expect.soft(店.店舗ID, `この注文の店舗は支店（本店は店舗ID 1。この注文の店舗は「${店.店名}」・店舗ID ${店.店舗ID}）`).not.toBe("1");
     expect.soft((await h.見出しの一覧()).includes(見出し.商品金額合計), "商品金額合計は表示される（画面の作りの確認）").toBe(true);
     await 項目を確かめる(h, [], ["送料", "手数料"]);
   });
@@ -228,6 +231,12 @@ function ポイント履歴から(番号: string, キー: string, リンクの�
     });
     await expected(async () => {
       expect.soft(popup ? new URL(popup.url()).pathname : "", `注文ID ${o.ID} の購入履歴詳細画面へ遷移する`).toBe(詳細のパス(o.ID));
+      // 遷移先の詳細画面に、見出しと注文番号を確かめて帯と赤枠を付ける
+      if (popup) {
+        const d = new HistoryDetailPage(popup);
+        await expect.soft(d.詳細の見出し, "遷移先の購入履歴詳細画面の見出し").toBeVisible();
+        if (リンクの文() === o.番号) expect.soft((await d.値(見出し.注文番号)) ?? "", `遷移先の詳細画面の注文番号（${o.番号}）`).toContain(o.番号);
+      }
       expect.soft(popup ? await new HistoryDetailPage(popup).詳細画面である() : false, "購入履歴詳細画面が表示される").toBe(true);
     });
   };

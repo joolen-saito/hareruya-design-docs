@@ -84,7 +84,11 @@ caseTest("IT-F06-13-006", async ({ page, step, expected }) => {
   await step(2, async () => { await p.撮影画面へ(); });
   await step(3, async () => { 見出し = await p.撮影項目の見出し; });
   await expected(async () => {
-    await 要素を撮る(p.撮影項目の領域, scene.expectedLabel("撮影項目の全体（顔写真・オモテ面・斜め。ウラ面は無い）"));
+    // 領域全体は縦に長く、スマホ版では下が白紙で撮れていた。1項目ずつ撮り、各項目の見出しと「ウラ面・別ページ」が無いことを画面に出して確かめる
+    for (const 名 of ["現在の顔写真", "オモテ面", "斜め"]) await 要素を撮る(p.撮影項目(名), scene.expectedLabel(`撮影項目「${名}」`));
+    for (const 名 of ["現在の顔写真", "オモテ面", "斜め"]) await expect.soft(p.撮影項目の見出しの要素(名), `撮影項目「${名}」の見出しが表示される`).toBeVisible();
+    await p.撮影項目の見出しの要素("斜め").scrollIntoViewIfNeeded();
+    await expect.soft(p.撮影項目の見出しの要素("ウラ面"), "撮影項目「ウラ面・別ページ」の見出し（無い）").toHaveCount(0);
     expect.soft(見出し.length, `撮影項目の数（${見出し.join("、")}）`).toBe(マイナンバー撮影枠.length);
     expect.soft(見出し.some((t) => t.includes("現在の顔写真")), "現在の顔写真が表示される").toBe(true);
     expect.soft(見出し.some((t) => t.includes("オモテ面")), "身分証のオモテ面が表示される").toBe(true);
