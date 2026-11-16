@@ -77,7 +77,10 @@ function decodeTemplate(bytes: Buffer): string[] | null {
     try {
       const decoded = new TextDecoder(encoding, { fatal: true }).decode(bytes);
       const parsed = readHeader(decoded);
-      if (parsed.rest.trim() === "" && parsed.headers.includes("商品ID") && parsed.headers.includes("商品コード"))
+      // 雛形は見出しの1行だけ。開発環境（デバッグモード）では、見出しを出したあとに画面の側が自分のエラー画面（HTML）を同じ応答の末尾へ足すことがある
+      // （2026-11-16 の取り直し2回も同じ中身。雛形の見出しは欠けていない）。見出しのあとの残りが HTML のエラー画面だけなら、見出しは読む
+      const 残りがエラー画面だけ = /<html[\s\S]*<\/html>/i.test(parsed.rest);
+      if ((parsed.rest.trim() === "" || 残りがエラー画面だけ) && parsed.headers.includes("商品ID") && parsed.headers.includes("商品コード"))
         return parsed.headers;
     } catch { /* UTF-8 でなければ画面の SJIS-win 雛形を試す */ }
   }

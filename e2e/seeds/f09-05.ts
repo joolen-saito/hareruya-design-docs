@@ -248,8 +248,10 @@ defineSeed("S-F09-05-IMG-031", async ({ browser }) => {
     const パス = await ファイルを上げる(page, 画像(F0905_031_画像ファイル), `${seedId}: 画像ファイル ${F0905_031_画像ファイル}`, issue);
     const url = new URL(パス, BASE_URL).href;
     if (url.length > 128) throw new Error(`${seedId}: 画像のURLが128文字を超える（${url.length}文字: ${url}）`);
-    const res = await page.request.get(url);
-    if (res.status() !== 200) throw new Error(`${seedId}: 上げた画像 ${url} を開くと応答 ${res.status()}（画像が表示されない）`);
+    // 管理画面で上げたファイルが公開側から開けるまでに時間がかかることがある（管理画面と公開側が別のサーバー）。最大で約90秒、間をおいて開き直す
+    let res = await page.request.get(url);
+    for (let i = 0; i < 9 && res.status() !== 200; i++) { await page.waitForTimeout(10_000); res = await page.request.get(url); }
+    if (res.status() !== 200) throw new Error(`${seedId}: 上げた画像 ${url} を開くと応答 ${res.status()}（画像が表示されない。90秒待っても開けない）`);
     const 既存 = await readExistingCardValues(page);
     const headers = await downloadCardCsvTemplate(page);
     const rows = [{ name_jp: n("画像"), name_en: n("Image"), rarity: 既存.rarity, layout: 既存.layout, image_en: url, image_jp: "", card_detail_id: "" }];

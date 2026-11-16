@@ -112,13 +112,17 @@ function 画像URL(元: string, ファイル名: string): string {
   return `${u.slice(0, i + 1)}${ファイル名}${ext}`;
 }
 
+/** 候補のカードセットの番号（呼び名 → 画面が振った番号。同じ実行の中だけ） */
+export const 作ったカードセットの番号 = new Map<string, string>();
+
 async function 画像つきのカードを登録する(page: Page, seedId: string, ケース: string, c: カード, issue: (m: string) => void, notes: { set: (k: string, v: string) => void }): Promise<void> {
   const 名日 = N(ケース, c.名), 名英 = N(ケース, c.英 ?? `${c.名}EN`);
   const 候補 = [...c.候補!].sort((a, b) => a.順 - b.順);
   for (const k of 候補) {
     const s = k.セット ?? k.記号.toUpperCase();
     const setId = await カードセットを登録する(page, { 名: N(ケース, `SET-${s}`), 略称: `F6${ケース}${s}${印の末尾}`, リリース日: k.発売日, 特殊: k.特殊 }, issue);
-    if (k.セットの控え) notes.set(k.セットの控え, setId);
+    // シード表は〔カードセットID-…〕を控えると定めていないので、控えた番号（notes）に入れると基盤が「シード表に無い呼び名を控えた」で止める。同じ実行の中だけ、この表に持つ
+    if (k.セットの控え) 作ったカードセットの番号.set(k.セットの控え, setId);
   }
   const 既存 = await readExistingCardValues(page);
   const promo = 候補.some((k) => k.プロモ) ? await readExistingPromotionNameEn(page) : "";

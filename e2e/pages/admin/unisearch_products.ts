@@ -13,6 +13,7 @@ import { expectSaved } from "./common";
 import { F0504カードを登録する, グッズCSVが受け付けるカードのカテゴリID, 単体カード配下のカテゴリID, 商品規格を削除する } from "./f05_04_products";
 import { 言語IDの一覧, 規格を足す } from "./f03_02_seed_ops";
 import { savePublishedClass } from "./f03_07_restock";
+import { readLanguageChoicesFromClassForm } from "./m03_01_product_class";
 import { registerGoodsCsv } from "./m03_01_goods_register";
 import { classRowsFromProductEdit, productIdsByCode, readGoodsRootCategoryId } from "./m03_23_seed_products";
 import { assignCardOnProductEdit } from "./product_card_assign";
@@ -102,6 +103,10 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
   カードのカテゴリ?: "グッズCSVが受け付ける" | "サプライ・グッズ";
 } = {}): Promise<作った索引の商品[]> {
   const langs = defs.some((d) => d.言語) ? await 言語IDの一覧(page) : new Map<string, string>();
+  // 商品マスターの検索欄の言語は「日本語・英語・その他言語」だけで、フランス語などの番号は無い。足りない言語は、商品規格の登録画面の言語欄（全言語）から足す（F03-02 と同じ）
+  if (defs.some((d) => d.言語 && !langs.has(d.言語))) {
+    for (const c of await readLanguageChoicesFromClassForm(page)) if (!langs.has(c.label)) langs.set(c.label, c.id);
+  }
   const cards = new Map<string, { カード名: string; 詳細ID: string; カードID: string }>();
   for (const d of defs) {
     if (!d.カードセットID) continue;
@@ -151,6 +156,9 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
     if (card) {
       await assignCardOnProductEdit(page, { productId: 商品ID, cardNameJp: card.カード名, cardDetailId: card.詳細ID, productNameJp: d.商品名, productNameEn: d.商品名 }, (m) => issue(`${w}: ${m}`));
     }
+    // 規格の一覧は商品登録編集画面から「規格設定」で開く。カードを指定しない商品は、いま商品マスターの一覧にいるので、先に編集画面を開く
+    await page.goto(adminUrl(`/product/product/${商品ID}/edit`));
+    await page.waitForLoadState("load");
     const rows = await classRowsFromProductEdit(page, 商品ID);
     if (rows.length !== 1) throw new Error(`${w}: 取込直後の商品規格が1件でない: ${JSON.stringify(rows)}`);
     let 規格ID = rows[0].商品規格ID;

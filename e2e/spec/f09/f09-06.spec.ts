@@ -20,7 +20,7 @@ import { カードセットの特殊セットフラグを変える, 画像のフ
 import { SETUP_ADMIN } from "../../config/env";
 import { withAdminSession } from "../../lib/session";
 import { 行数と更新日時 } from "../../db/f09_06";
-import { アリーナ対応, N } from "../../seeds/f09-06";
+import { アリーナ対応, N, 作ったカードセットの番号 } from "../../seeds/f09-06";
 import "../../seeds/f09-06";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -299,7 +299,8 @@ function キャッシュ(ケース: string, 待つ秒: number, 保持内: boolea
       expect(前, `手順1の画面のカード『${N(ケース, "術")}』の画像のファイル名（前提: 詳細IDの小さい候補W）`).toBe(`f0906-${ケース}-w`);
     });
     await ctx.step(2, async () => {
-      const セット = ctx.notes.get(`〔カードセットID-F0906-${ケース}W〕`);
+      const セット = 作ったカードセットの番号.get(`〔カードセットID-F0906-${ケース}W〕`);
+      if (!セット) throw new Error(`候補Wのカードセットの番号を、このケースのシードが控えていない（${ケース}）`);
       note(`「DBで候補Wの特殊セットを『はい』に更新する」は、管理画面のカードセット管理の編集で、候補Wのカードセット（番号 ${セット}・${N(ケース, "SET-W")}）の特殊セットフラグにチェックを入れて登録する操作に読み替えた（DB への書き込みはしない）`);
       const 特殊 = await withAdminSession(ctx.browser, SETUP_ADMIN, (page) => カードセットの特殊セットフラグを変える(page, セット, true));
       expect(特殊, `候補Wのカードセット（${N(ケース, "SET-W")}）の特殊セットフラグが「はい」で保存された`).toBe(true);
