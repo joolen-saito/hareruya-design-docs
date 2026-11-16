@@ -160,7 +160,7 @@ export async function 会員が商品を注文する(browser: Browser, 会員: F
       await フロントにログインする(page, 会員);
       await clearCart(page, () => undefined);
       await addToCart(page, 商品ID, 1, what);
-      return await checkout(page, ["代金引換", "郵便振替", "現金書留"], what);
+      return await checkout(page, ["代金引換", "郵便振替", "現金書留"], what, { 配送を選び直す: true });
     } finally {
       await context.close();
     }

@@ -22,7 +22,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { defineSeed } from "./current_seed";
 import { withCreateOnceLock } from "../lib/create_once_lock";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { expectSaved } from "../pages/admin/common";
 import { DepartmentPage } from "../pages/admin/m03_18_department";
 import { customerIdByEmail } from "../pages/admin/m06_04_member";

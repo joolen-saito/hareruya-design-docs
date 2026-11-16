@@ -16,7 +16,7 @@ import { RUN_MARK, rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 買取を整える } from "../db/m06_04_prep";
 import { 会員を設定する, 実在庫と履歴を足す, 買取明細を足す, 受注ID, 商品規格を整える } from "../db/m06_05";

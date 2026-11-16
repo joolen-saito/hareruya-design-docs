@@ -101,7 +101,7 @@ export async function addToCart(page: Page, 商品ID: string, 数量: number, wh
  * カートからご注文手続きへ進み、支払方法を選んで注文を確定する。ご注文完了の画面のご注文番号と、選んだ支払方法を返す。
  * 支払方法は、銀行振込以外で、決済代行（外部の画面）へ移らないものを、prefer の順に選ぶ。
  */
-export async function checkout(page: Page, prefer: string[], what: string): Promise<{ 注文番号: string; 支払方法: string }> {
+export async function checkout(page: Page, prefer: string[], what: string, opt: { 配送を選び直す?: boolean } = {}): Promise<{ 注文番号: string; 支払方法: string }> {
   await page.goto(front("/cart"));
   await page.waitForLoadState("load");
   const toShopping = page.locator("a.p-hareruya-cart__checkout-btn");
@@ -112,12 +112,29 @@ export async function checkout(page: Page, prefer: string[], what: string): Prom
 
   const radios = page.locator('input[name="_shopping_order[Payment]"]');
   await expect(radios.first(), `${what}: ご注文手続きの支払方法の選択肢`).toBeAttached();
-  const choices = await radios.evaluateAll((nodes) => nodes.map((n) => ({
+  const readChoices = () => radios.evaluateAll((nodes) => nodes.map((n) => ({
     value: (n as HTMLInputElement).value,
     label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
     checked: (n as HTMLInputElement).checked,
   })));
-  const pick = prefer.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+  let choices = await readChoices();
+  let pick = prefer.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+  // 支払方法は配送方法ごとに決まる。初期選択の配送方法（ほかの試験が作った配送方法のことがある）に選びたい支払方法が無いときは、
+  // 出荷指示リストから除外されない配送方法を、最初からあった配送方法のほう（一覧の後ろ）から順に選び直して探す（呼び出し側が求めたときだけ）
+  if (!pick && opt.配送を選び直す) {
+    const dsel = 'input[name="_shopping_order[Shippings][0][Delivery]"]';
+    const ds = await page.locator(dsel).evaluateAll((nodes) => nodes.map((n) => ({
+      value: (n as HTMLInputElement).value, checked: (n as HTMLInputElement).checked,
+      label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })));
+    for (const d of ds.filter((x) => !x.checked && !["店頭受取", "スムーズ店頭受取", "晴れる屋定期便"].some((e) => x.label.includes(e))).reverse()) {
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator(`${dsel}[value="${d.value}"]`).check({ force: true })]);
+      await page.waitForLoadState("load");
+      choices = await readChoices();
+      pick = prefer.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+      if (pick) break;
+    }
+  }
   if (!pick) throw new Error(`${what}: 支払方法に ${prefer.join("・")} のどれも無い（ある選択肢: ${choices.map((c) => c.label).join("、")}）`);
   if (!pick.checked) {
     // 選ぶと画面のスクリプトが送信して画面を作り直す

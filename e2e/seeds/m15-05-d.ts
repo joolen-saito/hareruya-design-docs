@@ -98,8 +98,8 @@ defineSeed("S-M15-05-EVT-107", { needs: ["S-M15-05-ADM"] }, async ({ browser, no
   await 管理画面(browser, async (p) => {
     const A = await イベントと日程を用意する(p, { 名日: `${語("107")}-甲大会`, 名英: `${語("107")}-AlphaCup`, 開始時間: "2026-03-10 10:00", 店舗: 店舗名.甲 }, issue);
     const B = await イベントと日程を用意する(p, { 名日: `${語("107")}-乙大会`, 名英: `${語("107")}-BetaCup`, 開始時間: "2026-03-12 10:00", 店舗: 店舗名.乙 }, issue);
-    notes.set("〔イベントID-M1505-107-A〕", A.イベントID); // 店舗甲のイベントA
-    notes.set("〔イベントID-M1505-107-B〕", B.イベントID); // 店舗乙のイベントB（店舗甲の検索結果に出ないこと）
+    notes.setExtra("〔イベントID-M1505-107-A〕", A.イベントID); // 店舗甲のイベントA
+    notes.setExtra("〔イベントID-M1505-107-B〕", B.イベントID); // 店舗乙のイベントB（店舗甲の検索結果に出ないこと）
   }, M1505_EVT107);
 });
 defineSeed("S-M15-05-STORE-123", { needs: ["S-M15-05-ADM"] }, async ({ browser }) => {

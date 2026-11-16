@@ -37,6 +37,7 @@ import { BannerSettingPage, バナー入力, バナー行 } from "../pages/admin
 import { TopBannerPage, 店舗の店名と略称, 画像の種別, 画像の種別を見る, 準備のアップロード } from "../pages/admin/m16_02_top_banner";
 import { TopSlidePage } from "../pages/front/m16_01_top_slide";
 import { 店舗IDで選ぶ, 表の店舗 } from "../pages/admin/store_pick";
+import { E2Eの店舗 } from "../lib/store_create_ban";
 
 export const M1601_ADMIN: Account = { loginId: "m1601_admin", password: "Passw0rd!M1601" };
 export const M1601_NOEDIT: Account = { loginId: "m1601_noedit", password: "Passw0rd!NoEdit" };
@@ -310,7 +311,8 @@ for (const [sid, 前, alt] of [["S-M16-01-L-PREP-047", "m1601l001", "L001M1601n0
 
 /** 試験店舗のフォルダの画像を、画面の「削除」で全部消す（E2E が作った試験店舗だけ。店名の末尾の印で確かめる） */
 async function 試験店舗の画像を空にする(p: TopBannerPage, 店名: string): Promise<number> {
-  if (!店名.endsWith("-M1601")) throw new Error(`「${店名}」は E2E の試験店舗でないので、画像を消さない`);
+  // 店舗は作らず E2E の店舗（店舗ID 221・4973 など。使い回す店舗の表の区分が E2E のもの）を店舗A・Bにしたので、店名の末尾の印でなく表で確かめる
+  if (!店名.endsWith("-M1601") && !E2Eの店舗.some((x) => x.店名 === 店名)) throw new Error(`「${店名}」は E2E の試験店舗でないので、画像を消さない`);
   await p.開く();
   await p.絞り込みを選ぶ(店名);
   let n = 0;

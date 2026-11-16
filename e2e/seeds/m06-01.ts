@@ -21,7 +21,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 申込者を覚える, 覚えた申込者の姓 } from "../db/m06_01";

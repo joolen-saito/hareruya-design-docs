@@ -26,6 +26,8 @@ import {
   ITチームなしの権限, M0604_ACCOUNT, M0604_ACCOUNT_NAME, M0604_IT_A, M0604_IT_A_NAME, M0604_IT_B, M0604_L_IT, M0604_L_IT_NAME, M0604_NONACCOUNT,
   M0604_NONIT, M0604_NONPURCHASE, M0604_PURCHASE, M0604_REVOKE, 読み替えた買取,
 } from "../../seeds/m06-04-status";
+// 014・017・021 のシード（入庫待ち・入庫済みの買取に明細・在庫・集計の設定を入れる）は seeds/m06-04-summary.ts で定義している。読み込まないと「作り方が登録されていない」で止まる
+import "../../seeds/m06-04-summary";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 

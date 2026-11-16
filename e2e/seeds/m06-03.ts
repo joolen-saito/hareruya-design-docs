@@ -21,7 +21,7 @@ import { Notes } from "../lib/notes";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 買取を整える, 個別入力商品を足す, 状態の番号 } from "../db/m06_04_prep";
 import { 受注ID, 買取明細を足す, 実在庫に紐づく個別入力商品を足す, 実在庫と履歴を足す, 実在庫履歴を消す, 商品規格を整える, 会員を設定する } from "../db/m06_05";
