@@ -32,6 +32,7 @@ import { withAdminSession } from "../lib/session";
 import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, readExistingPromotionNameEn, uploadCardCsv } from "../pages/admin/card_csv";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { カードを登録する } from "../pages/admin/m14_card";
+import { 印つきデッキを書き換える } from "../db/f09_06";
 import { アーキタイプを用意する, デッキを登録する } from "../pages/admin/m15_05_deck_edit";
 import { カードセットを登録する, カード一覧のカードID, デッキIDで検索する, デッキを削除する, 共通フォーマットを用意する, 画像の言語を日本語にする } from "../pages/admin/f09_06_setup";
 
@@ -102,7 +103,9 @@ type デッキ = {
   /** カードの名ではなく、そのまま書く行（「1 UNKNOWN」） */
   メインの文?: string;
 };
-type 計画 = { ケース: string; カード?: カード[]; タグ?: string[]; デッキ: デッキ[]; 存在しないデッキID?: string };
+type 計画 = { ケース: string; カード?: カード[]; タグ?: string[]; デッキ: デッキ[]; 存在しないデッキID?: string;
+  /** 画面で作ったあとに行うこと（DB で E2E のデッキの行だけを書き換える など） */
+  後?: (notes: { get(l: string): string }, issue: (m: string) => void) => void };
 
 /** 画像URL: 既存の画像URLの最後のファイル名だけを替える（拡張子は元のまま） */
 function 画像URL(元: string, ファイル名: string): string {
@@ -193,6 +196,7 @@ function definePlanSeed(seedId: string, p: 計画): void {
       }
       issue(敗数の注記);
     });
+    if (p.後) p.後(notes, issue);
   });
 }
 
@@ -362,3 +366,26 @@ definePlanSeed("S-F09-06-EXPJPDONE-056", 基本("056", { カード: 山M }));
 definePlanSeed("S-F09-06-NOUPD-050", 基本("050"));
 definePlanSeed("S-F09-06-OLDCUR-052", 基本("052"));
 definePlanSeed("S-F09-06-OLDNONE-053", 基本("053"));
+
+
+// ---- 2026-11-16 追加: フォーマット未設定（029）・旧デッキID（051・054・063・064） ----
+// 画面のデッキ登録ではフォーマットは必須・旧デッキIDの欄は無いので、画面で作ったデッキ（実行の印つきのデッキ名）の行だけを DB で書き換える（シード表も DB の値として定める）。
+// 旧デッキIDは英数字だけの値で、他の方のデッキとぶつからないよう実行の印を付ける（054 はデッキBの現デッキID）。
+export const 旧デッキID = (ケース: string): string => `F0906${ケース}OLD${RUN_MARK}`;
+const 書く = (ケース: string, 記号: string, 名: string, set: { フォーマット未設定?: boolean; 旧デッキID?: string }) =>
+  (notes: { get(l: string): string }, issue: (m: string) => void): void => {
+    印つきデッキを書き換える(`S-F09-06 ${ケース}`, notes.get(`〔デッキID-F0906-${記号}〕`), N(ケース, 名), set);
+    issue(set.フォーマット未設定 ? "デッキのフォーマットを、画面で登録したあと DB で未設定にした（E2E のデッキの行だけ。画面ではフォーマットが必須）" : `デッキの旧デッキIDを DB で「${set.旧デッキID}」にした（E2E のデッキの行だけ。画面に欄が無い。正本の値に実行の印を付けた）`);
+  };
+definePlanSeed("S-F09-06-NOFMT-029", { ...基本("029"), 後: 書く("029", "029", "デッキ", { フォーマット未設定: true }) });
+definePlanSeed("S-F09-06-OLDHIT-051", { ...基本("051"), 後: 書く("051", "051", "デッキ", { 旧デッキID: 旧デッキID("051") }) });
+definePlanSeed("S-F09-06-OLDHIDDEN-063", { ...基本("063", { デッキ: { 表示: "非公開" } }), 後: 書く("063", "063", "デッキ", { 旧デッキID: 旧デッキID("063") }) });
+definePlanSeed("S-F09-06-OLDUSER-064", { ...基本("064", { デッキ: { 種別: "user" } }), 後: 書く("064", "064", "デッキ", { 旧デッキID: 旧デッキID("064") }) });
+definePlanSeed("S-F09-06-OLDORDER-054", {
+  ケース: "054", カード: [{ 名: "山", 種類: ["土地"], 控え: "〔カードID-F0906-054〕" }],
+  デッキ: [
+    { 名: "デッキB", 控え: "〔デッキID-F0906-054B〕", アーキ: "アーキB", 大会: "大会B", 大会英: "EVENTB", 選手: "選手B", メイン: [[4, "山"]] },
+    { 名: "デッキA", 控え: "〔デッキID-F0906-054A〕", アーキ: "アーキ", 大会: "大会", 大会英: "EVENT", メイン: [[4, "山"]] },
+  ],
+  後: (notes, issue) => 書く("054", "054A", "デッキA", { 旧デッキID: notes.get("〔デッキID-F0906-054B〕") })(notes, issue),
+});
