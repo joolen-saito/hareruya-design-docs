@@ -153,9 +153,9 @@ caseTest("IT-M09-04-013", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await pa.編集を開く(id); });
   await step(2, async () => { await pa.設定欄("ページ設定").waitFor({ state: "visible", timeout: 30_000 }); });
   await expected(async () => {
-    await pwExpect.soft(page.locator("#main_edit_name"), "ページ名の入力欄").toBeEditable();
-    await pwExpect.soft(page.locator("#main_edit_url"), "URLの入力欄").toBeEditable();
-    await pwExpect.soft(page.locator("#main_edit_file_name"), "twigファイル（ファイル名）の入力欄").toBeEditable();
+    await expect.soft(page.locator("#main_edit_name"), "ページ名の入力欄が入力できる").toBeEditable();
+    await expect.soft(page.locator("#main_edit_url"), "URLの入力欄が入力できる").toBeEditable();
+    await expect.soft(page.locator("#main_edit_file_name"), "twigファイル（ファイル名）の入力欄が入力できる").toBeEditable();
     const 読取専用 = await page.evaluate(() => (window as unknown as { editor: { getReadOnly(): boolean } }).editor.getReadOnly());
     expect.soft(読取専用, "コード欄が読み取り専用").toBe(false);
   });

@@ -15,7 +15,7 @@ import { Account, withAdminSession } from "../lib/session";
 import { rc } from "../lib/run_marker";
 import { expectSaved } from "../pages/admin/common";
 import { PurchaseGroupPage } from "../pages/admin/m03_22_purchase_group";
-import { PaymentPage, 画像, 支払方法の入力 } from "../pages/admin/m10_04_payment";
+import { PaymentPage, 色つきの画像, 支払方法の入力 } from "../pages/admin/m10_04_payment";
 import { 固定扱いにする, 受注を足す, 表示順を最後にする, 表示順を先頭にする } from "../db/m10_04_payment";
 import { ensureAnalysisAdmin } from "./m12-common";
 
@@ -52,7 +52,7 @@ export async function 支払方法を作る(page: Page, v: 支払方法の入力
   await p.openNew();
   await p.入れる(v);
   if (ロゴ) {
-    await p.ロゴを選ぶ(画像(ロゴ));
+    await p.ロゴを選ぶ(色つきの画像(ロゴ));
     await expect(p.ロゴの値, "ロゴ画像の保管").not.toHaveValue("", { timeout: 60_000 });
   }
   await p.登録を押す();

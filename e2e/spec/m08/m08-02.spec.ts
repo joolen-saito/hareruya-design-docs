@@ -125,7 +125,8 @@ caseTest("IT-M08-02-012", async (ctx) => {
   await step(2, async () => { r = await m.その他からメール一括送信を押す(); note(`押した結果: 画面遷移${r.遷移した ? "あり" : "なし"}、ダイアログ ${r.ダイアログ ?? "なし"}`); });
   await step(3, async () => { 件数 = ids.map(送信履歴の件数); });
   await expected(async () => {
-    ids.forEach((id, i) => expect.soft(件数[i], `会員ID ${id} の送信履歴の件数（0件のまま）`).toBe(0));
+    // 会員IDごとの照会の条件が帯に正しく付くよう、確かめの直前に1人ずつ読む
+    for (const id of ids) expect.soft(送信履歴の件数(id), `会員ID ${id} の送信履歴の件数（0件のまま）`).toBe(0);
   });
 });
 

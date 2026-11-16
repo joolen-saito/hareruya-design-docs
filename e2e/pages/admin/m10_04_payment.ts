@@ -1,5 +1,6 @@
 /** 支払方法設定（メニュー「設定」→「店舗設定」→「支払方法設定」）。M10-04 の画面操作。 */
 import { expect, Locator, Page } from "@playwright/test";
+import zlib from "node:zlib";
 import { adminUrl } from "../../lib/session";
 import { PurchaseGroupPage } from "./m03_22_purchase_group";
 
@@ -35,6 +36,23 @@ export function 色つきの画像(name: string): { name: string; mimeType: stri
   const ext = name.split(".").pop()!.toLowerCase() as "png" | "gif" | "jpg";
   const mime = { png: "image/png", gif: "image/gif", jpg: "image/jpeg" }[ext];
   return { name, mimeType: mime, buffer: Buffer.from(色つき[ext], "base64") };
+}
+
+/** 単色の PNG 画像（幅×高さ。色は [赤, 緑, 青]）。中身の違う画像が必要なケースで、色や大きさを変えて作る */
+export function 単色の画像(name: string, rgb: [number, number, number], w = 160, h = 80): { name: string; mimeType: string; buffer: Buffer } {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const c = Buffer.alloc(4); c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => rgb).flat())]);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+  return { name, mimeType: "image/png", buffer: png };
 }
 
 export class PaymentPage {
