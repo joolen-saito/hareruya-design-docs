@@ -309,6 +309,42 @@ caseTest("IT-F09-01-029", async ({ page, step, expected }) => {
   });
 });
 
+caseTest("IT-F09-01-030", async ({ page, step, expected }) => {
+  const top = new DeckTopPage(page);
+  let 大会名: string[] = [];
+  await step(1, async () => { await top.開く(); });
+  await step(2, async () => { 大会名 = (await top.直近の大会の行()).map((r) => r.大会名); });
+  note(`直近の大会の区画の行（大会名）: ${大会名.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(大会名, "大会F0901-030-E1（開催日が未設定）の行が表示されない").not.toContain(N("030", "E1"));
+  });
+});
+
+caseTest("IT-F09-01-031", async ({ page, step, expected }) => {
+  const top = new DeckTopPage(page);
+  let 行: Awaited<ReturnType<DeckTopPage["直近の大会の行"]>> = [];
+  await step(1, async () => { await top.開く(); });
+  await step(2, async () => { 行 = await top.直近の大会の行(); });
+  note(`直近の大会の区画の行: ${行.map((r) => `${r.大会名}（${r.参加人数}）`).join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(行.map((r) => r.大会名), "表示される行の大会名が、大会F0901-031-E4だけ").toEqual([N("031", "E4")]);
+    for (const 人数 of ["11", "12", "13"]) expect.soft(行.filter((r) => new RegExp(`^${人数}\\D*$`).test(r.参加人数)).length, `参加人数${人数}の行は表示されない`).toBe(0);
+  });
+});
+
+caseTest("IT-F09-01-011", async ({ page, step, expected }) => {
+  const top = new DeckTopPage(page);
+  let 画像: { 名前: string; 画像: string }[] = [];
+  await step(1, async () => { await top.開く(); });
+  await step(2, async () => { 画像 = await top.アーキタイプの画像(N("011", "F1")); });
+  note(`メタゲームの区画の首位のアーキタイプの画像の参照先: ${画像.map((x) => `${x.名前} → ${x.画像}`).join(" / ")}。画像のファイル自体は置いていないので、画像の参照先（ファイル名）で確かめた`);
+  await expected(async () => {
+    expect.soft(画像[0]?.名前, "区画の首位のアーキタイプ").toBe(N("011", "A1"));
+    expect.soft(画像[0]?.画像 ?? "", "首位のアーキタイプの画像にカードF0901-011-C1の画像（F0901-011-IMG-1.jpg）が使われる").toContain("F0901-011-IMG-1.jpg");
+    expect.soft(画像[0]?.画像 ?? "", "首位のアーキタイプの画像にカードF0901-011-C2の画像（F0901-011-IMG-2.jpg）は使われない").not.toContain("F0901-011-IMG-2.jpg");
+  });
+});
+
 caseTest("IT-F09-01-032", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
   let 大会名: string[] = [];

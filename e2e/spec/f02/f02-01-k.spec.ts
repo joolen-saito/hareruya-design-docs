@@ -11,6 +11,10 @@ import { Notes } from "../../lib/notes";
 import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { MainNavPage, 通信記録, 送信内容の指定を読む, 文字を打つ, 言語 } from "../../pages/front/f02_01_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
+import { FrontProductList } from "../../pages/front/f03_01_product_list";
+import { 検索の商品, 検索の商品を用意する } from "../../seeds/f02-01-x";
+import { 検索履歴 } from "../../pages/front/f02_01_history";
+import { rc } from "../../lib/run_marker";
 import { カートの商品名, 会員, 支店CB078, 日本語限定商品, 日英対応商品, 試験セットA, 試験セットB } from "../../seeds/f02-01-k";
 import "../../seeds/f02-01"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
@@ -568,4 +572,89 @@ caseTest("IT-F02-01-079", async ({ page, step, expected }) => {
   });
   要求の注記(rec, p);
   note("指定の値の読み方は、アプリの商品の検索の要求の作り（買取価格 1~*・カード状態 1・高額商品コード -*・予約商品 0）に合わせた");
+});
+
+// ---- 履歴サジェスト（046〜048。履歴は検索サービスが持つ。ケースの新しいブラウザで検索して履歴を作る） ----
+const 履歴の補い = (n: string, A: string, B: string) => note(`事前準備: 履歴は検索サービスが専用ブラウザごとに持つので、ケースの新しいブラウザで「${A}」「${B}」を検索して作った（実行の印を付けた語）。開発環境の検索サービスが履歴を返さないと、履歴サジェストが出ず不合格になる（${n}）`);
+async function 履歴を作る(h: 検索履歴, A: string, B: string): Promise<void> {
+  await h.検索する(A);
+  await h.検索する(B);
+}
+
+caseTest("IT-F02-01-046", async ({ page, step, expected }) => {
+  const h = new 検索履歴(page);
+  const A = rc("履歴検索A-046"), B = rc("履歴検索B-046");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await 履歴を作る(h, A, B);
+  履歴の補い("046", A, B);
+  let 出た = false, 語: string[] = [];
+  await step(1, async () => { await h.ECTOPを開く(); });
+  await step(2, async () => { 出た = await h.カーソルを移す(); 語 = await h.履歴の語の一覧(); });
+  await expected(async () => {
+    expect.soft(出た, "履歴サジェストが表示される").toBe(true);
+    expect.soft(語.some((x) => x.includes(A)), `履歴サジェストに「${A}」が表示される（表示: ${語.join("、") || "なし"}）`).toBe(true);
+    expect.soft(語.some((x) => x.includes(B)), `履歴サジェストに「${B}」が表示される`).toBe(true);
+  });
+});
+
+caseTest("IT-F02-01-047", async ({ page, step, expected }) => {
+  const h = new 検索履歴(page);
+  const A = rc("履歴検索A-047"), B = rc("履歴検索B-047");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await 履歴を作る(h, A, B);
+  履歴の補い("047", A, B);
+  let 前: string[] = [], 後: string[] = [];
+  await step(1, async () => { await h.ECTOPを開く(); await h.カーソルを移す(); 前 = await h.履歴の語の一覧(); });
+  await step(2, async () => { await h.全て削除を押す(); });
+  await step(3, async () => { await h.ECTOPを開く(); });
+  await step(4, async () => { await h.カーソルを移す(); 後 = await h.履歴の語の一覧(); });
+  note(`全て削除の前の履歴: ${前.join("、") || "なし"}／後: ${後.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(後.some((x) => x.includes(A)), `履歴サジェストに「${A}」が表示されない`).toBe(false);
+    expect.soft(後.some((x) => x.includes(B)), `履歴サジェストに「${B}」が表示されない`).toBe(false);
+  });
+});
+
+caseTest("IT-F02-01-048", async ({ page, step, expected }) => {
+  const h = new 検索履歴(page);
+  const A = rc("履歴検索A-048"), B = rc("履歴検索B-048");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await 履歴を作る(h, A, B);
+  履歴の補い("048", A, B);
+  let 後: string[] = [];
+  await step(1, async () => { await h.ECTOPを開く(); await h.カーソルを移す(); });
+  await step(2, async () => { await h.個別削除を押す(A); });
+  await step(3, async () => { await h.ECTOPを開く(); });
+  await step(4, async () => { await h.カーソルを移す(); 後 = await h.履歴の語の一覧(); });
+  note(`個別削除のあとの履歴: ${後.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(後.some((x) => x.includes(A)), `履歴サジェストから「${A}」が削除される`).toBe(false);
+    expect.soft(後.some((x) => x.includes(B)), `履歴サジェストに「${B}」は表示される`).toBe(true);
+  });
+});
+
+// ---- 013: カードセット「試験セットA」と商品名「検索商品」の両方に一致する SEARCH-A だけが商品一覧に出る ----
+caseTest("IT-F02-01-013", async ({ page, browser, notes, step, expected }) => {
+  test.setTimeout(2_400_000);
+  const A = notes.get("〔カードセットID-F0201-共有A〕"), B = notes.get("〔カードセットID-F0201-共有B〕");
+  const 用意 = await 検索の商品を用意する(browser, { A, B });
+  const n = new MainNavPage(page);
+  let 一覧: string[] = [];
+  let 商品ID: string[] = [];
+  await step(1, async () => { await n.ECTOPを開く("ja"); });
+  await step(2, async () => { await n.カードセット選択メニュー().click(); await n.カードセットの選択肢の名前(試験セットA()).click(); });
+  await step(3, async () => { await n.商品検索テキストボックス().fill(検索の商品.検索商品); });
+  await step(4, async () => {
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), n.検索ボタン().click({ noWaitAfter: true })]);
+    await page.waitForLoadState("load");
+    const list = new FrontProductList(page);
+    await list.結果を待つ().catch(() => undefined);
+    const cards = await list.カードを読む();
+    一覧 = cards.map((c) => c.商品名);
+    商品ID = cards.map((c) => c.商品ID);
+  });
+  note(`ケースの前に、SEARCH-A（検索商品・試験セットA）・SEARCH-B（検索商品・試験セットB）・SEARCH-C（別商品・試験セットA）を画面で作り、ユニサーチフィードで送って公開側の検索に出るまで待った。商品ID: A ${用意.A}・B ${用意.B}・C ${用意.C}。表示された商品: ${一覧.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(商品ID, "商品一覧画面に表示されたのは SEARCH-A だけ").toEqual([用意.A]);
+  });
 });

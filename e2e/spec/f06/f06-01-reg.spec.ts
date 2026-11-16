@@ -577,3 +577,32 @@ caseTest("IT-F06-01-068", async ({ page, browser, step, expected }) => {
     });
   } finally { await 戻す(browser); }
 });
+
+// ---- 043: 新規会員のデッキ登録用ユーザーIDが、互いに異なり、既存の ABCDEFGH とも異なる ----
+caseTest("IT-F06-01-043", async ({ page, browser, notes, step, expected }) => {
+  reset();
+  try {
+    const e = new EntryPage(page);
+    const v1 = jp("it-f0601-jp-043", { パスワード確認: mailOf("it-f0601-jp-043") });
+    const v2 = jp("it-f0601-jp2-043", { パスワード確認: mailOf("it-f0601-jp2-043") });
+    let id1 = "", id2 = "", 既存 = "";
+    await step(1, async () => { await 登録まで(e, v1); });
+    await step(2, async () => { await e.open(); });
+    await step(3, async () => { await e.fill(v2); });
+    await step(4, async () => { const r = await e.同意する(); if (!r.sent) note(`「同意する」を押しても送信されなかった（ブラウザの入力チェック）: ${(await e.エラー文()).join(" / ")}`); });
+    await step(5, async () => { await e.登録する(); });
+    await step(6, async () => {
+      const c1 = 会員(v1.メール), c2 = 会員(v2.メール);
+      id1 = c1[0] ? (会員の選手(c1[0].id)[0]?.デッキ登録用ユーザーID ?? "") : "";
+      id2 = c2[0] ? (会員の選手(c2[0].id)[0]?.デッキ登録用ユーザーID ?? "") : "";
+      既存 = 会員の選手(notes.get("〔会員ID-F0601-共有〕"))[0]?.デッキ登録用ユーザーID ?? "";
+    });
+    note(`2件の新規のデッキ登録用ユーザーID: ${id1}・${id2}／既存の会員のデッキ登録用ユーザーID: ${既存}。シード表の「パスワード(確認)=メールアドレス」は、画面がそのまま受け付けた値として入力した`);
+    await expected(async () => {
+      expect.soft(既存, "既存の選手のデッキ登録用ユーザーID").toBe("ABCDEFGH");
+      expect.soft(id1 !== "" && id2 !== "", "2件の新規選手情報にデッキ登録用ユーザーIDがある").toBe(true);
+      expect.soft(id1 !== id2, "2件の新規デッキ登録用ユーザーIDが互いに異なる").toBe(true);
+      expect.soft(id1 !== 既存 && id2 !== 既存, "2件の新規デッキ登録用ユーザーIDが既存の「ABCDEFGH」とも異なる").toBe(true);
+    });
+  } finally { await 戻す(browser); }
+});

@@ -32,6 +32,7 @@ import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
 import { frontLogin } from "../pages/admin/m04_19_order_shortage";
 import { ShoppingPage, カートに入れる } from "../pages/front/f04_shopping";
 import { 配送方法を選ぶ, 支払方法を選ぶ } from "../pages/front/f10_02_purchase";
+import { ページの先頭部へ試験用ブロックを置く } from "../pages/admin/f10_marker_layout";
 import { defineSeed } from "./current_seed";
 import { markedMail, 本会員を作る } from "./f06-member";
 
@@ -53,7 +54,7 @@ export const F1002の定め: 定め[] = [
   d("018", { 品: [{ 字: "A", 価格: "500", 数量: 3, 名: "日本語商品F1002-018" }] }),
   d("019", { 送料: "0" }), d("020"), d("021"), d("022"), d("023"), d("024"), d("026"), d("027"),
   d("029"), d("030"), d("032", { 品: 二行品 }), d("033"), d("034", { 先頭部を読む: true }), d("035", { 先頭部を読む: true }),
-  d("039", { 品: [{ 字: "A", 価格: "333", 数量: 3 }], 税込設定: { 税抜単価: 333, 税込単価: 360, 税率: 8, 小計: 1080 } }),
+  d("028"), d("039", { 品: [{ 字: "A", 価格: "333", 数量: 3 }], 税込設定: { 税抜単価: 333, 税込単価: 360, 税率: 8, 小計: 1080 } }),
 ];
 
 // ---- 名前・値（シードとケースで同じ値を引く） ----
@@ -162,3 +163,14 @@ defineSeed("S-F10-02-NOORDER-031", async ({ browser, notes, seed }) => {
 });
 
 defineSeed("S-F10-02-PREDL-035", async () => { /* 購入完了画面を読み込む前の受け渡し領域は、ケースの手順の前にブラウザへ仕込む（ケースの注記に残す） */ });
+
+/**
+ * MARKER-ENV（028。2026-11-16）: 購入完了画面（ページ管理の URL が「shopping_complete」のページ）のPCのレイアウトの先頭部の最後に、
+ * 項目名 marker-F1002-028・値 F1002-028 の要素を1件積む試験用ブロック（フリー入力のスクリプト）を置く。共有のレイアウトなので、
+ * 書き換える前の並びを控え、ケースの終わりに戻す（このシードを使うケースは1本だけで流す）。
+ */
+defineSeed("S-F10-02-MARKER-ENV", async ({ browser, seed }) => {
+  await ページの先頭部へ試験用ブロックを置く(browser, {
+    ページのURL: "shopping_complete", ブロック名: rc("試験用ブロックF1002-028"), ファイル名: "f1002_028_marker_", 項目名: "marker-F1002-028", 値: "F1002-028", what: seed.シードID,
+  }, (m) => reportSeedIssue(seed.シードID, m));
+});

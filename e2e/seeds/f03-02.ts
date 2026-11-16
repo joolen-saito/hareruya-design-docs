@@ -619,7 +619,18 @@ async function JPをまとめて入荷通知にする(browser: Browser, seedId: 
   reportSeedIssue(seedId, `会員でログインし、商品ID ${productId} のJP商品詳細の「まとめて入荷通知」を押して、日本語の入荷通知依頼を1件作った（正本は、JPのNM規格の依頼1件をDBで準備。NMは在庫があり規格ごとの通知ボタンが出ないので、まとめての依頼に読み替えた）`);
 }
 
+import { 旧お気に入りを足す } from "../db/f03_02_x";
+import { 会員からプレイヤーを外す } from "../db/f09_08_x";
 const BASE = ["S-F03-02-BASE-CARD"];
+// 027: 選手情報が紐づいていない会員。会員に直接結ぶ旧お気に入りの関係あり（画面は選手のお気に入りだけを使う）。会員はフロントで登録し、選手の結び付きと旧お気に入りは E2E の会員の行だけ DB で書く
+defineMemberSeed("S-F03-02-MEMBER-NOPLAYER-027", "f0302-noplayer-027", "Passw0rd-F0302-027!", {
+  needs: BASE,
+  after: async (_b, m) => {
+    会員からプレイヤーを外す("S-F03-02-MEMBER-NOPLAYER-027: 会員の選手情報の結び付きを外す", m.mail);
+    旧お気に入りを足す("S-F03-02-MEMBER-NOPLAYER-027: 旧お気に入り", m.mail, productsOf("S-F03-02-BASE-CARD")[0].productId);
+    reportSeedIssue("S-F03-02-MEMBER-NOPLAYER-027", "会員はフロントの会員登録で作り、会員登録と同時にできる選手情報の結び付きを DB で外し（E2E の会員の行だけ）、会員に直接結ぶ旧お気に入りを商品について1件足した（旧お気に入りの表は言語の区別が無いので、JP・ENの2件ではなく商品1件で表した）");
+  },
+});
 defineMemberSeed("S-F03-02-MEMBER-007", "f0302-member-007", "Passw0rd-F0302-007!", { needs: BASE });
 defineMemberSeed("S-F03-02-MEMBER-008", "f0302-member-008", "Passw0rd-F0302-008!", { needs: BASE });
 defineMemberSeed("S-F03-02-MEMBER-020", "f0302-member-020", "Passw0rd-F0302-020!", { needs: BASE, after: (b, m) => JPをまとめて入荷通知にする(b, "S-F03-02-MEMBER-020", m) });

@@ -19,7 +19,7 @@
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { SETUP_ADMIN } from "../config/env";
 import { withAdminSession } from "../lib/session";
-import { 規格を足す } from "../pages/admin/f03_02_seed_ops";
+import { 規格を足す, 入庫して承認する } from "../pages/admin/f03_02_seed_ops";
 import { FrontProductList, 店舗の入口 } from "../pages/front/f03_01_product_list";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
@@ -93,6 +93,19 @@ const 追加の定め: 定め[] = [
       return { カードセットID: id };
     },
     加工: (前, it) => ({ ...it, カード: { ...it.カード!, カードセットID: 前.カードセットID } }),
+  },
+  {
+    // 016: カテゴリ「絞り込み確認カテゴリ-016」の公開商品は2件。FILTER-ALL-016 だけがフレーム「ボーダーレス」（アプリのフレームの選択肢は 通常・特殊 の2つで、ボーダーレスは「特殊」に当たる）
+    seedId: "S-F03-01-FILTER-016", 検索ワード: "絞り込み確認商品-F0301-016",
+    商品: [
+      { 商品コード: "FILTER-ALL-016", 本店: "公開", 支店: "公開", 在庫: [3, 0], カテゴリ: true, カード: { フレーム: "特殊" } },
+      { 商品コード: "FILTER-016-C1", 本店: "公開", 支店: "公開", 在庫: [3, 0], カテゴリ: true, カード: { フレーム: "通常" } },
+    ],
+    前の準備: async (page, issue) => {
+      issue("シード作成時の問題（読み替え）: フレーム「ボーダーレス」は、アプリのカード詳細のフレームの選択肢（通常・特殊）の「特殊」に当たるとした。比較商品 FILTER-016-C1 はフレーム「通常」。商品の検索ワードは反映の確かめのために足した");
+      return グッズの下にカテゴリを作る(page, "絞り込み確認カテゴリ-016", issue);
+    },
+    ほかの呼び名: (前) => ({ "〔カテゴリレコードID-F0301-016〕": 前.カテゴリID }),
   },
   {
     seedId: "S-F03-01-FILTER-015", 検索ワード: "絞り込み確認商品-F0301-015",

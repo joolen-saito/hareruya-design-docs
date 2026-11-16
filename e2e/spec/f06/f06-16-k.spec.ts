@@ -7,12 +7,16 @@
  *   手順・期待結果の同じ名前は、印つきの名前として入力し・確かめる（形式()・札()）。大会名も印つき（大会名()）。
  * - 2026-11-10 の依頼者方針で、大会デッキのカード情報・マイデッキの作成日・選手情報の紐づけは、実行の印つきのデータに限りDBで設定して実装した
  *   （001・009・015・018・026・027・030・032・034・035・037・048・049・050・051・065〜068・071。seeds/f06-16.ts 末尾・db/f06_16_write.ts）。
- * - 実装しないケース: 共有のレイアウトのブロック配置を変えるもの（054）、連携試験（063）。
+ * - 実装しないケース: 連携試験（063）。2026-11-16 に書いた: 054（共有のレイアウトにブロックを置き、外す。書き換える前の並びは registerRestore で戻す。1本だけで流す）。
  */
 import { test, Page } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { カード情報の控え, デッキのプレイヤー名, 大会デッキ一覧, デッキのカード一覧 } from "../../db/f06_16_k";
 import { available } from "../../lib/db";
+import { SETUP_ADMIN } from "../../config/env";
+import { loginAdmin } from "../../lib/session";
+import { ページのレイアウト } from "../../pages/admin/f01_02_layout";
+import { ブロックを置く, ブロックを外す, ページ名 as アリーナのページ名 } from "../../pages/admin/f06_16_arena_block";
 import { EventHistoryPage } from "../../pages/front/f06_14_event_history_k";
 import { DeckEntryEditPage, マイデッキの行, 完了画面の見出し } from "../../pages/front/f06_16_deck_entry_k";
 import { 会員, 大会, 大会名, 形式, 札, 店名 } from "../../seeds/f06-16-k";
@@ -378,3 +382,36 @@ caseTest("IT-F06-16-066", 既存デッキを更新する("066", 不明あり, `2
 caseTest("IT-F06-16-067", 既存デッキを更新する("067", `4 ${札("Island")}`, `2 ${札("Negate")}`));
 caseTest("IT-F06-16-068", 既存デッキを更新する("068", 不明あり, `2 ${札("Negate")}`));
 caseTest("IT-F06-16-071", 既存デッキを更新する("071", `4 ${札("Island")}`, `2 ${札("Negate")}`));
+
+// ---- 054: レイアウト管理でブロックを置くと、大会デッキ登録編集画面の下部に説明が出る ----
+caseTest("IT-F06-16-054", async ({ page, browser, step, expected }) => {
+  const d = await ログイン(page, "054");
+  const 管理の窓 = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
+  const 管理 = await 管理の窓.newPage();
+  管理.setDefaultTimeout(60_000);
+  管理.setDefaultNavigationTimeout(120_000);
+  let レイアウトID = "";
+  let 見出し = false, 図 = 0, 文 = "";
+  const issue = (m: string) => note(m);
+  try {
+    await step(1, async () => {
+      await loginAdmin(管理, SETUP_ADMIN);
+      レイアウトID = (await ページのレイアウト(管理, アリーナのページ名)).id;
+      await ブロックを置く(管理, レイアウトID, "ブロック「デッキ登録 インポート方法」を置く", issue);
+    });
+    await step(2, async () => { await 編集画面を開く(d, "054"); });
+    await step(3, async () => {
+      const 欄 = page.locator("#how-to-import").first();
+      await 欄.scrollIntoViewIfNeeded().catch(() => undefined);
+      文 = (await page.locator("main, #contents, body").first().innerText()).replace(/\s+/g, " ");
+      見出し = 文.includes("MTGアリーナからデッキリストをインポートする方法");
+      図 = await page.locator("#how-to-import img").count();
+    });
+    await step(4, async () => { await ブロックを外す(管理, レイアウトID, "ブロック「デッキ登録 インポート方法」を外す", issue); });
+    note("管理者 F0616-054-admin は新しく作らず、全権限の管理者（SETUP_ADMIN）でレイアウト管理を操作した。説明欄は、画面の「#how-to-import」の欄（インポート方法を見るリンクの飛び先）の画像の数で、図解入りかを確かめた");
+    await expected(async () => {
+      expect.soft(見出し, "「MTGアリーナからデッキリストをインポートする方法」の説明が画面に表示される").toBe(true);
+      expect.soft(図, "説明の欄（#how-to-import）の画像（図解）の数").toBeGreaterThan(0);
+    });
+  } finally { await 管理の窓.close(); }
+});

@@ -451,12 +451,13 @@ definePlanSeed("S-F09-04-CBBASICCR-054", CB("054", true, クリーチャー("カ
 export const F0904_STOCK_ADMIN: Account = { loginId: "f0904_stock_applicant", password: "Passw0rd!F0904Stock" };
 const STOCK_ADMIN_NAME = "F0904在庫申請者";
 
-async function 商品と在庫を用意する(page: Page, issue: (m: string) => void, browser: Browser): Promise<void> {
-  const n = (名: string) => N("038", 名);
+async function 商品と在庫を用意する(page: Page, issue: (m: string) => void, browser: Browser, ケース = "038", 在庫を入れる = true): Promise<void> {
+  const seedId = ケース === "038" ? "S-F09-04-CART-038" : `S-F09-04-SAMENAME-${ケース}`;
+  const n = (名: string) => N(ケース, 名);
   // 【カード】詳細情報1件（レアリティ・レイアウト・プロモ種別は選択肢の先頭、Foil=なし・フレーム=通常）
-  await m14カードを登録する(page, { カード名日: n("カードA"), カード名英: n("カードA"), 点数で見たマナ: "0", カードタイプ: ["クリーチャー"], 詳細: {} }, "S-F09-04-CART-038 カード", issue);
+  await m14カードを登録する(page, { カード名日: n("カードA"), カード名英: n("カードA"), 点数で見たマナ: "0", カードタイプ: ["クリーチャー"], 詳細: {} }, `${seedId} カード`, issue);
   const 詳細 = await カード詳細IDs(page);
-  if (詳細.length !== 1) throw new Error(`S-F09-04-CART-038: カード ${n("カードA")} の詳細情報が1件でない（${詳細.length}件）`);
+  if (詳細.length !== 1) throw new Error(`${seedId}: カード ${n("カードA")} の詳細情報が1件でない（${詳細.length}件）`);
   issue("カードの詳細情報の必須項目（レアリティ・レイアウト・プロモ種別）は選択肢の先頭、Foil はなし・フレームは通常にした");
   // 【カードに紐づく商品】グッズ商品CSV登録
   const code = n("SKU");
@@ -465,7 +466,7 @@ async function 商品と在庫を用意する(page: Page, issue: (m: string) => 
   const extra = Object.fromEntries(headers.filter((h) => h.includes("地域") || h === "スマレジ連携フラグ").map((h) => [h, "0"]));
   issue(`グッズ商品CSVの地域別販売制限・スマレジ連携フラグの列（${Object.keys(extra).join("・") || "雛形に無い"}）を 0 にした`);
   await registerGoodsCsv(page, {
-    what: "S-F09-04-CART-038 のグッズ商品CSV登録", fileName: `f0904_038_goods.csv`, categoryId,
+    what: `${seedId} のグッズ商品CSV登録`, fileName: `f0904_${ケース}_goods.csv`, categoryId,
     common: extra,
     lines: [{ code, nameJp: n("商品"), nameEn: n("PRODUCT"), values: { "基準価格": "1000", "販売価格": "1000", "買取価格": "100", "原価単価": "10" } }],
     onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`),
@@ -475,10 +476,11 @@ async function 商品と在庫を用意する(page: Page, issue: (m: string) => 
   await assignCardOnProductEdit(page, { productId, cardNameJp: n("カードA"), cardDetailId: 詳細[0], productNameJp: n("商品"), productNameEn: n("PRODUCT") }, issue);
   // 【規格】取り込みで作られた規格（日本語・ニアミント）を公開・連携しないで登録する
   const rows = await classRowsFromProductEdit(page, productId);
-  if (rows.length !== 1) throw new Error(`S-F09-04-CART-038: 取り込みで作られた商品規格が1件でない（${rows.length}件）`);
+  if (rows.length !== 1) throw new Error(`${seedId}: 取り込みで作られた商品規格が1件でない（${rows.length}件）`);
   if (rows[0].言語 !== "日本語") issue(`取り込みで作られた規格の言語が「${rows[0].言語}」（シード表は日本語）`);
   if (!/ニアミント|NM/.test(rows[0].状態)) issue(`取り込みで作られた規格の状態が「${rows[0].状態}」（シード表はニアミント）`);
-  await savePublishedClass(page, { productId, classId: rows[0].商品規格ID }, "S-F09-04-CART-038 規格", issue);
+  await savePublishedClass(page, { productId, classId: rows[0].商品規格ID }, `${seedId} 規格`, issue);
+  if (!在庫を入れる) return;
   // 【在庫10】申請者が在庫編集で入庫を申請し、SETUP_ADMIN が承認する
   const shop = await storeNameById(page, "1");
   await ensureMember(page, {
@@ -488,22 +490,22 @@ async function 商品と在庫を用意する(page: Page, issue: (m: string) => 
   const approverName = await loggedInMemberName(page);
   const baseline = 在庫承認の最大ID();
   await withAdminSession(browser, F0904_STOCK_ADMIN, async (p2) => {
-    if ((await loggedInMemberName(p2)) === approverName) throw new Error("S-F09-04-CART-038: 申請者と承認者が同じ管理者");
+    if ((await loggedInMemberName(p2)) === approverName) throw new Error(`${seedId}: 申請者と承認者が同じ管理者`);
     const stock = new StockListPage(p2);
     await stock.searchByProductCode(code);
     await stock.openEdit(stock.row(code, shop, "EC-CUBE"));
-    await registerStockEdit(p2, { changeType: "入庫/その他", reason: "F09-04結合テスト", quantity: "10", purchasePrice: "100", approverName }, `S-F09-04-CART-038: ${code} の在庫編集（10）`, issue);
+    await registerStockEdit(p2, { changeType: "入庫/その他", reason: "F09-04結合テスト", quantity: "10", purchasePrice: "100", approverName }, `${seedId}: ${code} の在庫編集（10）`, issue);
   });
   const list = new StockApprovalListPage(page);
   await list.open(shop);
   const mine = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === STOCK_ADMIN_NAME && Number(r.id) > baseline);
-  if (mine.length !== 1) throw new Error(`S-F09-04-CART-038: 在庫編集の未承認の行が ${mine.length} 件（1件のはず）`);
-  await list.approve([mine[0].id], "S-F09-04-CART-038: 在庫編集の承認", issue);
+  if (mine.length !== 1) throw new Error(`${seedId}: 在庫編集の未承認の行が ${mine.length} 件（1件のはず）`);
+  await list.approve([mine[0].id], `${seedId}: 在庫編集の承認`, issue);
   issue(`在庫は、申請者「${STOCK_ADMIN_NAME}」（この E2E で作った管理者）が在庫編集で入庫10を申請し、「${approverName}」が承認した`);
 }
 
 definePlanSeed("S-F09-04-CART-038", {
-  ケース: "038", フォーマット: [F標準("038")], カード: [], デッキの前: 商品と在庫を用意する,
+  ケース: "038", フォーマット: [F標準("038")], カード: [], デッキの前: (p, i, b) => 商品と在庫を用意する(p, i, b),
   デッキ: [大会デッキ("デッキ1", [[4, "カードA"]])],
 });
 
@@ -587,3 +589,31 @@ definePlanSeed("S-F09-04-CBIMGID-060", 画像2件("CB060", [S("1", "2025-04-01")
   { 画像: 画("CB060", "1"), セット: "1", 番号: 890410602 },
   { 画像: 画("CB060", "2"), セット: "1", 番号: 890410601 },
 ]));
+
+// ---------------------------------------------------------------------------
+// キャッシュ・画像の保持（040・042・043・044）、同名商品検索（045）。2026-11-16 に書いたケースのシード。
+// 手順の「DBでデッキ・カード詳細・フォーマットの設定を足す・変える」は、ケースの中で E2E が作った行にだけ db_write で行う（db/f09_04_w.ts）。
+// ---------------------------------------------------------------------------
+
+/** 040: デッキ1（カードA 4枚）。デッキ2は手順3でDBに足す */
+definePlanSeed("S-F09-04-CACHEHOLD-040", {
+  ケース: "040", フォーマット: [F標準("040")], カード: [クリーチャー("カードA")],
+  デッキ: [大会デッキ("デッキ1", [[4, "カードA"]])],
+});
+/** 042: デッキ1（カードBL 8枚・カードNL 5枚）。基本土地を含める設定は手順3でDBで「有り」にする */
+definePlanSeed("S-F09-04-CACHESET-042", {
+  ケース: "042", フォーマット: [F標準("042")],
+  カード: [土地("カードBL", { 特殊: ["基本土地"] }), 土地("カードNL")],
+  デッキ: [大会デッキ("デッキ1", [[8, "カードBL"], [5, "カードNL"]])],
+});
+/** 043・044: カードXの表側の画像を持つカード詳細1件（画像1・発売日2020/04/01）。もう1件（画像2・発売日2025/04/01）は手順4でDBに足すので、そのカードセットも作っておく */
+for (const k of ["043", "044"]) {
+  definePlanSeed(k === "043" ? "S-F09-04-IMGCACHEHOLD-043" : "S-F09-04-IMGCACHEEXP-044", 画像2件(k, [S("1", "2020-04-01"), S("2", "2025-04-01")], [
+    { 画像: 画(k, "1"), セット: "1", 番号: k === "043" ? 890404311 : 890404411, 日本語: true },
+  ]));
+}
+/** 045: カードA（4枚採用）に紐づく商品1件（在庫は入れない） */
+definePlanSeed("S-F09-04-SAMENAME-045", {
+  ケース: "045", フォーマット: [F標準("045")], カード: [], デッキの前: (p, i, b) => 商品と在庫を用意する(p, i, b, "045", false),
+  デッキ: [大会デッキ("デッキ1", [[4, "カードA"]])],
+});

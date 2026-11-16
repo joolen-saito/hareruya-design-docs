@@ -24,6 +24,9 @@ import { withAdminSession } from "../lib/session";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { カードを登録する } from "../pages/admin/m14_card";
 import { デッキの更新日時を設定する, デッキの登録日を設定する } from "../db/f09_01";
+import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, uploadCardCsv } from "../pages/admin/card_csv";
+import { カードセットを登録する } from "../pages/admin/f09_06_setup";
+import { RUN_MARK } from "../lib/run_marker";
 import {
   CSVデッキ定義, アーキタイプを登録する, カード名リストを作成する, すべてのフォーマットの欄を外す, デッキをCSVで登録する, デッキタグの番号,
   デッキを登録する, フォーマットを登録する, プレイヤー名でデッキを探す, 日付, 直近の大会の行, 直近の大会の行数, 直近の大会を設定し直す,
@@ -43,7 +46,7 @@ const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>) =>
   withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
 
 type F = { 名: string; 表示順?: string; ランキング?: boolean; その他メタ?: boolean; メタ日数?: string; 検索対象?: boolean };
-type A = { 名: string; フォーマット: string; カラー?: string[] };
+type A = { 名: string; フォーマット: string; カラー?: string[]; 代表カード?: string };
 type D = {
   プレイヤー: string; フォーマット: string; アーキタイプ: string;
   /** 当日の N 日前（負は N 日後）。時刻は 時刻 か 12:00 */
@@ -57,6 +60,8 @@ type D = {
 };
 type 計画 = {
   ケース: string; フォーマット: F[]; アーキタイプ?: A[]; タグ?: string[]; デッキ?: D[];
+  /** カードCSV登録で作る、固有の画像（画像URL(英語)のファイル名）を持つカード（アーキタイプの代表カードにする） */
+  カードCSV?: { 名: string; 画像: string }[];
   /** 秒まで指定する、CSV登録のデッキ */
   CSV?: (D & { 秒の日時: string })[];
 };
@@ -75,8 +80,20 @@ async function 計画どおりに作る(page: Page, seedId: string, p: 計画): 
     await 行を用意する(page, "デッキタグ", n(t), n(t), `${seedId} のデッキタグ`);
     番号.set(`タグ:${n(t)}`, await デッキタグの番号(page, n(t)));
   }
+  if (p.カードCSV?.length) {
+    // 固有の画像を持つカード: カードセットを1つ登録し、カードCSV登録で画像URL(英語)つきのカードを作る（カードの登録・編集画面には画像を登録する欄が無い）
+    await カードセットを登録する(page, { 名: n("SET-1"), 略称: `F9${p.ケース}${RUN_MARK.slice(-6).toUpperCase()}`, リリース日: "2020-04-01", 特殊: false }, issue);
+    const 既存 = await readExistingCardValues(page);
+    const headers = await downloadCardCsvTemplate(page);
+    const rows = p.カードCSV.map((c, i) => ({
+      name_jp: n(c.名), name_en: n(c.名), cmc: "0", cardtype: "Creature", set: n("SET-1"), rarity: 既存.rarity, layout: 既存.layout,
+      promotion_type: "", foil: "0", image_en: c.画像, card_detail_id: String(既存.nextUnusedDetailId + i),
+    }));
+    await uploadCardCsv(page, buildCardCsv(headers, rows), `f0901_${p.ケース}_cards.csv`, `${seedId}: カードCSVアップロード`, (w) => issue(`カードCSVの警告「${w}」`));
+    issue(`カードは、カードCSV登録で画像URL(英語)に別々のファイル名（${p.カードCSV.map((c) => c.画像).join("・")}）を入れて作った（画像のファイル自体は置かない。画面の画像の参照先で確かめる）。レアリティ・レイアウトは既存のカードの値（${既存.rarity}・${既存.layout}）。カード詳細IDは未使用の番号を振った`);
+  }
   for (const a of p.アーキタイプ ?? []) {
-    const id = await アーキタイプを登録する(page, { 名: n(a.名), フォーマット: n(a.フォーマット), カラー: a.カラー }, issue);
+    const id = await アーキタイプを登録する(page, { 名: n(a.名), フォーマット: n(a.フォーマット), カラー: a.カラー, 代表カード名英: a.代表カード ? n(a.代表カード) : undefined }, issue);
     番号.set(`${n(a.名)}@${n(a.フォーマット)}`, id);
   }
   const 日 = (d: D) => d.開催日 ?? 日付(-(d.日前 ?? 0));
@@ -237,8 +254,11 @@ defineSeed("S-F09-01-RECENTROWS", async ({ browser }) => {
   });
 });
 
-const 直近 = (ケース: string, 行: { 日?: string; 日前?: number; 大会: string; 人数: string }[]): 直近の大会の行[] =>
-  行.map((r) => ({ 開催日時: `${r.日 ?? 日付(-(r.日前 ?? 0))}T10:00`, フォーマット: N(ケース, "F1"), 大会名日: N(ケース, r.大会), 大会名英: N(ケース, `${r.大会}-en`), 参加人数: r.人数 }));
+const 直近 = (ケース: string, 行: { 日?: string; 日前?: number; 日なし?: boolean; 大会: string; 日本語名なし?: boolean; 英語名なし?: boolean; 人数: string }[]): 直近の大会の行[] =>
+  行.map((r) => ({
+    開催日時: r.日なし ? "" : `${r.日 ?? 日付(-(r.日前 ?? 0))}T10:00`, フォーマット: N(ケース, "F1"),
+    大会名日: r.日本語名なし ? "" : N(ケース, r.大会), 大会名英: r.英語名なし ? "" : N(ケース, `${r.大会}-en`), 参加人数: r.人数,
+  }));
 
 function defineRecentSeed(seedId: string, ケース: string, 行: Parameters<typeof 直近>[1], p: Partial<計画> = {}): void {
   definePlanSeed(seedId, { ケース, フォーマット: [{ 名: "F1" }], ...p }, ["S-F09-01-RECENTROWS"], async (page) => {
@@ -250,6 +270,22 @@ defineRecentSeed("S-F09-01-RECENTON-028", "028", [{ 日前: 3, 大会: "E1", 人
 defineRecentSeed("S-F09-01-RECENTVAL-029", "029", [{ 日前: 3, 大会: "E1", 人数: "64" }]);
 defineRecentSeed("S-F09-01-RECENTORD-032", "032", [{ 日前: 10, 大会: "E1", 人数: "10" }, { 日前: 2, 大会: "E2", 人数: "20" }]);
 defineRecentSeed("S-F09-01-RECENTZERO-033", "033", []);
+// 030: 行1は開催日が未設定、行2は当日の3日前（どちらもフォーマットF1）
+defineRecentSeed("S-F09-01-RECENTNODATE-030", "030", [{ 日なし: true, 大会: "E1", 人数: "64" }, { 日前: 3, 大会: "E2", 人数: "32" }]);
+// 031: 4行すべて当日の3日前。行1は大会名(日)(英)とも空・行2は(英)が空・行3は(日)が空・行4は両方ある
+defineRecentSeed("S-F09-01-RECENTNONAME-031", "031", [
+  { 日前: 3, 大会: "E1", 日本語名なし: true, 英語名なし: true, 人数: "11" },
+  { 日前: 3, 大会: "E2", 英語名なし: true, 人数: "12" },
+  { 日前: 3, 大会: "E3", 日本語名なし: true, 人数: "13" },
+  { 日前: 3, 大会: "E4", 人数: "14" },
+]);
+// 011: アーキタイプの固有のカード画像（代表カード）。首位のアーキタイプ A1 の画像が C1 のもの
+definePlanSeed("S-F09-01-ARCIMG-011", {
+  ケース: "011", フォーマット: [R("F1")],
+  カードCSV: [{ 名: "C1", 画像: "F0901-011-IMG-1.jpg" }, { 名: "C2", 画像: "F0901-011-IMG-2.jpg" }],
+  アーキタイプ: [{ 名: "A1", フォーマット: "F1", 代表カード: "C1" }, { 名: "A2", フォーマット: "F1", 代表カード: "C2" }],
+  デッキ: [大会("P1", "F1", "A1", 5), 大会("P2", "F1", "A1", 5), 大会("P3", "F1", "A2", 5)],
+});
 defineRecentSeed("S-F09-01-CARRYEVENT-039", "039", [{ 日: "2026-03-10", 大会: "E1", 人数: "40" }], {
   アーキタイプ: [{ 名: "A1", フォーマット: "F1" }],
   デッキ: [

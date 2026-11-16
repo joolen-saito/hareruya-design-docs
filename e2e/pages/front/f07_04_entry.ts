@@ -121,6 +121,29 @@ export class EventEntryPage {
     });
   }
 
+  /**
+   * 外部の決済サイトへの移動（画面の移動）を止め、移ろうとした先を記録する（止めた所には「試験のため移動を止めた」ことと行き先を出す）。外部へは送らない。
+   * 戻り値の 行き先() は、止めた移動の（アドレスの origin と道筋・方法）の並び（問い合わせの値は含めない）。
+   */
+  async 外部への移動を止めて行き先を記録する(): Promise<{ 行き先: () => { サイト: string; 道筋: string; 方法: string }[] }> {
+    const origin = new URL(BASE_URL).origin;
+    const 記録: { サイト: string; 道筋: string; 方法: string }[] = [];
+    await this.page.route((u) => u.origin !== origin, async (r) => {
+      if (!r.request().isNavigationRequest()) return r.continue();
+      const u = new URL(r.request().url());
+      記録.push({ サイト: u.origin, 道筋: u.pathname, 方法: r.request().method() });
+      const esc = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+      await r.fulfill({
+        status: 200, contentType: "text/html; charset=utf-8",
+        body: `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>試験のため外部の決済サイトへの移動を止めました</title></head>`
+          + `<body style="font-family:sans-serif;padding:48px;line-height:1.8"><h1 style="font-size:22px">試験のため、外部の決済サイトへの移動をここで止めました</h1>`
+          + `<p>「申込する」のあと、画面は外部の決済サイトへ移ろうとしました（試験では決済サイトへ送りません）。この画面は試験の道具が出したもので、アプリの画面ではありません。</p>`
+          + `<p>移ろうとした先: ${esc(u.origin + u.pathname)}（${esc(r.request().method())}）</p></body></html>`,
+      });
+    });
+    return { 行き先: () => 記録 };
+  }
+
   // ---- 申込確定画面の表示 ----
   get 確定画面の日程カード(): Locator { return this.page.locator(".p-hareruya-event-confirm__event-list .c-hareruya-event-card"); }
   get 確定画面の合計金額(): Locator { return this.page.locator(".p-hareruya-event-confirm__total-card .c-hareruya-event-card__detail-value"); }

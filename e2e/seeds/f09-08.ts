@@ -56,7 +56,7 @@ import { デッキ名で検索する, デッキ編集画面 } from "../pages/adm
 import { ensureMember } from "../pages/admin/member";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
 import { DeckBulkPage } from "../pages/front/f09_08_deck_bulk";
-import { デッキがあるか, 会員からプレイヤーを外す, 限定公開の値を書く } from "../db/f09_08_x";
+import { デッキがあるか, 会員からプレイヤーを外す, 限定公開の値を書く, 商品を削除済みにする, 更新日時を書く } from "../db/f09_08_x";
 import { 在庫の計画, 言語 } from "./f09-08-data";
 
 /** 全会員の共通パスワード（S-F09-08-COMMON） */
@@ -158,6 +158,7 @@ function defineStockSeed(seedId: string): void {
     type 在庫 = { 商品コード: string; 数: number };
     const 在庫: 在庫[] = [];
     const 削除: { 商品ID: string; 規格ID: string; 呼び名: string }[] = [];
+    const 削除済み: { 商品ID: string; 名: string }[] = [];
     let 順 = 0;
     await 管理画面(browser, SETUP_ADMIN, async (page) => {
       for (const card of plan) {
@@ -179,7 +180,7 @@ function defineStockSeed(seedId: string): void {
         const 詳細 = await 詳細情報のカードセット(page);
         // 3〜5. 商品と規格
         for (const p of card.商品) {
-          if (p.公開 === "削除済み") throw new Error(`${seedId}: 商品「${p.名}」の削除済みは画面で作れない（シード表は DB へ直接設定する）`);
+          // 削除済みの商品は、公開で作り、在庫を入れたあと（下の 8.）で DB で削除済みにする（シード表は DB へ直接設定する）
           const what = `${seedId}: 商品「${p.名}」`;
           const 詳細ID = 詳細.find((d) => d.カードセットID === セットID.get(p.セット))?.詳細ID;
           if (!詳細ID) throw new Error(`${what}: カード「${英}」の詳細情報に、カードセット「${rc(p.セット)}」のものが無い（${JSON.stringify(詳細)}）`);
@@ -207,6 +208,7 @@ function defineStockSeed(seedId: string): void {
             外すカテゴリID: c.グッズのカテゴリ, 付けるカテゴリID: c.単体カードのカテゴリ.id, 割引率ID: c.割引率.id,
             公開状態: p.公開 === "非公開" ? "非公開" : "公開",
           }, what, issue);
+          if (p.公開 === "削除済み") 削除済み.push({ 商品ID, 名: p.名 });
           const rows = await 商品規格一覧を読む(page, 商品ID);
           if (rows.length !== 1) throw new Error(`${what}: 取り込みで作られた規格が ${rows.length} 件（1件のはず）: ${JSON.stringify(rows)}`);
           for (const [i, k] of p.規格.entries()) {
@@ -255,6 +257,20 @@ function defineStockSeed(seedId: string): void {
       await 管理画面(browser, SETUP_ADMIN, async (page) => {
         for (const d of 削除) await 規格を削除する(page, d.商品ID, d.規格ID, `${seedId}: 規格 ${d.呼び名} の削除`, issue);
       });
+    }
+    // 8. 削除済みの商品（DB。E2E が作った商品だけ）
+    for (const d of 削除済み) {
+      商品を削除済みにする(`${seedId}: 商品「${d.名}」を削除済みにする`, d.商品ID);
+      issue(`商品「${rc(d.名)}」（商品ID ${d.商品ID}）は、シード表のとおり DB で削除済み（公開状態を廃止）にした（E2E が作った商品の行だけ）`);
+    }
+    // 9. 059: デッキ・更新日時（DB。E2E が作った行だけ）
+    if (seedId === "S-F09-08-STOCK-059") {
+      await デッキを作る(browser, seedId, notes, { 番号: "059", 表示: "公開", リスト非公開: false, カード: [{ 英: "F0908-059-A", 日: "F0908-059-A", 枚: 4, 呼び名: "〔カードID-F0908-059〕" }] }, true);
+      const 値 = "2026-01-01 00:00:00+09";
+      更新日時を書く(`${seedId}: 更新日時を ${値} にする`, {
+        商品ID: notes.get("〔商品ID-F0908-059〕"), 規格ID: notes.get("〔規格ID-F0908-059〕"), デッキID: notes.get("〔デッキID-F0908-059〕"), デッキ名: rc("F0908-059-D"), 値,
+      });
+      issue(`商品・規格・デッキの更新日時は、シード表のとおり DB で 2026-01-01 00:00:00（日本時間）にした（E2E が作った行だけ。デッキは商品・在庫の作成のあとで登録した）`);
     }
   });
 }
@@ -364,14 +380,13 @@ async function 会員を作る(browser: Browser, seedId: string, 番号: string,
   }
 }
 
-function defineDeckSeed(seedId: string, d: デッキの定め): void {
-  defineSeed(seedId, async ({ browser, notes }) => {
+async function デッキを作る(browser: Browser, seedId: string, notes: Notes, d: デッキの定め, カードは作らない = false): Promise<void> {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     const 姓 = rc(`F0908-${d.番号}`);
     for (const m of d.会員 ?? []) await 会員を作る(browser, seedId, d.番号, m, notes);
     if (d.会員?.length) issue("会員はフロントの新規会員登録で作り、本登録のメールで本会員にした（管理画面の会員ステータスはすでに本会員のため変えていない）");
     await 管理画面(browser, SETUP_ADMIN, async (page) => {
-      for (const k of d.カード) {
+      for (const k of カードは作らない ? [] : d.カード) {
         const 英 = 印つき(k.英);
         if ((await 同じ名前のカードの数(page, 英)) > 0) throw new Error(`${seedId}: カード一覧に、同じ名前のカード「${英}」がある`);
         notes.set(k.呼び名, await カードを登録する(page, { カード名日: 印つき(k.日), カード名英: 英, 点数で見たマナ: "0", 詳細: false }, `${seedId}: カード「${英}」`, issue));
@@ -410,9 +425,11 @@ function defineDeckSeed(seedId: string, d: デッキの定め): void {
       }
       issue(`フォーマット「${選択肢の控え.フォーマット}」・アーキタイプ「${選択肢の控え.アーキタイプ}」を選んだ（既存の選択肢から任意のもの）`);
     });
-  });
 }
 
+function defineDeckSeed(seedId: string, d: デッキの定め): void {
+  defineSeed(seedId, async ({ browser, notes }) => { await デッキを作る(browser, seedId, notes, d); });
+}
 
 defineDeckSeed("S-F09-08-DECK-001", { 番号: "001", 表示: "公開", リスト非公開: false, カード: 一枚("001") });
 defineDeckSeed("S-F09-08-DECK-003", { 番号: "003", 表示: "非公開", リスト非公開: false, カード: 一枚("003"), 会員: [所有者("003")] });

@@ -23,3 +23,36 @@ export function 会員からプレイヤーを外す(what: string, メール: st
 export function デッキがあるか(デッキID: string): boolean {
   return query("select 1 from dtb_deck where id = $1::int", [デッキID]).length > 0;
 }
+
+// ---- 2026-11-16 追加（028・059） ----
+import { RUN_MARK } from "../lib/run_marker";
+
+/** E2E が作った商品（商品コードに実行の印が入っている規格を持つ商品）の持ち主の確かめ */
+const 商品の持ち主 = { sql: "select pc.product_id from dtb_product_class pc where pc.product_code like $1", params: [`%${RUN_MARK}%`] as (string | number)[] };
+
+/** 商品を「削除済み」にする（商品の公開状態を廃止にする。管理画面の商品の削除と同じ状態）。E2E が作った商品だけ */
+export function 商品を削除済みにする(what: string, 商品ID: string): void {
+  updateOwnRows(what, { table: "dtb_product", key: "id", ids: [商品ID], set: { product_status_id: 3 }, owner: 商品の持ち主 });
+}
+
+/** 商品・規格・デッキの更新日時を 値（「2026-01-01 00:00:00+09」の形）にする。E2E が作った行だけ */
+export function 更新日時を書く(what: string, v: { 商品ID: string; 規格ID: string; デッキID: string; デッキ名: string; 値: string }): void {
+  updateOwnRows(`${what}（商品）`, { table: "dtb_product", key: "id", ids: [v.商品ID], set: { update_date: v.値 }, owner: 商品の持ち主 });
+  updateOwnRows(`${what}（規格）`, { table: "dtb_product_class", key: "id", ids: [v.規格ID], set: { update_date: v.値 }, owner: { sql: "select pc.id from dtb_product_class pc where pc.product_code like $1", params: [`%${RUN_MARK}%`] } });
+  updateOwnRows(`${what}（デッキ）`, { table: "dtb_deck", key: "id", ids: [v.デッキID], set: { update_date: v.値 }, owner: { sql: "select d.id from dtb_deck d where d.deck_name = $1", params: [v.デッキ名] } });
+}
+
+export type 永続化の値 = { 在庫: string; 販売価格: string; 規格の更新日時: string; 商品名: string; 商品の更新日時: string; デッキの更新日時: string };
+/** 規格・商品・デッキの、在庫数・販売価格・更新日時・商品名（日本時間「YYYY-MM-DD HH24:MI:SS」） */
+export function 永続化の値(規格ID: string, 商品ID: string, デッキID: string): 永続化の値 {
+  const t = (c: string) => `to_char(${c} at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS')`;
+  const pc = query(`select pc.price02::text as p, ${t("pc.update_date")} as u, (select ps.stock::text from dtb_product_stock ps where ps.product_class_id = pc.id order by ps.id limit 1) as s from dtb_product_class pc where pc.id = $1::int`, [規格ID])[0] ?? {};
+  const pr = query(`select p.name as n, ${t("p.update_date")} as u from dtb_product p where p.id = $1::int`, [商品ID])[0] ?? {};
+  const dk = query(`select ${t("d.update_date")} as u from dtb_deck d where d.id = $1::int`, [デッキID])[0] ?? {};
+  return { 在庫: String(pc.s ?? ""), 販売価格: String(pc.p ?? ""), 規格の更新日時: String(pc.u ?? ""), 商品名: String(pr.n ?? ""), 商品の更新日時: String(pr.u ?? ""), デッキの更新日時: String(dk.u ?? "") };
+}
+/** デッキの件数とデッキIDの一覧（削除されていないもの。IDの順） */
+export function デッキの一覧(): { 件数: number; ID: string[] } {
+  const ids = query(`select d.id::text as id from dtb_deck d where d.deleted_at is null order by d.id`).map((r) => String(r.id));
+  return { 件数: ids.length, ID: ids };
+}

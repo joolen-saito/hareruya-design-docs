@@ -94,6 +94,14 @@ export class DeckTopPage {
     return out;
   }
 
+  /** 区画に示されたアーキタイプ（上から順）の、名前と背景の画像の参照先（見た目の style の url(...)） */
+  async アーキタイプの画像(フォーマット名: string): Promise<{ 名前: string; 画像: string }[]> {
+    return this.区画(フォーマット名).locator("a.deckSearch-top__archetype__link").evaluateAll((as) => as.map((a) => ({
+      名前: (a.querySelector(".deckSearch-top__archetype-name")?.textContent ?? "").trim(),
+      画像: /url\((['"]?)(.*?)\1\)/.exec(a.querySelector(".deckSearch-top__archetype__container-bg")?.getAttribute("style") ?? "")?.[2] ?? "",
+    })));
+  }
+
   /**
    * 区画に示されたアーキタイプのうち、画面に見えているもの（上から順の、名前とデッキ数の文）。
    * アプリは上位5件を HTML に出し、PC幅では CSS で4・5件目を隠す（Deck/index.twig・hareruya-deck.css）。「アーキタイプ」は隠れた行まで数えるので、

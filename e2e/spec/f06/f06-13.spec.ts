@@ -61,6 +61,26 @@ caseTest("IT-F06-13-001", async ({ page, step, expected }) => {
   });
 });
 
+// ---- 002: PC版のQRコードをスマートフォンで読み取って開く ----
+caseTest("IT-F06-13-002", async ({ page, browser, step, expected }) => {
+  const pc = await PCでログインする(page, "002");
+  const sp = await スマホでログインする(browser, "002");
+  let 読んだ: string[] = [];
+  await step(1, async () => { await pc.開く(); await expect(pc.QRコード.first()).toBeVisible(); });
+  await step(2, async () => {
+    // スマートフォンのカメラで読む代わりに、画面のQRコードの画像をブラウザの読取機能で読む
+    読んだ = await pc.QRコードを読む();
+    note(`QRコードから読んだ内容: ${読んだ.join(" / ") || "なし"}。スマートフォンで読み取る代わりに、PC版の画面のQRコードの画像をブラウザの読取機能（BarcodeDetector）で読んだ`);
+  });
+  await step(3, async () => {
+    expect(読んだ.length, "QRコードから読めたURLの数").toBeGreaterThan(0);
+    await sp.goto(読んだ[0]);
+  });
+  await expected(async () => {
+    expect.soft(await sp.スタート画面の画面か(), `スマートフォン版の遷移先（オンライン本人確認画面）。実際: ${sp.path}`).toBe(true);
+  });
+});
+
 // ---- 009〜012: 本人確認状況の表示（PC版とスマートフォン版） ----
 type Ctx = Parameters<Parameters<typeof caseTest>[1]>[0];
 async function 状況を両方で読む({ page, browser, step }: Ctx, n: string): Promise<{ pc状況: string; sp状況: string }> {

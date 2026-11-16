@@ -896,3 +896,75 @@ caseTest("IT-F07-04-067", async ({ page, notes, step, expected }) => {
     expect.soft(r.status, "申込登録の応答（HTTPの状態）").toBe(400);
   });
 });
+
+// ---- 外部の決済サイトへ移る（032・068・069）。外部へは送らない。移動を止めて、移ろうとした先を読む ----
+const 外部の決済サイトへ移ろうとした = (行き先: { サイト: string; 道筋: string; 方法: string }[]): string => 行き先.map((x) => `${x.サイト}${x.道筋}（${x.方法}）`).join("、") || "なし";
+
+caseTest("IT-F07-04-032", async ({ page, notes, step, expected }) => {
+  await ログイン(page, "032");
+  const a = notes.get("〔イベント詳細ID-F0704-032A〕"), b = notes.get("〔イベント詳細ID-F0704-032B〕");
+  const e = new EventEntryPage(page);
+  const 記録 = await e.外部への移動を止めて行き先を記録する();
+  await step(1, async () => {
+    await e.申込確認を開く(a); await e.別日程を選ぶ(b); await e.支払方法を選ぶ(支払名); await e.同意して支払いへ進む();
+    expect(await e.申込確定画面か(), "申込確定画面へ進んだ").toBe(true);
+  });
+  await step(2, async () => {
+    await e.申込するボタン.click({ timeout: 20_000 });
+    await expect.poll(() => 記録.行き先().length, { timeout: 60_000, message: "外部の決済サイトへの移動が起きるのを待つ" }).toBeGreaterThan(0);
+  });
+  note(`申込するを押したあと、画面が移ろうとした先（試験では止めた）: ${外部の決済サイトへ移ろうとした(記録.行き先())}。「決済入力画面（外部）」は、アプリの外のサイトへの移動が起きたことで確かめた（決済サイトへは送らない。決済サイトの画面の中身は見ていない）。日程A1・A2は、1000円・500円の2日程のうち、申込確認画面の追加イベント選択で日程A2を足した`);
+  await expected(async () => {
+    const 先 = 記録.行き先();
+    expect.soft(先.length, "外部（アプリのサイトの外）の決済サイトへの移動の数").toBeGreaterThan(0);
+    expect.soft(先[0]?.サイト ?? "", "移動先がアプリのサイトの外").not.toBe(new URL(前面("/")).origin);
+  });
+});
+
+caseTest("IT-F07-04-068", async ({ page, notes, step, expected }) => {
+  await ログイン(page, "068");
+  const a = notes.get("〔イベント詳細ID-F0704-068A〕"), b = notes.get("〔イベント詳細ID-F0704-068B〕");
+  const e = new EventEntryPage(page);
+  const 記録 = await e.外部への移動を止めて行き先を記録する();
+  await step(1, async () => { await e.申込確認を開く(a); await e.別日程を選ぶ(b); });
+  await step(2, async () => { await e.支払方法を選ぶ(支払名); await e.同意して支払いへ進む(); });
+  await step(3, async () => {
+    expect(await e.申込確定画面か(), "申込確定画面へ進んだ").toBe(true);
+    await e.申込するボタン.click({ timeout: 20_000 });
+    await expect.poll(() => 記録.行き先().length, { timeout: 60_000, message: "外部の決済サイトへの移動が起きるのを待つ" }).toBeGreaterThan(0);
+  });
+  note(`申込するを押したあと、画面が移ろうとした先（試験では止めた）: ${外部の決済サイトへ移ろうとした(記録.行き先())}。外のサイトへの移動が起きたことで確かめた（決済サイトへは送らない）`);
+  await expected(async () => {
+    const 先 = 記録.行き先();
+    expect.soft(先.length, "外部（アプリのサイトの外）の決済サイトへの移動の数").toBeGreaterThan(0);
+    expect.soft(先[0]?.サイト ?? "", "移動先がアプリのサイトの外").not.toBe(new URL(前面("/")).origin);
+  });
+});
+
+caseTest("IT-F07-04-069", async ({ page, notes, step, expected }) => {
+  await ログイン(page, "069");
+  const id = notes.get("〔イベント詳細ID-F0704-069〕");
+  const 会員ID = 会員("069").会員ID;
+  const e = new EventEntryPage(page);
+  const 記録 = await e.外部への移動を止めて行き先を記録する();
+  let 応答: ReturnType<EventEntryPage["申込登録のResponseを待ち受ける"]> | undefined;
+  let r: { status: number; json: Record<string, unknown> | null } = { status: 0, json: null };
+  await step(1, async () => { await e.申込確認を開く(id); });
+  await step(2, async () => { await e.支払方法を選ぶ(支払名); });
+  await step(3, async () => { await e.同意して支払いへ進む(); expect(await e.申込確定画面か(), "申込確定画面へ進んだ").toBe(true); });
+  await step(4, async () => { 応答 = e.申込登録のResponseを待ち受ける(); });
+  await step(5, async () => { await e.申込するボタン.click({ timeout: 20_000 }); });
+  await step(6, async () => { r = await 応答!; note(`申込登録の応答: 状態 ${r.status}・支払番号 ${String(r.json?.PaymentNo ?? "")}・合計金額 ${String(r.json?.Amount ?? "")}`); });
+  await step(7, async () => { await expect.poll(() => 記録.行き先().length, { timeout: 60_000, message: "外部の決済サイトへの移動が起きるのを待つ" }).toBeGreaterThan(0); });
+  note(`画面が移ろうとした先（試験では止めた）: ${外部の決済サイトへ移ろうとした(記録.行き先())}。外のサイトへの移動が起きたことで確かめた（決済サイトへは送らない）。会員のパスワードはシードが作った値（シード表の値ではない）`);
+  await step(8, async () => { await page.waitForTimeout(1_000); });
+  await expected(async () => {
+    expect.soft(r.status, "申込登録の応答（HTTPの状態）").toBe(200);
+    expect.soft(String(r.json?.PaymentNo ?? "") !== "", "申込登録の応答に支払番号がある").toBe(true);
+    expect.soft(Number(r.json?.Amount), "申込登録の応答の合計金額").toBe(1000);
+    const 先 = 記録.行き先();
+    expect.soft(先.length, "外部（アプリのサイトの外）の決済画面への移動の数").toBeGreaterThan(0);
+    expect.soft(DB.日程の申込一覧(id).map((x) => x.申込状況), "日程の申込（決済中の1件）").toEqual(["決済中"]);
+    expect.soft(DB.日程の申込選手の件数(id, 会員ID), "会員の申込選手の件数").toBe(1);
+  });
+});

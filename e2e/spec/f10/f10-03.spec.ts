@@ -223,6 +223,22 @@ caseTest("IT-F10-03-047", かごに1つ("〔商品ID-F1003-047〕", "F1003-047-A
   ];
 }));
 
+// 046: かごの先頭部に置いた試験用ブロックの要素を残し、末尾側へ gtm_cart_ids を足す（かごの先頭部のレイアウトは共有。シードが書き換えて終わりに戻す）
+caseTest("IT-F10-03-046", async ({ page, notes, step, expected }) => {
+  const A = notes.get("〔商品ID-F1003-046〕");
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { 商品ID注記("F1003-046-A", A); await 詳細でカートに入れる(page, 入口.日本語, A, { 数量: 1 }, "商品A"); });
+  await step(2, async () => { await かごを開く(page); });
+  await step(3, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    const 目印 = d!.要素.filter((e) => e.項目名.includes("marker") && e.値.marker === "F1003-046");
+    const かご = 項目を持つ要素(d!, "gtm_cart_ids");
+    expect.soft(目印.length, `項目名 marker（値 "F1003-046"）を持つ要素の数（積まれた要素: ${d!.要素.map((e) => e.文).join(" , ").slice(0, 600)}）`).toBe(1);
+    expect.soft(かご.length, `項目名 gtm_cart_ids を持つ要素の数（値: ${値の一覧(d!, "gtm_cart_ids")}）`).toBe(1);
+    expect.soft(かご[0]?.番号 ?? -1, `項目名 gtm_cart_ids を持つ要素の位置（${かご[0]?.番号 ?? "無い"}）が、marker の要素の位置（${目印[0]?.番号 ?? "無い"}）より後ろ`).toBeGreaterThan(目印[0]?.番号 ?? Infinity);
+  });
+});
+
 caseTest("IT-F10-03-049", async ({ page, notes, step, expected }) => {
   const seed = "S-F10-03-CART-LANGDUP-049";
   const A = notes.get("〔商品ID-F1003-049A〕"), B = notes.get("〔商品ID-F1003-049B〕");

@@ -10,7 +10,11 @@ import { CaseBody, caseTest, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { FrontCart, FrontDetail, 店 } from "../../pages/front/f03_02_detail";
 import { FRONT_BRANCH, FrontFavorite } from "../../pages/front/f03_08_favorite";
-import { classIdOf, memberOf, 長い商品名 } from "../../seeds/f03-02";
+import { classIdOf, memberOf, productsOf, 長い商品名 } from "../../seeds/f03-02";
+import { 裏面カード詳細を結ぶ } from "../../db/f03_02_x";
+import { カード詳細IDs, カードを登録する } from "../../pages/admin/m14_card";
+import { SETUP_ADMIN } from "../../config/env";
+import { withAdminSession } from "../../lib/session";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const status = (r: Response | null) => r?.status() ?? 0;
@@ -268,6 +272,56 @@ function お気に入りを押す(a: { 会員: string; 会員ID: string; 前: nu
 }
 caseTest("IT-F03-02-025", お気に入りを押す({ 会員: "f0302-member-025", 会員ID: "〔会員ID-F0302-025〕", 前: 0, 後: 1 }));
 caseTest("IT-F03-02-026", お気に入りを押す({ 会員: "f0302-member-026", 会員ID: "〔会員ID-F0302-026〕", 前: 1, 後: 0 }));
+
+caseTest("IT-F03-02-027", async ({ page, notes, step, expected }) => {
+  const d = new FrontDetail(page);
+  const fav = new FrontFavorite(page);
+  const m = memberOf("f0302-noplayer-027");
+  const got = { JP: true, EN: true };
+  await step(1, async () => { await fav.login(m.mail, m.password); });
+  await step(2, async () => {
+    await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME, { lang: "JP" });
+    got.JP = await fav.登録済みの表示か(d.お気に入り);
+    note(`JPのお気に入りボタン: 登録済み=${got.JP}・文言「${await fav.ボタンの文言(d.お気に入り)}」。会員は選手情報が紐づかず、会員に直接結ぶ旧お気に入り（商品1件）を持つ`);
+  });
+  await step(3, async () => {
+    await d.言語ボタン("EN").click();
+    await expect(d.言語ボタン("EN"), "ENへ切り替わった（選択中）").toBeDisabled();
+    got.EN = await fav.登録済みの表示か(d.お気に入り);
+    note(`ENのお気に入りボタン: 登録済み=${got.EN}・文言「${await fav.ボタンの文言(d.お気に入り)}」`);
+  });
+  await expected(async () => {
+    expect.soft(got.JP, "JPのお気に入りの表示（お気に入り未登録）").toBe(false);
+    expect.soft(got.EN, "ENのお気に入りの表示（お気に入り未登録）").toBe(false);
+  });
+});
+
+caseTest("IT-F03-02-029", async ({ page, browser, notes, step, expected }) => {
+  const d = new FrontDetail(page);
+  const 表 = productsOf(BASE)[0];
+  if (!表.cardId) throw new Error("基準のカード商品のカードIDが無い");
+  // 事前準備: 裏面用のカード（ルールテキスト「裏面テスト能力」）をカード詳細(登録)で作り、その詳細IDを表のカード詳細の裏面カード詳細IDに書く（表のカードの行だけ DB。画面に裏面カード詳細IDの欄が無いため）
+  const 裏の詳細ID = await withAdminSession(browser, SETUP_ADMIN, async (adm) => {
+    adm.setDefaultTimeout(60_000);
+    await カードを登録する(adm, { カード名日: rc("F0302-裏面カード"), カード名英: rc("F0302-BackCard"), ルールテキスト日: "裏面テスト能力", 点数で見たマナ: "0", 詳細: {} }, "F03-02-029 裏面用のカード");
+    return (await カード詳細IDs(adm))[0];
+  });
+  裏面カード詳細を結ぶ("F03-02-029: 表のカード詳細の裏面カード詳細ID", 表.cardId, 裏の詳細ID);
+  let 表の説明 = "", 裏の説明 = "", 裏の表示 = false;
+  await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME); 表の説明 = await d.カード情報.first().innerText().catch(() => ""); });
+  await step(2, async () => {
+    note("裏面カードの画像は画面から足せない（商品画像・カード画像の取り込みが無い）ので、「裏面カード画像を押す」は、カード説明を裏面に切り替える操作（裏面へのリンク）を押す形に読み替えた");
+    await d.裏面へ切り替える操作.first().click();
+    await d.裏面のカード説明.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+    裏の表示 = await d.裏面のカード説明.first().isVisible().catch(() => false);
+    裏の説明 = 裏の表示 ? await d.裏面のカード説明.first().innerText() : "";
+  });
+  note(`裏面カード情報の設定: 表のカード（カードID ${表.cardId}）のカード詳細の裏面カード詳細IDを ${裏の詳細ID} にした（E2E が作った行だけ DB）。表の説明: ${表の説明.replace(/\s+/g, " ").slice(0, 80)}`);
+  await expected(async () => {
+    expect.soft(裏の表示, "カード説明が裏面に切り替わる（裏面のカード説明が見える）").toBe(true);
+    expect.soft(裏の説明, "カード説明が裏面カードの登録内容「裏面テスト能力」になる").toContain("裏面テスト能力");
+  });
+});
 
 caseTest("IT-F03-02-119", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);

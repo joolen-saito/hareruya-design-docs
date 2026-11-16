@@ -6,8 +6,8 @@
  * - 会員IDは画面が振る番号なので、シード表の会員ID（92010001 など）にはならない。「値 92010001」は「その会員（S-F10-01-MEM-001）の会員ID」として、
  *   シードが管理画面の会員一覧で読んだ値と比べる（seeds/f10-01.ts）。メールアドレスは前半に実行の印を付けた値で入力する。
  * - 追加ページのページ名には実行の印を付けている。公開URLはシードが控えたもの（ページ登録画面のURL欄の前置き＋URL欄の値）。
- * 実装しないケース（記録 review/F10-01_progress_2026-11-10.md）: 012（共有のページのレイアウトを書き換えて戻さない）、023（撮影の入力画像が決まらない）、
- * 028（管理画面の受注登録の部品が無い）。
+ * 実装しないケース（記録 review/F10-01_progress_2026-11-10.md）: 028（管理画面の受注登録の部品が無い。2026-11-16 に書き直した）。
+ * 2026-11-16 に書いた: 012（共有のご利用規約のレイアウトから連携ブロックを外し、終わりに戻す。1本だけで流す）、023（撮影はカメラ入力の差し替え）。
  */
 import { devices, Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
@@ -16,6 +16,9 @@ import { 削除ボタン, 名前がラベルか, 名前の行, 編集リンク }
 import { ブロック管理 } from "../../pages/admin/m09_07_block";
 import { FrontCart, FrontDetail, 店 } from "../../pages/front/f03_02_detail";
 import { LoginPage } from "../../pages/front/f06_03_login";
+import { IdentificationPage, テスト用カメラを用意する, 全撮影枠 } from "../../pages/front/f06_13_identification";
+import { 会員の受注, 会員の状態 } from "../../db/f10_01";
+import { ご利用規約を開く } from "../../pages/front/f10_03_retargeting";
 import {
   オンライン本人確認を開く, マイページを開く, 受け渡し領域, 受け渡し領域の型, 受け渡し領域を読む, 公開URLを開く, 商品一覧を開く, 本店ECTOPを開く,
   英語のログイン画面を開く, 身分証を選んで撮影画面へ,
@@ -220,6 +223,11 @@ caseTest("IT-F10-01-007", 未ログインで開く((p) => 本店ECTOPを開く(p
 caseTest("IT-F10-01-018", 未ログインで開く((p) => 本店ECTOPを開く(p, "en")));
 caseTest("IT-F10-01-019", 未ログインで開く(async (p) => { await 公開URLを開いて確かめる(p, "追加ページF1001-019"); }));
 
+// 012: 共有のご利用規約のレイアウトから連携ブロックを外す（seeds/f10-01.ts の LAYOUT-012）。ケースの終わりに必ず元へ戻す
+caseTest("IT-F10-01-012", ログインして無いことを見る("S-F10-01-MEM-012", async (p) => {
+  expect(await ご利用規約を開く(p), "ご利用規約画面の応答（開けた）").toBe(200);
+}));
+
 caseTest("IT-F10-01-013", ログインして無いことを見る("S-F10-01-MEM-013", async (p) => { await 公開URLを開いて確かめる(p, "追加ページF1001-013"); }));
 
 caseTest("IT-F10-01-024", async ({ page, step, expected }) => {
@@ -304,6 +312,58 @@ test.describe("スマートフォン版ブラウザ", () => {
       expect.soft(new URL(page.url()).pathname, "撮影画面を開いている").toBe("/ja/mypage/identification/photograph");
       expect.soft(uidが値の要素(d!, id).length, `撮影画面で、項目名 uid が会員ID ${id} の要素の数（uid の値: ${uidの値の並び(d!)}）`).toBe(1);
     });
+  });
+});
+
+// 023: スマートフォン版ブラウザで4項目を撮影して申請する（撮影の入力は試験用のカメラ入力で代える）
+test.describe("スマートフォン版ブラウザ（撮影して申請）", () => {
+  const { userAgent, viewport, deviceScaleFactor, isMobile, hasTouch } = devices["iPhone 13"];
+  test.use({ userAgent, viewport, deviceScaleFactor, isMobile, hasTouch });
+
+  caseTest("IT-F10-01-023", async ({ page, step, expected }) => {
+    const l = new LoginPage(page);
+    const ident = new IdentificationPage(page);
+    let d: 受け渡し領域 | undefined;
+    let 完了 = false;
+    await テスト用カメラを用意する(page.context());
+    note("スマートフォン版ブラウザは、iPhone の利用者エージェント・画面の大きさ・タッチの設定のブラウザで代えた。撮影は、画面のカメラ入力（getUserMedia）を試験用の絵を映す入力に差し替えて行った（正本の「テスト用カメラ画像4点」の代わり。期待結果は画像の中身に依らない）");
+    await step(1, async () => { await l.ログイン画面を開く(); });
+    await step(2, async () => { await ログインする(l, "S-F10-01-MEM-023"); });
+    await step(3, async () => { await オンライン本人確認を開く(page); });
+    await step(4, async () => { await 身分証を選んで撮影画面へ(page, "自動車運転免許証"); });
+    await step(5, async () => { for (const 枠 of 全撮影枠) await ident.撮影する(枠); });
+    await step(6, async () => { await ident.同意する(); await ident.確定を押す(); 完了 = await ident.申請完了画面か(); });
+    await step(7, async () => { d = await 表示する(page); });
+    await expected(async () => {
+      const id = 会員IDの値("S-F10-01-MEM-023");
+      会員IDの注記("S-F10-01-MEM-023");
+      expect.soft(完了, "申請完了画面を開いている").toBe(true);
+      expect.soft(uidが値の要素(d!, id).length, `申請完了画面で、項目名 uid が会員ID ${id} の要素の数（uid の値: ${uidの値の並び(d!)}）`).toBe(1);
+    });
+  });
+});
+
+// 028: 表示の前後でDBの値が変わらない
+caseTest("IT-F10-01-028", async ({ page, step, expected }) => {
+  const l = new LoginPage(page);
+  const id = 会員IDの値("S-F10-01-MEM-028");
+  const 前 = { 会員: 会員の状態(id), 受注: 会員の受注(id) };
+  let 後 = 前;
+  note("管理画面には受注を新しく登録する画面が無いので、受注は会員がフロントで1点注文して作った（受注登録の代わり）。ポイント残高100は E2E が作った会員の選手情報の行に DB で書いた。会員ID・受注の値は画面が振った番号");
+  await step(1, async () => { await l.ログイン画面を開く(); });
+  await step(2, async () => { await ログインする(l, "S-F10-01-MEM-028"); });
+  await step(3, async () => { await 本店ECTOPを開く(page); });
+  await step(4, async () => { await 商品一覧を開く(page); });
+  await step(5, async () => { await マイページを開く(page); });
+  await step(6, async () => { 後 = { 会員: 会員の状態(id), 受注: 会員の受注(id) }; });
+  await expected(async () => {
+    expect.soft(後.会員.会員の件数, `会員ID ${id} の会員の件数`).toBe(1);
+    expect.soft(後.会員.メール, "会員のメールアドレス（実行の印つきの f1001-028@example.test）").toBe(メールの値("S-F10-01-MEM-028"));
+    expect.soft(後.会員.ポイント残高, "ポイント残高（100のまま）").toBe("100");
+    expect.soft(後.受注.length, "受注の件数（1件のまま）").toBe(1);
+    expect.soft(後.受注[0]?.ステータス, "受注ステータス（新規受付のまま）").toBe("新規受付");
+    expect.soft(後.受注[0]?.数量, "受注の数量（1のまま）").toBe(1);
+    expect.soft(後, "表示の前後で会員・受注の値が同じ").toEqual(前);
   });
 });
 

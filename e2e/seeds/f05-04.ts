@@ -54,7 +54,7 @@ import { NetBuyCartPage, NetBuyDetailPage } from "../pages/front/f05_04_net_deta
  * シードで作るブラウザにも引き継がれ、管理画面がスマホの幅で開いて、カテゴリの「子カテゴリ作成」のボタンが
  * ほかの要素に隠れて押せなかった（2026-11-13 の IT-F05-04-002。F02-02 の seeds/f02-02.ts と同じ事情）。
  */
-async function PC幅の管理画面で<T>(browser: Browser, fn: (page: Page) => Promise<T>): Promise<T> {
+export async function PC幅の管理画面で<T>(browser: Browser, fn: (page: Page) => Promise<T>): Promise<T> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     return fn(page);

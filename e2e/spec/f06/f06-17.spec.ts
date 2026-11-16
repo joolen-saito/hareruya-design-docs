@@ -137,6 +137,36 @@ caseTest("IT-F06-17-014", async ({ page, notes, step, expected }) => {
   });
 });
 
+/** 011・013: 開発者ツールで送信先のイベント詳細IDとフォーマットIDを書き換えて提出し、送信先の日程にデッキが登録されないことを見る */
+function 送信先を書き換えて提出(n: "011" | "013", フォーマットの呼び名: string) {
+  return async ({ page, notes, step, expected }: { page: Page; notes: { get: (k: string) => string }; step: (n: number, f: () => Promise<void>) => Promise<void>; expected: (f: () => Promise<void>) => Promise<void> }) => {
+    await ログイン(page, n);
+    const e = new DeckEditPage(page);
+    const b = 大会(`${n}B`);
+    await step(1, async () => { await e.開く(大会(n).日程ID); await expect(e.メイン).toBeVisible(); });
+    await step(2, async () => {
+      const fid = notes.get(フォーマットの呼び名);
+      await page.locator("form#decklist_submit").evaluate((f, [id]) => { (f as HTMLFormElement).action = (f as HTMLFormElement).action.replace(/\/deckentry\/\d+\/update/, `/deckentry/${id}/update`); }, [b.日程ID]);
+      await page.locator('form#decklist_submit input[name="format"]').first().evaluate((o, v) => { (o as HTMLInputElement).value = v; }, fid);
+    });
+    let r: Awaited<ReturnType<DeckEditPage["提出する"]>> | undefined;
+    await step(3, async () => {
+      await e.入力する("メイン", `1 ${A()}`); await e.入力する("サイド", `1 ${B()}`);
+      r = await e.提出する();
+      note(`送信先: ${r.応答 ? new URL(r.応答.url()).pathname : "（応答なし）"}・応答 ${r.応答?.status() ?? "なし"}`);
+    });
+    let 件数 = -1;
+    await step(4, async () => { 件数 = DB.日程の大会デッキ件数(b.日程ID); });
+    await expected(async () => {
+      expect.soft(r?.送信, "「デッキリストを提出する」で送信された（送信先の応答があった）").toBe(true);
+      expect.soft(r?.応答 ? new URL(r.応答.url()).pathname : "", "送信先（書き換えたイベント詳細ID）").toBe(`/ja/deckentry/${b.日程ID}/update`);
+      expect.soft(件数, `送信先の日程の大会デッキの件数（${n === "011" ? "妥当なフォーマットを特定できない" : "デッキ登録フラグがオフ"}ので登録されない）`).toBe(0);
+    });
+  };
+}
+caseTest("IT-F06-17-011", 送信先を書き換えて提出("011", "〔フォーマットID-F0617-共有E〕"));
+caseTest("IT-F06-17-013", 送信先を書き換えて提出("013", "〔フォーマットID-F0617-共有C〕"));
+
 const 不明 = "不明カードX";
 async function エラー形式の入力(e: DeckEditPage): Promise<void> {
   await e.入力する("メイン", [`1 ${不明}`, `1 ${カード名.禁止B()}`, `2 ${カード名.制限R()}`, `5 ${A()}`].join("\n"));

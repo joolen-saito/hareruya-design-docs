@@ -536,6 +536,14 @@ caseTest("IT-F09-02-040", async ({ page, step, expected }) => {
   });
 });
 
+caseTest("IT-F09-02-039", async ({ page, step, expected }) => {
+  const rows = await 行を見る(page, step, "039", "P");
+  await expected(async () => {
+    expect.soft(rows.length, "一覧の行の数").toBe(1);
+    expect.soft(rows[0]?.画像 ?? "", `一覧の行の画像の参照先（代表カード画像 ${N("039", "IMG")}.jpg）`).toContain(`${N("039", "IMG")}.jpg`.replace(/^.*?(F0902-)/, "$1"));
+  });
+});
+
 caseTest("IT-F09-02-041", async ({ page, step, expected }) => {
   const rows = await 行を見る(page, step, "041", "P");
   await expected(async () => {

@@ -1,11 +1,12 @@
 /**
  * F06-14 マイイベント・デッキ登録（続き）。正本: cases/F06-14_test_cases.tsv
  * 実装するのは、イベントの申込・デッキを画面から作れる 001〜017・019・020・023・031〜039・041・042（先の spec は 021・022・024〜026）。
- * 実装しない: 018（130大会の専用IDをDBで作り直すシード）・027（申込状態のマスタをDBで直接作るシード）。
+ * 実装しない: 018（130大会の専用IDをDBで作り直すシード）。2026-11-16 に書いた: 027（申込状態のマスタの行は、実行の印つきの行だけ DB で足す）。
  * 記録 review/F06-14_progress_2026-11-08.md
  */
 import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
+import { rc } from "../../lib/run_marker";
 import { マイイベント } from "../../pages/front/f06_14_b_event_history";
 import { 会員一覧, 大会一覧 } from "../../seeds/f06-14-b";
 import "../../seeds/f06-14-b";
@@ -274,6 +275,16 @@ caseTest("IT-F06-14-034", async ({ page, step, expected }) => {
   await step(3, async () => { 状態 = await 状態を読む(e, "034", true); });
   支払い会員の補い(); 本店の補い();
   await expected(async () => { expect.soft(状態, "英語表示の「English Paying Event-F0614-034」の処理状態").toBe("Proceeding Payment"); });
+});
+caseTest("IT-F06-14-027", async ({ page, step, expected }) => {
+  const e = await ログインする(page, "027");
+  await step(1, async () => { await 一覧を開く(e); });
+  await step(2, async () => { await e.英語に切り替える(); });
+  let 状態: string | null = null;
+  await step(3, async () => { 状態 = await 状態を読む(e, "027", true); });
+  支払い会員の補い(); 本店の補い();
+  補い("申込状態のマスタの行（日本語名「試験完了-027」・英語名「Test Complete-027」）は、実行の印つきの名前で DB に足した。ケースの期待の英語名は、その印つきの英語名として確かめた");
+  await expected(async () => { expect.soft(状態, "英語表示の「English Status Event-027」の処理状態（申込状況マスタの英語名称）").toBe(rc("Test Complete-027")); });
 });
 caseTest("IT-F06-14-035", async ({ page, step, expected }) => {
   const e = await ログインする(page, "035");
