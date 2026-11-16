@@ -4,17 +4,11 @@
  * 共有のマスタ・受注は消さない・書き換えない。今の売上分析タグが、シード表の8件（名称・表示順）とちょうど同じかをDBで読んで確かめ、
  * 同じなら登録順（表示順）に番号を控える。違えば止める（書き換えない）。2026-04 の受注の有無は、CSVの見出しに関わらないので読んで注記に残すだけ。
  */
-import { query } from "../lib/db";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
-import { 月の受注の数 } from "../db/m12_08";
+import { 月の受注の数, 売上分析タグの全件 } from "../db/m12_08";
 
 export const 八件 = ["スタンダード", "パイオニア(RTR～)", "モダン(MRD～M13)", "レガシー", "ヴィンテージ", "スタンFoil", "絶版Foil(スタン除く)", "サプライ"];
-
-/** 売上分析タグの全件（表示順・ID の順。読むだけ） */
-function 売上分析タグの全件(): { id: string; 名称: string; 表示順: string }[] {
-  return query(`select id, name, "rank" as r from mtb_tag_sales_analysis order by "rank", id`).map((x) => ({ id: String(x.id), 名称: String(x.name), 表示順: String(x.r) }));
-}
 
 defineSeed("S-M12-08-HEADERS-004", { needs: ["S-M12-08-ADM"] }, async ({ notes, seed }) => {
   const 今 = 売上分析タグの全件();
