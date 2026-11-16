@@ -29,6 +29,7 @@
 import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { rc, RUN_MARK } from "../lib/run_marker";
+import { registerRestore } from "../lib/shared_restore";
 import { reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
@@ -302,19 +303,34 @@ defineSeed("S-F02-01-CART-028", async (c) => {
   await カートを作る(c, "028", "送料無料確認会員", [{ 商品名: "送料無料商品-028", 商品コード: "CART-F0201-028-A", 価格: "10000", 在庫: 5, 数量: 1 }]);
 });
 
-// ---- 送料無料条件（共有の設定）。書き換えず、いまの値を読んで、シード表の前提（10,000円）と違えば止める ----
+// ---- 送料無料条件（共有の設定）。シード表どおり、いまの値を控えて10,000円にし、ケースの終わりに控えた値へ戻して確かめる ----
 defineSeed("S-F02-01-SHOP-CONFIG", async ({ browser, seed }) => {
-  const 値 = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+  const 読む = () => withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const shop = new ShopBasicPage(page);
     await shop.open();
     return shop.値("送料無料条件(金額)");
   });
-  const 数 = Number(値.replace(/[,，\s]/g, ""));
-  if (数 !== 10000) {
-    throw new Error(`${seed.シードID}: 本店の送料無料条件（金額）がいま「${値}」で、シード表の前提の10,000円と違う。共有の設定は書き換えないので止める`);
+  const 書く = (値: string, what: string) => withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const shop = new ShopBasicPage(page);
+    await shop.入れて保存する(what, async () => { await shop.入れる("送料無料条件(金額)", 値); });
+  });
+  const 元 = await 読む();
+  const 数 = Number(元.replace(/[,，\s]/g, ""));
+  if (数 === 10000) {
+    reportSeedIssue(seed.シードID, "シード作成時の問題（読み替え）: 送料無料条件（金額）は共有の設定。いまの値が10,000円だったので書き換えなかった");
+    return;
   }
-  reportSeedIssue(seed.シードID, "シード作成時の問題（読み替え）: 送料無料条件（金額）は共有の設定なので書き換えず、いまの値が10,000円であることを管理画面で確かめた（違えば止める）。戻す操作も行わない");
+  // 書き換える前に、元の値を控えて戻す処理を登録する（途中で落ちても、ケースの終わりに戻る）
+  registerRestore(
+    "本店の送料無料条件（金額）",
+    { 金額: 元 },
+    async () => { await 書く(元, "本店の送料無料条件（金額）を元の値へ戻す"); },
+    async () => (await 読む()) === 元,
+  );
+  await 書く("10000", "本店の送料無料条件（金額）を10,000円にする");
+  reportSeedIssue(seed.シードID, `シード作成時の問題（読み替え）: 送料無料条件（金額）は共有の設定。シード表どおり、いまの値「${元}」を控えて10,000円にした（ケースの終わりに控えた値へ戻して確かめる）`);
 });
 
 // ---- カード商品のカート（072・073）。カード指定のある商品をグッズ商品CSV＋カード指定で作る（F02-03 の部品） ----
