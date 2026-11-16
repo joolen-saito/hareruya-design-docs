@@ -175,7 +175,23 @@ export class BranchNavPage {
    */
   async カートのリンクを押して遷移する(): Promise<void> {
     await this.カートを開く();
-    await this.押して遷移する(this.カートのリンク());
+    // 2026-11-16 の IT-F02-03-030: 一覧が開くと、一覧の吹き出しがリンクの真ん中（枠の中心）に重なり「押す位置を一覧が受けている」と止まった。
+    // 人は、見えているカートのアイコンを押す。一覧が重なっていない、リンクの上の点（elementFromPoint がリンクかその中の要素になる点）を探して、そこを押す
+    await this.page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+    const 点 = await this.カートのリンク().evaluate((a) => {
+      const r = a.getBoundingClientRect();
+      for (let dy = 4; dy < r.height; dy += 4) {
+        for (const fx of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+          const x = r.left + r.width * fx, y = r.top + dy;
+          const el = document.elementFromPoint(x, y);
+          if (el && (el === a || a.contains(el))) return { x, y };
+        }
+      }
+      return null;
+    });
+    if (!点) throw new Error("カートのリンクの上に、カートの商品一覧が重ならずに押せる点が無い（一覧がリンクの全面に重なっている）");
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.page.mouse.click(点.x, 点.y)]);
+    await this.page.waitForLoadState("load");
   }
   /** 新しいタブで開くリンクを押し、開いたタブを返す */
   async 押して新しいタブを開く(l: Locator): Promise<Page> {
