@@ -61,6 +61,15 @@ export class DeckResultPage {
     }));
   }
 
+  /**
+   * 一覧の各行のアーキタイプ名を、省略せずに全文が画面に出るようにする（画面は長い名前を「…」で省く。文字は変えず、折り返して見せるだけ）。
+   * 読んだ全文（上から順）を返す
+   */
+  async アーキタイプの全文を出す(): Promise<string[]> {
+    await this.page.addStyleTag({ content: ".deckSearch-searchResult__item__deckName{white-space:normal !important;overflow:visible !important;text-overflow:clip !important;max-width:none !important;display:block !important;-webkit-line-clamp:unset !important;height:auto !important;max-height:none !important;word-break:break-all !important}" });
+    return this.一覧の項目.locator(".deckSearch-searchResult__item__deckName").evaluateAll((es) => es.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
+  }
+
   /** いま表示しているページのプレイヤー名（上から順） */
   async プレイヤー名(): Promise<string[]> { return (await this.行()).map((r) => r.プレイヤー); }
 

@@ -109,8 +109,10 @@ export async function デッキを登録する(page: Page, v: デッキ登録内
     await expect(m, "代表カード検索の画面").toBeVisible();
     await m.locator("#card_image_search_word").fill(v.代表カード検索語);
     await m.locator("#btn_search_card_image").click();
-    const 決定 = m.locator("button.select-card-image").first();
-    await expect(決定, `代表カード検索の結果に「${v.代表カード検索語}」が出る`).toBeVisible({ timeout: 30_000 });
+    await expect(m.locator("button.select-card-image").first(), `代表カード検索の結果に「${v.代表カード検索語}」が出る`).toBeVisible({ timeout: 30_000 });
+    // 部分一致で画像の無い同名系のカード（「稲妻ダミー / Lightning Bolt Dummy」など）が先頭に来るので、名前が一致するカードの行を選ぶ（無ければ先頭）
+    const 一致 = m.locator(`button.select-card-image[data-name="${v.代表カード検索語}"]`);
+    const 決定 = (await 一致.count()) > 0 ? 一致.first() : m.locator("button.select-card-image").first();
     await 決定.click();
     await expect(m).toBeHidden();
   }

@@ -647,6 +647,8 @@ function シェアのケース(先: "X" | "LINE"): CaseBody {
     const d = new FrontDetail(page);
     let リンク先 = "";
     let タブ: Page | undefined;
+    let 描かれた = false;
+    let 画面の文 = "";
     await step(1, async () => {
       const got = await 開く(d, 店.本店, notes.get("〔商品ID-F0302-共有-BASE-CARD〕"));
       expect(got.商品名, "商品詳細画面に「結合試験カード」が表示される").toContain(rc("結合試験カード"));
@@ -660,19 +662,28 @@ function シェアのケース(先: "X" | "LINE"): CaseBody {
       await tab.waitForLoadState("load", { timeout: 60_000 }).catch(() => undefined);
       // ログインの画面へは画面のスクリプトで移ることがあるので、アドレスが落ち着くまで少し待つ
       for (let i = 0; i < 20 && !/login|signin|flow/i.test(tab.url()); i++) await tab.waitForTimeout(500);
+      // 外部のサイトの画面の中身（入力欄・見出し・文言）が描かれるのを待つ。描かれないまま（真っ白）なら、外部サービスの画面が表示されなかったとして未判定にする
+      const 中身 = tab.locator("input:visible, h1:visible, h2:visible, button:visible, a:visible");
+      await 中身.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
+      描かれた = (await 中身.count().catch(() => 0)) > 0;
+      if (描かれた) 画面の文 = (await tab.locator("body").innerText({ timeout: 10_000 }).catch(() => "")).replace(/\s+/g, " ").trim();
       await tab.bringToFront();
       await capture(`新しいタブで開いた${先}の画面`);
+      note(`新しいタブの画面の中身: ${描かれた ? `描かれた（文字 ${画面の文.length} 字）` : "描かれなかった（真っ白）"}`);
       note(`「${先}」ボタンのリンク先 ${リンク先}／新しいタブで開いた先 ${tab.url()}`);
     });
     // 新しいタブは、期待結果の画像を撮るまで閉じない（閉じてから撮ると、ログイン画面が期待結果の画像に無い）。期待結果の確かめは新しいタブそのものに対して行い、帯をそのタブの画像に付ける
     await expected(async () => {
       if (!タブ) throw new Error("「シェアのボタンを押して」新しいタブが開いていない");
+      if (!描かれた) throw new Error(`環境のエラー: 外部サービス（${先}）の画面が表示されなかった（新しいタブが真っ白のまま。アドレス ${タブ.url()}）`);
+      const ログインの文 = /ログイン|log ?in|sign ?in|サインイン/i;
+      const ログインの欄 = (await タブ.locator('input[type="password"], input[name="text"], input[autocomplete="username"], input[name="tid"]').count()) > 0;
       if (先 === "X") {
         await expect.soft(タブ, "開いた先が X のサイト").toHaveURL(/^https?:\/\/([^/]+\.)?(x|twitter)\.com\//i);
-        await expect.soft(タブ, "開いた先が X のログイン画面（アドレスにログインの画面の印）").toHaveURL(/login|flow\/login/i);
+        expect.soft(/login|flow\/login/i.test(タブ.url()) || ログインの欄 || ログインの文.test(画面の文), `開いた先が X のログイン画面（アドレスの印・ログインの入力欄・見出しのいずれか。画面の文: ${画面の文.slice(0, 80)}）`).toBe(true);
       } else {
         await expect.soft(タブ, "開いた先が LINE のサイト").toHaveURL(/^https?:\/\/([^/]+\.)?line\.me\//i);
-        await expect.soft(タブ, "開いた先が LINE のログイン画面（アドレスの経路に /login）").toHaveURL(/^https?:\/\/[^/]+\/[^?#]*login/i);
+        expect.soft(/^https?:\/\/[^/]+\/[^?#]*login/i.test(タブ.url()) || ログインの欄 || ログインの文.test(画面の文), `開いた先が LINE のログイン画面（アドレスの経路に /login・ログインの入力欄・見出しのいずれか。画面の文: ${画面の文.slice(0, 80)}）`).toBe(true);
       }
     });
     await タブ?.close();

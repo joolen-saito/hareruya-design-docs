@@ -71,13 +71,13 @@ caseTest("IT-M16-07-004", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M16-07-007", async ({ page, step, expected }) => {
+caseTest("IT-M16-07-007", async ({ page, step, expected, capture }) => {
   await loginAdmin(page, M1607_ADMIN);
   const p = new BuyPriceEditPage(page);
   const id = await p.一覧の最初の行のID();
   let 更新前 = "", 更新後 = "";
   await step(1, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 更新前 = await p.買取価格(); });
-  await step(2, async () => { await p.入力する(別の値(更新前)); await p.戻るを押す(); });
+  await step(2, async () => { await p.入力する(別の値(更新前)); await capture("買取価格に別の値を入れた状態（戻る前）"); await p.戻るを押す(); });
   await step(3, async () => { await p.開く(id); 更新後 = await p.買取価格(); });
   note(行の注記 + "。" + 画面で確認の注記);
   await expected(async () => {
