@@ -225,9 +225,9 @@ async function グッズを作る(browser: Browser, seedId: string, 正本のコ
 defineSeed("S-F10-01-PRD-009", async ({ browser }) => { await グッズを作る(browser, "S-F10-01-PRD-009", "F1001-009-A", "結合商品F1001-009"); });
 defineSeed("S-F10-01-PRD-010", async ({ browser }) => { await グッズを作る(browser, "S-F10-01-PRD-010", "F1001-010-A", "結合商品F1001-010"); });
 
-defineSeed("S-F10-01-PRD-028", async ({ browser }) => { await グッズを作る(browser, "S-F10-01-PRD-028", "F1001-028-A", "結合商品F1001-028"); });
 /** 028: 会員の受注が1件（商品 F1001-028-A・数量1・新規受付）。管理画面に受注を新しく登録する画面は無いので、会員がフロントで1点注文して作る（受注登録の代わり） */
-defineSeed("S-F10-01-ORD-028", { needs: ["S-F10-01-MEM-028", "S-F10-01-PRD-028"] }, async ({ browser }) => {
+defineSeed("S-F10-01-ORD-028", { needs: ["S-F10-01-MEM-028"] }, async ({ browser }) => {
+  await グッズを作る(browser, "S-F10-01-ORD-028", "F1001-028-A", "結合商品F1001-028");
   const no = await 会員が注文する(browser, { メール: メールの値("S-F10-01-MEM-028"), パスワード: パスワードの値("S-F10-01-MEM-028") }, "S-F10-01-ORD-028", { 商品ID: 商品IDの値("F1001-028-A") });
   reportSeedIssue("S-F10-01-ORD-028", `管理画面に受注を登録する画面は無いので、会員 f1001-028（印つき）がフロントで商品 F1001-028-A を1点注文して作った（ご注文番号 ${no}）`);
 });
