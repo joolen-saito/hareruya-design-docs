@@ -139,6 +139,30 @@ export function 査定担当者を設定する(査定ID: string, 管理者名: s
   }), "査定担当者の設定");
 }
 
+/**
+ * 印つきの買取の査定IDの末尾の番号を、ほかの買取と重ならない番号（5000番台。アプリが振る番号はその日の申込件数＋1なので届かない）に付け替え、新しい査定IDを返す。
+ * 申込日時を DB で過去へ動かすと、その日の件数が減って、あとの申込に同じ査定IDが振られ、買取一覧の検索で別々の買取が同じ査定IDで並ぶ
+ * （2026-11-16 検証: M06-12・M06-02 が行を1つに絞れず止まった）。申込日時などを動かす前、申込の直後に呼ぶ。
+ */
+export function 査定IDを一意にする(査定ID: string): string {
+  const m = /^(\d{8}-\d+)-(\d+)$/.exec(査定ID);
+  if (!m) throw new Error(`査定IDの形が想定と違う（${査定ID}）`);
+  const id = 受注ID(査定ID);
+  for (let i = 0; i < 5; i++) {
+    const r = query(
+      `select coalesce(max(substring(assessment_id from '[0-9]+$')::int), 4999) as m from dtb_otc_buy_order
+        where assessment_id like $1 and substring(assessment_id from '[0-9]+$')::int >= 5000`, [`${m[1]}-%`]);
+    const 新 = `${m[1]}-${String(Number(r[0]?.m ?? 4999) + 1 + i).padStart(4, "0")}`;
+    一件(writeTestData({
+      理由: `買取 ${査定ID} の査定IDを、ほかの買取と重ならない ${新} に付け替える`,
+      sql: `update dtb_otc_buy_order set assessment_id = $2 where id = $1::int`,
+      params: [数字(id), 新], 対象の確かめ: 親の確かめ, 確かめのparams: [数字(id)], 印, 最大行数: 1,
+    }), "査定IDの付け替え");
+    if (query("select count(*) as n from dtb_otc_buy_order where assessment_id = $1", [新])[0].n === "1") return 新;
+  }
+  throw new Error(`査定ID ${査定ID} を重ならない番号に付け替えられない`);
+}
+
 /** 印つきの買取の査定申込日時と更新日時を設定する（日本時間 'YYYY-MM-DD HH:MM:SS'。指定したものだけ） */
 export function 申込日時と更新日時を設定する(査定ID: string, v: { 申込?: string; 更新?: string }): void {
   const id = 受注ID(査定ID);

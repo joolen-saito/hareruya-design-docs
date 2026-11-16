@@ -17,7 +17,7 @@ import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { 買取を整える } from "../db/m06_04_prep";
-import { 受注ID, 申込日時と更新日時を設定する } from "../db/m06_05";
+import { 受注ID, 査定IDを一意にする, 申込日時と更新日時を設定する } from "../db/m06_05";
 import { 事業者区分を設定する, 個別入力商品を数量で足す, 買取明細を数量で足す, 身分証を設定する } from "../db/m06_02";
 import { 支店URL } from "./m06-01";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
@@ -44,7 +44,8 @@ const 共通の注記 = [
 async function 買取群を作る(browser: Browser, 姓の元: string, 件数: number, 指定: (i: number) => 整え): Promise<string[]> {
   const 姓 = rc(姓の元);
   await 申込を行う(browser, 支店URL("A"), Array.from({ length: 件数 }, () => 申込者の(姓, rc(`${姓の元}太郎`), "カイトリシケン", "イチロウ")));
-  const ids = await 査定IDを読む(browser, 姓, 件数);
+  // 申込日時を過去へ動かすと、あとの申込に同じ査定IDが振られ、買取一覧で別々の買取が同じ査定IDで並ぶ。動かす前に、重ならない番号へ付け替える
+  const ids = (await 査定IDを読む(browser, 姓, 件数)).map((x) => 査定IDを一意にする(x));
   ids.forEach((id, i) => {
     const v = 指定(i);
     const 注文 = 受注ID(id);

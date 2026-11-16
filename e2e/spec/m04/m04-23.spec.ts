@@ -31,7 +31,7 @@ import {
   SplitJoinCsvKind, splitJoinCsvModal, SplitJoinCsvModal, splitJoinListRows, splitJoinListRowByName, SPLIT_JOIN_LIST_PATH,
 } from "../../pages/admin/m04_23_split_join_csv";
 import {
-  m0423Admin, m0423Case, M0423CaseData, m0423Master, M0423L_ADMIN, RD_APR, RD_OP, 一般三郎, 承認一郎, 承認次郎,
+  m0423Admin, m0423Case, M0423CaseData, m0423Master, M0423L_ADMIN, RD_APR, RD_OP, 一般三郎, 承認一郎, 承認次郎, 承認四郎,
   m0423QE074,
 } from "../../seeds/m04-23";
 import { FrontDetail, 店 } from "../../pages/front/f03_02_detail";
@@ -94,6 +94,9 @@ caseTest("IT-M04-23-004", async ({ page, step, expected }) => {
   await step(2, () => modal.chooseStore(m.A.店名));
   await step(3, async () => { depts = await modal.departmentChoices(); });
   await expected(async () => {
+    // 所属の選択欄の選択肢は、画面を撮っても開いた一覧が写らないので、選択肢を画面に並べて（値・選択は変えない）読んだ内容が画像に残るようにする
+    await modal.所属.evaluate((el) => { const s = el as HTMLSelectElement; s.setAttribute("size", String(Math.min(s.options.length, 20))); s.style.height = "auto"; });
+    note(`事前準備の「他店舗部」の所属には、試験店舗Bだけを編集できる承認者「${承認四郎}」（承認権限あり）を作って確かめた（店舗Aを選んだ承認通知先の所属に出ないこと）`);
     expect.soft(depts, `承認通知先（所属選択）に「${m.在庫部}」（在庫部）がある`).toContain(m.在庫部);
     expect.soft(depts, `承認通知先（所属選択）に「${m.承認部}」（承認部）がある`).toContain(m.承認部);
     expect.soft(depts.filter((d) => d === m.在庫部 || d === m.承認部), "在庫部・承認部の並びが所属のマスタの並び順の昇順").toEqual([m.在庫部, m.承認部]);
@@ -110,6 +113,8 @@ caseTest("IT-M04-23-005", async ({ page, step, expected }) => {
   await step(2, () => modal.chooseStore(m.A.店名));
   await step(3, async () => { names = (await modal.memberChoices()).map((o) => o.名前); });
   await expected(async () => {
+    // 承認通知先（メンバー選択）の候補の一覧を開いた状態にして、選択肢が画像に写るようにする（開く前は欄が空に見える）
+    await modal.memberListReopen();
     expect.soft(names, "承認通知先（メンバー選択）に承認一郎がある").toContain(承認一郎);
     expect.soft(names, "承認通知先（メンバー選択）に承認次郎がある").toContain(承認次郎);
     expect.soft(names.filter((n) => n === 承認一郎 || n === 承認次郎), "承認一郎・承認次郎が名前の昇順に並ぶ").toEqual([承認一郎, 承認次郎]);
@@ -227,7 +232,7 @@ const approverOf = (a: Approver, d: M0423CaseData) => (a === "case" ? d.approver
  * 1. モーダルを開く／2. 店舗・在庫区分・承認通知先・ファイルを指定／3. 「登録」／4. DB確認（あれば）の形のケース。
  * DB確認の無いケースの期待結果は、在庫分割結合検索/一覧へ遷移すること。
  */
-function standard(kind: SplitJoinCsvKind, caseNo: string, zone: Zone, approver: Approver, db?: DbCheck, 拒まれる = false): CaseBody {
+function standard(kind: SplitJoinCsvKind, caseNo: string, zone: Zone, approver: Approver, db?: DbCheck, 拒まれる = false, 一覧で確かめる?: { 元: string; ステータス: string }): CaseBody {
   return async ({ page, step, expected }) => {
     await loginAdmin(page, m0423Admin());
     const d = m0423Case(caseNo);
@@ -237,8 +242,24 @@ function standard(kind: SplitJoinCsvKind, caseNo: string, zone: Zone, approver: 
     await step(2, () => fill(modal, d, { zone, approver: approverOf(approver, d) }));
     await step(3, async () => { r = await register(page, modal); });
     let obs: Obs[] = [];
-    if (db) await step(4, async () => { obs = db(d); });
+    if (db) await step(4, async () => {
+      obs = db(d);
+      // DBの確認方法（何を・どの条件で参照したか）と読んだ値を、実行の記録に残す（画面は一覧のままで、値の出どころが読めないため）
+      note(`DBの参照（${d.store.店名}・商品コードで在庫分割結合を引いた）: ${obs.map((o) => `${o.何}＝${JSON.stringify(o.実際)}`).join(" ／ ")}`);
+    });
     await expected(async () => {
+      if (一覧で確かめる) {
+        // 登録したデータのステータスは、一覧を店舗で検索して、その行のステータス欄で確かめる（赤枠が検索条件の文字に付かないように）
+        const e = 商品コードに関わる在庫分割結合(d.code(一覧で確かめる.元), d.store.id, kind === SPLIT ? "在庫分割" : "在庫結合").find((x) => x.商品コード === d.code(一覧で確かめる!.元));
+        if (e) {
+          await searchSplitJoinByStore(page, d.store.店名);
+          const 行 = page.locator("#stock_split_join_list tbody tr").filter({ has: page.locator("td:first-child a", { hasText: new RegExp(`^\\s*${e.ID}\\s*$`) }) }).first();
+          note(`登録したデータ（在庫分割結合ID ${e.ID}）の行を、一覧を店舗「${d.store.店名}」で検索して読んだ`);
+          await expect.soft(行.locator("td").nth(8), `一覧の登録した行（ID ${e.ID}）のステータス`).toHaveText(一覧で確かめる.ステータス);
+        } else {
+          expect.soft(e, "登録したデータ（在庫分割結合）が1件ある").toBeDefined();
+        }
+      }
       if (拒まれる) obs = [...受け付けられなかった(r), ...obs];
       if (!db) obs = [...await listObs(page, "「登録」のあと"), ...受け付けられた(r)];
       for (const o of obs) expect.soft(o.実際, o.何).toEqual(o.期待);
@@ -268,10 +289,10 @@ caseTest("IT-M04-23-009", otherStore(SPLIT, "009", "master", none("在庫分割"
 caseTest("IT-M04-23-010", otherStore(JOIN, "010", undefined, none("在庫結合", "420001", "420002")));
 
 // ---- 正常な分割・結合 ----
-caseTest("IT-M04-23-013", standard(SPLIT, "013", "EC-CUBE", "case", one("在庫分割", "410001", { 明細: [["410002", 10]], ステータス: "分割承認待ち" })));
+caseTest("IT-M04-23-013", standard(SPLIT, "013", "EC-CUBE", "case", one("在庫分割", "410001", { 明細: [["410002", 10]], ステータス: "分割承認待ち" }), false, { 元: "410001", ステータス: "分割承認待ち" }));
 caseTest("IT-M04-23-014", standard(SPLIT, "014", "EC-CUBE", "case", stocks(["410001", "EC-CUBE", 90])));
 caseTest("IT-M04-23-015", standard(SPLIT, "015", "EC-CUBE", "case"));
-caseTest("IT-M04-23-017", standard(JOIN, "017", "EC-CUBE", undefined, one("在庫結合", "420001", { 明細: [["420002", 10]], ステータス: "結合元登録" })));
+caseTest("IT-M04-23-017", standard(JOIN, "017", "EC-CUBE", undefined, one("在庫結合", "420001", { 明細: [["420002", 10]], ステータス: "結合元登録" }), false, { 元: "420001", ステータス: "結合元登録" }));
 caseTest("IT-M04-23-018", standard(JOIN, "018", "EC-CUBE", undefined, stocks(["420002", "スマレジ", 90])));
 caseTest("IT-M04-23-019", standard(JOIN, "019", "EC-CUBE", undefined));
 

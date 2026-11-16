@@ -322,6 +322,8 @@ caseTest("IT-M07-01-056", async (ctx) => {
       await expect.soft(枠(ctx, i, "販売価格"), `CSVの${i + 1}行目（${名[i]}）の販売価格`).toHaveText(金額表示(e.販売価格));
       await expect.soft(枠(ctx, i, "買取価格"), `CSVの${i + 1}行目（${名[i]}）の買取価格`).toHaveText(金額表示(e.買取価格));
       await expect.soft(枠(ctx, i, "状態"), `CSVの${i + 1}行目（${名[i]}）の状態`).toHaveText(e.状態);
+      // 1〜3行目の商品はグッズ商品CSV登録で作った日本語の規格（言語ID 1）。4行目（個別入力商品）の言語IDは下で確かめる
+      if (i < 3) await expect.soft(枠(ctx, i, "言語ID"), `CSVの${i + 1}行目（${名[i]}）の言語ID（日本語の規格）`).toHaveText("1");
     }
     await expect.soft(CSVの枠の列(ctx.page, 0, "商品名").filter({ hasText: new RegExp(`^${正規(c["売却しない"])}$`) }), "売却しない通常明細の行（出力されない）").toHaveCount(0);
     await expect.soft(枠(ctx, 3, "言語ID"), "個別入力商品の言語ID").toHaveText("1");

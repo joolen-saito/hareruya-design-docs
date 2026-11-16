@@ -13,7 +13,7 @@ import { BuyEditPage, BuyListPage } from "../../pages/admin/m07_buy";
 import { NetHistoryPage } from "../../pages/front/m07_03_history";
 import { ログインする } from "../../pages/front/m07_net_buy";
 import { M0703_ADMIN, QG会員, 品名 } from "../../seeds/m07-03";
-import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
+import { scene, 別のブラウザの画面を印つきで撮る, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 
 /** ブラウザA（会員）の画面を、その手順（または期待結果）の画像として撮る。自動のキャプチャはブラウザB（ケースの画面）しか撮らないため */
 const Aを撮る = (A: Page, n: number | "期待結果", 何: string): Promise<void> =>
@@ -173,7 +173,9 @@ caseTest("IT-M07-03-142", async ({ page, browser, notes, step, expected }) => {
     await step(4, async () => { await 編集!.一括売却登録する("OK"); });
     await step(5, async () => { await h.一覧を開く(); 後 = (await h.箱の文(番号)).全文; await Aを撮る(A.page, 5, "買取履歴一覧"); });
     await expected(async () => {
-      await Aを撮る(A.page, "期待結果", "買取履歴一覧");
+      // 期待結果の画像は、確かめた「買取依頼内容」の欄に赤枠を付けて撮る（手順5のあとの画面＝「ほか2件」）
+      await expect.soft(h.依頼内容の欄(番号), "手順5の買取依頼内容の欄（ほか2件）").toContainText("ほか2件");
+      await 別のブラウザの画面を印つきで撮る(A.page, scene.expectedLabel("ブラウザA（会員）の買取履歴一覧"));
       expect.soft(前, "手順2の買取依頼内容に代表商品QG0703-006-C").toContain(品名("006", "C"));
       expect.soft(前, "手順2の買取依頼内容の「ほか1件」").toContain("ほか1件");
       expect.soft(後, "手順5の買取依頼内容に代表商品QG0703-006-C").toContain(品名("006", "C"));
