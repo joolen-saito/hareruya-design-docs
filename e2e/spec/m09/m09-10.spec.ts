@@ -286,6 +286,9 @@ caseTest("IT-M09-10-029", async ({ page, notes, step, expected }) => {
   });
 });
 
+/** アプリの公開ファイル用ベースURL（CLOUD_FRONT_BASE_URL）のホスト。既定はアプリの設定ファイルの開発環境用の値。環境で変えているときは E2E_CLOUD_FRONT_BASE_URL で与える */
+const 公開ファイルのホスト = new URL(process.env.E2E_CLOUD_FRONT_BASE_URL ?? "https://d1ah2rjmbug1jc.cloudfront.net/").host;
+
 caseTest("IT-M09-10-031", async ({ page, step, expected }) => {
   await loginAdmin(page, M0910_ADMIN);
   const p = new 支店トップページ管理(page);
@@ -301,11 +304,11 @@ caseTest("IT-M09-10-031", async ({ page, step, expected }) => {
     バナーURL = await top.バナー画像のURL();
   });
   await expected(async () => {
-    expect.soft(/^https?:\/\//.test(バナーURL), "バナー画像のURLが外部の保管場所（S3）のホストを指す").toBe(true);
-    expect.soft(new URL(バナーURL, "http://x").pathname.includes(`/banner/top/${url}/`), `バナー画像のURLのパスに「/banner/top/${url}/」が含まれる（${バナーURL}）`).toBe(true);
+    expect.soft(new URL(バナーURL, "http://x").host, `バナー画像のURLのホストが、アプリの公開ファイル用ベースURL（CLOUD_FRONT_BASE_URL）のホストと同じ（${バナーURL}）`).toBe(公開ファイルのホスト);
+    expect.soft(new URL(バナーURL, "http://x").pathname.startsWith(`/banner/top/${url}/`), `バナー画像のURLのパスが「/banner/top/${url}/」から始まる（${バナーURL}）`).toBe(true);
   });
   省略名の代え("S-M09-10-LOCAL-031", "tc-031");
-  note("画像のURLは「S3のホスト/保管の入れ物の名前/banner/top/<省略名>/…」の形。ホストのあとの最初の区切りが保管の入れ物の名前なので、パスの中に「/banner/top/<省略名>/」があることを確かめた");
+  note("画像のURLは「公開ファイル用ベースURL（CloudFront）/banner/top/<省略名>/…」の形。ホストがアプリの設定（CLOUD_FRONT_BASE_URL。開発環境の既定値）と同じことと、パスが「/banner/top/<省略名>/」から始まることを確かめた");
 });
 
 caseTest("IT-M09-10-033", async ({ page, step, expected }) => {
@@ -477,6 +480,7 @@ caseTest("IT-M09-10-047", async ({ page, step, expected }) => {
   const p = new 支店トップページ管理(page);
   let 選択 = "";
   await step(1, async () => { await p.開く(); 選択 = await p.選択中の支店(); });
+  note("正本の「コンテンツ管理から開く」は、支店トップページ管理画面のアドレスを直接開いて行った（メニューを辿る操作はしていない。開いた画面は同じ）");
   await expected(async () => {
     expect.soft(選択, "支店の選択（支店の選択操作はしない）").toBe(支店共通);
   });
@@ -639,7 +643,8 @@ caseTest("IT-M09-10-050", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(中身 !== null && 中身.equals(新バナー画像()), "支店トップページのバナー画像の絵柄が、選んだ m0910-new-banner.png と同じ").toBe(true);
-    expect.soft(new URL(バナーURL, "http://x").pathname.includes(`/banner/top/${url}/`), `バナー画像のURLのパスに「/banner/top/${url}/」が含まれる（${バナーURL}）`).toBe(true);
+    expect.soft(new URL(バナーURL, "http://x").host, `バナー画像のURLのホストが、アプリの公開ファイル用ベースURL（CLOUD_FRONT_BASE_URL）のホストと同じ（${バナーURL}）`).toBe(公開ファイルのホスト);
+    expect.soft(new URL(バナーURL, "http://x").pathname.startsWith(`/banner/top/${url}/`), `バナー画像のURLのパスが「/banner/top/${url}/」から始まる（${バナーURL}）`).toBe(true);
   });
   省略名の代え("S-M09-10-DP-NOBANNER-050", "m0910-050-r");
   note("バナー画像未設定の状態は、画面では作れないため、E2E の店舗のバナー画像をDBで空にして作った（seeds/m09-10.ts）");
