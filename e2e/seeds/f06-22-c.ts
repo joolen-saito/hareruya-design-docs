@@ -25,7 +25,12 @@ import { defineSeed } from "./current_seed";
 import { mailOf } from "./f06-22-b";
 import { 店舗 } from "./f06-22";
 import { rc } from "../lib/run_marker";
-import { 会員の選手ID, 事前予約期間の終了, 事前予約期間の終了を書く } from "../db/f06_22_c";
+import { 会員のメールアドレスを書く, 会員の選手ID, 事前予約期間の終了, 事前予約期間の終了を書く, メールの会員 } from "../db/f06_22_c";
+import { 件名の全行 } from "../db/f06_22";
+import { 件名を消す, 件名を足す, 件名の表を読む } from "../pages/admin/f06_22_subjects";
+import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
+import { M08CustomerListPage } from "../pages/admin/m08_customer_list";
+import { 本会員を作る, markedMail } from "./f06-member";
 import { F0622_ADMIN, 試験管理者を用意する } from "../pages/admin/f06_22_setup";
 import { openEventCreate, registerEvent } from "../pages/admin/event";
 import { registerSchedule } from "../pages/admin/schedule";
@@ -123,4 +128,82 @@ defineSeed("S-F06-22-ENTRY", { needs: ["S-F06-22-MEMBER-A", "S-F06-22-EVENT"] },
   notes.set("〔プレイヤーID-F0622-共有〕", 選手ID);
   notes.set("〔申込ID-F0622-共有〕", 申込ID);
   reportSeedIssue(seed.シードID, `F06-22 の試験管理者で、イベント新規申込登録画面のプレイヤー検索で「晴屋」を検索し、会員A の選手（ID ${選手ID}。DB の参照で会員Aのメールアドレスから引いた）の行を選んで、申込状況を初期値のまま登録した（申込ID ${申込ID}）`);
+});
+
+// ---- 040: 同じメールアドレスの会員3件（S-F06-22-CUSTOMER-MATCH） ----
+/** 3件の会員が持つメールアドレスの前半（シード表の match-f0622。実行の印を付ける） */
+export const 一致のメール前半 = "match-f0622";
+export const 一致のメール = (): string => mailOf(一致のメール前半);
+defineSeed("S-F06-22-CONTACT-040", async () => {
+  if (!available) { reportSeedIssue("S-F06-22-CONTACT-040", "この環境はDB確認ができないため、開始時の一致するお問い合わせが0件であることを確かめていない"); return; }
+  const n = お問い合わせ(一致のメール()).length;
+  if (n !== 0) throw new Error(`メールアドレス ${一致のメール()} のお問い合わせが開始時に ${n} 件ある`);
+});
+defineSeed("S-F06-22-CUSTOMER-MATCH", async ({ browser, notes, seed }) => {
+  const seedId = seed.シードID;
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const 共通 = { セイ: "イッチ", メイ: "カイイン", パスワード: "Passw0rd!F0622M" };
+  // 仮の別々のメールアドレスで3人を登録する（フロントの新規会員登録は同じメールアドレスの2人目を受け付けない）
+  const 仮 = { 前半: "match-f0622-provisional", 名: "仮会員" }, 本 = { 前半: "match-f0622-regular", 名: "本会員" }, 削 = { 前半: "match-f0622-deleted", 名: "削除会員" };
+  const 作る = (m: { 前半: string; 名: string }) => 本会員を作る(browser, { 姓: "一致", 名: m.名, ...共通, 前半: m.前半 });
+  const 仮ID = await 作る(仮);
+  const 本ID = await 作る(本);
+  const 削ID = await 作る(削);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    // 一致仮会員: 会員ステータスを「仮会員」にする（仮会員機能の共有の設定を書き換えないため。F10-01 と同じ）
+    const ed = new M08CustomerEditPage(page);
+    if ((await ed.open(仮ID)) !== 200) throw new Error(`${seedId}: 会員ID ${仮ID} の会員登録/編集画面を開けない`);
+    await ed.選ぶ("status", "仮会員");
+    await ed.登録する();
+    const err = await ed.エラー文();
+    if (err.length) throw new Error(`${seedId}: 会員ステータスを仮会員にして保存できない: ${err.join(" / ")}`);
+    // 一致削除会員: 会員一覧の「削除」で削除する
+    const list = new M08CustomerListPage(page);
+    await list.open();
+    await list.searchMulti(markedMail(削.前半));
+    await list.削除リンクを押す(削ID);
+    await list.確認モーダルで削除する(削ID);
+  });
+  // 3人のメールアドレスを、印つきの同じメールアドレスにそろえる（画面では同じメールアドレスの会員を作れないので、E2E の会員の行だけ DB で書く）
+  const 同じ = 一致のメール();
+  会員のメールアドレスを書く(`${seedId}: 一致仮会員のメールアドレス`, 仮ID, markedMail(仮.前半), 同じ);
+  会員のメールアドレスを書く(`${seedId}: 一致本会員のメールアドレス`, 本ID, markedMail(本.前半), 同じ);
+  会員のメールアドレスを書く(`${seedId}: 一致削除会員のメールアドレス`, 削ID, markedMail(削.前半), 同じ);
+  const 行 = メールの会員(同じ);
+  if (行.length !== 3 || 行.filter((r) => r.削除済み).length !== 1) throw new Error(`${seedId}: 同じメールアドレスの会員が ${行.length} 件・うち削除済み ${行.filter((r) => r.削除済み).length} 件（3件・削除済み1件のはず）`);
+  notes.set("〔会員ID-F0622-共有C〕", 本ID);
+  notes.set("〔会員ID-F0622-共有D〕", 仮ID);
+  notes.set("〔会員ID-F0622-共有E〕", 削ID);
+  issue(`シード表は①〜③で別々に登録するとするが、画面は同じメールアドレスの会員を2人目から受け付けないので、まず別々の印つきメールアドレスで3人（姓「一致」・名は仮会員・本会員・削除会員）を本会員として登録し、一致仮会員は管理画面で会員ステータスを「仮会員」にして、一致削除会員は会員一覧の「削除」で削除し、最後に3人のメールアドレスを DB で印つきの同じメールアドレス ${同じ} に書いた（E2E の会員の行だけ）。会員ID: 一致本会員 ${本ID}・一致仮会員 ${仮ID}・一致削除会員 ${削ID}`);
+});
+
+// ---- 059: 店舗選択ありで受付アドレス空の件名（S-F06-22-CBSUBJ-059）・出力領域（S-F06-22-CBCONTACT-059） ----
+export const 件名059 = rc("F0622-CB059-店舗問い合わせ");
+export const 件名059英 = rc("F0622-CB059-ShopInquiry");
+export const 入力メール059前半 = "cbf0622-059";
+defineSeed("S-F06-22-CBCONTACT-059", async () => {
+  if (!available) { reportSeedIssue("S-F06-22-CBCONTACT-059", "この環境はDB確認ができないため、開始時の一致するお問い合わせが0件であることを確かめていない"); return; }
+  const n = お問い合わせ(mailOf(入力メール059前半)).length;
+  if (n !== 0) throw new Error(`メールアドレス ${mailOf(入力メール059前半)} のお問い合わせが開始時に ${n} 件ある`);
+});
+defineSeed("S-F06-22-CBSUBJ-059", async ({ browser, seed }) => {
+  const seedId = seed.シードID;
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const いま = await 件名の表を読む(page);
+    if (Object.values(いま).some((v) => v.subject === 件名059)) throw new Error(`${seedId}: 件名「${件名059}」が前からある`);
+    const 並び = String(Math.max(0, ...Object.values(いま).map((v) => Number(v.sort_no) || 0)) + 1);
+    // 書き換える前に戻し方を登録する（足した行を全項目を空にして消し、画面とDBで無くなったことを確かめる）
+    registerRestore(`お問い合わせ件名のマスタに足した件名「${件名059}」`, { 足した件名: 件名059 },
+      async () => { await withAdminSession(browser, SETUP_ADMIN, (pg) => 件名を消す(pg, 件名059)); },
+      async () => withAdminSession(browser, SETUP_ADMIN, async (pg) => {
+        const t = await 件名の表を読む(pg);
+        if (Object.values(t).some((v) => v.subject === 件名059)) return false;
+        return !available || !件名の全行().some((r) => r.件名 === 件名059);
+      }));
+    await 件名を足す(page, { subject: 件名059, subject_en: 件名059英, email: "", shop_flg: "1", attached_info_name: "", sort_no: 並び });
+    if (available && !件名の全行().some((r) => r.件名 === 件名059 && r.店舗選択あり && r.受付アドレス === "")) throw new Error(`${seedId}: 足した件名がDBで「店舗選択あり・受付アドレス空」になっていない`);
+    reportSeedIssue(seedId, `お問い合わせ件名のマスタの末尾の新規入力行に、件名（日本語）「${件名059}」・件名（英語）「${件名059英}」（実行の印つき）・受付アドレス空・店舗別問い合わせ=1・付帯情報名は空・並び順 ${並び} を入れて登録した（シード表の並び順9は、手元の環境の並び順の続きにした）。既存の件名の行は変えていない。ケースの終わりに足した行を消して確かめる`);
+  });
 });

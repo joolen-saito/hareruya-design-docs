@@ -26,3 +26,16 @@ export function 会員の選手ID(メール: string): string {
   if (r.length !== 1) throw new Error(`会員 ${メール} の選手が ${r.length} 件（1件のはず）`);
   return String(r[0].id);
 }
+
+/** 会員の持ち主の確かめ（メールアドレスが一致する会員。E2E が作った印つきのメールアドレスで引く） */
+const 会員の持ち主 = (メール: string) => ({ sql: "select id from dtb_customer where email = $1", params: [メール] });
+
+/** 画面で作った印つきの会員（元のメールアドレス）の登録メールアドレスを、印つきの別のメールアドレスにそろえる（同じメールアドレスの会員を複数作るため） */
+export function 会員のメールアドレスを書く(what: string, 会員ID: string, 元のメール: string, 新しいメール: string): void {
+  updateOwnRows(what, { table: "dtb_customer", key: "id", ids: [会員ID], set: { email: 新しいメール }, owner: 会員の持ち主(元のメール) });
+}
+
+/** メールアドレスが一致する会員の、会員IDとステータス（会員ID順。削除済みは del 欄で分かる） */
+export function メールの会員(メール: string): { 会員ID: string; 削除済み: boolean }[] {
+  return query(`select id::text as id, (del_flg = 1) as d from dtb_customer where email = $1 order by id`, [メール]).map((r) => ({ 会員ID: String(r.id), 削除済み: String(r.d) === "true" }));
+}

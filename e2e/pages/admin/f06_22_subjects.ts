@@ -49,3 +49,24 @@ export async function 件名を書き換える(page: Page, 変更: Record<string
   await page.waitForLoadState("load");
   await expectSaved(page, "お問い合わせ件名のマスタの登録");
 }
+
+/** 末尾の新規入力行に件名を1つ足して登録する（既存の行は変えない）。値は 件名の値 の項目名で渡す */
+export async function 件名を足す(page: Page, 値: Partial<件名の値>): Promise<void> {
+  const m = await 件名の画面を開く(page);
+  await m.行に入れる("new", 値 as Record<string, string>);
+  const r = await m.登録して結果を読む();
+  if (r.エラー.length) throw new Error(`お問い合わせ件名のマスタに件名を足せない: ${r.エラー.join(" / ")}`);
+  if (!r.成功.length) throw new Error(`お問い合わせ件名のマスタに件名を足した登録が成功の表示にならない（応答 ${r.状態}）`);
+}
+
+/** 日本語名称が名前の行（1件のはず）を、全項目を空にして登録することで消す（無ければ何もしない） */
+export async function 件名を消す(page: Page, 名前: string): Promise<void> {
+  const m = await 件名の画面を開く(page);
+  const いま = await 件名の表を読む(page);
+  const ids = Object.entries(いま).filter(([, v]) => v.subject === 名前).map(([id]) => id);
+  if (ids.length === 0) return;
+  if (ids.length > 1) throw new Error(`お問い合わせ件名のマスタに名称「${名前}」の行が ${ids.length} 件ある（1件のはず）`);
+  await m.行を空にする(Number(ids[0]));
+  const r = await m.登録して結果を読む();
+  if (r.エラー.length) throw new Error(`お問い合わせ件名のマスタから「${名前}」を消せない: ${r.エラー.join(" / ")}`);
+}
