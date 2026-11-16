@@ -259,6 +259,9 @@ defineMemberSeed("S-M13-12-REGISTERED-013", "013", "m1312-registered-013", { 申
 defineMemberSeed("S-M13-12-REGISTERED-024", "024", "m1312-registered-024", { 申込する: true });
 defineMemberSeed("S-M13-12-REGISTERED-025", "025", "m1312-registered-025", { 申込する: true });
 defineMemberSeed("S-M13-12-PLAYER-034", "034", "m1312-034-player", { 申込する: false, MTG: { 姓: "M1312-034-Yamada", 名: "M1312-034-Taro" } });
+// 2026-11-16 追加: NORESULT-011 は、ほかのデータから検索語を取り除く作業（DB）はせず、印つきのイベント・日程・会員・プレイヤーを画面で作る。
+// 「存在しない検索語ZZZ」が既存データに無いことは、ケースの検索で該当なしになることそのもので見る（取り除く作業はしない）
+defineMemberSeed("S-M13-12-NORESULT-011", "011", "m1312-player-011", { 申込する: false });
 
 /** 012 の検索語（プレイヤー名「ページ対象選手01〜11」。印は検索語の側に付ける） */
 export const ページ対象の検索語 = () => rc("ページ対象");
