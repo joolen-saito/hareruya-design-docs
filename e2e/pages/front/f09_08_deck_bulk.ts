@@ -34,8 +34,8 @@ export class DeckBulkPage {
   get 誤りの欄(): Locator { return this.page.locator("#error_field ul li"); }
 
   /** 日本語表示のデッキ一括購入画面を開く（デッキIDを省くと識別子なし）。画面のスクリプトの読み込みまで待つ */
-  async 開く(デッキID?: string): Promise<Response | null> {
-    const path = デッキID === undefined ? "/ja/deck/bulk" : `/ja/deck/bulk/${デッキID}`;
+  async 開く(デッキID?: string, クエリ = ""): Promise<Response | null> {
+    const path = (デッキID === undefined ? "/ja/deck/bulk" : `/ja/deck/bulk/${デッキID}`) + (クエリ ? `?${クエリ}` : "");
     const res = await this.page.goto(`${BASE_URL}${path}`, { waitUntil: "load", timeout: 60_000 });
     await expect(this.カードリスト欄, "デッキ一括購入画面のカードリスト欄").toBeVisible();
     return res;

@@ -56,6 +56,7 @@ import { デッキ名で検索する, デッキ編集画面 } from "../pages/adm
 import { ensureMember } from "../pages/admin/member";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
 import { DeckBulkPage } from "../pages/front/f09_08_deck_bulk";
+import { デッキがあるか, 会員からプレイヤーを外す, 限定公開の値を書く } from "../db/f09_08_x";
 import { 在庫の計画, 言語 } from "./f09-08-data";
 
 /** 全会員の共通パスワード（S-F09-08-COMMON） */
@@ -332,10 +333,14 @@ defineStockSeed("S-F09-08-CBSTOCK-095");
 // デッキ（表示判定用）
 // ---------------------------------------------------------------------------
 
-type 会員の定め = { 名: "所有者" | "他者"; メール: string; 会員: string; プレイヤー: string };
+type 会員の定め = { 名: "所有者" | "他者" | "無プレイヤー" | "会員"; メール: string; 会員: string; プレイヤー: string;
+  /** 会員登録と同時に作られるプレイヤーを、DB でこの会員から外す（プレイヤーを持たない会員） */
+  プレイヤーなし?: boolean };
 type カードの定め = { 英: string; 日: string; 枚: number; 呼び名: string };
 type デッキの定め = {
-  番号: string; 表示: "公開" | "非公開"; リスト非公開: boolean;
+  番号: string; 表示: "公開" | "非公開" | "限定公開"; リスト非公開: boolean;
+  /** 限定公開用の値（DB で書く） */
+  限定公開の値?: string;
   カード: カードの定め[];
   /** 所有者（先頭）と他者。省略は所有者なし */
   会員?: 会員の定め[];
@@ -353,6 +358,10 @@ async function 会員を作る(browser: Browser, seedId: string, 番号: string,
   const id = await 管理画面(browser, SETUP_ADMIN, async (page) => { await searchCustomer(page, メール); return resultCustomerId(page, メール); });
   if (!id) throw new Error(`${seedId}: 管理画面の会員一覧に、メールアドレス ${メール} の会員が1件出ない`);
   notes.set(m.会員, id);
+  if (m.プレイヤーなし) {
+    会員からプレイヤーを外す(seedId, メール);
+    reportSeedIssue(seedId, `会員 ${メール} の、会員登録と同時に作られたプレイヤーを DB でこの会員から外した（シード表のとおり。E2E の会員の行だけ）`);
+  }
 }
 
 function defineDeckSeed(seedId: string, d: デッキの定め): void {
@@ -368,7 +377,7 @@ function defineDeckSeed(seedId: string, d: デッキの定め): void {
         notes.set(k.呼び名, await カードを登録する(page, { カード名日: 印つき(k.日), カード名英: 英, 点数で見たマナ: "0", 詳細: false }, `${seedId}: カード「${英}」`, issue));
       }
       選択肢の控え ??= await 既存のフォーマットとアーキタイプ(page);
-      const 他 = (d.会員 ?? []).filter((m) => m.名 === "他者");
+      const 他 = (d.会員 ?? []).filter((m) => m.名 === "他者" && !m.プレイヤーなし);
       for (const m of 他) {
         await page.goto(adminUrlOf("/deck/new"));
         await new デッキ編集画面(page).読み込みを待つ();
@@ -395,6 +404,10 @@ function defineDeckSeed(seedId: string, d: デッキの定め): void {
       const shown = await l.表示されたID();
       if (!shown.includes(id)) throw new Error(`${seedId}: デッキ一覧でデッキ名「${デッキ名}」を検索しても、登録したデッキ（ID ${id}）が出ない（${shown.join("、")}）`);
       notes.set(`〔デッキID-F0908-${d.番号}〕`, id);
+      if (d.限定公開の値) {
+        限定公開の値を書く(seedId, id, デッキ名, d.限定公開の値);
+        issue(`限定公開用の値「${d.限定公開の値}」は、デッキ編集画面に欄が無いので DB で書いた（E2E のデッキの行だけ）`);
+      }
       issue(`フォーマット「${選択肢の控え.フォーマット}」・アーキタイプ「${選択肢の控え.アーキタイプ}」を選んだ（既存の選択肢から任意のもの）`);
     });
   });
@@ -433,4 +446,19 @@ defineSeed("S-F09-08-NODECK-002", async ({ browser }) => {
     if ((await デッキIDで検索する(page, id)).includes(id)) throw new Error(`${seedId}: デッキID ${id} のデッキが残っている`);
   });
   reportSeedIssue(seedId, `デッキ一覧でデッキID ${id} を検索し、0件であることを確かめた`);
+});
+
+
+// ---- 2026-11-16 追加（008・009・068・070） ----
+defineDeckSeed("S-F09-08-DECK-008", { 番号: "008", 表示: "限定公開", リスト非公開: false, カード: 一枚("008"), 会員: [所有者("008")], 限定公開の値: "F0908-008-TKN" });
+defineDeckSeed("S-F09-08-DECK-009", { 番号: "009", 表示: "限定公開", リスト非公開: false, カード: 一枚("009"), 会員: [所有者("009")], 限定公開の値: "F0908-009-TKN" });
+defineDeckSeed("S-F09-08-DPDECK-070", {
+  番号: "070", 表示: "非公開", リスト非公開: false, カード: 一枚("070"),
+  会員: [所有者("070", "A"), { 名: "無プレイヤー", メール: "f0908-070-b@example.test", 会員: "〔会員ID-F0908-070B〕", プレイヤー: "", プレイヤーなし: true }],
+});
+defineSeed("S-F09-08-NOPLAYER-068", async ({ browser, notes }) => {
+  const seedId = "S-F09-08-NOPLAYER-068";
+  await 会員を作る(browser, seedId, "068", { 名: "会員", メール: "f0908-068@example.test", 会員: "〔会員ID-F0908-068〕", プレイヤー: "", プレイヤーなし: true }, notes);
+  if (デッキがあるか("9080068")) throw new Error(`${seedId}: デッキID 9080068 のデッキがある（シード表は削除するとするが、ほかの方のデッキの恐れがあるので消さずに止める）`);
+  reportSeedIssue(seedId, "デッキID 9080068 のデッキが無いことを DB の参照で確かめた（削除はしない）");
 });
