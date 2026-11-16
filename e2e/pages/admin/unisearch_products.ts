@@ -151,6 +151,9 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
     if (card) {
       await assignCardOnProductEdit(page, { productId: 商品ID, cardNameJp: card.カード名, cardDetailId: card.詳細ID, productNameJp: d.商品名, productNameEn: d.商品名 }, (m) => issue(`${w}: ${m}`));
     }
+    // 規格の一覧は商品登録編集画面から「規格設定」で開く。カードを指定しない商品は、いま商品マスターの一覧にいるので、先に編集画面を開く
+    await page.goto(adminUrl(`/product/product/${商品ID}/edit`));
+    await page.waitForLoadState("load");
     const rows = await classRowsFromProductEdit(page, 商品ID);
     if (rows.length !== 1) throw new Error(`${w}: 取込直後の商品規格が1件でない: ${JSON.stringify(rows)}`);
     let 規格ID = rows[0].商品規格ID;
