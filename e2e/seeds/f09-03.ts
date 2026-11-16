@@ -238,8 +238,10 @@ defineSeed("S-F09-03-ITEMS-019", async ({ browser, notes }) => {
       const パス = await ファイルを上げる(page, 画像(`${n(a)}.jpg`), `${seedId}: 画像ファイル ${n(a)}.jpg`, issue);
       const url = new URL(パス, BASE_URL).href;
       if (url.length > 128) throw new Error(`${seedId}: 画像のURLが128文字を超える（${url.length}文字: ${url}）`);
-      const res = await page.request.get(url);
-      if (res.status() !== 200) throw new Error(`${seedId}: 上げた画像 ${url} を開くと応答 ${res.status()}（画像が表示されない）`);
+      // 管理画面で上げたファイルが公開側から開けるまでに時間がかかることがある（管理画面と公開側が別のサーバー）。最大で約90秒、間をおいて開き直す
+      let res = await page.request.get(url);
+      for (let i = 0; i < 9 && res.status() !== 200; i++) { await page.waitForTimeout(10_000); res = await page.request.get(url); }
+      if (res.status() !== 200) throw new Error(`${seedId}: 上げた画像 ${url} を開くと応答 ${res.status()}（画像が表示されない。90秒待っても開けない）`);
       画像URL[a] = url;
     }
     const 既存 = await readExistingCardValues(page);
