@@ -106,8 +106,8 @@ for (const n of ["037", "038", "039"] as const) {
       "。管理画面の買取店舗に表示される店舗名は、この共通の試験店舗の店名になる");
   });
 }
-defineSeed("S-F08-03-STORE-015", async ({ browser, seed }) => {
-  await 店舗IDを得る(browser, (m) => reportSeedIssue(seed.シードID, m));
+defineSeed("S-F08-03-STORE-015", async ({ browser, notes, seed }) => {
+  notes.set("〔店舗ID-F0803-015〕", await 店舗IDを得る(browser, (m) => reportSeedIssue(seed.シードID, m)));
   reportSeedIssue(seed.シードID, 店舗の注記("結合試験店-015") + "。店舗ID 46 の店舗をDBで登録する前提は、共通の試験店舗の店舗IDに読み替えた");
 });
 defineSeed("S-F08-03-SEQUENCE-015", async ({ seed }) => {

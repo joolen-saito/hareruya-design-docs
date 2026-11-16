@@ -58,8 +58,9 @@ export const IN_EN: 申込入力 = {
 };
 export const IN_ENの申込者: 申込者 = { 姓: "Smith", 名: "Alice", 住所3: "Suite 301" };
 
-/** S-F08-02-IN-REGNO-058 */
-export const IN_REGNO_058: 申込入力 = { ...IN_JP, 適格請求書発行事業者: "はい", 登録番号: "TF0802-058" };
+/** S-F08-02-IN-REGNO-058。正本の登録番号「TF0802-058」は14文字でも半角英数字だけでもなく画面が受け付けないので、Tと数字13桁（14文字）に読み替えた */
+export const 登録番号058 = "T0802058000000";
+export const IN_REGNO_058: 申込入力 = { ...IN_JP, 適格請求書発行事業者: "はい", 登録番号: 登録番号058 };
 /** S-F08-02-IN-SUPPLY1-059 */
 export const IN_SUPPLY1_059: 申込入力 = { ...IN_JP, サプライ: ["スリーブ"] };
 /** S-F08-02-IN-SUPPLY-045 */
