@@ -13,7 +13,7 @@ import { caseTest, CaseBody, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { BranchTopPage } from "../../pages/front/f01_02_branch";
 import { 支店URL } from "../../seeds/f01-02";
-import "../../seeds/f01-02-tile";
+import { タイルのタグ名 } from "../../seeds/f01-02-tile";
 
 const note = (m: string) => test.info().annotations.push({ type: "手順の注記", description: m });
 
@@ -44,9 +44,11 @@ function ピックアップの規格(n: string, 商品名: string, 残る: { 価
       expect.soft(表示.length, `「${商品名}」のカードの数（商品規格は1件に絞られる）`).toBe(1);
       expect.soft(表示.map((x) => x.価格), `「${商品名}」に表示された商品規格の販売価格`).toEqual([残る.価格]);
       if (表示.length === 1) {
-        if (typeof 残る.状態 === "string") expect.soft(表示[0].状態, "残った商品規格のカード状態").toBe(残る.状態);
+        // カード状態の表示は、カード詳細のある商品にだけ出る（シードがカードを指定していないグッズ商品には出ない）。出ないときは、残った規格を価格で見分ける
+        if (表示[0].状態 === "") note("この商品はカード詳細の無いグッズ商品で、カード状態の表示が出ない作りのため、残った商品規格は販売価格（4規格で一意）で見分けた");
+        else if (typeof 残る.状態 === "string") expect.soft(表示[0].状態, "残った商品規格のカード状態").toBe(残る.状態);
         else expect.soft(表示[0].状態, "残った商品規格のカード状態").toMatch(残る.状態);
-        expect.soft(/EN|英/.test(表示[0].言語), `残った商品規格は${残る.日本語 ? "日本語" : "英語"}（言語の表示「${表示[0].言語}」）`).toBe(!残る.日本語);
+        expect.soft(!/EN|英/.test(表示[0].言語), `残った商品規格は${残る.日本語 ? "日本語（英語でない）" : "英語"}（言語の表示「${表示[0].言語}」）`).toBe(残る.日本語);
       }
     });
     note(ピックアップの注記);
@@ -181,6 +183,8 @@ caseTest("IT-F01-02-027", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(数 > 0, "在庫0の「週間在庫なし商品-027」のカードの表示（確認する対象）").toBe(true);
+    // カードが画面に無いとき、ボタンは見ていない（初期値を実際の値として出さない）。カードがあるときだけ確かめる
+    if (数 === 0) { note("カードが画面に無いので、商品数・マイナス・プラス・カートのボタンの表示は確かめられなかった"); return; }
     expect.soft(見える.商品数, "商品数の入力欄の表示").toBe(false);
     expect.soft(見える.マイナス, "マイナスボタンの表示").toBe(false);
     expect.soft(見える.プラス, "プラスボタンの表示").toBe(false);
@@ -191,7 +195,7 @@ caseTest("IT-F01-02-027", async ({ page, step, expected }) => {
 
 caseTest("IT-F01-02-053", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
-  const タグ名 = rc("テストタイルA-053");
+  const タグ名 = タイルのタグ名("テストタイルA-053"); // シードはタグを決まった印（rcFixed）で作る
   const card = () => top.タイルの商品(タグ名, rc("テストタイル商品-053")).first();
   let 販売数 = "";
   await step(1, async () => { await top.open(支店URL("053")); await top.開いている(); });

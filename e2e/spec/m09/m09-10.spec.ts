@@ -13,7 +13,7 @@ import { test, Browser, Locator, Page } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { 支店トップページ管理, 新バナー画像, 旧バナー画像, 画像ファイル } from "../../pages/admin/m09_10_branch_toppage";
-import { 支店トップ, 商品一覧の商品名, 画像の中身 } from "../../pages/front/m09_10_branch_top";
+import { 支店トップ, 商品一覧の商品名, 画像の中身, 写しを避けて画像の中身 } from "../../pages/front/m09_10_branch_top";
 import { 支店のタイル, 支店のトップページ設定 } from "../../db/m09_10_branch_toppage";
 import { LOCALの店名, LOCALの支店URL, M0910_ADMIN, QI管理者, タグ名, 印, 連番, 商品の支店のURL, 商品の支店の店名 } from "../../seeds/m09-10";
 
@@ -95,16 +95,18 @@ caseTest("IT-M09-10-010", async ({ page, step, expected }) => {
 caseTest("IT-M09-10-011", async ({ page, step, expected }) => {
   const top = new 支店トップ(page);
   const 数: Record<string, number> = {};
+  const カテゴリナビ: Record<string, number> = {};
   await page.setViewportSize({ width: 1280, height: 900 });
   await step(1, async () => { expect(await top.開く(LOCALの支店URL("S-M09-10-LOCAL")), "支店トップページの応答").toBe(200); await top.開いている(); });
   await step(2, async () => {
     await expect(top.ヘッダー, "画面上部のヘッダー（支店ナビゲーション）").toBeVisible();
-    for (const t of ["セール商品", "最新セット"]) 数[t] = await top.ヘッダーの表示数(t);
+    for (const t of ["セール商品", "最新セット"]) { 数[t] = await top.ヘッダーのリンクの表示数(t); カテゴリナビ[t] = (await top.ヘッダーの表示数(t)) - 数[t]; }
   });
   await expected(async () => {
-    for (const t of Object.keys(数)) expect.soft(数[t], `支店ナビゲーションの「${t}」の表示数`).toBe(0);
+    for (const t of Object.keys(数)) expect.soft(数[t], `支店ナビゲーションの「${t}」リンクの表示数`).toBe(0);
   });
-  note("「支店ナビゲーション」は、支店トップページの画面上部のヘッダー（支店のカテゴリのナビゲーションを含む）と読み、その中に見えている文字を数えた");
+  note("「支店ナビゲーション」の「セール商品」「最新セット」は、登録タグでAND検索する一覧へのリンク（限定品のタグの部品）と読み、画面上部のヘッダーに見えているリンクを数えた。本店ECTOPにも出る共通のカテゴリナビ（ボタン）の「最新セット」は、この部品とは別物なので数えない");
+  note(`参考: ヘッダーに見えた文字のうちリンクでないもの（共通のカテゴリナビのボタン）の数 ${JSON.stringify(カテゴリナビ)}`);
   note(`正本の省略名「tc」は、店舗は作らない（依頼者 2026-11-15）ので、E2E の店舗（店名「${東京()}」）の支店URL「${LOCALの支店URL("S-M09-10-LOCAL")}」で確かめた`);
 });
 
@@ -228,7 +230,7 @@ caseTest("IT-M09-10-028", async ({ page, notes, browser, step, expected }) => {
   const p = new 支店トップページ管理(page);
   const 支店ID = notes.get("〔支店ID-M0910-028〕");
   let 旧URL = ""; let 旧の保管先 = ""; let 新の保管先 = "";
-  const 公開 = { バナーURL: "", 新URLの中身: null as Buffer | null, 旧URLの状態: 0, 旧URLの中身: null as Buffer | null };
+  const 公開 = { バナーURL: "", 新URLの中身: null as Buffer | null, 旧URLの状態: 0, 旧URLの中身: null as Buffer | null, 旧URLの写し: "" };
   await step(1, async () => {
     await p.開いて支店を選ぶ(LOCALの店名("S-M09-10-LOCAL-028"));
     旧URL = await p.バナー画像欄のURL();
@@ -244,11 +246,13 @@ caseTest("IT-M09-10-028", async ({ page, notes, browser, step, expected }) => {
       await top.開く(LOCALの支店URL("S-M09-10-LOCAL-028"));
       公開.バナーURL = await top.バナー画像のURL();
       公開.新URLの中身 = 公開.バナーURL ? (await 画像の中身(front, 公開.バナーURL)).body : null;
-      const old = await 画像の中身(front, 旧URL);
-      公開.旧URLの状態 = old.status; 公開.旧URLの中身 = old.body;
+      // 配信網（CDN）の写しに当たらないよう、毎回違うクエリを付けて開く（アプリが旧ファイルを消したかを見たい。写しが返っていれば応答の見出しに出る）
+      const old = await 写しを避けて画像の中身(front, 旧URL);
+      公開.旧URLの状態 = old.status; 公開.旧URLの中身 = old.body; 公開.旧URLの写し = old.写し;
     });
   });
   await expected(async () => {
+    note(`差し替え前のURLを、配信網の写しを避けるクエリ付きで開いた。応答の見出し x-cache「${公開.旧URLの写し}」`);
     expect.soft(新の保管先, "DBのバナー画像（差し替え前と違う保管先）").not.toBe(旧の保管先);
     expect.soft(新の保管先, "DBのバナー画像（空でない）").not.toBe("");
     expect.soft(公開.バナーURL.endsWith(新の保管先), "支店トップページのバナー画像のURLが、DBの新しいバナー画像を指す").toBe(true);

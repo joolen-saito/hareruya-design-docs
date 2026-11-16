@@ -184,12 +184,19 @@ export class OrderEditPage {
     await 全ステータスを選ぶ(this.page);
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
-    // 古い開発用データに同じ注文番号の受注があるので、受注IDが最大（最新）の行を開く
-    await expect(this.page.locator('a.action-edit[href*="/order/"]').first(), `注文番号「${注文番号}」の受注`).toBeVisible();
-    const hrefs = await this.page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
-    const newest = Math.max(...hrefs.map((h) => Number(/\/order\/(\d+)\/edit/.exec(h)?.[1] ?? 0)));
-    const link = this.page.locator(`a.action-edit[href$="/order/${newest}/edit"]`).first();
-    await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+    // 引渡し済みの受注は、受注一覧の検索（ステータスを全部選んでも）に出ない（検索フォームが引渡し済みを除いている作り）。
+    // 一覧に1件も出ないときは、控えた注文番号の受注の受注IDで、受注情報編集画面を直接開く（正本の「受注情報編集画面を開く」までの補い）
+    const editLinks = this.page.locator('a.action-edit[href*="/order/"]');
+    const 一覧に出た = await editLinks.first().waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+    if (!一覧に出た) {
+      await this.page.goto(adminUrl(`/order/${受注(注文番号).受注ID}/edit`));
+    } else {
+      // 古い開発用データに同じ注文番号の受注があるので、受注IDが最大（最新）の行を開く
+      const hrefs = await editLinks.evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+      const newest = Math.max(...hrefs.map((h) => Number(/\/order\/(\d+)\/edit/.exec(h)?.[1] ?? 0)));
+      const link = this.page.locator(`a.action-edit[href$="/order/${newest}/edit"]`).first();
+      await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+    }
     await this.page.waitForLoadState("load");
     const opened = /\/order\/(\d+)\/edit/.exec(this.page.url())?.[1];
     const want = 受注(注文番号).受注ID;

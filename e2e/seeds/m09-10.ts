@@ -24,7 +24,8 @@
  *   商品の在庫を入れる支店（033・048・052・058・064）は、在庫編集の登録者と承認者を別のメンバーにする。
  */
 import { Browser } from "@playwright/test";
-import { SETUP_ADMIN } from "../config/env";
+import { BASE_URL, SETUP_ADMIN } from "../config/env";
+import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
 import { writeTestData } from "../db/write_adapter";
 import { available as DBがある } from "../lib/db";
 import { FIXED_MARK, RUN_MARK, rc, rcFixed } from "../lib/run_marker";
@@ -444,6 +445,19 @@ defineSeed("S-M09-10-LINK-PRODUCTS-033", { needs: ["S-M09-10-LOCAL-033", "S-M09-
       { code: 印("EXCLUDED-001-033"), name: 印("EXCLUDED-001-033"), タグID: null },
     ],
   });
+  // 支店の商品一覧は検索サービス（ユニサーチ）の索引から描くので、フィードを送り、バナータグAの一覧に BAN-001-033 が出るまで待つ
+  // （送っていなかったため、一覧が「0点」になり、EXCLUDED が出ないことの確かめが無意味に合格していた。2026-11-16 検証で指摘）
+  const url = `${BASE_URL}/ja/${LOCALの支店URL("S-M09-10-LOCAL-033")}/products/search/tags/${tagA}`;
+  const 待つ商品 = 印("BAN-001-033");
+  await フィードを送って反映を待つ(browser, async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+    const card = page.locator(".p-hareruya-product-card").filter({ hasText: 待つ商品 });
+    await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+    const k = await card.count();
+    return { ok: k > 0, 様子: `${url} の「${待つ商品}」のカード ${k} 件` };
+  }, `${seedId}: 支店の商品一覧への反映`);
+  reportSeedIssue(seedId, `作った商品を検索サービスの索引へ載せるため、ユニサーチフィードを送り、バナータグAの商品一覧（${url}）に「${待つ商品}」が出るまで待った`);
 });
 
 // ---- タイルに商品を載せる支店（048・052・058・064） ----

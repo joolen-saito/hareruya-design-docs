@@ -42,6 +42,14 @@ export class 支店トップ {
     return n;
   }
 
+  /** ヘッダーの中で、文字がちょうど text の見えているリンク（a 要素）の数。現行の「支店ナビゲーション」の項目はリンク。共通のカテゴリナビ（ボタン）は数えない */
+  async ヘッダーのリンクの表示数(text: string): Promise<number> {
+    const all = this.ヘッダー.locator("a[href]").filter({ hasText: exact(text) });
+    let n = 0;
+    for (const e of await all.all()) if (await e.isVisible()) n++;
+    return n;
+  }
+
   /** バナー画像のURL（画面の img の src） */
   async バナー画像のURL(): Promise<string> { return (await this.バナー画像.first().getAttribute("src")) ?? ""; }
 }
@@ -53,6 +61,17 @@ export async function 商品一覧の商品名(page: Page): Promise<string[]> {
   await expect(page.locator(".product-list-unisearch-loading:visible"), "商品一覧の読み込み中の表示が消える").toHaveCount(0, { timeout: 30_000 }).catch(() => {});
   await page.waitForTimeout(1500);
   return (await page.locator(".p-hareruya-product-list__grid .p-hareruya-product-card__name-text").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+}
+
+/**
+ * 配信網（CDN）の写しに当たらないよう、毎回違う値のクエリを付けて開いた画像の中身（応答が200でなければ null）と、配信網の写しかどうかの応答の見出し。
+ * 差し替え前のURLの確かめで、アプリが旧画像を消したあとも配信網の写しが返るのを、アプリの動きと取り違えないための部品
+ */
+export async function 写しを避けて画像の中身(page: Page, url: string): Promise<{ status: number; body: Buffer | null; 写し: string }> {
+  const u = new URL(url);
+  u.searchParams.set("e2e_nocache", `${Date.now()}${Math.random().toString(36).slice(2, 8)}`);
+  const res = await page.request.get(u.toString(), { failOnStatusCode: false, headers: { "Cache-Control": "no-cache", Pragma: "no-cache" } });
+  return { status: res.status(), body: res.ok() ? await res.body() : null, 写し: res.headers()["x-cache"] ?? "" };
 }
 
 /** URL で開いた画像の中身（応答が200でなければ null） */
