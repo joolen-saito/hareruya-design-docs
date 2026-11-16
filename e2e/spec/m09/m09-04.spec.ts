@@ -911,7 +911,7 @@ caseTest("IT-M09-04-052", async ({ page, notes, step, expected }) => {
     // TOPページの確かめは、TOPページの画面が出ているこの手順で行う（利用者作成ページの画面の画像に、TOPページの確かめの印を付けない）
     await expect.soft(page.locator("#main_edit_url"), "TOPページのURLの入力欄の数（表示されない）").toHaveCount(0);
     // 表示されるアドレスのホスト名は、画面を開いている管理画面のホスト（アプリは現在のリクエストのホストで出す。ベース実装も同じ）で、フロントのホストとは限らない。正本は「現在のURL」としか書かないので、TOPページのアドレス（/ja/）で終わる表示かを確かめる
-    await expect.soft(page.locator("#pageDetail .row").filter({ hasText: "URL" }).first(), "TOPページのURL欄に現在のURL（TOPページのアドレス /ja/）が表示されている").toContainText(/https?:\/\/\S+\/ja\/?$/);
+    await expect.soft(page.locator("#pageDetail .col-12 > span.align-middle").first(), "TOPページのURL欄に現在のURL（TOPページのアドレス /ja/）が表示されている（URLの文字だけを読む。後ろの「ページ確認」ボタンの文字を含めない）").toContainText(/https?:\/\/\S+\/ja\/?\s*$/);
   });
   await step(2, async () => { await pa.編集を開く(id, "ja"); });
   await expected(async () => {

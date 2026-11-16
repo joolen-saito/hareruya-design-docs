@@ -86,6 +86,7 @@ caseTest("IT-F06-07-018", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(本文.length, "購入履歴詳細の本文が表示されている").toBeGreaterThan(50);
     expect.soft(await h.詳細画面である(), "購入履歴詳細画面が表示されている").toBe(true);
+    expect.soft(本文, "支払方法がクレジットカード決済の注文である").toContain("クレジットカード");
     for (const v of ["支払い先コンビニ", "お客様番号", "確認番号", "第1番号", "第2番号", "オンライン決済番号", "払込票番号"]) expect.soft(本文, `「${v}」が表示されない`).not.toContain(v);
     note(参照データの注記);
   });
@@ -123,18 +124,20 @@ caseTest("IT-F06-07-022", async ({ page, notes, step, expected }) => {
     note("支払方法の「クレジットカード」は「クレジットカード決済（GMO）」で代えた（理由は、シード作成時の問題の欄）。領収書の対象外の支払方法ではないので、表示されない理由は受注ステータスだけ");
   });
 });
-caseTest("IT-F06-07-023", async ({ page, notes, step, expected }) => {
+caseTest("IT-F06-07-023", async ({ page, notes, step, expected, capture }) => {
   const h = await ログイン(page, "023");
-  const 件数: Record<string, number> = {};
-  const 詳細: Record<string, boolean> = {};
-  for (const [i, suf] of ["A", "B", "C"].entries()) {
-    await step(i + 1, async () => { await h.開く(notes.get(`〔注文ID-F0607-023${suf}〕`)); 詳細[suf] = await h.詳細画面である(); 件数[suf] = await h.領収書発行リンク.count(); });
+  const 注文 = [["A", "郵便振替"], ["B", "銀行振込"], ["C", "代金引換"]] as const;
+  for (const [i, [suf]] of 注文.entries()) {
+    await step(i + 1, async () => { await h.開く(notes.get(`〔注文ID-F0607-023${suf}〕`)); });
   }
   await expected(async () => {
-    for (const [suf, 名] of [["A", "郵便振替"], ["B", "銀行振込"], ["C", "代金引換"]]) {
+    // 3注文それぞれの画面に、その注文の期待結果の帯を付けて撮る（開き直して確かめる）
+    for (const [suf, 名] of 注文) {
+      await h.開く(notes.get(`〔注文ID-F0607-023${suf}〕`));
       // 画面が開けていないと「表示されない」は確かめにならないため、購入履歴詳細画面であることも確かめる
-      expect.soft(詳細[suf], `支払い方法が${名}の注文の購入履歴詳細画面が表示されている`).toBe(true);
-      expect.soft(件数[suf], `支払い方法が${名}の注文の領収書発行リンクの数（表示されない）`).toBe(0);
+      await expect.soft(h.詳細の見出し, `支払い方法が${名}の注文の購入履歴詳細画面が表示されている`).toBeVisible();
+      await expect.soft(h.領収書発行リンク, `支払い方法が${名}の注文の領収書発行リンクの数（表示されない）`).toHaveCount(0);
+      await capture(`注文${suf}（${名}）`);
     }
     note(参照データの注記);
   });

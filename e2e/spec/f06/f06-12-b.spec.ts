@@ -11,7 +11,7 @@ import { 依頼の状態, ネット買取依頼の所有会員ID } from "../../d
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { NetBulkPage } from "../../pages/front/f06_12_net_bulk";
 import { markedMail } from "../../seeds/f06-member";
-import { 依頼一覧, 参照会員のパスワード } from "../../seeds/f06-12-b";
+import { 依頼一覧, 参照会員のパスワード, 明細つきの依頼 } from "../../seeds/f06-12-b";
 import "../../seeds/f06-12-b";
 
 const note = (type: string, m: string) => { test.info().annotations.push({ type, description: m }); };
@@ -66,24 +66,33 @@ caseTest("IT-F06-12-010", async ({ page, step, expected }) => {
 });
 
 caseTest("IT-F06-12-011", async ({ page, step, expected }) => {
-  await ログインする(page, "011");
-  const d = 依頼("011");
+  // 正本どおり、まとめて買取の通常明細1件・個別入力明細1件を持つ本人の依頼で行う（seeds/f06-12-b.ts 末尾。依頼は画面で申込み、明細は E2E の印つきの行だけ DB に足した）
+  const d = 明細つきの依頼.get("011");
+  if (!d) throw new Error("依頼 011 が作られていない");
+  const 依頼ID = d.依頼ID[0];
+  const l = new LoginPage(page);
+  await l.ログイン画面を開く();
+  await l.ログインする(markedMail(d.前半), d.パスワード);
   const n = new NetBulkPage(page);
-  let 前 = 依頼の状態(d.買取依頼ID);
+  let 前 = 依頼の状態(依頼ID);
   let 後 = 前;
-  await step(1, async () => { 前 = 依頼の状態(d.買取依頼ID); });
+  await step(1, async () => { 前 = 依頼の状態(依頼ID); });
   await step(2, async () => {
-    const status = await n.開く(`/mypage/purchase_history/net/${d.買取依頼ID}/bulk`);
-    // 画面が開けていないと「変わらない」は確かめにならないため、まとめて買取査定結果の画面が表示されたことを先に確かめる
+    const status = await n.開く(`/mypage/purchase_history/net/${依頼ID}/bulk`);
+    // 画面が開けていないと「変わらない」は確かめにならないため、まとめて買取査定結果の画面が表示され、明細（通常・個別入力）の行が出ていることを先に確かめる
     expect(status, "まとめて買取査定結果の画面の応答のHTTPステータス").toBe(200);
     await expect(page.locator(".p-hareruya-purchase-list__item--bulk-all"), "まとめて買取査定結果の一覧が表示されている").toBeVisible();
+    expect(await page.locator(".p-hareruya-purchase-list__row").count(), "まとめて買取査定結果の明細の行（通常1件・個別入力1件）").toBe(2);
   });
-  await step(3, async () => { 後 = 依頼の状態(d.買取依頼ID); });
-  明細なしの補い();
-  note("正本の外の補い", "更新日時を2026-09-11 12:00:00にそろえる準備（DBでの設定）は行わず、画面を開く前後の値を比べた");
+  await step(3, async () => { 後 = 依頼の状態(依頼ID); });
+  note("正本の外の補い", `会員・依頼・明細の固定の番号は、画面と DB が振った番号（依頼 ${依頼ID}）に読み替えた。更新日時を2026-09-11 12:00:00にそろえる準備（DBでの設定）は行わず、画面を開く前後の値を比べた。明細の表には更新日時の列が無いので、明細は全列の内容で前後を比べた`);
   await expected(async () => {
+    expect.soft(前.通常明細の件数, "参照の前に通常明細が1件ある").toBe(1);
+    expect.soft(前.個別入力明細の件数, "参照の前に個別入力明細が1件ある").toBe(1);
     expect.soft(後.更新日時, "買取依頼の更新日時が画面の参照の前後で変わらない").toBe(前.更新日時);
-    expect.soft(後.通常明細の件数, "買取の明細（まとめて買取を含む）の件数が変わらない").toBe(前.通常明細の件数);
-    expect.soft(後.個別入力明細の件数, "個別入力の明細の件数が変わらない").toBe(前.個別入力明細の件数);
+    expect.soft(後.通常明細の件数, "まとめて買取の通常明細の件数が変わらない").toBe(前.通常明細の件数);
+    expect.soft(後.個別入力明細の件数, "個別入力明細の件数が変わらない").toBe(前.個別入力明細の件数);
+    expect.soft(後.通常明細の内容, "まとめて買取の通常明細の内容（更新されていない）").toBe(前.通常明細の内容);
+    expect.soft(後.個別入力明細の内容, "個別入力明細の内容（更新されていない）").toBe(前.個別入力明細の内容);
   });
 });

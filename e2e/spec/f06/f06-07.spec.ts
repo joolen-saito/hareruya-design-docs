@@ -156,22 +156,21 @@ caseTest("IT-F06-07-012", async (ctx) => {
   });
 });
 
-caseTest("IT-F06-07-013", async ({ page, step, expected }) => {
+caseTest("IT-F06-07-013", async ({ page, step, expected, capture }) => {
   await ログインする(page, "013");
   const h = new HistoryDetailPage(page);
-  const 結果: { 種別: string; 詳細: boolean; ボタン数: number }[] = [];
+  const 注文の種類 = [["EC", "013A"], ["店頭受取", "013B"], ["店頭受取からスマレジ取引", "013D"], ["スマレジ取引", "013E"]] as const;
   await step(1, async () => {
-    for (const [種別, キー] of [["EC", "013A"], ["店頭受取", "013B"], ["店頭受取からスマレジ取引", "013D"], ["スマレジ取引", "013E"]] as const) {
-      await h.開く(注文(キー).ID);
-      結果.push({ 種別, 詳細: await h.詳細画面である(), ボタン数: await h.再購入のボタン.count() });
-    }
+    for (const [, キー] of 注文の種類) await h.開く(注文(キー).ID);
   });
   await expected(async () => {
-    expect.soft(結果.length, "4つの注文を開いた").toBe(4);
-    for (const r of 結果) {
+    // 4つの注文それぞれの画面に、その注文の期待結果の帯を付けて撮る（開き直して確かめる）
+    for (const [種別, キー] of 注文の種類) {
+      await h.開く(注文(キー).ID);
       // 画面が開けていないと「表示されない」は確かめにならないため、購入履歴詳細画面であることも確かめる
-      expect.soft(r.詳細, `${r.種別} の購入履歴詳細画面が表示されている`).toBe(true);
-      expect.soft(r.ボタン数, `${r.種別} の購入履歴詳細に「この注文品をもう一度購入する」ボタンが表示されない`).toBe(0);
+      await expect.soft(h.詳細の見出し, `${種別} の購入履歴詳細画面が表示されている`).toBeVisible();
+      await expect.soft(h.再購入のボタン, `${種別} の購入履歴詳細に「この注文品をもう一度購入する」ボタンが表示されない`).toHaveCount(0);
+      await capture(`${種別}の注文`);
     }
   });
 });

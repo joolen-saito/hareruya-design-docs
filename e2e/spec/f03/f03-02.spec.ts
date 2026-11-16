@@ -645,8 +645,8 @@ caseTest("IT-F03-02-110", ボタンの切替({ 会員: "f0302-member-110", 商�
 function シェアのケース(先: "X" | "LINE"): CaseBody {
   return async ({ page, notes, step, expected, capture }) => {
     const d = new FrontDetail(page);
-    let 開いた先 = "";
     let リンク先 = "";
+    let タブ: Page | undefined;
     await step(1, async () => {
       const got = await 開く(d, 店.本店, notes.get("〔商品ID-F0302-共有-BASE-CARD〕"));
       expect(got.商品名, "商品詳細画面に「結合試験カード」が表示される").toContain(rc("結合試験カード"));
@@ -656,26 +656,27 @@ function シェアのケース(先: "X" | "LINE"): CaseBody {
       await expect(link, `SNSでシェアする欄の「${先}」ボタン`).toBeVisible();
       リンク先 = (await link.getAttribute("href")) ?? "";
       const [tab] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), link.click()]);
+      タブ = tab;
       await tab.waitForLoadState("load", { timeout: 60_000 }).catch(() => undefined);
       // ログインの画面へは画面のスクリプトで移ることがあるので、アドレスが落ち着くまで少し待つ
       for (let i = 0; i < 20 && !/login|signin|flow/i.test(tab.url()); i++) await tab.waitForTimeout(500);
-      開いた先 = tab.url();
       await tab.bringToFront();
       await capture(`新しいタブで開いた${先}の画面`);
-      note(`「${先}」ボタンのリンク先 ${リンク先}／新しいタブで開いた先 ${開いた先}`);
-      await tab.close();
-      await page.bringToFront();
+      note(`「${先}」ボタンのリンク先 ${リンク先}／新しいタブで開いた先 ${tab.url()}`);
     });
+    // 新しいタブは、期待結果の画像を撮るまで閉じない（閉じてから撮ると、ログイン画面が期待結果の画像に無い）。期待結果の確かめは新しいタブそのものに対して行い、帯をそのタブの画像に付ける
     await expected(async () => {
-      const u = new URL(開いた先 || "about:blank");
+      if (!タブ) throw new Error("「シェアのボタンを押して」新しいタブが開いていない");
       if (先 === "X") {
-        expect.soft(u.hostname, "開いた先が X のサイト").toMatch(/(^|\.)(x|twitter)\.com$/);
-        expect.soft(`${u.pathname}${u.search}`, "開いた先が X のログイン画面（アドレスにログインの画面の印）").toMatch(/login|flow\/login/i);
+        await expect.soft(タブ, "開いた先が X のサイト").toHaveURL(/^https?:\/\/([^/]+\.)?(x|twitter)\.com\//i);
+        await expect.soft(タブ, "開いた先が X のログイン画面（アドレスにログインの画面の印）").toHaveURL(/login|flow\/login/i);
       } else {
-        expect.soft(u.hostname, "開いた先が LINE のサイト").toMatch(/(^|\.)line\.me$/);
-        expect.soft(`${u.pathname}${u.search}`, "開いた先が LINE のログイン画面（アドレスにログインの画面の印）").toMatch(/login|oauth2|authorize/i);
+        await expect.soft(タブ, "開いた先が LINE のサイト").toHaveURL(/^https?:\/\/([^/]+\.)?line\.me\//i);
+        await expect.soft(タブ, "開いた先が LINE のログイン画面（アドレスの経路に /login）").toHaveURL(/^https?:\/\/[^/]+\/[^?#]*login/i);
       }
     });
+    await タブ?.close();
+    await page.bringToFront();
   };
 }
 caseTest("IT-F03-02-014", シェアのケース("X"));
