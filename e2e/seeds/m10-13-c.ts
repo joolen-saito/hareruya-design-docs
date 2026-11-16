@@ -56,7 +56,7 @@ async function 項目があることを確かめる(browser: Browser, seedId: st
  */
 let 無効の項目006: [string, string] | null = null;
 export function 無効の項目(): [string, string] {
-  if (!無効の項目006) throw new Error("S-M10-13-FIELDS がまだ006の無効の項目を決めていない");
+  if (!無効の項目006) throw new Error("商品CSVに、画面にある無効の項目が2つ無い（共有のマスタは書き換えない）ので、006 の前提「有効・無効の項目が両方ある」を作れない");
   return 無効の項目006;
 }
 
@@ -73,9 +73,14 @@ defineSeed("S-M10-13-FIELDS", async ({ browser, seed }) => {
     return [...(await p.出力しない項目名()), ...(await p.出力する項目名())];
   });
   const 使う = 画面の項目.filter((x) => 無効.includes(x));
-  if (使う.length < 2) throw new Error(`${seed.シードID}: 商品CSVに、画面にある無効の項目が2つ無い（無効の項目: ${無効.join("、") || "なし"}。共有のマスタは書き換えない。006 の前提）`);
-  無効の項目006 = [使う[0], 使う[1]];
-  reportSeedIssue(seed.シードID, `006 の無効の項目は、商品CSVの画面にある無効の項目「${使う[0]}」「${使う[1]}」で代えた（正本の無効の項目は画面に無い）`);
+  // 無効の項目が2つ無くても、ここでは止めない（006 以外のケースは無効の項目を使わない）。006 のシード（BASE-006）が、必要なときに止める
+  if (使う.length >= 2) {
+    無効の項目006 = [使う[0], 使う[1]];
+    reportSeedIssue(seed.シードID, `006 の無効の項目は、商品CSVの画面にある無効の項目「${使う[0]}」「${使う[1]}」で代えた（正本の無効の項目は画面に無い）`);
+  } else {
+    無効の項目006 = null;
+    reportSeedIssue(seed.シードID, `商品CSVに、画面にある無効の項目が2つ無い（無効の項目: ${無効.join("、") || "なし"}）。共有のマスタは書き換えないので、006 だけは前提を作れない`);
+  }
   await 項目があることを確かめる(browser, seed.シードID, "3", ["注文番号"]);
   await 項目があることを確かめる(browser, seed.シードID, "4", ["出荷ID"]);
   reportSeedIssue(seed.シードID, "出力項目はDBで揃える作り方だが、共有のマスタに試験の項目は足さず、画面にある項目（商品CSV: 公開ステータス名称・商品コード・商品名(日)・商品ID、在庫CSV: 商品コード・商品ID・商品名、受注CSV: 注文番号、配送CSV: 出荷ID）があることを確かめて読み替えた");
