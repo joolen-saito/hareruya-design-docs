@@ -300,20 +300,21 @@ const secrets = new Set<string>();
  * - パスワードの欄に入れた値（hookReads で控えた値）
  * - 「パスワード」「password」の語の後ろの値（「パスワード Passw0rd-1」「パスワード：…」「パスワードが「…」」「パスワード（確認）に「…」」）
  */
+export const SECRET_MASK = "〔入力したパスワード〕"; // 画面の伏せ字「********」と区別するため、帯の文では別の書き方にする
 export function maskSecrets(s: string): string {
   let out = s;
   // 「パスワード」の語が前に無い「「値」」は、何の値か読めるよう「（パスワード）」を添える（「「********」でログインでき」だけでは意味が読めない）
-  for (const v of secrets) if (v) out = out.replace(new RegExp(`(?<!パスワード[^「」]{0,8})「${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}」`, "g"), "「********」（パスワード）");
-  for (const v of secrets) if (v) out = out.split(v).join("********");
+  for (const v of secrets) if (v) out = out.replace(new RegExp(`(?<!パスワード[^「」]{0,8})「${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}」`, "g"), `「${SECRET_MASK}」`);
+  for (const v of secrets) if (v) out = out.split(v).join(SECRET_MASK);
   // 語の後ろの値（かぎかっこの中、または空白・記号で区切った英数記号の並び）
   const SEP_JA = String.raw`(?:（確認）|\(確認\)|欄)?(?:\s+|\s*(?:は|が|に|を|：|:|=)\s*(?:「|『|")?|\s*(?:「|『|"))`;
   const SEP_EN = String.raw`\s*(?::|=|：)\s*(?:"|「)?`;
   const VAL = String.raw`([!-~]{4,}?)(?=$|[」』"\s、。，,）)]|で|を|に|と|の|が)`;
-  const mask = (m0: string, head: string, val: string) => (/^\*+$/.test(val) ? m0 : `${head}********`);
+  const mask = (m0: string, head: string, val: string) => (/^\*+$/.test(val) ? m0 : `${head}${SECRET_MASK}`);
   out = out.replace(new RegExp(`(パスワード${SEP_JA})${VAL}`, "g"), mask);
   out = out.replace(new RegExp(`((?:password|passwd)${SEP_EN})${VAL}`, "gi"), mask);
   // 試験のパスワードの決まった形（Passw0rd…）
-  out = out.replace(/Passw0rd[!-~]*/g, (m0) => (/[」』）)]$/.test(m0) ? `********${m0.slice(-1)}` : "********"));
+  out = out.replace(/Passw0rd[!-~]*/g, (m0) => (/[」』）)]$/.test(m0) ? `${SECRET_MASK}${m0.slice(-1)}` : SECRET_MASK));
   return out;
 }
 

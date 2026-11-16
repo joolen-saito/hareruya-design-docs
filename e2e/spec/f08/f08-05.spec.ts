@@ -12,6 +12,7 @@
  */
 import { Locator, Page, test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
+import { ページから読み取った値を撮る, scene } from "../../lib/evidence_other";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
 import { mailIds, メールの見出しを読む, 宛先に届いたメール, 受信メールの一覧を出す, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
 import { adminUrl, hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
@@ -227,7 +228,9 @@ caseTest("IT-F08-05-025", async (c) => {
   await 確認画面まで(c.step, a, { 入力: 共通入力, 申込者: 申込者の("025") });
   await c.expected(async () => {
     await c.page.waitForTimeout(2000); // 画面のスクリプトが残り時間を表示するまで待つ
-    expect(await a.画面の文(), "確認画面の「入力時間：残り」の表示").not.toContain("入力時間：残り");
+    expect.soft(await a.画面の文(), "確認画面の「入力時間：残り」の表示").not.toContain("入力時間：残り");
+    // 「入力時間：残り」の文字が無くても、残り時間（00:09:54 のような表示）の枠があれば入力時間の残りを出している
+    expect.soft(await c.page.locator(".timer").count(), "確認画面の入力時間の残りの表示（残り時間の枠）の数").toBe(0);
   });
   note(店舗の読み替え);
 });
@@ -291,6 +294,12 @@ caseTest("IT-F08-05-053", async (c) => {
   await c.expected(async () => {
     expect.soft(値.first, "確認画面の応答の、再送信用のパスワードの値").toContain(F0805_PASSWORD);
     expect.soft(値.second, "確認画面の応答の、再送信用のパスワード(確認用)の値").toContain(F0805_PASSWORD);
+    // 応答の該当の入力項目（値は伏せ、入力したパスワードと一致したかだけを出す）を画像に残す
+    await ページから読み取った値を撮る(c.page, "確認画面を返した応答の、再送信用の隠し項目（値は伏せる）",
+      [["隠し項目", "応答に含まれる数", "値が入力したパスワードと一致"],
+        ["パスワード（first）", String(値.first.length), 値.first.includes(F0805_PASSWORD) ? "一致" : "不一致"],
+        ["パスワード(確認用)（second）", String(値.second.length), 値.second.includes(F0805_PASSWORD) ? "一致" : "不一致"]],
+      scene.expectedLabel("応答の再送信用のパスワードの隠し項目"));
   });
   note(`${店舗の読み替え}。開発者ツールで応答を開く代わりに、確認画面を返した応答の本文を読み、パスワードの隠し項目の値を見た`);
 });

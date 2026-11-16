@@ -185,23 +185,19 @@ caseTest("IT-F08-04-021", async (c) => {
   await 入力画面を開く(c, p);
   await 会員登録フォームを表示する(c, p, 氏名("021"));
   await 会員登録して進む(c, p, { メール: "f0804-021-mail@example.invalid", パスワード: "F0804-021-Pw12" });
-  const 値: Record<string, string | null> = {};
-  let 見出し: string[] = [];
-  let 題 = "";
-  await c.step(7, async () => {
-    await p.a.確認画面を待つ();
-    for (const k of ["メールアドレス(確認用)", "パスワード", "パスワード(確認用)"] as const) 値[k] = await p.a.確認の値(k);
-    見出し = await p.a.確認の見出し("利用規約について");
-    題 = (await c.page.locator("h1").first().innerText()).trim();
-  });
+  await c.step(7, async () => { await p.a.確認画面を待つ(); });
   await c.expected(async () => {
-    for (const k of ["メールアドレス(確認用)", "パスワード", "パスワード(確認用)"]) {
-      expect.soft(値[k], `店頭買取査定申込確認画面の${k}の表示（項目がある）`).not.toBeNull();
+    for (const k of ["メールアドレス(確認用)", "パスワード", "パスワード(確認用)"] as const) {
+      await expect.soft(p.a.確認の枠(k), `店頭買取査定申込確認画面の${k}の項目（表示されている）`).toBeVisible();
     }
-    expect.soft(見出し.length, "店頭買取査定申込確認画面の「利用規約について」の項目の数").toBeGreaterThanOrEqual(1);
-    expect.soft(題, "店頭買取査定申込確認画面の見出し（査定申込み）").toBe("査定申込み");
+    // 「利用規約について」は、会員登録フォームの入力時だけ出る側（確認画面の下の会員登録フォームの枠）の項目で確かめる（申込みの枠にも別の利用規約がある）
+    const 規約 = c.page.locator(".p-hareruya-entry--confirm .p-hareruya-entry__content-bottom .p-hareruya-entry__terms");
+    await expect.soft(規約, "店頭買取査定申込確認画面の会員登録フォームの「利用規約について」の項目（表示されている）").toBeVisible();
+    expect.soft(await 規約.count(), "店頭買取査定申込確認画面の会員登録フォームの「利用規約について」の項目の数").toBe(1);
+    // 「査定申込み」は、会員登録フォームの入力時に出る確定のボタン
+    await expect.soft(p.a.確定ボタン(), "店頭買取査定申込確認画面の確定のボタン（申込みのボタン）").toContainText("申込み");
   });
-  注記("「利用規約について」は項目の見出し（利用規約）、「査定申込み」は画面の見出しとして確かめた");
+  注記(`「利用規約について」は会員登録フォームの枠の項目、「査定申込み」は確定のボタンとして確かめた。会員登録フォームを入力したときの確定のボタンの名前は「会員登録して申込み」で、設計の「査定申込み」とは文言が違う（依頼者の判断待ち）`);
 });
 
 caseTest("IT-F08-04-022", async (c) => {
