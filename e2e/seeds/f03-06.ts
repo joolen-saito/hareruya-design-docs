@@ -277,8 +277,8 @@ defineSeed("S-F03-06-ELIGIBILITY-010", { needs: [ENV_SEED] }, async ({ browser, 
     { name: "EX-ONLY-010", price: 100, buy: 50, region: 1 },
   ]);
   void made;
-  規格の販売価格を書く(`${seed.シードID}: NM-PRICE-ZERO-010 のNM販売価格を0円`, rc("NM-PRICE-ZERO-010"), 0);
-  規格のカード状態を書く(`${seed.シードID}: EX-ONLY-010 の規格を NM 以外の状態に`, rc("EX-ONLY-010"), "SP");
+  規格の販売価格を書く(`${seed.シードID}: NM-PRICE-ZERO-010 のNM販売価格を0円`, rc("F0306-NM-PRICE-ZERO-010"), 0);
+  規格のカード状態を書く(`${seed.シードID}: EX-ONLY-010 の規格を NM 以外の状態に`, rc("F0306-EX-ONLY-010"), "SP");
   reportSeedIssue(seed.シードID, "NM-PRICE-ZERO-010 の NM販売価格0円は、グッズ商品CSVで取り込めないので、E2E が作った商品の規格の行に DB で書いた。EX-ONLY-010（EX販売価格100円・NM規格なし）は、アプリの状態のマスタに EX が無い（NM・SP・MP・HP・OT）ので、NM以外の状態 SP（販売価格100円）に読み替え、取り込みで作られた NM の規格を SP に DB で書き換えた（NM の規格が無い状態）");
 });
 
