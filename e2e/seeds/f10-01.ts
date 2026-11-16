@@ -25,8 +25,8 @@
  *   F1001Adm0026・F1001Adm0027 で登録する（ケースはパスワードの値そのものを確かめない。前例 F07-04）。
  * - 共通環境（ENV）: 作り方は無い（参照だけ。ブロックの配置などは環境の状態のまま。ケースの画面が確かめる）。
  *
- * 作らないシード（ケースを実装しない）: MEM-012・LAYOUT-012（共有のページのレイアウトから当該ブロックを外し、戻さない。判断待ち）、
- * MEM-023（撮影の入力画像が正本で決まらない）、MEM-028・ORD-028（管理画面の受注登録の部品が無い。判断待ち）。
+ * 作らないシード（ケースを実装しない）: （なし）。
+ * 2026-11-16: LAYOUT-012 は、書き換える前の並びを控えて registerRestore で戻す形で作った（共有の設定。1本だけで流す）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
@@ -37,7 +37,11 @@ import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { BASE_URL } from "../config/env";
 import { 入庫して承認する } from "../pages/admin/f03_02_seed_ops";
 import { savePublishedClass } from "../pages/admin/f03_07_restock";
+import { ポイント残高を設定する } from "../db/m08_05_07";
+import { 会員が注文する } from "../pages/front/m05_front_order";
 import { 先頭部へブロックを置く } from "../pages/admin/f10_01_layout";
+import { ページのレイアウト, 共有のレイアウトを書き換える } from "../pages/admin/f01_02_layout";
+import { registerRestore } from "../lib/shared_restore";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
@@ -71,6 +75,7 @@ export const 会員: Record<string, F1001会員> = {
   "S-F10-01-MEM-009": { 前半: "f1001-009", パスワード: "F1001Pass009", 名: "連携F1001-009" },
   "S-F10-01-MEM-010": { 前半: "f1001-010", パスワード: "F1001Pass010", 名: "連携F1001-010" },
   "S-F10-01-MEM-011": { 前半: "f1001-011", パスワード: "F1001Pass011", 名: "連携F1001-011" },
+  "S-F10-01-MEM-012": { 前半: "f1001-012", パスワード: "F1001Pass012", 名: "連携F1001-012" },
   "S-F10-01-MEM-013": { 前半: "f1001-013", パスワード: "F1001Pass013", 名: "連携F1001-013" },
   "S-F10-01-MEM-014": { 前半: "f1001-014", パスワード: "F1001Pass014", 名: "連携F1001-014" },
   "S-F10-01-MEM-015": { 前半: "f1001-015", パスワード: "F1001Pass015", 名: "連携F1001-015" },
@@ -78,6 +83,8 @@ export const 会員: Record<string, F1001会員> = {
   "S-F10-01-MEM-017": { 前半: "f1001-017", パスワード: "F1001Pass017", 名: "連携F1001-017" },
   "S-F10-01-MEM-021": { 前半: "f1001-021", パスワード: "F1001Pass021", 名: "連携F1001-021" },
   "S-F10-01-MEM-022": { 前半: "f1001-022", パスワード: "F1001Pass022", 名: "連携F1001-022" },
+  "S-F10-01-MEM-023": { 前半: "f1001-023", パスワード: "F1001Pass023", 名: "連携F1001-023" },
+  "S-F10-01-MEM-028": { 前半: "f1001-028", パスワード: "F1001Pass028", 名: "連携F1001-028" },
 };
 export const 姓 = "結合";
 /** 会員のメールアドレス（前半に実行の印） */
@@ -121,6 +128,26 @@ async function 会員ステータスを変える(browser: Browser, seedId: strin
   });
 }
 
+/**
+ * LAYOUT-012（2026-11-16）: ご利用規約画面（ページ管理「ご利用規約」のPCのレイアウト）の先頭部から、ブロック「GoogleAnalytics用会員ID連携スクリプト」を外す。
+ * 共有のレイアウトなので、書き換える前に全部の置き場の並びを控え、ケースの終わりに画面で元の並びへ戻して、開き直して全部同じかを確かめる（lib/shared_restore.ts）。
+ * そのケースは1本だけで流す（config/solo_cases.tsv）。
+ */
+defineSeed("S-F10-01-LAYOUT-012", async ({ browser, seed }) => {
+  const seedId = seed.シードID;
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const レイアウト = await withAdminSession(browser, SETUP_ADMIN, (page) => ページのレイアウト(page, "ご利用規約"));
+  const { 元 } = await 共有のレイアウトを書き換える(browser, レイアウト, (元) => {
+    const out = JSON.parse(JSON.stringify(元)) as typeof 元;
+    const 外す = Object.values(out).reduce((n, items) => n + items.filter((b) => b.名前 === 連携ブロック名).length, 0);
+    if (外す !== 1) throw new Error(`${seedId}: ご利用規約のレイアウト「${レイアウト.名前}」に「${連携ブロック名}」が ${外す} 件ある（導入時点の状態なら1件のはず）。置かれているブロック: ${JSON.stringify(元)}`);
+    for (const k of Object.keys(out)) out[k] = out[k].filter((b) => b.名前 !== 連携ブロック名);
+    return out;
+  }, seedId, issue, registerRestore);
+  issue(`ご利用規約のページのPCのレイアウト「${レイアウト.名前}」（ID ${レイアウト.id}）から「${連携ブロック名}」を外した（外した前の先頭部の並びは控えてあり、ケースの終わりに戻す）。このレイアウトを使う、ほかのページも同じ状態になる`);
+  void 元;
+});
+
 defineSeed("S-F10-01-ENV", async () => { /* 試験環境（参照だけ）。ブロックの配置・表示言語などは環境の状態のまま。ケースの画面が確かめる */ });
 
 defineSeed("S-F10-01-MEM-001", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-001"); });
@@ -134,6 +161,7 @@ defineSeed("S-F10-01-MEM-008", async ({ browser }) => { await 会員を作る(br
 defineSeed("S-F10-01-MEM-009", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-009"); });
 defineSeed("S-F10-01-MEM-010", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-010"); });
 defineSeed("S-F10-01-MEM-011", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-011"); });
+defineSeed("S-F10-01-MEM-012", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-012"); });
 defineSeed("S-F10-01-MEM-013", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-013"); });
 defineSeed("S-F10-01-MEM-014", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-014"); });
 defineSeed("S-F10-01-MEM-015", async ({ browser }) => {
@@ -149,6 +177,12 @@ defineSeed("S-F10-01-MEM-016", async ({ browser }) => {
 defineSeed("S-F10-01-MEM-017", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-017"); });
 defineSeed("S-F10-01-MEM-021", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-021"); });
 defineSeed("S-F10-01-MEM-022", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-022"); });
+defineSeed("S-F10-01-MEM-023", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-023"); });
+defineSeed("S-F10-01-MEM-028", async ({ browser }) => {
+  const id = await 会員を作る(browser, "S-F10-01-MEM-028");
+  ポイント残高を設定する("S-F10-01-MEM-028 のポイント残高100", id, 100);
+  reportSeedIssue("S-F10-01-MEM-028", "ポイント残高 100 は、画面のポイント付与は履歴と同時に残高を増やすので、E2E が作った会員の選手情報の行に DB で書いた");
+});
 
 // ---------------------------------------------------------------------------
 // 商品・買い物かご
@@ -190,6 +224,13 @@ async function グッズを作る(browser: Browser, seedId: string, 正本のコ
 
 defineSeed("S-F10-01-PRD-009", async ({ browser }) => { await グッズを作る(browser, "S-F10-01-PRD-009", "F1001-009-A", "結合商品F1001-009"); });
 defineSeed("S-F10-01-PRD-010", async ({ browser }) => { await グッズを作る(browser, "S-F10-01-PRD-010", "F1001-010-A", "結合商品F1001-010"); });
+
+defineSeed("S-F10-01-PRD-028", async ({ browser }) => { await グッズを作る(browser, "S-F10-01-PRD-028", "F1001-028-A", "結合商品F1001-028"); });
+/** 028: 会員の受注が1件（商品 F1001-028-A・数量1・新規受付）。管理画面に受注を新しく登録する画面は無いので、会員がフロントで1点注文して作る（受注登録の代わり） */
+defineSeed("S-F10-01-ORD-028", { needs: ["S-F10-01-MEM-028", "S-F10-01-PRD-028"] }, async ({ browser }) => {
+  const no = await 会員が注文する(browser, { メール: メールの値("S-F10-01-MEM-028"), パスワード: パスワードの値("S-F10-01-MEM-028") }, "S-F10-01-ORD-028", { 商品ID: 商品IDの値("F1001-028-A") });
+  reportSeedIssue("S-F10-01-ORD-028", `管理画面に受注を登録する画面は無いので、会員 f1001-028（印つき）がフロントで商品 F1001-028-A を1点注文して作った（ご注文番号 ${no}）`);
+});
 
 defineSeed("S-F10-01-CART-010", { needs: ["S-F10-01-MEM-010", "S-F10-01-PRD-010"] }, async ({ browser }) => {
   const seedId = "S-F10-01-CART-010";
