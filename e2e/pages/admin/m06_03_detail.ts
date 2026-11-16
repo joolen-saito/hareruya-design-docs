@@ -62,6 +62,11 @@ export class OtcDetail {
     return { 選択中, 全て無効 };
   }
 
+  /** 枠の中の表の行の要素（セルを1つずつ画面で確かめ、確かめたセルだけに赤枠を付けるため） */
+  表の行の要素(枠: string, 表の見出し: string) {
+    return this.枠(枠).locator("table").filter({ has: this.page.locator("th", { hasText: 表の見出し }) }).first().locator("tbody tr");
+  }
+
   /** 枠の中の表の行（セルの文字列）。見出し行は含まない */
   async 表の行(枠: string, 表の見出し?: string): Promise<string[][]> {
     const scope = 表の見出し

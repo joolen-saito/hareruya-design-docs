@@ -15,6 +15,7 @@ import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { FormatSalesPage } from "../../pages/admin/m12_analysis";
 import { M1208_ADMIN } from "../../seeds/m12-08";
+import { CSVの内容を画面の枠に出す, CSVの枠のセル, CSVの枠の列, CSVの枠のデータ行, CSVの枠の見出し } from "../../lib/evidence_other";
 import { ケース情報, ケース情報を読む, 明細を追加する, 集計月の記録 } from "../../db/m12_08";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -326,11 +327,16 @@ caseTest("IT-M12-08-020", async ({ page, step, expected }) => {
   const p = new FormatSalesPage(page);
   let csv: Csv = null;
   await 手順(p, c, "2024-01", step, (v) => { csv = v; });
-  await step(6, async () => { expect(csv !== null, "CSVがダウンロードされた").toBe(true); });
+  await step(6, async () => {
+    expect(csv !== null, "CSVがダウンロードされた").toBe(true);
+    await CSVの内容を画面の枠に出す(page, [{ 題: "ダウンロードしたCSV（集計月の日別売上）", 行: CSVの行(csv) }], 31); // 確かめる列・10日の行を画像に出す
+  });
   await expected(async () => {
     const rows = CSVの行(csv);
-    expect.soft(行(rows).length, "日別行の数（31日の月）").toBe(31);
-    expect.soft(値(rows, 10, c.タグ名[0]), "10日のタグ1の列（M1208-CB020-TAG に当たる）").toBe(1000);
+    await expect.soft(CSVの枠の見出し(page, 0, 1), "CSVの見出し行の売上分析タグの列（M1208-CB020-TAG に当たる）").toHaveText(c.タグ名[0]);
+    await expect.soft(CSVの枠のデータ行(page, 0), "日別行の数（31日の月）").toHaveCount(31);
+    await expect.soft(CSVの枠のセル(page, 0, 9, c.タグ名[0]), "10日のタグ1の列の値").toHaveText("1000");
+    await expect.soft(CSVの枠の列(page, 0, c.タグ名[0]).filter({ hasNotText: /^\s*0\s*$/ }), "タグ1の列で0でない行（10日の1行だけ）").toHaveCount(1);
     expect.soft(全体の差(rows, c.日数, { 10: { [c.タグ名[0]]: 1000 } }), "タグ1の列が10日以外の全行で0、ほかの列も0であること").toEqual([]);
   });
 });
@@ -371,12 +377,16 @@ caseTest("IT-M12-08-023", async ({ page, step, expected }) => {
   const p = new FormatSalesPage(page);
   let csv: Csv = null;
   await 手順(p, c, "2024-04", step, (v) => { csv = v; });
-  await step(6, async () => { expect(csv !== null, "CSVがダウンロードされた").toBe(true); });
+  await step(6, async () => {
+    expect(csv !== null, "CSVがダウンロードされた").toBe(true);
+    await CSVの内容を画面の枠に出す(page, [{ 題: "ダウンロードしたCSV（集計月の日別売上）", 行: CSVの行(csv) }], 30); // 確かめる列・10日の行を画像に出す
+  });
   await expected(async () => {
     const rows = CSVの行(csv);
-    expect.soft(行(rows).length, "日別行の数（30日の月）").toBe(30);
-    expect.soft(値(rows, 10, "その他(カード)"), "10日の「その他(カード)」").toBe(700);
-    expect.soft(全体の差(rows, c.日数, { 10: { "その他(カード)": 700 } }), "「その他(カード)」が10日以外の全行で0、ほかの列も0であること").toEqual([]);
+    await expect.soft(CSVの枠のデータ行(page, 0), "日別行の数（30日の月）").toHaveCount(30);
+    await expect.soft(CSVの枠のセル(page, 0, 9, "その他(カード)"), "10日の「その他(カード)」の値").toHaveText("700");
+    await expect.soft(CSVの枠の列(page, 0, "その他(カード)").filter({ hasNotText: /^\s*0\s*$/ }), "「その他(カード)」の列で0でない行（10日の1行だけ）").toHaveCount(1);
+    expect.soft(全体の差(rows, 30, { 10: { "その他(カード)": 700 } }), "ダウンロードしたCSVの全行・全列で、「その他(カード)」が10日以外0、ほかの列も0であること").toEqual([]);
   });
 });
 

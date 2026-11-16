@@ -112,6 +112,25 @@ export class BuyListPage {
     }));
   }
 
+  /** 検索結果の全ページの行（1ページ目から、ページ送りの番号を順に押して集める。ページ送りが無ければ1ページ目だけ）。最後は1ページ目へ戻る */
+  async 全ページの行(): Promise<一覧の行[]> {
+    const all = await this.行();
+    for (let n = 2; n <= 50; n++) {
+      const link = this.ページング().locator("a.page-link").filter({ hasText: new RegExp(`^\\s*${n}\\s*$`) }).first();
+      if ((await link.count()) === 0) break;
+      await Promise.all([this.page.waitForLoadState("load"), link.click({ timeout: OPEN })]);
+      await this.page.waitForLoadState("load");
+      await expect(this.結果の欄(), `${n}ページ目の検索結果の表示`).toBeVisible({ timeout: 60_000 });
+      all.push(...await this.行());
+    }
+    const first = this.ページング().locator("a.page-link").filter({ hasText: /^\s*1\s*$/ }).first();
+    if (all.length && (await first.count()) > 0) {
+      await Promise.all([this.page.waitForLoadState("load"), first.click({ timeout: OPEN })]);
+      await this.page.waitForLoadState("load");
+    }
+    return all;
+  }
+
   /** 買取番号（数字）の行 */
   行の(番号: string): Locator { return this.page.locator(`#result_list_main__item--${Number(番号)}`); }
 

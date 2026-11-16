@@ -5,6 +5,7 @@ import { rc } from "../../lib/run_marker";
 import { BranchTopPage, 画面幅 } from "../../pages/front/f01_02_branch";
 import { 支店URL } from "../../seeds/f01-02";
 import { タイルのタグ名 } from "../../seeds/f01-02-tile";
+import { ページから読み取った値を撮る, 要素を撮る, scene } from "../../lib/evidence_other";
 
 const note = (m: string) => test.info().annotations.push({ type: "手順の注記", description: m });
 const 空白なし = (s: string) => s.replace(/\s+/g, "");
@@ -31,15 +32,20 @@ async function 押して商品詳細へ(page: Page, target: Locator): Promise<vo
 caseTest("IT-F01-02-020", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
   const 名前 = Array.from({ length: 31 }, (_, i) => rc(`SALE上限商品${String(i + 1).padStart(2, "0")}-020`));
-  let 全部 = -1; let 自分の = -1;
+  let 全部 = -1; let 自分の = -1; let texts: string[] = [];
   await step(1, async () => { await top.open(支店URL("020")); await top.開いている(); });
   await step(2, async () => {
     await expect(top.SALE中, "SALE中の商品の区画").toHaveCount(1, { timeout: 30_000 });
     全部 = await top.SALE中の商品().count();
-    const texts = await top.SALE中の商品().locator(".p-hareruya-product-card__name-text").allInnerTexts();
+    texts = await top.SALE中の商品().locator(".p-hareruya-product-card__name-text").allInnerTexts();
     自分の = 名前.filter((n) => texts.some((t) => t.includes(n))).length;
   });
   await expected(async () => {
+    // スライダーは先頭の数枚しか画面に写らないので、30枚の商品名と31番目が無いことを、画面の上の表にして残す
+    const 出た = (n: string) => texts.some((t) => t.includes(n));
+    await ページから読み取った値を撮る(page, `SALE中の商品に並んだ商品（${全部}枚）と、31番目の商品が並んでいないこと`,
+      [["番号", "商品名", "SALE中の商品への表示"], ...名前.map((n, i) => [String(i + 1).padStart(2, "0"), n, 出た(n) ? "表示されている" : "表示されていない"])],
+      scene.expectedLabel("SALE中の商品の30枚と31番目の一覧"));
     expect.soft(全部, "SALE中の商品に表示された商品数").toBe(30);
     expect.soft(自分の, "SALE上限商品01〜31-020 のうち表示された数（31番目は出ない）").toBe(30);
   });
@@ -201,19 +207,27 @@ caseTest("IT-F01-02-077", async ({ page, step, expected }) => {
     await expect(card(), "「タイル言語商品F0102-077」のカード").toBeVisible({ timeout: 30_000 });
     言語 = ((await BranchTopPage.カード言語(card()).first().textContent({ timeout: 10_000 }).catch(() => "")) ?? "").trim();
   });
-  await expected(async () => { expect.soft(言語, "カード言語の表示").toBe("JP"); });
+  await expected(async () => {
+    expect.soft(言語, "カード言語の表示").toBe("JP");
+    await 要素を撮る(card(), scene.expectedLabel("「タイル言語商品F0102-077」のカード（拡大）"));
+  });
 });
 
 caseTest("IT-F01-02-085", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
-  let 数 = -1;
+  let 数 = -1; let 対照 = -1;
   await page.setViewportSize(画面幅.PC);
   await step(1, async () => { await top.open(支店URL("085")); await top.開いている(); });
   await step(2, async () => {
-    await expect(top.注文方法欄.first(), "支店ECTOPの区画（注文方法欄）が描かれた").toBeAttached({ timeout: 30_000 });
+    await expect(top.SALE中, "SALE中の商品の区画が描かれた").toHaveCount(1, { timeout: 30_000 });
     数 = await top.SALE中の商品(rc("最小状態表示対象外商品F0102-085")).count();
+    対照 = await top.SALE中の商品(rc("最小状態表示対象商品F0102-085")).count();
   });
-  await expected(async () => { expect.soft(数, "SALE中の商品の「最小状態表示対象外商品F0102-085」の表示数").toBe(0); });
+  await expected(async () => {
+    note("比べる商品「最小状態表示対象商品F0102-085」（最小状態の規格が表示対象。正本のシードに無い、否定の確かめのために足した商品）を同じ支店に用意し、SALE中の商品の区画が描かれていることの確かめに使った");
+    expect.soft(対照, "比べる商品「最小状態表示対象商品F0102-085」（最小状態の規格が表示対象）のSALE中の商品への表示数").toBe(1);
+    expect.soft(数, "SALE中の商品の「最小状態表示対象外商品F0102-085」の表示数").toBe(0);
+  });
 });
 
 /** Foil の商品名（SALE中の商品・タイル） */

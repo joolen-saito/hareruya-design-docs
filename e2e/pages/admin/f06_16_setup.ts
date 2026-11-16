@@ -68,11 +68,16 @@ export const 参照フォーマット: フォーマット指定[] = [
 ];
 
 /** フォーマットが無ければ登録する（あれば使う）。登録したフォーマットIDを返す */
-export async function フォーマットを用意する(page: Page, f: フォーマット指定): Promise<string> {
+export async function フォーマットを用意する(page: Page, f: フォーマット指定, issue?: (m: string) => void): Promise<string> {
   const found = await findFormat(page, f.名);
   if (found) {
     // 前に登録したフォーマットに、マイデッキの絞り込みに出すチェックが無ければ足す
     await 編集画面を開く(page, found);
+    // 既にあるフォーマットは、正本のフラグ（ランキング表示・メタ分布簡易化）のとおりかを、実行時に確かめて残す（書き換えない）
+    const 実 = { ランキング表示: await page.locator('[name="admin_format[rankingFlg]"]').isChecked().catch(() => null), メタ分布簡易化: await page.locator('[name="admin_format[OtherMetaFlg]"]').isChecked().catch(() => null) };
+    const 正 = { ランキング表示: !!f.チェック.rankingFlg, メタ分布簡易化: !!f.チェック.OtherMetaFlg };
+    const 文 = (x: { ランキング表示: boolean | null; メタ分布簡易化: boolean | null }) => `ランキング表示=${x.ランキング表示 === null ? "読めない" : x.ランキング表示 ? "オン" : "オフ"}・メタ分布簡易化=${x.メタ分布簡易化 === null ? "読めない" : x.メタ分布簡易化 ? "オン" : "オフ"}`;
+    issue?.(`既存のフォーマット「${f.名}」（ID ${found}）のフラグを実行時に確かめた: ${文(実)}（正本: ${文(正)}）${実.ランキング表示 === 正.ランキング表示 && 実.メタ分布簡易化 === 正.メタ分布簡易化 ? "。正本どおり" : "。正本と違う"}`);
     const box = page.locator('[name="admin_format[DeckbuilderFlg]"]');
     if (!(await box.isChecked())) { await box.setChecked(true); await 登録を押す(page); await expectSaved(page, `フォーマット ${f.名} の更新`); }
     return found;

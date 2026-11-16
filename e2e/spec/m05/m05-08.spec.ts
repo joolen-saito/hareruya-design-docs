@@ -14,6 +14,7 @@
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { scene } from "../../lib/evidence_other";
 import { 受注の印刷状態, メンバーID, 印刷後の受注 } from "../../db/m05_08";
 import { OrderListStackPrint } from "../../pages/admin/m05_08_stack_print";
 import { OrderListStackFlow } from "../../pages/admin/m05_08_stack_flow";
@@ -76,12 +77,14 @@ caseTest("IT-M05-08-001", async ({ page, step, expected }) => {
   const o = 受注の取得("S-M05-08-TARGET-001");
   await step(1, async () => { await f.開いて検索する(検索する注文者名("001")); });
   await step(2, async () => { await f.選ぶ(o.受注ID); });
+  await f.窓を撮る(scene.stepLabel(3, "開いたスタック用紙印刷の窓")); // 窓がアプリの働きで閉じる前に撮る（撮ってから閉じる）
   await step(3, async () => { await f.押して終わりを待つ(); });
   await expected(async () => {
     expect.soft(f.開いた窓, "スタック用紙印刷の窓が開く").toBeGreaterThan(0);
     expect.soft(f.窓の要求, "窓の画面を取りに行った要求の数").toBeGreaterThan(0);
   });
   note(窓の様子(f));
+  note("開いた窓は、アプリが閉じる前に画像に撮ってから、試験の側で閉じた（このケースは「窓が開くこと」だけを確かめるため、窓が自分で閉じることは確かめていない）");
 });
 
 caseTest("IT-M05-08-002", async ({ page, notes, step, expected }) => {

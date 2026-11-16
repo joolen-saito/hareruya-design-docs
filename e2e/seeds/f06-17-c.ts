@@ -10,7 +10,7 @@ import { 店名を読む } from "../lib/store_pick";
 import { SETUP_ADMIN } from "../config/env";
 import { 会員の選手ID } from "../db/f06_16";
 import { rc } from "../lib/run_marker";
-import { defineSeed, SeedCtx } from "../lib/seeds";
+import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { 会員を用意する, 試験会員, 大会を登録する } from "../pages/admin/f06_16_setup";
 import { 連携の用意を作る } from "../pages/admin/f06_pe_setup";
@@ -32,7 +32,8 @@ defineSeed("S-F06-17-PE-REF", async ({ browser, notes, seed }) => {
     const r = await 連携の用意を作る(page, {
       店名, 通番: "f0617pe", 管理者の通番: "F0617PE", 形式: { 名: 形式名, 英名: "F0617LinkFormat", コード: "X7G", 並び順: "9707", メイン: ["1", "60"], サイド: ["0", "15"] },
       カード: [{ 日: "連携稲妻", 英: "Link Bolt" }, { 日: "連携島", 英: "Link Island" }, { 日: "連携否認", 英: "Link Negate" }],
-    }, (m) => { void seed; console.warn(m); });
+    }, (m) => reportSeedIssue(seed.シードID, m));
+    reportSeedIssue(seed.シードID, `正本の連携店「F06-17」は、店舗を作らない方針のため、使い回す E2E の店舗「${店名}」（店舗ID ${r.店舗ID}）に読み替えた。この店舗を編集できる管理者を実行の印つきで作り、そのパスワードも試験用の値に読み替えた`);
     notes.set("〔店舗ID-F0617-共有〕", r.店舗ID);
     notes.set("〔フォーマットID-F0617-共有〕", r.フォーマットID);
     管理者 = r.管理者;

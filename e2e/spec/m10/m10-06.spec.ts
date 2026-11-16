@@ -3,6 +3,7 @@
 import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { scene, 別のウィンドウの画面を撮る } from "../../lib/evidence_other";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
 import { PurchaseGroupPage } from "../../pages/admin/m03_22_purchase_group";
 import { DeliveryPage } from "../../pages/admin/m10_06_delivery";
@@ -188,7 +189,7 @@ caseTest("IT-M10-06-001", async ({ page, step, expected }) => {
 });
 
 /** 受注情報検索で注文番号を検索し、その行を選んで納品書を印刷（別窓）し、窓の文字を返して窓を閉じる */
-async function 納品書を印刷する(page: Page, 注文番号: string, 言語: "日本語" | "英語"): Promise<string> {
+async function 納品書を印刷する(page: Page, 注文番号: string, 言語: "日本語" | "英語", 場面: string): Promise<string> {
   const o = new OrderSearchPage(page);
   await o.open();
   await o.orderNumber.fill(注文番号);
@@ -197,6 +198,7 @@ async function 納品書を印刷する(page: Page, 注文番号: string, 言語
   const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 30_000 }), o.bulkButton(言語 === "日本語" ? "納品書印刷（日本語）" : "納品書印刷（英語）").click({ noWaitAfter: true })]);
   await popup.waitForLoadState("load");
   const 文字 = ((await popup.locator("body").innerText()) ?? "").replace(/\s+/g, " ");
+  await 別のウィンドウの画面を撮る(popup, 場面); // 閉じる前に、開いた納品書の画面を画像に残す
   await popup.close();
   return 文字;
 }
@@ -207,7 +209,7 @@ function 納品書のケース(キー: "003" | "004", 言語: "日本語" | "英
     const 番号 = 受注の取得(キー).注文番号;
     let 前 = ""; let 後 = "";
     note(`注文番号は、シードが作った受注の注文番号 ${番号} に読み替えた。受注日では検索せず、この注文番号で検索した（受注日は注文した日のまま）`);
-    await step(1, async () => { 前 = await 納品書を印刷する(page, 番号, 言語); });
+    await step(1, async () => { 前 = await 納品書を印刷する(page, 番号, 言語, scene.stepLabel(1, `開いた${言語}の納品書（注文番号の指定なし・国内配送のとき）`)); });
     await step(2, async () => {
       if (言語 === "英語") expect.soft(前.includes(番号), "国内配送のとき、英語の納品書に注文番号が表示されない").toBe(false);
       else expect.soft(前.includes(番号), "国内配送のとき、日本語の納品書に注文番号が表示される").toBe(true);
@@ -215,7 +217,7 @@ function 納品書のケース(キー: "003" | "004", 言語: "日本語" | "英
     await step(3, async () => { await d.編集を開く(業者名()); });
     await step(4, async () => { await d.国外配送の箱.setChecked(true, { timeout: 30_000 }); await d.登録を押す(); });
     await step(5, async () => { expect.soft(await 保存メッセージ(page), "一覧画面の完了メッセージ").toContain("保存しました"); });
-    await step(6, async () => { 後 = await 納品書を印刷する(page, 番号, 言語); });
+    await step(6, async () => { 後 = await 納品書を印刷する(page, 番号, 言語, scene.stepLabel(6, `開いた${言語}の納品書（国外配送にしたあと）`)); });
     await expected(async () => {
       if (言語 === "英語") expect.soft(後.includes(番号), `手順6で開いた英語の納品書に、注文番号 ${番号} の納品書が表示される`).toBe(true);
       else expect.soft(後.includes(番号), `手順6で開いた日本語の納品書に、注文番号 ${番号} の納品書が表示されない`).toBe(false);
