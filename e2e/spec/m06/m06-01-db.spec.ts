@@ -468,11 +468,16 @@ caseTest("IT-M06-01-051", async ({ page, notes, step, expected }) => {
   const list = new OtcListPage(page);
   const id = notes.get("〔査定ID-M0601-051〕");
   let r: 押した結果 | undefined;
-  let 済み = false;
+  let 前 = "";
+  let 後 = "";
   await step(1, async () => { await list.open(); await 査定IDで検索する(list, id); });
   await step(2, async () => { await list.対象にする(id); });
-  await step(3, async () => { r = await list.ダウンロードを押す("戻しリストPDF"); });
-  await step(4, async () => { 済み = 棚戻し済みか(id); });
+  await step(3, async () => {
+    // 押す前の棚戻し済みフラグ（DBの「棚戻し済みか」の照会。査定IDから買取を引く）
+    前 = 棚戻し済みか(id) ? "棚戻し済み" : "棚戻し未完了";
+    r = await list.ダウンロードを押す("戻しリストPDF");
+  });
+  await step(4, async () => { 後 = 棚戻し済みか(id) ? "棚戻し済み" : "棚戻し未完了"; });
   await expected(async () => {
     expect.soft(r!.popup, "戻しリストPDFが開く").not.toBeNull();
     // 開いた別ウィンドウの中身が、戻しリスト（ピッキングリストの見出しと、実在庫の商品）であること
@@ -481,8 +486,10 @@ caseTest("IT-M06-01-051", async ({ page, notes, step, expected }) => {
       await expect.soft(win.locator(".multipage").first().locator("div").first(), "開いたウィンドウの見出し（ピッキングリスト）").toContainText("ピッキングリスト", { timeout: 30_000 });
       await expect.soft(win.locator("tr.data").filter({ hasText: rc("M0601-STK") }).first(), "開いたウィンドウの明細（実在庫の商品）").toBeVisible({ timeout: 30_000 });
     }
-    expect.soft(済み, "棚戻し済みフラグ（棚戻し済みに更新される）").toBe(true);
+    expect.soft(前, "戻しリストPDFを押す前の棚戻し済みフラグ（棚戻し未完了）").toBe("棚戻し未完了");
+    expect.soft(後, "戻しリストPDFを押した後の棚戻し済みフラグ（棚戻し済みに更新される）").toBe("棚戻し済み");
   });
+  note(`棚戻し済みフラグ（DBの「棚戻し済みか」の照会。条件は査定ID ${id}）: 押す前=${前}、押した後=${後}`);
   note(在庫の注記);
 });
 
@@ -563,7 +570,7 @@ caseTest("IT-M06-01-065", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await list.戻しリストPDFの要求を遮断する(); });
   await step(4, async () => {
     // ポップアップが開いた時点の画面を残す（取得に失敗すると閉じるので、閉じる前に撮る）
-    r = await list.戻しリストPDFを押して閉じるのを待つ((win) => 別のウィンドウの画面を撮る(win, scene.stepLabel(4, "開いたポップアップ（戻しリストPDF）")));
+    r = await list.戻しリストPDFを押して閉じるのを待つ((win) => 別のウィンドウの画面を撮る(win, scene.stepLabel(4, "開いたポップアップ（戻しリストPDF。取得の結果が返る前の、開いた直後の画面）"), true));
   });
   await expected(async () => {
     expect.soft(r!.開いた && r!.閉じた, "開いたポップアップが閉じる").toBe(true);
@@ -573,6 +580,7 @@ caseTest("IT-M06-01-065", async ({ page, notes, step, expected }) => {
     await expect.soft(list.対象の行(id), "検索結果に残った査定IDの行").toBeVisible();
     await expect.soft(list.対象の行(id).locator('input[type="checkbox"]'), "査定IDの行のチェック（付けたまま）").toBeChecked();
   });
+  note("開いたポップアップは、PDF用データを取得して中身を書き込むまでは空白の画面（about:blank）。取得の要求を遮断しているので、5秒後に取得が失敗してポップアップが閉じる。開いた直後の画面を、閉じる前に撮った");
   note(在庫の注記);
 });
 

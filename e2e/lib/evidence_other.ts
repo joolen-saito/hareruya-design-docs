@@ -106,7 +106,7 @@ export async function 別のブラウザの画面を印つきで撮る(p: Page, 
  * 別のウィンドウ（戻しリストPDFのポップアップなど、アドレスが about:blank のもの）が開いた時点の画面を撮る（足した部品）。
  * 別のブラウザの画面を撮る は about:blank を撮らないので、こちらで撮る。撮れても撮れなくても合否は変えない。
  */
-export async function 別のウィンドウの画面を撮る(p: Page, 場面: string): Promise<void> {
+export async function 別のウィンドウの画面を撮る(p: Page, 場面: string, 本文を待たない = false): Promise<void> {
   if (MODE === "off") return;
   const info = test.info();
   const name = `${EVIDENCE_PREFIX}${場面}`;
@@ -117,7 +117,8 @@ export async function 別のウィンドウの画面を撮る(p: Page, 場面: s
   seq += 1;
   const file = info.outputPath(`evidence-other-${String(seq).padStart(3, "0")}.${FORMAT}`);
   try {
-    await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 3_000 }).catch(() => undefined);
+    // 本文を待たない: 開いた直後の空白（about:blank）の画面を、取得の失敗で閉じられる前にそのまま撮る
+    if (!本文を待たない) await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 3_000 }).catch(() => undefined);
     await p.screenshot({ path: file, fullPage: false, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 10_000, caret: "initial" });
     await info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
     await info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });

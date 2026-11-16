@@ -104,7 +104,9 @@ caseTest("IT-F06-13-007", async ({ page, step, expected }) => {
   await step(2, async () => { await p.撮影画面へ(); });
   await step(3, async () => { 見出し = await p.撮影項目の見出し; });
   await expected(async () => {
-    await 要素を撮る(p.撮影項目の領域, scene.expectedLabel("撮影項目の全体（顔写真・オモテ面・ウラ面・斜め）"));
+    // 領域全体は縦に長く、スマホ版では下が白紙で撮れていた。1項目ずつ撮り、4つの見出しすべてを画面に出して確かめる
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await 要素を撮る(p.撮影項目(名), scene.expectedLabel(`撮影項目「${名}」`));
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await expect.soft(p.撮影項目の見出しの要素(名), `撮影項目「${名}」の見出しが表示される`).toBeVisible();
     expect.soft(見出し.length, `撮影項目の数（${見出し.join("、")}）`).toBe(4);
     for (const k of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) expect.soft(見出し.some((t) => t.includes(k)), `${k}の撮影項目が表示される`).toBe(true);
   });
@@ -117,7 +119,11 @@ caseTest("IT-F06-13-008", async ({ page, step, expected }) => {
   await step(2, async () => { await p.撮影画面へ(); });
   await step(3, async () => { await expect(p.確定ボタン).toBeVisible(); 文 = await p.画面の文; });
   await expected(async () => {
-    await 要素を撮る(p.撮影画面の本体, scene.expectedLabel("撮影画面の全体（「ユーザー名」の項目が無い）"));
+    // 画面の本体は縦に長く、スマホ版では中ほどから下が白紙で撮れていた。撮影項目を1項目ずつ、続けて同意・ボタンの欄を撮り、どこにも「ユーザー名」の項目が無いことを示す
+    await 要素を撮る(p.説明の欄, scene.expectedLabel("画面上部の説明の欄（「ユーザー名」の項目が無い）"));
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await 要素を撮る(p.撮影項目(名), scene.expectedLabel(`撮影項目「${名}」（「ユーザー名」の項目が無い）`));
+    await 要素を撮る(p.同意とボタンの欄, scene.expectedLabel("同意・ボタンの欄（「ユーザー名」の項目が無い）"));
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await expect.soft(p.撮影項目の見出しの要素(名), `撮影項目「${名}」の見出しが表示される（ほかに「ユーザー名」の項目は無い）`).toBeVisible();
     expect.soft(文.includes("ユーザー名"), "撮影画面に「ユーザー名」の項目が表示される").toBe(false); });
 });
 

@@ -136,6 +136,10 @@ export class IdentificationPage {
   }
   /** 撮影画面の本体（説明・撮影項目・同意・ボタンまで） */
   get 撮影画面の本体(): Locator { return this.page.locator(".p-hareruya-identification-photograph"); }
+  /** 撮影画面の上の説明の欄 */
+  get 説明の欄(): Locator { return this.page.locator(".p-hareruya-identification-photograph__info"); }
+  /** 同意のチェックと確定・キャンセルのボタンの欄 */
+  get 同意とボタンの欄(): Locator { return this.page.locator(".p-hareruya-identification-photograph__actions"); }
   get 選んだ種類の入力(): Locator { return this.page.locator('input[name="identification_image[identification]"]'); }
   get 同意チェック(): Locator { return this.page.locator('input[name="identification_image[agree]"]'); }
   get 確定ボタン(): Locator { return this.page.locator(".submit-button-forward"); }

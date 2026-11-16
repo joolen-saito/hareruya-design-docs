@@ -19,6 +19,7 @@ import { 注文者名 } from "../../seeds/m07-01-b";
 import { 品 } from "../../seeds/m07-03-b";
 import { 選んで買取の明細ID } from "../../seeds/m07-db-prep";
 import { 戻しリスト用の商品属性, 棚戻し済みか, 買取状況マスタの表示順, 高額商品閾値 } from "../../db/m07";
+import { rc } from "../../lib/run_marker";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 数字 = (s: string) => s.replace(/[^\d]/g, "");
@@ -248,11 +249,16 @@ function 戻しリスト(n: string, 項目: "戻しリストCSV" | "戻しリス
     let r!: Awaited<ReturnType<M0701ListPage["ダウンロードを押す"]>>;
     let csv: Awaited<ReturnType<typeof CSVを読む>> | null = null;
     let pdf: Awaited<ReturnType<typeof 戻しリストを読む>> | null = null;
-    let 棚戻し: boolean | null = null;
+    let 前の状態 = "", 後の状態 = "";
+    const 状態の文 = (v: boolean | null) => (v === null ? "（買取が見つからない）" : v ? "棚戻し済み" : "棚戻し未完了");
     await step(1, async () => { await l.open(); });
     await step(2, async () => { await l.注文者名を入れる(注文者名("戻し基本試験")); await l.検索する(); });
     await step(3, async () => { await l.対象にする(番号); });
-    await step(4, async () => { r = await l.ダウンロードを押す(項目); });
+    await step(4, async () => {
+      // 押す前の棚戻し済みフラグ（DBの「棚戻し済みか」の照会。買取番号から引く）
+      if (種類 === "CSVで棚戻し" || 種類 === "PDFで棚戻し") 前の状態 = 状態の文(棚戻し済みか(番号));
+      r = await l.ダウンロードを押す(項目);
+    });
     if (種類 !== "状態のエラー") {
       await step(5, async () => {
         if (種類 === "CSVの中身") {
@@ -262,14 +268,14 @@ function 戻しリスト(n: string, 項目: "戻しリストCSV" | "戻しリス
           await ダウンロードしたCSVの内容を撮る(page, [csv.見出し, ...csv.行.map((x) => csv!.見出し.map((k) => x[k] ?? ""))], scene.stepLabel(5, "ダウンロードした戻しリストCSVの内容"));
         }
         if (種類 === "PDFの中身") { expect(r.popup, "戻しリストの別ウィンドウ").not.toBeNull(); pdf = await 戻しリストを読む(r.popup!); }
-        if (種類 === "CSVで棚戻し" || 種類 === "PDFで棚戻し") 棚戻し = 棚戻し済みか(番号);
+        if (種類 === "CSVで棚戻し" || 種類 === "PDFで棚戻し") 後の状態 = 状態の文(棚戻し済みか(番号));
       });
     }
     await expected(async () => {
       const カード = 品(`M0701-R${n}-C`), サプライ = 品(`M0701-R${n}-S`), 明細 = 品(`M0701-${n}-FB`);
       if (種類 === "CSVの中身") {
         const rows = csv!.行;
-        note("実在庫は、通常商品（既存のカードを指定したグッズ商品）2・サプライ3。買取明細は申込みの商品（売却しない）。正本の前提「戻しリスト用の商品属性」のうち、棚番号・略称タグは共有のマスタに足さないので設定していない（空で出る）。そのため棚番号の表示と、略称が出ることは確かめられない（確かめたのは、設定していない略称・棚番号が空で出ること）。通常商品の色・レアリティはカード検索の1件目のカードのものなので、DBのカードの色・レアリティと同じに出ることで確かめた");
+        note("実在庫は、通常商品（既存のカードを指定したグッズ商品）2・サプライ3。買取明細は申込みの商品（売却しない）。正本の前提「戻しリスト用の商品属性」のうち、通常商品には棚番号 W-059 と略称タグ（実行の印つき）をシードが設定した。サプライ品は略称・色/Rを出さない。通常商品の色・レアリティはカード検索の1件目のカードのものなので、DBのカードの色・レアリティと同じに出ることで確かめた");
         expect.soft(csv!.見出し, "CSVの見出し").toEqual(["ピッキング区分", "棚番号", "言語/状態", "略称", "色/R", "数", "商品名", "基準価格"]);
         expect.soft(rows.length, "データ行の数（実在庫2件）").toBe(2);
         const c = rows.find((x) => (x["商品名"] ?? "").includes(カード)), s = rows.find((x) => (x["商品名"] ?? "").includes(サプライ));
@@ -280,8 +286,10 @@ function 戻しリスト(n: string, 項目: "戻しリストCSV" | "戻しリス
         expect.soft(c?.["言語/状態"] ?? "（行が無い）", "実在庫の通常商品の行の言語/状態（日本語・ニアミント。Foilならつく）").toBe(`${ac?.フォイル ? "Foil" : ""}JP/NM`);
         expect.soft(c?.["ピッキング区分"] ?? "（行が無い）", `実在庫の通常商品の行のピッキング区分（基準価格${ac?.基準価格}円・本店の閾値 ${高額商品閾値().join("/")}）`).toBe(ピッキング区分(Number(ac?.基準価格), 高額商品閾値()));
         expect.soft(c?.["色/R"] ?? "（行が無い）", "実在庫の通常商品の行の色/R（カードの色＋レアリティ）").toBe(`${ac?.色 ?? ""}${ac?.レアリティ ?? ""}`);
-        expect.soft(c?.["略称"] ?? "（行が無い）", "実在庫の通常商品の行の略称（略称タグは設定していないので空）").toBe(ac?.略称 ?? "");
-        expect.soft(c?.["棚番号"] ?? "（行が無い）", "実在庫の通常商品の行の棚番号（棚番号は設定していないので空）").toBe(ac?.棚番号 ?? "");
+        expect.soft(ac?.略称, "前提: 通常商品に設定した略称タグ（シードが登録した値）").toBe(rc("TAG-M0701-059"));
+        expect.soft(ac?.棚番号, "前提: 通常商品に設定した棚番号（シードが設定した値）").toBe("W-059");
+        expect.soft(c?.["略称"] ?? "（行が無い）", "実在庫の通常商品の行の略称（設定した略称タグ）").toBe(rc("TAG-M0701-059"));
+        expect.soft(c?.["棚番号"] ?? "（行が無い）", "実在庫の通常商品の行の棚番号（設定した棚番号）").toBe("W-059");
         expect.soft(c?.["商品名"] ?? "（行が無い）", "実在庫の通常商品の行の商品名（略称・言語・状態・色・レアリティを取り除いたもの）").toBe(カード);
         expect.soft(c ? 数字(c["基準価格"]) : "（行が無い）", "実在庫の通常商品の行の基準価格").toBe("1000");
         // サプライ品: ピッキング区分「サプライ」・言語/状態「サプライ品」・略称と色/Rは出さない
@@ -308,15 +316,20 @@ function 戻しリスト(n: string, 項目: "戻しリストCSV" | "戻しリス
         expect.soft(/全\s*\d+\s*[点個]/.test(pdf!.全文), "ページ内個数小計（全N 点）が表示される").toBe(true);
         expect.soft(rows.filter((x) => x.商品名.includes(明細)).length, "買取明細（申込みの商品）の行（実在庫に無いので出ない）").toBe(0);
       } else if (種類 === "CSVで棚戻し" || 種類 === "PDFで棚戻し") {
-        expect.soft(種類 === "CSVで棚戻し" ? r.file !== null : r.popup !== null, `${項目}が出力された`).toBe(true);
-        expect.soft(棚戻し, "DBの、買取番号の棚戻し済みフラグ（棚戻し済み）").toBe(true);
+        if (種類 === "CSVで棚戻し") { const ダウンロードが始まった = r.file !== null; expect.soft(ダウンロードが始まった, `${項目}がダウンロードされる`).toBe(true); }
+        else { const 別ウィンドウが開いた = r.popup !== null; expect.soft(別ウィンドウが開いた, `${項目}が別のウィンドウに表示される`).toBe(true); }
+        expect.soft(前の状態, `${項目}を押す前の、買取番号の棚戻し済みフラグ（棚戻し未完了）`).toBe("棚戻し未完了");
+        expect.soft(後の状態, `${項目}を押した後の、買取番号の棚戻し済みフラグ（棚戻し済みに更新される）`).toBe("棚戻し済み");
+        note(`棚戻し済みフラグ（DBの「棚戻し済みか」の照会。条件は買取番号 ${番号}）: 押す前=${前の状態}、押した後=${後の状態}`);
       } else {
         const 表示 = 買取番号の表示(番号);
         await expect.soft(page.locator(".alert-danger").filter({ hasText: 表示 }).first(), `買取番号 ${表示} のエラーの通知が画面に表示される`).toBeVisible({ timeout: 30_000 });
         const msgs = await l.エラーの通知();
         note(`画面上部のエラーの通知: ${msgs.join(" / ") || "（無い）"}`);
         expect.soft(msgs.some((m) => m.includes(表示) && m.includes("入庫待ち") && m.includes("入庫済み")), "入庫待ち・入庫済みでない買取を選んだ旨のエラー").toBe(true);
-        expect.soft(r.file === null && r.popup === null, "戻しリストは出力されない").toBe(true);
+        const ダウンロードも別ウィンドウも来た = r.file !== null || r.popup !== null;
+        expect.soft(ダウンロードも別ウィンドウも来た, "戻しリストは出力されない（ダウンロードも別のウィンドウも来ない）").toBe(false);
+        note(`戻しリストの出力: ダウンロード ${r.file === null ? "来なかった" : "来た"}・別のウィンドウ ${r.popup === null ? "開かなかった" : "開いた"}`);
       }
     });
   };
