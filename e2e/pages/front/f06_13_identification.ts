@@ -87,6 +87,23 @@ export class IdentificationPage {
   get 本人確認状況(): Locator { return this.page.locator(".p-hareruya-identification__card-value").first(); }
   get マイページボタン(): Locator { return this.page.locator(".p-hareruya-identification__actions").getByRole("link", { name: "マイページ" }); }
 
+  /**
+   * 画面のQRコードの画像を、ブラウザの読取機能（BarcodeDetector）で読み、中のURLを返す。
+   * ブラウザに読取機能が無いときは、そのことを示して落とす（読取の部品を足す必要がある）。QRは静的な画像（アドレスの載った画像）。
+   */
+  async QRコードを読む(): Promise<string[]> {
+    const 画像 = this.QRコード.first();
+    await expect(画像, "QRコードの画像").toBeVisible({ timeout: T });
+    const src = await 画像.getAttribute("src");
+    if (!src) throw new Error("QRコードの画像の参照先を読めない");
+    return this.page.evaluate(async (u) => {
+      const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect: (i: ImageBitmap) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+      if (!BD) throw new Error("このブラウザに QR の読取機能（BarcodeDetector）が無い。読取の部品を足す必要がある");
+      const bmp = await createImageBitmap(await (await fetch(u)).blob());
+      return (await new BD({ formats: ["qr_code"] }).detect(bmp)).map((b) => b.rawValue);
+    }, new URL(src, this.page.url()).toString());
+  }
+
   /** 種類の選択肢の表示名（「選択して下さい」の行は除く） */
   async 種類の選択肢(): Promise<string[]> {
     const all = (await this.種類の選択欄.locator("option").evaluateAll((os) => os.map((o) => [(o as HTMLOptionElement).value, (o.textContent ?? "").trim()]))) as string[][];
