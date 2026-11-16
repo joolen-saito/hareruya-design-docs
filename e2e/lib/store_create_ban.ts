@@ -10,7 +10,7 @@ export const 店舗作成禁止の理由 = "店舗の新規作成は禁止（依
 export const 店舗登録画面 = /\/mall\/tenant\/(create|new)\b/;
 
 export function 店舗の作成は禁止(呼び出し元: string): never {
-  throw new Error(`${店舗作成禁止の理由}。店舗登録画面を開かずに止めた（呼び出し元: ${呼び出し元}）`);
+  throw new Error(`E2Eの止め: ${店舗作成禁止の理由}。店舗登録画面を開かずに止めた（呼び出し元: ${呼び出し元}）`);
 }
 
 /**

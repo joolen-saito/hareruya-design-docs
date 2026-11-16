@@ -45,7 +45,7 @@ async function 開く(page: Parameters<typeof loginAdmin>[0]): Promise<ProductRe
 
 /** ダウンロードしたCSV（複数も可）の内容を画面の枠に書き出して残す。続く確かめはこの枠のセルで行い、赤枠がCSVの値に付く */
 async function CSVを枠に出す(page: Page, ...表: { 題: string; csv: string[][] }[]): Promise<void> {
-  await CSVの内容を画面の枠に出す(page, 表.map((x) => ({ 題: x.題, 行: x.csv })));
+  await CSVの内容を画面の枠に出す(page, 表.map((x) => ({ 題: x.題, 行: x.csv })), 40, "14px 12px");
 }
 
 /** 1商品の行の確かめ（ちょうど1行・商品ID・言語ID・商品名・件数）。値はCSVの枠のセルで確かめる（枠は表 番の CSV） */

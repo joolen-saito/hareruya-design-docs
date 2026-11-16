@@ -77,8 +77,8 @@ export class EventListFront {
   async 表示中のイベント名(): Promise<string[]> {
     return (await this.page.locator("p.p-hareruya-event-card__title").allInnerTexts()).map((t) => t.trim());
   }
-  /** 次のページが無くなるまで（または上限まで）たどって、出ているイベント名を集める */
-  async 全ページのイベント名(上限 = 8, 各ページで?: (ページ番号: number, このページのイベント名: string[]) => Promise<void>): Promise<string[]> {
+  /** 次のページが無くなるまでたどって、出ているイベント名を全部集める（上限は暴走を止めるためだけ。上限に達しても次のページがあれば、読み切れていないので止める） */
+  async 全ページのイベント名(上限 = 300, 各ページで?: (ページ番号: number, このページのイベント名: string[]) => Promise<void>): Promise<string[]> {
     const out: string[] = [];
     for (let i = 0; i < 上限; i++) {
       const このページ = await this.表示中のイベント名();
@@ -86,6 +86,7 @@ export class EventListFront {
       if (各ページで) await 各ページで(i + 1, このページ);
       const next = this.page.locator("li.p-hareruya-pagination__item--next a");
       if ((await next.count()) === 0) break;
+      if (i === 上限 - 1) throw new Error(`環境のエラー: イベント一覧が ${上限} ページを超えて続き、最後のページまで読み切れなかった`);
       await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), next.first().click({ timeout: 20_000, noWaitAfter: true })]);
     }
     return out;

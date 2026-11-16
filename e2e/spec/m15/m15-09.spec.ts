@@ -157,14 +157,21 @@ caseTest("IT-M15-09-008", async ({ page, step, expected }) => {
   let 戻す: () => Promise<void> = async () => undefined;
   await step(2, async () => {
     選択肢 = await e.選択肢(e.フォーマット);
-    戻す = await 選択肢を広げたままにする(e.フォーマット, 200);
-    note("画像には、選択肢が並んで見えるよう選択欄を一覧の形に広げて撮った（撮ったあと元に戻す）。開いた一覧はブラウザの選択欄で画面に撮れないため");
+    戻す = await 選択肢を広げたままにする(e.フォーマット, 12);
+    // 選択肢が多いので、フォーマットB・C・A の並ぶ所が見える位置まで選択欄の中をスクロールして撮る（選択肢・選択は変えない）
+    await e.フォーマット.evaluate((el, 先頭) => {
+      const s = el as HTMLSelectElement;
+      const i = Array.from(s.options).findIndex((o) => (o.textContent ?? "").trim() === 先頭);
+      if (i >= 0) s.scrollTop = Math.max(0, (s.scrollHeight / s.options.length) * (i - 1));
+    }, フォーマットB);
+    note("画像には、選択肢が並んで見えるよう選択欄を一覧の形に広げ、フォーマットB・C・A の並ぶ所までスクロールして撮った（撮ったあと元に戻す）。開いた一覧はブラウザの選択欄で画面に撮れないため");
     note("手元の環境にはほかのフォーマットもある（シード表の「3件だけ」は DB を書き換えないと成り立たない）。フォーマットA・B・C の3つの並びの順を確かめた。並び順は B・C・A の順を保つ値（9591・9592・9593）で用意した");
   });
   await expected(async () => {
     const 三つ = 選択肢.filter((t) => [フォーマットA, フォーマットB, フォーマットC].includes(t));
     expect.soft(三つ, `フォーマットの選択肢の、フォーマットA・B・C の並び（上から順。読んだ選択肢：${三つ.join("・")}）`).toEqual([フォーマットB, フォーマットC, フォーマットA]);
     await expect.soft(e.フォーマット, `フォーマットの選択欄（フォーマットA・B・C は ${フォーマットB}・${フォーマットC}・${フォーマットA} の順に並ぶ）`).toBeVisible();
+    for (const t of [フォーマットB, フォーマットC, フォーマットA]) await expect.soft(e.フォーマット.locator("option").filter({ hasText: t }).first(), `画面に並ぶ選択肢「${t}」`).toBeVisible();
   });
   await 戻す();
 });

@@ -19,7 +19,7 @@
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
-import { scene, 選択肢を広げて撮る } from "../../lib/evidence_other";
+import { 選択肢を広げたままにする } from "../../lib/evidence_select";
 import { loginAdmin } from "../../lib/session";
 import { データ情報, データ情報を読む } from "../../db/m12_03";
 import { SalesAnalysisPage, 入力欄の日時, 検索条件, 結果の行, 日時を揃える } from "../../pages/admin/m12_03_sales_analysis";
@@ -138,12 +138,15 @@ caseTest("IT-M12-03-002", async ({ page, step, expected }) => {
     件数 = (await p.件数.locator("option").allInnerTexts()).map((t) => t.trim());
     状態 = (await p.状態.locator("label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   });
+  // 閉じたままでは選択肢が読めないので、件数の選択肢（全11件）を一覧の形に広げたまま期待結果の画像（帯・赤枠つき）を撮らせ、撮ったあと元に戻す
+  const 戻す = await 選択肢を広げたままにする(p.件数, 11, true);
   await expected(async () => {
     expect.soft(件数, "件数の選択肢").toEqual(["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000", "15000", "20000"]);
     expect.soft(状態, "状態の選択肢").toEqual(["NM", "SP", "MP", "HP"]);
-    // 閉じたままでは選択肢が読めないので、件数の選択肢（全11件）を一覧の形に広げて画面に出して撮る
-    await 選択肢を広げて撮る(p.件数, scene.expectedLabel("件数の選択肢（11件すべてを広げて表示）"), 11);
+    await expect.soft(p.件数.locator("option"), "画面に並ぶ件数の選択肢（11件）").toHaveText(["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000", "15000", "20000"]);
+    await expect.soft(p.状態.locator("label"), "画面に並ぶ状態の選択肢（NM・SP・MP・HP）").toHaveText(["NM", "SP", "MP", "HP"]);
   });
+  await 戻す();
 });
 
 caseTest("IT-M12-03-004", async ({ page, step, expected }) => {

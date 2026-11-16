@@ -261,10 +261,13 @@ caseTest("IT-F03-06-018", async ({ page, notes, step, expected }) => {
   let 言語: { 件数: number; 文: string } = { 件数: -1, 文: "" };
   await step(1, async () => { await r.商品一覧を開く(入口.本店); });
   await step(2, async () => {
+    // 見出し「最近チェックした商品」とカードが一緒に画像へ写るよう、そのブロックを画面の中央へ出す
+    await r.ブロック.first().scrollIntoViewIfNeeded().catch(() => undefined);
     const l = r.カード言語(rc("UI-SALE-018"));
     言語 = { 件数: await l.count(), 文: (await l.count()) > 0 ? ((await l.first().innerText()) ?? "").trim() : "" };
   });
   await expected(async () => {
+    await expect.soft(r.見出し.first(), "「最近チェックした商品」の見出し（このブロックのカードを確かめる）").toBeVisible();
     expect.soft(言語.件数, "UI-SALE-018にカード言語の表示がある（表示の数）").toBe(1);
     expect.soft(言語.文, "UI-SALE-018に商品へ登録されている言語コードJPが表示される").toBe("JP");
   });

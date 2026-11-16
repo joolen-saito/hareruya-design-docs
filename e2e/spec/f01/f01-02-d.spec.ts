@@ -49,7 +49,10 @@ caseTest("IT-F01-02-044", async ({ page, step, expected }) => {
     数 = await 全部.evaluateAll((ns) => ns.filter((n) => { const r = (n as HTMLElement).getBoundingClientRect(); return getComputedStyle(n).display !== "none" && getComputedStyle(n).visibility !== "hidden" && r.width > 0 && r.height > 0; }).length);
     note(`「上限確認タイル-044」の商品カード: 画面に見えているもの ${数} 枚、隠れているもの ${計 - 数} 枚（候補は4商品）`);
   });
-  await expected(async () => { expect.soft(数, "「上限確認タイル-044」に表示された商品の数（画面で見えているカード）").toBe(3); });
+  await expected(async () => {
+    // 画面で見えているカード（隠れているものを除く）が3枚。赤枠は見えているカードに付く
+    await expect.soft(top.タイルの商品(タグ名).filter({ visible: true }), `「上限確認タイル-044」に表示された商品の数（画面で見えているカード。数えた値 ${数}）`).toHaveCount(3);
+  });
 });
 
 caseTest("IT-F01-02-049", async ({ page, step, expected }) => {
@@ -62,8 +65,8 @@ caseTest("IT-F01-02-049", async ({ page, step, expected }) => {
     // 正本は「代替画像が表示されること」。画像の種類（ファイル名）は定めていないので、商品画像の枠に画像が実際に描かれている（読み込み済みで大きさがある）ことを確かめる
     const img = card().locator("img.p-hareruya-product-card__img").first();
     await expect(img, "商品画像（代替画像）の表示").toBeVisible({ timeout: 15_000 });
-    const 描画 = await img.evaluate((n) => { const i = n as HTMLImageElement; return i.complete && i.naturalWidth > 0 && i.getBoundingClientRect().width > 0; });
-    expect.soft(描画, "商品画像の枠に代替画像が表示されている（画像が読み込まれ、大きさを持つ）").toBe(true);
+    await expect.soft(img, "商品画像の枠に代替画像が読み込まれている（読み込み済み）").toHaveJSProperty("complete", true);
+    await expect.soft(img, "商品画像の枠に代替画像が表示されている（画像の幅が0でない）").not.toHaveJSProperty("naturalWidth", 0);
   });
 });
 

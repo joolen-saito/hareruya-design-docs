@@ -363,10 +363,15 @@ export default class EvidenceReporter implements Reporter {
     // （2026-11-13 不合格の見直しで、こうした「止まった」不合格が46件あり、誤った起票の元になっていた）
     if (自動判定 === "不合格" && failedScene && failedScene.種類 === "手順") {
       const msg = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
-      if (/環境のエラー:|E2Eの照会の誤り:/.test(msg)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（環境のエラー）`; }
+      if (/環境のエラー:|E2Eの照会の誤り:|E2Eの止め:/.test(msg)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（環境のエラー）`; }
       if (/TimeoutError|Timeout \d+ms exceeded|Target page, context or browser has been closed/.test(msg) && !/expect\(/.test(msg)) {
         自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（操作の時間切れ）`;
       }
+    }
+    // E2E の側の止め（店舗作成の禁止・共有データを守るための停止）は、手順・期待結果のどこで起きてもアプリの動きを見ていない。不合格にせず未判定にする
+    if (自動判定 === "不合格" && failedScene) {
+      const msg2 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/E2Eの止め:|店舗の新規作成は禁止|書き換えずに止めた|ので止める|作り直さずに止めた|共有のマスタなので直さない/.test(msg2)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの止め）`; }
     }
     const 時間切れ = result.status === "timedOut";
 

@@ -48,7 +48,7 @@ caseTest("IT-M14-10-064", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await e.マイデッキを開く(); });
   await step(5, async () => { r = await マイデッキ取得の絞り込み選択肢(e); });
   // 選択欄を、選択肢が画面に並んで見える一覧の形に広げて撮る（撮ったあと元に戻す）
-  const 戻す = r.選択欄あり ? await 選択肢を広げたままにする(e.マイデッキのフォーマット絞り込み) : async () => undefined;
+  const 戻す = r.選択欄あり ? await 選択肢を広げたままにする(e.マイデッキのフォーマット絞り込み, 100, true) : async () => undefined;
   await expected(async () => {
     expect.soft(r.選択欄あり, "マイデッキ取得の画面に、フォーマットで絞り込む選択欄が表示されている（選択肢を確かめられる状態）").toBe(true);
     expect.soft(r.選択肢, `セレクトボックスの選択肢（読んだ選択肢：${r.選択肢.join("・")}）に利用未選択のフォーマットBが表示されない`).not.toContain(B名);

@@ -16,7 +16,10 @@ import { FrontProductList } from "../../pages/front/f03_01_product_list";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { BranchNavPage } from "../../pages/front/f02_03_nav";
 import { 詳細検索モーダルが閉じ切るのを待つ } from "../../pages/front/f03_03_detail_search";
-import { CategoryPage } from "../../pages/admin/category";
+import { CategoryPage, createByCsv, purgeCategories } from "../../pages/admin/category";
+import { キャッシュを削除する } from "../../pages/admin/f03_04_category";
+import { RUN_MARK, rc } from "../../lib/run_marker";
+import { registerRestore } from "../../lib/shared_restore";
 import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056, 空白なし, 画像の支店を用意する, 登録のそろった支店 } from "../../seeds/f02-03";
 import type { 試験支店 } from "../../lib/store_pick";
 import { 地図URLのある店舗を探す } from "../../lib/store_pick";
@@ -731,29 +734,53 @@ caseTest("IT-F02-03-034", async ({ page, browser, step, expected }) => {
   });
 });
 
-caseTest("IT-F02-03-035", async ({ page, step, expected }) => {
+caseTest("IT-F02-03-035", async ({ page, browser, step, expected }) => {
   const n = new BranchNavPage(page);
-  カテゴリの注記();
+  // 正本の事前準備②「最新セット（カテゴリID 1）の子に最新セット試験、その子に最新セット子A」。孫を持つ子が既存のデータに無いことがあるので、
+  // 印つきの名前で2階層を足し、ケースの終わりに必ず画面から削除して戻す（共有のカテゴリには印の無いデータを残さない）
+  const 子名 = rc("最新セット試験"), 孫名 = rc("最新セット子A");
+  note("カテゴリ「最新セット」（カテゴリID 1）の子「最新セット試験」とその子「最新セット子A」は、共有のマスタに印の無いデータを足さないよう、実行の印を付けた名前でカテゴリ登録CSVから作り、ケースの終わりに画面から削除して戻した（カテゴリナビ表示キャッシュは作ったあと・戻したあとに削除した）");
+  let 子ID = "", 孫ID = "";
+  const 戻す = async () => {
+    await withAdminSession(browser, SETUP_ADMIN, async (p) => {
+      p.setDefaultTimeout(60_000);
+      // 子を持つカテゴリは消せないので、孫 → 子の順に消す
+      await purgeCategories(p, (r) => r["カテゴリ名(日)"] === 孫名, "IT-F02-03-035 の印つきカテゴリ（孫）", () => undefined);
+      await purgeCategories(p, (r) => r["カテゴリ名(日)"] === 子名, "IT-F02-03-035 の印つきカテゴリ（子）", () => undefined);
+      await キャッシュを削除する(p, "IT-F02-03-035", () => undefined);
+    });
+  };
+  const 残りがない = async () => withAdminSession(browser, SETUP_ADMIN, async (p) => {
+    const c = new CategoryPage(p);
+    await c.openTop();
+    return !(await c.downloadCsv()).some((r) => [子名, 孫名].includes(r["カテゴリ名(日)"] ?? ""));
+  });
+  registerRestore("IT-F02-03-035 が足した最新セットの子・孫カテゴリ", { 子名, 孫名 }, 戻す, 残りがない);
+  await withAdminSession(browser, SETUP_ADMIN, async (p) => {
+    p.setDefaultTimeout(60_000);
+    const stamp = Date.now();
+    子ID = await createByCsv(p, { nameJp: 子名, nameEn: `Latest set test ${RUN_MARK}`, parentId: "1" }, `f0203-035-child-${stamp}.csv`, () => undefined);
+    孫ID = await createByCsv(p, { nameJp: 孫名, nameEn: `Latest set child A ${RUN_MARK}`, parentId: 子ID }, `f0203-035-grand-${stamp}.csv`, () => undefined);
+    await キャッシュを削除する(p, "IT-F02-03-035", () => undefined);
+  });
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
-  let 一列目: string[] = [], 二列目: string[] = [];
+  let 一列目: string[] = [], 二列目: string[] = [], 三列目: string[] = [];
   await step(2, async () => {
     await カテゴリを開く(n, "latest-set");
     一列目 = await n.カテゴリの項目の名前("latest-set", 1);
     await expect(n.カテゴリの項目("latest-set", 2).first(), "最新セットの子カテゴリの列").toBeVisible({ timeout: 30_000 });
     二列目 = await n.カテゴリの項目の名前("latest-set", 2);
+    // 子カテゴリ（最新セット試験）にマウスを乗せ、その子（最新セット子A）の列を出す。ツリーを開いたまま（マウスを乗せたまま）撮る
+    const 子の項目 = n.カテゴリの項目のID("latest-set", 2, 子ID);
+    await 子の項目.scrollIntoViewIfNeeded().catch(() => undefined);
+    await n.マウスオーバーする(子の項目);
+    await expect(n.カテゴリの項目("latest-set", 3).first(), "子カテゴリの子カテゴリ（ツリーの3列目）").toBeVisible({ timeout: 30_000 });
+    三列目 = await n.カテゴリの項目の名前("latest-set", 3);
   });
   await expected(async () => {
     expect.soft(一列目.length, "最新セットのカテゴリ（1件）").toBe(1);
-    expect.soft(二列目.length, "最新セットの子カテゴリの数（1件以上）").toBeGreaterThan(0);
-    // 孫のある子のうち、いま見えているものを選ぶ（見えていない子は、マウスを動かす先にならない）。ツリーを開いたまま（マウスを乗せたまま）撮る
-    const 孫あり = n.カテゴリの項目("latest-set", 2).and(page.locator('[data-has-children="true"]:visible')).first();
-    if (await 孫あり.count()) {
-      await 孫あり.scrollIntoViewIfNeeded().catch(() => undefined);
-      await n.マウスオーバーする(孫あり);
-      await expect.soft(n.カテゴリの項目("latest-set", 3).first(), "子カテゴリの子カテゴリ（ツリーの3列目）").toBeVisible({ timeout: 30_000 });
-    } else {
-      note("最新セットの子カテゴリのうち、見えていて孫を持つものが無かったので、ツリーの3列目は確かめていない");
-    }
+    expect.soft(二列目, "最新セットの子カテゴリに「最新セット試験」が出る").toContain(子名);
+    expect.soft(三列目, "「最新セット試験」の子カテゴリに「最新セット子A」が出る（ツリーの3列目）").toContain(孫名);
   });
 });
 

@@ -155,8 +155,8 @@ caseTest("IT-M14-10-057", async ({ page, step, expected, capture }) => {
   let 名一覧: string[] = [];
   await step(1, async () => { await e.開く(); });
   await step(2, async () => {
-    // 一覧は複数ページ。「表示確認イベントA-057」が載ったページを画像に残す（Aの行だけに赤い枠を付ける）
-    名一覧 = await e.全ページのイベント名(8, async (n, このページ) => {
+    // 一覧は複数ページ。最後のページまで全部読む。「表示確認イベントA-057」が載ったページを画像に残す（Aの行だけに赤い枠を付ける）
+    名一覧 = await e.全ページのイベント名(300, async (n, このページ) => {
       if (!このページ.includes(名A)) return;
       const 行 = page.locator("p.p-hareruya-event-card__title").filter({ hasText: 名A }).first();
       await expect.soft(行, `「${名A}」が載った一覧（${n}ページ目）の行`).toBeVisible();
@@ -164,8 +164,8 @@ caseTest("IT-M14-10-057", async ({ page, step, expected, capture }) => {
     });
   });
   await expected(async () => {
-    expect.soft(名一覧.includes(名A), `「表示確認イベントA-057」が表示されている（${名一覧.length}件のうち）`).toBe(true);
-    expect.soft(名一覧.includes(名B), "「表示確認イベントB-057」が表示されている（表示されないのが期待）").toBe(false);
+    expect.soft(名一覧.includes(名A), `「表示確認イベントA-057」が表示されている（最後のページまで読んだ ${名一覧.length}件のうち）`).toBe(true);
+    expect.soft(名一覧.includes(名B), `「表示確認イベントB-057」が表示されている（表示されないのが期待。最後のページまで読んだ ${名一覧.length}件のうち）`).toBe(false);
   });
 });
 
