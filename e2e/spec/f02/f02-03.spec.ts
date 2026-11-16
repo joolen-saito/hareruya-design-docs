@@ -752,10 +752,14 @@ caseTest("IT-F02-03-035", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(一列目.length, "最新セットのカテゴリ（1件）").toBe(1);
     expect.soft(二列目.length, "最新セットの子カテゴリの数（1件以上）").toBeGreaterThan(0);
-    const 孫あり = n.カテゴリの項目("latest-set", 2).and(page.locator('[data-has-children="true"]')).first();
+    // 孫のある子のうち、いま見えているものを選ぶ（見えていない子は、マウスを動かす先にならない）。ツリーを開いたまま（マウスを乗せたまま）撮る
+    const 孫あり = n.カテゴリの項目("latest-set", 2).and(page.locator('[data-has-children="true"]:visible')).first();
     if (await 孫あり.count()) {
+      await 孫あり.scrollIntoViewIfNeeded().catch(() => undefined);
       await n.マウスオーバーする(孫あり);
       await expect.soft(n.カテゴリの項目("latest-set", 3).first(), "子カテゴリの子カテゴリ（ツリーの3列目）").toBeVisible({ timeout: 30_000 });
+    } else {
+      note("最新セットの子カテゴリのうち、見えていて孫を持つものが無かったので、ツリーの3列目は確かめていない");
     }
   });
 });
