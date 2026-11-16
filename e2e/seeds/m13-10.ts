@@ -25,7 +25,7 @@
  */
 import { Browser } from "@playwright/test";
 import { BASE_URL, MEMBER_NAMES, SETUP_ADMIN } from "../config/env";
-import { 申込に参加者を足す, 申込の申込履歴ID } from "../db/m13_10";
+import { 申込に参加者を足す, 申込の申込履歴ID, 申込履歴を足す } from "../db/m13_10";
 import { rc, RUN_MARK, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed, reportCurrentSeedIssue } from "./current_seed";
@@ -114,6 +114,13 @@ async function 申込する(browser: Browser, account: Account, 名日: string, 
   });
 }
 
+/** 何も変えずに登録しても、アプリは直近の履歴と申込状況が同じ保存では履歴を足さない。1件のままなら、DB で1件足して2件にする（注記を残す） */
+function 履歴を2件にそろえる(seedId: string, 申込ID: string): void {
+  if (申込の申込履歴ID(申込ID).length >= 2) return;
+  申込履歴を足す(申込ID, RUN_MARK);
+  reportSeedIssue(seedId, "「何も変えずに登録」では申込履歴が増えなかった（アプリは直近の履歴と申込状況が同じ保存では履歴を足さない。設計 L0148「更新が成功するたびに1件記録」とは違う）ので、DB で、実行の印つきの申込に同じ申込状況の履歴を1件足して2件にした");
+}
+
 /** 申込の申込履歴を DB の参照で控える。件数がシード表と違えば落とす */
 function 履歴IDを控える(notes: { set: (l: string, v: string) => void }, 申込ID: string, labels: string[]): void {
   const ids = 申込の申込履歴ID(申込ID);
@@ -157,6 +164,7 @@ function defineEntrySeed(seedId: string, v: 申込シード): void {
     if (v.支払会員 !== false) notes.set(`〔支払会員ID-M1310-${n}〕`, 会員ID);
     if (v.履歴2件) {
       await withAdminSession(browser, account, (page) => 何も変えずに登録する(page, r.申込ID));
+      履歴を2件にそろえる(seed.シードID, r.申込ID);
       履歴IDを控える(notes, r.申込ID, [`〔申込履歴ID-M1310-${n}A〕`, `〔申込履歴ID-M1310-${n}B〕`]);
     }
     if (v.履歴1件) 履歴IDを控える(notes, r.申込ID, [`〔申込履歴ID-M1310-${n}A〕`]);
@@ -247,6 +255,7 @@ function defineDupSeed(seedId: string, n: string, 履歴2件: boolean): void {
     if (履歴2件) {
       // シード表の「何も変えずに登録ボタンを1回押し」は、申込履歴を2件とする編集中の申込で行う
       await withAdminSession(browser, M1310_ADMIN_A, (page) => 何も変えずに登録する(page, a.申込ID));
+      履歴を2件にそろえる(seed.シードID, a.申込ID);
       履歴IDを控える(notes, a.申込ID, [`〔申込履歴ID-M1310-${n}A〕`, `〔申込履歴ID-M1310-${n}B〕`]);
     }
     reportSeedIssue(seed.シードID, `編集中の申込の参加者は「${氏名1}」、同じ日程の別の申込の参加者（重複プレイヤー）は「${氏名2}」で代えた（会員を作らない）。支払番号「PAY-100-${n}」の DB の設定は行っていない${履歴2件 ? "。「何も変えずに登録ボタンを1回押す」は、申込履歴を2件とする編集中の申込で行った" : ""}`);
