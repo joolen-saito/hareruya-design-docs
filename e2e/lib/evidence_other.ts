@@ -228,9 +228,10 @@ const CSV枠 = "#e2e-csv-note";
  * 撮ったあとに外さないので、続く期待結果の確かめ（CSVの枠のセル・CSVの枠の列・CSVの枠の題で確かめる）の赤枠は、この枠の中の要素に付く。
  * 期待結果の画像を撮ったあと caseTest が外す（ページを移れば消える）。アプリの画面ではないことを枠の見出しに明記する。画面の他の要素・値は変えない。
  * 画像を撮らない設定（E2E_EVIDENCE=off）でも、確かめがこの枠の要素を読むので載せる。
+ * 余白: セルの内側の余白（CSS の padding）。行の間・列の間を広げて、赤枠の番号が隣の行・列の値に掛からないようにするときに指定する
  */
-export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの表[], 最大行数 = 40): Promise<void> {
-  const ok = await p.evaluate(({ 表, 最大行数, sel }) => {
+export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの表[], 最大行数 = 40, 余白 = "2px 8px"): Promise<void> {
+  const ok = await p.evaluate(({ 表, 最大行数, sel, 余白 }) => {
     document.querySelector(sel)?.remove();
     const box = document.createElement("div");
     box.id = sel.slice(1);
@@ -257,7 +258,7 @@ export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの�
         if (i > 0) tr.setAttribute("data-csv-row", String(i - 1));
         r.forEach((c, ci) => {
           const td = document.createElement(i === 0 ? "th" : "td");
-          td.setAttribute("style", "border:1px solid #888;padding:2px 8px;text-align:left;" + (i === 0 ? "background:#eee;" : ""));
+          td.setAttribute("style", `border:1px solid #888;padding:${余白};text-align:left;` + (i === 0 ? "background:#eee;" : ""));
           td.setAttribute("data-csv-col", i === 0 ? "" : (head[ci] ?? String(ci)));
           if (i === 0) td.setAttribute("data-csv-head", String(ci));
           td.textContent = c;
@@ -271,7 +272,7 @@ export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの�
     document.body.insertBefore(box, document.body.firstChild);
     window.scrollTo(0, 0);
     return true;
-  }, { 表, 最大行数, sel: CSV枠 }).catch(() => false);
+  }, { 表, 最大行数, sel: CSV枠, 余白 }).catch(() => false);
   if (!ok) throw new Error("CSVの内容を載せる画面が無い（画面が閉じている）");
 }
 

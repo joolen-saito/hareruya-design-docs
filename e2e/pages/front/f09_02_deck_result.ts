@@ -96,7 +96,7 @@ export class DeckResultPage {
    */
   async 選択肢の一覧を画面に出す(): Promise<void> {
     await this.表示件数の選択欄.scrollIntoViewIfNeeded();
-    await this.表示件数の選択欄.evaluate((el) => { const s = el as HTMLSelectElement; s.size = s.options.length; });
+    await this.表示件数の選択欄.evaluate((el) => { const s = el as HTMLSelectElement; s.size = s.options.length; s.style.setProperty("height", "auto", "important"); s.style.setProperty("min-height", `${s.options.length * 28}px`, "important"); s.style.setProperty("overflow", "visible", "important"); });
     await expect(this.表示件数の選択欄.locator("option").first(), "表示件数の選択肢が画面に並ぶ").toBeVisible();
   }
 

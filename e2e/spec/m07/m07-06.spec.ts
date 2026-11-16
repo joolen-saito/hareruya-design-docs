@@ -38,7 +38,7 @@ async function 読む(file: import("@playwright/test").Download | null): Promise
  */
 async function CSVを枠に出す(page: Page, csv: CSV, l?: BuyListPage): Promise<void> {
   if (l) await l.ダウンロードの選択肢を閉じる();
-  await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${csv.ファイル名}`, 行: [csv.見出し, ...csv.行.map((r) => csv.見出し.map((k) => r[k] ?? ""))] }]);
+  await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${csv.ファイル名}`, 行: [csv.見出し, ...csv.行.map((r) => csv.見出し.map((k) => r[k] ?? ""))] }], 40, "14px 12px");
 }
 
 /** CSVの枠の中の、商品コードの行の列のセル（行が無ければ、無い行を指して確かめが落ちる） */
