@@ -547,7 +547,7 @@ caseTest("IT-F06-16-062", async ({ page, step, expected }) => {
     await e.マイデッキ(名).click({ timeout: 60_000 });
   });
   let fmt = "", m = "", s = "";
-  await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); s = await e.サイド.inputValue(); });
+  await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); s = await e.サイド.inputValue(); await e.マイデッキを閉じる(); /* 取り込まれず窓が残ったときも、ボードの欄が画像に写るようにする */ });
   await expected(async () => {
     expect.soft(fmt, "選択フォーマット").toBe("Standard");
     expect.soft(行(m), "Standardのメインボード").toEqual(["3 Island"]);

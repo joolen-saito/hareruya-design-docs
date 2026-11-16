@@ -279,9 +279,40 @@ const 一覧で確かめる: Record<string, { パス: (タグID: string) => stri
   // 055: 「もっと見る」の先（タイルのタグの商品一覧）。タグは実行ごとに振られるIDなので、シードが使ったタグのIDで開く
   "055": { パス: (タグID) => `products/search/tags/${タグID}`, 待つ商品: "F0102-055商品A" },
 };
+/**
+ * SALE中の商品の区画に出ることが前提のケースは、シードのあとで支店ECTOPを開き、作った商品が区画に出ていることを確かめる（出なければシードの失敗にする）。
+ * 区画に出ない（対象が0件だと区画ごと描かれない）まま流すと、手順1で止まって確かめ0件の不合格になり、アプリの不具合と見分けがつかない（2026-11-16 検証で指摘）。
+ * 試験支店はケースの初めに前の商品を非公開にしてそろえるので、並列で流すほかのケースの商品の整理と重なると消えることがある。出ていない様子を残す。
+ */
+const SALE区画に出ることを確かめる = new Set(["074", "075", "091"]);
+async function SALE区画の前提を確かめる(browser: Browser, seedId: string, n: string, 商品名: string): Promise<void> {
+  const url = `${BASE_URL}/ja/${支店URL(n)}/`;
+  const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  let 様子 = "";
+  try {
+    const page = await ctx.newPage();
+    for (let i = 0; i < 6; i++) {
+      await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+      const 区画 = page.locator("section.p-hareruya-section").filter({ has: page.getByRole("heading", { name: "SALE中の商品" }) });
+      const 区画数 = await 区画.count();
+      const 件数 = 区画数 ? await 区画.locator(".p-hareruya-product-card").filter({ hasText: 商品名 }).count() : 0;
+      様子 = `SALE中の商品の区画 ${区画数} 件・「${商品名}」のカード ${件数} 件`;
+      if (件数 > 0) return;
+      await page.waitForTimeout(10_000);
+    }
+  } finally {
+    await ctx.close();
+  }
+  throw new Error(`${seedId}: シードのあと、支店ECTOP（${url}）のSALE中の商品に作った商品が出ない（${様子}）。SALEの条件（支店公開・セールタグ・セールフラグ・支店のEC在庫・言語・販売価格）を満たしていない、または並列のほかのケースの整理で非公開にされた`);
+}
+
 for (const [n, d] of Object.entries(タイルの定め)) {
   defineSeed(d.シードID, async ({ browser, notes, seed }) => {
     const タグID = await タイルの支店を作る(browser, seed.シードID, n, d.タグ, d.商品, notes, `${seed["状態・属性"]}${seed.投入方法}`, d.ピックアップのみ);
+    if (SALE区画に出ることを確かめる.has(n)) {
+      await SALE区画の前提を確かめる(browser, seed.シードID, n, rc(d.商品[0].name));
+      reportSeedIssue(seed.シードID, `シードのあと、支店ECTOPのSALE中の商品の区画に作った商品「${rc(d.商品[0].name)}」が出ていることを確かめた`);
+    }
     const 一覧 = 一覧で確かめる[n];
     if (一覧) {
       const url = `${BASE_URL}/ja/${支店URL(n)}/${一覧.パス(タグID)}`;
