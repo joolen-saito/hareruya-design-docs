@@ -7,6 +7,7 @@ import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { NetBuyDetailPage, カテゴリ一覧の描画を待つ } from "../../pages/front/f05_04_net_detail";
 import { バナーのカテゴリ, 販促バナー } from "../../seeds/f05-04-x";
+import { 商品の本店ECの1週間販売数 } from "../../db/f05_04_x";
 import { FrontProductList } from "../../pages/front/f03_01_product_list";
 import "../../seeds/f05-04-x";
 
@@ -24,6 +25,10 @@ caseTest("IT-F05-04-017", async ({ page, notes, step, expected }) => {
   let d!: NetBuyDetailPage;
   await step(1, async () => { d = await 詳細を開く(page, notes.get("〔商品ID-F0504-017〕")); await expect(d.カード説明, "カード説明の領域（読み込みの済んだ画面）").toBeVisible(); });
   await expected(async () => {
+    // 前提（本店ECの1週間販売数=3）が満たされていたことを、シードが入れた値として記録に出す
+    const 販売数 = 商品の本店ECの1週間販売数(notes.get("〔商品ID-F0504-017〕"));
+    note(`前提: シードがこの商品の規格に入れた本店ECの1週間販売数は ${販売数 ?? "（行なし）"}（シード表どおり 3）。販売側の商品詳細ならこの数が「週間販売数」として出る前提で、ネット買取側の詳細には出ない`);
+    expect.soft(販売数, "前提: 商品の本店ECの1週間販売数（シードが入れた値）").toBe(3);
     expect(await d.文の数("週間販売数"), "「週間販売数」の表示の数").toBe(0);
   });
 });

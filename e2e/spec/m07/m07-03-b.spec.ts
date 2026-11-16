@@ -121,7 +121,12 @@ caseTest("IT-M07-03-008", async (ctx) => {
   let opened: Page | undefined;
   await ctx.step(2, async () => { opened = await e.依頼者情報の詳細を押す(); url = new URL(opened.url()).pathname; });
   await ctx.expected(async () => {
-    expect(url, "開いた画面（会員詳細＝会員登録編集）").toMatch(new RegExp(`/customer/${ctx.notes.get("〔会員番号-M0703-008〕")}/edit$`));
+    const 会員 = ctx.notes.get("〔会員番号-M0703-008〕");
+    expect(url, "開いた画面（会員詳細＝会員登録編集）").toMatch(new RegExp(`/customer/${会員}/edit$`));
+    // 開いたタブの画像にも、期待結果の帯と赤枠（会員IDの欄）が付くよう、開いたタブの画面の要素を確かめる
+    if (opened) {
+      await expect.soft(opened.locator("#ordererInfo .card-body .row.mb-2").filter({ hasText: /会員ID/ }).first().locator("p"), `開いた会員登録編集の画面の会員ID（買取の依頼者の会員番号 ${会員} と同じ）`).toHaveText(会員);
+    }
   });
   // 開いた会員登録編集のタブは、期待結果の画像（開いているタブをすべて撮る）に写るよう、期待結果のあとで閉じる
   await opened?.close();
