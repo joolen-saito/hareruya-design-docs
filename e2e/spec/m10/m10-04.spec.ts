@@ -756,7 +756,7 @@ caseTest("IT-M10-04-051", async ({ page, step, expected }) => {
   let 操作 = { 編集: 0, 削除: 0, 上へ: "", 下へ: "" };
   await step(1, async () => { await ログイン(page); });
   await step(2, async () => { await p.openList(); });
-  await step(3, async () => { 操作 = await p.操作を読む(p.行(名追加.p051())); note("画面で作った支払方法は、固定扱いの値が既定で「固定扱い」になる（DBで設定し直す必要はない）。行の「編集」は名称のリンクと数えた"); });
+  await step(3, async () => { 操作 = await p.操作を読む(p.行(名追加.p051())); note("画面で登録した支払方法を、シード表どおり DB で固定扱いに設定してある。行の「編集」は名称のリンクと数えた"); });
   await expected(async () => {
     expect.soft(操作.編集, "行の「編集」へのリンクの数").toBe(0);
     expect.soft(操作.削除, "行の「削除」の操作の数").toBe(0);

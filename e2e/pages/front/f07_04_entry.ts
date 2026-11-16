@@ -167,6 +167,14 @@ export class EventEntryPage {
   /** 開発者ツールで行うのと同じに、画面のなりすまし対策トークンの入力要素を消す・値を書き換える */
   async 申込確認のトークンを消す(): Promise<void> { await this.なりすまし対策トークン.evaluate((e) => e.remove()); }
   async 確定画面のトークンを消す(): Promise<void> { await this.確定画面のトークン.evaluate((e) => e.remove()); }
+  /** 申込登録の要求から、ヘッダー ECCUBE-CSRF-TOKEN（画面共通の非同期通信の設定が付ける）も外す。入力要素を消しただけではヘッダーの正しいトークンで通ってしまうため、トークンが無い要求にする */
+  async 申込登録の要求のトークンのヘッダーを外す(): Promise<void> {
+    await this.page.route(/\/events\/register/, async (route) => {
+      const headers = { ...route.request().headers() };
+      delete headers["eccube-csrf-token"];
+      await route.continue({ headers });
+    });
+  }
   async 確定画面のトークンを書き換える(値: string): Promise<void> { await this.確定画面のトークン.evaluate((e, v) => { (e as HTMLInputElement).value = v; }, 値); }
 
   /** 申込完了画面が表示されるまで待つ（無料の申込は、登録の応答のあと完了画面へ移る） */

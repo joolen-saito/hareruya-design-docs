@@ -725,14 +725,18 @@ caseTest("IT-M09-04-001", async ({ page, notes, step, expected }) => {
   let ids: string[] = [];
   await step(1, async () => { await pa.一覧を開く(); });
   await step(2, async () => { ids = await 並びのID(pa); });
-  note("既存のページ情報は置き換えない（書き換え・削除をしない方針）ので、「ほかのページが無い」ことは確かめない。印つきの3件（PC・開発者作成／モバイル用レイアウトのみ・利用者作成／PC・利用者作成）で、PCのページが表示され、モバイルのページと ID 0 が表示されず、ID昇順であることを確かめる");
+  const 理由 = "正本の前提「モバイル端末種別のページ」を作れない。このアプリのページは端末種別の項目を持たず（一覧も端末種別で絞らない）、「スマートフォンのレイアウトだけを設定したページ」は正本の言う「モバイルのページ」に当たらない。ID 0 とほかの既存ページの前提も作っていない。読み替えて合否を付けず、確かめずに未判定で止めた";
+  note(理由);
+  // 手順は画面を開いて並びを読むところまで。前提が作れないので期待結果は確かめず、合格・不合格にしない（手順のあとで止める）
+  const 前提を作れない: boolean = true as boolean;
+  if (前提を作れない) throw new Error(理由 + `（読んだ一覧のID: ${ids.length}件, 読み替えに使った印つきのID: PC ${PC}・開発者 ${開発者}・スマートフォンのレイアウトのみ ${モバイル}）`);
+  // 正本の前提（モバイル端末種別のページ）が作れる環境になったときの確かめ。いまは上で止まるので通らない
   await expected(async () => {
     expect.soft(ids.includes(開発者), `PC・開発者作成のページ（ID ${開発者}）が表示されている`).toBe(true);
     expect.soft(ids.includes(PC), `PC・利用者作成のページ（ID ${PC}）が表示されている`).toBe(true);
     expect.soft(ids.includes(モバイル), `モバイルのページ（ID ${モバイル}）が表示されない`).toBe(false);
     expect.soft(ids.includes("0"), "ID 0 のページが表示されない").toBe(false);
-    const 昇順 = ids.every((v, i) => i === 0 || Number(ids[i - 1]) < Number(v));
-    expect.soft(昇順, "表示されたページがID昇順").toBe(true);
+    expect.soft(ids.every((v, i) => i === 0 || Number(ids[i - 1]) < Number(v)), "表示されたページがID昇順").toBe(true);
   });
 });
 

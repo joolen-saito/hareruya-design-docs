@@ -2,6 +2,7 @@
 import { Browser, Page, test } from "@playwright/test";
 import { CaseBody, caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { 別のブラウザの画面を撮る, 別のブラウザの画面を印つきで撮る, scene } from "../../lib/evidence_other";
 import { OrderEditPage } from "../../pages/admin/m05_11_order_edit";
 import "../../seeds/m05-11-c";
 import { M0511_ADMIN_A, 店舗Aの店名 } from "../../seeds/m05-11";
@@ -101,29 +102,40 @@ caseTest("IT-M05-11-208", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
   let 履歴数 = 0;
-  const メモ: { 日時: string; 履歴ID: number; 値: string }[] = [];
-  await step(1, async () => { p = await 開く(browser, page, notes.get(key("208"))); });
-  await step(2, async () => { await p.note.fill("履歴メモ208一回目"); });
-  await step(3, async () => { await p.受注情報を登録する(onDialog); });
-  await step(4, async () => { await p.note.fill("履歴メモ208二回目"); });
-  await step(5, async () => { await p.受注情報を登録する(onDialog); });
-  await step(6, async () => {
-    履歴リンクの注記();
-    const rows = await p.履歴の行();
-    履歴数 = rows.length;
-    for (const r of rows) {
-      const h = await p.履歴を開く(r.index);
-      await h.note.waitFor({ state: "attached", timeout: 30_000 });
-      メモ.push({ 日時: r.日時, 履歴ID: r.履歴ID, 値: await h.note.inputValue() });
-      await h.page.close();
-    }
-  });
-  await expected(async () => {
-    expect.soft(履歴数, "受注データ更新履歴の件数").toBe(2);
-    const 古い順 = [...メモ].sort((a, b) => a.日時.localeCompare(b.日時) || a.履歴ID - b.履歴ID);
-    expect.soft(古い順[0]?.値, "変更日時の古い履歴のショップ用メモ欄").toBe("履歴メモ208一回目");
-    expect.soft(古い順[1]?.値, "変更日時の新しい履歴のショップ用メモ欄").toBe("履歴メモ208二回目");
-  });
+  // 履歴画面（別タブ）は、期待結果の枠を付けて撮るまで開いておく
+  const 履歴: { 日時: string; 履歴ID: number; 値: string; 画面: OrderEditPage }[] = [];
+  try {
+    await step(1, async () => { p = await 開く(browser, page, notes.get(key("208"))); });
+    await step(2, async () => { await p.note.fill("履歴メモ208一回目"); });
+    await step(3, async () => { await p.受注情報を登録する(onDialog); });
+    await step(4, async () => { await p.note.fill("履歴メモ208二回目"); });
+    await step(5, async () => { await p.受注情報を登録する(onDialog); });
+    await step(6, async () => {
+      履歴リンクの注記();
+      const rows = await p.履歴の行();
+      履歴数 = rows.length;
+      for (const r of rows) {
+        const h = await p.履歴を開く(r.index);
+        await h.note.waitFor({ state: "attached", timeout: 30_000 });
+        履歴.push({ 日時: r.日時, 履歴ID: r.履歴ID, 値: await h.note.inputValue(), 画面: h });
+        await 別のブラウザの画面を撮る(h.page, scene.stepLabel(6, `履歴（変更日時 ${r.日時}・履歴ID ${r.履歴ID}）のショップ用メモ欄`));
+      }
+    });
+    await expected(async () => {
+      expect.soft(履歴数, "受注データ更新履歴の件数").toBe(2);
+      const 古い順 = [...履歴].sort((a, b) => a.日時.localeCompare(b.日時) || a.履歴ID - b.履歴ID);
+      expect.soft(古い順[0]?.値, "変更日時の古い履歴のショップ用メモ欄").toBe("履歴メモ208一回目");
+      expect.soft(古い順[1]?.値, "変更日時の新しい履歴のショップ用メモ欄").toBe("履歴メモ208二回目");
+      // 履歴の画面の値そのものを、枠を付けて撮る（古い履歴は「一回目」、新しい履歴は「二回目」が期待）
+      const 期待 = ["履歴メモ208一回目", "履歴メモ208二回目"];
+      for (const [i, h] of 古い順.entries()) {
+        await expect.soft(h.画面.note, `${i === 0 ? "変更日時の古い" : "変更日時の新しい"}履歴のショップ用メモ欄`).toHaveValue(期待[i] ?? "");
+        await 別のブラウザの画面を印つきで撮る(h.画面.page, scene.expectedLabel(`${i === 0 ? "古い" : "新しい"}履歴（履歴ID ${h.履歴ID}）のショップ用メモ欄`));
+      }
+    });
+  } finally {
+    for (const h of 履歴) await h.画面.page.close().catch(() => undefined);
+  }
 });
 
 caseTest("IT-M05-11-221", async ({ page, browser, notes, step, expected }) => {

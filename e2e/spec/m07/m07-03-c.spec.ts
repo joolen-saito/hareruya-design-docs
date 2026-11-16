@@ -626,6 +626,8 @@ caseTest("IT-M07-03-070", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(送信.送信された && 書き換えた, `商品規格IDを存在しない ${存在しないID} に書き換えた登録の要求が送られ、応答があった`).toBe(true);
     expect.soft(pathOf(ctx.page), "商品規格の確認後の画面（買取情報編集）").toMatch(編集のパス(番号));
+    expect.soft(m.エラー.join(" / "), "管理画面上部のエラーメッセージ（M07-03-MSG-020）").toContain("商品規格が見つかりません。");
+    expect.soft(m.成功.join(" / "), "管理画面上部の成功メッセージ（実在庫を登録できていない）").not.toContain("実在庫登録が完了しました");
   });
   note(`送信する商品規格IDを route で ${存在しないID} に書き換えた（応答 ${送信.応答 ?? "なし"}）。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」`);
 });

@@ -156,7 +156,7 @@ caseTest("IT-F07-04-025", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔イベント詳細ID-F0704-025〕");
   const e = new EventEntryPage(page);
   await step(1, async () => { await 確定画面まで進む(e, id); });
-  await step(2, async () => { await e.確定画面のトークンを消す(); });
+  await step(2, async () => { await e.確定画面のトークンを消す(); await e.申込登録の要求のトークンのヘッダーを外す(); });
   let r = { status: 0 };
   await step(3, async () => {
     // 申込するボタンは非同期の要求（/events/register）を送る。画面共通の非同期通信の設定（default_frame.twig の $.ajaxSetup）が、
@@ -168,7 +168,7 @@ caseTest("IT-F07-04-025", async ({ page, notes, step, expected }) => {
     if (q) {
       const 本文に = /(^|&)_token=/.test(q.postData() ?? "");
       const ヘッダーに = !!(await q.headerValue("eccube-csrf-token"));
-      note(`申込登録の要求のなりすまし対策トークン: 本文の _token=${本文に ? "あり" : "なし（入力要素を消した）"}／ヘッダー ECCUBE-CSRF-TOKEN=${ヘッダーに ? "あり（画面共通の非同期通信の設定が付けた。正本の手順ではトークンは送られたままになる）" : "なし"}`);
+      note(`申込登録の要求のなりすまし対策トークン: 本文の _token=${本文に ? "あり" : "なし（入力要素を消した）"}／ヘッダー ECCUBE-CSRF-TOKEN=${ヘッダーに ? "あり（画面共通の非同期通信の設定が付けたもの。トークンが無い要求にならない）" : "なし（画面共通の非同期通信の設定が付けるヘッダーも外した。トークンが無い要求）"}`);
     }
   });
   let 件数 = { 申込: -1, 申込選手: -1, 申込履歴: -1 };

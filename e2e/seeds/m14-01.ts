@@ -17,7 +17,7 @@ import { rc, RUN_MARK } from "../lib/run_marker";
 import { Account, withAdminSession } from "../lib/session";
 import { Notes } from "../lib/notes";
 import { ensureCardset } from "../pages/admin/product_masters";
-import { CardSearchPage, カード入力, カードを登録する, ensureFormatByName, ensureMaster } from "../pages/admin/m14_card";
+import { CardSearchPage, カード入力, カードを登録する, ensureFormatByName, ensureMaster, ensureMasterEnglishName } from "../pages/admin/m14_card";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { カードの更新日時を設定する } from "../db/m14_01";
 import { カードを一覧から消す, カード名を書き換える, カード名リストを作成して待つ } from "../pages/admin/m14_01_card_name_list";
@@ -37,7 +37,9 @@ defineSeed("S-M14-01-MASTER", async ({ browser, seed }) => {
     for (const [日, 英] of [["試験カードタイプ", "M1401 Test Cardtype"], ["クリーチャー", "Creature"], ["ソーサリー", "Sorcery"]]) await m("カードタイプ", 日, 英);
     for (const [日, 英] of [["試験サブタイプ", "M1401 Test Subtype"], ["ウィザード", "Wizard"], ["秘儀", "Arcane"]]) await m("サブタイプ", 日, 英);
     for (const [日, 英] of [["試験特殊タイプ", "M1401 Test Specialtype"], ["伝説", "Legendary"], ["氷雪", "Snow"]]) await m("特殊タイプ", 日, 英);
-    for (const n of ["試験イラストレーター", "Artist A", "Artist B"]) await m("イラストレーター", n, n === "試験イラストレーター" ? "M1401 Test Illustrator" : n);
+    // イラストレーターの選択欄の候補は英語名で出る作りなので、日本語名「試験イラストレーター」を入れて候補が出るよう、英語名も同じ名称にする
+    for (const n of ["試験イラストレーター", "Artist A", "Artist B"]) await m("イラストレーター", n, n);
+    if (await ensureMasterEnglishName(page, "イラストレーター", "試験イラストレーター", "試験イラストレーター", seed.シードID)) issue("イラストレーターの選択欄の候補は英語名で出る作りなので、E2E が作った「試験イラストレーター」の英語名を日本語名と同じ「試験イラストレーター」に直した（正本の「名称を入力すると一致する候補が出る」を、英語名の選び方で左右されないようにする）");
     for (const n of ["試験プロモ種別", "Promo A", "Promo B"]) await m("プロモーション", n, n === "試験プロモ種別" ? "M1401 Test Promo" : n);
     for (const [日, 英] of [["レア", "Rare"], ["アンコモン", "Uncommon"]]) await m("レアリティ", 日, 英);
     for (const [日, 英] of [["通常", "Normal"], ["分割", "Split"]]) await m("カードレイアウト", 日, 英);

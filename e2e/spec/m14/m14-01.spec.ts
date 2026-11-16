@@ -1,6 +1,7 @@
 /** M14-01 カード検索（一覧・条件抽出）。正本: cases/M14-01_test_cases.tsv */
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
+import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { CardSearchPage, select2に入れる, 検索欄, 検索条件の入力値, 展開式の選択肢, 展開式を選ぶ } from "../../pages/admin/m14_card";
 import { M1401_ADMIN } from "../../seeds/m14-01";
@@ -133,16 +134,19 @@ caseTest("IT-M14-01-029", async ({ page, step, expected }) => {
   await loginAdmin(page, M1401_ADMIN);
   const list = new CardSearchPage(page);
   const 候補: Record<string, string[]> = {};
-  const 入力 = async (欄: keyof typeof 検索欄, 語: string) => { 候補[欄] = await select2に入れる(page, 検索欄[欄], 語, false); };
+  // 候補が開いている間に撮る（候補の一覧が画像に写る）
+  const 入力 = async (n: number, 欄: keyof typeof 検索欄, 語: string) => {
+    候補[欄] = await select2に入れる(page, 検索欄[欄], 語, false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(n, `${欄}の欄で候補が開いた状態`)));
+  };
   await list.open();
   await list.検索条件を展開する();
-  await step(1, async () => { await 入力("カードタイプ", "試験カードタイプ"); });
-  await step(2, async () => { await 入力("サブタイプ", "試験サブタイプ"); });
-  await step(3, async () => { await 入力("特殊タイプ", "試験特殊タイプ"); });
-  await step(4, async () => { await 入力("カードセット", "試験カードセット"); });
-  await step(5, async () => { await 入力("使用可能フォーマット", "試験フォーマット"); });
-  await step(6, async () => { await 入力("イラストレーター", "試験イラストレーター"); });
-  await step(7, async () => { await 入力("プロモ種別", "試験プロモ種別"); });
+  await step(1, async () => { await 入力(1, "カードタイプ", "試験カードタイプ"); });
+  await step(2, async () => { await 入力(2, "サブタイプ", "試験サブタイプ"); });
+  await step(3, async () => { await 入力(3, "特殊タイプ", "試験特殊タイプ"); });
+  await step(4, async () => { await 入力(4, "カードセット", "試験カードセット"); });
+  await step(5, async () => { await 入力(5, "使用可能フォーマット", "試験フォーマット"); });
+  await step(6, async () => { await 入力(6, "イラストレーター", "試験イラストレーター"); });
+  await step(7, async () => { await 入力(7, "プロモ種別", "試験プロモ種別"); });
   await expected(async () => {
     for (const [欄, 語] of [["カードタイプ", "試験カードタイプ"], ["サブタイプ", "試験サブタイプ"], ["特殊タイプ", "試験特殊タイプ"], ["カードセット", "試験カードセット"],
       ["使用可能フォーマット", "試験フォーマット"], ["イラストレーター", "試験イラストレーター"], ["プロモ種別", "試験プロモ種別"]]) {
