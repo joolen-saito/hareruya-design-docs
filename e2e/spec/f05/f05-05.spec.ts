@@ -539,3 +539,31 @@ caseTest("IT-F05-05-038", async ({ page, step, expected }) => {
     expect.soft(文, "商品が入っていない案内").toContain(空の文1);
   });
 });
+
+
+// ---- 2026-11-16 追加: 022・029 まとめて買取商品IDを書き換えて、モーダルが出ないことを見る（≪共有の設定≫。1本だけで流す） ----
+function モーダルなし(n: "022" | "029", キー: string[]) {
+  return async ({ page, step, expected }: CaseCtx): Promise<void> => {
+    const { c } = await 準備する(page, `CUS-${n}`, `CART-${n}`, キー);
+    const 商品 = キー.map((k) => f0505商品(`S-F05-05-CART-${n}`, k));
+    const 知らせ: string[] = [];
+    let 開いた = true;
+    let i = 0;
+    for (const p of 商品) {
+      await step(++i, async () => {
+        const d = await c.詳細を開く(p.商品ID, p.規格ID, "JP");
+        await d.数量を入れる("1");
+        知らせ.push((await c.追加を押す(d)).知らせ);
+      });
+    }
+    await step(++i, async () => { await c.知らせからカートへ進む(); });
+    await step(++i, async () => { 開いた = await c.お知らせモーダル.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false); });
+    note(`追加のあとの知らせ「${知らせ.join("」「")}」。まとめて買取商品IDは、共有の追加システム設定をケースのあいだだけ作った商品へ書き換えた。買取価格はボタンの出る600円で作ってある`);
+    await expected(async () => {
+      expect.soft(開いた, "ネット買取カート画面にモーダルが表示されない").toBe(false);
+      for (const p of 商品) await expect.soft(c.行(p.規格ID), `規格 ${p.商品コード} の明細がカートにある`).toHaveCount(1);
+    });
+  };
+}
+caseTest("IT-F05-05-022", モーダルなし("022", ["A", "B"]));
+caseTest("IT-F05-05-029", モーダルなし("029", ["B"]));

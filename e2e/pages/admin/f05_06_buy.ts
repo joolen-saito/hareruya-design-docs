@@ -9,6 +9,8 @@
  * - 買取の承諾方法は、自動承諾なら「自動承諾」、そうでなければ「手動承諾」と表示される。
  */
 import { expect, Page } from "@playwright/test";
+import { adminUrl } from "../../lib/session";
+import { expectSaved } from "./common";
 import { M0701ListPage } from "./m07_01_list";
 import { M0703EditPage } from "./m07_03_edit";
 
@@ -84,4 +86,28 @@ export async function 明細の申込時買取価格を読む(page: Page, edit: 
     .filter({ has: page.locator('td[id^="purchase_list_main__product_code--"]', { hasText: 商品コード }) })
     .locator('td[id^="purchase_list_main__application_price--"]').first().innerText({ timeout: OPEN });
   return { 行の数: 1, 商品名: rows[0].商品名, 数量: rows[0].数量, 申込時買取価格: norm(price) };
+}
+
+/**
+ * 商品規格登録編集（/product/product/class/<商品ID>/edit/<規格ID>）で「購入上限」を入れて「商品規格を登録」する（F05-06 の購入上限5の商品のシード）。
+ * 部門が未選択なら選択肢の先頭を選ぶ（未選択だと登録できない）。登録のあと、開き直した画面の購入上限が入れた値かを確かめる。
+ */
+export async function 規格の購入上限を設定する(page: Page, 商品ID: string, 規格ID: string, 上限: string, what: string): Promise<void> {
+  const open = async () => {
+    await page.goto(adminUrl(`/product/product/class/${商品ID}/edit/${規格ID}`), { timeout: 60_000 });
+    await page.waitForLoadState("load");
+  };
+  await open();
+  const form = page.locator("form#form");
+  await expect(form, `${what}: 商品規格登録編集`).toBeVisible({ timeout: OPEN });
+  await form.locator('[name="admin_product_class[sale_limit]"]').fill(上限);
+  const section = form.locator("#admin_product_class_Section");
+  if ((await section.count()) > 0 && !(await section.inputValue())) {
+    const first = await section.locator("option").evaluateAll((ns) => ns.map((n) => (n as HTMLOptionElement).value).find((x) => x !== ""));
+    if (first) await section.selectOption(first);
+  }
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), form.getByRole("button", { name: "商品規格を登録", exact: true }).click({ timeout: 20_000, noWaitAfter: true })]);
+  await expectSaved(page, `${what}: 購入上限 ${上限} で商品規格を登録`);
+  await open();
+  await expect(page.locator('form#form [name="admin_product_class[sale_limit]"]'), `${what}: 登録後の購入上限`).toHaveValue(上限);
 }

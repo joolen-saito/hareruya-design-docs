@@ -27,6 +27,7 @@ import { adminUrl, withAdminSession } from "../lib/session";
 import { アーキタイプを登録する, デッキを登録する, フォーマットを登録する, 日付 } from "../pages/admin/f09_01_setup";
 import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, uploadCardCsv } from "../pages/admin/card_csv";
 import { ファイルを上げる } from "../pages/admin/f01_02_layout";
+import { 印つきのイベントのデッキのアーキタイプを外す } from "../db/f09_03";
 import { 画像 } from "../pages/admin/m10_04_payment";
 
 /** 正本の値「F0903-<ケース>-<名>」を、実行の印つきの値にする（印はケースの前半に付ける） */
@@ -64,6 +65,8 @@ type D = {
   イベント?: string;
   /** フォーマットの記号（省略は先頭のフォーマット） */
   フォーマット?: string;
+  /** 画面で登録したあと、DB でアーキタイプを未設定にする（イベント名の記号を、ほかのデッキと分けて付けること） */
+  アーキタイプなし?: boolean;
 };
 type 計画 = { ケース: string; フォーマット: F[]; アーキタイプ: { 名: string; フォーマット?: string; 代表カード?: string }[]; デッキ: D[] };
 
@@ -97,6 +100,10 @@ async function 計画を作る(browser: Browser, notes: { set: (k: string, v: st
         }
       }
     });
+    for (const d of p.デッキ.filter((x) => x.アーキタイプなし)) {
+      const k = 印つきのイベントのデッキのアーキタイプを外す(seedId, n(d.イベント ?? "EVENT"));
+      issue(`アーキタイプ未設定のデッキ ${k} 件は、画面ではアーキタイプが必須なので「${n(d.アーキタイプ)}」で登録し、DB でアーキタイプを未設定にした（E2E のデッキの行だけ）`);
+    }
   }
 }
 
@@ -257,4 +264,22 @@ defineSeed("S-F09-03-ITEMS-019", async ({ browser, notes }) => {
     アーキタイプ: [{ 名: "A", 代表カード: "CARD-A" }, { 名: "B", 代表カード: "CARD-B" }],
     デッキ: [{ アーキタイプ: "A", 日前: 1, 件数: 3 }, { アーキタイプ: "B", 日前: 1 }],
   });
+});
+
+
+// ---- 2026-11-16 追加: アーキタイプ未設定のデッキ（009・010・015） ----
+const 未設定 = (件数: number, 日前: number): D => ({ アーキタイプ: "A", 日前, 件数, イベント: "NOARCH", アーキタイプなし: true });
+definePlanSeed("S-F09-03-NOARCH-009", {
+  ケース: "009", フォーマット: [{ 名: "F", 控え: "〔フォーマット識別子-F0903-009〕" }], アーキタイプ: [{ 名: "A" }],
+  デッキ: [{ アーキタイプ: "A", 日前: 1, 件数: 2 }, 未設定(3, 1)],
+});
+definePlanSeed("S-F09-03-RATE-010", {
+  ケース: "010", フォーマット: [{ 名: "F", 控え: "〔フォーマット識別子-F0903-010〕" }], アーキタイプ: [{ 名: "A" }, { 名: "B" }],
+  デッキ: [
+    { アーキタイプ: "A", 日前: 1, 件数: 2 }, { アーキタイプ: "B", 日前: 1 }, 未設定(3, 1),
+    { アーキタイプ: "A", 日前: 1, 件数: 2, ユーザー: true }, { アーキタイプ: "A", 日前: 15 }, { アーキタイプ: "A", 日前: 1, 非公開: true },
+  ],
+});
+definePlanSeed("S-F09-03-NOARCHONLY-015", {
+  ケース: "015", フォーマット: [{ 名: "F", 控え: "〔フォーマット識別子-F0903-015〕" }], アーキタイプ: [{ 名: "A" }], デッキ: [未設定(3, 0)],
 });

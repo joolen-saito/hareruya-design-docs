@@ -32,7 +32,7 @@ const L = (n: string, s: string): string => `〔商品ID-F0101-${n}${s}〕`;
 
 // ---- ログイン済みの会員のブラウザで、商品詳細のお気に入りを押して登録する ----
 type お気に入り先 = { m: 作った商品; 言語: "JP" | "EN" };
-async function お気に入りを入れる(browser: Browser, n: string, 先: お気に入り先[]): Promise<void> {
+export async function お気に入りを入れる(browser: Browser, n: string, 先: お気に入り先[]): Promise<void> {
   const { メール, パスワード } = 会員の資格(n);
   const context = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
@@ -47,7 +47,7 @@ async function お気に入りを入れる(browser: Browser, n: string, 先: お
   } finally { await context.close(); }
 }
 
-type 定め = {
+export type 定め = {
   needs?: string[];
   /** 対象を空にして控える固定タグ（商品が付けるタグを含める） */
   空にする?: 固定タグ名[];
@@ -58,7 +58,7 @@ type 定め = {
   後?: (a: { browser: Browser; made: Map<string, 作った商品>; issue: (m: string) => void }) => Promise<void>;
 };
 
-function 商品のシード(seedId: string, d: 定め): void {
+export function 商品のシード(seedId: string, d: 定め): void {
   defineSeed(seedId, { needs: d.needs ?? [] }, async ({ browser, seed, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     const tagIds: Record<string, string> = d.空にする?.length ? await 共有タグの対象を空にする(browser, seedId, d.空にする, issue) : {};

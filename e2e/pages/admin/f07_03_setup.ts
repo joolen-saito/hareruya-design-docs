@@ -67,6 +67,8 @@ export type 大会の入力 = {
   イベント名日: string; イベント名英?: string;
   /** 書かなければ「任意の値」（定員16・参加費0・ルール適用度は任意の選択肢） */
   定員?: string; 参加費?: string; 支払方法?: string[]; フリー入力エリア?: EventInput["フリー入力エリア"]; バナーなし?: boolean;
+  /** 書かなければ「任意の値」（初心者歓迎があればそれ） */
+  ルール適用度?: string; 賞品日?: string;
   日程: ScheduleInput;
 };
 
@@ -76,12 +78,13 @@ export type 大会の入力 = {
  */
 export async function 大会と日程を登録する(page: Page, v: 大会の入力): Promise<{ イベントID: string; 日程ID: string; 直したこと: string[] }> {
   const 直したこと: string[] = [];
-  const ルール適用度 = await 任意のルール適用度(page);
+  const ルール適用度 = v.ルール適用度 ?? await 任意のルール適用度(page);
   const イベントID = await registerEvent(page, {
     イベント名日: v.イベント名日, イベント名英: v.イベント名英 ?? v.イベント名日, 店舗: 開催店舗, フォーマット: [開催フォーマット], ルール適用度,
     公開状態: "公開", 定員: v.定員 ?? "16", 参加費: v.参加費 ?? "0", チーム戦: false, 支払方法: v.支払方法 ?? [],
     ...(v.フリー入力エリア ? { フリー入力エリア: v.フリー入力エリア } : {}),
     ...(v.バナーなし ? { バナーURL日: "", バナーURL英: "" } : {}),
+    ...(v.賞品日 !== undefined ? { 賞品日: v.賞品日 } : {}),
   });
   const 日程ID = await registerSchedule(page, イベントID, v.日程);
   if (!v.日程.オンライン受付 && (await page.locator('[name="admin_event_detail[entryFlg]"]').isChecked())) {

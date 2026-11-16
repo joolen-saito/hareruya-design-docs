@@ -11,6 +11,7 @@
 import { test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { mailIds, mailsTo, waitForMailTo } from "../../lib/mail";
 import * as db from "../../db/f08_05";
 import * as db3 from "../../db/f08_03";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
@@ -878,4 +879,27 @@ caseTest("IT-F08-03-045", async (c) => {
     expect.soft(Number(r2[0]?.先の件数) > Number(r1[0]?.先の件数), "2回目の連番が1回目より後").toBe(true);
   });
   note(`${店舗の読み替え}。共通の試験店舗には試験実行日の査定申込みが既にあるため、連番の「0001」「0002」は「同じ店舗の同じ日に先に登録された件数+1」で確かめた。${印の注記(`${印1} と ${印2}`)}`);
+});
+
+
+// ---- 2026-11-16 追加: 020 会員登録の確認メールの通数 ----
+caseTest("IT-F08-03-020", async (c) => {
+  const a = new OtcApplyPage(c.page);
+  const 印 = 申込みの印("020");
+  const mail = 印つきメール("new-f0803-020");
+  const 前 = await mailIds();
+  let 届いた: { id: number; subject: string }[] = [];
+  await c.step(1, async () => { await 未ログインで入力画面へ(a); });
+  await c.step(2, async () => {
+    await 入力して会員登録フォームへ(a, 日本語の入力(印), 結合太郎);
+    await a.会員登録の入力をして進む(mail, F0803_PASSWORD);
+  });
+  await c.step(3, async () => { await 確定して完了画面へ(c); });
+  await c.step(4, async () => {
+    await waitForMailTo(mail, 前, 120_000).catch(() => null);
+    await c.page.waitForTimeout(5_000); // 続けて届くメールも数える
+    届いた = await mailsTo(mail, 前);
+  });
+  note(`${店舗の読み替え}。メールアドレスは正本の new-f0803@example.test の前半に実行の印を付けた値（${mail}）。試験用メールボックスは試験用のメールの受け口で読み、ケースの前に控えたメールの番号より後に届いたものだけを数えた。件名: ${届いた.map((m) => m.subject).join("・") || "なし"}。${印の注記(印)}`);
+  await c.expected(async () => { expect.soft(届いた.length, `${mail} 宛てに届いた会員登録の確認メールの通数`).toBe(1); });
 });

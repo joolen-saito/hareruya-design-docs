@@ -25,6 +25,7 @@ import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { available } from "../lib/db";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { mailIds } from "../lib/mail";
 import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { ensureBlacklist } from "../pages/admin/f06_masters";
@@ -90,7 +91,7 @@ defineSeed("S-F08-03-STORE", async ({ browser, notes, seed }) => {
 });
 
 const 店舗の番号 = [
-  "009", "010", "011", "012", "013", "014", "016", "017", "018", "019", "021", "022", "023", "024", "025", "026", "027", "028", "029",
+  "009", "010", "011", "012", "013", "014", "016", "017", "018", "019", "020", "021", "022", "023", "024", "025", "026", "027", "028", "029",
   "031", "032", "033", "036", "040", "041", "043", "044", "045",
 ];
 for (const n of 店舗の番号) {
@@ -124,7 +125,7 @@ for (const id of ["S-F08-03-INPUT-JP", "S-F08-03-INPUT-EN", "S-F08-03-ENTRY-COMM
 defineSeed("S-F08-03-ENTRY-INPUT", async ({ seed }) => {
   reportSeedIssue(seed.シードID, "メールアドレスの前半に実行の印を付けた新しいアドレスにした。同じメールアドレスの会員の削除は、印で新しいアドレスになることで代えた（削除しない）");
 });
-for (const n of ["018", "019", "027"]) {
+for (const n of ["018", "019", "020", "027"]) {
   defineSeed(`S-F08-03-ENTRY-INPUT-${n}`, async ({ seed }) => {
     reportSeedIssue(seed.シードID, "メールアドレスの前半に実行の印を付けた新しいアドレスにした。同じメールアドレスの会員・プレイヤーのDBでの削除は、印で新しいアドレスになることで代えた（削除しない）");
   });
@@ -247,4 +248,11 @@ defineSeed("S-F08-03-L-ADM", async ({ browser, seed }) => {
     権限: "システム管理者", 所属店舗ID: 店舗ID, デフォルト検索表示店舗ID: "", 編集可能店舗ID: [店舗ID], 店舗は付け替える: true,
   }));
   reportSeedIssue(seed.シードID, "店頭買取管理の参照権限の代わりに、システム管理者にした（デフォルト検索表示店舗は全店）");
+});
+
+
+// ---- 2026-11-16 追加: 受信箱（020） ----
+defineSeed("S-F08-03-MAILBOX", async ({ seed }) => {
+  await mailIds(); // 試験用のメールの受け口を読めること（読めなければここで止まる）
+  reportSeedIssue(seed.シードID, "受信メールの削除は、ケースの前に控えたメールの番号より後に届いたものだけを数えることで代えた（削除しない）。宛先は実行の印つきのメールアドレス");
 });
