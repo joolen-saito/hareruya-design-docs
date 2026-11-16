@@ -17,6 +17,8 @@ import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { データを控える, 受注の定め, 受注群を作る } from "../db/m12_04";
 import { 空いている年 } from "../db/m12_07";
+import { getSeed } from "../lib/catalog";
+import { Notes } from "../lib/notes";
 import { reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureFixedStore } from "../pages/admin/m12_01_stores";
@@ -58,7 +60,7 @@ type データ = {
 };
 
 function defineSalesSeed(seedId: string, d: データ): void {
-  defineSeed(seedId, { needs: ["S-M12-04-ADM", "S-M12-04-STORES", "S-M05-01-ADM"] }, async ({ browser }) => {
+  defineSeed(seedId, { needs: ["S-M12-04-ADM", "S-M12-04-STORES", "S-M05-01-ADM"] }, async ({ browser, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     // 12月の集計は翌年の1月1日までなので、翌年の1月も空いている年を探す
     const y = 空いている年(d.番号, { 月: d.月, データを置く月: d.月 === 12 ? [[1, 1]] : [] });
@@ -77,6 +79,13 @@ function defineSalesSeed(seedId: string, d: データ): void {
     issue("DBで設定した: 受注は、画面（フロントの購入）で作った印つきの受注の行をDBで写し、受注日時・店舗・対応状況・受注明細の単価・数量・商品コード・受注時商品名・移行先受注・スマレジ由来を設定した（画面では指定できないため）。" +
       "店頭受取の受注は配送先の配送方法を店頭受取にした。商品そのもの（商品ID・商品規格ID）は作らず、基の受注の商品を受注明細が参照する");
     for (const n of d.注記 ?? []) issue(n);
+    // シード表が控えると定める商品ID・商品規格ID・店舗ID の呼び名。商品は作らず基の受注の商品を参照するので、番号の代わりにその旨の文を控える（店舗は控える）
+    const seed = getSeed(seedId);
+    for (const l of Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((x) => !x.includes("…") && x.replace(/[〔〕\s]/g, "") !== "")) {
+      if (notes.has(l)) continue;
+      if (l.startsWith("〔店舗ID-") && 店舗ID) notes.set(l, 店舗ID);
+      else { notes.set(l, "（商品は作らず、基の受注の商品を受注明細が参照する。番号は使わない）"); issue(`読み替え: ${l} は、商品を作らないため番号でなく文で控えた（ケースはこの番号を使わない）`); }
+    }
   });
 }
 
