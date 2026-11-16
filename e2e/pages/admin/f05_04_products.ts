@@ -381,7 +381,12 @@ export async function 商品規格を登録する(
   const form = await openClassEdit(page, productId, classId, what);
   const smaregi = form.locator('input[name="admin_product_class[smaregi_alignment_flg]"]:checked');
   if ((await smaregi.count()) === 1 && (await smaregi.getAttribute("value")) !== "0") {
-    throw new Error(`${what}: 商品規格ID ${classId} のスマレジ連携フラグが「連携する」になっている（カード商品CSVが基準価格から決めた）。保存すると外部のスマレジへ送られるので止める`);
+    // 保存すると外部のスマレジへ送られる。この商品規格は E2E が作った印つきなので、保存の前に「連携しない」へ切り替える（スマレジへは送らない）。切り替えて保存するので、切り替わったことを確かめてから進む
+    const 連携しない = form.locator('input[name="admin_product_class[smaregi_alignment_flg]"][value="0"]');
+    if ((await 連携しない.count()) !== 1) throw new Error(`${what}: 商品規格ID ${classId} のスマレジ連携フラグが「連携する」になっていて、「連携しない」の選択肢も見つからない。保存すると外部のスマレジへ送られるので止める`);
+    await 連携しない.check({ force: true });
+    await expect(smaregi, `${what}: 商品規格ID ${classId} のスマレジ連携フラグが「連携しない」になる`).toHaveAttribute("value", "0");
+    issue(`${what}: 商品規格ID ${classId} のスマレジ連携フラグはカード商品CSVが基準価格から「連携する」にしていたので、保存の前に「連携しない」へ切り替えた（保存すると外部のスマレジへ送られるため）`);
   }
   if (v.商品コード !== undefined) await form.locator("#admin_product_class_code").fill(v.商品コード);
   if (v.買取価格 !== undefined) {
