@@ -223,6 +223,9 @@ caseTest("IT-F09-03-024", async ({ page, notes, step, expected, capture }) => {
     note("デッキ検索結果の検索条件は、画面上部の「詳細検索」で開くモーダル（デッキ詳細検索）にある。モーダルを開いて見た");
     const modal = new DeckSearchModal(page);
     await modal.開く();
+    // モーダルの先頭はフォーマットの選択肢が長く並ぶので、確かめるアーキタイプの欄と開催日時（開始）の欄が画像に写る位置まで送る
+    await modal.欄("dateFrom").scrollIntoViewIfNeeded().catch(() => undefined);
+    await modal.フォーム.locator(".js-archetype-text").scrollIntoViewIfNeeded().catch(() => undefined);
     await capture("デッキ検索結果の検索条件（詳細検索）");
     expect.soft(new URL(page.url()).pathname, "開いた画面（デッキ検索結果）").toBe("/ja/deck/result/");
     await expect.soft(modal.選んだアーキタイプ, `検索条件のアーキタイプ（${前印("024", "A")} の番号）`).toHaveValue(アーキタイプの番号("024", "A"));

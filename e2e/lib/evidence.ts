@@ -98,7 +98,12 @@ export class EvidenceCamera {
           if (pr) full = pr.full;
           if (tall && !full) annotateNote = "画面を覆う表示（ダイアログ・モーダル）が開いているので、見えている範囲を撮った";
           // 確かめた所が縦に散らばっていて見えている範囲に入らないときは、全部が入る範囲を撮る（lib/annotate.ts の fit）
-          const clip = pr?.clip;
+          let clip = pr?.clip;
+          // 横に極端に広がった画面（画面の幅の3倍超。例: 下の並びが横に伸びた画面で幅が2万px超になり、画像で文字が読めなくなる）は、画面の幅で切って撮る
+          if (full && !clip) {
+            const wide = await p.evaluate(() => ({ sw: Math.max(document.documentElement?.scrollWidth ?? 0, document.body?.scrollWidth ?? 0), vw: window.innerWidth, sh: Math.max(document.documentElement?.scrollHeight ?? 0, document.body?.scrollHeight ?? 0) })).catch(() => undefined);
+            if (wide && wide.vw > 0 && wide.sw > wide.vw * 3) clip = { x: 0, y: 0, width: wide.vw, height: Math.max(1, wide.sh) };
+          }
           await p.screenshot({ path: file, fullPage: full || !!clip, clip, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
           shot = true;
         } finally {
