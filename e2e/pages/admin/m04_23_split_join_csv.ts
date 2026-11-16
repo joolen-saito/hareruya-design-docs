@@ -152,6 +152,28 @@ export class SplitJoinCsvModal {
       .map((o) => ({ 名前: (o.textContent ?? "").trim(), 選べる: !(o as HTMLOptionElement).disabled, 選択: (o as HTMLOptionElement).selected })));
   }
 
+  /** 承認通知先（メンバー選択）の選択肢の状態（名前・選べるか・選択済みか・画面が持つ所属の名前。並びは画面のまま） */
+  async memberChoicesDetail(): Promise<(MemberOption & { 所属: string })[]> {
+    return this.メンバー.locator("option").evaluateAll((os) => os
+      .filter((o) => (o as HTMLOptionElement).value !== "")
+      .map((o) => ({
+        名前: (o.textContent ?? "").trim(), 選べる: !(o as HTMLOptionElement).disabled, 選択: (o as HTMLOptionElement).selected,
+        所属: o.getAttribute("data-department") ?? "（所属の属性なし）",
+      })));
+  }
+
+  /**
+   * 承認通知先（メンバー選択）の候補の一覧を開き直す。所属を変えたあとの一覧の状態（選べない候補は薄く表示される）を画像に写すため、
+   * 開いたままの古い一覧（開いた時点の表示のまま残る）を閉じて、いまの状態で開く
+   */
+  async memberListReopen(): Promise<void> {
+    if ((await this.page.locator(".select2-container--open").count()) > 0) await this.page.keyboard.press("Escape");
+    const box = this.メンバー.locator("xpath=following-sibling::span[contains(@class,'select2')]").last();
+    await expect(box, "承認通知先（メンバー選択）の欄").toBeVisible();
+    await box.locator(".select2-selection").click();
+    await expect(this.page.locator(".select2-container--open"), "承認通知先（メンバー選択）の候補の一覧").toBeVisible();
+  }
+
   /** 承認通知先（メンバー選択）で、名前の候補を1つずつ選ぶ（select2 の欄を開いて候補を押す） */
   async chooseMembers(names: string[]): Promise<void> {
     const box = this.メンバー.locator("xpath=following-sibling::span[contains(@class,'select2')][1]");
