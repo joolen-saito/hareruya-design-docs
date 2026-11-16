@@ -66,7 +66,7 @@ export const タイル商品コード = (n: string, suffix: string): string => r
 export const タイルのタグ名 = (正本の名称: string): string => rcFixed(正本の名称);
 
 const SALE_TAG_ID = "8"; // 「固定のセールタグ」: 手元のDBでは名称「sale1(未使用)」のタグ（アプリがセールに使うタグ）
-async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void }, 投入方法: string, ピックアップのみ = false): Promise<string> {
+async function タイルの支店を作る(browser: Browser, seedId: string, n: string, タグ正本名: string | null, defs: タイル商品[], notes: { set(k: string, v: string): void; setExtra(k: string, v: string): void }, 投入方法: string, ピックアップのみ = false): Promise<string> {
   const 定め = new Set([...投入方法.matchAll(/〔[^〕]+〕/g)].map((m) => m[0]));
   const issue = (m: string) => reportSeedIssue(seedId, m);
   // 商品を画面で1件ずつ作り（カードの指定・タグ・在庫の入庫と承認）、1件に1分ほどかかる。週間販売数の連番（31件。007・008）は
@@ -173,6 +173,16 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
       }
       if (/^〔(タイルID|トップページ設定ID)-/.test(label)) notes.set(label, `支店ID ${支店ID} の支店トップページ管理で登録したタイル（番号は画面に出ない）`);
     }
+    // 1商品だけのシードは、規格ごとの商品規格ID（A=取込の規格、B〜=足した規格）を、残った規格を見分けるために控える（シード表の呼び名ではないので setExtra）
+    if (defs.length === 1) {
+      const d0 = defs[0];
+      const base = ids.get(タイル商品コード(n, d0.suffix));
+      if (base) notes.setExtra(`〔商品規格ID-F0102-${n}-A〕`, base.classId);
+      for (const r of d0.足す規格 ?? []) {
+        const id = 足した規格ID.get(`${正規(d0.suffix)}|${正規(r.suffix)}`);
+        if (id) notes.setExtra(`〔商品規格ID-F0102-${n}-${正規(r.suffix)}〕`, id);
+      }
+    }
   });
   if (ピックアップのみ) {
     await withAdminSession(browser, SETUP_ADMIN, (page) => 支店トップページを設定する(page, 支店名(n), { タイル: [{ 属性: "ピックアップ商品" }, { 属性: "ピックアップ商品" }, { 属性: "ピックアップ商品" }, { 属性: "ピックアップ商品" }] }, seedId, issue));
@@ -266,7 +276,7 @@ export const タイルの定め: Record<string, { シードID: string; タグ: s
   "073": { シードID: "S-F01-02-ENLARGESP-073", タグ: null, 商品: [商品("", "画像拡大SP商品F0102-073", { 価格: "500", 在庫: 5, セール: true, 画像: 画像("sale-image-F0102-073", true) })] },
   "074": { シードID: "S-F01-02-SLIDEL-074", タグ: null, 商品: 連番("-", "スライド商品F0102-074-", "", 20, { 価格: "500", 在庫: 5, セール: true }) },
   "075": { シードID: "S-F01-02-SLIDER-075", タグ: null, 商品: 連番("-", "スライド商品F0102-075-", "", 20, { 価格: "500", 在庫: 5, セール: true }) },
-  "085": { シードID: "S-F01-02-SALEMINHD-085", タグ: null, 商品: [商品("", "最小状態表示対象外商品F0102-085", { 価格: "500", 在庫: 5, セール: true, 規格非公開: true, 足す規格: [{ ...SP("-B", "500", 5), セール: true }] })] },
+  "085": { シードID: "S-F01-02-SALEMINHD-085", タグ: null, 商品: [商品("-C", "最小状態表示対象商品F0102-085", { 価格: "500", 在庫: 5, セール: true, 足す規格: [{ ...SP("-B", "500", 5), セール: true }] }), 商品("", "最小状態表示対象外商品F0102-085", { 価格: "500", 在庫: 5, セール: true, 規格非公開: true, 足す規格: [{ ...SP("-B", "500", 5), セール: true }] })] },
   "091": { シードID: "S-F01-02-FOILSALE-091", タグ: null, 商品: [商品("", "セールFoil商品-091", { 価格: "500", 在庫: 5, セール: true, カード: "Foil" })] },
 };
 /**
@@ -284,7 +294,7 @@ const 一覧で確かめる: Record<string, { パス: (タグID: string) => stri
  * 区画に出ない（対象が0件だと区画ごと描かれない）まま流すと、手順1で止まって確かめ0件の不合格になり、アプリの不具合と見分けがつかない（2026-11-16 検証で指摘）。
  * 試験支店はケースの初めに前の商品を非公開にしてそろえるので、並列で流すほかのケースの商品の整理と重なると消えることがある。出ていない様子を残す。
  */
-const SALE区画に出ることを確かめる = new Set(["074", "075", "091"]);
+const SALE区画に出ることを確かめる = new Set(["074", "075", "085", "091"]);
 async function SALE区画の前提を確かめる(browser: Browser, seedId: string, n: string, 商品名: string): Promise<void> {
   const url = `${BASE_URL}/ja/${支店URL(n)}/`;
   const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
