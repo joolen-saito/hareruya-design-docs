@@ -17,6 +17,7 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
 import { available } from "../lib/db";
 import { withAdminSession } from "../lib/session";
+import { mailIds } from "../lib/mail";
 import { ensureBlacklist, ensureJob, ensureMemberAdmin, readTempMember, removeBlacklist, setTempMember } from "../pages/admin/f06_masters";
 
 /** メールアドレス（前半に実行の印を付ける） */
@@ -116,3 +117,26 @@ for (const [k, 前半] of Object.entries({ "053": "it-f0601-l-001", "054": "it-f
     });
   });
 }
+
+
+// ---- 2026-11-16 追加（043 以外の 044・045・050・051・069） ----
+async function 仮会員機能を無効にする(browser: Browser): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    if (前の仮会員機能 === null) 前の仮会員機能 = await readTempMember(page);
+    await setTempMember(page, false);
+  });
+}
+defineSeed("S-F06-01-TEMP-OFF", async ({ browser }) => { await 仮会員機能を無効にする(browser); });
+for (const id of ["S-F06-01-JP-INPUT-044", "S-F06-01-JP-INPUT-045", "S-F06-01-JP-INPUT-050", "S-F06-01-JP-INPUT-051", "S-F06-01-CBINPUT-069"]) {
+  defineSeed(id, async () => { /* 入力値はテストが各入力欄へ入力する */ });
+}
+for (const k of ["044", "045", "050", "051"]) 対象(`S-F06-01-TARGET-${k}`, [`it-f0601-jp-${k}`]);
+対象("S-F06-01-CBTARGET-069", ["it-f0601-cb-069"]);
+defineSeed("S-F06-01-MAILBOX", async ({ seed }) => {
+  await mailIds(); // メールの受け口を読めること（読めなければここで止まる）
+  reportSeedIssue(seed.シードID, "メールの送信先は書き換えず、環境に設定済みの試験用のメールの受け口を読めることを確かめた。「対象宛先の受信メールを消去する」は、ケースの前に控えたメールの番号より後に届いたものだけを数えることで代えた");
+});
+defineSeed("S-F06-01-SMAREGI-SUCCESS", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "スマレジの接続を組み込みのモックへ切り替えることはしない（共有の開発環境の設定）。環境に設定済みのスマレジの接続のまま流した（条件付き）");
+});
