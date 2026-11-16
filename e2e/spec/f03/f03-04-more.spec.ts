@@ -5,15 +5,17 @@
  * 最新セット・スタンダード・パイオニア・モダン・レガシー・統率者は既存のカテゴリ（IDは100〜600ではない。統率者の名称は「コマンダー」）を読むだけで使い、
  * その下の子・孫・サプライ・ヴィンテージなどは、固定の試験用の名称（無いときだけ作り、あれば使い回す）で画面（カテゴリ登録CSV）から作った（seeds/f03-04.ts）。
  *
- * 実装しないケース: 020・021・022（「商品一覧に、そのカテゴリに紐づく商品が表示される」ことを確かめる。商品の一覧は検索サービスの索引から出るので、
- * 画面で作った商品はすぐには出ず、既存の商品で代えると期待を弱める）。
+ * 2026-11-16 に書いた: 020・021・022（「商品一覧に、そのカテゴリに紐づく商品が表示される」。商品の一覧は検索サービスの索引から出るので、ケースの前に、画面で作った商品を
+ * ユニサーチフィードで送って、公開側のカテゴリの商品一覧に出るまで待つ（seeds/f03-04-x.ts。最初の1回だけ・6分ほど）。1本だけで流す）。
  */
-import { Locator, Page, test } from "@playwright/test";
+import { Browser, Locator, Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { FrontCategoryListMore, FrontCategoryModal, FrontCategoryNavPc } from "../../pages/front/f03_04_category_more";
 import { 入口 } from "../../pages/front/f03_04_category_list";
 import { FrontProductList } from "../../pages/front/f03_01_product_list";
 import { 試験名 } from "../../seeds/f03-04";
+import { 確認商品, カテゴリの確認商品を用意する } from "../../seeds/f03-04-x";
+import { rc } from "../../lib/run_marker";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -347,5 +349,68 @@ caseTest("IT-F03-04-025", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(並び順, "商品一覧画面の並び順が色順になっている").toBe("色順");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 子カテゴリを押すと、そのカテゴリの商品一覧に紐づく商品が出る（020〜022）
+// ---------------------------------------------------------------------------
+
+type 商品の見え方 = { 遷移: string; 商品名: string[]; 出ている: boolean };
+async function 商品一覧を見る(page: Page, 商品ID: string): Promise<商品の見え方> {
+  const plist = new FrontProductList(page);
+  await plist.結果を待つ();
+  const cards = await plist.カードを読む();
+  return { 遷移: 読みやすいURL(page), 商品名: cards.map((c) => c.商品名), 出ている: cards.some((c) => c.商品ID === 商品ID) };
+}
+async function 確認商品を用意する(browser: Browser, notes: { get: (k: string) => string }, k: "B" | "C" | "D") {
+  test.setTimeout(2_400_000);
+  const 用意 = await カテゴリの確認商品を用意する(browser, { F: notes.get("〔カテゴリID-F0304-共有F〕"), I: notes.get("〔カテゴリID-F0304-共有I〕"), K: notes.get("〔カテゴリID-F0304-共有K〕") });
+  note(`ケースの前に、商品「${rc(確認商品[k].名)}」（商品コード ${rc(確認商品[k].コード)}・商品ID ${用意.商品ID[k]}）を画面で作ってカテゴリに紐づけ、ユニサーチフィードで送って公開側に出るまで待った。シード表の商品ID 共有B・C・D は、この商品で代えた`);
+  return 用意;
+}
+
+caseTest("IT-F03-04-020", async ({ page, browser, notes, step, expected }) => {
+  const 用意 = await 確認商品を用意する(browser, notes, "B");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const list = new FrontCategoryListMore(page);
+  const 先 = notes.get("〔カテゴリID-F0304-共有F〕");
+  let 見え: 商品の見え方 = { 遷移: "", 商品名: [], 出ている: false };
+  await step(1, async () => { expect(await list.ECTOPを開く(入口.本店), "ECTOPの応答").toBeLessThan(400); });
+  await step(2, async () => { note(見出しの注記); });
+  await step(3, async () => { await list.第一階層のリンクを押す(試験名(名.F)); 見え = await 商品一覧を見る(page, 用意.商品ID.B); });
+  await expected(async () => {
+    expect.soft(見え.遷移, `商品一覧画面へ遷移（カテゴリID ${先}）`).toContain(`/products/search/cate/${先}`);
+    expect.soft(見え.出ている, `「${名.F}」に紐づく「${確認商品.B.名}」が商品一覧に表示される（表示された商品: ${見え.商品名.join("、") || "なし"}）`).toBe(true);
+  });
+});
+
+caseTest("IT-F03-04-021", async ({ page, browser, notes, step, expected }) => {
+  const 用意 = await 確認商品を用意する(browser, notes, "C");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const list = new FrontCategoryListMore(page);
+  const 先 = notes.get("〔カテゴリID-F0304-共有I〕");
+  let 見え: 商品の見え方 = { 遷移: "", 商品名: [], 出ている: false };
+  await step(1, async () => { expect(await list.ECTOPを開く(入口.本店), "ECTOPの応答").toBeLessThan(400); });
+  await step(2, async () => { await list.展開する("パイオニア"); });
+  await step(3, async () => { await list.子のリンクを押す(list.第一階層の子の枠("パイオニア"), 試験名(名.I)); 見え = await 商品一覧を見る(page, 用意.商品ID.C); });
+  await expected(async () => {
+    expect.soft(見え.遷移, `商品一覧画面へ遷移（カテゴリID ${先}）`).toContain(`/products/search/cate/${先}`);
+    expect.soft(見え.出ている, `「${名.I}」に紐づく「${確認商品.C.名}」が商品一覧に表示される（表示された商品: ${見え.商品名.join("、") || "なし"}）`).toBe(true);
+  });
+});
+
+caseTest("IT-F03-04-022", async ({ page, browser, notes, step, expected }) => {
+  const 用意 = await 確認商品を用意する(browser, notes, "D");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const list = new FrontCategoryListMore(page);
+  const 先 = notes.get("〔カテゴリID-F0304-共有K〕");
+  let 見え: 商品の見え方 = { 遷移: "", 商品名: [], 出ている: false };
+  await step(1, async () => { expect(await list.ECTOPを開く(入口.本店), "ECTOPの応答").toBeLessThan(400); });
+  await step(2, async () => { await list.展開する(試験名(名.J)); });
+  await step(3, async () => { await list.子のリンクを押す(list.第一階層の子の枠(試験名(名.J)), 試験名(名.K)); 見え = await 商品一覧を見る(page, 用意.商品ID.D); });
+  await expected(async () => {
+    expect.soft(見え.遷移, `商品一覧画面へ遷移（カテゴリID ${先}）`).toContain(`/products/search/cate/${先}`);
+    expect.soft(見え.出ている, `「${名.K}」に紐づく「${確認商品.D.名}」が商品一覧に表示される（表示された商品: ${見え.商品名.join("、") || "なし"}）`).toBe(true);
   });
 });
