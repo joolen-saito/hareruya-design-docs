@@ -19,7 +19,7 @@ import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
-import { 呼び名を控える, キャッシュの期限切れを待つ, 固定タグ, 固定タグ名, 作った商品, 商品の公開状態を設定する, 共有タグの対象を空にする, 規格の状態を設定する, 試験商品, 試験商品を作る } from "../pages/admin/f01_01_shared";
+import { 呼び名を控える, キャッシュの期限切れを待つ, 固定タグ, 固定タグ名, 作った商品, 商品の公開状態を設定する, 共有タグの対象を空にする, 共有タグの優先表示の先頭に置く, タグIDを読む, 規格の状態を設定する, 試験商品, 試験商品を作る } from "../pages/admin/f01_01_shared";
 import { defineSeed } from "./current_seed";
 import { 会員の資格, 会員を作る } from "./f01-01";
 import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
@@ -51,6 +51,8 @@ type 定め = {
   needs?: string[];
   /** 対象を空にして控える固定タグ（商品が付けるタグを含める） */
   空にする?: 固定タグ名[];
+  /** 対象を空にせず（共有のタグの対象が多く空にできない）、作った商品を欄の先頭に出すために、タグの優先表示商品の先頭へ置く固定タグ */
+  優先で先頭にする?: 固定タグ名[];
   商品: (試験商品 & { 呼び名?: string })[];
   /** 商品を作ったあと、キャッシュを待つ前にすること（お気に入りの登録など） */
   後?: (a: { browser: Browser; made: Map<string, 作った商品>; issue: (m: string) => void }) => Promise<void>;
@@ -59,13 +61,19 @@ type 定め = {
 function 商品のシード(seedId: string, d: 定め): void {
   defineSeed(seedId, { needs: d.needs ?? [] }, async ({ browser, seed, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
-    const tagIds = d.空にする?.length ? await 共有タグの対象を空にする(browser, seedId, d.空にする, issue) : {};
+    const tagIds: Record<string, string> = d.空にする?.length ? await 共有タグの対象を空にする(browser, seedId, d.空にする, issue) : {};
+    if (d.優先で先頭にする?.length) {
+      await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); for (const n of d.優先で先頭にする!) tagIds[n] = await タグIDを読む(page, n); });
+    }
     const made = await 試験商品を作る(browser, seedId, d.商品, tagIds, issue);
+    for (const n of d.優先で先頭にする ?? []) {
+      await 共有タグの優先表示の先頭に置く(browser, seedId, tagIds[n], d.商品.filter((p) => p.タグ?.includes(n)).map((p) => rc(p.コード)), issue);
+    }
     const byCode = new Map(made.map((m) => [m.コード, m]));
     for (const m of made) 作った.set(m.コード, m);
     呼び名を控える(made, d.商品, new Set(Notes.labelsIn(seed["状態・属性"] + seed.投入方法)), (l, v) => notes.set(l, v));
     if (d.後) await d.後({ browser, made: byCode, issue });
-    if (d.空にする?.length) await キャッシュの期限切れを待つ();
+    if (d.空にする?.length || d.優先で先頭にする?.length) await キャッシュの期限切れを待つ();
   });
 }
 
@@ -235,8 +243,9 @@ for (const n of ["101", "117"]) {
 });
 
 // ---- 状態の表示（カード商品は状態NM、カード以外の商品は状態なし） ----
+// 「最新入荷アイテム」タグの対象は、いま共有で多く（2026-11-16: 191件）、空にできない。対象の商品は外さず、優先表示商品の先頭に2商品を置いて欄の先頭に出す
 商品のシード("S-F01-01-STATE-083", {
-  空にする: [最新入荷],
+  優先で先頭にする: [最新入荷],
   商品: [
     { コード: "F0101-083-A", 言語: 日, 在庫: 2, タグ: [最新入荷], カード: "通常", 呼び名: L("083", "A") },
     { コード: "F0101-083-B", 言語: 日, 在庫: 2, タグ: [最新入荷], 呼び名: L("083", "B") },

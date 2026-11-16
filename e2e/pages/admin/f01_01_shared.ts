@@ -9,7 +9,8 @@
  *   そのあと、タグの対象が控えと同じ商品の集まりに戻ったことを確かめる。
  * 対象の商品が多すぎる（下の上限を超える）ときは、何も書き換えずに止める。
  */
-import { Browser, expect, Page } from "@playwright/test";
+import { Browser, chromium, expect, Page } from "@playwright/test";
+import { TagPage } from "./m03_13_tag";
 import { SETUP_ADMIN } from "../../config/env";
 import { rc, RUN_MARK } from "../../lib/run_marker";
 import { registerRestore } from "../../lib/shared_restore";
@@ -248,6 +249,50 @@ export async function 共有タグの対象を空にする(browser: Browser, see
     for (const n of 名称) for (const p of 外す.get(n)!) await 商品のタグを設定する(page, p, ids[n], false, `${seedId}: 「${n}」の対象を空にする`, issue);
   });
   return ids;
+}
+
+/**
+ * 共有の固定タグの「優先表示商品」の先頭に、作った商品の商品コードを置く。元の値を控え、ケースの終わりに元の値へ戻して確かめる（registerRestore）。
+ * 本店TOPの欄は、タグの対象の商品を「優先表示商品 → 色順 → …」で並べて先頭の30件を出す。共有のタグの対象が多く（上限を超えて空にできない）、
+ * 作った商品が先頭の30件に入らないときに、対象の商品を外さずに、作った商品を欄の先頭に出すために使う。
+ */
+export async function 共有タグの優先表示の先頭に置く(browser: Browser, seedId: string, タグID: string, 商品コード: string[], issue: Issue): Promise<void> {
+  const 元 = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const tag = new TagPage(page);
+    await tag.openEdit(タグID);
+    await tag.openOtherSettings();
+    return (await tag.inputValues()).優先表示商品;
+  });
+  const 戻す用 = async (b: Browser): Promise<Browser> => (b.isConnected() ? b : chromium.launch());
+  registerRestore(`共有のタグ(ID ${タグID})の優先表示商品`, { 元 },
+    async () => {
+      const b = await 戻す用(browser);
+      await withAdminSession(b, SETUP_ADMIN, async (page) => {
+        page.setDefaultTimeout(60_000);
+        const tag = new TagPage(page);
+        await tag.openEdit(タグID);
+        await tag.openOtherSettings();
+        await tag.register({ 優先表示商品: 元 }, `${seedId}: タグID ${タグID} の優先表示商品を元に戻す`);
+      });
+    },
+    async () => {
+      const b = await 戻す用(browser);
+      return withAdminSession(b, SETUP_ADMIN, async (page) => {
+        const tag = new TagPage(page);
+        await tag.openEdit(タグID);
+        await tag.openOtherSettings();
+        return (await tag.inputValues()).優先表示商品 === 元;
+      });
+    });
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const tag = new TagPage(page);
+    await tag.openEdit(タグID);
+    await tag.openOtherSettings();
+    await tag.register({ 優先表示商品: [...商品コード, ...(元 ? [元] : [])].join("\n") }, `${seedId}: タグID ${タグID} の優先表示商品の先頭に ${商品コード.join("・")} を置く`);
+  });
+  issue(`共有のタグ(ID ${タグID})の対象の商品が多く（上限 ${対象の上限} 件を超える）空にできないので、対象の商品は外さず、優先表示商品（元の値 ${元 ? `${元.split(/\r?\n/).length} 行` : "空"}）の先頭に作った商品の商品コード（${商品コード.join("・")}）を置いて、欄の先頭に出るようにした（元の行は後ろに残す。ケースの終わりに元の値へ戻して確かめる）`);
 }
 
 export type 試験商品 = {
