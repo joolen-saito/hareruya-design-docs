@@ -10,4 +10,11 @@ export class NetBulkPage {
     await this.page.waitForLoadState("load");
     return res?.status() ?? 0;
   }
+  /** まとめて買取査定結果の行（並びの順）: 商品名・言語・状態・査定価格・数量・小計（画面の文字。Mypage/purchase_history_net_bulk.twig の dd の順） */
+  async 行(): Promise<{ 商品名: string; 言語: string; 状態: string; 査定価格: string; 数量: string; 小計: string }[]> {
+    return this.page.locator(".p-hareruya-purchase-list__row").evaluateAll((rows) => rows.map((r) => {
+      const dd = Array.from(r.querySelectorAll("dd.p-hareruya-purchase-list__value")).map((d) => (d.textContent ?? "").replace(/\s+/g, " ").trim());
+      return { 商品名: (r.querySelector(".p-hareruya-purchase-list__name-text")?.textContent ?? "").replace(/\s+/g, " ").trim(), 言語: dd[0] ?? "", 状態: dd[1] ?? "", 査定価格: dd[2] ?? "", 数量: dd[3] ?? "", 小計: dd[4] ?? "" };
+    }));
+  }
 }
