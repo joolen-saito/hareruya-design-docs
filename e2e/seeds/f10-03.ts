@@ -47,6 +47,7 @@ import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { markedMail, 本会員を作る } from "./f06-member";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { 索引の束, 束の注記 } from "./unisearch_batch";
+import { カード商品を作る } from "./f03-02";
 
 const ENV_SEED = "S-F10-03-ENV";
 
@@ -227,8 +228,25 @@ defineGoodsSeed("S-F10-03-DET-NOSPEC-017", [一つ("017", {
 defineGoodsSeed("S-F10-03-DET-EN-018", [一つ("018", { 足す: [EN_NM("018")] })]);
 defineGoodsSeed("S-F10-03-DET-SWSPECN-019", [一つ("019", { 足す: [SP("019")] })]);
 defineGoodsSeed("S-F10-03-DET-SWSPECV-020", [一つ("020", { 足す: [SP("020")] })]);
-defineGoodsSeed("S-F10-03-DET-SWLANGN-021", [一つ("021", { 足す: [EN_NM("021")] })]);
-defineGoodsSeed("S-F10-03-DET-SWLANGV-022", [一つ("022", { 足す: [EN_NM("022")] })]);
+/**
+ * 言語の切替（DET-SWLANGN-021・DET-SWLANGV-022）: 商品詳細の言語のボタン（言語タブ）は、カードの商品にだけ出る作り（アプリの商品詳細のテンプレート）。
+ * シード表の投入方法はグッズ商品CSV登録だが、グッズ商品の画面には言語のボタンが無く、手順2「画面上で商品の表示言語を英語へ切り替える」を行えない。
+ * 日本語版NM（500円）と英語版NM（700円）を持つ商品という事前準備の内容は変えず、カードの商品（カード登録→カード商品CSV登録）で作る読み替えをした。
+ */
+function 言語切替のカード商品(seedId: string, n: string): void {
+  defineSeed(seedId, async ({ browser, notes }) => {
+    const p = await カード商品を作る(browser, seedId, {
+      name: `F1003-${n}`,
+      読み替え: [`シード作成時の問題: 商品詳細の言語のボタンはカードの商品にだけ出るので、シード表のグッズ商品CSV登録の代わりに、カードの商品（カード登録→カード商品CSV登録）で作った。日本語版NM（500円）・英語版NM（700円）の規格は事前準備のとおり`],
+      csv: { 言語: "JP", 支店: "公開", 価格: "200", 正本の価格: "500", 買取: "10" },
+      規格: { NM: { 基準価格: "500", 販売価格: "500", 買取価格: "10" } }, 残す: ["NM"],
+      足す: [{ 言語: "EN", 状態: "NM", 商品コード: rc(`F1003-${n}-EN`), 基準価格: "700", 買取価格: "10" }],
+    });
+    notes.set(`〔商品ID-F1003-${n}〕`, p.productId);
+  });
+}
+言語切替のカード商品("S-F10-03-DET-SWLANGN-021", "021");
+言語切替のカード商品("S-F10-03-DET-SWLANGV-022", "022");
 defineGoodsSeed("S-F10-03-DET-PRIVATE-023", [一つ("023", { 公開: "非公開" })]);
 defineGoodsSeed("S-F10-03-STRUCT-DETNEST-035", [一つ("035")]);
 defineGoodsSeed("S-F10-03-STRUCT-DETID-036", [一つ("036")]);

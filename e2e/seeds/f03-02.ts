@@ -218,7 +218,7 @@ const コレクターNo = () => `${RUN_MARK}${String(++cardSeq).padStart(2, "0")
 
 // ---- カード商品 ----
 
-type カード商品の定義 = {
+export type カード商品の定義 = {
   /** 正本の商品名（カード名も同じ） */
   name: string;
   /** 商品名に実行の印を付けず、この値のままにするとき（文字数を確かめるケース用。値は実行ごとに重ならないようにしておく） */
@@ -246,7 +246,7 @@ type カード商品の定義 = {
   デッキ?: string[];
 };
 
-async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定義, before?: (page: Page) => Promise<{ カテゴリID?: string }>): Promise<作った商品> {
+export async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定義, before?: (page: Page) => Promise<{ カテゴリID?: string }>): Promise<作った商品> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const name = d.nameExact ?? rc(d.name);
   const cardName = d.cardName ? rc(d.cardName) : name;
