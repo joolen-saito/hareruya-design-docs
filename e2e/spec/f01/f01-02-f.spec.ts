@@ -35,6 +35,7 @@ caseTest("IT-F01-02-064", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(count[表示] > 0, "支店表示フラグが表示の「支店表示カテゴリ-064」の表示").toBe(true);
+    await expect.soft(page.getByText(表示).filter({ visible: true }).first(), "支店ECTOPに出ている「支店表示カテゴリ-064」（カテゴリそのものに枠を付ける）").toBeVisible();
     expect.soft(count[非表示], "非表示の「支店非表示カテゴリ-064」の表示数").toBe(0);
   });
 });

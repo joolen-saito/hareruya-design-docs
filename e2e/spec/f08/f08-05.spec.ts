@@ -511,8 +511,10 @@ caseTest("IT-F08-05-031", async (c) => {
   const n = await 確認画面まで(c.step, a, { 入力: 共通入力, 申込者: 申込者の("031", { 姓の頭: "拒否", 名: "対象" }), メール: 申込メール("f0805-031") });
   const r = await 確定する手順(c.step, a, n);
   await c.expected(async () => {
-    expect.soft(r.完了画面, "ブラックリストに一致しても、確定のボタンで完了画面へ移った").toBe(true);
+    await expect.soft(c.page, "ブラックリストに一致しても、確定のボタンで移った完了画面のアドレス").toHaveURL(/\/otcbuy\/\w+\/complete/);
     await expect.soft(a.完了の表示(), "店頭買取査定申込登録確認～完了の完了画面").toBeVisible();
+    // 会員登録がブラックリストに一致して断られたときは、完了画面のアドレスに ?register=2 が付く（一致したことの確かめ）
+    expect.soft(new URL(c.page.url()).searchParams.get("register"), "完了画面のアドレスの会員登録の結果（2＝ブラックリストに該当）").toBe("2");
   });
   note(`${店舗の読み替え}。ブラックリストの氏名は ${拒否の氏名("031")}`);
 });
