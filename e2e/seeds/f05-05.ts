@@ -23,6 +23,7 @@ import { Browser } from "@playwright/test";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { 追加システム設定を控えて書き換える } from "./add-system-restore";
 import { defineSeed } from "./current_seed";
 import { カード商品を作る } from "./f05-04";
 import { markedMail, 本会員を作る } from "./f06-member";
@@ -174,3 +175,32 @@ function defineEmptySeed(seedId: string): void {
 }
 defineEmptySeed("S-F05-05-EMPTY-015");
 defineEmptySeed("S-F05-05-EMPTY-023");
+
+
+// ---- 2026-11-16 追加: まとめて買取商品IDを書き換えるケース（022・029。≪共有の設定≫。1本だけで流す） ----
+// 追加システム設定の「まとめて買取商品ID」を、全項目を控えてから作った商品Bの商品IDへ書き換え、ケースの終わりに戻す（seeds/add-system-restore.ts）。
+// 買取価格は、買取商品詳細に「カートに追加」ボタンが出る600円で作る（021 と同じ。シード表の100円ではボタンが出ない。ケースは価格を見ない）。
+// まとめて買取の商品Bは、シード表ではグッズ商品だが、ほかの商品と同じくカード商品として作った（ケースは商品の種類を見ない）。
+defineMemberSeed("S-F05-05-CUS-022", "f0505-user-022", "F05CARTPW022!Aa");
+defineMemberSeed("S-F05-05-CUS-029", "dpf0505-029", "Passw0rd-F0505029");
+function defineBulkSeed(seedId: string, defs: 商品定義[]): void {
+  defineSeed(seedId, async ({ browser, notes, seed }) => {
+    const out: Record<string, F0505商品> = {};
+    for (const d of defs) out[d.キー] = await 商品を作る(browser, seedId, notes, d);
+    carts.set(seedId, out);
+    for (const l of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
+      const m = /^〔(商品ID|商品規格ID|カードID)-F0505-[0-9]+([AB])〕$/.exec(l);
+      const p = m ? out[m[2]] : undefined;
+      if (!m || !p) throw new Error(`${seedId}: 呼び名 ${l} に当たる商品が無い`);
+      notes.set(l, m[1] === "商品ID" ? p.商品ID : m[1] === "カードID" ? p.カードID : p.規格ID);
+    }
+    const 無い = await 追加システム設定を控えて書き換える(browser, seedId, { まとめて買取商品ID: out.B.商品ID });
+    if (無い.length) throw new Error(`${seedId}: 追加システム設定に入力欄が無い（${無い.join("・")}）`);
+    reportSeedIssue(seedId, `商品はカード登録・カード商品CSV登録で作り（買取価格600円。商品コード・商品名は実行の印つき）、共有の追加システム設定の「まとめて買取商品ID」を、全項目を控えてから商品B（${out.B.商品ID}）へ書き換えた。ケースの終わりに画面で元の値へ戻して確かめる`);
+  });
+}
+defineBulkSeed("S-F05-05-CART-022", [
+  { キー: "A", コード: "F0505-A-022", 名: "モーダル確認カードF0505-022-A", 買取: 600, 数量: 0 },
+  { キー: "B", コード: "F0505-BULK-022", 名: "まとめて買取F0505-022-B", 買取: 600, 数量: 0 },
+]);
+defineBulkSeed("S-F05-05-CART-029", [{ キー: "B", コード: "F0505-BULK-029", 名: "まとめて買取のみ確認F0505-029-B", 買取: 600, 数量: 0 }]);
