@@ -25,6 +25,25 @@ export class EventTopPage {
     return { status: res?.status() ?? 0, url: this.page.url() };
   }
 
+  // ---- バナースライダー・大会特設ページ・イベント協賛企業様（Event/index.twig・Block/event_sponsor_section.twig） ----
+  /** バナースライダーのスライドの画像alt属性（slick の複製の枠の中のものを除く。並びの順） */
+  async スライドのalt一覧(): Promise<string[]> {
+    return this.page.locator('.p-hareruya-event-top__mv [data-js-target="mv-slider"] .p-hareruya-carousel__slide img').evaluateAll((ns) =>
+      ns.filter((n) => !n.closest(".slick-cloned")).map((n) => n.getAttribute("alt") ?? ""));
+  }
+  /** 見出しがちょうど 見出し の欄（section） */
+  欄(見出し: string): Locator {
+    return this.page.locator("section.p-hareruya-section").filter({ has: this.page.locator("h2.c-hareruya-heading--lev2", { hasText: new RegExp(`^\\s*${見出し}\\s*$`) }) });
+  }
+  get 大会特設ページの欄(): Locator { return this.欄("大会特設ページ"); }
+  get 協賛企業の欄(): Locator { return this.欄("イベント協賛企業様"); }
+  /** 欄のバナーの画像alt属性（並びの順） */
+  async バナーのalt一覧(欄: Locator): Promise<string[]> {
+    return 欄.locator(".p-hareruya-banner__item img").evaluateAll((ns) => ns.map((n) => n.getAttribute("alt") ?? ""));
+  }
+  /** 欄の、画像alt属性が alt のバナーのリンク */
+  バナーのリンク(欄: Locator, alt: string): Locator { return 欄.locator(".p-hareruya-banner__item a").filter({ has: this.page.locator(`img[alt="${alt}"]`) }).first(); }
+
   /** 詳細検索ボタン（見えているもの）を押し、モーダルが開くまで待つ */
   async 詳細検索を押す(): Promise<void> {
     await this.page.locator('[data-modal-open="event-search"]:visible').first().click({ timeout: 20_000 });
