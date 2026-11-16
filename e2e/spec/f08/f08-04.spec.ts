@@ -339,7 +339,7 @@ caseTest("IT-F08-04-033", async (c) => {
     文["パスワード"] = await p.r.欄の下の文("パスワード");
   });
   await c.expected(async () => {
-    expect.soft(await 確認画面か(p), "店頭買取査定申込確認画面の確定のボタンが見えない").toBe(false);
+    expect.soft(await 確認画面か(p), "店頭買取査定申込確認画面が表示されている（確認画面へ進んでいない）").toBe(false);
     expect.soft(文["メールアドレス"], "メールアドレス欄の下に出た文").toEqual([重複メッセージ]);
     expect.soft(文["パスワード"], "パスワード欄の下に出た文").toEqual([同一メッセージ]);
   });
