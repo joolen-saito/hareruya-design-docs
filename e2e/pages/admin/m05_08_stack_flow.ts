@@ -69,6 +69,13 @@ export class OrderListStackFlow {
     await p.clickSearch();
   }
 
+  /** 受注情報検索 一覧(検索入力)画面を開き、条件を入れずに検索して、結果の一覧を出す（受注は選ばない場面用。ボタンは結果の一覧にだけ出る） */
+  async 開いて条件なしで検索する(): Promise<void> {
+    const p = new OrderSearchPage(this.page);
+    await p.open();
+    await p.clickSearch();
+  }
+
   /** 受注IDの行のチェックを入れる */
   async 選ぶ(受注ID: string): Promise<void> {
     const box = this.page.locator(`#search_result input[name="ids[]"][data-order-id="${受注ID}"]`);

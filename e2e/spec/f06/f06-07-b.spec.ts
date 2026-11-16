@@ -7,6 +7,7 @@ import { Page, test } from "@playwright/test";
 import { 受注の件数 } from "../../db/f06_07";
 import { caseTest, expect } from "../../lib/case";
 import { available } from "../../lib/db";
+import { scene, 新しいタブの描画を待つ, 別のウィンドウの画面を撮る } from "../../lib/evidence_other";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { HistoryDetailViewPage } from "../../pages/front/f06_07_history_b";
 import { mailOf, passwordOf, 会員Bの注文, 単価の変更 } from "../../seeds/f06-07-b";
@@ -144,16 +145,25 @@ caseTest("IT-F06-07-023", async ({ page, notes, step, expected, capture }) => {
 });
 caseTest("IT-F06-07-024", async ({ page, notes, step, expected }) => {
   const h = await ログイン(page, "024");
-  let 開いた先 = "", 元のアドレス = "";
+  let 開いた先 = "", 元のアドレス = "", 応答 = 0, 窓の文 = "";
   await step(1, async () => { await h.開く(notes.get("〔注文ID-F0607-024〕")); });
   await step(2, async () => {
     const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 30_000 }), h.領収書発行リンク.first().click({ timeout: 20_000 })]);
+    const res = await popup.waitForResponse((r) => /printOrderReceipt/.test(r.url()), { timeout: 15_000 }).catch(() => null);
+    応答 = res?.status() ?? 0;
     await popup.waitForLoadState("domcontentloaded").catch(() => undefined);
+    await 新しいタブの描画を待つ(popup);
     開いた先 = popup.url();
     元のアドレス = page.url();
+    窓の文 = ((await popup.locator("body").innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
+    // 閉じる前に、開いた領収書の画面を画像に残す
+    await 別のウィンドウの画面を撮る(popup, scene.stepLabel(2, "開いた領収書の画面（別ウィンドウ）"));
     await popup.close();
   });
   await expected(async () => {
+    expect.soft(応答, "領収書の画面の応答が正常（200）").toBe(200);
+    expect.soft(窓の文, `開いた窓に領収書の見出しが表示されている（窓の文の先頭: ${窓の文.slice(0, 60)}）`).toContain("領収書");
+    expect.soft(窓の文, "開いた窓に注文番号が表示されている").toContain("注文番号");
     expect.soft(元のアドレス, "購入履歴詳細画面を表示したウィンドウが残っている").toMatch(new RegExp(`/mypage/shopping_history_detail/${notes.get("〔注文ID-F0607-024〕")}$`));
     expect.soft(開いた先, "領収書が別ウィンドウで開く").toMatch(/printOrderReceipt/);
     note(参照データの注記);

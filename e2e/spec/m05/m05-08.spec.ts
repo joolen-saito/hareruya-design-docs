@@ -16,7 +16,6 @@ import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { scene } from "../../lib/evidence_other";
 import { 受注の印刷状態, メンバーID, 印刷後の受注 } from "../../db/m05_08";
-import { OrderListStackPrint } from "../../pages/admin/m05_08_stack_print";
 import { OrderListStackFlow } from "../../pages/admin/m05_08_stack_flow";
 import { M0508_ADMIN, 検索する注文者名, 受注の取得 } from "../../seeds/m05-08";
 
@@ -393,6 +392,7 @@ caseTest("IT-M05-08-021", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await f.押して終わりを待つ(); });
   await step(4, async () => { sa = 受注の印刷状態(notes.get("〔受注ID-M0508-021A〕")); sb = 受注の印刷状態(notes.get("〔受注ID-M0508-021B〕")); });
   await expected(async () => {
+    await f.開いて検索する(検索する注文者名("021")); // 印刷後の状態を一覧で読み直して撮る（押す前の一覧のままにしない）
     印刷された("注文受領だった受注", sa as 印刷後の受注);
     const r = sb as 印刷後の受注;
     expect.soft(r.ブラウザ印刷フラグ, "入金待ちだった受注のブラウザ印刷フラグがON").toBe("true");
@@ -414,6 +414,7 @@ caseTest("IT-M05-08-022", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await f.押して終わりを待つ(); });
   await step(4, async () => { sa = 受注の印刷状態(notes.get("〔受注ID-M0508-022A〕")); sb = 受注の印刷状態(notes.get("〔受注ID-M0508-022B〕")); });
   await expected(async () => {
+    await f.開いて検索する(検索する注文者名("022")); // 印刷後の状態を一覧で読み直して撮る（押す前の一覧のままにしない）
     expect.soft([(sa as 印刷後の受注 | null)?.件数, (sb as 印刷後の受注 | null)?.件数], "2件の受注を読めた").toEqual([1, 1]);
     印刷された("1件目の受注", sa as 印刷後の受注);
     印刷された("2件目の受注", sb as 印刷後の受注);
@@ -424,14 +425,14 @@ caseTest("IT-M05-08-022", async ({ page, notes, step, expected }) => {
 // ---------------------------------------------------------------- 管理者だけ（前回までに実装済み）
 
 caseTest("IT-M05-08-010", async ({ page, step, expected }) => {
-  page.setDefaultTimeout(60_000);
-  await loginAdmin(page, M0508_ADMIN); // 事前準備: 本店を操作対象にして M05-08試験管理者でログインしている（通信の遮断・応答遅延は設けていない）
-  const list = new OrderListStackPrint(page);
-  await step(1, async () => { await list.openList(); });
-  await step(2, async () => { await list.スタック用紙印刷を押す(); });
+  const f = await 入る(page); // 事前準備: 本店を操作対象にして M05-08試験管理者でログインしている（通信の遮断・応答遅延は設けていない）
+  await f.準備();
+  // 手順1の「受注一覧画面を開く」には、検索して結果の一覧を出すところまでを含める（ボタンは検索結果の一覧にだけ出る）。受注は選ばない
+  await step(1, async () => { await f.開いて条件なしで検索する(); });
+  await step(2, async () => { await f.押して終わりを待つ(); });
   await expected(async () => {
-    expect.soft(list.dialogs.length, "エラーのダイアログが表示される（件数）").toBeGreaterThan(0);
-    expect.soft(list.いま開いているほかのウィンドウ(), "スタック用紙印刷のウィンドウが開いたままになっていない").toBe(0);
+    expect.soft(f.dialogs.length, "エラーのダイアログが表示される（件数）").toBeGreaterThan(0);
+    expect.soft(f.窓が閉じているか(), "スタック用紙印刷のウィンドウが開いたままになっていない").toBe(true);
   });
-  note(`ダイアログの文: ${list.dialogs.join(" / ") || "なし"}／押したあとに開いたウィンドウの数: ${list.開いたウィンドウ}`);
+  note(窓の様子(f));
 });
