@@ -1,12 +1,13 @@
 /**
  * F06-02 本会員登録（アクティベート用URL）。正本: cases/F06-02_test_cases.tsv
- * 実装しないケース: 005・006（スマレジIDを持つ仮会員をDBへ直接設定するシード）。記録 review/F06-02_progress_2026-11-04.md
+ * 2026-11-16 に書いた: 005・006（スマレジIDを持つ仮会員。スマレジIDは E2E が作った会員の選手情報の行に DB で書く。仮会員機能は書き換えて終わりに戻す）。記録 review/F06-02_progress_2026-11-04.md
  * 004は仮会員機能（共有の設定）を有効にするので基盤が1本だけで流し、終わったら元の値へ戻してDBの参照で確かめる。
  */
 import { test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { ActivatePage } from "../../pages/front/f06_02_activate";
-import { 仮会員機能を戻す } from "../../seeds/f06-02";
+import { 仮会員機能を戻す, mailOf } from "../../seeds/f06-02";
+import { 会員のステータス } from "../../db/f06_02";
 import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -74,3 +75,26 @@ function トップへ(開く: (a: ActivatePage) => Promise<number>, 画面: { �
 }
 caseTest("IT-F06-02-021", トップへ((a) => a.open(), { 名前: "秘密鍵書式エラー画面（E-1）", 見出し: E1 }));
 caseTest("IT-F06-02-022", トップへ((a) => a.open("F0602NOUSER022"), { 名前: "ユーザー存在チェックエラー画面（E-2）", 見出し: E2 }, 削除の補い));
+
+// ---- 005・006: スマレジIDを持つ仮会員のアクティベート ----
+caseTest("IT-F06-02-005", async ({ page, notes, step, expected }) => {
+  const a = new ActivatePage(page);
+  let status = 0;
+  await step(1, async () => { status = await a.open(notes.get("〔秘密鍵-F0602-005〕")); });
+  await expected(async () => {
+    expect.soft(status, "応答の状態").toBeLessThan(400);
+    expect.soft(await a.エラー画面.count(), "エラー画面が表示される").toBe(1);
+    expect.soft(await a.見出し(), "ユーザー存在チェックエラー画面（E-2）の見出し").toBe(E2);
+  });
+});
+
+caseTest("IT-F06-02-006", async ({ page, notes, step, expected }) => {
+  const a = new ActivatePage(page);
+  const メール = mailOf("it-f0602-linked-006");
+  let ステータス = "";
+  await step(1, async () => { await a.open(notes.get("〔秘密鍵-F0602-006〕")); });
+  await step(2, async () => { ステータス = 会員のステータス(メール); });
+  await expected(async () => {
+    expect.soft(ステータス, `メールアドレス ${メール} のユーザーのステータス（仮会員のまま）`).toBe("仮会員");
+  });
+});
