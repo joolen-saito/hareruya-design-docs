@@ -139,6 +139,12 @@ export function resetForCase(page: Page): void {
   hookReads(page);
 }
 
+/** 撮る画面（ケースの画面）を別のブラウザセッションの画面に替える（足した部品。印の元になる画面もこれに替わる） */
+export function retargetMain(page: Page): void {
+  mainPage = page;
+  hookReads(page);
+}
+
 // ---------------------------------------------------------------------------------------------
 // 画面の要素から読んだ値の確かめ（expect(await locator.inputValue()) など）の、読んだ要素
 // ---------------------------------------------------------------------------------------------

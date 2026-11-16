@@ -326,8 +326,11 @@ caseTest("IT-F06-09-042", async ({ page, step, expected }) => {
   await step(1, async () => { await list.開く(); });
   await step(2, async () => {
     await expect(card, "F0609-042-A のカード").toHaveCount(1);
-    nm = (await list.明細の表示(card)).find((r) => r.価格 === 200);
-    note(`NM・200円の明細: ${nm ? `商品数の欄が見える=${nm.商品数が見える}・＋を押せる=${nm.商品数を変えられる}` : "見つからない"}`);
+    const all = await list.明細の表示(card);
+    const zero = all.filter((r) => r.在庫なし);
+    expect(zero.length, "在庫0の明細（価格の代わりに「-」が出る行）が1つ").toBe(1);
+    nm = zero[0];
+    note(`NM・200円（在庫0）の明細は価格が「${nm.価格の文}」と出るため、在庫0の行で特定した。商品数の欄が見える=${nm.商品数が見える}・＋を押せる=${nm.商品数を変えられる}`);
   });
   await step(3, async () => {
     ex = (await list.明細の表示(card)).find((r) => r.価格 === 300);

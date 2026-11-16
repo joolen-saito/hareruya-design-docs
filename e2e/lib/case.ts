@@ -62,6 +62,8 @@ export type CaseCtx = {
   db: typeof dbm;
   /** いまの画面をエビデンスとして撮る（手順・期待結果の自動のキャプチャに加えて残したいとき）。ラベルは業務の言葉で書く */
   capture: (label: string) => Promise<void>;
+  /** 以降の手順・期待結果の自動のキャプチャを、別のブラウザセッション（ブラウザBなど）の画面に替える。ケースの画面（page）には影響しない */
+  撮る画面を替える: (p: Page) => void;
 };
 
 export type CaseBody = (ctx: CaseCtx) => Promise<void>;
@@ -166,6 +168,7 @@ export function caseTest(testId: string, body: CaseBody): void {
         const at = current ?? (lastStep || undefined);
         await camera.shoot(at === undefined ? `${scene.start}:${l}` : at === "expected" ? scene.expectedLabel(l) : scene.stepLabel(at, l));
       },
+      撮る画面を替える: (p) => camera.retarget(p),
       db: new Proxy(dbm, {
         get(target, prop, receiver) {
           if (!withDb) throw new Error(`${testId} の実行区分は「${c.実行区分}」。DB確認は使えない`);

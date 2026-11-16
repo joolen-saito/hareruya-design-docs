@@ -539,6 +539,8 @@ async function 連携(ctx: CaseCtx, v: 登録の指定, 検索語: string, 受�
     await d.登録するを押す();
     expect(d.path, "配送先の一覧画面が表示された").toBe("/ja/mypage/delivery");
   });
+  // 手順5以降は管理画面（ブラウザB）の操作。自動のキャプチャ（手順・期待結果の画像）もブラウザBの画面を撮る
+  ctx.撮る画面を替える(b.page);
   await step(5, async () => { await loginAdmin(b.page, PC_ADMIN); });
   await step(6, async () => { await searchCustomer(b.page, 検索語); });
   await step(7, async () => { await openEditFromResult(b.page, 検索語); });

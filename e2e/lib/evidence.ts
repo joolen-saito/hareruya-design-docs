@@ -24,7 +24,7 @@
  */
 import { Page, TestInfo } from "@playwright/test";
 import { 見えている範囲で撮るか } from "./shot_scope";
-import { finishShot, installDialogHook, prepareShot, Prepared, resetForCase, takeMarks } from "./annotate";
+import { finishShot, installDialogHook, prepareShot, Prepared, resetForCase, retargetMain, takeMarks } from "./annotate";
 
 const MODE = (process.env.E2E_EVIDENCE || "full").toLowerCase();
 if (!["full", "viewport", "off"].includes(MODE)) throw new Error(`E2E_EVIDENCE=${MODE} は未定義。使えるのは full / viewport / off`);
@@ -44,8 +44,14 @@ export const scene = {
 
 export class EvidenceCamera {
   private seq = 0;
-  constructor(private readonly page: Page, private readonly info: TestInfo) {
+  constructor(private page: Page, private readonly info: TestInfo) {
     resetForCase(page); // 前のケースの印を持ち越さない（lib/annotate.ts）
+  }
+
+  /** 以降の手順・期待結果で撮る画面を、別のブラウザセッションの画面に替える（足した部品） */
+  retarget(p: Page): void {
+    this.page = p;
+    retargetMain(p);
   }
 
   get enabled(): boolean {

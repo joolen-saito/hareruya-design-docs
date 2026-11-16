@@ -64,7 +64,11 @@ caseTest("IT-M05-11-148", async ({ page, browser, notes, step, expected }) => {
     if (enabled && others.length > 0) { await sel.selectOption({ label: others[0] }); 変えられた = others[0]; }
     後 = ((await sel.locator("option:checked").first().textContent()) ?? "").trim();
   });
-  await expected(async () => { expect.soft(後, `担当者のセレクトボックス（変更しようとして選べた別のメンバー: ${変えられた || "なし"}）`).toBe(前); });
+  await expected(async () => {
+    // 変えられない理由（セレクトボックスが無効）も画面の確かめと帯に残す
+    await expect.soft(明細行(page, code).locator('select[name$="[operator]"]').first(), "担当者のセレクトボックスが無効（disabled）で操作できない").toBeDisabled();
+    expect.soft(後, `担当者のセレクトボックス（変更しようとして選べた別のメンバー: ${変えられた || "なし"}）`).toBe(前);
+  });
 });
 caseTest("IT-M05-11-149", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
