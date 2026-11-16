@@ -31,6 +31,7 @@ import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_cs
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { openProductEditByCode, registerCard } from "../pages/admin/m03_23_seed_products";
 import { expectNoProductWithId } from "../pages/admin/m03_30_products";
+import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { ensureCardset } from "../pages/admin/product_masters";
 
@@ -151,6 +152,13 @@ async function create(browser: Browser, seedId: string, notes: Notes, defs: 商�
       out.push(p);
     }
   });
+  // 最近チェックした商品の欄は、本店の在庫のある商品だけを出す（アプリは在庫0の商品を欄に出さない。2026-11-16 の F03-06-018・020・021 で、履歴に入れた商品が欄に出なかった）。
+  // シード表は在庫を定めないので、公開の商品に本店の在庫5を補って入れる（非公開の商品は欄に出ないので入れない）
+  const 在庫あり = defs.filter((d) => d.status !== "非公開");
+  if (在庫あり.length) {
+    await 在庫を増減して承認する(browser, seedId, 在庫あり.map((d) => ({ 商品コード: rc(codeOf(d)), 数: 5, 区分: "入庫/その他" as const, 承認後の在庫: 5 })), issue);
+    issue(`シード表に無い補い: 最近チェックした商品の欄は在庫のある商品だけを出すので、本店のEC-CUBE在庫を5入庫・承認した（${在庫あり.map((d) => rc(codeOf(d))).join("・")}）。TC大阪支店で出す商品の大阪の在庫は入れていない`);
+  }
   noteLabels(seedId, notes, out);
   return out;
 }

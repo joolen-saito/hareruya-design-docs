@@ -278,8 +278,13 @@ caseTest("IT-F03-06-020", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await r.商品一覧を開く(入口.本店); });
   await step(2, async () => {
     const link = r.商品名リンク(rc("UI-SALE-020"));
-    await link.first().click({ timeout: 30_000 });
-    await page.waitForLoadState("load");
+    await link.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+    // 欄に商品名が出ていないときは押せない。押す操作で待ち続けて時間切れ（未判定）にせず、押さずに期待結果の確かめへ進み、商品詳細へ移っていないことで不合格にする
+    if ((await link.count()) === 0) note("最近チェックした商品欄にUI-SALE-020の商品名のリンクが無い（リンクが無いので押さずに、移った先の確かめへ進んだ）");
+    else {
+      await link.first().click({ timeout: 30_000 });
+      await page.waitForLoadState("load");
+    }
   });
   await expected(async () => {
     expect.soft(pathOf(page.url()), "UI-SALE-020の商品詳細画面へ遷移する").toBe(`${入口.本店}/products/detail/${id}`);
