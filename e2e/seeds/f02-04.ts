@@ -25,10 +25,11 @@
 import { Browser } from "@playwright/test";
 import path from "node:path";
 import { SETUP_ADMIN } from "../config/env";
-import { rc } from "../lib/run_marker";
+import { rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
-import { withAdminSession } from "../lib/session";
+import { Account, withAdminSession } from "../lib/session";
+import { ensureMember } from "../pages/admin/member";
 import { findTenantId } from "../pages/admin/tenant";
 import { 読み替えの文, 店舗で表す, 試験支店, 店名を読む, 支店URLを読む } from "../lib/store_pick";
 import { 店舗の画像と値をケースの間だけ設定する } from "../pages/admin/store_setting_restore";
@@ -230,16 +231,36 @@ export const カートのブラウザたち = new Map<string, 試験カート>()
 
 type カートの商品 = { 定義: Omit<カート商品の定義, "商品コード"> & { コード: string }; 数量: number };
 
+/**
+ * 支店Aの在庫を入れる管理者（支店Aだけを編集できる。承認は別の管理者）。決まった印で1度だけ作って使い回す。
+ * 支店の商品詳細は、その支店の在庫を見て数量の欄を出す（本店にだけ在庫を入れると、支店Aの商品詳細に数量の欄が出ず、カートへ入れられない）。
+ * 在庫を承認できるのは、在庫の店舗（支店A）を編集できる管理者だけ（F02-03 の前例）。共有の管理者の編集可能店舗は書き換えない。
+ */
+const 支店A在庫登録者: Account = { loginId: `${rcFixed("f0204_branch_stock")}${支店A.id}`.toLowerCase(), password: "Passw0rd!F0204BS" };
+const 支店A在庫承認者: Account = { loginId: `${rcFixed("f0204_branch_appr")}${支店A.id}`.toLowerCase(), password: "Passw0rd!F0204BA" };
+async function 支店A在庫登録者を用意する(page: import("@playwright/test").Page): Promise<void> {
+  await ensureMember(page, {
+    名前: rcFixed("F02-04支店A在庫登録者"), 所属店舗: 支店A.店名, ログインID: 支店A在庫登録者.loginId, メールアドレス: `${支店A在庫登録者.loginId}@example.test`,
+    パスワード: 支店A在庫登録者.password, 権限: "システム管理者", デフォルト検索表示店舗: 支店A.店名, 編集可能店舗: [支店A.店名],
+  });
+  await ensureMember(page, {
+    名前: rcFixed("F02-04支店A在庫承認者"), 所属店舗: 支店A.店名, ログインID: 支店A在庫承認者.loginId, メールアドレス: `${支店A在庫承認者.loginId}@example.test`,
+    パスワード: 支店A在庫承認者.password, 権限: "システム管理者", デフォルト検索表示店舗: 支店A.店名, 編集可能店舗: [支店A.店名],
+  });
+}
+
 function defineCartSeed(seedId: string, items: カートの商品[]): void {
   defineSeed(seedId, { needs: ["S-F02-04-BRANCH-A"] }, async ({ browser }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     const pc = PC版(browser);
-    const made = await カート用商品を作る(pc, seedId, items.map((i) => ({ ...i.定義, 商品コード: rc(i.定義.コード) })), issue);
+    const made = await カート用商品を作る(pc, seedId, items.map((i) => ({ ...i.定義, 商品コード: rc(i.定義.コード) })), issue,
+      { 店舗ID: 支店A.id, 登録者: 支店A在庫登録者, 登録者を用意する: 支店A在庫登録者を用意する, 承認者: 支店A在庫承認者 });
+    issue(`在庫数は、カートへ入れる支店A（${支店A.店名}・店舗ID ${支店A.id}）に入れた（シード表は在庫の店舗を決めていない。支店の商品詳細は、その支店の在庫で数量の欄を出す。本店に入れると支店Aの商品詳細は在庫0で数量の欄が出ない）。在庫編集の登録は ${支店A在庫登録者.loginId}、承認は ${支店A在庫承認者.loginId}（どちらも支店Aだけを編集できる E2E の管理者）`);
     const cart = await 支店のゲストカートを作る(pc, seedId, 支店A.支店URL, items.map((i, k) => ({ 商品ID: made[k].商品ID, 数量: i.数量 })));
     const 合計 = items.reduce((a, i) => a + i.数量, 0);
     if (cart.商品数 !== 合計) throw new Error(`${seedId}: カートへ入れたあとの支店トップのカートの商品数が ${cart.商品数}（${合計} のはず）`);
     issue(`支店Aのカートへ${items.map((i) => `「${i.定義.商品名}」${i.数量}個`).join("・")}を入れた順に入れ、カートの商品数が ${合計} になったことを確かめた。このブラウザの状態（クッキー）をケースのブラウザへ移して使う`);
-    issue("商品はグッズ商品CSV登録で作り（商品コードに実行の印）、商品登録編集で規格を公開にし、在庫10を入庫・承認した。支店Aの商品としてフロントの画面に出る");
+    issue("商品はグッズ商品CSV登録で作り（商品コードに実行の印）、商品登録編集で規格を公開にし、支店Aに在庫10を入庫・承認した。支店Aの商品としてフロントの画面に出る");
     カートのブラウザたち.set(seedId, cart);
   });
 }
