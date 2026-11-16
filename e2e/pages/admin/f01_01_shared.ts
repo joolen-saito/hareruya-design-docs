@@ -180,8 +180,11 @@ export async function 商品の公開状態を設定する(page: Page, 商品ID:
  * 控える前に何も書き換えない。対象が上限を超えるときは止める。
  * 返す値は、タグの名称 → タグID。
  */
-export async function 共有タグの対象を空にする(browser: Browser, seedId: string, 名称: 固定タグ名[], issue: Issue): Promise<Record<string, string>> {
+export async function 共有タグの対象を空にする(browser: Browser, seedId: string, 名称in: 固定タグ名[], issue: Issue, opts: { 上限を超えたら外さない?: boolean } = {}): Promise<Record<string, string>> {
   const ids: Record<string, string> = {};
+  /** 上限を超えたので外さないタグ（opts.上限を超えたら外さない のときだけ。IDは返すが、対象は書き換えない） */
+  const 外さない: string[] = [];
+  let 名称: 固定タグ名[] = [...名称in];
   /** 戻す対象（E2E が作った印つきの商品を除く）と、外す対象（印つきを含む） */
   const orig = new Map<string, string[]>();
   const 外す = new Map<string, string[]>();
@@ -193,11 +196,18 @@ export async function 共有タグの対象を空にする(browser: Browser, see
       const id = await タグIDを読む(page, n);
       const holders = await タグの対象の商品(page, id);
       const 共有 = holders.filter((h) => !印つきか(h.code));
+      if (共有.length > 対象の上限 && opts.上限を超えたら外さない) {
+        ids[n] = id;
+        外さない.push(n);
+        issue(`共有のタグ「${n}」(ID ${id})の対象の商品（E2Eが作った印つきを除く）が ${共有.length} 件あり、上限 ${対象の上限} 件を超えるので、対象の商品は外さなかった（欄の先頭には、優先表示商品で作った商品を出す）`);
+        continue;
+      }
       if (共有.length > 対象の上限) throw new Error(`${seedId}: 共有のタグ「${n}」の対象の商品（E2Eが作った印つきを除く）が ${共有.length} 件あり、上限 ${対象の上限} 件を超える（書き換えずに止めた）`);
       ids[n] = id;
       orig.set(n, 共有.map((h) => h.id));
       外す.set(n, holders.map((h) => h.id));
     }
+    名称 = 名称.filter((n) => !外さない.includes(n));
     // 保存すると値が変わってしまい、画面では元に戻せない商品が1件でもあれば、何も書き換えずに止める
     const 戻せない: string[] = [];
     for (const n of 名称) {
