@@ -107,6 +107,11 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
    * - "サプライ・グッズ": カード以外の商品と同じ「サプライ・グッズ」のカテゴリID（シード表がカードの商品にもそう定めているとき）
    */
   カードのカテゴリ?: "グッズCSVが受け付ける" | "サプライ・グッズ";
+  /**
+   * グッズ商品CSV登録（取り込み）だけを、別の管理者の画面で行うとき（既定は同じ画面）。取り込みは、取り込んだ管理者の所属店舗の在庫の行だけを作るので、
+   * 支店の在庫を入れたいときは、その支店に所属する管理者で取り込む（F02-03 のカートのシードと同じ）
+   */
+  CSVの取込み?: (取込む: (取込みの画面: Page) => Promise<void>) => Promise<void>;
 } = {}): Promise<作った索引の商品[]> {
   const langs = defs.some((d) => d.言語) ? await 言語IDの一覧(page) : new Map<string, string>();
   // 商品マスターの検索欄の言語は「日本語・英語・その他言語」だけで、フランス語などの番号は無い。足りない言語は、商品規格の登録画面の言語欄（全言語）から足す（F03-02 と同じ）
@@ -138,7 +143,8 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
       cardCat = (await 単体カード配下のカテゴリID(page)).id;
     }
   }
-  await registerGoodsCsv(page, {
+  const 取込む = opts.CSVの取込み ?? (async (run: (p: Page) => Promise<void>) => run(page));
+  await 取込む(async (取込みの画面) => { await registerGoodsCsv(取込みの画面, {
     what: `${what}: グッズ商品CSV登録`, fileName, categoryId: goodsCat,
     common: { "地域別販売制限": "0", "スマレジ連携フラグ": "0", "原価単価": "10" },
     lines: defs.map((d) => ({
@@ -151,7 +157,7 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
       },
     })),
     onWarning: (w) => issue(`${what}: グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 300_000,
-  });
+  }); });
   const out: 作った索引の商品[] = [];
   for (const d of defs) {
     const w = `${what}: ${d.商品名}（${d.商品コード}）`;

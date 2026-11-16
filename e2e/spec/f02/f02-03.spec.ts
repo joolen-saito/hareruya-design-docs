@@ -20,6 +20,7 @@ import { CategoryPage } from "../../pages/admin/category";
 import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056, 空白なし, 画像の支店を用意する, 登録のそろった支店 } from "../../seeds/f02-03";
 import type { 試験支店 } from "../../lib/store_pick";
 import { 地図URLのある店舗を探す } from "../../lib/store_pick";
+import { 検索の試験データを読む } from "../../seeds/f02-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 画像の注記 = () => note("ご当地晴れる屋くんの画像は、正本がファイル名（branch-a.png・branch-b.png）だけを定めるため、色の違う小さな画像を試験用に作って使った（正本の外の補い）");
@@ -338,16 +339,36 @@ async function 既存の商品名か空(page: Page, カードセットID?: strin
   return cards.map((c) => c.表示名).find((t) => t !== "" && t.length <= 40);
 }
 
+/** 支店Aの商品一覧の先頭の商品の、索引の商品名（カードの画像の説明＝装飾のない商品名）と、画面の表示名。既存の商品（ユニサーチにすでに載っているもの） */
+async function 既存の商品の索引の名前(page: Page): Promise<{ 商品名: string; 表示名: string }> {
+  const list = new FrontProductList(page);
+  await list.open(`/ja/${支店A.支店URL}`, "/products/search");
+  await list.結果を待つ();
+  const c = (await list.カードを読む()).find((x) => x.商品名 !== "" && x.商品名.length <= 40);
+  if (!c) throw new Error("支店Aの商品一覧に、検索語に使える既存の商品（装飾のない商品名が40文字以内）が出ていない");
+  return { 商品名: c.商品名, 表示名: c.表示名 };
+}
+
 caseTest("IT-F02-03-005", async ({ page, step, expected }) => {
   const n = new BranchNavPage(page);
   検索の注記();
-  const 商品名 = await 既存の商品名(page);
-  note(`検索語（商品名）は既存の商品「${商品名}」で代えた`);
+  // 検索語は、画面の表示名（装飾つき）でなく、索引の商品名（装飾のない商品名）そのもの。サジェストの応答を記録して、候補が返らない原因を切り分ける
+  const { 商品名, 表示名 } = await 既存の商品の索引の名前(page);
+  note(`検索語（商品名）は既存の商品の索引の商品名「${商品名}」で代えた（画面の表示名は「${表示名}」）`);
+  const 応答: string[] = [];
+  const onResp = async (r: import("@playwright/test").Response) => {
+    if (!/suggest/i.test(r.url()) || r.request().resourceType() === "document") return;
+    const body = await r.text().catch(() => "");
+    応答.push(`${r.status()} ${decodeURIComponent(r.url()).replace(/^https?:\/\/[^/]+/, "")} → ${body.replace(/\s+/g, " ").slice(0, 160)}`);
+  };
+  page.on("response", onResp);
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
   await step(2, async () => { await n.商品検索に入れる(商品名); });
   await expected(async () => {
     await expect.soft(n.検索の候補(), `商品名サジェストに「${商品名}」が表示される`).toContainText(商品名, { timeout: 30_000 });
   });
+  page.off("response", onResp);
+  note(`入力のたびのサジェストの応答（${応答.length}件）: ${応答.slice(-3).join(" ／ ") || "なし"}`);
 });
 
 /** 支店Aの商品一覧を条件（アドレスの引数）で開き、出た商品（商品IDと名前）と「商品数」の表示を読む */
@@ -363,61 +384,27 @@ const 全部読めた = (r: { 商品: unknown[]; 件数: number | null }) => r.�
 
 caseTest("IT-F02-03-006", async ({ page, step, expected }) => {
   const n = new BranchNavPage(page);
-  検索の注記();
-  await n.支店トップを開く(支店A.支店URL);
-  // 正本は、試験セットA（検索対象カード・検索対象外カード）と試験セットB（検索対象カード別セット）で、カードセットと検索語の両方で
-  // 絞り込まれること（同じ語の別のセットの商品も、同じセットの別の語の商品も出ないこと）を見る。既存のデータで同じ形の組を探す:
-  //  - カードセットS: 支店Aの商品一覧で、S だけで絞り込むと2件以上出る（全部が1ページに収まる）
-  //  - 検索語W: S の商品の名前。W だけで検索すると、S に無い商品（別のセットの同じ語の商品）も出る（全部が1ページに収まる）
-  //  - S の商品のうち W で出ない商品（同じセットの別の語の商品）がある
-  // 先頭のカードセットは商品がまだ索引に無いことがあり、ほかの機能の E2E の印つきのカードセット（「SET-A-MWE42RLA」など）は
-  // 商品が索引に載っていない（2026-11-12・13）。印つき（末尾が「-」＋英数字8文字・「-E2E」）を後ろに回して、最大20件を見る
-  const 選択肢 = await n.カードセットの選択肢();
-  if (選択肢.length === 0) throw new Error("カードセット選択メニューに選択肢が無い");
-  const E2Eの印つき = (名前: string) => /-(?=[0-9A-Z]*\d)(?=[0-9A-Z]*[A-Z])[0-9A-Z]{8}$/.test(名前) || /-E2E$/.test(名前);
-  const 見る順 = [...選択肢.filter((c) => !E2Eの印つき(c.名前)), ...選択肢.filter((c) => E2Eの印つき(c.名前))].slice(0, 20);
-  type 組 = { セット: (typeof 選択肢)[number]; 語: string; セットだけ: { 商品ID: string; 名前: string }[]; 語だけ: { 商品ID: string; 名前: string }[] };
-  let 見つけた: 組 | undefined;
-  const 見た: string[] = [];
-  for (const c of 見る順) {
-    const セットだけ = await 一覧の結果(page, `cardset=${c.値}`);
-    if (!全部読めた(セットだけ) || セットだけ.商品.length < 2) { 見た.push(`${c.名前}（${セットだけ.件数 ?? "?"}件）`); continue; }
-    const 語の候補 = [...new Set(セットだけ.商品.map((x) => x.名前).filter((t) => t !== "" && t.length <= 40))].slice(0, 4);
-    for (const 語 of 語の候補) {
-      const 語だけ = await 一覧の結果(page, `product=${encodeURIComponent(語)}`);
-      if (!全部読めた(語だけ)) continue;
-      const S = new Set(セットだけ.商品.map((x) => x.商品ID)), W = new Set(語だけ.商品.map((x) => x.商品ID));
-      const 両方 = [...W].filter((id) => S.has(id));
-      if (両方.length > 0 && [...W].some((id) => !S.has(id)) && [...S].some((id) => !W.has(id))) { 見つけた = { セット: c, 語, セットだけ: セットだけ.商品, 語だけ: 語だけ.商品 }; break; }
-    }
-    見た.push(`${c.名前}（${セットだけ.件数}件・語 ${語の候補.length}件を試した）`);
-    if (見つけた) break;
-  }
-  if (!見つけた) throw new Error(`カードセットだけでも検索語だけでも1件に絞りきれない組（同じ語の商品が別のカードセットにもあり、同じカードセットに別の語の商品もある）が、既存のデータに見つからない（見たカードセット: ${見た.join("、")}）`);
-  const { セット, 語: 商品名 } = 見つけた;
-  const S = new Set(見つけた.セットだけ.map((x) => x.商品ID)), W = new Set(見つけた.語だけ.map((x) => x.商品ID));
-  const 期待 = [...W].filter((id) => S.has(id)).sort();
-  const 別のセットの同じ語 = 見つけた.語だけ.filter((x) => !S.has(x.商品ID));
-  const 同じセットの別の語 = 見つけた.セットだけ.filter((x) => !W.has(x.商品ID));
-  const 名 = (x: { 商品ID: string; 名前: string }) => `${x.名前}（商品ID ${x.商品ID}）`;
-  note(`試験セットAは既存のカードセット「${セット.名前}」（${見つけた.セットだけ.length}件）、検索語「検索対象カード」は、そのカードセットの商品の名前「${商品名}」で代えた。` +
-    `この語だけで検索すると${見つけた.語だけ.length}件出て、そのうち別のカードセットの商品（試験セットBの「検索対象カード別セット」に当たる）は ${別のセットの同じ語.map(名).join("、")}。` +
-    `同じカードセットでこの語で出ない商品（「検索対象外カード」に当たる）は ${同じセットの別の語.slice(0, 5).map(名).join("、")}${同じセットの別の語.length > 5 ? ` ほか${同じセットの別の語.length - 5}件` : ""}`);
+  // 試験セットA・B と3商品は、S-F02-03-SEARCH・S-F02-03-UNISEARCH のシードが画面で作り、検索サービスの索引への反映を待ったもの（名前は実行の印つき）
+  const d = 検索の試験データを読む();
+  note(`試験セットAは「${d.セットA.名}」（カードセットID ${d.セットA.ID}）、試験セットBは「${d.セットB.名}」（${d.セットB.ID}）。検索語「検索対象カード」は、実行の印つきの商品名「${d.対象.商品名}」。` +
+    `商品は、検索対象カード「${d.対象.商品名}」（商品ID ${d.対象.商品ID}・試験セットA）、検索対象外カード「${d.対象外.商品名}」（${d.対象外.商品ID}・試験セットA）、検索対象カード別セット「${d.別セット.商品名}」（${d.別セット.商品ID}・試験セットB）`);
   await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
-  await step(2, async () => { await n.カードセットを選ぶ(セット.値); });
-  await step(3, async () => { await n.商品検索に入れる(商品名); });
+  await step(2, async () => {
+    if (!(await n.カードセットの選択肢()).some((c) => c.値 === d.セットA.ID)) throw new Error(`カードセット選択メニューに試験セットA「${d.セットA.名}」（${d.セットA.ID}）が出ていない`);
+    await n.カードセットを選ぶ(d.セットA.ID);
+  });
+  await step(3, async () => { await n.商品検索に入れる(d.対象.商品名); });
   const list = new FrontProductList(page);
   await step(4, async () => { await n.押して遷移する(n.検索ボタン()); await list.結果を待つ(); });
   await expected(async () => {
     const u = new URL(page.url());
-    expect.soft(u.searchParams.get("cardset"), "絞り込みのカードセット").toBe(セット.値);
-    expect.soft(u.searchParams.get("product"), "絞り込みの検索語").toBe(商品名);
-    const cards = await list.カードを読む();
-    const 出た = cards.map((c) => c.商品ID).sort();
-    expect.soft(出た, `カードセット「${セット.名前}」と検索語「${商品名}」の両方に当たる商品（${期待.join("・")}）だけが出る`).toEqual(期待);
-    for (const x of 別のセットの同じ語.slice(0, 5)) expect.soft(出た, `別のカードセットの同じ語の商品 ${名(x)} は出ない`).not.toContain(x.商品ID);
-    for (const x of 同じセットの別の語.slice(0, 5)) expect.soft(出た, `同じカードセットの別の語の商品 ${名(x)} は出ない`).not.toContain(x.商品ID);
-    for (const id of 期待) await expect.soft(list.カード(id), `両方に当たる商品（商品ID ${id}）のカード`).toBeVisible();
+    expect.soft(u.searchParams.get("cardset"), "絞り込みのカードセット（試験セットA）").toBe(d.セットA.ID);
+    expect.soft(u.searchParams.get("product"), "絞り込みの検索語（検索対象カード）").toBe(d.対象.商品名);
+    const 出た = (await list.カードを読む()).map((c) => c.商品ID);
+    expect.soft(出た, `試験セットAと検索語「検索対象カード」の両方に当たる商品（${d.対象.商品ID}）だけが出る`).toEqual([d.対象.商品ID]);
+    expect.soft(出た, `別のカードセットの同じ語の商品（検索対象カード別セット ${d.別セット.商品ID}）は出ない`).not.toContain(d.別セット.商品ID);
+    expect.soft(出た, `同じカードセットの別の語の商品（検索対象外カード ${d.対象外.商品ID}）は出ない`).not.toContain(d.対象外.商品ID);
+    await expect.soft(list.カード(d.対象.商品ID), `検索対象カード（商品ID ${d.対象.商品ID}）のカード`).toBeVisible();
   });
 });
 
