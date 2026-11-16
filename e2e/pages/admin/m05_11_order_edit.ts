@@ -161,7 +161,7 @@ export class OrderEditPage {
     this.note = page.locator("#order_note");
   }
   /** 注文番号から受注情報検索 一覧(検索入力)を経て受注情報編集画面を開く */
-  async openByOrderNo(注文番号: string, 本店: string): Promise<void> {
+  async openByOrderNo(注文番号: string, 本店: string, opts: { 商品検索のカテゴリを合わせる?: boolean } = {}): Promise<void> {
     await this.page.goto(adminUrl("/order"));
     await this.page.waitForLoadState("load");
     const form = this.page.locator("form#search_form");
@@ -204,7 +204,8 @@ export class OrderEditPage {
     await expect(this.status, "受注情報編集画面の変更後のステータス").toBeVisible();
     // 「商品の追加」の検索は、画面で選ばれているカテゴリの商品に絞られる（空の選択肢が無く、先頭のカテゴリが選ばれている）。
     // 受注の商品が属するカテゴリを選んでから検索する（補い。ケースはカテゴリに触れない）
-    const cat = 受注の商品のカテゴリID(注文番号);
+    // ケースがカテゴリを選ぶとき（087〜089）は合わせない（opts.商品検索のカテゴリを合わせる = false）
+    const cat = opts.商品検索のカテゴリを合わせる === false ? null : 受注の商品のカテゴリID(注文番号);
     if (cat) {
       await this.page.evaluate((id) => {
         const btn = document.getElementById("searchProductModalButton");
@@ -400,6 +401,14 @@ export class OrderEditPage {
 export function 明細行(page: Page, 商品コード: string): Locator {
   const esc = 商品コード.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return page.locator("#table-form-field tr.item_box").filter({ has: page.locator("span.product-code", { hasText: new RegExp(`^\\s*${esc}\\s*$`) }) });
+}
+
+/** 商品コードの明細の、欠品登録欄の担当者（選ばれている選択肢の表示名。選ばれていなければ空） */
+export async function 欠品担当者の表示(page: Page, 商品コード: string): Promise<{ 表示名: string; 欄: Locator }> {
+  const 欄 = 明細行(page, 商品コード).locator('select[name$="[operator]"]').first();
+  await expect(欄, "欠品登録欄の担当者").toBeAttached();
+  const 表示名 = await 欄.evaluate((s) => { const sel = s as HTMLSelectElement; const o = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null; return o && o.value !== "" ? (o.textContent ?? "").trim() : ""; });
+  return { 表示名, 欄 };
 }
 
 export class OrderItemsEdit {

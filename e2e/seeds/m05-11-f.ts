@@ -40,7 +40,7 @@ export const 商品IDの控え = (code: string): string => {
 };
 
 /** 商品をグッズ商品CSVで作り、規格を公開し、入庫する（承認まで） */
-export async function 商品を用意する(browser: Browser, seedId: string, defs: 商品[]): Promise<void> {
+export async function 商品を用意する(browser: Browser, seedId: string, defs: 商品[], opts: { カテゴリID?: string } = {}): Promise<void> {
   if (defs.length === 0) return;
   const issue = (m: string) => reportSeedIssue(seedId, m);
   await withAdminSession(browser, M0511_ADMIN_A, async (page) => {
@@ -55,7 +55,7 @@ export async function 商品を用意する(browser: Browser, seedId: string, de
         cardMap.set(rc(d.code), { 名, 詳細ID: c.カード詳細ID });
       }
     }
-    const categoryId = await readExistingGoodsChildCategoryId(page);
+    const categoryId = opts.カテゴリID ?? await readExistingGoodsChildCategoryId(page);
     // 「地域別販売制限は0（日英の両サイト）」: 雛形の「地域」を含む列をすべて 0 にする
     const region = Object.fromEntries((await downloadGoodsCsvTemplate(page)).headers.filter((h) => h.includes("地域")).map((h) => [h, "0"]));
     issue(`地域別販売制限の列: ${Object.keys(region).join("・") || "（雛形に無い）"} を 0 にした`);

@@ -23,6 +23,9 @@ import { OrderEditPage, OrderItemsEdit, ポイントを付与する, 会員IDを
 import { M0511_ADMIN_A, 店舗Aの店名 } from "./m05-11";
 import { 商品, 商品を用意する, 商品注文のシード as 商品注文のシード本体, 入庫する } from "./m05-11-f";
 import { MAIN_DEFINED } from "./main_defined";
+import { SETUP_ADMIN } from "../config/env";
+import { createByCsv } from "../pages/admin/category";
+import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 
 const 単品 = (code: string, name: string, 入庫: { 数量: number; 仕入単価: string }[] = [{ 数量: 10, 仕入単価: "500" }]): 商品 => ({ code, name, 入庫 });
 const 注文 = (...l: [string, number][]) => l.map(([code, 数量]) => ({ code, 数量 }));
@@ -219,12 +222,27 @@ for (let n = 255; n <= 272; n++) {
     記録(seedId, "DBでキャンセル日2026-08-01・週間販売数の各比較欄2を設定した。キャンセルの処理のあとにポイント履歴（+1000）を画面で足して、会員ポイント1000・履歴1件にした。在庫はキャンセルで戻った値（10）のまま（シード表は8）");
   },
 });
+/** 087〜089 が選ぶカテゴリの名前（実行の印つき） */
+export const テストカテゴリA名 = (): string => rc("テストカテゴリA");
+export const ページングカテゴリ名 = (): string => rc("ページングカテゴリ");
+/** 受注情報編集画面の商品検索ダイアログの1ページの表示件数（既定表示件数）。ページングカテゴリにはこれより1件多い商品を入れる */
+export const 商品検索ダイアログの既定表示件数 = 10;
+export const ページング商品コード = (): string[] => Array.from({ length: 商品検索ダイアログの既定表示件数 + 1 }, (_, i) => `SRCH-PG-${String(i + 1).padStart(3, "0")}`);
 defineSeed("S-M05-11-SEARCH-READ", { needs: ["S-M05-11-ADM-A"] }, async ({ browser, seed }) => {
   const 入庫 = [{ 数量: 10, 仕入単価: "100" }];
   await 商品を用意する(browser, seed.シードID, [
     { code: "SRCH-J-A", name: "日本語検索商品A", 入庫 }, { code: "SRCH-J-B", name: "日本語検索商品B", 入庫 },
-    { code: "SRCH-A-001", name: "コード確認商品1", 入庫 }, { code: "SRCH-A-002", name: "コード確認商品2", 入庫 },
     { code: "ZERO-001", name: "在庫なし商品", 入庫: [] },
   ]);
-  記録(seed.シードID, "商品はグッズ商品CSVで作った。在庫なし商品（ZERO-001）は在庫編集をせず在庫0のまま。カテゴリ「テストカテゴリA」の商品登録・ページング用のカテゴリは作っていない（087〜089は実装しない）");
+  // カテゴリ「テストカテゴリA」「ページングカテゴリ」（実行の印つき）を、グッズの下の既存のカテゴリの下に作る（最上位には作らない。共有のカテゴリの並びを変えないため）
+  const cat = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const parentId = await readExistingGoodsChildCategoryId(page);
+    const mk = (nameJp: string, nameEn: string) => createByCsv(page, { nameJp, nameEn, parentId }, `${seed.シードID.toLowerCase()}-cat-${Date.now()}.csv`, (w) => 記録(seed.シードID, w));
+    return { parentId, A: await mk(テストカテゴリA名(), rc("TestCategoryA")), PG: await mk(ページングカテゴリ名(), rc("PagingCategory")) };
+  });
+  await 商品を用意する(browser, seed.シードID, [{ code: "SRCH-A-001", name: "コード確認商品1", 入庫 }, { code: "SRCH-A-002", name: "コード確認商品2", 入庫 }], { カテゴリID: cat.A });
+  await 商品を用意する(browser, seed.シードID, ページング商品コード().map((code, i) => ({ code, name: `ページング確認商品${String(i + 1).padStart(3, "0")}`, 入庫: [] })), { カテゴリID: cat.PG });
+  記録(seed.シードID, "商品はグッズ商品CSVで作った。在庫なし商品（ZERO-001）は在庫編集をせず在庫0のまま");
+  記録(seed.シードID, `カテゴリ「テストカテゴリA」（ID ${cat.A}）・「ページングカテゴリ」（ID ${cat.PG}）は、カテゴリ登録CSVで、グッズの下の既存のカテゴリ（ID ${cat.parentId}）の下に作った（実行の印つきの名前。共有の最上位の並びを変えないため最上位にはしない）`);
+  記録(seed.シードID, `SRCH-A-001・SRCH-A-002 と、ページング確認商品（SRCH-PG-001〜${String(ページング商品コード().length).padStart(3, "0")}。商品検索ダイアログの既定表示件数${商品検索ダイアログの既定表示件数}件より1件多い）は、グッズ商品CSVの「商品カテゴリ(ID)」にそのカテゴリを入れて取り込んだ（シード表の「サプライ・グッズで取り込んでから商品登録編集でカテゴリを付け替える」の代わり。所属するカテゴリは同じ）。ページング確認商品は入庫しない（シード表に在庫の定めが無い）`);
 });
