@@ -112,6 +112,8 @@ caseTest("IT-F02-04-004", async (ctx) => {
   await ctx.expected(async () => {
     for (const 名前 of [カードセット名("テストセットA"), カードセット名("テストセットB")]) {
       expect.soft(names.includes(名前), `選択肢に「${名前}」がある`).toBe(true);
+      // 選択肢の一覧は枠の中で送られるので、確かめる選択肢が画像に写るよう、その位置まで送る
+      await n.カードセットの選択肢の(名前).scrollIntoViewIfNeeded().catch(() => undefined);
       await expect.soft(n.カードセットの選択肢の(名前), `「${名前}」が表示されている`).toBeVisible();
     }
   });

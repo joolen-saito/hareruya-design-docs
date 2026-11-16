@@ -399,3 +399,14 @@ export function CSVの枠の行のセル(p: Page, 表の番号: number, 全行: 
   const i = 全行.slice(1).findIndex((r) => ci >= 0 && r[ci] === 検索値);
   return CSVの枠のセル(p, 表の番号, i, 列名);
 }
+
+/**
+ * 新しいタブの画面が描かれるのを待つ（足した部品）。画像に写る前に撮ると外のサイトの画面が真っ白になるため、
+ * 読み込みの完了と、画面に文字が出るのを少し待つ。外のサイトが自動のブラウザには描画しないときは、待ち切れても何も変えず戻る（合否に関わらない）。
+ */
+export async function 新しいタブの描画を待つ(p: Page): Promise<void> {
+  if (p.isClosed()) return;
+  await p.waitForLoadState("load", { timeout: 20_000 }).catch(() => undefined);
+  await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 15_000 }).catch(() => undefined);
+  await p.waitForTimeout(500).catch(() => undefined);
+}
