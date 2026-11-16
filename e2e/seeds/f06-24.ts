@@ -17,6 +17,7 @@
 import { Browser } from "@playwright/test";
 import { BASE_URL } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
+import { お問い合わせがあるか } from "../db/f06_24";
 import { defineSeed } from "./current_seed";
 import { hideDebugToolbar } from "../lib/session";
 import { 会員を登録して本会員にする } from "../pages/admin/member_activate";
@@ -113,4 +114,10 @@ defineInquirySeed("S-F06-24-INQ-A", {
 });
 defineInquirySeed("S-F06-24-INQ-B", {
   会員: 会員B, 会員シード: "S-F06-24-MEM-B", 番号: "〔お問い合わせ番号-F0624-共有B〕", 姓: "鈴木", 名: "花子", 内容: "会員B秘匿内容", 電話番号: ["090", "0000", "0625"],
+});
+
+// ---- 2026-11-16 追加: お問い合わせ番号999999が無いこと（009） ----
+defineSeed("S-F06-24-NO-INQ", async ({ seed }) => {
+  if (お問い合わせがあるか("999999")) throw new Error(`${seed.シードID}: お問い合わせ番号 999999 がある（シード表は削除するとするが、ほかの方のデータの恐れがあるので消さずに止める）`);
+  reportSeedIssue(seed.シードID, "お問い合わせ番号 999999 が無いことを DB の参照で確かめた（削除はしない）");
 });
