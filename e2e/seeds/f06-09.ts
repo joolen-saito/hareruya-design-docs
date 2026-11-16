@@ -45,6 +45,11 @@ import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { ensureCardset } from "../pages/admin/product_masters";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { markedMail } from "./f06-member";
+import { お気に入りを足す, 印つき商品の番号 } from "../db/favorite_bulk";
+import { RUN_MARK } from "../lib/run_marker";
+import { イベント登録者, イベント登録者を用意する } from "../pages/admin/f01_01_deck";
+import { registerStockChangeCsv } from "../pages/admin/m04_19_stock_change_csv";
+import { loggedInMemberName, StockApprovalListPage } from "../pages/admin/stock_edit";
 
 type Issue = (m: string) => void;
 
@@ -399,3 +404,52 @@ define({ seedId: "S-F06-09-CBNMUNDER-051", n: "051", 会員: [cb("051")], 商品
 define({ seedId: "S-F06-09-CBEXOVER-052", n: "052", 会員: [cb("052")], 商品: [{ code: "F0609-CB052-A", 価格: "200", 追加: [{ 状態: "EX", 価格: "300", 買取: "100" }] }] });
 define({ seedId: "S-F06-09-CBEXUNDER-053", n: "053", 会員: [cb("053")], 商品: [{ code: "F0609-CB053-A", 価格: "200", 追加: [{ 状態: "EX", 価格: "50", 買取: "10" }] }] });
 define({ seedId: "S-F06-09-CBNONCARD-055", n: "055", 会員: [cb("055")], 商品: [{ code: "F0609-CB055-A", 価格: "200" }] });
+
+
+// ---- 2026-11-16 追加: お気に入りの登録上限のシード（002・003・034・037） ----
+// シード表は DB シードで固定の番号の会員・百件前後の商品とお気に入りを作るとする。会員は画面で登録し（固定の番号は画面が振る番号に読み替える）、
+// 商品はグッズ商品CSV登録で1回で作り（本店公開・日本語）、在庫1は在庫変更CSV登録（本店・EC-CUBE・入庫/その他）で入れて承認する。
+// お気に入りは、画面で百件押す代わりに、作った会員の選手に作った商品（日本語）へのお気に入りを DB で足す（db/favorite_bulk.ts。作った会員の行だけ）。
+
+async function 上限の商品を作る(browser: Browser, seedId: string, codes: string[], issue: Issue): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const categoryId = await readGoodsRootCategoryId(page);
+    await registerGoodsCsv(page, {
+      what: `${seedId} のグッズ商品CSV登録（${codes.length}件）`, fileName: `${seedId.toLowerCase()}-${Date.now()}.csv`, categoryId,
+      lines: codes.map((c) => ({ code: rc(c), nameJp: rc(c), nameEn: rc(c), values: { "基準価格": "1000", "販売価格": "1000", "原価単価": "0", "買取価格": "100" } })),
+      onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 600_000,
+    });
+  });
+  const ids = 印つき商品の番号(codes.map(rc));
+  for (const c of codes) { const x = ids.get(rc(c))!; products.set(rc(c), { productId: x.商品ID, classIds: [x.規格ID], code: rc(c), name: rc(c) }); }
+  const shop = await イベント登録者を用意する(browser);
+  const approver = await withAdminSession(browser, SETUP_ADMIN, (page) => loggedInMemberName(page));
+  await withAdminSession(browser, イベント登録者.account, (page) => registerStockChangeCsv(page, {
+    店舗: shop, 在庫区分: "EC-CUBE", 在庫変動区分: "入庫/その他", 在庫変動理由: "結合試験", 承認者: approver,
+    行: codes.map((c) => ({ 商品コード: rc(c), 在庫増減数: "1", 仕入単価: "0" })), ファイル名: `${seedId.toLowerCase()}-stock-${RUN_MARK}.csv`,
+  }, `${seedId}: 在庫変更CSV登録（${codes.length}行）`, issue));
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const list = new StockApprovalListPage(page);
+    await list.open(shop);
+    const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === イベント登録者.名前);
+    if (rows.length === 0) throw new Error(`${seedId}: 在庫編集承認一覧に、試験の管理者「${イベント登録者.名前}」の未承認の行が無い`);
+    await list.approve(rows.map((r) => r.id), `${seedId}: 在庫変更CSVの承認`, issue);
+  });
+  issue(`商品 ${codes.length} 件をグッズ商品CSV登録で作り（本店公開・日本語・販売価格1000円）、在庫1を在庫変更CSV登録で入れ、承認した（シード表の商品ID・規格ID・在庫IDの固定の番号は使わない）`);
+}
+
+function define上限(seedId: string, 前半: string, パスワード: string, 足す: string[], 未登録?: string): void {
+  defineSeed(seedId, async ({ browser }) => {
+    const issue: Issue = (m) => reportSeedIssue(seedId, m);
+    const m = await 会員を作る(browser, { 前半, パスワード }, issue);
+    await 上限の商品を作る(browser, seedId, [...足す, ...(未登録 ? [未登録] : [])], issue);
+    お気に入りを足す(seedId, m.mail, 足す.map((c) => productOf(c).productId));
+    issue(`会員 ${m.mail}（シード表の固定の会員IDは画面が振った番号 ${m.id} に読み替えた）の選手に、${足す.length} 件のお気に入り（日本語）を DB で足した${未登録 ? `。${未登録} は未登録のまま` : ""}`);
+  });
+}
+const 連番 = (頭: string, k: number, 尾 = "", 桁 = 3): string[] => Array.from({ length: k }, (_, i) => `${頭}${String(i + 1).padStart(桁, "0")}${尾}`);
+define上限("S-F06-09-CASE-002", "f0609-002", "F0609PwdCase002", 連番("LIMIT-", 101));
+define上限("S-F06-09-CASE-003", "f0609-003", "F0609PwdCase003", 連番("FAV-LIMIT-", 100), "FAV-NEW-001");
+define上限("S-F06-09-LIMITUI-034", "f0609-034", "F0609PwdCase034", 連番("F0609-034-L", 100), "F0609-034-NEW");
+define上限("S-F06-09-LIMIT99-037", "f0609-037", "F0609PwdCase037", 連番("F0609-037-", 99), "F0609-037-NEW");
