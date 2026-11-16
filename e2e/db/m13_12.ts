@@ -43,3 +43,9 @@ export function プレイヤーの日程への申込件数(プレイヤーID: st
 export function 日程の申込の件数_削除済みを含む(日程ID: string): number {
   return Number(query(`select count(*) as n from dtb_event_entry where event_detail_id = $1::int`, [日程ID])[0].n);
 }
+
+/** 日程の行の数（削除済みを含む）と、その日程に紐づく申込の行の数（2026-11-16 追加） */
+export function 日程と申込の行の数(日程ID: string): { 日程: number; 申込: number } {
+  const n = (sql: string) => Number(query(sql, [日程ID])[0]?.n ?? "0");
+  return { 日程: n(`select count(*) as n from dtb_event_detail where id = $1::int`), 申込: n(`select count(*) as n from dtb_event_entry where event_detail_id = $1::int`) };
+}

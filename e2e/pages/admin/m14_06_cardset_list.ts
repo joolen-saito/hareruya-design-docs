@@ -178,3 +178,68 @@ export class CardsetEditPage {
     return expectSaved(this.page, `${what}: カードセットの更新`);
   }
 }
+
+// ---------------------------------------------------------------------------
+// 表示条件の読み取り・メニューからの遷移・編集画面との行き来（2026-11-16 追加）
+// ---------------------------------------------------------------------------
+/** 一覧の選択欄で選ばれている表示（空白を詰めた形。例「10件」「リリース日（降順）」） */
+export async function 選ばれている表示(page: Page, 欄: "表示件数" | "並び順"): Promise<string> {
+  const id = 欄 === "表示件数" ? "#page_count_pulldown" : "#sort_key_pulldown";
+  return 空白なし((await page.locator(`${id} option:checked`).first().textContent()) ?? "");
+}
+
+/** 一覧の各行のセット名(英)（セット名の欄の2行目）を上から順に */
+export async function 行のセット英名(page: Page): Promise<string[]> {
+  return page.locator('tbody tr:has(input[name="cardsetIds[]"])').evaluateAll((rs) => rs.map((tr) => {
+    const td = tr.querySelectorAll("td")[4] as HTMLElement | undefined;
+    const lines = (td?.innerText ?? "").split("\n").map((t) => t.trim()).filter(Boolean);
+    return lines[1] ?? "";
+  }));
+}
+
+/** 管理画面のメニュー「カード管理」→「カードセット管理」を押して一覧を開く（ページ番号・再開の指定なし） */
+export async function メニューからカードセット一覧を開く(page: Page): Promise<void> {
+  const link = page.locator('#nav-card_management a[href$="/cardset"]').first();
+  if (!(await link.isVisible().catch(() => false))) {
+    const toggle = page.locator('a[href="#nav-card_management"]').first();
+    await expect(toggle, "メニューの「カード管理」").toBeVisible();
+    await toggle.click();
+  }
+  await expect(link, "メニューの「カード管理」→「カードセット管理」").toBeVisible();
+  const href = (await link.getAttribute("href")) ?? "";
+  if (/\/page\/|resume=/.test(href)) throw new Error(`メニューのカードセット管理のリンクに、ページ番号か再開の指定がある（${href}）`);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+  await expect(page.locator("#admin_cardset_download_by_set"), "カードセット一覧").toBeVisible();
+}
+
+/** カードセット詳細(編集・削除)画面の左下の「カードセット管理」を押して一覧へ戻る */
+export async function 編集画面から一覧へ戻る(page: Page): Promise<void> {
+  const link = page.locator(".c-conversionArea a.c-baseLink").filter({ hasText: /カードセット管理/ }).first();
+  await expect(link, "カードセット詳細(編集・削除)画面の「カードセット管理」").toBeVisible();
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+  await expect(page.locator("#admin_cardset_download_by_set"), "カードセット一覧").toBeVisible();
+}
+
+/** カードセット詳細(登録)画面で、名称・略称・リリース日（特殊セットなし）を入れて登録し、振られたIDを返す */
+export async function カードセットを新規登録する(page: Page, v: { 名日: string; 名英: string; 略称: string; リリース日: string }, what: string): Promise<{ id: string; 警告: string[] }> {
+  await page.goto(adminUrl("/cardset/new"));
+  await page.waitForLoadState("load");
+  await page.locator("#admin_cardset_nameJp").fill(v.名日);
+  await page.locator("#admin_cardset_nameEn").fill(v.名英);
+  await page.locator("#admin_cardset_code").fill(v.略称);
+  const single = page.locator('input[name="admin_cardset[releaseDate]"]');
+  if (await single.count()) await single.fill(v.リリース日);
+  else {
+    const [y, m, d] = v.リリース日.split("-");
+    await page.locator('[name="admin_cardset[releaseDate][year]"]').selectOption(String(Number(y)));
+    await page.locator('[name="admin_cardset[releaseDate][month]"]').selectOption(String(Number(m)));
+    await page.locator('[name="admin_cardset[releaseDate][day]"]').selectOption(String(Number(d)));
+  }
+  const special = page.locator('[name="admin_cardset[specialFlg]"]');
+  if (await special.count()) await special.setChecked(false);
+  await page.getByRole("button", { name: "登録", exact: true }).click();
+  const 警告 = await expectSaved(page, `${what}: カードセット「${v.名日}」の登録`);
+  const m = /\/cardset\/(\d+)\/edit/.exec(page.url());
+  if (!m) throw new Error(`${what}: カードセット「${v.名日}」を登録したが、編集画面へ移らない（${page.url()}）`);
+  return { id: m[1], 警告 };
+}
