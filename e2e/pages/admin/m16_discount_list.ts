@@ -27,12 +27,15 @@ export class DiscountListPage {
   /** 名称の列が一致する行の、見出しごとのセルの文字（見出し→値）。無ければ null。同じ名称が2行以上あれば止める */
   async 行の値(名称: string): Promise<Record<string, string> | null> {
     const 見出し = await this.見出し();
-    const rows = await this.表.locator("tbody tr").evaluateAll((trs, n) => trs
-      .map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => (td.textContent ?? "").replace(/\s+/g, " ").trim()))
-      .filter((cells) => cells[0] === n), 名称);
-    if (rows.length > 1) throw new Error(`名称「${名称}」の行が ${rows.length} 行ある`);
-    if (!rows.length) return null;
-    return Object.fromEntries(見出し.map((h, i) => [h, rows[0][i] ?? ""]));
+    const 全行 = this.表.locator("tbody tr");
+    const 番号 = await 全行.evaluateAll((trs, n) => trs
+      .map((tr, i) => ((tr.querySelector("td")?.textContent ?? "").replace(/\s+/g, " ").trim() === n ? i : -1))
+      .filter((i) => i >= 0), 名称);
+    if (番号.length > 1) throw new Error(`名称「${名称}」の行が ${番号.length} 行ある`);
+    if (!番号.length) return null;
+    // 読むのは対象の1行だけ（画像の赤枠もその行だけに付く）
+    const 値 = (await 全行.nth(番号[0]).locator("td").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+    return Object.fromEntries(見出し.map((h, i) => [h, 値[i] ?? ""]));
   }
 
   /** 本文の中の入力欄・ボタン（保存・絞り込みなどの操作部）・ページ送りの数 */

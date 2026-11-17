@@ -31,6 +31,10 @@ export class EventTopPage {
     return this.page.locator('.p-hareruya-event-top__mv [data-js-target="mv-slider"] .p-hareruya-carousel__slide img').evaluateAll((ns) =>
       ns.filter((n) => !n.closest(".slick-cloned")).map((n) => n.getAttribute("alt") ?? ""));
   }
+  async スライドの画像URL一覧(): Promise<string[]> {
+    return this.page.locator('.p-hareruya-event-top__mv [data-js-target="mv-slider"] .p-hareruya-carousel__slide img').evaluateAll((ns) =>
+      ns.filter((n) => !n.closest(".slick-cloned")).map((n) => n.getAttribute("src") ?? ""));
+  }
   /** 見出しがちょうど 見出し の欄（section） */
   欄(見出し: string): Locator {
     return this.page.locator("section.p-hareruya-section").filter({ has: this.page.locator("h2.c-hareruya-heading--lev2", { hasText: new RegExp(`^\\s*${見出し}\\s*$`) }) });
