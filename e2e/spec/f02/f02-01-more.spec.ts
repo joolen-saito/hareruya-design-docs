@@ -118,6 +118,7 @@ caseTest("IT-F02-01-027", async ({ page, browser, step, expected }) => {
     文 = await n.テキスト(n.送料無料までの金額().first());
   });
   await expected(async () => {
+    await 送料無料条件が10000円か確かめる(browser); // 並列の他ケースが共有の設定を戻していないか、確かめた直後にも読み直す（変わっていたらアプリの合否にしない）
     expect.soft(文, "送料無料までの金額の表示（合計3,500円との差額の6,500円）").toContain("6,500");
   });
 });
@@ -135,6 +136,7 @@ caseTest("IT-F02-01-028", async ({ page, browser, step, expected }) => {
     一覧が出た = await n.見えている(n.カートの一覧());
   });
   await expected(async () => {
+    await 送料無料条件が10000円か確かめる(browser); // 並列の他ケースが共有の設定を戻していないか、確かめた直後にも読み直す（変わっていたらアプリの合否にしない）
     expect.soft(一覧が出た, "カートの商品一覧が表示されている（送料無料までの欄を判定できる状態）").toBe(true);
     await expect.soft(n.送料無料までの金額(), "送料無料までの金額の欄（表示されない）").toHaveCount(0);
   });
@@ -270,6 +272,10 @@ caseTest("IT-F02-01-060", async ({ page, step, expected }) => {
   });
   await step(5, async () => { await page.waitForTimeout(1000); });
   await expected(async () => {
+    // 商品が検索サービスの索引に載っていない（0件）と、欄が出ない画面かどうか判断できない。前提が成り立たないので、アプリの合否にせず未判定にする
+    if (/お探しの商品は見つかりませんでした/.test(await page.locator("body").innerText().catch(() => ""))) {
+      throw new Error("E2Eの止め: 前提③の「商品が検索サービスへ反映済み」が成り立っていない（検索結果が0件）。商品をユニサーチフィードで反映してから流し直す。アプリの合否は見ていない");
+    }
     const 欄 = page.locator(".p-hareruya-product-list__free-content");
     await expect.soft(欄.filter({ hasText: 連携バナー }), "商品一覧より上の領域（説明の欄）にカードセットの表示用HTMLがある").toHaveCount(1);
     await expect.soft(page.getByText(連携バナー).first(), `表示用HTML「${連携バナー}」が画面に表示されている`).toBeVisible();
