@@ -17,13 +17,13 @@ async function 開く(browser: Browser, page: Page, no: string): Promise<OrderEd
 
 /** 履歴画面で、特殊商品の行にだけバッジが出て、通常商品の行には出ないことを確かめる */
 function バッジ(n: string, クラス: string, 何: string): CaseBody {
-  return async ({ page, browser, notes, step, expected }) => {
+  return async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
     await loginAdmin(page, M0511_ADMIN_A);
     let p!: OrderEditPage, h!: OrderEditPage;
     const nrm = rc(`M0511-${n}-NRM`), spc = rc(`M0511-${n}-SPC`);
     let 特殊 = -1, 通常 = -1;
     await step(1, async () => { p = await 開く(browser, page, notes.get(key(n))); });
-    await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+    await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
     await step(3, async () => {
       await h.status.waitFor({ state: "attached", timeout: 30_000 });
       特殊 = await 明細行(h.page, spc).locator(クラス).count();

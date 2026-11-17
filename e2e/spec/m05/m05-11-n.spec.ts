@@ -76,12 +76,12 @@ caseTest("IT-M05-11-104", async ({ page, browser, notes, step, expected }) => {
     expect.soft(表示?.リンク ?? false, "店頭販売用整理番号がリンクとして表示される").toBe(true);
   });
 });
-caseTest("IT-M05-11-141", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-141", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   let 表示: { 文字: string; リンク: boolean } | null = null;
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("141"))); });
-  await step(2, async () => { h = await p.履歴を開く(0); });
+  await step(2, async () => { h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => { await h.status.waitFor({ state: "attached", timeout: 30_000 }); 表示 = await 整理番号の表示(h.page); });
   await expected(async () => {
     expect.soft(表示?.文字 ?? "（表示なし）", "履歴画面の店頭販売用整理番号の表示").toBe(notes.get("〔店頭販売用整理番号-M0511-141〕"));

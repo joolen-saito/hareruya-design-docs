@@ -7,6 +7,7 @@ import { 受注, 受注明細, 在庫変動履歴, 会員ポイント, 受注の
 import { searchStockByCode, stockInRow } from "../../pages/admin/m04_02_rc_stock";
 import { OrderEditPage, OrderItemsEdit, 明細行 } from "../../pages/admin/m05_11_order_edit";
 import "../../seeds/m05-11-g";
+import { scene, 別のブラウザの画面を印つきで撮る } from "../../lib/evidence_other";
 import { ADMIN_A_NAME, M0511_ADMIN_A, 店舗Aの店名 } from "../../seeds/m05-11";
 
 const key = (n: string) => `〔受注番号-M0511-${n}〕`;
@@ -132,6 +133,8 @@ async function 在庫数(page: Page, browser: Browser, code: string): Promise<nu
   const list = await searchStockByCode(page, { 商品コード: code, 店舗: shop, 在庫区分: "EC-CUBE" });
   return stockInRow(list.row(code, shop, "EC-CUBE"));
 }
+/** 期待結果の画像を、商品ごとに撮る（商品Aと商品Bを順に検索すると、最後の画面には商品Bの行しか写らない。確かめた直後に、その商品の行を撮って赤枠を付ける） */
+const 在庫一覧を撮る = (page: Page, 名: string) => 別のブラウザの画面を印つきで撮る(page, scene.expectedLabel(`${名}の在庫一覧`));
 caseTest("IT-M05-11-201", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
@@ -141,7 +144,13 @@ caseTest("IT-M05-11-201", async ({ page, browser, notes, step, expected }) => {
   await step(2, async () => { await p.ステータスを選ぶ("キャンセル"); });
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
   await step(4, async () => { na = await 在庫数(page, browser, a); nb = await 在庫数(page, browser, b); });
-  await expected(async () => { expect.soft(na, "商品Aの在庫（8から10）").toBe(10); expect.soft(nb, "商品Bの在庫（9から10）").toBe(10); });
+  await expected(async () => {
+    const 在庫a = await 在庫数(page, browser, a);
+    expect.soft(在庫a, "商品Aの在庫（8から10）").toBe(10);
+    await 在庫一覧を撮る(page, "商品A");
+    const 在庫b = await 在庫数(page, browser, b);
+    expect.soft(在庫b, "商品Bの在庫（9から10）").toBe(10);
+  });
 });
 caseTest("IT-M05-11-202", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
@@ -171,7 +180,13 @@ caseTest("IT-M05-11-203", async ({ page, browser, notes, step, expected }) => {
   await step(3, async () => { await p.登録を押す(onDialog); });
   await step(4, async () => { await page.waitForLoadState("load"); /* 一部キャンセルの確認ダイアログは、登録を押したときに受け入れた */ });
   await step(5, async () => { na = await 在庫数(page, browser, a); nb = await 在庫数(page, browser, b); });
-  await expected(async () => { expect.soft(na, "商品Aの在庫（7から8）").toBe(8); expect.soft(nb, "商品Bの在庫（9から8）").toBe(8); });
+  await expected(async () => {
+    const 在庫a = await 在庫数(page, browser, a);
+    expect.soft(在庫a, "商品Aの在庫（7から8）").toBe(8);
+    await 在庫一覧を撮る(page, "商品A");
+    const 在庫b = await 在庫数(page, browser, b);
+    expect.soft(在庫b, "商品Bの在庫（9から8）").toBe(8);
+  });
 });
 caseTest("IT-M05-11-204", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
@@ -190,7 +205,13 @@ caseTest("IT-M05-11-204", async ({ page, browser, notes, step, expected }) => {
   await step(5, async () => { await new OrderItemsEdit(page).明細に入れる(b, { 数量: "2" }); });
   await step(6, async () => { await p.登録を押す(onDialog); });
   await step(7, async () => { na = await 在庫数(page, browser, a); nb = await 在庫数(page, browser, b); });
-  await expected(async () => { expect.soft(nb, "追加した商品Bの在庫（10から8）").toBe(8); expect.soft(na, "商品Aの在庫（9のまま）").toBe(9); });
+  await expected(async () => {
+    const 在庫a = await 在庫数(page, browser, a);
+    expect.soft(在庫a, "商品Aの在庫（9のまま）").toBe(9);
+    await 在庫一覧を撮る(page, "商品A");
+    const 在庫b = await 在庫数(page, browser, b);
+    expect.soft(在庫b, "追加した商品Bの在庫（10から8）").toBe(8);
+  });
 });
 caseTest("IT-M05-11-214", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
@@ -216,14 +237,14 @@ caseTest("IT-M05-11-215", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
   const a = rc("DPM0511-215-A"), b = rc("DPM0511-215-B");
-  let rows: ReturnType<typeof 受注明細> = [];
+  let rows: 配送商品行[] = [];
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("215"))); });
   await step(2, async () => { await new OrderItemsEdit(page).明細に入れる(a, { 数量: "1" }); });
   await step(3, async () => { await p.登録を押す(onDialog); });
   await step(4, async () => { await page.waitForLoadState("load"); /* 一部キャンセルの確認ダイアログは、登録を押したときに受け入れた */ });
-  await step(5, async () => { rows = 受注明細(notes.get(key("215"))); });
+  await step(5, async () => { rows = 配送商品(notes.get(key("215"))); });
   await expected(async () => {
-    expect.soft(rows.map((r) => `${r.商品コード}×${r.数量}`), "配送商品（商品コードと数量）").toEqual([`${a}×1`, `${b}×1`].sort());
+    expect.soft(rows.map((r) => `${r.商品コード}×${r.数量}`), "配送先の配送商品（商品コードと数量）").toEqual([`${a}×1`, `${b}×1`].sort());
   });
 });
 caseTest("IT-M05-11-206", async ({ page, browser, notes, step, expected }) => {

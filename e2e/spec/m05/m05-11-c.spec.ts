@@ -60,11 +60,11 @@ caseTest("IT-M05-11-156", async ({ page, browser, notes, step, expected }) => {
 
 /** 履歴画面を開いて、注文者情報／お届け先情報を開いて値を読むケース */
 function 履歴の値(n: string, 欄: "注文者" | "お届け先", 姓: string, 住所3: string): CaseBody {
-  return async ({ page, browser, notes, step, expected }) => {
+  return async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
     await loginAdmin(page, M0511_ADMIN_A);
     let p!: OrderEditPage, h!: OrderEditPage;
     await step(1, async () => { p = await 開く(browser, page, notes.get(key(n))); });
-    await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+    await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
     await step(3, async () => { if (欄 === "注文者") await h.注文者情報を開く(); else await h.お届け先情報を開く(); });
     // 値は、別タブで開いた履歴画面の欄そのものを確かめる（履歴画面の欄に赤枠・帯が付く。編集画面の画像に付けない）
     await expected(async () => {
@@ -78,12 +78,12 @@ caseTest("IT-M05-11-138", 履歴の値("138", "お届け先", "履歴配送姓13
 
 /** 履歴画面で、ある表示が出ない（0件）ことを確かめるケース */
 function 履歴に出ない(n: string, 何: "整理番号" | "スマレジ取引ID"): CaseBody {
-  return async ({ page, browser, notes, step, expected }) => {
+  return async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
     await loginAdmin(page, M0511_ADMIN_A);
     let p!: OrderEditPage, h!: OrderEditPage;
     let 数 = -1, 注文番号 = "";
     await step(1, async () => { p = await 開く(browser, page, notes.get(key(n))); });
-    await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+    await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
     await step(3, async () => {
       await h.status.waitFor({ state: "attached", timeout: 30_000 });
       注文番号 = await h.注文番号の欄();

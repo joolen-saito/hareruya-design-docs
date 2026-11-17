@@ -147,13 +147,13 @@ caseTest("IT-M05-11-008", async ({ page, browser, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M05-11-030", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-030", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   const no = notes.get(BASE_NO);
   let p!: OrderEditPage; let h!: OrderEditPage; let 別タブ = false;
   let r = { ボタン: -1, リンク: -1, 履歴: -1 };
   await step(1, async () => { p = await 開く(browser, page, no); 注記(`この受注の手動変更履歴の件数: ${手動変更履歴の件数(String(受注(no).受注ID))}`); });
-  await step(2, async () => { h = await p.履歴を開く(0); 別タブ = h.page !== page; });
+  await step(2, async () => { h = await p.履歴を開く(0); 撮る画面を替える(h.page); 別タブ = h.page !== page; });
   await step(3, async () => {
     const x = new OrderEditMore(h.page);
     r = { ボタン: await x.更新ボタンの数(), リンク: await x.本文のリンクの数(), 履歴: await x.受注データ更新履歴の数() };
@@ -168,11 +168,11 @@ caseTest("IT-M05-11-030", async ({ page, browser, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M05-11-031", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-031", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage; let h!: OrderEditPage; let n = -1;
   await step(1, async () => { p = await 開く(browser, page, notes.get(BASE_NO)); });
-  await step(2, async () => { h = await p.履歴を開く(0); });
+  await step(2, async () => { h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => {
     const x = new OrderEditMore(h.page);
     for (const k of ["注文者情報", "お支払情報", "お届け先情報"] as 欄の名前[]) if (!(await x.欄が開いているか(k))) await x.欄のタイトルを押す(k);
