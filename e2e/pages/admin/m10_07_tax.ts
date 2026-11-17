@@ -48,8 +48,10 @@ export class TaxPage {
   get 新規行(): Locator { return this.page.locator("#tax_rule_item_new"); }
   /** 数値・日時の入力欄は文字を入れられない種類なので、入れる前に種類をテキストへ書き換える（全角数字などの入力確認用） */
   private async 生で入れる(l: Locator, v: string): Promise<void> {
-    await l.evaluate((el) => { (el as HTMLInputElement).type = "text"; });
+    await l.evaluate((el) => { const i = el as HTMLInputElement; i.value = ""; i.setAttribute("type", "text"); i.type = "text"; });
     await l.fill(v, { timeout: 30_000 });
+    const 入った = await l.inputValue();
+    if (入った !== v) throw new Error(`E2Eの止め: 入力欄の種類を文字入力に書き換えても全角の値が入らなかった（入れた値「${v}」・欄の値「${入った}」）。アプリの判定は見ていない`);
   }
   async 新規に入れる(v: Partial<税率の入力>, 生 = false): Promise<void> {
     const r = this.新規行;
