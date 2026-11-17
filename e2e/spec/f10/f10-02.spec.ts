@@ -142,8 +142,10 @@ caseTest("IT-F10-02-018", async ({ page, step, expected }) => {
   await expected(async () => {
     const 名 = 商品名("018", "A");
     const 置き換え = Array.from(名).map((ch) => (ch.charCodeAt(0) > 127 ? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : ch)).join("");
-    expect.soft(html.includes(名), `ページ先頭部のHTMLに商品名「${名}」がそのままの文字で含まれる`).toBe(true);
-    expect.soft(html.toLowerCase().includes(置き換え.toLowerCase()), `ページ先頭部のHTMLに商品名が文字コード置き換え表記（${置き換え}）で含まれない`).toBe(false);
+    // 先頭部のHTMLの該当部分（商品名の前後）を値として確かめ、帯に実際の中身が出るようにする
+    const 周辺 = (h: string, k: string) => { const i = h.toLowerCase().indexOf(k.toLowerCase()); return i < 0 ? "（該当なし）" : h.slice(Math.max(0, i - 40), i + k.length + 40).replace(/\s+/g, " "); };
+    expect.soft(周辺(html, 名), `ページ先頭部のHTMLに商品名「${名}」がそのままの文字で含まれる（該当部分）`).toContain(名);
+    expect.soft(周辺(html, 置き換え), `ページ先頭部のHTMLに商品名が文字コード置き換え表記（${置き換え}）で含まれない（該当部分）`).toBe("（該当なし）");
   });
 });
 

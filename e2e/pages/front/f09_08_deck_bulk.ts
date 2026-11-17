@@ -53,6 +53,11 @@ export class DeckBulkPage {
   async 選択中(sel: Locator): Promise<string> { return ((await sel.locator("option:checked").first().textContent()) ?? "").trim(); }
   /** 選択欄の選択肢の表示名（上から順） */
   async 選択肢(sel: Locator): Promise<string[]> { return (await sel.locator("option").allTextContents()).map((t) => t.trim()); }
+  /** 選択欄の選択肢を、画面で全部読める形に開いて見せる（閉じた選択欄では一覧が画像に写らないため、一覧表示の枠に広げる）。読んだ表示名を返す */
+  async 選択肢を開いて読む(sel: Locator): Promise<string[]> {
+    await sel.evaluate((n) => { const s = n as HTMLSelectElement; s.size = Math.max(2, s.options.length); });
+    return this.選択肢(sel);
+  }
   /** 表示名で選ぶ（画面のスクリプトが優先条件の選択肢を足し引きする） */
   async 選ぶ(sel: Locator, 表示名: string): Promise<void> {
     const have = await this.選択肢(sel);
