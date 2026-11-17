@@ -90,7 +90,7 @@ caseTest("IT-F06-16-005", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F06-16-006", async ({ page, step, expected }) => {
+caseTest("IT-F06-16-006", async ({ page, step, expected, 撮る画面を替える }) => {
   const e = await ログイン(page, "006");
   await step(1, async () => { await e.開く(大会("006").日程ID); });
   let popup!: Page;
@@ -98,6 +98,7 @@ caseTest("IT-F06-16-006", async ({ page, step, expected }) => {
     const [p] = await Promise.all([page.context().waitForEvent("page", { timeout: 60_000 }), e.利用ガイドのリンク.click({ timeout: 60_000 })]);
     popup = p;
     await popup.waitForLoadState("domcontentloaded");
+    撮る画面を替える(popup); // 遷移先（別タブのヘルプページ）を確かめる
   });
   let url!: URL;
   await step(3, async () => { url = new URL(popup.url()); });

@@ -678,7 +678,7 @@ caseTest("IT-M10-15-082", 更新して確かめる("082", {
 
 const 件名 = "店舗でのお買い物・イベントに関するお問い合わせ";
 function 問い合わせ(番号: string, 正本の店名: string, 入れる: 店舗の値, 表示: boolean) {
-  return async ({ page, browser, notes, step, expected }: CaseCtx): Promise<void> => {
+  return async ({ page, browser, notes, step, expected, 撮る画面を替える }: CaseCtx): Promise<void> => {
     await loginAdmin(page, M1015_L_ADMIN);
     const p = new TenantEditPage(page);
     const id = notes.get(`〔店舗ID-M1015-${番号}〕`);
@@ -694,7 +694,7 @@ function 問い合わせ(番号: string, 正本の店名: string, 入れる: 店
         await 押す(p);
         await expect(p.成功の表示, "「保存しました」の表示").toBeVisible();
       });
-      await step(3, async () => { await front.開く(); });
+      await step(3, async () => { 撮る画面を替える(front.page); await front.開く(); }); // 手順3以降は公開側のお問い合わせ画面（別のブラウザ）で確かめる
       await step(4, async () => { await front.件名を選ぶ(件名); });
       await step(5, async () => { await front.詳細を選ぶ("店舗でのお買い物について"); });
       await step(6, async () => { await front.店舗の選択肢を開く(); 選択肢 = await front.店舗の選択肢(); });
@@ -708,7 +708,7 @@ function 問い合わせ(番号: string, 正本の店名: string, 入れる: 店
         if (表示) expect.soft(ids, `お問い合わせ店舗選択に店舗ID ${id} の選択肢がある`).toContain(id);
         else expect.soft(ids, `お問い合わせ店舗選択に店舗ID ${id} の選択肢が無い`).not.toContain(id);
       });
-    } finally { await ctx.close(); }
+    } finally { await ctx.close(); 撮る画面を替える(page); }
   };
 }
 caseTest("IT-M10-15-072", 問い合わせ("072", "連携店L001M1015n072", { 公開: "公開" }, true));
@@ -811,7 +811,7 @@ async function フロント(browser: Browser, viewport: { width: number; height:
 const テキスト = async (nav: BranchNavPage, l: ReturnType<BranchNavPage["店舗情報の電話"]>): Promise<string> => ((await l.count()) ? nav.テキスト(l) : "（表示なし）");
 
 function QJ店舗情報(n: "1" | "2", viewport: { width: number; height: number }, 前: { 電話: string; 時間: string }, 後: { 電話: string; 時間: string }, 画像: boolean) {
-  return async ({ page, browser, step, expected }: CaseCtx): Promise<void> => {
+  return async ({ page, browser, step, expected, 撮る画面を替える }: CaseCtx): Promise<void> => {
     const url = `qjbr00${n}`;
     const 店名 = `M1015QJ00${n}連携支店`;
     印の注記(); 選択の注記();
@@ -819,14 +819,14 @@ function QJ店舗情報(n: "1" | "2", viewport: { width: number; height: number 
     try {
       const before = 画像ファイル["qj001-before.png"]().buffer; const afterImg = 画像ファイル["qj001-after.png"]();
       let 後の電話 = ""; let 後の時間 = ""; let 後の画像: Buffer | null = null;
-      await step(1, async () => { note(`支店ECTOPの応答: ${await nav.支店トップを開く(url)}`); });
+      await step(1, async () => { 撮る画面を替える(nav.page); note(`支店ECTOPの応答: ${await nav.支店トップを開く(url)}`); }); // 手順1・2・6と期待結果は公開側の支店ECTOP（別のブラウザ）
       await step(2, async () => {
         expect.soft(await テキスト(nav, nav.店舗情報の電話()), "手順2: 店舗情報の電話番号").toContain(前.電話);
         expect.soft(await テキスト(nav, nav.店舗情報の営業時間()), "手順2: 店舗情報の営業時間").toContain(前.時間);
         if (画像) expect.soft((await nav.ご当地晴れる屋くんのバイト列())?.equals(before) ?? false, "手順2: ご当地晴れる屋くんが赤一色の画像（qj001-before.png）").toBe(true);
       });
       let p: TenantEditPage | null = null;
-      await step(3, async () => { await 管理画面を開く(page, M1015_QJ_ADMIN); });
+      await step(3, async () => { 撮る画面を替える(page); await 管理画面を開く(page, M1015_QJ_ADMIN); });
       await step(4, async () => { p = await QJの店舗を選ぶ(page, 店名); });
       await step(5, async () => {
         await 入れて注記(p!, { 電話番号: 後.電話, 店舗営業時間: 後.時間 });
@@ -835,6 +835,7 @@ function QJ店舗情報(n: "1" | "2", viewport: { width: number; height: number 
         await expect(p!.成功の表示, "「保存しました」の表示").toBeVisible();
       });
       await step(6, async () => {
+        撮る画面を替える(nav.page);
         await nav.支店トップを開く(url);
         後の電話 = await テキスト(nav, nav.店舗情報の電話());
         後の時間 = await テキスト(nav, nav.店舗情報の営業時間());
@@ -850,24 +851,25 @@ function QJ店舗情報(n: "1" | "2", viewport: { width: number; height: number 
           expect.soft(後の画像?.equals(before) ?? false, "ご当地晴れる屋くんが赤一色の画像でない").toBe(false);
         }
       });
-    } finally { await ctx.close(); }
+    } finally { await ctx.close(); 撮る画面を替える(page); }
   };
 }
 caseTest("IT-M10-15-091", QJ店舗情報("1", { width: 1280, height: 900 }, { 電話: "0312345601", 時間: "10:00-20:00" }, { 電話: "0398765401", 時間: "11:00-21:00" }, true));
 caseTest("IT-M10-15-092", QJ店舗情報("2", { width: 390, height: 844 }, { 電話: "0312345602", 時間: "9:00-19:00" }, { 電話: "0398765402", 時間: "12:00-22:00" }, false));
 
-caseTest("IT-M10-15-093", async ({ page, browser, step, expected }) => {
+caseTest("IT-M10-15-093", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   印の注記(); 選択の注記();
   const { ctx, nav } = await フロント(browser, { width: 1280, height: 900 });
   try {
     const top = new BranchTopCheck(nav.page);
     let 後 = { status: 0, 表示: true };
     await step(1, async () => {
+      撮る画面を替える(nav.page); // 手順1・5と期待結果は公開側の支店ECTOP（別のブラウザ）
       const st = await nav.支店トップを開く("qjbr003");
       expect.soft(st, "手順1: 支店ECTOPの応答").toBe(200);
       expect.soft(await top.支店ECTOPか(), "手順1: 支店ECTOPが表示された").toBe(true);
     });
-    await step(2, async () => { await 管理画面を開く(page, M1015_QJ_ADMIN); });
+    await step(2, async () => { 撮る画面を替える(page); await 管理画面を開く(page, M1015_QJ_ADMIN); });
     let p: TenantEditPage | null = null;
     await step(3, async () => { p = await QJの店舗を選ぶ(page, "M1015QJ003連携支店"); });
     await step(4, async () => {
@@ -875,20 +877,20 @@ caseTest("IT-M10-15-093", async ({ page, browser, step, expected }) => {
       await 押す(p!);
       await expect(p!.成功の表示, "「保存しました」の表示").toBeVisible();
     });
-    await step(5, async () => { 後 = { status: await nav.支店トップを開く("qjbr003"), 表示: await top.支店ECTOPか() }; note(`開き直した支店ECTOPの応答: ${後.status}`); });
+    await step(5, async () => { 撮る画面を替える(nav.page); 後 = { status: await nav.支店トップを開く("qjbr003"), 表示: await top.支店ECTOPか() }; note(`開き直した支店ECTOPの応答: ${後.status}`); });
     await expected(async () => { expect.soft(後.表示, "支店URL「qjbr003」の支店ECTOPが表示されない").toBe(false); });
-  } finally { await ctx.close(); }
+  } finally { await ctx.close(); 撮る画面を替える(page); }
 });
 
-caseTest("IT-M10-15-094", async ({ page, browser, step, expected }) => {
+caseTest("IT-M10-15-094", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   印の注記(); 選択の注記();
   const { ctx, nav } = await フロント(browser, { width: 1280, height: 900 });
   try {
     const top = new BranchTopCheck(nav.page);
     let 後 = "";
-    await step(1, async () => { note(`支店ECTOPの応答: ${await nav.支店トップを開く("qjbr004")}`); });
+    await step(1, async () => { 撮る画面を替える(nav.page); note(`支店ECTOPの応答: ${await nav.支店トップを開く("qjbr004")}`); }); // 手順1・2・6と期待結果は公開側の支店ECTOP（別のブラウザ）
     await step(2, async () => { expect.soft(await top.XのQRコードを読む(), "手順2: 読み取ったX公式アカウントのURL").toBe("https://x.com/hareruyaqj004a"); });
-    await step(3, async () => { await 管理画面を開く(page, M1015_QJ_ADMIN); });
+    await step(3, async () => { 撮る画面を替える(page); await 管理画面を開く(page, M1015_QJ_ADMIN); });
     let p: TenantEditPage | null = null;
     await step(4, async () => { p = await QJの店舗を選ぶ(page, "M1015QJ004連携支店"); });
     await step(5, async () => {
@@ -896,10 +898,10 @@ caseTest("IT-M10-15-094", async ({ page, browser, step, expected }) => {
       await 押す(p!);
       await expect(p!.成功の表示, "「保存しました」の表示").toBeVisible();
     });
-    await step(6, async () => { await nav.支店トップを開く("qjbr004"); 後 = await top.XのQRコードを読む(); });
+    await step(6, async () => { 撮る画面を替える(nav.page); await nav.支店トップを開く("qjbr004"); 後 = await top.XのQRコードを読む(); });
     await expected(async () => {
       expect.soft(後, "読み取ったX公式アカウントのURL（更新後）").toBe("https://x.com/hareruyaqj004b");
       expect.soft(後, "読み取ったURLが手順2の値でない").not.toBe("https://x.com/hareruyaqj004a");
     });
-  } finally { await ctx.close(); }
+  } finally { await ctx.close(); 撮る画面を替える(page); }
 });

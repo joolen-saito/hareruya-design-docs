@@ -600,7 +600,7 @@ caseTest("IT-M15-01-096", async ({ page, step, expected, notes }) => {
   });
 });
 
-caseTest("IT-M15-01-097", async ({ page, step, expected, notes }) => {
+caseTest("IT-M15-01-097", async ({ page, step, expected, notes, 撮る画面を替える }) => {
   await login(page, M1501_ADMIN_A);
   const l = new デッキ一覧(page);
   const A = notes.get("〔デッキID-M1501-097A〕");
@@ -616,6 +616,7 @@ caseTest("IT-M15-01-097", async ({ page, step, expected, notes }) => {
   const tab = await page.context().newPage();
   let ids: string[] = [], 件数 = 0, 条件 = "", 件数表示 = "";
   await step(3, async () => {
+    撮る画面を替える(tab); // 確かめるのは、2ページ目のアドレスを開いた別タブ
     await tab.goto(new URL(url, page.url()).toString());
     await tab.waitForLoadState("load");
     const l2 = new デッキ一覧(tab);
@@ -924,7 +925,7 @@ caseTest("IT-M15-01-032", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M15-01-037", async ({ page, browser, step, expected }) => {
+caseTest("IT-M15-01-037", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   note(絞りの注記);
   await login(page, M1501_ADMIN_A);
   const l = new デッキ一覧(page);
@@ -945,7 +946,7 @@ caseTest("IT-M15-01-037", async ({ page, browser, step, expected }) => {
     const pageB = await ctxB.newPage();
     await login(pageB, M1501_ADMIN_A);
     const b = new デッキ一覧(pageB);
-    await step(2, async () => { await pageB.goto(url); await pageB.waitForLoadState("load"); });
+    await step(2, async () => { 撮る画面を替える(pageB); await pageB.goto(url); await pageB.waitForLoadState("load"); }); // 確かめるのはブラウザBの画面
     await expected(async () => {
       await expect.soft(b.検索ボタン, "検索条件の入力欄（初期画面）が表示される").toBeVisible();
       expect.soft(await pageB.getByText(検索結果の文).count(), "検索結果の件数表示").toBe(0);

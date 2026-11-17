@@ -261,7 +261,7 @@ caseTest("IT-M09-04-020", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M09-04-021", async ({ page, notes, step, expected }) => {
+caseTest("IT-M09-04-021", async ({ page, notes, step, expected, 撮る画面を替える }) => {
   const v = シードのページ("S-M09-04-PAGE-021");
   const pa = await ログインして(page);
   let 開いた: Page | null = null;
@@ -271,6 +271,7 @@ caseTest("IT-M09-04-021", async ({ page, notes, step, expected }) => {
       const [p] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), pa.ページ確認ボタン.click({ timeout: 30_000 })]);
       開いた = p;
       await p.waitForLoadState("domcontentloaded").catch(() => {});
+      撮る画面を替える(p); // 確かめる新しいタブ（公開側のページ）に赤枠・帯を付ける
     });
     await expected(async () => {
       expect.soft(開いた !== null, "新しいタブが開いた").toBe(true);

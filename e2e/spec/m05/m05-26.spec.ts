@@ -569,7 +569,7 @@ caseTest("IT-M05-26-048", async ({ page, step, expected }) => {
 
 // ---------------------------------------------------------------- 取込の前後に別の画面で見える内容を確かめる
 
-caseTest("IT-M05-26-041", async ({ page, browser, step, expected }) => {
+caseTest("IT-M05-26-041", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   page.setDefaultTimeout(60_000);
   const o = 受注の取得("S-M05-26-QF-ORDER-041");
   note(`ブラウザAの会員は、シード表の qf-m0526-001@example.test に代えて、写した会員（${会員のメール(o.会員ID!)}）を使った。ブラウザBの管理者は qf-m0526-admin`);
@@ -580,15 +580,15 @@ caseTest("IT-M05-26-041", async ({ page, browser, step, expected }) => {
     const 履歴 = new 購入履歴の出荷日Page(pageA);
     let 前 = "?", 後 = "?";
     let r!: アップロード結果;
-    await step(1, async () => { await 履歴.ログインして購入履歴を開く({ メール: 会員のメール(o.会員ID!), パスワード: 会員のパスワード }); });
+    await step(1, async () => { 撮る画面を替える(pageA); await 履歴.ログインして購入履歴を開く({ メール: 会員のメール(o.会員ID!), パスワード: 会員のパスワード }); }); // 手順1・2・6と期待結果の確かめは、ブラウザA（会員の購入履歴）の画面
     await step(2, async () => { await 履歴.詳細を開く(o.注文番号); 前 = await 履歴.出荷日欄(); });
     const imp = await 管理者で入る(page, M0526_QF_ADMIN);
-    await step(3, async () => { await imp.open(); });
+    await step(3, async () => { 撮る画面を替える(page); await imp.open(); }); // 手順3〜5は管理画面（ブラウザB）
     await step(4, async () => { r = await imp.アップロードする(取込ファイル("qf-m0526-001.csv", [H2, [o.注文番号, "2026/10/01 10:00"]])); });
     await step(5, async () => {
       expect.soft(r.完了.some((t) => t.includes("登録が完了しました。")), `「登録が完了しました。」が表示される（表示: ${r.完了.join(" / ")}）`).toBe(true);
     });
-    await step(6, async () => { await 履歴.開き直す(); 後 = await 履歴.出荷日欄(); });
+    await step(6, async () => { 撮る画面を替える(pageA); await 履歴.開き直す(); 後 = await 履歴.出荷日欄(); });
     await expected(async () => {
       expect.soft(前, "手順2では出荷日欄が空欄").toBe("");
       expect.soft(後, "手順6では出荷日欄に「2026年10月01日」と表示される").toBe("2026年10月01日");

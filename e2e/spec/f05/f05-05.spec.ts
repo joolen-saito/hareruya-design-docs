@@ -254,7 +254,7 @@ caseTest("IT-F05-05-015", async ({ page, step, expected }) => {
 });
 
 // ---- 016: 商品名リンク ----
-caseTest("IT-F05-05-016", async ({ page, step, expected }) => {
+caseTest("IT-F05-05-016", async ({ page, step, expected, 撮る画面を替える }) => {
   const { c, 商品 } = await 準備する(page, "CUS-016", "CART-016");
   const { A } = 商品;
   let 新: Page | null = null;
@@ -263,6 +263,7 @@ caseTest("IT-F05-05-016", async ({ page, step, expected }) => {
     const [popup] = await Promise.all([page.context().waitForEvent("page"), c.商品名リンク(A.規格ID).click()]);
     await popup.waitForLoadState("load");
     新 = popup;
+    撮る画面を替える(popup); // 確かめる新しいウィンドウに赤枠・帯を付ける
   });
   await expected(async () => {
     expect.soft(新 !== null, "新しいウィンドウが開いた").toBe(true);

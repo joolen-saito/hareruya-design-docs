@@ -610,7 +610,7 @@ async function 新しいタブで開く(page: Page, link: Locator): Promise<Page
 const 外のページが無い = (text: string) => !/404|Not Found|お探しのページ/.test(text);
 
 function 新しいタブのリンク(a: { 押す: (d: FrontDetail) => Locator; 名前: string; 確かめ: (popup: Page) => Promise<void> }): CaseBody {
-  return async ({ page, notes, step, expected }) => {
+  return async ({ page, notes, step, expected, 撮る画面を替える }) => {
     const d = new FrontDetail(page);
     let popup: Page | null = null;
     await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME); });
@@ -618,6 +618,7 @@ function 新しいタブのリンク(a: { 押す: (d: FrontDetail) => Locator; �
       const link = a.押す(d);
       await expect(link, `「${a.名前}」のリンク`).toBeVisible();
       popup = await 新しいタブで開く(page, link);
+      撮る画面を替える(popup); // 開いた先（新しいタブ）で確かめる。印はそのタブに付ける
       note(`「${a.名前}」のリンクは新しいタブで開く。開いた先: ${popup.url()}`);
     });
     await expected(async () => {

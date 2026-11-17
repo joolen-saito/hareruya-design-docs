@@ -29,7 +29,7 @@ caseTest("IT-M13-03-011", async ({ page, notes, step, expected }) => {
   note(`画面の送信ボタンの名前は「${(await s.保存ボタン.count()) > 0 ? "保存" : "（なし）"}」`);
 });
 
-caseTest("IT-M13-03-012", async ({ page, notes, step, expected }) => {
+caseTest("IT-M13-03-012", async ({ page, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M1303_ADMIN);
   const s = new ScheduleFormPage(page);
   const 日程ID = notes.get("〔日程ID-M1303-012〕");
@@ -39,6 +39,7 @@ caseTest("IT-M13-03-012", async ({ page, notes, step, expected }) => {
     const [p] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), s.イベントページURLのリンク.click({ timeout: 30_000 })]);
     popup = p;
     await p.waitForLoadState("load");
+    撮る画面を替える(p); // 確かめる開いたフロントのイベントページに赤枠・帯を付ける
     // フロントの「イベント検索」パネルが閉じ切る（半透明で重ならない）まで待ってから撮る
     await p.waitForFunction(() => document.querySelectorAll(".p-hareruya-search-modal.is-visible").length === 0, undefined, { timeout: 15_000 }).catch(() => undefined);
     await p.waitForTimeout(500);

@@ -603,9 +603,10 @@ async function 連携の手順1から6(ctx: CaseCtx, o: 連携): Promise<{ page:
       送信の注記((await c.変更するを押す()).sent);
       expect(c.path, "会員情報変更完了画面が表示された").toBe(完了画面のパス);
     });
+    ctx.撮る画面を替える(b.page); // 手順5以降は管理画面（ブラウザB）の操作と確かめ。赤枠・帯はブラウザBの画面に付ける
     await step(5, async () => { await loginAdmin(b.page, PC_ADMIN); });
     await step(6, async () => { await searchCustomer(b.page, o.検索語); });
-  } catch (e) { await b.close(); throw e; }
+  } catch (e) { await b.close(); ctx.撮る画面を替える(page); throw e; }
   return b;
 }
 const 住所の変更 = async (c: ChangePage) => {

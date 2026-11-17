@@ -213,7 +213,7 @@ type 連携の指定 = { seed: string; 会員の姓: string; 値?: Partial<記�
 
 /** 連携ケースの共通の流れ（手順1〜6）。手順7が要るケースは after で続ける */
 async function 連携する(
-  ctx: Pick<CaseCtx, "page" | "browser" | "step">, 指定: 連携の指定,
+  ctx: Pick<CaseCtx, "page" | "browser" | "step" | "撮る画面を替える">, 指定: 連携の指定,
   最後: "一覧を確認" | "編集を開く",
   after: (a: { page: Page; edit: Awaited<ReturnType<typeof 買取情報編集を開く>> | null; 一覧: Awaited<ReturnType<typeof 一覧の行を読む>> }) => Promise<void>,
 ): Promise<void> {
@@ -223,6 +223,7 @@ async function 連携する(
   const 番号 = await 申込む(flow, step, f0506商品(キー).商品名, { ...通常申込入力値, ...指定.値 });
   note(番号の注記);
   await ブラウザBで(browser, 指定.管理者, async (admin) => {
+    ctx.撮る画面を替える(admin); // 手順4以降は管理画面（ブラウザB）の操作と確かめ。赤枠・帯はブラウザBの画面に付ける
     const list = new M0701ListPage(admin);
     await step(4, async () => {
       await loginAdmin(admin, 指定.管理者);
@@ -245,6 +246,7 @@ async function 連携する(
     }
     await after({ page: admin, edit, 一覧 });
   });
+  ctx.撮る画面を替える(page); // ブラウザBを閉じたので、元の画面へ戻す
 }
 
 const 姓の名 = (姓: string) => `${姓}買取`;
@@ -348,6 +350,7 @@ caseTest("IT-F05-06-073", async (ctx) => {
   const 番号 = await 申込む(flow, step, f0506商品(キー).商品名, 通常申込入力値);
   note(番号の注記);
   await ブラウザBで(browser, F0506_PD_ADMIN, async (admin) => {
+    ctx.撮る画面を替える(admin); // 手順4以降は管理画面（ブラウザB）の操作と確かめ
     const list = new M0701ListPage(admin);
     await step(4, async () => { await loginAdmin(admin, F0506_PD_ADMIN); await list.open(); });
     await step(5, async () => { await list.注文者名を入れる("履歴丁"); await list.検索する(); });
@@ -366,6 +369,7 @@ caseTest("IT-F05-06-073", async (ctx) => {
       expect.soft(履歴.some((r) => r.ステータス === "注文"), "申込で作成された履歴のステータス「注文」の行がある").toBe(true);
     });
   });
+  ctx.撮る画面を替える(page);
 });
 
 // =====================================================================================================
@@ -888,13 +892,14 @@ async function 買取依頼を完了する(page: Page, step: Step, seedId: strin
   return flow;
 }
 
-caseTest("IT-F05-06-049", async ({ page, step, expected }) => {
+caseTest("IT-F05-06-049", async ({ page, step, expected, 撮る画面を替える }) => {
   const flow = await 買取依頼を完了する(page, step, "S-F05-06-MEMBER-049");
   let 新しい: Page | null = null;
   await step(2, async () => {
     const [p] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), flow.本人確認の画像リンク.locator("img").click()]);
     await p.waitForLoadState("load");
     新しい = p;
+    撮る画面を替える(p); // 確かめる新しいウィンドウに赤枠・帯を付ける
   });
   await expected(async () => {
     expect.soft(新しい !== null, "新しいウィンドウが開いた").toBe(true);

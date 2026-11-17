@@ -540,7 +540,7 @@ caseTest("IT-M04-23-082", notified(SPLIT, "082", (d) => [d.approver, d.approver2
 
 // ================================================================ 074（公開側の商品詳細の在庫）
 
-caseTest("IT-M04-23-074", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M04-23-074", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   const d = m0423QE074();
   const id = notes.get("〔商品ID-M0423-001〕");
   const b = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });
@@ -556,11 +556,12 @@ caseTest("IT-M04-23-074", async ({ page, browser, notes, step, expected }) => {
   let 前 = ""; let 後 = "";
   try {
     await step(1, async () => {
+      撮る画面を替える(detail.page); // 手順1と手順5の確かめは、公開側の商品詳細（ブラウザB）の画面
       const res = await detail.open(店.本店, id);
       expect(res?.status() ?? 0, "ブラウザBの商品詳細の応答").toBeLessThan(400);
       前 = await NMの在庫("手順1");
     });
-    await step(2, async () => { await loginAdmin(page, d.申請者.account); });
+    await step(2, async () => { 撮る画面を替える(page); await loginAdmin(page, d.申請者.account); });
     await step(3, async () => { await openSplitJoinList(page); await modal.openOnList(); });
     await step(4, async () => {
       await modal.chooseStore(d.本店名);
@@ -571,6 +572,7 @@ caseTest("IT-M04-23-074", async ({ page, browser, notes, step, expected }) => {
       await register(page, modal);
     });
     await step(5, async () => {
+      撮る画面を替える(detail.page);
       await detail.open(店.本店, id);
       後 = await NMの在庫("手順5");
     });

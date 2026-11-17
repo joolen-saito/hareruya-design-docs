@@ -558,7 +558,7 @@ caseTest("IT-F07-04-006", async ({ page, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-F07-04-007", async ({ page, notes, step, expected }) => {
+caseTest("IT-F07-04-007", async ({ page, notes, step, expected, 撮る画面を替える }) => {
   await ログイン(page, "007");
   const id = notes.get("〔イベント詳細ID-F0704-007〕");
   const e = new EventEntryPage(page);
@@ -573,6 +573,7 @@ caseTest("IT-F07-04-007", async ({ page, notes, step, expected }) => {
       新しいウィンドウ = await popup;
       await 新しいウィンドウ.waitForLoadState("load");
       開いた = new URL(新しいウィンドウ.url());
+      撮る画面を替える(新しいウィンドウ); // 確かめる新しいウィンドウに赤枠・帯を付ける
     });
     await expected(async () => {
       await expect.soft(新しいウィンドウ!, "新しいウィンドウで開いた画面").toHaveURL(`${開いた.origin}/ja/user_data/help_event#block_event_cancel_policy`);

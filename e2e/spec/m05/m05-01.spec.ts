@@ -467,7 +467,7 @@ caseTest("IT-M05-01-030", async ({ page, notes, step, expected }) => {
 });
 
 // 注文番号のリンク・操作のメニューから遷移する
-caseTest("IT-M05-01-038", async ({ page, notes, step, expected }) => {
+caseTest("IT-M05-01-038", async ({ page, notes, step, expected, 撮る画面を替える }) => {
   const p = await signIn(page);
   const no = notes.get("〔注文番号-M0501-038〕");
   const id = notes.get("〔受注ID-M0501-038〕");
@@ -479,6 +479,7 @@ caseTest("IT-M05-01-038", async ({ page, notes, step, expected }) => {
     await p.numberLink(no).click();
     opened = await w;
     await opened.waitForLoadState("load");
+    撮る画面を替える(opened); // 確かめる開いたタブ（受注情報編集）に赤枠・帯を付ける
     note("注文番号のリンクは別のタブで開く作り。開いたタブの画面を確かめる");
   });
   await expected(async () => {

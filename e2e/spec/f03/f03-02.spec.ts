@@ -643,7 +643,7 @@ caseTest("IT-F03-02-110", ボタンの切替({ 会員: "f0302-member-110", 商�
 // X・LINE のサイトは外部。新しいタブで開いた先のアドレス（転送されたあと）がログインの画面かを確かめる（外部のサイトの中身は確かめない）。
 
 function シェアのケース(先: "X" | "LINE"): CaseBody {
-  return async ({ page, notes, step, expected, capture }) => {
+  return async ({ page, notes, step, expected, capture, 撮る画面を替える }) => {
     const d = new FrontDetail(page);
     let リンク先 = "";
     let タブ: Page | undefined;
@@ -659,6 +659,7 @@ function シェアのケース(先: "X" | "LINE"): CaseBody {
       リンク先 = (await link.getAttribute("href")) ?? "";
       const [tab] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), link.click()]);
       タブ = tab;
+      撮る画面を替える(tab); // 新しいタブで確かめる。赤枠・帯はそのタブに付ける
       await tab.waitForLoadState("load", { timeout: 60_000 }).catch(() => undefined);
       // ログインの画面へは画面のスクリプトで移ることがあるので、アドレスが落ち着くまで少し待つ
       for (let i = 0; i < 20 && !/login|signin|flow/i.test(tab.url()); i++) await tab.waitForTimeout(500);

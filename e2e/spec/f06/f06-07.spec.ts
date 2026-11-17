@@ -219,7 +219,7 @@ caseTest("IT-F06-07-015", async ({ page, step, expected }) => {
 
 /** ポイント履歴画面で、注文の番号（またはレシート番号）のリンクを押し、別タブで開いた購入履歴詳細を確かめる */
 function ポイント履歴から(番号: string, キー: string, リンクの文: () => string) {
-  return async ({ page, step, expected }: CaseCtx): Promise<void> => {
+  return async ({ page, step, expected, 撮る画面を替える }: CaseCtx): Promise<void> => {
     await ログインする(page, 番号);
     const p = new PointHistoryPage(page);
     const o = 注文(キー);
@@ -228,6 +228,7 @@ function ポイント履歴から(番号: string, キー: string, リンクの�
     await step(2, async () => {
       [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 30_000 }), page.getByRole("link", { name: リンクの文(), exact: true }).first().click()]);
       await popup.waitForLoadState("load");
+      撮る画面を替える(popup); // 確かめる購入履歴詳細（別タブ）に赤枠・帯を付ける
     });
     await expected(async () => {
       expect.soft(popup ? new URL(popup.url()).pathname : "", `注文ID ${o.ID} の購入履歴詳細画面へ遷移する`).toBe(詳細のパス(o.ID));
