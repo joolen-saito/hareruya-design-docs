@@ -695,6 +695,12 @@ function もっと見る(見出し名: () => string, 含む: string[], 含まな
       await expect(タイル, `タイル「${見出し表示}」`).toHaveCount(1);
       await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000}), top.もっと見る(タイル).click({ timeout: 20_000, noWaitAfter: true })]);
       一覧 = await 商品一覧の商品名(page);
+      // 一覧は検索サービス経由で、シードの直後は反映が遅れることがある。含まれるはずの商品が出るまで、読み込み直して待つ（最大2分）
+      for (let i = 0; i < 12 && !含む.every((c) => 一覧.some((n) => n.includes(印(c)))); i++) {
+        await page.waitForTimeout(10_000);
+        await page.reload({ waitUntil: "load" });
+        一覧 = await 商品一覧の商品名(page);
+      }
     });
     await expected(async () => {
       for (const c of 含む) expect.soft(一覧.some((n) => n.includes(印(c))), `商品一覧の${c}`).toBe(true);
@@ -713,8 +719,10 @@ caseTest("IT-M09-10-040", async ({ page, step, expected }) => {
   await step(1, async () => { top = await 支店Fを開く(page); });
   await step(2, async () => {
     const h = 見出し();
-    for (const [k, v] of Object.entries(h)) 商品[k] = await top.タイルの商品名(top.タイル見出し(v));
-    note(`各タイルの商品: ${Object.entries(商品).map(([k, v]) => `${k}=${v.join("・")}`).join("／")}`);
+    const 全 : Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(h)) { 全[k] = await top.タイルの商品名(top.タイル見出し(v)); 商品[k] = await top.タイルの見えている商品名(top.タイル見出し(v)); }
+    note(`各タイルの画面に見えている商品: ${Object.entries(商品).map(([k, v]) => `${k}=${v.join("・")}`).join("／")}`);
+    note(`（参考）各タイルの画面の外（カルーセルの次の組）も含めた商品の数: ${Object.entries(全).map(([k, v]) => `${k}=${v.length}`).join("／")}`);
   });
   await expected(async () => {
     const だけ = (names: string[], prefix: string) => names.every((n) => 連番(prefix, 4).some((c) => n.includes(印(c))));

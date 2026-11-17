@@ -714,7 +714,11 @@ caseTest("IT-F03-02-074", async ({ page, notes, step, expected }) => {
     await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME);
     await d.閲覧履歴の書き込みを待つ();
   });
-  await step(3, async () => { shown = await d.最近チェックした商品(); note(`最近チェックした商品の欄: ${JSON.stringify(shown)}`); });
+  await step(3, async () => {
+    // 閲覧履歴は画面のJSが cookie に書き、欄はサーバが次の読み込みで描くため、読み込み直してから欄を読む
+    await page.reload({ waitUntil: "load" });
+    shown = await d.最近チェックした商品(); note(`最近チェックした商品の欄（読み込み直した後）: ${JSON.stringify(shown)}`);
+  });
   await expected(async () => {
     expect.soft(shown.length, "最近チェックした商品の欄に商品が表示されている（表示されたうえで数える）").toBeGreaterThan(0);
     expect.soft(shown[0], "閲覧履歴の先頭").toBe(rc(BASE_NAME));
@@ -747,13 +751,17 @@ function 見出しへ移動(a: { リンク: (d: FrontDetail) => Locator; 見出�
       押す前 = await a.見出し(d).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
       note(`最上部で、「${a.名前}」の欄の見出しが表示領域に入っているか: ${押す前}`);
     });
+    let 後 = { scrollY: -1, top: -9999, bottom: -9999, innerHeight: 0 };
     await step(2, async () => {
       await a.リンク(d).click();
       await page.waitForTimeout(800);
+      // 撮る部品が画面を動かして写すと、押した直後の位置が画像に残らないため、位置は数値で読んで注記に出す（画面は動かさない）
+      後 = await a.見出し(d).evaluate((el) => { const r = el.getBoundingClientRect(); return { scrollY: Math.round(window.scrollY), top: Math.round(r.top), bottom: Math.round(r.bottom), innerHeight: window.innerHeight }; });
+      note(`押した直後: 縦のスクロール位置 ${後.scrollY}px・「${a.名前}」の見出しの上端 ${後.top}px・下端 ${後.bottom}px（表示領域の高さ ${後.innerHeight}px）`);
     });
     await expected(async () => {
       expect.soft(押す前, "押す前は見出しが表示領域に入っていない").toBe(false);
-      await expect.soft(a.見出し(d), `「${a.名前}」の欄の見出しが表示領域に入る`).toBeInViewport();
+      expect.soft(後.bottom > 0 && 後.top < 後.innerHeight, `「${a.名前}」の欄の見出しが表示領域に入る（見出しの上端 ${後.top}px・表示領域の高さ ${後.innerHeight}px）`).toBe(true);
     });
   };
 }

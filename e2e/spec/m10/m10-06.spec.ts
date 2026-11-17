@@ -217,6 +217,7 @@ function 納品書のケース(キー: "003" | "004", 言語: "日本語" | "英
     await step(3, async () => { await d.編集を開く(業者名()); });
     await step(4, async () => { await d.国外配送の箱.setChecked(true, { timeout: 30_000 }); await d.登録を押す(); });
     await step(5, async () => { expect.soft(await 保存メッセージ(page), "一覧画面の完了メッセージ").toContain("保存しました"); });
+    note("期待結果（国外配送にしたあとの納品書）の画面は、手順6で開いた納品書の窓の画像（開いた窓を閉じる前に撮ったもの）。窓の本文に注文番号が出ているかを、その窓の文字で確かめた");
     await step(6, async () => { 後 = await 納品書を印刷する(page, 番号, 言語, scene.stepLabel(6, `開いた${言語}の納品書（国外配送にしたあと）`)); });
     await expected(async () => {
       if (言語 === "英語") expect.soft(後.includes(番号), `手順6で開いた英語の納品書に、注文番号 ${番号} の納品書が表示される`).toBe(true);

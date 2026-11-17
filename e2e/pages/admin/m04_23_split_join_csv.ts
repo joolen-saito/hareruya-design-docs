@@ -181,6 +181,15 @@ export class SplitJoinCsvModal {
     for (const name of names) {
       await box.locator(".select2-selection").click();
       const option = this.page.locator(".select2-container--open .select2-results__option").filter({ hasText: exactText(name) });
+      // 2人目以降は、選んだ名前の札が並んだ欄を押しても候補が開かないことがあるので、開いていなければ検索欄に名前を入れて絞り込む
+      if ((await option.count()) === 0) {
+        const search = box.locator(".select2-search__field");
+        if (await search.count()) {
+          await search.first().click();
+          await search.first().fill(name);
+          await this.page.waitForTimeout(500);
+        }
+      }
       await expect(option, `承認通知先（メンバー選択）の候補「${name}」は1件`).toHaveCount(1);
       await option.click();
       await this.page.keyboard.press("Escape");

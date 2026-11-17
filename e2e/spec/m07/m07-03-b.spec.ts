@@ -1108,7 +1108,12 @@ caseTest("IT-M07-03-150", async (ctx) => {
   await ctx.step(6, async () => { await e.買取状況を選ぶ("入庫済み"); });
   await ctx.step(7, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.step(8, async () => { await h.open(); await h.clearConditions(); await 在庫履歴を検索(ctx.page, h, code, shop); });
-  await ctx.step(9, async () => { 後 = ネット買取の行(await h.rows()); });
+  await ctx.step(9, async () => {
+    後 = ネット買取の行(await h.rows());
+    // 一覧は横に長く、仕入単価・原価単価の列は画像の右端に写らないことがあるので、読んだ行の値を注記に出す
+    note(`在庫履歴の「ネット買取」の行（横に長い表の右側の列まで読んだ値）: ${JSON.stringify(後[0] ?? {})}`);
+    note("シードの読み替え（買取情報の申込時買取価格500・査定価格1,100）は、入庫の仕入単価の正本値（1,100）の確かめには使っていない。在庫履歴の「仕入単価」の列の値で確かめた");
+  });
   await ctx.expected(async () => {
     expect.soft(後.length, "登録元「ネット買取」の行の数（加わった1行）").toBe(1);
     const r = 後[0] ?? {};

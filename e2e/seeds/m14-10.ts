@@ -565,7 +565,7 @@ let 先頭のカードセット: string | null = null;
 async function QLのデッキを作る(page: Page, seedId: string, v: { 番: string; 形式: string; 形式英: string; 並び順: string; デッキ検索?: boolean; 開催日: string }, issue: Issue): Promise<{ フォーマットID: string; カードID: string; カード詳細ID: string; デッキID: string }> {
   const q = `M1410QL${v.番}`;
   const fmt = 名(v.形式);
-  const フォーマットID = await フォーマットを作る(page, { 名日: fmt, 名英: 名(v.形式英), 並び順: v.並び順, メタゲーム分析日数: "14", デッキ検索: v.デッキ検索 }, seedId, issue);
+  const フォーマットID = await フォーマットを作る(page, { 名日: fmt, 名英: 名(v.形式英), コード: 名(`QL${v.番}`), 並び順: v.並び順, メタゲーム分析日数: "14", デッキ検索: v.デッキ検索 }, seedId, issue);
   const arch = 名(`${q}-アーキ`);
   await アーキタイプを登録する(page, { 名日: arch, 名英: 名(`${q}-ARCH`), 公開状態: "公開", フォーマット: fmt }, seedId, issue);
   if (!先頭のカードセット) [先頭のカードセット] = await カード登録の選択肢(page, "cardset");
@@ -598,8 +598,8 @@ defineSeed("S-M14-10-QL-NAMEORDER-058", { needs: ["S-M14-10-QL-ADM"] }, async ({
   const issue = (m: string) => reportSeedIssue(id, m);
   await 管理画面(browser, async (page) => {
     const A = 名("改名前フォーマットA-M1410QL001"), B = 名("順序確認フォーマットB-M1410QL001");
-    notes.set("〔フォーマットID-M1410-001A〕", await フォーマットを作る(page, { 名日: A, 名英: 名("RenameBeforeFmtA-M1410QL001"), 並び順: "5301", メタゲーム分析日数: "14" }, id, issue));
-    notes.set("〔フォーマットID-M1410-001B〕", await フォーマットを作る(page, { 名日: B, 名英: 名("OrderFmtB-M1410QL001"), 並び順: "5302", メタゲーム分析日数: "14" }, id, issue));
+    notes.set("〔フォーマットID-M1410-001A〕", await フォーマットを作る(page, { 名日: A, 名英: 名("RenameBeforeFmtA-M1410QL001"), コード: 名("QL001A"), 並び順: "5301", メタゲーム分析日数: "14" }, id, issue));
+    notes.set("〔フォーマットID-M1410-001B〕", await フォーマットを作る(page, { 名日: B, 名英: 名("OrderFmtB-M1410QL001"), コード: 名("QL001B"), 並び順: "5302", メタゲーム分析日数: "14" }, id, issue));
     const [c] = await カードと商品を作る(page, [{
       カード名: "連携カード-M1410QL001", セット名日: "連携セット-M1410QL001", セット名英: "LinkSet-M1410QL001", セット略称: "M1410QL", 特殊タイプ: [],
       商品: { 商品コード: "M1410QL001", 商品名日: "連携カード商品-M1410QL001", 商品名英: "LinkCardProduct-M1410QL001" },

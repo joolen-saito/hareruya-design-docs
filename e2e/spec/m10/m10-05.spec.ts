@@ -10,7 +10,7 @@ import { loginAdmin } from "../../lib/session";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import { CartPage } from "../../pages/front/f04_01_cart";
-import { M1005L_ADMIN, 会員の } from "../../seeds/m10-05";
+import { M1005L_ADMIN, 会員の, 組合せ } from "../../seeds/m10-05";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 送料無料です = "現在送料無料です。";
@@ -87,7 +87,17 @@ function かご(番号: string, 確かめ: 検査) {
   return async ({ page, step, expected }: CaseCtx): Promise<void> => {
     const cart = new CartPage(page);
     let 案内 = ""; let 文 = "";
-    await step(1, async () => { await frontLogin(page, 会員の(番号)); });
+    await step(1, async () => {
+      // 実行直前の店舗基本設定（共有の設定で、ほかの実行で書き換わることがある）を管理画面で読んで控え、シードの値と違えば前提が崩れているので止める
+      await loginAdmin(page, M1005L_ADMIN);
+      const p = new ShopBasicPage(page);
+      await p.open();
+      const 金額 = (await p.値("送料無料条件(金額)")).replace(/,/g, ""), 数量 = (await p.値("送料無料条件(数量)")).replace(/,/g, "");
+      note(`実行直前の店舗基本設定: 送料無料条件(金額)=${金額 || "設定なし"}・送料無料条件(数量)=${数量 || "設定なし"}（シードの値: 金額=${組合せ[番号][0] || "設定なし"}・数量=${組合せ[番号][1] || "設定なし"}）`);
+      if (金額 !== 組合せ[番号][0] || 数量 !== 組合せ[番号][1]) throw new Error(`E2Eの前提: 本店の店舗基本設定の送料無料条件が、シードで書いた値と違う（金額 ${金額 || "なし"}／数量 ${数量 || "なし"}）。共有の設定が書き換わっているので、アプリの合否は判定しない`);
+      await page.context().clearCookies();
+      await frontLogin(page, 会員の(番号));
+    });
     await step(2, async () => {
       // 商品Aを数量4でカートに入れる操作は、同じ内容をシードで先に行ってある。ここではカートに入っている数量を確かめる
       await cart.開く();

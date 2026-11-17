@@ -94,7 +94,7 @@ for (const n of Object.keys(連携の数量)) {
 }
 
 // 組合せ（買い物かご）015〜019
-const 組合せ: Record<string, [string, string]> = { "015": ["", "10"], "016": ["", "3"], "017": ["10000", "10"], "018": ["3000", "10"], "019": ["3000", "3"] };
+export const 組合せ: Record<string, [string, string]> = { "015": ["", "10"], "016": ["", "3"], "017": ["10000", "10"], "018": ["3000", "10"], "019": ["3000", "3"] };
 for (const [n, [金額, 数量]] of Object.entries(組合せ)) {
   const 種類 = { "015": "CBCART-015", "016": "CBCART-016", "017": "CBCART-017", "018": "CBCART-018", "019": "CBCART-019" }[n]!;
   defineSeed(`S-M10-05-${種類}`, async ({ browser, seed, notes }) => {

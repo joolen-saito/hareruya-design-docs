@@ -203,9 +203,10 @@ caseTest("IT-F08-01-008", async ({ page, browser, step, expected }) => {
     const form = p.locator("form#login_otc_buy");
     await form.locator('input[name="login_email"]').fill(メール);
     await form.locator('input[name="login_pass"]').fill(パスワード);
-    await Promise.all([p.waitForLoadState("load"), form.locator('button[type="submit"]').dispatchEvent("click")]);
+    // 送信後の画面（同じログイン画面に戻る）の読み込みが終わるのを待ってから読む（待たないと、移動の最中に読んで中断する）
+    await Promise.all([p.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), form.locator('button[type="submit"]').dispatchEvent("click")]);
     await p.waitForURL(/\/otcbuy\//, { timeout: 60_000 });
-    await p.waitForLoadState("load");
+    await p.locator(".p-hareruya-login__form-error").first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined);
     結果.push({ 場所: new URL(p.url()).pathname, 誤り: ((await p.locator(".p-hareruya-login__form-error").allInnerTexts()).join(" ")).replace(/\s+/g, " ").trim() });
   };
   await step(1, async () => { await 押す(page, "notfound-f0801@example.invalid", "Passw0rd!F0801"); });

@@ -30,6 +30,23 @@ export class 支店トップ {
   async タイルの商品名(タイル: Locator): Promise<string[]> {
     return (await this.タイルの商品(タイル).locator(".p-hareruya-product-card__name-text").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   }
+  /** タイルの商品のうち、画面に見えている（カルーセルの枠からはみ出していない）ものの名前。枠の外にある次の組の商品は数えない */
+  async タイルの見えている商品名(タイル: Locator): Promise<string[]> {
+    return タイル.locator(".p-hareruya-product-carousel__item").evaluateAll((els) => {
+      const clipper = (el: Element): Element | null => {
+        for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === "hidden" || o === "auto" || o === "scroll" || o === "clip") return p; }
+        return null;
+      };
+      return els.filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === "hidden") return false;
+        const c = clipper(el)?.getBoundingClientRect();
+        if (!c) return true;
+        const w = Math.min(r.right, c.right) - Math.max(r.left, c.left);
+        return w >= r.width * 0.5;
+      }).map((el) => (el.querySelector(".p-hareruya-product-card__name-text")?.textContent ?? "").replace(/\s+/g, " ").trim());
+    });
+  }
   もっと見る(タイル: Locator): Locator { return タイル.locator(".p-hareruya-section__more a"); }
 
   /** 画面上部のヘッダー（支店のナビゲーションを含む） */

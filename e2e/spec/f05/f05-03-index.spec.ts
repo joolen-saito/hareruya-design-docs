@@ -209,6 +209,20 @@ caseTest("IT-F05-03-019", async ({ page, step, expected }) => {
   await step(1, async () => {
     await 開く(r, 一覧);
     const link = page.locator(".p-hareruya-product-list__sidebar a").filter({ hasText: new RegExp(`^\\s*${印("F0503色順カテゴリ-019")}\\s*$`) });
+    // カテゴリツリーは親が折りたたまれている（子は親を開くと出る）ので、目的のカテゴリが見えるまで、閉じている親を上から順に開く
+    for (let 回 = 0; 回 < 4 && (await link.count()) === 0; 回++) {
+      const 閉 = page.locator(".p-hareruya-category-sidebar button[aria-expanded='false']");
+      const n = await 閉.count();
+      if (n === 0) break;
+      for (let i = 0; i < n; i++) {
+        const b = 閉.nth(0);
+        if (!(await b.isVisible().catch(() => false))) break;
+        await b.scrollIntoViewIfNeeded().catch(() => undefined);
+        await b.click({ timeout: 10_000 }).catch(() => undefined);
+        await page.waitForTimeout(300);
+        if ((await link.count()) > 0) break;
+      }
+    }
     if ((await link.count()) === 0) throw new Error(`左メニューのカテゴリツリーに「${印("F0503色順カテゴリ-019")}」が無い`);
     await link.first().scrollIntoViewIfNeeded().catch(() => undefined);
     await Promise.all([page.waitForURL((u) => u.pathname.includes("/cate/"), { timeout: 120_000}), link.first().click({ noWaitAfter: true })]);
