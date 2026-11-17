@@ -67,6 +67,7 @@ caseTest("IT-F01-02-004", async ({ page, step, expected }) => {
 
 // 応答の状態（HTTP）を読む確かめの帯に「DB で確認」と出ないよう、支店のURLはケースの外で決める（帯の出どころは、確かめた値を作った式をたどって決まる）
 const 支店URL005 = 支店URL("005");
+const 支店名005 = 支店名("005");
 caseTest("IT-F01-02-005", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
   let status = 0;
@@ -74,7 +75,7 @@ caseTest("IT-F01-02-005", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(status, "支店ECTOPのルートURLの応答").toBe(200);
     expect.soft(await top.支店ECTOPか(), "支店ECTOPの画面").toBe(true);
-    expect.soft(await page.title(), "画面の題名（支店の名前）").toContain(支店名("005"));
+    expect.soft(await page.title(), "画面の題名（支店の名前）").toContain(支店名005);
   });
 });
 

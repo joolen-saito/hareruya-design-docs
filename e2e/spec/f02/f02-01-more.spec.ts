@@ -6,6 +6,10 @@
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
+import { Browser } from "@playwright/test";
+import { SETUP_ADMIN } from "../../config/env";
+import { withAdminSession } from "../../lib/session";
+import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import { MainNavPage } from "../../pages/front/f02_01_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { カートの商品名, 会員, 連携バナー, 連携セット, 連携商品, 試験カテゴリ } from "../../seeds/f02-01-k";
@@ -86,9 +90,25 @@ caseTest("IT-F02-01-025", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F02-01-027", async ({ page, step, expected }) => {
+/**
+ * 前提③「本店の送料無料条件（金額）が10,000円」が、ケースの開始時に成り立っているかを管理画面（基本情報）で読む。
+ * 共有の設定なので、別の実行・戻しで変わっていることがある。10,000円でなければ、アプリの動きを見ずに止める（未判定。不合格にしない）
+ */
+async function 送料無料条件が10000円か確かめる(browser: Browser): Promise<void> {
+  const 値 = await withAdminSession(browser, SETUP_ADMIN, async (p) => {
+    p.setDefaultTimeout(60_000);
+    const shop = new ShopBasicPage(p);
+    await shop.open();
+    return shop.値("送料無料条件(金額)");
+  });
+  note(`開始時の本店の送料無料条件（金額）は「${値}」円（管理画面の基本情報で読んだ）`);
+  if (Number(値.replace(/[,，\s]/g, "")) !== 10000) throw new Error(`E2Eの止め: 前提の本店の送料無料条件（金額）10,000円が成り立っていない（いま「${値}」円。共有の設定が別の値に変わっている）。共有の設定を直してから流し直す`);
+}
+
+caseTest("IT-F02-01-027", async ({ page, browser, step, expected }) => {
   const n = new MainNavPage(page);
   note("送料無料条件（金額）は共有の設定。シード（S-F02-01-SHOP-CONFIG）がシード表どおり10,000円にした（いまの値が10,000円ならそのまま、違えば元の値を控えて10,000円にし、ケースの終わりに元の値へ戻す。どちらだったかはシードの注記に出る）");
+  await 送料無料条件が10000円か確かめる(browser);
   await ログインしておく(page, "027");
   let 文 = "";
   await step(1, async () => { await n.ECTOPを開く("ja"); });
@@ -102,9 +122,10 @@ caseTest("IT-F02-01-027", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F02-01-028", async ({ page, step, expected }) => {
+caseTest("IT-F02-01-028", async ({ page, browser, step, expected }) => {
   const n = new MainNavPage(page);
   note("送料無料条件（金額）は共有の設定。シード（S-F02-01-SHOP-CONFIG）がシード表どおり10,000円にした（いまの値が10,000円ならそのまま、違えば元の値を控えて10,000円にし、ケースの終わりに元の値へ戻す。どちらだったかはシードの注記に出る）");
+  await 送料無料条件が10000円か確かめる(browser);
   await ログインしておく(page, "028");
   let 一覧が出た = false;
   await step(1, async () => { await n.ECTOPを開く("ja"); });

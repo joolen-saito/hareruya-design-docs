@@ -1061,7 +1061,7 @@ caseTest("IT-F03-07-052", async ({ page, step, expected }) => {
 
 // ---- 004 本店と支店での表示 ----
 
-caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected, capture }) => {
   const a = memberOf("f0307-a-004");
   const 商品ID = notes.get("〔商品ID-F0307-004〕");
   const 規格ID = notes.get("〔商品規格ID-F0307-004〕");
@@ -1078,9 +1078,12 @@ caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected }) => {
     await s.一覧を開く(name);
     await s.一覧のカード(name).first().waitFor({ state: "visible", timeout: 60_000 }).catch(() => note(`${店}の商品一覧に「${name}」のカードが60秒たっても出なかった`));
     r.一覧 = await s.一覧を読む(name);
+    await capture(`${店}の商品一覧（店舗表示確認商品の通知ボタン ${r.一覧.通知ボタン}）`);
     r.詳細 = await s.詳細を開いて読む(商品ID, name);
     r.規格の通知ボタン = await s.規格の通知ボタン(規格ID).count();
+    await capture(`${店}の商品詳細（通知ボタン ${r.詳細.通知ボタン}）`);
     r.入荷待ち = await s.入荷待ち商品を開いて読む();
+    await capture(`${店}のマイページ＞入荷待ち商品（商品 ${r.入荷待ち.商品名.length} 件・通知ボタン ${r.入荷待ち.通知ボタン}）`);
     note(`${店}: 商品一覧のカード ${r.一覧.商品カード}・通知ボタン ${r.一覧.通知ボタン}／商品詳細の応答 ${r.詳細.応答}・通知ボタン ${r.詳細.通知ボタン}／入荷待ち商品（${r.入荷待ち.メニューから開いた ? "マイページのメニューから" : "メニューが無くアドレスで"}開いた。応答 ${r.入荷待ち.応答}・${r.入荷待ち.アドレス}）の商品 ${r.入荷待ち.商品名.length} 件・通知ボタン ${r.入荷待ち.通知ボタン}`);
   };
   // 前提: 店舗表示確認商品が本店と支店の両方の商品一覧に出ていること（支店で「通知ボタンが表示されない」を見る前提）
