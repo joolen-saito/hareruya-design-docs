@@ -4,7 +4,8 @@
  * 作るのは、画面だけで準備できるケース（017・020・023・026・031・036・037・055・012・016）が使うシードだけ。
  * - S-M04-17-ADM: 試験管理者。デフォルト検索表示店舗は「本店」。
  *   「本店」は S-M04-17-MASTER が店舗登録画面で登録する店舗で、ADM の作り方には店舗の用意が書かれていない。
- *   デフォルト検索表示店舗に選ぶには店舗が要るので、S-M04-17-MASTER と同じ操作（店舗登録。登録済みならそのまま使う）で「本店」を用意してから登録する。
+ *   試験店舗の使い回し（2026-11-13 依頼者決定。pages/admin/reuse_store.ts）で店舗は作らず、正本の「本店」は「試験支店」で読み替える
+ *   （前に名前「本店」で探して使っていた店舗は M04-24 が作ったもので、片付ける一覧に入った）。
  *   S-M04-17-MASTER そのもの（A店舗・支店A・スマレジ実店舗・カテゴリ・カードセット・所属・メンバー）は作らない。
  * - 商品・在庫変動履歴のシード: グッズ商品CSV登録で商品を作り、在庫検索一覧から在庫編集で入庫を登録し、
  *   登録したメンバーとは別の、承認権限のあるメンバーが在庫編集承認一覧で承認する。
@@ -14,6 +15,7 @@
  */
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
+import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember, MemberInput } from "../pages/admin/member";
@@ -22,17 +24,17 @@ import {
   approveRows, changeClassPrices, expectNoProductCodes, GoodsLine, pendingApprovalRows, PendingRow,
   readSupplyGoodsCategoryId, registerStockIn, uploadGoodsLines,
 } from "../pages/admin/m04_17_seed_ops";
-import { ensureTenant, TenantInput } from "../pages/admin/tenant";
+import { 試験支店, 試験支店の店舗ID, 店名の読み替え } from "../pages/admin/reuse_store";
+import { 在庫変動履歴の登録日時を書き足す } from "../db/m04_17_x";
 
-export const M0417_ADMIN: Account = { loginId: "m0417_admin", password: "Passw0rd!M0417" };
-const ADMIN_NAME = "M04-17試験管理者";
-const APPROVER: Account = { loginId: "m0417_approver", password: "Passw0rd!M0417R" };
-const APPROVER_NAME = "M04-17試験承認者";
-/** 正本の「本店」。店舗登録画面で登録する店舗の名前 */
-export const MAIN_SHOP = "本店";
-const MAIN_SHOP_INPUT: TenantInput = {
-  店名: MAIN_SHOP, 店名カナ: "ホンテン", 店名英語: "Main Store", 支店URL: "m0417honten", 店名略称3文字: "HNT", ショップ名略称: MAIN_SHOP,
-};
+// 2026-11-13 試験店舗の使い回しで所属の店舗が試験支店に変わったので、前の試験管理者（M04-24 の「本店」の所属）とは別の決まった名前で作る
+export const M0417_ADMIN: Account = { loginId: rcFixed("m0417_admin").toLowerCase(), password: "Passw0rd!M0417" };
+const ADMIN_NAME = rcFixed("M04-17試験管理者");
+const APPROVER: Account = { loginId: rcFixed("m0417_approver").toLowerCase(), password: "Passw0rd!M0417R" };
+const APPROVER_NAME = rcFixed("M04-17試験承認者");
+/** 正本の「本店」（店舗登録画面で登録する店舗）。試験店舗の使い回しで「試験支店」に読み替える */
+export const 正本のMAIN_SHOP = "本店";
+export const MAIN_SHOP: string = 試験支店.店名;
 const STOCK_IN_REASON = "M0417試験入庫";
 
 /** 本店に所属し、本店を編集でき、デフォルト検索表示店舗が本店のシステム管理者（在庫編集・在庫編集承認ができる） */
@@ -44,8 +46,9 @@ const mainShopMember = (名前: string, account: Account, メールアドレス:
 defineSeed("S-M04-17-ADM", async ({ browser, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    await ensureTenant(page, MAIN_SHOP_INPUT, issue);
-    await ensureMember(page, mainShopMember(ADMIN_NAME, M0417_ADMIN, "m0417_admin@example.test"));
+    試験支店の店舗ID();
+    issue(店名の読み替え(正本のMAIN_SHOP, MAIN_SHOP));
+    await ensureMember(page, mainShopMember(ADMIN_NAME, M0417_ADMIN, `${M0417_ADMIN.loginId}@example.test`));
   });
   // ログインでき、在庫履歴検索一覧の店舗の初期値がデフォルト検索表示店舗の「本店」であること
   await withAdminSession(browser, M0417_ADMIN, async (page) => {
@@ -59,11 +62,18 @@ defineSeed("S-M04-17-ADM", async ({ browser, seed }) => {
 let approverReady = false;
 async function ensureApprover(browser: Browser): Promise<void> {
   if (approverReady) return;
-  await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMember(page, mainShopMember(APPROVER_NAME, APPROVER, "m0417_approver@example.test")));
+  await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMember(page, mainShopMember(APPROVER_NAME, APPROVER, `${APPROVER.loginId}@example.test`)));
   approverReady = true;
 }
 
 /** 在庫編集の1件。承認する が false の行は承認・却下をしない（入庫承認待ちのまま） */
+/**
+ * 商品コードに付ける実行ごとの印（案A。2026-10-28 依頼者決定）。固定の商品コードで作ると、前の実行の商品が残って「前の実行から残っている」で止まる
+ * （共有の開発環境では、残った商品を消せない）。検索語（キーワード）の前方一致が前の実行の商品に当たらないよう「検索語＋印＋枝番」の形にする。
+ * ケースは商品コードの書式・文字数・重複を確かめない。商品名は変えない（変えるのはコードが商品名を兼ねるものだけ）。
+ */
+export const mk = (検索語: string, 枝番 = ""): string => `${rc(検索語)}${枝番}`;
+
 type StockIn = { 商品コード: string; 在庫変動理由?: string; 在庫増減数?: string; 承認する: boolean };
 
 const goods = (商品コード: string, 商品名: string, 価格 = "100", 買取価格 = "10"): GoodsLine =>
@@ -128,39 +138,52 @@ function expectOneNewRow(fresh: PendingRow[], what: string, quantity: string): P
 
 // ---- 1商品の形 ----
 
-defineHistorySeed("S-M04-17-MODE-020", [goods("STOCK-001-020", "STOCK-001-020")], [approved("STOCK-001-020")]);
-defineHistorySeed("S-M04-17-BASE-023", [goods("BASE-001-023", "BASE-001-023")], [approved("BASE-001-023")]);
-defineHistorySeed("S-M04-17-PENDING-031", [goods("PENDING-M0417-031", "PENDING-M0417-031")], [pending("PENDING-M0417-031")]);
-defineHistorySeed("S-M04-17-BASE-037", [goods("BASE-001-037", "BASE-001-037")], [approved("BASE-001-037")]);
+defineHistorySeed("S-M04-17-MODE-020", [goods(mk("STOCK-001-020"), mk("STOCK-001-020"))], [approved(mk("STOCK-001-020"))]);
+defineHistorySeed("S-M04-17-BASE-023", [goods(mk("BASE-001-023"), mk("BASE-001-023"))], [approved(mk("BASE-001-023"))]);
+defineHistorySeed("S-M04-17-PENDING-031", [goods(mk("PENDING-M0417-031"), mk("PENDING-M0417-031"))], [pending(mk("PENDING-M0417-031"))]);
+defineHistorySeed("S-M04-17-BASE-037", [goods(mk("BASE-001-037"), mk("BASE-001-037"))], [approved(mk("BASE-001-037"))]);
 
 // 承認のあと、商品規格登録編集画面で基準価格と販売価格を1200に変える（履歴作成時の販売価格は1000のまま残る）
-defineHistorySeed("S-M04-17-BASE-026", [goods("BASE-001-026", "BASE-001-026", "1000")], [approved("BASE-001-026")],
-  (adm, issue) => changeClassPrices(adm, { 商品コード: "BASE-001-026", 商品名: "BASE-001-026", 価格: "1200", onIssue: issue }));
+defineHistorySeed("S-M04-17-BASE-026", [goods(mk("BASE-001-026"), mk("BASE-001-026"), "1000")], [approved(mk("BASE-001-026"))],
+  (adm, issue) => changeClassPrices(adm, { 商品コード: mk("BASE-001-026"), 商品名: mk("BASE-001-026"), 価格: "1200", onIssue: issue }));
 
 // ---- 複数の商品の形 ----
 
 // 承認済み（N）と入庫承認待ち（P）。N だけを承認する
 defineHistorySeed("S-M04-17-MIX-055",
-  [goods("MIX-M0417-055-N", "MIX-M0417-055-N"), goods("MIX-M0417-055-P", "MIX-M0417-055-P")],
-  [approved("MIX-M0417-055-N"), pending("MIX-M0417-055-P")]);
+  [goods(mk("MIX-M0417-055", "-N"), mk("MIX-M0417-055", "-N")), goods(mk("MIX-M0417-055", "-P"), mk("MIX-M0417-055", "-P"))],
+  [approved(mk("MIX-M0417-055", "-N")), pending(mk("MIX-M0417-055", "-P"))]);
 
 // 変更時販売価格 500・1000・2000・0（0 の商品は基準価格・販売価格・買取価格とも0）
 defineHistorySeed("S-M04-17-RANGE-012", [
-  goods("RANGE-M0417-012-01", "RANGE-01-012", "500"),
-  goods("RANGE-M0417-012-02", "RANGE-02-012", "1000"),
-  goods("RANGE-M0417-012-03", "RANGE-03-012", "2000"),
-  goods("RANGE-M0417-012-NULL", "RANGE-NULL-012", "0", "0"),
-], ["RANGE-M0417-012-01", "RANGE-M0417-012-02", "RANGE-M0417-012-03", "RANGE-M0417-012-NULL"].map((c) => approved(c)));
+  goods(mk("RANGE-M0417-012", "-01"), "RANGE-01-012", "500"),
+  goods(mk("RANGE-M0417-012", "-02"), "RANGE-02-012", "1000"),
+  goods(mk("RANGE-M0417-012", "-03"), "RANGE-03-012", "2000"),
+  goods(mk("RANGE-M0417-012", "-NULL"), "RANGE-NULL-012", "0", "0"),
+], [mk("RANGE-M0417-012", "-01"), mk("RANGE-M0417-012", "-02"), mk("RANGE-M0417-012", "-03"), mk("RANGE-M0417-012", "-NULL")].map((c) => approved(c)));
 
 // 在庫変動理由に「境界理由」を含むのは 01・02 だけ
 defineHistorySeed("S-M04-17-RANGE-016", [
-  goods("RANGE-M0417-016-01", "RANGE-01-016"),
-  goods("RANGE-M0417-016-02", "RANGE-02-016"),
-  goods("RANGE-M0417-016-03", "RANGE-03-016"),
-  goods("RANGE-M0417-016-NULL", "RANGE-NULL-016"),
+  goods(mk("RANGE-M0417-016", "-01"), "RANGE-01-016"),
+  goods(mk("RANGE-M0417-016", "-02"), "RANGE-02-016"),
+  goods(mk("RANGE-M0417-016", "-03"), "RANGE-03-016"),
+  goods(mk("RANGE-M0417-016", "-NULL"), "RANGE-NULL-016"),
 ], [
-  approved("RANGE-M0417-016-01", "境界理由 01"),
-  approved("RANGE-M0417-016-02", "02 境界理由"),
-  approved("RANGE-M0417-016-03"),
-  approved("RANGE-M0417-016-NULL"),
+  approved(mk("RANGE-M0417-016", "-01"), "境界理由 01"),
+  approved(mk("RANGE-M0417-016", "-02"), "02 境界理由"),
+  approved(mk("RANGE-M0417-016", "-03")),
+  approved(mk("RANGE-M0417-016", "-NULL")),
 ]);
+
+// 登録日時 2026/08/01 00:00・08/15 12:00・08/31 23:59・07/01 00:00（2026-11-14 追加）。登録日時は画面で指定できないので、
+// 承認のあと、E2E が作ったこの商品の在庫変動履歴の登録日時だけを DB で書き換える（lib/db_write.ts。依頼者決定 2026-11-10）
+const RANGE_009: [string, string, string][] = [["-01", "RANGE-01-009", "2026-08-01 00:00:00+09"], ["-02", "RANGE-02-009", "2026-08-15 12:00:00+09"],
+  ["-03", "RANGE-03-009", "2026-08-31 23:59:00+09"], ["-NULL", "RANGE-NULL-009", "2026-07-01 00:00:00+09"]];
+defineHistorySeed("S-M04-17-RANGE-009", RANGE_009.map(([s, name]) => goods(mk("RANGE-M0417-009", s), name)),
+  RANGE_009.map(([s]) => approved(mk("RANGE-M0417-009", s))),
+  async (_adm, issue) => {
+    for (const [s, name, at] of RANGE_009) {
+      const n = 在庫変動履歴の登録日時を書き足す("S-M04-17-RANGE-009", mk("RANGE-M0417-009", s), at);
+      issue(`${name}: 在庫変動履歴（${n} 件）の登録日時を ${at.replace("+09", "")} に DB で書き換えた（E2E が作ったこの商品の在庫変動履歴だけ。画面で指定できない）`);
+    }
+  });

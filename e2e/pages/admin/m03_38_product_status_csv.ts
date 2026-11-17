@@ -128,8 +128,8 @@ export class ProductCsvUploadScreen {
     ]);
     let confirmed = false;
     if (outcome === "modal") {
-      // 開発環境の商品公開CSVの確認モーダルは「キャンセル」「確認」の2つ（2026-11-13 の IT-F01-02-011 などの失敗時の画面）。「確認」も確定として押す
-      const ok = modal.getByRole("button", { name: /^(OK|はい|確認|アップロード|登録|確定)$/ });
+      // 新アプリは 2026-11-11 から、確定のボタンの名前が「確認」（#product-status-csv-upload-confirm・csv_product_status.twig 49行・7197222c86）
+      const ok = modal.getByRole("button", { name: /^(OK|はい|アップロード|登録|確定|確認)$/ });
       await expect(ok, "確認モーダルの確定ボタン").toHaveCount(1);
       await ok.click();
       confirmed = true;
@@ -251,7 +251,7 @@ export type PublishState = { 商品公開ステータス: "公開" | "非公開"
 export async function savePublishState(page: Page, 商品ID: string, v: PublishState, onIssue: (m: string) => void): Promise<void> {
   const link = page.locator(`tr#ex-product-${商品ID} td:nth-child(3) a`);
   await expect(link, `商品マスター(検索結果)の商品ID ${商品ID} の商品名のリンク`).toHaveCount(1);
-  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${商品ID}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${商品ID}/edit`)), link.click()]);
   await page.waitForLoadState("load");
   const form = page.locator("form#form1");
   await expect(form, `商品ID ${商品ID} の商品登録編集画面`).toBeVisible();
@@ -273,7 +273,7 @@ export async function savePublishState(page: Page, 商品ID: string, v: PublishS
   await expect(form.locator('input[type="radio"][name="admin_product[RegionRestriction]"]:checked'), "地域別販売制限が選ばれている").toHaveCount(1);
   const save = form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ });
   await expect(save, "「商品を登録」ボタン").toHaveCount(1);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), save.click({ noWaitAfter: true })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), save.click()]);
   for (const w of await expectSaved(page, `商品ID ${商品ID} の「商品を登録」`)) onIssue(w);
   await expect(await readPublishState(page, 商品ID), `商品ID ${商品ID} の保存後の公開状態`).toEqual(v);
 }

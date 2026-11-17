@@ -64,13 +64,20 @@ export function 在庫の最新の承認ID(在庫ID: string): string | null {
   return r ? String(r.approval_id) : null;
 }
 
-/** 在庫の在庫変動履歴のうち、仕入総価格・原価単価の前後・履歴登録元の番号（新しい順） */
+/**
+ * 在庫の在庫変動履歴のうち、仕入総価格・原価単価の前後・履歴登録元の番号（新しい順）。
+ * 履歴に仕入総価格の列は無い（履歴の buy_price は「変更時買取価格」で、商品規格の買取価格が入る）。仕入総価格は総原価増減数と同じ値
+ * （Backlog 3614 で決着）なので、変更後総原価 − 変更前総原価で読む（M05-11 の spec と同じ。2026-11-16 起票の担当の指摘）
+ */
 export function 在庫の変動履歴の金額(在庫ID: string): { 仕入総価格: number | null; 変更前原価単価: number | null; 変更後原価単価: number | null; 履歴登録元ID: string | null }[] {
   const n = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
   return query(
-    `select h.buy_price, h.unit_cost_price_before, h.unit_cost_price_after, h.history_source_id from dtb_stock_history h where h.product_stock_id = $1 order by h.id desc`,
+    `select h.total_cost_price_before, h.total_cost_price_after, h.unit_cost_price_before, h.unit_cost_price_after, h.history_source_id from dtb_stock_history h where h.product_stock_id = $1 order by h.id desc`,
     [在庫ID],
-  ).map((r) => ({ 仕入総価格: n(r.buy_price), 変更前原価単価: n(r.unit_cost_price_before), 変更後原価単価: n(r.unit_cost_price_after), 履歴登録元ID: r.history_source_id === null ? null : String(r.history_source_id) }));
+  ).map((r) => {
+    const 前 = n(r.total_cost_price_before), 後 = n(r.total_cost_price_after);
+    return { 仕入総価格: 前 === null || 後 === null ? null : 後 - 前, 変更前原価単価: n(r.unit_cost_price_before), 変更後原価単価: n(r.unit_cost_price_after), 履歴登録元ID: r.history_source_id === null ? null : String(r.history_source_id) };
+  });
 }
 
 /** 名前がちょうど一致する店舗の番号（開いているもの） */
@@ -89,4 +96,27 @@ export function 商品の無いカード詳細(foil: 1 | 2): { カード詳細ID
   )[0];
   if (!r) throw new Error(`商品の付いていない、Foil が「${foil === 1 ? "通常" : "特殊"}」のカード詳細が開発環境に無い（カードのマスタは新しく作らない）`);
   return { カード詳細ID: String(r.id), カード名: String(r.name_jp) };
+}
+
+/**
+ * 元から開発環境にある、商品の無いカード詳細（上の関数の別版）。同じ名前・同じカードセットのカード詳細が多すぎて、カード検索の結果の
+ * 10ページ（100件）に出てこない名前（基本土地の「森」など千件を超える）を避け、名前とカードセットで絞った件数が 60 件以下のものを選ぶ。
+ * ほかの方の試験が作ったカード（2026-11-01 以降に作られたもの）は使わない。無ければ null（呼び出し側が印つきの試験用カードを作る）。
+ * カードのマスタは書き換えない（2026-11-16 依頼者指示）。
+ */
+export function 元からある商品の無いカード詳細(foil: 1 | 2): { カード詳細ID: string; カード名: string; カードセットID: string | null } | null {
+  const r = query(
+    `select * from (
+       select d.id, c.name_jp, d.cardset_id,
+              (select count(*) from mtb_card_detail d2 join mtb_card c2 on c2.id = d2.card_id
+                where c2.name_jp like '%' || c.name_jp || '%' and (d.cardset_id is null or d2.cardset_id = d.cardset_id)) as hits
+         from mtb_card_detail d join mtb_card c on c.id = d.card_id
+        where d.foil_flg = $1 and coalesce(c.name_jp, '') <> '' and d.create_date < '2026-11-01'
+          and not exists (select 1 from dtb_product p where p.card_detail_id = d.id)
+        order by d.id desc limit 400) x
+      where hits <= 60 limit 1`,
+    [foil],
+  )[0];
+  if (!r) return null;
+  return { カード詳細ID: String(r.id), カード名: String(r.name_jp), カードセットID: r.cardset_id === null ? null : String(r.cardset_id) };
 }

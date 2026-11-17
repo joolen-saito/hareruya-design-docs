@@ -2,6 +2,8 @@
 import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
+import { 規格のある商品ID } from "../../db/product_pick";
+import { available as dbAvailable } from "../../lib/db";
 
 type ReplaceClassValues = {
   productId: string;
@@ -35,30 +37,27 @@ export async function openClassListFromProductEdit(page: Page, productId: string
  * 規格は保存しない。
  */
 export async function readLanguageChoicesFromClassForm(page: Page): Promise<{ id: string; label: string }[]> {
-  // 開発環境は商品が多く、条件なしの検索は1分を超えて返らない（2026-11-12 の事前準備の時間切れ）。
-  // そこで、番号の小さい既存の商品の規格一覧を、商品IDを指定して直接開く（商品IDの検索は完全一致で速い）。見つからなければ、条件なしの検索で探す。
-  const newLink = page.locator('#ex-product_class-header a[href$="/new"]');
-  let opened = false;
-  for (const id of ["1", "2", "3", "4", "5", "10", "100", "1000"]) {
-    const res = await page.goto(adminUrl(`/product/product/class/${id}`), { timeout: 60_000 }).catch(() => null);
-    if (!res || !res.ok() || !new URL(page.url()).pathname.endsWith(`/product/product/class/${id}`)) continue;
-    if ((await newLink.count()) === 0) continue;
-    opened = true;
-    break;
-  }
-  if (!opened) {
+  // 開く既存の商品は DB の参照で選び、商品登録編集画面を直接開く（2026-11-11〜）。
+  // 開発環境の商品は約5万6千件あり、条件なしの検索の結果が10秒以内に出ず、M03-30 の35件がここで止まった。DB を使えない環境では、これまでどおり検索で選ぶ
+  const picked = dbAvailable ? 規格のある商品ID() : "";
+  let productId: string;
+  if (picked) {
+    productId = picked;
+    const res = await page.goto(adminUrl(`/product/product/${productId}/edit`), { timeout: 120_000 });
+    if (!res || !res.ok()) throw new Error(`言語の番号を読むための既存の商品（商品ID ${productId}）の商品登録編集画面を開けない（応答 ${res?.status() ?? "なし"}）`);
+  } else {
     await page.goto(adminUrl("/product"));
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }),
-      page.locator("form#search_form .admin-product-search-submit").click({ noWaitAfter: true }),
+      page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+      page.locator("form#search_form .admin-product-search-submit").click(),
     ]);
     const first = page.locator('tr[id^="ex-product-"]').first();
     await expect(first, "言語の番号を読むための既存の商品が一覧にある").toBeVisible();
-    const productId = (await first.locator("td:nth-child(2)").innerText()).trim();
+    productId = (await first.locator("td:nth-child(2)").innerText()).trim();
     await first.locator("td:nth-child(3) a").click();
-    await openClassListFromProductEdit(page, productId);
   }
-  await newLink.click();
+  await openClassListFromProductEdit(page, productId);
+  await page.locator('#ex-product_class-header a[href$="/new"]').click();
   const language = page.locator("form#form #admin_product_class_Language");
   await expect(language, "商品規格の登録画面の言語欄").toBeVisible();
   return language.locator("option").evaluateAll((nodes) => nodes

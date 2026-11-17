@@ -18,60 +18,59 @@ export async function hideDebugToolbar(context: BrowserContext): Promise<void> {
 }
 
 /**
- * ログインのあとに開くダッシュボードは、画面を出したあとに売上の集計（アドレスの末尾 /sale_chart）を裏で読みに行く。
- * その応答が返る前に次の画面へ移ると、裏の要求が「次の画面が発行した送信用のトークン（CSRF）」の入る前のセッションを書き戻し、
- * 次の画面の登録・検索の送信が、エラーの表示なしに同じ画面へ戻る（応答 200）。アプリのセッションの置き場（Redis）は要求ごとの排他をしない。
- * 2026-11-12 の調べ（開発環境の事前準備で止まった未判定596件の trace）: 最後のブラウザでこの裏の要求が中断されていた回の多く（約190件）で、
- * その直後の最初の登録・検索の送信が 200 で同じ画面に戻っていた。裏の要求が終わってから進んだブラウザでは、最初の登録の送信は266件中253件が成功（302）し、中断されたブラウザでは158件中109件が200で戻っていた。
- * そこで、ダッシュボードに着いたら、裏の要求が終わるまで待ってから次へ進む（来なければ15秒で先へ進む）。
+ * ログインの送信のあと、アプリはダッシュボードへ移す。ダッシュボードは売上の集計などの重い処理をし、共有の開発環境では
+ * 30秒以上返らないことがある（2026-11-12。ほかの管理画面は1秒以内）。テストはログインのたびにダッシュボードを開いていて、
+ * それ自体が環境の負荷になりうる。そこでログインの間だけ、ダッシュボードへの移動をブラウザの中で新着情報管理の一覧へ差し替え、
+ * サーバーにダッシュボードを要求しない（ログイン後にダッシュボードの中身を確かめるテストは無い）。
+ * E2E_LOGIN_SKIP_DASHBOARD=0 で、ダッシュボードへ移る元の動きに戻す。
  */
-function dashboardBackgroundDone(page: Page): Promise<unknown> {
-  return page
-    .waitForResponse((r) => new URL(r.url()).pathname.endsWith("/sale_chart"), { timeout: 15_000 })
-    .then((r) => r.finished())
-    .catch(() => null);
-}
-
-/**
- * 管理画面のログイン画面を開き、ログインIDの欄が出るまで待つ。
- * 2026-11-13 10:15 ごろ、開発環境の GET /admin/login が「応答 200・本文 0 バイト」の白い画面を返し、
- * ログインIDの欄を30分待ち続けてテストの時間切れになった（M08-01-017・F05-04-013）。
- * 欄が60秒で出なければ開き直し（最大3回、間に15秒）、それでも出なければ環境の問題として止める。
- */
-async function ログイン画面を開く(page: Page): Promise<void> {
-  const 欄 = page.locator("#login_id");
-  let 最後 = "";
-  for (let k = 0; k < 4; k++) {
-    if (k > 0) await page.waitForTimeout(15_000);
-    const res = await page.goto(adminUrl("/login"), { timeout: 120_000 }).catch((e: Error) => { 最後 = e.message.split("\n")[0]; return null; });
-    if (res) 最後 = `応答 ${res.status()}`;
-    if (await 欄.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false)) return;
-  }
-  throw new Error(`管理画面のログイン画面にログインIDの欄が出ない（4回開いた。最後は ${最後}）。開発環境の応答の問題で、手順の前で止めた`);
-}
+const skipDashboard = process.env.E2E_LOGIN_SKIP_DASHBOARD !== "0";
+const isLoginPost = (u: URL): boolean => u.toString().split("?")[0] === adminUrl("/login");
+const isDashboardUrl = (loc: string): boolean => {
+  const url = new URL(loc, adminUrl("/login"));
+  const base = new URL(adminUrl(""));
+  return url.host === base.host && url.pathname.replace(/\/+$/, "") === base.pathname.replace(/\/+$/, "");
+};
 
 export async function loginAdmin(page: Page, account: Account): Promise<void> {
-  await ログイン画面を開く(page);
-  await page.locator("#login_id").fill(account.loginId);
-  await page.locator("#password").fill(account.password);
-  const background = dashboardBackgroundDone(page);
-  let [res] = await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    page.getByRole("button", { name: "ログイン" }).click(),
-  ]);
-  const why = `管理画面にログインできない（${account.loginId}）`;
-  // ログインの送信（302）は通ったのに、移った先のダッシュボード（/admin/）だけが一時的に 500 を返すことがある
-  // （2026-11-12 18:25 ごろ M10-04・M09-07 など約20件）。ダッシュボードを最大3回開き直す
-  for (let k = 0; k < 3 && (res?.status() ?? 0) >= 500 && new RegExp(`/${ADMIN_ROUTE}/?$`).test(new URL(page.url()).pathname); k++) {
-    await page.waitForTimeout(5_000);
-    res = await page.goto(adminUrl("/"), { waitUntil: "domcontentloaded", timeout: 120_000 });
+  await page.goto(adminUrl("/login"));
+  // 待ち時間を付ける（付けないと、入力欄の無い画面でテスト全体の時間切れ＝30分まで待つ。2026-11-13 M03-13 の 051）
+  await page.locator("#login_id").fill(account.loginId, { timeout: 60_000 });
+  await page.locator("#password").fill(account.password, { timeout: 60_000 });
+  // ログインの送信の応答（ダッシュボードへの転送）を受け取り、転送先だけを新着情報管理の一覧に書き換えて返す（Cookie などの見出しはそのまま）。
+  // ブラウザが自動でたどる転送の先は差し替えられないので、送信の応答の側で書き換える
+  const toNews = async (route: import("@playwright/test").Route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const res = await route.fetch({ maxRedirects: 0 });
+    const headers = res.headers();
+    if (res.status() >= 300 && res.status() < 400 && headers.location && isDashboardUrl(headers.location)) {
+      return route.fulfill({ response: res, headers: { ...headers, location: adminUrl("/content/news") } });
+    }
+    return route.fulfill({ response: res });
+  };
+  if (skipDashboard) await page.route(isLoginPost, toNews);
+  try {
+    const [res] = await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+      page.getByRole("button", { name: "ログイン" }).click(),
+    ]);
+    const why = `管理画面にログインできない（${account.loginId}）`;
+    let status = res?.status() ?? 0;
+    // 新着情報管理の一覧を開く権限の無い管理者（権限を絞った試験管理者など）は、その画面にログイン後の表示が出ない。
+    // そのときは、アプリのもとの行き先（ダッシュボード）を開き直す（2026-11-13 M04-31 の 031）
+    const onNews = new URL(page.url()).pathname.endsWith("/content/news");
+    const header = async () => (await page.locator("header, nav").first().innerText({ timeout: 15_000 }).catch(() => ""));
+    if (skipDashboard && onNews && (status >= 400 || !(await header()).includes("様"))) {
+      const again = await page.goto(adminUrl("/"), { waitUntil: "domcontentloaded", timeout: 120_000 });
+      status = again?.status() ?? 0;
+    }
+    expect(status, `${why}: 応答が異常`).toBeLessThan(400);
+    await expect(page, why).not.toHaveURL(/\/login/);
+    // ログイン後の画面だけにある表示（画面上部の「○○ 様」）
+    await expect(page.locator("header, nav").first(), why).toContainText("様");
+  } finally {
+    if (skipDashboard) await page.unroute(isLoginPost, toNews).catch(() => undefined);
   }
-  expect(res?.status() ?? 0, `${why}: 応答が異常`).toBeLessThan(400);
-  await expect(page, why).not.toHaveURL(/\/login/);
-  // ログイン後の画面だけにある表示（画面上部の「○○ 様」）
-  await expect(page.locator("header, nav").first(), why).toContainText("様");
-  // ダッシュボードに着いたときだけ、裏の売上の集計が終わるのを待つ（上の説明）
-  if (new RegExp(`/${ADMIN_ROUTE}/?$`).test(new URL(page.url()).pathname)) await background;
 }
 
 /**
@@ -103,7 +102,8 @@ export async function withAdminSession<T>(testBrowser: Browser, account: Account
     if (saved) {
       const res = await page.goto(adminUrl("/content/news"), { timeout: 60_000 }).catch(() => null);
       loggedIn = !!res && res.ok() && !/\/login/.test(new URL(page.url()).pathname)
-        && (await page.locator("header, nav").first().innerText().catch(() => "")).includes("様");
+        // 待ち時間を付ける（画面上部の無い画面でテスト全体の時間切れまで待っていた。2026-11-13 M03-13 の 021）。読めなければログインし直す
+        && (await page.locator("header, nav").first().innerText({ timeout: 15_000 }).catch(() => "")).includes("様");
     }
     if (!loggedIn) {
       if (saved) await context.clearCookies();

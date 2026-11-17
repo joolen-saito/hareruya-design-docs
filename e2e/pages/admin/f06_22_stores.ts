@@ -8,7 +8,7 @@ import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { query } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
-import { findTenantId } from "./tenant";
+import { findTenantId } from "./tenant_k";
 import { guardStoreCreate } from "./store_once";
 
 export type 店舗の定め = { 店名: string; 店名英語: string; 公開: boolean; 営業中: boolean; 表示順: string; 受付アドレス: string; 店名略称3文字: string; 支店URL: string };

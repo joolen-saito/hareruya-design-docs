@@ -51,6 +51,12 @@ export function 商品規格ID(商品コード: string): string[] {
   return query(`select id from dtb_product_class where product_code = $1 order by id`, [商品コード]).map((r) => r.id ?? "");
 }
 
+/**
+ * 店舗ID 1・13 の高額商品閾値の、流す前の開発環境の値（どちらも 980・4800・空。記録 M04-33_progress の30行目）。
+ * ≪共有の設定≫なので、M04-33・M04-34 は流す前にこの値であることを確かめ、終わるたびにこの値へ戻す（2026-11-15 前の回の戻し損ねを次の回が「元」として控えた）
+ */
+export const 流す前の高額商品閾値: readonly [string, string, string] = ["980", "4800", ""];
+
 /** 店舗の高額商品閾値1〜3（空は ""） */
 export function 店舗の高額商品閾値(店舗ID: string): [string, string, string] {
   const r = query(`select expensive_threshold1 as a, expensive_threshold2 as b, expensive_threshold3 as c from dtb_base_info where id = $1::int`, [店舗ID])[0];
@@ -67,4 +73,55 @@ export function 店名の店舗ID(店名: string): string[] {
 /** 棚番号の名前が使われているか */
 export function 棚番号の名前がある(名前: string): boolean {
   return query(`select id from dtb_shelf_number where name = $1`, [名前]).length > 0;
+}
+
+/** 言語コード（JP・EN・FR など）の言語ID（グッズ商品CSVの「言語(ID)」に入れる） */
+export function 言語コードのID(コード: string): string {
+  const r = query(`select id from mtb_language where code = $1`, [コード]);
+  if (r.length !== 1) throw new Error(`言語コード ${コード} の言語が ${r.length} 件（1件のはず）`);
+  return r[0].id ?? "";
+}
+
+/** 状態コード（NM・HP など）の状態ID */
+export function 状態コードのID(コード: string): string {
+  const r = query(`select id from mtb_card_condition where code = $1`, [コード]);
+  if (r.length !== 1) throw new Error(`状態コード ${コード} の状態が ${r.length} 件（1件のはず）`);
+  return r[0].id ?? "";
+}
+
+/**
+ * 画面で作った E2E の商品規格の状態を書き換える（グッズ商品CSV登録は状態ニアミントの規格を1件作り、商品規格の編集画面では状態を選べない）。
+ * 持ち主の確かめは「実行の印の付いた商品コードの商品規格」。
+ */
+export function 商品規格の状態を書き換える(what: string, 商品規格ID: string, 状態コード: string): void {
+  updateOwnRows(what, {
+    table: "dtb_product_class", key: "id", ids: [商品規格ID], set: { card_condition_id: 状態コードのID(状態コード) },
+    owner: { sql: `select id from dtb_product_class where product_code like '%' || $1`, params: [`-${RUN_MARK}`] },
+  });
+}
+
+/** 商品規格の状態コード */
+export function 商品規格の状態(商品規格ID: string): string {
+  const r = query(`select c.code from dtb_product_class pc left join mtb_card_condition c on c.id = pc.card_condition_id where pc.id = $1::int`, [商品規格ID])[0];
+  return r?.code ?? "";
+}
+
+/** 実行の印の付いた商品の在庫移動を束ねた在庫移動指示（持ち主の確かめ） */
+const 印の在庫移動指示 = {
+  sql: `select smt.move_instruction_id from dtb_stock_move_transfer smt
+          join dtb_stock_move_transfer_detail d on d.stock_move_transfer_id = smt.id
+          join dtb_product_stock ps on ps.id = d.move_from_product_stock_id
+          join dtb_product_class pc on pc.id = ps.product_class_id
+         where pc.product_code like '%' || $1 and smt.move_instruction_id is not null`,
+  params: [`-${RUN_MARK}`],
+};
+
+/** 画面で作った E2E の在庫移動指示の備考を書き換える（シード表の「備考は画面で指定できないので DB へ直接設定する」。M04-34 の 007。2026-11-16） */
+export function 在庫移動指示の備考を書き換える(what: string, 在庫移動指示ID: string, 備考: string): void {
+  updateOwnRows(what, { table: "dtb_stock_move_instruction", key: "id", ids: [在庫移動指示ID], set: { memo: 備考 }, owner: 印の在庫移動指示 });
+}
+
+/** 在庫移動指示の備考（無ければ空） */
+export function 在庫移動指示の備考(在庫移動指示ID: string): string {
+  return String(query(`select coalesce(memo, '') as m from dtb_stock_move_instruction where id = $1::int`, [在庫移動指示ID])[0]?.m ?? "");
 }

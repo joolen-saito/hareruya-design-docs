@@ -8,7 +8,7 @@ import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin, withAdminSession } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
-import { 登録番号 } from "../../db/m05_09";
+import { 流す前の登録番号, 登録番号 } from "../../db/m05_09";
 import { 納品書のページ, 納品書を読む, 窓の様子, 登録番号を設定する } from "../../pages/admin/m05_09_delivery_slips";
 import { StandbySlipPage } from "../../pages/admin/m05_22_standby_slips";
 import { M0522_ADMIN, 作ったものの, 宅配便 } from "../../seeds/m05-22";
@@ -124,14 +124,15 @@ caseTest("IT-M05-22-010", async (ctx) => {
   });
 });
 
+// 011: 郵便番号の前の「〒」と番号の間の空白は、期待結果（郵便番号の後ろに都道府県が無い）とは関係ないので許す（2026-11-16。送り主は「〒 A1B2C3」と空白つきで出る）
 caseTest("IT-M05-22-011", リストから("S-M05-22-ADDRESSES-011", "〔出荷指示リストID-M0522-011〕", ["〔注文番号-M0522-011〕"], (pages) => {
   const p = pages[0];
   expect.soft(pages.length, "納品書が出た").toBe(1);
   const a = p?.お届け先 ?? [], b = p?.送り主 ?? [];
   expect.soft(a.indexOf("United States") >= 0 && a.indexOf("United States") < a.findIndex((s) => s.includes("12345")), "お届け先の国「United States」が郵便番号「12345」の上").toBe(true);
-  expect.soft(a.find((s) => s.includes("12345")) ?? "", "お届け先の郵便番号の後ろに都道府県が無い").toMatch(/^〒?12345$/);
+  expect.soft(a.find((s) => s.includes("12345")) ?? "", "お届け先の郵便番号の後ろに都道府県が無い").toMatch(/^〒?\s*12345$/);
   expect.soft(b.indexOf("Canada") >= 0 && b.indexOf("Canada") < b.findIndex((s) => s.includes("A1B2C3")), "送り主の国「Canada」が郵便番号「A1B2C3」の上").toBe(true);
-  expect.soft(b.find((s) => s.includes("A1B2C3")) ?? "", "送り主の郵便番号の後ろに都道府県が無い").toMatch(/^〒?A1B2C3$/);
+  expect.soft(b.find((s) => s.includes("A1B2C3")) ?? "", "送り主の郵便番号の後ろに都道府県が無い").toMatch(/^〒?\s*A1B2C3$/);
 }));
 caseTest("IT-M05-22-012", リストから("S-M05-22-ADDRESSES-012", "〔出荷指示リストID-M0522-012〕", ["〔注文番号-M0522-012〕"], (pages) => {
   const p = pages[0];
@@ -154,18 +155,20 @@ caseTest("IT-M05-22-014", リストから("S-M05-22-SIGNATURE-014", "〔出荷�
 // 共有の設定（本店の適格請求書発行事業者登録番号）を書き換えるケース（015・019）。開始時に控えて書き換え、終わるたびに戻して DB で確かめる
 let 元の登録番号: string | null = null;
 async function 登録番号を別の窓で設定する(ctx: CaseCtx, 値: string): Promise<void> {
-  await withAdminSession(ctx.browser, M0522_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 登録番号を設定する(p, 値); });
+  await withAdminSession(ctx.browser, M0522_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 登録番号を設定する(p, 値, note); });
 }
 const 登録番号を書き換える: 前後 = {
   開始時: async (ctx) => {
     const 元 = 登録番号();
-    元の登録番号 = 元;
+    // 流す前の値と違えば、前の回が戻し損ねた。その値を「元」と控えると狂った値へ戻すので、書き換えずに止める（2026-11-15）
+    if (元 !== 流す前の登録番号) throw new Error(`本店の適格請求書発行事業者登録番号が流す前の値（${流す前の登録番号}）でなく「${元 || "空"}」。前の回が戻し損ねたので、書き換えずに止める`);
+    元の登録番号 = 流す前の登録番号; // 書き換える前に控える（書き換えに入る前に止まっても、戻す値を取り違えない）
     await 登録番号を別の窓で設定する(ctx, "T5220000000001");
     note(`事前準備: 本店の適格請求書発行事業者登録番号を、元の値（${元 || "空"}）から T5220000000001 にした（終わったら戻す）`);
   },
   終了時: async (ctx) => {
     if (元の登録番号 === null) return;
-    const 元 = 元の登録番号;
+    const 元 = 流す前の登録番号; // 控えた値でなく、流す前の決まった値へ戻す
     if (登録番号() !== 元) await 登録番号を別の窓で設定する(ctx, 元);
     expect(登録番号(), "共有の設定（本店の適格請求書発行事業者登録番号）を元の値へ戻せた").toBe(元);
     元の登録番号 = null;
@@ -219,7 +222,7 @@ caseTest("IT-M05-22-022", リストから("S-M05-22-ADDRESSES-022", "〔出荷�
   expect.soft(pages.length, "納品書が出た").toBe(1);
   const a = p?.お届け先 ?? [], b = p?.送り主 ?? [];
   expect.soft(a.indexOf("United States") >= 0 && a.indexOf("United States") < a.findIndex((s) => s.includes("77022")), "お届け先の国「United States」が郵便番号「77022」の上").toBe(true);
-  expect.soft(a.find((s) => s.includes("77022")) ?? "", "お届け先の郵便番号の後ろに都道府県が無い").toMatch(/^〒?77022$/);
+  expect.soft(a.find((s) => s.includes("77022")) ?? "", "お届け先の郵便番号の後ろに都道府県が無い").toMatch(/^〒?\s*77022$/);
   expect.soft(b.filter((s) => s === "Japan" || s === "日本"), "送り主に国・地域名が出ない").toEqual([]);
   expect.soft(郵便の行(b), "送り主の郵便番号の後ろに東京都").toMatch(/東京都$/);
 }));

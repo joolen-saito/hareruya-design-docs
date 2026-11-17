@@ -20,7 +20,9 @@
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { openStoreCount, planCountAll, planCountByName, planCountByPrefix, planCountByStore } from "../db/m04_31_inventory_plan";
+import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
+import { 本店ID, 店舗読み替えの注記, 試験支店ID, 試験店舗の名前を読む } from "../pages/admin/test_store";
 import { Account, withAdminSession as withAdminSessionRaw } from "../lib/session";
 import {
   approveOne, fillStockEdit, searchApprovals, searchStockByCode, stockInRow, submitStockEdit,
@@ -29,7 +31,7 @@ import { expectNoProductCodes } from "../pages/admin/m04_17_seed_ops";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore, M0424StoreInput } from "../pages/admin/m04_24_store";
 import {
-  ensureClosedStore, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, pressDiffConfirm, topMessages,
+  ensureClosedStore, 店舗IDの指定, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, pressDiffConfirm, topMessages,
 } from "../pages/admin/m04_31_inventory_plan";
 import { createGoodsProduct } from "../pages/admin/m04_31_seed_ops";
 import { defineRcOrg, rcOrg, RcOrg, RcStore, storeNameOf } from "./m04-02";
@@ -59,10 +61,11 @@ export const STORE_C: M0424StoreInput = {
   住所1: "新宿区新宿4-31-1", 住所2: "試験ビル", 電話番号: "03-0431-0001",
 };
 
-export const M0431_ADMIN: Account = { loginId: "m0431_admin", password: "Passw0rd!M0431" };
-export const M0431_NOEDIT: Account = { loginId: "m0431_noedit", password: "Passw0rd!M0431" };
-export const ADMIN_NAME = "試験管理者A";
-export const NOEDIT_NAME = "試験管理者B";
+/** 試験管理者は、所属店舗を試験支店／本店にして作り直した（前の管理者は消す予定の店舗に結びついている。2026-11-13） */
+export const M0431_ADMIN: Account = { loginId: "m0431_admin_t", password: "Passw0rd!M0431" };
+export const M0431_NOEDIT: Account = { loginId: "m0431_noedit_t", password: "Passw0rd!M0431" };
+export const ADMIN_NAME = "試験管理者A（試験支店）";
+export const NOEDIT_NAME = "試験管理者B（本店）";
 
 const storeIds = new Map<string, string>();
 /** S-M04-31-BASES が確かめた店舗ID（店名で引く） */
@@ -72,14 +75,27 @@ export function storeIdOf(v: M0424StoreInput): string {
   return known;
 }
 
+/** 論理名（シード表の店名「店舗A」「店舗B」）→ 実際の店名（読み替えた店舗の店名）。読み替え前は論理名のまま */
+const 実際の店名 = new Map<string, string>();
+export function 表示名(論理名: string): string { return 実際の店名.get(論理名) ?? 論理名; }
+
+/**
+ * 店舗A・店舗Bは、依頼者決定（2026-11-13）で「試験支店」（店舗ID 1574）と本店（店舗ID 1）に読み替える（店舗は登録しない）。
+ * 店舗Aは試験支店、店舗Bは本店。店舗C（閉店）は、これを使うケース（020）を実装していないので作らない。
+ * 棚卸計画の店舗選択は、店舗IDの指定（同名が複数ある環境でも店舗IDで選ぶ）で行う。
+ */
 defineSeed("S-M04-31-BASES", async ({ browser, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    storeIds.set("店舗A", await ensureStore(page, STORE_A, issue));
-    storeIds.set("店舗B", await ensureStore(page, STORE_B, issue));
-    storeIds.set("店舗C", await ensureClosedStore(page, STORE_C, issue));
+    const names = await 試験店舗の名前を読む(page);
+    storeIds.set("店舗A", 試験支店ID);
+    storeIds.set("店舗B", 本店ID);
+    実際の店名.set("店舗A", names.試験支店);
+    実際の店名.set("店舗B", names.本店);
+    for (const n of ["店舗A", "店舗B"]) 店舗IDの指定.set(n, storeIds.get(n) ?? "");
+    issue(店舗読み替えの注記("店舗A", names.試験支店, 試験支店ID));
+    issue(店舗読み替えの注記("店舗B", names.本店, 本店ID));
   });
-  issue(`店舗A（店舗ID ${storeIds.get("店舗A")}）・店舗B（${storeIds.get("店舗B")}）は M04-22 のシードと同じ値の店舗を使った。店舗C（${storeIds.get("店舗C")}）は閉店で登録した`);
   const open = openStoreCount();
   issue(`補い: 「営業中の店舗は店舗Aと店舗Bの2件だけ」は作っていない（手元のDBの開店中の店舗は ${open} 店。ほかの店舗を閉店にするとほかの担当の共有データを壊す）`);
   issue("補い: 「試験環境の時刻設定で日付を2026/10/19に固定する」は画面で行えないので行っていない（実行日の日付のまま）");
@@ -91,7 +107,7 @@ defineSeed("S-M04-31-ADM", { needs: ["S-M04-31-BASES"] }, async ({ browser, seed
   const b = storeIdOf(STORE_B);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await ensureMemberByStoreIds(page, {
-      名前: ADMIN_NAME, ログインID: M0431_ADMIN.loginId, メールアドレス: "m0431_admin@example.test", パスワード: M0431_ADMIN.password,
+      名前: ADMIN_NAME, ログインID: M0431_ADMIN.loginId, メールアドレス: "m0431_admin_t@example.test", パスワード: M0431_ADMIN.password,
       権限: "システム管理者", 所属店舗ID: a, デフォルト検索表示店舗ID: a, 編集可能店舗ID: [a, b],
     });
   });
@@ -104,7 +120,7 @@ defineSeed("S-M04-31-ADM-NOEDIT", { needs: ["S-M04-31-BASES"] }, async ({ browse
   const b = storeIdOf(STORE_B);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await ensureMemberByStoreIds(page, {
-      名前: NOEDIT_NAME, ログインID: M0431_NOEDIT.loginId, メールアドレス: "m0431_noedit@example.test", パスワード: M0431_NOEDIT.password,
+      名前: NOEDIT_NAME, ログインID: M0431_NOEDIT.loginId, メールアドレス: "m0431_noedit_t@example.test", パスワード: M0431_NOEDIT.password,
       権限: "システム管理者", 所属店舗ID: b, デフォルト検索表示店舗ID: b, 編集可能店舗ID: [b],
     });
   });
@@ -122,17 +138,32 @@ function definePrefixZero(seedId: string, prefix: string): void {
   });
 }
 
-definePrefixZero("S-M04-31-NEWINIT-019", "M0431-019-");
-definePrefixZero("S-M04-31-NEWOPT-020", "M0431-020-");
-definePrefixZero("S-M04-31-REGOK-021", "M0431-021-");
-definePrefixZero("S-M04-31-REGNAV-022", "M0431-022-");
-definePrefixZero("S-M04-31-REGB-023", "M0431-023-");
-definePrefixZero("S-M04-31-REGDB-024", "M0431-024-");
-definePrefixZero("S-M04-31-REGNOMEMO-025", "M0431-025-");
-definePrefixZero("S-M04-31-REGMAX-027", "M0431-027-");
-definePrefixZero("S-M04-31-REGNOEDIT-031", "M0431-031-");
-definePrefixZero("S-M04-31-CBREGAS-163", "M0431-CB163-");
-definePrefixZero("S-M04-31-CBREGBE-164", "M0431-CB164-");
+definePrefixZero("S-M04-31-NEWINIT-019", 棚卸名の接頭辞("019"));
+definePrefixZero("S-M04-31-NEWOPT-020", 棚卸名の接頭辞("020"));
+definePrefixZero("S-M04-31-REGOK-021", 棚卸名の接頭辞("021"));
+definePrefixZero("S-M04-31-REGNAV-022", 棚卸名の接頭辞("022"));
+definePrefixZero("S-M04-31-REGB-023", 棚卸名の接頭辞("023"));
+definePrefixZero("S-M04-31-REGDB-024", 棚卸名の接頭辞("024"));
+/** 025 の棚卸名の接頭辞（実行ごとの印つき。前の実行の棚卸計画は削除の画面が無く消せないので、印で重ならないようにする。案A）。ケースは棚卸名の書式・文字数・重複を確かめない */
+export function 棚卸名の接頭辞(k: string): string { return `${rc(`M0431-${k}`)}-`; }
+export function 棚卸名(k: string, 枝 = "A"): string { return `${棚卸名の接頭辞(k)}${枝}`; }
+export const PREFIX025 = 棚卸名の接頭辞("025");
+definePrefixZero("S-M04-31-REGNOMEMO-025", PREFIX025);
+/**
+ * 027 の棚卸名: 合計255文字のまま、実行ごとに別の名前になる形（実行の印つきの接頭辞のあと「あ」で255文字にする。印の分だけ「あ」が減る）。
+ * 棚卸名はアプリが全体で一意にするので、前の実行の同名の棚卸計画があると重複で断られる。
+ */
+export function 棚卸名255(): string { const p = 棚卸名の接頭辞("027"); return `${p}${"あ".repeat(255 - p.length)}`; }
+defineSeed("S-M04-31-REGMAX-027", async () => {
+  const name = 棚卸名255();
+  if (name.length !== 255) throw new Error(`S-M04-31-REGMAX-027: 棚卸名が${name.length}文字（255文字のはず）`);
+  const n = planCountByName(name);
+  if (n > 0) throw new Error(`S-M04-31-REGMAX-027: 実際に入力する棚卸名（255文字）の棚卸計画が ${n} 件ある。削除の画面が無いので0件にできない`);
+  reportSeedIssue("S-M04-31-REGMAX-027", "補い: 棚卸計画を削除する画面が無いので、削除はせず、実際に入力する棚卸名（実行ごとの印つきで合計255文字）の棚卸計画が0件であることをDBの参照で確かめた");
+});
+definePrefixZero("S-M04-31-REGNOEDIT-031", 棚卸名の接頭辞("031"));
+definePrefixZero("S-M04-31-CBREGAS-163", 棚卸名の接頭辞("CB163"));
+definePrefixZero("S-M04-31-CBREGBE-164", 棚卸名の接頭辞("CB164"));
 
 /** 「全棚卸計画が0件」: 作れないので、店舗A・EC-CUBE の棚卸計画が0件であることだけを確かめる */
 function defineAllZero(seedId: string): void {
@@ -152,8 +183,9 @@ defineAllZero("S-M04-31-REGMEMO1025-029");
 
 // ---- RC-*（棚卸結果の在庫反映が他機能へ届くケース） ----
 
-export const RC160 = rcOrg("rc0431-001", "RC0431-001", "Passw0rd-RC0431001");
-export const RC161 = rcOrg("rc0431-002", "RC0431-002", "Passw0rd-RC0431002");
+/** 160・161 は、依頼者決定（2026-11-13）で支店を登録せず本店に読み替えた（試験店舗は試験支店と本店だけ）。管理者は本店所属で作り直す（前の管理者は消す予定の支店に結びついている） */
+export const RC160 = rcOrg("rc0431t-001", "RC0431T-001", "Passw0rd-RC0431001");
+export const RC161 = rcOrg("rc0431t-002", "RC0431T-002", "Passw0rd-RC0431002");
 export const RC162 = rcOrg("rc0431-003", "RC0431-003", "Passw0rd-RC0431003");
 
 const branch = (no: string, digit: string): RcStore => ({
@@ -163,8 +195,8 @@ const branch = (no: string, digit: string): RcStore => ({
     都道府県: "東京都", 住所1: "新宿区新宿2-2-2", 住所2: "晴ビル31F", 電話番号: "03-0431-0" + no,
   },
 });
-export const RC160_STORE = branch("001", "R31");
-export const RC161_STORE = branch("002", "R32");
+export const RC160_STORE: RcStore = { 本店: true };
+export const RC161_STORE: RcStore = { 本店: true };
 export const RC162_STORE: RcStore = { 本店: true };
 
 defineRcOrg("S-M04-31-RC-ORG-160", RC160, RC160_STORE);
@@ -172,9 +204,9 @@ defineRcOrg("S-M04-31-RC-ORG-161", RC161, RC161_STORE);
 defineRcOrg("S-M04-31-RC-ORG-162", RC162, RC162_STORE);
 
 export type RcPlan = { 商品コード: string; 商品名: string; 棚卸名: string; 棚卸数量: string; 呼び名: string };
-export const RC160_PLAN: RcPlan = { 商品コード: "RC0431001CODE", 商品名: "RC0431-001-NAME", 棚卸名: "RC0431-001-PLAN", 棚卸数量: "8", 呼び名: "〔棚卸計画ID-M0431-RC001〕" };
-export const RC161_PLAN: RcPlan = { 商品コード: "RC0431002CODE", 商品名: "RC0431-002-NAME", 棚卸名: "RC0431-002-PLAN", 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC002〕" };
-export const RC162_PLAN: RcPlan = { 商品コード: "RC0431003CODE", 商品名: "RC0431-003-NAME", 棚卸名: "RC0431-003-PLAN", 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC003〕" };
+export const RC160_PLAN: RcPlan = { 商品コード: rc("RC0431001CODE"), 商品名: rc("RC0431-001-NAME"), 棚卸名: rc("RC0431-001-PLAN"), 棚卸数量: "8", 呼び名: "〔棚卸計画ID-M0431-RC001〕" };
+export const RC161_PLAN: RcPlan = { 商品コード: rc("RC0431002CODE"), 商品名: rc("RC0431-002-NAME"), 棚卸名: rc("RC0431-002-PLAN"), 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC002〕" };
+export const RC162_PLAN: RcPlan = { 商品コード: rc("RC0431003CODE"), 商品名: rc("RC0431-003-NAME"), 棚卸名: rc("RC0431-003-PLAN"), 棚卸数量: "13", 呼び名: "〔棚卸計画ID-M0431-RC003〕" };
 
 /**
  * 商品をグッズ商品CSV登録で作って規格を公開にし、申請者の在庫編集（入庫/その他・試験データ・10・仕入単価100）を承認者が承認して在庫10にする。

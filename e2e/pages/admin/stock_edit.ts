@@ -1,5 +1,7 @@
 /** 在庫検索一覧・在庫編集（承認依頼の登録）・在庫編集承認一覧の画面操作。 */
 import { expect, Locator, Page } from "@playwright/test";
+import { メンバーの部署名 } from "../../db/member";
+import { available as dbAvailable } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 
@@ -97,10 +99,16 @@ export async function fillStockEdit(page: Page, v: StockEditInput): Promise<void
     .map((n) => ({ value: (n as HTMLOptionElement).value, label: n.textContent?.trim() ?? "" })).filter((o) => o.value));
   let found = false;
   const seen = new Set<string>();
-  for (const d of departments) {
+  // 承認者のいる部署を DB の参照で調べ、先に選ぶ。その部署では選択肢が出るまで長めに待つ（最大60秒）。
+  // 開発環境では E2E の試験管理者が部署1に1,600人を超え、部署1のメンバーの選択肢の読み込みが5秒を超える（2026-11-11 夜の F04-01 で「いる部署が無い」）
+  // 部署の選択肢の値は部署の名前。選択肢は「その店舗に所属するメンバーの部署」だけ（新アプリの StockApprovalType）
+  const 先の部署 = dbAvailable ? メンバーの部署名(v.approverName) : "";
+  const 並び = 先の部署 ? [...departments.filter((d) => d.value === 先の部署 || d.label === 先の部署), ...departments.filter((d) => d.value !== 先の部署 && d.label !== 先の部署)] : departments;
+  for (const d of 並び) {
     await department.selectOption(d.value);
-    // メンバーの選択肢は、部署を選ぶと画面のスクリプトが取り直す。開発環境では遅いので、選択肢が出るまで少し待って読む（最大5秒）
-    for (let i = 0; i < 10; i++) {
+    // メンバーの選択肢は、部署を選ぶと画面のスクリプトが取り直す。開発環境では遅いので、選択肢が出るまで少し待って読む（最大5秒。承認者の部署は最大60秒）
+    const 回数 = 先の部署 && (d.value === 先の部署 || d.label === 先の部署) ? 120 : 10;
+    for (let i = 0; i < 回数; i++) {
       const names = (await members.locator("option").allTextContents()).map((t) => t.trim()).filter(Boolean);
       names.forEach((n) => seen.add(n));
       if (names.includes(v.approverName)) { found = true; break; }
@@ -158,6 +166,19 @@ export class StockApprovalListPage {
     // いま登録した行が2ページ目に回り「未承認の行が無い」で落ちていた（2026-11-11 M07-03）。1ページの件数を 500 に広げて開き直す（検索の条件はセッションに残る）
     await this.page.goto(adminUrl("/product/stock/approval_list/page/1/count/500"));
     await expect(this.page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果（1ページ500件）").toBeVisible();
+    await this.page.waitForLoadState("load");
+  }
+
+  /**
+   * open と同じ絞り込みで、1ページの表示件数を1000件にして開く（シードの承認で使う。2026-11-11）。
+   * 一覧は「未承認が上・登録日の古い順」で、開発環境の本店には8月からの未承認の行が163件残っており、今回の行が1ページ目に出ない。
+   * 表示件数は一覧の「/page/1/count/{件数}」で、検索の条件（店舗の絞り込み）はそのまま残る。この一覧そのものを試すケースは open を使う。
+   */
+  async openAll(shopName: string): Promise<void> {
+    await this.open(shopName);
+    const res = await this.page.goto(adminUrl("/product/stock/approval_list/page/1/count/1000"), { timeout: 120_000 });
+    if (!res || !res.ok()) throw new Error(`在庫編集承認一覧を1000件の表示で開けない（応答 ${res?.status() ?? "なし"}）`);
+    await expect(this.page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果（1000件の表示）").toBeVisible();
     await this.page.waitForLoadState("load");
   }
 

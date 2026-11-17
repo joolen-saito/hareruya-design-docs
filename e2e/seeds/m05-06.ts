@@ -26,6 +26,7 @@ import { 会員IDがある, 受注の送信履歴を消す, 会員の送信履�
 import { 受注IDの, 受注の配送先ID, 受注日時を書き足す } from "../db/m05_09";
 import { 受注の対応状況名 } from "../db/m05_22";
 import { getSeed } from "../lib/catalog";
+import { 注文の受付メールを数えない } from "../pages/admin/m05_06_mailbox";
 import { Notes } from "../lib/notes";
 import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
@@ -149,6 +150,11 @@ async function 受注を作る(browser: Browser, seedId: string, 商品ID: strin
       for (const w of warnings) issue(`${注文番号}: 受注情報の登録の警告「${w}」`);
     });
     issue(`${注文番号}: 受注情報編集で送料 ${o.金額.送料}・手数料 ${o.金額.手数料}・値引き ${o.金額.値引き} を入れた（配送会社・送り状番号・配送希望日は入れていない）`);
+  }
+  if (["S-M05-06-ORDERS-022", "S-M05-06-ORDERS-024", "S-M05-06-ORDERS-030"].includes(seedId)) {
+    // 送信のあとに宛先のメールを0通と数えるケース。注文の受付メールの遅れて届く分を数えない（理由は m05_06_mailbox.ts）
+    注文の受付メールを数えない();
+    issue(`${注文番号}: 操作のあとの宛先のメールを数えるとき、注文の受付メール（件名「晴れる屋をご利用いただきありがとうございます。」。注文のあと1〜3分おいて同じ本文がもう1通届くことがある）は数えない`);
   }
   const st = 受注の対応状況名(受注ID);
   if (st !== "新規受付") issue(`${注文番号}: 注文のあとの対応状況は「${st}」（シード表は「新規受付」。注文の部品の既定の支払方法による）`);

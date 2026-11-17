@@ -20,12 +20,11 @@ import { planCountAll, planCountByName, plansByName } from "../../db/m04_31_inve
 import { chooseHistoryShopAndZone, searchStockByCode, classStock, openClassListByName } from "../../pages/admin/m04_02_rc_stock";
 import { HistoryRow, numberOf, StockHistoryPage } from "../../pages/admin/m04_17_stock_history";
 import {
-  headings, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, PlanRow, pressReflectExecute, storeOptionMatches, topMessages,
+  headings, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, PlanRow, pressReflectExecute, topMessages,
 } from "../../pages/admin/m04_31_inventory_plan";
 import {
-  M0431_ADMIN, M0431_NOEDIT, RC160, RC160_PLAN, RC161, RC161_PLAN, RC162, RC162_PLAN, RcPlan, STORE_A, STORE_B, storeIdOf,
+  M0431_ADMIN, M0431_NOEDIT, PREFIX025, 棚卸名255, 棚卸名, 表示名, RC160, RC160_PLAN, RC161, RC161_PLAN, RC162, RC162_PLAN, RcPlan,
 } from "../../seeds/m04-31";
-import { adminUrl } from "../../lib/session";
 import { mainShopName } from "../../seeds/m04-02";
 
 // 待ちの上限（誤ったセレクタや移らない画面でロックを長く持たないように。共通の設定は変えず、このファイルのテストだけに効かせる）
@@ -43,7 +42,7 @@ async function pressNew(page: Page): Promise<void> {
 /** 一覧を開いて店舗・在庫区分で検索し、行を返す（注記に行を残す） */
 async function searchList(page: Page, 店舗: string, 在庫区分: string): Promise<PlanRow[]> {
   const list = new InventoryPlanListPage(page);
-  await list.search({ 店舗, 店舗ID: 店舗IDか(店舗), 在庫区分: [在庫区分] });
+  await list.search({ 店舗, 在庫区分: [在庫区分] });
   const rows = await list.rows();
   note(`棚卸計画一覧（店舗 ${店舗}・在庫区分 ${在庫区分}）: 件数の表示「${(await list.resultCount().allInnerTexts()).map(norm).join("")}」・行 ${JSON.stringify(rows.map((r) => ({ 棚卸名: r.棚卸名.slice(0, 40), 店舗と在庫区分: r.店舗と在庫区分, 備考: r.備考.slice(0, 40) })))}`);
   return rows;
@@ -56,36 +55,6 @@ async function submitNew(page: Page): Promise<"送信" | "ブラウザが止め�
   if (r === "ブラウザが止めた") note(`「登録」を押したが、ブラウザの入力チェックが送信を止めた（${(await form.invalidFields()).join(" / ")}）`);
   else note(`「登録」のあとの画面: ${page.url()}・見出し ${JSON.stringify(await headings(page))}・上部のメッセージ ${JSON.stringify(await topMessages(page))}`);
   return r;
-}
-
-/**
- * 正本の「店舗A」「店舗B」は、共有の開発環境に同じ店名の店舗が複数あり、選択肢の表示名では1つに決まらない（2026-11-13 に 021〜024・031・163・164 が
- * 手順3で「選択肢は1つ」で止まった）。シード S-M04-31-BASES が控えた店舗ID（M04-22 と同じ値の店舗）の選択肢で選ぶ
- */
-function 店舗IDか(店舗: string): string | undefined {
-  return 店舗 === "店舗A" ? storeIdOf(STORE_A) : 店舗 === "店舗B" ? storeIdOf(STORE_B) : undefined;
-}
-
-/**
- * 手順の前に、一覧の店舗選択と新規作成の店舗の選択肢に、控えた店舗IDの選択肢（表示名が店名）があるかを確かめる。
- * 無ければ手順に入らずに止める（店舗を選べないのはシード・環境の問題で、アプリの不合格として数えない＝未判定）
- */
-async function 店舗を選べるか確かめる(page: Page, 店名: string[], 一覧も = true): Promise<void> {
-  const 欄たち = [
-    ["/product/stock/inventory_plan/search", "#admin_stock_inventory_plan_list_base_info", "棚卸計画一覧の店舗選択"],
-    ["/product/stock/inventory_plan/new", "#admin_stock_inventory_plan_BaseInfo", "棚卸計画新規作成の店舗"],
-  ] as const;
-  for (const [path, sel, 欄] of 一覧も ? 欄たち : 欄たち.slice(1)) {
-    await page.goto(adminUrl(path), { waitUntil: "load" });
-    for (const n of 店名) {
-      const id = 店舗IDか(n);
-      if (!id) continue;
-      if (!(await storeOptionMatches(page.locator(sel), n, id))) {
-        throw new Error(`${欄}の選択肢に、控えた店舗ID ${id}（${n}）の選択肢が無いか表示名が違う。店舗を選べないので手順の前で止めた`);
-      }
-    }
-  }
-  note(`店舗「${店名.join("」「")}」は、同じ店名の店舗が複数あるため、シードで控えた店舗ID（${店名.map((n) => `${n}=${店舗IDか(n)}`).join("・")}）の選択肢で選んだ`);
 }
 
 /** 期待結果「「棚卸計画を登録できませんでした。」が表示されて新規作成画面に留まり、一覧で「棚卸計画データがありません。」」 */
@@ -122,7 +91,7 @@ caseTest("IT-M04-31-019", async ({ page, step, expected }) => {
   await step(1, () => new InventoryPlanListPage(page).open());
   await step(2, () => pressNew(page));
   await expected(async () => {
-    expect.soft(await form.selectedStore(), "店舗が「店舗A」に選択されている").toBe("店舗A");
+    expect.soft(await form.selectedStore(), "店舗が「店舗A」（試験支店）に選択されている").toBe(表示名("店舗A"));
     expect.soft(await form.selectedZone(), "在庫区分が「EC-CUBE」に選択されている").toEqual(["EC-CUBE"]);
   });
 });
@@ -133,11 +102,10 @@ function registerAndList(no: string, v: { 棚卸名: string; 店舗: string; 在
   return async ({ page, step, expected }: Parameters<Parameters<typeof caseTest>[1]>[0]) => {
     await loginAdmin(page, M0431_ADMIN);
     let rows: PlanRow[] = [];
-    await 店舗を選べるか確かめる(page, [v.店舗]);
     await step(1, () => new InventoryPlanListPage(page).open());
     await step(2, () => pressNew(page));
     await step(3, async () => {
-      await new InventoryPlanNewPage(page).fill({ ...v, 店舗ID: 店舗IDか(v.店舗) });
+      await new InventoryPlanNewPage(page).fill(v);
       if ((await submitNew(page)) !== "送信") throw new Error(`${no}: 「登録」が送信されない`);
     });
     await step(4, () => new InventoryPlanListPage(page).open());
@@ -145,26 +113,25 @@ function registerAndList(no: string, v: { 棚卸名: string; 店舗: string; 在
     await expected(async () => {
       const hit = rows.filter((r) => r.棚卸名 === v.棚卸名);
       expect(hit, `棚卸計画一覧に棚卸名「${v.棚卸名}」の行が1件`).toHaveLength(1);
-      expect.soft(hit[0].店舗と在庫区分, `店舗名が「${v.店舗}」、在庫区分名が「${v.在庫区分}」`).toBe(`${v.店舗} ${v.在庫区分}`);
+      expect.soft(hit[0].店舗と在庫区分, `店舗名が「${v.店舗}」（${表示名(v.店舗)}）、在庫区分名が「${v.在庫区分}」`).toBe(`${表示名(v.店舗)} ${v.在庫区分}`);
       if (v.備考 !== undefined) expect.soft(hit[0].備考, `備考が「${v.備考}」`).toBe(v.備考);
     });
   };
 }
 
-caseTest("IT-M04-31-021", registerAndList("021", { 棚卸名: "M0431-021-A", 店舗: "店舗A", 在庫区分: "EC-CUBE", 備考: "M0431-021-備考" }));
-caseTest("IT-M04-31-023", registerAndList("023", { 棚卸名: "M0431-023-A", 店舗: "店舗B", 在庫区分: "スマレジ" }));
-caseTest("IT-M04-31-163", registerAndList("163", { 棚卸名: "M0431-CB163-A", 店舗: "店舗A", 在庫区分: "スマレジ" }));
-caseTest("IT-M04-31-164", registerAndList("164", { 棚卸名: "M0431-CB164-A", 店舗: "店舗B", 在庫区分: "EC-CUBE" }));
+caseTest("IT-M04-31-021", registerAndList("021", { 棚卸名: 棚卸名("021"), 店舗: "店舗A", 在庫区分: "EC-CUBE", 備考: "M0431-021-備考" }));
+caseTest("IT-M04-31-023", registerAndList("023", { 棚卸名: 棚卸名("023"), 店舗: "店舗B", 在庫区分: "スマレジ" }));
+caseTest("IT-M04-31-163", registerAndList("163", { 棚卸名: 棚卸名("CB163"), 店舗: "店舗A", 在庫区分: "スマレジ" }));
+caseTest("IT-M04-31-164", registerAndList("164", { 棚卸名: 棚卸名("CB164"), 店舗: "店舗B", 在庫区分: "EC-CUBE" }));
 
 // ---- 022・025・027: 登録して編集画面へ移る ----
 
 caseTest("IT-M04-31-022", async ({ page, step, expected }) => {
   await loginAdmin(page, M0431_ADMIN);
-  await 店舗を選べるか確かめる(page, ["店舗A"]);
   await step(1, () => new InventoryPlanListPage(page).open());
   await step(2, () => pressNew(page));
   await step(3, async () => {
-    await new InventoryPlanNewPage(page).fill({ 棚卸名: "M0431-022-A", 店舗: "店舗A", 店舗ID: 店舗IDか("店舗A"), 在庫区分: "EC-CUBE" });
+    await new InventoryPlanNewPage(page).fill({ 棚卸名: 棚卸名("022"), 店舗: "店舗A", 在庫区分: "EC-CUBE" });
     await submitNew(page);
   });
   await expected(async () => {
@@ -172,7 +139,7 @@ caseTest("IT-M04-31-022", async ({ page, step, expected }) => {
     expect.soft((await topMessages(page)).成功, "「棚卸計画を登録しました。」が表示される").toContain("棚卸計画を登録しました。");
     expect.soft(edit.planIdInUrl(), "棚卸計画編集画面（アドレスが棚卸計画IDの編集画面）").not.toBeNull();
     expect.soft(await headings(page), "棚卸計画編集画面の見出し").toContain("棚卸計画編集");
-    expect.soft(await edit.name(), "棚卸名「M0431-022-A」の棚卸計画編集画面").toBe("M0431-022-A");
+    expect.soft(await edit.name(), "棚卸名「M0431-022-A」の棚卸計画編集画面").toBe(棚卸名("022"));
   });
 });
 
@@ -184,20 +151,20 @@ caseTest("IT-M04-31-025", async ({ page, step, expected }) => {
     const form = new InventoryPlanNewPage(page);
     note(`店舗と在庫区分は初期値のまま（店舗「${await form.selectedStore()}」・在庫区分「${(await form.selectedZone()).join("、")}」）`);
     expect(await form.memo().inputValue(), "備考は空欄").toBe("");
-    await form.fill({ 棚卸名: "M0431-025-A" });
+    await form.fill({ 棚卸名: `${PREFIX025}A` });
     await submitNew(page);
   });
   await expected(async () => {
     const edit = new InventoryPlanEditPage(page);
     expect.soft(edit.planIdInUrl(), "棚卸計画編集画面へ遷移する").not.toBeNull();
     expect.soft(await headings(page), "棚卸計画編集画面の見出し").toContain("棚卸計画編集");
-    expect.soft(await edit.name(), "棚卸名が「M0431-025-A」").toBe("M0431-025-A");
+    expect.soft(await edit.name(), "棚卸名が「M0431-025-A」（実行ごとの印つき）").toBe(`${PREFIX025}A`);
     expect.soft(await edit.memo(), "備考が空").toBe("");
   });
 });
 
 caseTest("IT-M04-31-027", async ({ page, step, expected }) => {
-  const name = `M0431-027-${"あ".repeat(245)}`;
+  const name = 棚卸名255(); // 実行の印つきの接頭辞＋「あ」で合計255文字（前の実行の同名と重ならない）
   const memo = "あ".repeat(1024);
   expect(name.length, "棚卸名は合計255文字").toBe(255);
   await loginAdmin(page, M0431_ADMIN);
@@ -214,9 +181,6 @@ caseTest("IT-M04-31-027", async ({ page, step, expected }) => {
     const edit = new InventoryPlanEditPage(page);
     expect.soft(edit.planIdInUrl(), "棚卸計画編集画面へ遷移する").not.toBeNull();
     expect.soft(await headings(page), "棚卸計画編集画面の見出し").toContain("棚卸計画編集");
-    // 備考の1024文字が画像で読めるよう、備考の欄を全文が見える高さに広げてから撮る（棚卸名の欄は1行の入力欄で、255文字は欄の幅で切れる。文字数は帯に書く）
-    await edit.備考の欄を全文が見える高さに広げる();
-    note("期待結果の画像は、備考の欄を、入っている1024文字が全部見える高さに広げて撮った（値は変えていない）");
     const shownName = await edit.name();
     const shownMemo = await edit.memo();
     expect.soft(shownName, `棚卸名が入力した255文字と一致（表示 ${shownName.length} 文字）`).toBe(name);
@@ -228,7 +192,6 @@ caseTest("IT-M04-31-027", async ({ page, step, expected }) => {
 
 caseTest("IT-M04-31-024", async ({ page, step, expected }) => {
   await loginAdmin(page, M0431_ADMIN);
-  await 店舗を選べるか確かめる(page, ["店舗A"]);
   const before = planCountAll();
   note(`手順の前の棚卸計画の件数（DBの参照）: ${before}`);
   let after = 0;
@@ -236,12 +199,12 @@ caseTest("IT-M04-31-024", async ({ page, step, expected }) => {
   await step(1, () => new InventoryPlanListPage(page).open());
   await step(2, () => pressNew(page));
   await step(3, async () => {
-    await new InventoryPlanNewPage(page).fill({ 棚卸名: "M0431-024-A", 店舗: "店舗A", 店舗ID: 店舗IDか("店舗A"), 在庫区分: "EC-CUBE", 備考: "M0431-024-備考" });
+    await new InventoryPlanNewPage(page).fill({ 棚卸名: 棚卸名("024"), 店舗: "店舗A", 在庫区分: "EC-CUBE", 備考: "M0431-024-備考" });
     await submitNew(page);
   });
   await step(4, async () => {
     after = planCountAll();
-    saved = plansByName("M0431-024-A");
+    saved = plansByName(棚卸名("024"));
     note(`DBの棚卸計画: 件数 ${before} → ${after}・棚卸名「M0431-024-A」の行 ${JSON.stringify(saved)}`);
   });
   await expected(async () => {
@@ -259,14 +222,13 @@ function registerFails(no: string, v: { 棚卸名: string; 備考?: string }) {
   return async ({ page, step, expected }: Parameters<Parameters<typeof caseTest>[1]>[0]) => {
     await loginAdmin(page, M0431_ADMIN);
     let after: FailedRegister | null = null;
-    await 店舗を選べるか確かめる(page, ["店舗A"]);
     let rows: PlanRow[] = [];
     let noData = false;
     await step(1, () => new InventoryPlanListPage(page).open());
     await step(2, () => pressNew(page));
     await step(3, async () => {
       const form = new InventoryPlanNewPage(page);
-      await form.fill({ 棚卸名: v.棚卸名, 店舗: "店舗A", 店舗ID: 店舗IDか("店舗A"), 在庫区分: "EC-CUBE", 備考: v.備考 });
+      await form.fill({ 棚卸名: v.棚卸名, 店舗: "店舗A", 在庫区分: "EC-CUBE", 備考: v.備考 });
       expect(await form.name().inputValue(), `${no}: 棚卸名の欄の値`).toBe(v.棚卸名);
       if (v.備考 !== undefined) expect(await form.memo().inputValue(), `${no}: 備考の欄の値`).toBe(v.備考);
       after = await captureAfterSubmit(page, await submitNew(page));
@@ -297,22 +259,20 @@ caseTest("IT-M04-31-029", registerFails("029", { 棚卸名: "M0431-029-A", 備�
 
 caseTest("IT-M04-31-031", async ({ page, step, expected }) => {
   await loginAdmin(page, M0431_NOEDIT);
-  // 031 の管理者は店舗Aの編集権限を持たない（一覧の店舗選択には出ないことがある）ので、新規作成の選択肢だけを確かめる
-  await 店舗を選べるか確かめる(page, ["店舗A"], false);
   let after: FailedRegister | null = null;
   let pageText = "";
   let count = -1;
   await step(1, () => new InventoryPlanListPage(page).open());
   await step(2, () => pressNew(page));
   await step(3, async () => {
-    await new InventoryPlanNewPage(page).fill({ 棚卸名: "M0431-031-A", 店舗: "店舗A", 店舗ID: 店舗IDか("店舗A"), 在庫区分: "EC-CUBE" });
+    await new InventoryPlanNewPage(page).fill({ 棚卸名: 棚卸名("031"), 店舗: "店舗A", 在庫区分: "EC-CUBE" });
     after = await captureAfterSubmit(page, await submitNew(page));
     pageText = norm(await page.locator(".c-contentsArea").first().innerText());
     const fieldErrors = (await page.locator(".invalid-feedback, .form-error-message").allInnerTexts()).map(norm).filter(Boolean);
     note(`「登録」のあと: ${JSON.stringify(after)}・入力欄の下のエラー ${JSON.stringify(fieldErrors)}`);
   });
   await step(4, async () => {
-    count = planCountByName("M0431-031-A");
+    count = planCountByName(棚卸名("031"));
     note(`DBの棚卸名「M0431-031-A」の棚卸計画: ${count} 件`);
   });
   await expected(async () => {
@@ -362,11 +322,15 @@ async function searchHistory(page: Page, code: string, shop: string): Promise<Hi
 
 caseTest("IT-M04-31-160", async ({ page, step, expected, notes }) => {
   const plan = RC160_PLAN;
-  const shop = "RC0431-001支店";
+  let shop = "";
   const id = notes.get(plan.呼び名);
   let before: HistoryRow[] = [];
   let after: HistoryRow[] = [];
-  await step(1, () => loginAdmin(page, RC160.承認者.account));
+  await step(1, async () => {
+    await loginAdmin(page, RC160.承認者.account);
+    shop = await mainShopName(page);
+    note(`依頼者決定 2026-11-13: 試験店舗は試験支店と本店で読み替えた（シード表の店名「RC0431-001支店」の代わりに、本店（店舗ID 1）「${shop}」を使った）`);
+  });
   await step(2, async () => {
     before = await searchHistory(page, plan.商品コード, shop);
     note("期待結果の「在庫増減数」は一覧の見出し「在庫変動数」、「在庫区分」は見出し「在庫場所」の列で見た");
@@ -410,11 +374,15 @@ async function readStockRow(page: Page, code: string, shop: string): Promise<{ �
 
 caseTest("IT-M04-31-161", async ({ page, step, expected, notes }) => {
   const plan = RC161_PLAN;
-  const shop = "RC0431-002支店";
+  let shop = "";
   const id = notes.get(plan.呼び名);
   let before = { 在庫: NaN, 原価単価: NaN, 総原価: NaN };
   let after = { 在庫: NaN, 原価単価: NaN, 総原価: NaN };
-  await step(1, () => loginAdmin(page, RC161.承認者.account));
+  await step(1, async () => {
+    await loginAdmin(page, RC161.承認者.account);
+    shop = await mainShopName(page);
+    note(`依頼者決定 2026-11-13: 試験店舗は試験支店と本店で読み替えた（シード表の店名「RC0431-002支店」の代わりに、本店（店舗ID 1）「${shop}」を使った）`);
+  });
   await step(2, async () => { before = await readStockRow(page, plan.商品コード, shop); });
   await step(3, async () => { await new InventoryPlanListPage(page).open(); });
   await step(4, () => openPlanFromList(page, shop, plan, id));

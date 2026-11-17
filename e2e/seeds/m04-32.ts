@@ -21,6 +21,7 @@ import { query } from "../lib/db";
 import fs from "node:fs";
 import { Browser, expect, Page, test } from "@playwright/test";
 import { MAIL_URL, SETUP_ADMIN } from "../config/env";
+import { RUN_MARK } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession as withAdminSessionRaw } from "../lib/session";
 import { fillStockEdit, searchStockByCode, stockInRow, submitStockEdit } from "../pages/admin/m04_02_rc_stock";
@@ -30,7 +31,8 @@ import {
 } from "../pages/admin/m04_21_stock_change_csv";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { registerMove, requestOutboundApproval, searchStock } from "../pages/admin/m04_24_stock_move";
-import { ensureStore, M0424StoreInput } from "../pages/admin/m04_24_store";
+import { M0424StoreInput } from "../pages/admin/m04_24_store";
+import { 店舗読み替えの注記, 試験支店ID } from "../pages/admin/test_store";
 import { createGoodsProduct } from "../pages/admin/m04_31_seed_ops";
 import {
   checkRow, confirmApprove, confirmReject, deleteMailsTo, expectDone, listRows, mailsTo, openBulk, searchApprovalList, topMessages,
@@ -57,14 +59,21 @@ const person = (loginId: string, 名前: string, password: string): Person => ({
 
 /** ログインIDの接頭辞・表示名の接頭辞・パスワードから申請者1人・承認者1人の組を作る（例: rc0432-001 / RC0432-001） */
 export function org32(prefix: string, label: string, password: string): Org32 {
-  return { 申請者: [person(`${prefix}-ap`, `${label}申請者`, password)], 承認者: person(`${prefix}-ar`, `${label}承認者`, password) };
+  // 依頼者決定（2026-11-13）で支店は試験支店（1574）に読み替えたので、申請者・承認者も作り直す（前の管理者は消す予定の支店に結びついている）
+  return { 申請者: [person(`${prefix}t-ap`, `${label}申請者（試験支店）`, password)], 承認者: person(`${prefix}t-ar`, `${label}承認者（試験支店）`, password) };
 }
 
 /** 支店（店名・支店URLはシード表の値、店名略称3文字はほかと重ならない値。そのほかは「任意の有効な値」） */
+/**
+ * 店名(英語表記)。同じ英語名の店舗は登録できない（2件目から断られる）見込みのため、店舗ごとに変える（半角英字とスペースだけ。数字は英字に置き換える）。
+ * 先に登録済みの DP0432-104支店（略称 D04）は、登録したときの値「Test Branch」のまま（登録済みの店舗は内容を確かめて使うため）。
+ */
+const 店名英語の値 = (略称: string): string => (略称 === "D04" ? "Test Branch" : `Test Branch ${略称.replace(/\d/g, (d) => "ABCDEFGHIJ"[Number(d)])}`);
+
 export function branch32(店名: string, 支店URL: string, 略称: string): Store32 {
   return {
     支店: {
-      店名, 店名カナ: "シケンシテン", 店名英語: "Test Branch", 支店URL, 店名略称3文字: 略称, ショップ名略称: 店名,
+      店名, 店名カナ: "シケンシテン", 店名英語: 店名英語の値(略称), 支店URL, 店名略称3文字: 略称, ショップ名略称: 店名,
       会社名: "M04-32試験会社", 会社名カナ: "エムゼロヨンサンジュウニシケンガイシャ", 郵便番号: "160-0022", 都道府県: "東京都",
       住所1: "新宿区新宿4-32-1", 住所2: "試験ビル", 電話番号: "03-0432-0001",
     },
@@ -73,15 +82,22 @@ export function branch32(店名: string, 支店URL: string, 略称: string): Sto
 export const MAIN: Store32 = { 本店: true };
 
 /** 店舗IDと店名。本店は在庫検索一覧の検索欄「店舗」の選択肢から店舗ID 1 の店名を読む */
+let 試験支店の店名キャッシュ: string | null = null;
+/** シード表の支店名（論理名）を、読み替えた試験支店の実際の店名にする（読む前は店名「試験支店」）。ケースの期待値・検索の店名に使う */
+export function 試験支店の店名(_シード表の支店名: string): string { return 試験支店の店名キャッシュ ?? "試験支店"; }
+
 async function resolveStore(page: Page, store: Store32, issue: (m: string) => void): Promise<{ id: string; 店名: string }> {
   if ("本店" in store) return { id: "1", 店名: await new StockListPage(page).shopNameById("1") };
-  return { id: await ensureStore(page, store.支店, issue), 店名: store.支店.店名 };
+  // 依頼者決定（2026-11-13）: 試験店舗は試験支店（1574）と本店で読み替える（支店は登録しない）
+  const 店名 = await new StockListPage(page).shopNameById(試験支店ID);
+  試験支店の店名キャッシュ = 店名;
+  issue(店舗読み替えの注記(store.支店.店名, 店名, 試験支店ID));
+  return { id: 試験支店ID, 店名 };
 }
 
 /** 店舗の店名（シードを作らずに読むだけ） */
 export async function storeName(browser: Browser, account: Account, store: Store32): Promise<string> {
-  if (!("本店" in store)) return store.支店.店名;
-  return withAdminSession(browser, account, (page) => new StockListPage(page).shopNameById("1"));
+  return withAdminSession(browser, account, (page) => new StockListPage(page).shopNameById("本店" in store ? "1" : 試験支店ID));
 }
 
 /** 店舗を用意し、申請者・承認者を登録する（あれば内容を確かめて使う）。全員ログインできることを確かめる */
@@ -219,7 +235,7 @@ export function defineStockSeed(seedId: string, o: {
         });
       } else if (op.op === "在庫変更CSV") {
         if (!dept) dept = await departmentOf(browser, o.org.承認者.名前);
-        const storeId = "本店" in o.store ? "1" : await withAdminSession(browser, SETUP_ADMIN, (page) => ensureStore(page, (o.store as { 支店: M0424StoreInput }).支店, issue));
+        const storeId = "本店" in o.store ? "1" : 試験支店ID;
         await withAdminSession(browser, o.org.申請者[0].account, async (page) => {
           await openStockChangeCsv(page);
           const template = await downloadBytes(await downloadStockChangeTemplate(page));
@@ -229,7 +245,10 @@ export function defineStockSeed(seedId: string, o: {
           if (/\r|\n/.test(head)) throw new Error(`${what}: 在庫変更CSVの雛形が見出しの1行だけではない`);
           const body = Buffer.concat([template.subarray(0, Buffer.byteLength(head, "latin1")),
             Buffer.from(`${eol}${op.code},${op.増減数},${op.単価}${eol}`, "ascii")]);
-          const file = test.info().outputPath(op.file);
+          // 同じファイル名の在庫変更CSVは1か月以内に再登録できない（画面は警告を出して登録しない）ので、ファイル名に実行ごとの印を付ける
+          // （依頼者決定 2026-10-28 案A。ケースは登録するファイルの名前そのものを確かめない。2026-11-14 136・137）
+          const fileName = `${markCode(op.file.replace(/\.csv$/, ""))}.csv`;
+          const file = test.info().outputPath(fileName);
           fs.writeFileSync(file, body);
           await fillStockChangeCsvForm(page, {
             店舗ID: storeId, 店名: shop, 在庫区分: "EC-CUBE", 在庫変動区分: op.区分, 在庫変動理由: op.理由, 所属: dept, 承認者: o.org.承認者.名前,
@@ -243,10 +262,10 @@ export function defineStockSeed(seedId: string, o: {
             if (!m.成功.includes("保存しました")) throw new Error(`${what}: 「${op.成功の文}」も「保存しました」も表示されない（${JSON.stringify(m)}）`);
             issue(`補い: ${what}: シード表は「${op.成功の文}」と表示されたことを確かめると書くが、画面は「保存しました」を出す。「保存しました」が出たことで登録できたとみなした`);
           }
-          issue(`${what}: ファイル ${op.file}（${op.code},${op.増減数},${op.単価}）を登録した: ${JSON.stringify(m.成功)}`);
+          issue(`${what}: ファイル ${fileName}（${op.code},${op.増減数},${op.単価}）を登録した: ${JSON.stringify(m.成功)}`);
         });
       } else if (op.op === "在庫移動") {
-        const storeId = "本店" in o.store ? "1" : await withAdminSession(browser, SETUP_ADMIN, (page) => ensureStore(page, (o.store as { 支店: M0424StoreInput }).支店, issue));
+        const storeId = "本店" in o.store ? "1" : 試験支店ID;
         await withAdminSession(browser, o.org.申請者[0].account, async (page) => {
           const list = await searchStock(page, op.code, storeId);
           const moveId = await registerMove(page, list.row(op.code, shop, "EC-CUBE"), { 入庫先店舗ID: "1", 入庫先在庫区分: "EC-CUBE", 移動点数: op.点数 }, what);
@@ -340,10 +359,10 @@ export const DP109 = odd("109", "D09");
 defineStockSeed("S-M04-32-ODDCSV-108", { org: DP108.org, store: DP108.store, withOrg: true, products: [{ 商品コード: DP108.code, 商品名: "DP0432-108-NAME" }], ops: DP108.ops });
 defineStockSeed("S-M04-32-ODDREJ-109", { org: DP109.org, store: DP109.store, withOrg: true, products: [{ 商品コード: DP109.code, 商品名: "DP0432-109-NAME" }], ops: DP109.ops });
 
-// 110〜116（RC-*。組織は別のシード）
+// 110〜116（RC-*。組織は別のシード）。本店・試験支店は共有なので、申請者・承認者と商品名に実行ごとの印を付け、前の実行の承認待ちの行（消せない）・商品と混ざらないようにする（2026-11-14 113・115）
 export type Rc32 = { org: Org32; store: Store32; code: string; name: string; label: string };
 function rc(no: string, store: Store32): Rc32 {
-  return { org: org32(`rc0432-${no}`, `RC0432-${no}`, `Passw0rd-RC0432${no}`), store, code: markCode(`RC0432${no}CODE`), name: `RC0432-${no}-NAME`, label: `RC0432-${no}` };
+  return { org: org32(`rc0432-${no}-${RUN_MARK.toLowerCase()}`, `RC0432-${no}-${RUN_MARK}`, `Passw0rd-RC0432${no}`), store, code: markCode(`RC0432${no}CODE`), name: markCode(`RC0432-${no}-NAME`), label: `RC0432-${no}` };
 }
 export const RC110 = rc("001", branch32("RC0432-001支店", "rc0432s001", "S01"));
 export const RC111 = rc("002", branch32("RC0432-002支店", "rc0432s002", "S02"));
@@ -373,11 +392,12 @@ defineRc("116", RC116, 廃棄3(RC116.code, "RC0432-007-廃棄"));
 
 // 118〜134（CBORG・CBSTOCK）
 export type Cb32 = { org: Org32; store: Store32; code: string; name: string; label: string; shop: string };
+/** 試験支店は共有なので、申請者・承認者に実行ごとの印を付け、前の実行の承認待ちの行（消せない）と混ざらないようにする */
 export function cbm(no: string, digit: string): Cb32 {
   const shop = `CBM0432-${no}支店`;
   return {
-    org: org32(`cbm0432-${no}`, `CBM0432-${no}`, `Passw0rd-CBM0432${no}`), store: branch32(shop, `cbm0432s${no}`, digit),
-    code: markCode(`CBM0432-${no}-CODE`), name: `CBM0432-${no}-NAME`, label: `CBM0432-${no}`, shop,
+    org: org32(`cbm0432-${no}-${RUN_MARK.toLowerCase()}`, `CBM0432-${no}-${RUN_MARK}`, `Passw0rd-CBM0432${no}`), store: branch32(shop, `cbm0432s${no}`, digit),
+    code: markCode(`CBM0432-${no}-CODE`), name: `CBM0432-${no}-NAME`, label: `CBM0432-${no}`, shop: 試験支店の店名(shop),
   };
 }
 export const CB: Record<string, Cb32> = {};
@@ -424,8 +444,8 @@ export type Cbx = { org: Org32; store: Store32; code: string; name: string; shop
 export function cbx(no: string): Cbx {
   const shop = `CB0432-${no}支店`;
   return {
-    org: org32(`cbm0432-${no}`, `CB0432-${no}`, `Passw0rd-CBM0432${no}`), store: branch32(shop, `cbm0432s${no}`, `B${no.slice(1)}`),
-    code: markCode(`CB0432${no}CODE`), name: `CB0432-${no}-NAME`, shop, label: `CB0432-${no}`,
+    org: org32(`cbm0432-${no}-${RUN_MARK.toLowerCase()}`, `CB0432-${no}-${RUN_MARK}`, `Passw0rd-CBM0432${no}`), store: branch32(shop, `cbm0432s${no}`, `B${no.slice(1)}`),
+    code: markCode(`CB0432${no}CODE`), name: `CB0432-${no}-NAME`, shop: 試験支店の店名(shop), label: `CB0432-${no}`,
   };
 }
 export const CBX: Record<string, Cbx> = {};

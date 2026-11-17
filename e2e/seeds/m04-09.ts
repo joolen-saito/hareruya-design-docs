@@ -7,7 +7,7 @@
  * 1. 【商品】グッズ商品CSV登録で商品を登録する（商品IDは空・言語は日本語（英語と書いた行は英語）・基準価格1000・販売価格1000・買取価格1000
  *    （141・142 の振替先は800）・原価単価10・商品カテゴリはサプライ・グッズ）。正本が商品コードを決めているので、登録の前に商品マスターで同じ商品コードの商品が
  *    無いことを確かめる（正本に片付けの手順が無いので、残っていれば作らずに止める。流し直しは依頼者の判断）。
- *    グッズ商品CSVのアップロード後の確認モーダルは、いまの実装には無い（依頼者決定 2026-10-22: これだけでは補いとしない）。
+ *    グッズ商品CSVのアップロード後の確認モーダルは 2026-11-11 から新アプリにある（共通の部品が「確認」を押す。出なかったときだけ注記する）。
  * 2. 【在庫数と総原価】M04-09作業者（試験店舗B の行は M04-09入庫担当者）が在庫編集で入庫/その他・在庫変動理由「M04-09結合テスト」・
  *    在庫増減数・仕入単価・承認通知先 M04-09承認者 で登録し、M04-09承認者が在庫編集承認一覧で一括承認する。在庫検索一覧で在庫・総原価を確かめる。
  * 3. 【在庫移動】在庫検索一覧 →「在庫移動登録」→ 入庫先・移動点数 →「登録」→ 確認モーダル → 在庫移動・振替IDを控える →
@@ -42,12 +42,13 @@ export function session<T>(browser: Browser, account: Account, fn: (page: Page, 
 import { expectSaved } from "../pages/admin/common";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { countProductsByCode, ensureDepartment, ensureMemberWithDepartment, memberStoreChoices, readGoodsRootCategoryId } from "../pages/admin/m04_13_setup";
-import { ensureM0409Store, ensureNoApprovalAuthority, M0409_NO_APPROVAL_AUTHORITY } from "../pages/admin/m04_09_setup";
+import { ensureNoApprovalAuthority, M0409_NO_APPROVAL_AUTHORITY } from "../pages/admin/m04_09_setup";
+import { 試験支店の店舗ID, 本店の店舗ID } from "../pages/admin/reuse_store";
 import { MoveInstructionSearchPage } from "../pages/admin/m04_24_move_instruction";
 import {
   approveStockIns, chooseApprovalTarget, confirmInStore, inboundApprovalPath, InboundRequestPage, inboundRequestPath, MoveTransferList, outboundApprovalPath,
   pressApprove, pressReject, readStock, registerMove, registerStockIn, registerTransfer, requestInbound, requestOutbound, searchStock,
-  stockListRow, topMessages, transferApprovalPath, 入庫, 入庫担当者名, 在庫区分, 店, 店A, 店B, 所属A, 所属B, 承認者名, 権限なし名, 作業者名,
+  stockListRow, topMessages, transferApprovalPath, 入庫, 入庫担当者名, 在庫区分, 店, 店A, 店B, 正本の店A, 正本の店B, 正本の店名へ, 所属A, 所属B, 承認者名, 権限なし名, 作業者名,
 } from "../pages/admin/m04_09_move";
 import { CategoryPage } from "../pages/admin/category";
 import { chooseByLabel } from "../pages/admin/common";
@@ -79,13 +80,16 @@ let storeIds: { A: string; B: string } | null = null;
 export async function ensureEnv(browser: Browser, seedId: string): Promise<{ A: string; B: string }> {
   if (storeIds) return storeIds;
   mustMention("S-M04-09-MASTER", [
-    `店名に「${店A}」`, "店舗種別で「本店」", `店名に「${店B}」`, "店舗種別で「支店」", "公開で「公開」", "開店で「開店」", "売上集計の検索項目で「表示する」",
+    `店名に「${正本の店A}」`, "店舗種別で「本店」", `店名に「${正本の店B}」`, "店舗種別で「支店」", "公開で「公開」", "開店で「開店」", "売上集計の検索項目で「表示する」",
     `「${所属A}」の行が無ければ`, `「${所属B}」の行を足して`,
   ]);
   const issue = (m: string) => reportSeedIssue(seedId, m);
   storeIds = await session(browser, SETUP_ADMIN, async (page) => {
-    const A = await ensureM0409Store(page, { 店名: 店A, 店舗種別: "本店", 店名カナ: "シケンテンポエー", 店名英語: "Test Store A", 支店URL: "m0409a", 店名略称3文字: "Q9A" }, issue);
-    const B = await ensureM0409Store(page, { 店名: 店B, 店舗種別: "支店", 店名カナ: "シケンテンポビー", 店名英語: "Test Store B", 支店URL: "m0409b", 店名略称3文字: "Q9B" }, issue);
+    // 店舗は作らない。試験店舗A は試験支店、試験店舗B は本店（店舗ID 1）で読み替える（試験店舗の使い回し・2026-11-13 依頼者決定）。
+    // 正本の店舗種別（A=本店・B=支店）・公開・開店・売上集計の検索項目は、使い回す店舗の設定を書き換えないので合わせない
+    const A = 試験支店の店舗ID();
+    const B = 本店の店舗ID;
+    issue(`店舗「${正本の店A}」「${正本の店B}」は作らず、「${店A}」（店舗ID ${A}）と本店「${店B}」（店舗ID ${B}）で読み替えた（試験店舗の使い回し・2026-11-13 依頼者決定）`);
     await ensureDepartment(page, 所属A);
     await ensureDepartment(page, 所属B);
     await ensureNoApprovalAuthority(page);
@@ -215,7 +219,8 @@ function mustMention(seedId: string, fragments: string[]): void {
   const s = getSeed(seedId);
   const text = s["状態・属性"] + s.投入方法;
   // 実行の印（lib/run_marker）を付けた値は、印を外した正本の値で照らす
-  const missing = fragments.filter((f) => !text.includes(unrcText(f)));
+  // 試験店舗の使い回し（2026-11-13）で読み替えた店名（試験支店・本店）は、正本の店名（試験店舗A・B）へ戻して照らす
+  const missing = fragments.filter((f) => !text.includes(正本の店名へ(unrcText(f))));
   if (missing.length) throw new Error(`${seedId}: 作り方の値がシード表に無い: ${missing.join(" / ")}`);
 }
 
@@ -248,16 +253,18 @@ async function registerGoods(browser: Browser, seedId: string, items: Goods[], f
       }),
     });
     // シード表の「地域別販売制限は0・スマレジ連携フラグは0」。雛形にその列が無ければ、入れずに登録して知らせる
+    let reg: { confirmModal: boolean };
     try {
-      await registerGoodsCsv(page, args({ "地域別販売制限": "0", "スマレジ連携フラグ": "0" }));
+      reg = await registerGoodsCsv(page, args({ "地域別販売制限": "0", "スマレジ連携フラグ": "0" }));
     } catch (e) {
       const m = (e as Error).message;
       if (!m.includes("雛形に正本指定列")) throw e;
       issue(`グッズ商品CSVの雛形に列が無いので、地域別販売制限・スマレジ連携フラグを入れずに登録した（${m.split("\n")[0]}）`);
-      await registerGoodsCsv(page, args({}));
+      reg = await registerGoodsCsv(page, args({}));
     }
+    // 確認モーダルは 2026-11-11 09:32 から新アプリに入った。実際に出なかったときだけ知らせる（流し直しのセッションの知らせ 2026-11-13）
+    if (!reg.confirmModal) issue("グッズ商品CSVのアップロードのあと、確認モーダルは出ず、そのまま取り込まれた（依頼者決定 2026-10-22: これだけでは補いとしない）");
   });
-  issue("グッズ商品CSVのアップロードのあと、確認モーダルは出ず、そのまま取り込まれた（依頼者決定 2026-10-22: これだけでは補いとしない）");
 }
 
 /** 入庫（店舗A は作業者、店舗B は入庫担当者が登録）→ 承認者が承認 → 在庫検索一覧で確かめる */

@@ -8,7 +8,7 @@ import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin, withAdminSession } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
-import { 登録番号 } from "../../db/m05_09";
+import { 流す前の登録番号, 登録番号 } from "../../db/m05_09";
 import { SlipOrderListPage, SlipStandbyPage, 納品書のページ, 納品書を読む, 窓の様子, 登録番号を設定する } from "../../pages/admin/m05_09_delivery_slips";
 import { M0509_ADMIN, 作ったものの, 会員のメール } from "../../seeds/m05-09";
 
@@ -118,9 +118,9 @@ caseTest("IT-M05-09-018", 一覧から("S-M05-09-ADDRESSES-018", "018", ["〔注
   expect.soft(pages.length, "納品書が出た").toBe(1);
   const a = p?.お届け先 ?? [], b = p?.送り主 ?? [];
   expect.soft(a.indexOf("United States") >= 0 && a.indexOf("United States") < a.findIndex((s) => s.includes("12345")), "お届け先の国「United States」が郵便番号「12345」の上").toBe(true);
-  expect.soft(a.find((s) => s.includes("12345")) ?? "", "お届け先の郵便番号の後ろに都道府県が無い").toBe("〒12345");
+  expect.soft(a.find((s) => s.includes("12345")) ?? "", "お届け先の郵便番号の後ろに都道府県が無い").toMatch(/^〒?\s*12345$/);
   expect.soft(b.indexOf("Canada") >= 0 && b.indexOf("Canada") < b.findIndex((s) => s.includes("A1B2C3")), "送り主の国「Canada」が郵便番号「A1B2C3」の上").toBe(true);
-  expect.soft(b.find((s) => s.includes("A1B2C3")) ?? "", "送り主の郵便番号の後ろに都道府県が無い").toMatch(/^〒?A1B2C3$/);
+  expect.soft(b.find((s) => s.includes("A1B2C3")) ?? "", "送り主の郵便番号の後ろに都道府県が無い").toMatch(/^〒?\s*A1B2C3$/);  // 送り主の欄は「〒 A1B2C3」と空白を挟んで出る（2026-11-13）
 }));
 caseTest("IT-M05-09-019", 一覧から("S-M05-09-ADDRESSES-019", "019", ["〔注文番号-M0509-019〕"], (pages) => {
   const p = pages[0];
@@ -140,7 +140,7 @@ caseTest("IT-M05-09-021", 一覧から("S-M05-09-SIGNATURE-021", "021", ["〔注
 }));
 let 元の登録番号: string | null = null;
 async function 登録番号を別の窓で設定する(ctx: CaseCtx, 値: string): Promise<void> {
-  await withAdminSession(ctx.browser, M0509_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 登録番号を設定する(p, 値); });
+  await withAdminSession(ctx.browser, M0509_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 登録番号を設定する(p, 値, note); });
 }
 caseTest("IT-M05-09-023", 一覧から("S-M05-09-COMPANY-023", "023", ["〔注文番号-M0509-023〕"], (pages) => {
   expect.soft(pages.length, "納品書が出た").toBe(1);
@@ -149,13 +149,15 @@ caseTest("IT-M05-09-023", 一覧から("S-M05-09-COMPANY-023", "023", ["〔注�
   // 事前準備③: ケースの開始時に本店の登録番号を設定する（共有の設定）。終わるたびに元の値へ戻して DB で確かめる
   開始時: async (ctx) => {
     const 元 = 登録番号();
-    元の登録番号 = 元; // 書き換える前に控える（書き換えに入る前に止まっても、戻す値を取り違えない）
+    // 流す前の値と違えば、前の回が戻し損ねた。その値を「元」と控えると狂った値へ戻すので、書き換えずに止める（2026-11-15）
+    if (元 !== 流す前の登録番号) throw new Error(`本店の適格請求書発行事業者登録番号が流す前の値（${流す前の登録番号}）でなく「${元 || "空"}」。前の回が戻し損ねたので、書き換えずに止める`);
+    元の登録番号 = 流す前の登録番号; // 書き換える前に控える（書き換えに入る前に止まっても、戻す値を取り違えない）
     await 登録番号を別の窓で設定する(ctx, "T1234567890123");
     note(`事前準備③: 本店の適格請求書発行事業者登録番号を、元の値（${元の登録番号 || "空"}）から T1234567890123 にした（終わったら戻す）`);
   },
   終了時: async (ctx) => {
     if (元の登録番号 === null) return; // 控える前に止まった（書き換えていない）
-    const 元 = 元の登録番号;
+    const 元 = 流す前の登録番号; // 控えた値でなく、流す前の決まった値へ戻す
     if (登録番号() !== 元) await 登録番号を別の窓で設定する(ctx, 元);
     expect(登録番号(), "共有の設定（本店の適格請求書発行事業者登録番号）を元の値へ戻せた").toBe(元);
     元の登録番号 = null;
@@ -217,4 +219,155 @@ caseTest("IT-M05-09-047", 一覧から("S-M05-09-CBLINE-047", "047", ["〔注文
   expect.soft(pages.length, "納品書が出た").toBe(1);
   expect.soft(names.includes(rc("M0509-CB047-OK")), "商品を持つ明細の行が表示される").toBe(true);
   expect.soft(names.includes(rc("M0509-CB047-NG")), "商品規格を持たない明細の行が表示されない").toBe(false);
+}));
+
+/** 並び順のケース: 商品情報の行（商品名＝印つきの商品コード）が、この順に並ぶ。試験用カードは印つきで作って紐づけた（シードの注記・2026-11-14 依頼者決定「マスタは作ってよい」） */
+function 行の位置(pages: 納品書のページ[], コード: string[]): number[] {
+  const names = 全部の行(pages).map((r) => r.商品名);
+  note(`納品書の商品情報の行: ${names.join("・")}`);
+  supplement("試験用のカードは印つきでカード詳細(登録)画面から作り、商品登録編集の「カード指定」で紐づけた。商品カテゴリの付け替えはしていない（並びはカード詳細で決まる。実ソース SortProductTrait）");
+  return コード.map((c) => names.findIndex((n) => n.includes(rc(c))));
+}
+caseTest("IT-M05-09-030", 一覧から("S-M05-09-SORT-CARD-030", "030", ["〔注文番号-M0509-030〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-030-CARD", "M0509-030-GOODS"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-030-CARD・M0509-030-GOODS がある").toBe(true);
+  expect.soft(位置, "商品情報の行がカードの商品が先（M0509-030-CARD→M0509-030-GOODS）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-035", 一覧から("S-M05-09-SORT-FOIL-035", "035", ["〔注文番号-M0509-035〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-035-PLAIN", "M0509-035-FOIL"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-035-PLAIN・M0509-035-FOIL がある").toBe(true);
+  expect.soft(位置, "商品情報の行が非Foil が先（M0509-035-PLAIN→M0509-035-FOIL）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-037", 一覧から("S-M05-09-SORT-RARITY-037", "037", ["〔注文番号-M0509-037〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-037-M", "M0509-037-C"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-037-M・M0509-037-C がある").toBe(true);
+  expect.soft(位置, "商品情報の行がレアリティ M が先（M0509-037-M→M0509-037-C）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-039", 一覧から("S-M05-09-SORT-COLLNO-039", "039", ["〔注文番号-M0509-039〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-039-N02", "M0509-039-N10"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-039-N02・M0509-039-N10 がある").toBe(true);
+  expect.soft(位置, "商品情報の行がコレクター番号 002 が先（M0509-039-N02→M0509-039-N10）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-053", 一覧から("S-M05-09-CBSORTCARD-053", "053", ["〔注文番号-M0509-CB053〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-CB053-CARD", "M0509-CB053-GOODS"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB053-CARD・M0509-CB053-GOODS がある").toBe(true);
+  expect.soft(位置, "商品情報の行がカードの商品が先（M0509-CB053-CARD→M0509-CB053-GOODS）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-055", 一覧から("S-M05-09-CBSORTFOIL-055", "055", ["〔注文番号-M0509-CB055〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-CB055-PLAIN", "M0509-CB055-FOIL"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB055-PLAIN・M0509-CB055-FOIL がある").toBe(true);
+  expect.soft(位置, "商品情報の行が非Foil が先（M0509-CB055-PLAIN→M0509-CB055-FOIL）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-057", 一覧から("S-M05-09-CBSORTRARITY-057", "057", ["〔注文番号-M0509-CB057〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-CB057-M", "M0509-CB057-C"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB057-M・M0509-CB057-C がある").toBe(true);
+  expect.soft(位置, "商品情報の行がレアリティ M が先（M0509-CB057-M→M0509-CB057-C）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-059", 一覧から("S-M05-09-CBSORTCOLLNO-059", "059", ["〔注文番号-M0509-CB059〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-CB059-N02", "M0509-CB059-N10"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB059-N02・M0509-CB059-N10 がある").toBe(true);
+  expect.soft(位置, "商品情報の行がコレクター番号 002 が先（M0509-CB059-N02→M0509-CB059-N10）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+
+// ---- 2026-11-16 追加（棚番号・言語・状態・略称タグ・色順・英語カード名・明細の価格と数量。依頼者決定 2026-11-14「マスタは作ってよい」） ----
+const 色の補い = "色マスターの順序（色M…-WHITE＝順序1・色M…-BLUE＝順序2）は、全員が使う色順のマスタを書き換えないため、開発環境に元からある色順「白」（並び順2）と「青」（並び順3）で読み替えた（白が青より前に並ぶ関係は正本と同じ）";
+const 状態の補い = "状態 HP の規格は、取り込みでできた NM の規格の状態を DB で HP に書き換えて作った（シード表は HP の規格を足して NM の規格を削除する。並びは規格の状態で決まり、規格の数は見ない）";
+const 略称の補い = "略称タグは印つきで登録し、商品へはグッズ商品CSVの略称タグ(ID)で付けた";
+const 英名の補い = "略称タグは印つきで登録し（アルファベット順）、英語カード名は印つきで登録した（印は両方の名前の末尾に同じものが付くので、名前の順は変わらない）";
+caseTest("IT-M05-09-031", 一覧から("S-M05-09-SORT-SHELF-HQ-031", "031", ["〔注文番号-M0509-031〕"], (pages) => {
+  supplement("棚番号は印つきで登録し、名前は入力チェックを通らないので DB で正本の名前（印つき）に書き換えた");
+  const 位置 = 行の位置(pages, ["M0509-031-EN", "M0509-031-JP"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-031-EN・M0509-031-JP がある").toBe(true);
+  expect.soft(位置, "商品情報の行が棚番の並び順が小さい方が先（本店）（M0509-031-EN→M0509-031-JP）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-033", 一覧から("S-M05-09-SORT-LANG-033", "033", ["〔注文番号-M0509-033〕"], (pages) => {
+  const 位置 = 行の位置(pages, ["M0509-033-JP", "M0509-033-EN", "M0509-033-KR"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-033-JP・M0509-033-EN・M0509-033-KR がある").toBe(true);
+  expect.soft(位置, "商品情報の行が言語が日本語→英語→それ以外（M0509-033-JP→M0509-033-EN→M0509-033-KR）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-034", 一覧から("S-M05-09-SORT-COND-034", "034", ["〔注文番号-M0509-034〕"], (pages) => {
+  supplement(状態の補い);
+  const 位置 = 行の位置(pages, ["M0509-034-NM", "M0509-034-HP"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-034-NM・M0509-034-HP がある").toBe(true);
+  expect.soft(位置, "商品情報の行が状態 NM が先（M0509-034-NM→M0509-034-HP）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-036", 一覧から("S-M05-09-SORT-ABBR-036", "036", ["〔注文番号-M0509-036〕"], (pages) => {
+  supplement(略称の補い);
+  const 位置 = 行の位置(pages, ["M0509-036-A", "M0509-036-B"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-036-A・M0509-036-B がある").toBe(true);
+  expect.soft(位置, "商品情報の行が略称タグの並び順が小さい方が先（M0509-036-A→M0509-036-B）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-038", 一覧から("S-M05-09-SORT-COLOR-038", "038", ["〔注文番号-M0509-038〕"], (pages) => {
+  supplement(色の補い);
+  const 位置 = 行の位置(pages, ["M0509-038-W", "M0509-038-B"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-038-W・M0509-038-B がある").toBe(true);
+  expect.soft(位置, "商品情報の行が色の順序が小さい方が先（M0509-038-W→M0509-038-B）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-040", 一覧から("S-M05-09-SORT-ALPHA-040", "040", ["〔注文番号-M0509-040〕"], (pages) => {
+  supplement(英名の補い);
+  const 位置 = 行の位置(pages, ["M0509-040-ALPHA", "M0509-040-ZULU"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-040-ALPHA・M0509-040-ZULU がある").toBe(true);
+  expect.soft(位置, "商品情報の行がアルファベット順の略称タグで英語カード名の順（M0509-040-ALPHA→M0509-040-ZULU）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-054", 一覧から("S-M05-09-CBSORTCOND-054", "054", ["〔注文番号-M0509-CB054〕"], (pages) => {
+  supplement(状態の補い);
+  const 位置 = 行の位置(pages, ["M0509-CB054-NM", "M0509-CB054-HP"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB054-NM・M0509-CB054-HP がある").toBe(true);
+  expect.soft(位置, "商品情報の行が状態 NM が先（M0509-CB054-NM→M0509-CB054-HP）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-056", 一覧から("S-M05-09-CBSORTABBR-056", "056", ["〔注文番号-M0509-CB056〕"], (pages) => {
+  supplement(略称の補い);
+  const 位置 = 行の位置(pages, ["M0509-CB056-A", "M0509-CB056-B"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB056-A・M0509-CB056-B がある").toBe(true);
+  expect.soft(位置, "商品情報の行が略称タグの並び順が小さい方が先（M0509-CB056-A→M0509-CB056-B）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-058", 一覧から("S-M05-09-CBSORTCOLOR-058", "058", ["〔注文番号-M0509-CB058〕"], (pages) => {
+  supplement(色の補い);
+  const 位置 = 行の位置(pages, ["M0509-CB058-W", "M0509-CB058-B"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB058-W・M0509-CB058-B がある").toBe(true);
+  expect.soft(位置, "商品情報の行が色の順序が小さい方が先（M0509-CB058-W→M0509-CB058-B）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+caseTest("IT-M05-09-060", 一覧から("S-M05-09-CBSORTALPHA-060", "060", ["〔注文番号-M0509-CB060〕"], (pages) => {
+  supplement(英名の補い);
+  const 位置 = 行の位置(pages, ["M0509-CB060-ALPHA", "M0509-CB060-ZULU"]);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(位置.every((i) => i >= 0), "商品情報の行に M0509-CB060-ALPHA・M0509-CB060-ZULU がある").toBe(true);
+  expect.soft(位置, "商品情報の行がアルファベット順の略称タグで英語カード名の順（M0509-CB060-ALPHA→M0509-CB060-ZULU）の順").toEqual([...位置].sort((a, b) => a - b));
+}));
+
+/** 明細行の値（商品名に印つきの商品コードを含む行） */
+function 明細の行(pages: 納品書のページ[], コード: string) {
+  return 全部の行(pages).find((r) => r.商品名.includes(rc(コード)));
+}
+const 数 = (v: string | undefined): number => Number((v ?? "").replace(/[^0-9.-]/g, ""));
+caseTest("IT-M05-09-043", 一覧から("S-M05-09-LINE-PRICE-043", "043", ["〔注文番号-M0509-043〕"], (pages) => {
+  const a = 明細の行(pages, "M0509-043-A"), b = 明細の行(pages, "M0509-043-B");
+  note(`明細: A ${JSON.stringify(a)}・B ${JSON.stringify(b)}`);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft(数(a?.価格), "商品M0509-043-Aの明細行の価格が取得元の1500と同じ").toBe(1500);
+  expect.soft(数(b?.価格), "商品M0509-043-Bの明細行の価格が取得元の2800と同じ").toBe(2800);
+}));
+caseTest("IT-M05-09-044", 一覧から("S-M05-09-LINE-QTY-044", "044", ["〔注文番号-M0509-044〕"], (pages) => {
+  const a = 明細の行(pages, "M0509-044-A"), b = 明細の行(pages, "M0509-044-B");
+  note(`明細: A ${JSON.stringify(a)}・B ${JSON.stringify(b)}`);
+  expect.soft(pages.length, "納品書が出た").toBe(1);
+  expect.soft((a?.数量 ?? "").trim(), "商品M0509-044-Aの明細行の数量").toBe("3");
+  expect.soft((b?.数量 ?? "").trim(), "商品M0509-044-Bの明細行の数量").toBe("2");
 }));

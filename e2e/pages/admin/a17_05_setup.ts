@@ -9,14 +9,14 @@
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
 import { 未承認の入庫の在庫編集番号 } from "../../db/a17_05";
-import { RUN_MARK } from "../../lib/run_marker";
+import { RUN_MARK, rcFixed } from "../../lib/run_marker";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { CategoryPage } from "./category";
 import { expectSaved } from "./common";
 import { 本店の店名, 管理者 } from "./f04_setup";
 import { downloadGoodsCsvTemplate } from "./m03_01_goods_csv";
 import { registerGoodsCsv } from "./m03_01_goods_register";
-import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId } from "./m03_23_seed_products";
+import { classRowsFromProductEdit, openProductEditByCode, productIdsByCode, readGoodsRootCategoryId } from "./m03_23_seed_products";
 import { addClass, deleteClassOnEdit, openClassList } from "./m03_30_products";
 import { searchStockByCode } from "./m04_02_rc_stock";
 import { ensureMember } from "./member";
@@ -30,19 +30,33 @@ const PASS = "Passw0rd!A1705";
 export const A1705登録者: 管理者 = { 名前: `A1705登録者-${RUN_MARK}`, account: { loginId: `a1705reg${RUN_MARK}`.toLowerCase(), password: PASS } };
 export const A1705承認者: 管理者 = { 名前: `A1705承認者-${RUN_MARK}`, account: { loginId: `a1705apr${RUN_MARK}`.toLowerCase(), password: PASS } };
 
-let adminsReady = false;
-export async function 管理者を用意する(browser: Browser): Promise<void> {
-  if (adminsReady) return;
+/** 入庫の登録者と承認者の組 */
+export type 入庫の管理者 = { 登録者: 管理者; 承認者: 管理者 };
+const 実行ごとの入庫の管理者: 入庫の管理者 = { 登録者: A1705登録者, 承認者: A1705承認者 };
+/**
+ * 決まった印（-E2E）を付けた入庫の登録者と承認者。1度だけ作って使い回す（試験管理者は rcFixed で1度だけ。2026-11-11 決定）。
+ * 2026-11-17: A06 のシードが実行のたびに印つきのシステム管理者を2人ずつ作っていた（hareruya-design-docs-39 の指摘）ので、A06 はこちらを使う。
+ * A17-05 などこれまでの呼び出しは、既定の実行ごとの組のまま（期待結果や記録が名前を見ているかを確かめていないので変えない）。
+ */
+export const 決まった入庫の管理者: 入庫の管理者 = {
+  登録者: { 名前: rcFixed("A1705登録者"), account: { loginId: rcFixed("a1705reg").toLowerCase(), password: PASS } },
+  承認者: { 名前: rcFixed("A1705承認者"), account: { loginId: rcFixed("a1705apr").toLowerCase(), password: PASS } },
+};
+
+const 用意した = new Set<string>();
+export async function 管理者を用意する(browser: Browser, 組: 入庫の管理者 = 実行ごとの入庫の管理者): Promise<void> {
+  const key = `${組.登録者.account.loginId}|${組.承認者.account.loginId}`;
+  if (用意した.has(key)) return;
   const shop = await 本店の店名(browser);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    for (const a of [A1705登録者, A1705承認者]) {
+    for (const a of [組.登録者, 組.承認者]) {
       await ensureMember(page, {
         名前: a.名前, 所属店舗: shop, ログインID: a.account.loginId, メールアドレス: `${a.account.loginId}@example.test`,
         パスワード: a.account.password, 権限: "システム管理者", デフォルト検索表示店舗: shop, 編集可能店舗: [shop],
       });
     }
   });
-  adminsReady = true;
+  用意した.add(key);
 }
 
 // ---- カテゴリ ----
@@ -106,7 +120,24 @@ export async function グッズ商品を取り込む(page: Page, seedId: string,
 
 /** 商品マスターで商品コードを検索して商品IDを読み、商品規格一覧で取込で作られた商品規格の商品規格IDを読む（商品規格一覧を開いた状態で終わる） */
 export async function 取込の商品と規格を読む(page: Page, 商品コード: string, issue: Issue): Promise<{ 商品ID: string; 規格ID: string }> {
-  const 商品ID = await openProductEditByCode(page, 商品コード);
+  // 商品マスターの検索は、画面の既定の条件（公開の商品だけ）のままだと、取込で非公開にした商品（A02-01 の 006B など）が出ない。
+  // 既定の条件で1件も出なかったときだけ、既定の条件を外して商品コードで探し直す（シードの準備の手段で、期待結果には関わらない）
+  let 商品ID: string;
+  try {
+    商品ID = await openProductEditByCode(page, 商品コード);
+  } catch (e) {
+    if (!/の行が 0 件ある/.test(String(e))) throw e;
+    const ids = await productIdsByCode(page, 商品コード);
+    if (ids.length !== 1) throw new Error(`商品マスター(検索結果)に、既定の条件を外しても商品コード ${商品コード} の行が ${ids.length} 件ある（1件のはず）`);
+    商品ID = ids[0];
+    issue(`${商品コード}: 商品マスターの既定の検索条件（公開の商品だけ）では出ない非公開の商品なので、既定の条件を外して探した`);
+    // 条件を外した検索は商品マスター(検索結果)で終わるので、見つけた行の商品名のリンクから商品登録編集画面を開く
+    // （classRowsFromProductEdit は商品登録編集画面から始まる。2026-11-14 A02-03 の 022 で、検索結果の画面のまま進んで止まった）
+    const link = page.locator(`tr#ex-product-${商品ID} td:nth-child(3) a`);
+    await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${商品ID}/edit`)), link.click()]);
+    await page.waitForLoadState("load");
+    await expect(page.locator("form#form1"), `商品コード ${商品コード} の商品登録編集画面`).toBeVisible();
+  }
   const rows = await classRowsFromProductEdit(page, 商品ID);
   const hit = rows.filter((r) => r.商品コード === 商品コード);
   if (hit.length !== 1) throw new Error(`商品ID ${商品ID} の商品規格一覧に、商品コード ${商品コード} の行が ${hit.length} 件（1件のはず）: ${JSON.stringify(rows)}`);
@@ -199,9 +230,10 @@ export async function 規格を削除する(page: Page, 商品ID: string, 規格
  * 在庫検索一覧で商品コード・本店・EC-CUBE の行から在庫編集を開き、入庫/その他・在庫変動理由「結合テスト用」・増減数・仕入単価0・承認通知先＝承認者で登録し、
  * 承認者で在庫編集承認一覧（その在庫編集の番号で絞り込む）の1行を承認する。正本の順（登録→承認を商品規格ごと）で行う。
  */
-export async function 入庫して承認する(browser: Browser, seedId: string, items: { 商品コード: string; 数量: number }[], issue: Issue): Promise<void> {
+export async function 入庫して承認する(browser: Browser, seedId: string, items: { 商品コード: string; 数量: number }[], issue: Issue, 組: 入庫の管理者 = 実行ごとの入庫の管理者): Promise<void> {
   if (items.length === 0) return;
-  await 管理者を用意する(browser);
+  await 管理者を用意する(browser, 組);
+  const { 登録者: A1705登録者, 承認者: A1705承認者 } = 組;
   const shop = await 本店の店名(browser);
   for (const it of items) {
     const what = `${seedId}: ${it.商品コード} の入庫（${it.数量}）`;

@@ -7,7 +7,7 @@ import { expect, Page } from "@playwright/test";
 import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
-import { findTenantId } from "./tenant";
+import { findTenantId } from "./tenant_k";
 import { guardStoreCreate } from "./store_once";
 
 export type 支店の入力 = {

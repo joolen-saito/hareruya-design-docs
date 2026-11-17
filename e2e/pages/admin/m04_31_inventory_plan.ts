@@ -20,6 +20,12 @@ import { guardStoreCreate } from "./store_once";
 type Issue = (message: string) => void;
 const norm = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/**
+ * 同じ店名の店舗が複数ある環境（共有の開発環境の「店舗A」「店舗B」）で、シード S-M04-31-BASES が使うと決めた店舗の店舗ID（店名で引く）。
+ * 入っている店名は、店名の表示ではなく店舗ID（選択肢の値）で選ぶ（依頼者決定 2026-11-12 の M04-30 と同じ扱い。M04-22 の店舗を使う）。
+ */
+export const 店舗IDの指定 = new Map<string, string>();
+
 export const exactText = (s: string) => new RegExp(`^\\s*${escapeRe(s)}\\s*$`);
 
 /** 画面上部のメッセージ（成功・エラー）。開発用の設定の帯は除く */
@@ -36,30 +42,6 @@ export async function headings(page: Page): Promise<string[]> {
 // ---- 棚卸計画一覧 ----
 
 export type PlanRow = { id: string; 棚卸名: string; 店舗と在庫区分: string; 備考: string; 全文: string };
-
-/**
- * 店舗の選択欄で店舗を選ぶ。店舗ID が無いときは表示名が店名と一致する選択肢1つを選ぶ。
- * 店舗ID があるときは、その値の選択肢の表示名が店名であることを確かめて、値で選ぶ（共有の開発環境には同じ店名「店舗A」「店舗B」の店舗が複数ある。
- * 2026-11-13 に M04-31 の 021〜024・031・163・164 が「選択肢は1つ」で止まった）
- */
-async function chooseStore(select: Locator, 店名: string, 店舗ID: string | undefined, 欄: string): Promise<void> {
-  if (店舗ID === undefined) {
-    const hits = select.locator("option").filter({ hasText: exactText(店名) });
-    await expect(hits, `${欄}の選択肢「${店名}」は1つ`).toHaveCount(1);
-    await chooseByLabel(select, 店名);
-    return;
-  }
-  const opt = select.locator(`option[value="${店舗ID}"]`);
-  await expect(opt, `${欄}の選択肢に店舗ID ${店舗ID}（${店名}）がある`).toHaveCount(1);
-  await expect(opt, `${欄}の店舗ID ${店舗ID} の選択肢の表示名`).toHaveText(exactText(店名));
-  await select.selectOption(店舗ID);
-}
-
-/** 店舗の選択欄に、店舗IDの選択肢があり表示名が店名か（手順の前の確かめに使う。画面は移らない） */
-export async function storeOptionMatches(select: Locator, 店名: string, 店舗ID: string): Promise<boolean> {
-  const labels = (await select.locator(`option[value="${店舗ID}"]`).allTextContents()).map(norm);
-  return labels.length === 1 && labels[0] === 店名;
-}
 
 export class InventoryPlanListPage {
   readonly form: Locator;
@@ -85,18 +67,23 @@ export class InventoryPlanListPage {
     const button = this.newButton();
     await expect(button, "新規作成画面へのボタンは1つ").toHaveCount(1);
     const label = norm(await button.innerText());
-    await Promise.all([this.page.waitForURL(/\/product\/stock\/inventory_plan\/new$/, { waitUntil: "load", timeout: 120_000}), button.click({ noWaitAfter: true })]);
+    await Promise.all([this.page.waitForURL(/\/product\/stock\/inventory_plan\/new$/, { waitUntil: "load", timeout: 60_000 }), button.click()]);
     await expect(this.page.locator("form#inventory_plan_form"), "棚卸計画新規作成の入力欄").toBeVisible();
     return label;
   }
 
-  /**
-   * 店舗選択に店名の店舗（選択肢の表示名が一致するもの1つ）を選び、在庫区分のチェックを付けて「検索」を押す。
-   * 店舗ID を渡したときは、同じ店名の店舗が複数ある環境のため、その店舗IDの選択肢（表示名が店名と同じこと）を選ぶ
-   */
-  async search(v: { 店舗: string; 店舗ID?: string; 在庫区分: string[] }): Promise<void> {
+  /** 店舗選択に店名の店舗（選択肢の表示名が一致するもの1つ）を選び、在庫区分のチェックを付けて「検索」を押す */
+  async search(v: { 店舗: string; 在庫区分: string[] }): Promise<void> {
     const select = this.form.locator("#admin_stock_inventory_plan_list_base_info");
-    await chooseStore(select, v.店舗, v.店舗ID, "店舗選択");
+    const id = 店舗IDの指定.get(v.店舗);
+    if (id) {
+      await expect(select.locator(`option[value="${id}"]`), `店舗選択の選択肢「${v.店舗}」（店舗ID ${id}）は1つ`).toHaveCount(1);
+      await select.selectOption(id);
+    } else {
+      const hits = select.locator("option").filter({ hasText: exactText(v.店舗) });
+      await expect(hits, `店舗選択の選択肢「${v.店舗}」は1つ`).toHaveCount(1);
+      await chooseByLabel(select, v.店舗);
+    }
     const boxes = this.form.locator('input[name="admin_stock_inventory_plan_list[stock_location_id][]"]');
     for (const zone of ["EC-CUBE", "スマレジ"]) {
       const box = boxes.and(this.page.getByLabel(zone, { exact: true }));
@@ -104,8 +91,8 @@ export class InventoryPlanListPage {
       await box.setChecked(v.在庫区分.includes(zone));
     }
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
-      this.form.getByRole("button", { name: "検索" }).click({ noWaitAfter: true }),
+      this.page.waitForNavigation({ waitUntil: "load" }),
+      this.form.getByRole("button", { name: "検索" }).click(),
     ]);
     await expect(this.form, "検索のあとの棚卸計画一覧").toBeVisible();
   }
@@ -182,9 +169,19 @@ export class InventoryPlanNewPage {
   }
 
   /** 入力する。undefined の項目は触らない（初期値のまま） */
-  async fill(v: { 棚卸名?: string; 店舗?: string; 店舗ID?: string; 在庫区分?: string; 備考?: string }): Promise<void> {
+  async fill(v: { 棚卸名?: string; 店舗?: string; 在庫区分?: string; 備考?: string }): Promise<void> {
     if (v.棚卸名 !== undefined) await this.name().fill(v.棚卸名);
-    if (v.店舗 !== undefined) await chooseStore(this.store(), v.店舗, v.店舗ID, "店舗");
+    if (v.店舗 !== undefined) {
+      const id = 店舗IDの指定.get(v.店舗);
+      if (id) {
+        await expect(this.store().locator(`option[value="${id}"]`), `店舗の選択肢「${v.店舗}」（店舗ID ${id}）は1つ`).toHaveCount(1);
+        await this.store().selectOption(id);
+      } else {
+        const hits = this.store().locator("option").filter({ hasText: exactText(v.店舗) });
+        await expect(hits, `店舗の選択肢「${v.店舗}」は1つ`).toHaveCount(1);
+        await chooseByLabel(this.store(), v.店舗);
+      }
+    }
     if (v.在庫区分 !== undefined) {
       await expect(this.zone(v.在庫区分), `在庫区分「${v.在庫区分}」のラジオボタンは1つ`).toHaveCount(1);
       await this.zone(v.在庫区分).check();
@@ -205,7 +202,7 @@ export class InventoryPlanNewPage {
       await this.page.waitForTimeout(1500);
       return "ブラウザが止めた";
     }
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click()]);
     return "送信";
   }
 
@@ -233,14 +230,6 @@ export class InventoryPlanEditPage {
 
   async name(): Promise<string> { return this.form.locator("#admin_stock_inventory_plan_name").inputValue(); }
   async memo(): Promise<string> { return this.form.locator("#admin_stock_inventory_plan_memo").inputValue(); }
-  /** 撮影のために、備考の欄（複数行の入力欄）を、入っている文字が全部見える高さに広げる（値は変えない。長い備考が欄の中で切れて写らないように） */
-  async 備考の欄を全文が見える高さに広げる(): Promise<void> {
-    await this.form.locator("#admin_stock_inventory_plan_memo").evaluate((el) => {
-      const t = el as HTMLTextAreaElement;
-      t.style.setProperty("height", `${t.scrollHeight + 4}px`, "important");
-      t.style.setProperty("max-height", "none", "important");
-    }).catch(() => undefined);
-  }
 
   /** 「店舗」「在庫区分」などラベルと値だけの行の値 */
   async labeled(label: string): Promise<string> {
@@ -267,7 +256,7 @@ export class InventoryPlanEditPage {
     await modal.locator('input[type="file"]').setInputFiles({ name: file.name, mimeType: "text/csv", buffer: Buffer.from(file.body, "utf-8") });
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
-      modal.locator('form button[type="submit"]').click({ noWaitAfter: true }),
+      modal.locator('form button[type="submit"]').click(),
     ]);
     const m = await topMessages(this.page);
     if (m.エラー.length) throw new Error(`${what}: エラー: ${m.エラー.join(" / ")}`);
@@ -289,7 +278,7 @@ export class InventoryPlanEditPage {
   async openDetail(商品コード: string): Promise<void> {
     const row = this.page.locator(".card-body table.table tbody tr").filter({ has: this.page.locator("td", { hasText: exactText(商品コード) }) });
     await expect(row, `棚卸対象商品の一覧に商品コード ${商品コード} の行が1件`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL(/\/inventory_plan\/detail\/\d+$/, { waitUntil: "load", timeout: 120_000}), row.locator("td a").first().click({ noWaitAfter: true })]);
+    await Promise.all([this.page.waitForURL(/\/inventory_plan\/detail\/\d+$/, { waitUntil: "load", timeout: 60_000 }), row.locator("td a").first().click()]);
     await expect(this.page.locator("form#inventory_plan_form"), "棚卸在庫確認の入力欄").toBeVisible();
   }
 
@@ -301,7 +290,7 @@ export class InventoryPlanEditPage {
   /** 「棚卸結果の在庫反映」を押して棚卸在庫反映画面へ移る */
   async pressReflect(): Promise<void> {
     await expect(this.reflectButton(), "「棚卸結果の在庫反映」が押せる").toBeEnabled();
-    await Promise.all([this.page.waitForURL(/\/inventory_plan\/stock_reflect_confirm\/\d+$/, { waitUntil: "load", timeout: 120_000}), this.reflectButton().click({ noWaitAfter: true })]);
+    await Promise.all([this.page.waitForURL(/\/inventory_plan\/stock_reflect_confirm\/\d+$/, { waitUntil: "load", timeout: 60_000 }), this.reflectButton().click()]);
     await expect(this.page.locator("h2.c-pageTitle__title, .card-title").filter({ hasText: "棚卸在庫反映" }).first(), "棚卸在庫反映画面").toBeVisible();
   }
 }
@@ -314,7 +303,7 @@ export async function pressDiffConfirm(page: Page, what: string): Promise<string
   await expect(button, `${what}: 差異確認のボタン`).toBeVisible();
   const label = norm(await button.innerText());
   await page.waitForLoadState("load");
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click()]);
   const m = await topMessages(page);
   if (m.エラー.length) throw new Error(`${what}: エラー: ${m.エラー.join(" / ")}`);
   if (!m.成功.length) throw new Error(`${what}: 成功のメッセージが出ない`);
@@ -327,7 +316,7 @@ export async function pressDiffConfirm(page: Page, what: string): Promise<string
 export async function pressReflectExecute(page: Page): Promise<{ 成功: string[]; エラー: string[] }> {
   const button = page.getByRole("button", { name: "実行", exact: true });
   await expect(button, "棚卸在庫反映の「実行」").toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 300_000 }), button.click({ noWaitAfter: true })]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 300_000 }), button.click()]);
   return topMessages(page);
 }
 
@@ -375,7 +364,7 @@ export async function ensureClosedStore(page: Page, v: M0424StoreInput, onIssue:
     await storeField(page, "shop_digit").fill(v.店名略称3文字);
     await storeField(page, "short_name_jp").fill(v.ショップ名略称);
     await storeField(page, "rank").fill("0");
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "登録", exact: true }).click({ noWaitAfter: true })]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "登録", exact: true }).click()]);
     const m = await topMessages(page);
     if (!m.成功.length) onIssue(`店舗登録画面で「${v.店名}」（閉店）を登録したとき、画面は成功を表示しなかった（${[...m.エラー, page.url()].join(" / ")}）`);
     hits = await storesNamed(page, v.店名, v.会社名);

@@ -4,6 +4,8 @@
  * 正本: cases/M05-09_test_cases.tsv
  */
 import { expect, Locator, Page } from "@playwright/test";
+import { 登録番号 } from "../../db/m05_09";
+import { available as dbAvailable } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
 import { OrderListPage } from "./m05_01_order_list_x";
 import { PickingPrintPage } from "./m05_21_picking";
@@ -23,8 +25,15 @@ export class SlipOrderListPage extends OrderListPage {
     await this.showDetail();
     await this.email.fill(メール);
     const boxes = this.page.locator('#admin_search_order_status input[type="checkbox"]');
+    // 見た目の部品の下の入力欄は、押しても状態が変わらないことがある（2026-11-11 の M05-09 の 004・007「Clicking the checkbox did not change its state」）。
+    // M05-20 の部品と同じく、入力欄の状態を直接付けて change を知らせ、全部付いたことを確かめる
+    await boxes.evaluateAll((ns) => ns.forEach((n) => {
+      const i = n as HTMLInputElement;
+      if (!i.checked) { i.checked = true; i.dispatchEvent(new Event("change", { bubbles: true })); }
+    }));
     const n = await boxes.count();
-    for (let i = 0; i < n; i++) await boxes.nth(i).setChecked(true, { force: true });
+    const on = await boxes.evaluateAll((ns) => ns.filter((x) => (x as HTMLInputElement).checked).length);
+    expect(on, "受注情報検索の対応状況のチェック（全部）").toBe(n);
     await this.clickSearch();
   }
   /** 注文番号の行の選択（配送先ごとに1行。行のチェックボックス） */
@@ -59,7 +68,12 @@ export class SlipStandbyPage extends PickingPrintPage {
     await this.page.evaluate(([from, to]) => {
       const f = document.querySelector("#form_bulk") as HTMLFormElement | null;
       if (!f) throw new Error("出荷指示リスト編集の送信用のフォームが無い");
-      f.addEventListener("submit", () => { f.action = f.action.replace(`/standby/${from}/print/delivery/`, `/standby/${to}/print/delivery/`); }, true);
+      // 画面は「納品書印刷（日本語）」を押すと、スクリプトが送り先を入れて jQuery で送信する。jQuery の送信はフォームの submit 関数を呼び、
+      // submit の出来事が呼ばれないので、関数も差し替えて書き換える（M05-22 の部品と同じ。2026-11-13 の 016 で書き換えが効かなかった）
+      const native = HTMLFormElement.prototype.submit;
+      const rewrite = () => { f.action = f.action.replace(`/standby/${from}/print/delivery/`, `/standby/${to}/print/delivery/`); };
+      (f as HTMLFormElement & { submit: () => void }).submit = function (this: HTMLFormElement) { rewrite(); native.call(this); };
+      f.addEventListener("submit", rewrite, true);
     }, [元のID, 新しいID]);
   }
 }
@@ -113,6 +127,19 @@ export async function 受注情報編集を開く(page: Page, 受注ID: string):
   expect(res?.status() ?? 0, `受注ID ${受注ID} の受注情報編集画面の応答`).toBeLessThan(400);
   await page.waitForLoadState("load");
   await expect(page.locator("#order_OrderStatus"), "受注情報編集画面").toBeVisible({ timeout: 30_000 });
+  await 出荷情報の欄を開く(page);
+}
+
+/**
+ * 受注情報編集の「出荷情報」の欄（#shippingInfo。お届け先の住所・配送方法など）を開く。既存の受注を開くと畳まれて出る
+ * （新アプリの edit.twig: collapse {{ id ? '' : 'show' }}。2026-11-11 の M05-09 で配送方法の選択欄が見えずに止まった）。
+ */
+export async function 出荷情報の欄を開く(page: Page): Promise<void> {
+  const box = page.locator("#shippingInfo");
+  if ((await box.count()) !== 1) return;
+  if (await box.evaluate((e) => e.classList.contains("show"))) return;
+  await page.locator('a[href="#shippingInfo"]').first().click();
+  await expect(box, "出荷情報の欄が開いた").toHaveClass(/\bshow\b/, { timeout: 10_000 });
 }
 
 export type 住所の入力 = {
@@ -169,14 +196,47 @@ export async function 商品名を変える(page: Page, 商品ID: string, 名前
   await expect(form.locator('input[name="admin_product[name]"]'), "登録後の商品名(日)").toHaveValue(名前, { timeout: 30_000 });
 }
 
-/** 店舗基本設定の「適格請求書発行事業者登録番号」を入れて登録する（全員が使う共有の設定。呼ぶ側が元の値へ戻す） */
-export async function 登録番号を設定する(page: Page, 値: string): Promise<void> {
-  await page.goto(adminUrl("/setting/shop"), { timeout: 60_000 });
-  await page.waitForLoadState("load");
-  const box = page.locator('[name="shop_master[invoice_registration_number]"]');
-  await expect(box, "店舗基本設定の適格請求書発行事業者登録番号の欄").toBeVisible({ timeout: 30_000 });
-  await box.fill(値);
-  await Promise.all([page.waitForLoadState("load"), page.locator("form#point_form button[type=submit]").first().click({ timeout: 30_000 })]);
-  await page.waitForLoadState("load");
-  await expect(page.locator('[name="shop_master[invoice_registration_number]"]'), "登録後の適格請求書発行事業者登録番号").toHaveValue(値, { timeout: 30_000 });
+/**
+ * 店舗基本設定の「適格請求書発行事業者登録番号」を入れて登録する（全員が使う共有の設定。呼ぶ側が元の値へ戻す）。
+ * 保存できたかは DB で確かめ、合わなければ画面を開き直して最大3回まで登録し直す。3回とも合わなければ落とす
+ * （2026-11-15 夜の M05-09 の 023: 戻す登録が保存されず、試験用の番号のまま残った）。画面に出た誤りの文は 記録 に渡す。
+ */
+export async function 登録番号を設定する(page: Page, 値: string, 記録?: (s: string) => void): Promise<void> {
+  const 理由: string[] = [];
+  for (let 回 = 1; 回 <= 3; 回++) {
+    if (dbAvailable && 登録番号() === 値) return;
+    await page.goto(adminUrl("/setting/shop"), { timeout: 60_000 });
+    await page.waitForLoadState("load");
+    const box = page.locator('[name="shop_master[invoice_registration_number]"]');
+    await expect(box, "店舗基本設定の適格請求書発行事業者登録番号の欄").toBeVisible({ timeout: 30_000 });
+    await box.fill(値);
+    // 押したあと画面が移る（保存して読み込み直す）のを待つ。読み込みの終わりだけを待つと、保存の前に先へ進んで画面を閉じ、保存されないことがある
+    // （2026-11-11 夜の M05-09 の 023: 書き換えたつもりの番号が DB に入っておらず、納品書に元の番号が出た）
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }).catch(() => undefined),
+      page.locator("form#point_form button[type=submit]").first().click({ timeout: 30_000 }),
+    ]);
+    await page.waitForLoadState("load");
+    if (!dbAvailable) {
+      await expect(page.locator('[name="shop_master[invoice_registration_number]"]'), "登録後の適格請求書発行事業者登録番号").toHaveValue(値, { timeout: 30_000 });
+      return;
+    }
+    if (登録番号() === 値) return;
+    const 誤り = ((await page.locator(".alert-danger, .invalid-feedback, .form-error-message").allInnerTexts().catch(() => [])) as string[])
+      .map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean).join(" / ");
+    理由.push(`${回}回目: 登録したが DB は「${登録番号() || "空"}」${誤り ? `（画面の誤り: ${誤り}）` : "（画面に誤りの文は無い）"}`);
+    記録?.(`本店の適格請求書発行事業者登録番号を「${値}」へ登録し直す: ${理由[理由.length - 1]}`);
+  }
+  throw new Error(`本店の適格請求書発行事業者登録番号を「${値}」にできなかった（3回登録した）: ${理由.join("・")}`);
+}
+
+/**
+ * 受注情報編集の画面で、配送方法を選ぶ。既存の受注を開くと「出荷情報」の欄（#shippingInfo）が畳まれて出るので、開いてから選ぶ
+ * （新アプリの edit.twig: collapse {{ id ? '' : 'show' }}。2026-11-11 の M05-09 で選択欄が見えずに止まった）。
+ */
+export async function 配送方法を選ぶ(page: Page, 名前: string): Promise<void> {
+  await 出荷情報の欄を開く(page);
+  const sel = page.locator("#order_Shipping_Delivery");
+  await expect(sel, "配送方法の選択欄").toBeVisible({ timeout: 10_000 });
+  await sel.selectOption({ label: 名前 }, { timeout: 20_000 });
 }

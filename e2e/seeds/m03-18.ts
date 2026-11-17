@@ -110,8 +110,20 @@ class SeedOps {
 
   /** 登録して、一覧の部門名の行のID列の番号を控える */
   async create(label: string, v: DepartmentInput): Promise<string> {
-    await this.expectAbsent(v);
-    const id = await this.s.register(v, `${this.seedId}: 部門名「${v.部門名}」の登録`);
+    // 共有の開発環境では、同じ管理者で並べて実行するため、まれに画面の入力が受け付けられず「登録できませんでした。」と戻る
+    // （入力の誤りの表示は無い）。画面を開き直し、登録されていないことを確かめてから入れ直す（3回まで。3回とも戻ったらそのまま止める）。
+    let id = "";
+    for (let attempt = 1; ; attempt++) {
+      await this.expectAbsent(v);
+      try {
+        id = await this.s.register(v, `${this.seedId}: 部門名「${v.部門名}」の登録`);
+        break;
+      } catch (e) {
+        if (attempt >= 3 || !String((e as Error).message).includes("登録できませんでした")) throw e;
+        await this.s.page.waitForTimeout(3000);
+        await this.open();
+      }
+    }
     this.notes.set(label, id);
     return id;
   }

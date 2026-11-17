@@ -24,9 +24,10 @@
 import { rc } from "../lib/run_marker";
 import { expect } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
-import { CSV入出力設定 } from "../lib/app_config";
+import { CSV入出力設定, 設定値を読めない環境, 読み替え文 } from "../lib/app_config";
 import { Notes } from "../lib/notes";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
+import { rcFixed } from "../lib/run_marker";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
 import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
@@ -39,8 +40,13 @@ import { goodsRootCategoryLink } from "../pages/admin/product_masters";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
 import { Page } from "@playwright/test";
 
-export const M0338_ADMIN: Account = { loginId: "m0338_admin", password: "Passw0rd!M0338" };
-export const M0338L_ADMIN: Account = { loginId: "m0338l_admin", password: "Passw0rd!M0338L" };
+/**
+ * シード表のログインID・名前は、開発環境にほかの方が手動テストの準備で登録した同じ値のメンバーがあり得る（同名・同じログインIDは登録できず、
+ * ほかの方のメンバーは使えない）。決め打ちの識別の値として実行をまたいで使い回す決まった印（lib/run_marker.ts の rcFixed。依頼者決定 2026-11-11）を
+ * 付けたログインID・名前・メールアドレスで作る。ケースはこれらの値そのものを確かめない。
+ */
+export const M0338_ADMIN: Account = { loginId: rcFixed("m0338_admin").toLowerCase(), password: "Passw0rd!M0338" };
+export const M0338L_ADMIN: Account = { loginId: rcFixed("m0338l_admin").toLowerCase(), password: "Passw0rd!M0338L" };
 
 /** 本店（店舗ID 1）。アプリの親店舗。店名は在庫検索一覧の検索欄「店舗」から読む */
 const MAIN_SHOP_ID = "1";
@@ -76,13 +82,13 @@ async function expectCanOpenStatusCsv(browser: Parameters<typeof withAdminSessio
 }
 
 defineSeed("S-M03-38-ADM", async ({ browser }) => {
-  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, "M03-38試験管理者", M0338_ADMIN, "m0338_admin@example.test"));
-  await expectCanOpenStatusCsv(browser, M0338_ADMIN, "M03-38試験管理者");
+  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, rcFixed("M03-38試験管理者"), M0338_ADMIN, `${M0338_ADMIN.loginId}@example.test`));
+  await expectCanOpenStatusCsv(browser, M0338_ADMIN, rcFixed("M03-38試験管理者"));
 });
 
 defineSeed("S-M03-38-L-ADM", async ({ browser }) => {
-  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, "M03-38連携試験管理者", M0338L_ADMIN, "m0338l_admin@example.test"));
-  await expectCanOpenStatusCsv(browser, M0338L_ADMIN, "M03-38連携試験管理者");
+  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, rcFixed("M03-38連携試験管理者"), M0338L_ADMIN, `${M0338L_ADMIN.loginId}@example.test`));
+  await expectCanOpenStatusCsv(browser, M0338L_ADMIN, rcFixed("M03-38連携試験管理者"));
 });
 
 /**
@@ -91,6 +97,7 @@ defineSeed("S-M03-38-L-ADM", async ({ browser }) => {
  * であることだけを確かめる（違えば止める。M03-41 の S-M03-41-CONFIG と同じ形）。
  */
 defineSeed("S-M03-38-CONFIG", async ({ seed }) => {
+  if (設定値を読めない環境()) { reportSeedIssue(seed.シードID, 読み替え文); return; }
   const c = CSV入出力設定();
   const got = { 取込区切り文字: c.取込区切り文字, 出力区切り文字: c.出力区切り文字, アップロード上限MB: c.アップロード上限MB };
   const want = { 取込区切り文字: ",", 出力区切り文字: ",", アップロード上限MB: 5 };
@@ -153,7 +160,7 @@ async function buildProduct(browser: Parameters<typeof withAdminSession>[0], not
     };
     issue(`グッズ商品CSVの非公開を表す値は、雛形の項目説明から 商品公開ステータス=${hide["商品公開ステータス"]}・支店の商品公開ステータス=${hide["支店の商品公開ステータス"]} とした`);
     const categoryId = await supplyGoodsCategoryId(page);
-    await registerGoodsCsv(page, {
+    const reg = await registerGoodsCsv(page, {
       what: `${p.seedId} の1行グッズ商品CSV登録`, fileName: `${p.code}.csv`, categoryId,
       lines: [{ code: p.code, nameJp: p.name, nameEn: p.name }],
       // 地域別販売制限は正本に値が無い。空のまま取り込むと、商品登録編集画面の保存で必須の地域別販売制限が未選択になり保存できない
@@ -162,7 +169,7 @@ async function buildProduct(browser: Parameters<typeof withAdminSession>[0], not
       onWarning: issue,
     });
     issue("地域別販売制限は正本に値が無いので、同じ機能の S-M03-38-QB-PROD-041〜044 が書く値「0」（制限なし）を入れた（空では商品登録編集画面で保存できない）");
-    issue("グッズ商品CSV登録画面に確認モーダルは無く、確定の操作はせずに取込の結果（成功の表示）を確かめた");
+    issue(reg.confirmModal ? "グッズ商品CSV登録画面の確認モーダルで「確認」を押して確定し、取込の結果（成功の表示）を確かめた" : "グッズ商品CSV登録画面に確認モーダルは出ず、確定の操作はせずに取込の結果（成功の表示）を確かめた");
 
     // 2. 商品マスターで商品名を入れて検索し、商品IDを控える
     const id = await findProductIdByName(page, p.name, p.code);
@@ -181,11 +188,15 @@ async function buildProduct(browser: Parameters<typeof withAdminSession>[0], not
   // 4. 登録者とは別の、承認権限を持つ管理者で、この在庫編集の行を一括承認する
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const list = new StockApprovalListPage(page);
-    await list.open(mainShop);
+    await list.openAll(mainShop);
     const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant
       && r.shop.startsWith(mainShop) && r.changeType.endsWith("入庫/その他") && r.quantity === "2");
-    if (rows.length !== 1) throw new Error(`${p.seedId}: ${p.code} の在庫編集（2）の未承認の行が ${rows.length} 件（1件のはず）`);
-    await list.approve([rows[0].id], `${p.seedId} の在庫編集の承認`, issue);
+    // 承認一覧の行には商品コードが出ないので、登録者・数量・種別で絞る。登録者（試験管理者）は E2E が決まった印で作ったメンバーで、
+    // 前の実行で止まったシードの未承認の行（同じ登録者・同じ数量の、E2E が登録した在庫編集）が残ることがある。今回の1件は必ず含まれるので、
+    // 1件以上あればその登録者の行をまとめて承認する（残りの行は E2E の試験用商品の入庫で、承認しても害は無い）
+    if (rows.length < 1) throw new Error(`${p.seedId}: ${p.code} の在庫編集（2）の未承認の行が 0 件（1件以上あるはず）`);
+    if (rows.length > 1) issue(`在庫編集承認一覧の未承認の行が ${rows.length} 件あった（前の実行で止まった同じ登録者の行を含む）。同じ登録者の行をまとめて承認した`);
+    await list.approve(rows.map((r) => r.id), `${p.seedId} の在庫編集の承認`, issue);
   });
 
   // 5. 商品マスターの検索結果から商品登録編集画面を開き、公開状態を選んで保存する（正本が定めるときだけ）
