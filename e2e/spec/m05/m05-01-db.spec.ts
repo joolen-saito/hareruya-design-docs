@@ -18,7 +18,7 @@ import { parseCsv } from "../../lib/csv";
 import { CSVの内容を画面の枠に出す, CSVの枠の題 } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import {
-  会員の購入実績, 検索パターンの件数, 検索パターンを消す, 注文番号を書き換える, 注文番号を含む受注の数, 受注ID, 受注の記録, 受注の削除日時,
+  会員の受注の状況, 会員の購入実績, 検索パターンの件数, 検索パターンを消す, 注文番号を書き換える, 注文番号を含む受注の数, 受注ID, 受注の記録, 受注の削除日時,
 } from "../../db/m05_01_order_write";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
 import { M0501_ADMIN, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
@@ -747,7 +747,11 @@ caseTest("IT-M05-01-043", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await p.clickSearch(); });
   await step(3, async () => { d = await 削除を押す(page, p, no); });
   await step(4, async () => { await OKを押す(page, d!); });
-  await step(5, async () => { r = 会員の購入実績(mid); note(実績の注記); });
+  await step(5, async () => {
+    r = 会員の購入実績(mid); note(実績の注記);
+    note(`DBの照会（読むだけ）: 会員ID ${mid} の会員の購入回数 ${r.購入回数}・購入金額 ${r.購入金額}（削除の画面操作のあとに読んだ値）`);
+    note(`同じ会員の受注（削除したものを含む）: ${会員の受注の状況(mid).join("、") || "なし"}`);
+  });
   await expected(async () => {
     const v = r as 実績;
     expect.soft(Number(v.購入回数), "購入回数").toBe(5);

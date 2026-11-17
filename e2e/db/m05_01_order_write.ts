@@ -303,6 +303,14 @@ export function 会員の購入実績(会員ID: string): { 購入回数: string 
   return { 購入回数: r.a, 購入金額: r.b, 初回購入日時: r.c, 最終購入日時: r.d };
 }
 
+/** 会員の受注の一覧（注文番号・対応状況・購入金額・削除済みか。削除済みも含める。読むだけ） */
+export function 会員の受注の状況(会員ID: string): string[] {
+  return query(
+    `select o.order_number, coalesce(s.name, o.order_status_id::text) as st, o.payment_total::text as pt, (o.deleted_at is not null)::text as del
+     from dtb_order o left join mtb_order_status s on s.id = o.order_status_id where o.customer_id = $1::int order by o.id`, [会員ID],
+  ).map((r) => `${r.order_number}（対応状況 ${r.st}・購入金額 ${r.pt}・${r.del === "true" ? "削除済み" : "削除されていない"}）`);
+}
+
 /** 受注の削除済み区分（削除日時。読むだけ） */
 export function 受注の削除日時(受注ID: string): string | null {
   const r = query(`select deleted_at::text as d from dtb_order where id = $1::int`, [受注ID])[0];
