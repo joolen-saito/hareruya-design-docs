@@ -103,6 +103,22 @@ export async function メールの見出しを読む(番号: number): Promise<�
   };
 }
 
+/**
+ * メールの見出し（送信元のアドレス・表示名）を、受け口から読んだ値の表として同じブラウザの別のタブに出す（メールの送信元を画像に写すため）。
+ * 呼んだ側は、表の欄を確かめ、撮ったあとにタブを閉じる。
+ */
+export async function メールの見出しの表を出す(context: BrowserContext, 番号: number, 宛先: string, h: メールの見出し): Promise<{ タブ: Page; アドレスの欄: Locator; 表示名の欄: Locator }> {
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+  const タブ = await context.newPage();
+  await タブ.setContent(`<html lang="ja"><head><meta charset="utf-8"><title>確認メールの見出し</title></head><body style="font-family:sans-serif;padding:24px">
+    <h2>確認メールの見出し（試験の道具がメールの受け口から読んだ、メール番号 ${番号}・${esc(宛先)} あて。アプリの画面ではない）</h2>
+    <table border="1" cellpadding="8" style="border-collapse:collapse;font-size:15px">
+    <tr><th>送信元の表示名（店舗名）</th><td id="mail-from-name">${esc(h.送信元の表示名)}</td></tr>
+    <tr><th>送信元のメールアドレス</th><td id="mail-from-addr">${esc(h.送信元のアドレス)}</td></tr></table>
+    </body></html>`);
+  return { タブ, アドレスの欄: タブ.locator("#mail-from-addr"), 表示名の欄: タブ.locator("#mail-from-name") };
+}
+
 /** 日時を日本時間の「YYYY/MM/DD」にする */
 export function 日本時間の日付(d: Date): string {
   const j = new Date(d.getTime() + 9 * 3600_000);

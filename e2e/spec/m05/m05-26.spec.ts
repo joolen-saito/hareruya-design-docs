@@ -17,8 +17,9 @@ import { expect, caseTest, CaseBody } from "../../lib/case";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { BASE_URL } from "../../config/env";
 import {
-  会員のポイントを読む, 会員のメール送信履歴, 受注のメール送信履歴, 受注の取込結果, 配送の出荷日を設定, 配送情報の出荷日一覧, 取込結果, 会員のポイント,
+  会員のポイントを読む, 会員のメール送信履歴, 受注の会員ID, 受注のメール送信履歴, 受注の取込結果, 配送の出荷日を設定, 配送情報の出荷日一覧, 取込結果, 会員のポイント,
 } from "../../db/m05_26";
+import { DBで読み取った値を撮る, scene } from "../../lib/evidence_other";
 import { 取込ファイル, ShippingResultImportPage, アップロード結果, 受注編集の出荷日, 会員のポイント履歴Page } from "../../pages/admin/m05_26_import";
 import { OrderEditPage } from "../../pages/admin/m05_11_order_edit";
 import { 本店の店名 } from "../../pages/admin/m05_admin_member";
@@ -99,6 +100,8 @@ type 更新の定め = {
   日時: string;
   送り状?: string;
   注記?: string[];
+  /** 非会員の受注であること（会員との関連が無いこと）も、DBで読んで示す */
+  非会員?: boolean;
 };
 function 更新の本体(d: 更新の定め): CaseBody {
   return async ({ page, step, expected, capture }) => {
@@ -164,6 +167,8 @@ type 不変の定め = {
   /** 取り込み全体が取り消される（エラーが表示される）ケースは true */
   エラー?: boolean;
   注記?: string[];
+  /** 非会員の受注であること（会員との関連が無いこと）も、DBで読んで示す */
+  非会員?: boolean;
 };
 function 不変の本体(d: 不変の定め): CaseBody {
   return async ({ page, step, expected, capture }) => {
@@ -179,9 +184,33 @@ function 不変の本体(d: 不変の定め): CaseBody {
       r = await imp.アップロードする(d.ファイル(get, imp));
       await capture("アップロード後の画面");
     });
-    await step(3, async () => { 後 = d.対象.map((k) => 状態を読む(get(k))); });
+    await step(3, async () => {
+      後 = d.対象.map((k) => ({ 結果: 受注の取込結果(get(k).受注ID), 配送: 配送情報の出荷日一覧(get(k).受注ID) }));
+      if (!d.エラー) {
+        // 取込後の画面だけでは受注の状態が読めないため、DBで読み取った取込の前後の値を、画面の上に枠で載せて撮る
+        const 表 = [["注文番号", "項目", "取込前", "取込後"]];
+        d.対象.forEach((k, i) => {
+          const 会 = 受注の会員ID(get(k).受注ID);
+          表.push([get(k).注文番号, "ステータス", 前[i].結果.ステータス, 後[i].結果.ステータス]);
+          表.push([get(k).注文番号, "受注の出荷日", String(前[i].結果.出荷日 ?? "（空）"), String(後[i].結果.出荷日 ?? "（空）")]);
+          表.push([get(k).注文番号, "送り状No.", String(前[i].結果.送り状No ?? "（空）"), String(後[i].結果.送り状No ?? "（空）")]);
+          表.push([get(k).注文番号, "配送の出荷日", 前[i].配送.map((x) => x ?? "（空）").join("・"), 後[i].配送.map((x) => x ?? "（空）").join("・")]);
+          if (d.非会員) 表.push([get(k).注文番号, "会員ID（空なら非会員）", "—", 会 === null ? "（空）" : 会]);
+        });
+        await DBで読み取った値を撮る(page, "受注の取込前後のステータス・出荷日・送り状No.・配送の出荷日", 表, scene.stepLabel(3, "DBで読み取った取込前後の値"));
+      }
+    });
     await expected(async () => {
-      const l = d.対象.flatMap((k, i) => 不変の確かめ(前[i], 後[i], `注文番号 ${get(k).注文番号}`));
+      if (d.非会員) expect.soft(受注の会員ID(get("").受注ID), "受注に会員が紐づいていない（非会員の受注）").toBeNull();
+      const l: 確かめ[] = [];
+      // 値は DB で読んだものなので、確かめの式に DB から読んだ値を直接渡す（画面の同じ文字の要素を囲まないため）
+      d.対象.forEach((k, i) => {
+        const 名 = `注文番号 ${get(k).注文番号}`;
+        expect.soft(後[i].結果.ステータス, `${名}のステータスが取込前のまま`).toBe(前[i].結果.ステータス);
+        expect.soft(後[i].結果.出荷日, `${名}の受注情報の出荷日が取込前のまま`).toBe(前[i].結果.出荷日);
+        expect.soft(後[i].結果.送り状No, `${名}の送り状No.が取込前のまま`).toBe(前[i].結果.送り状No);
+        expect.soft(後[i].配送, `${名}の配送情報の出荷日が取込前のまま`).toEqual(前[i].配送);
+      });
       if (d.エラー) {
         l.push({ 名前: `取り込み全体が取り消されてエラーが表示される（表示: ${r.エラー.join(" / ")}）`, 実際: r.エラー.length > 0, 期待: true });
         // 取込の実行中・ロックの失敗で中身を読まずに止まったエラーでは、ファイルの行による取り消しを確かめたことにならない
@@ -199,7 +228,7 @@ caseTest("IT-M05-26-006", 不変の本体({
   ファイル: (g) => 取込ファイル("m0526_empty_shipping_date-006.csv", [H2, [g().注文番号, ""]]),
 }));
 caseTest("IT-M05-26-007", 不変の本体({
-  seed: "S-M05-26-SKIP-007", 対象: [""],
+  seed: "S-M05-26-SKIP-007", 対象: [""], 非会員: true,
   注記: ["非会員の注文番号 00052603 は、非会員にした受注の注文番号（数字11桁）に読み替えた"],
   ファイル: (g) => 取込ファイル("m0526_guest_empty_date-007.csv", [H2, [g().注文番号, ""]]),
 }));

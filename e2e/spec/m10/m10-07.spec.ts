@@ -334,7 +334,7 @@ caseTest("IT-M10-07-036", async ({ page, step, expected }) => {
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.削除のモーダルを開く(C); });
   await step(3, async () => { 送られた(await p.モーダルで削除して待つ(C)); });
-  await step(4, async () => { r = 税率を読む(C); });
+  await step(4, async () => { r = 税率を読む(C); note("設計は「論理削除」だが、アプリは削除フラグを持たず行ごと消す（物理削除）。そのため「論理削除される」を「税率の行が無くなる」と読み替えて確かめた"); });
   await expected(async () => { expect.soft(r, `基本税率設定ではないID ${C} が削除される（DBに行が無い）`).toBeNull(); });
 });
 

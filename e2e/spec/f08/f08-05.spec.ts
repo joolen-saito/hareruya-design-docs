@@ -14,7 +14,7 @@ import { Locator, Page, test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { ページから読み取った値を撮る, scene } from "../../lib/evidence_other";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
-import { mailIds, メールの見出しを読む, 宛先に届いたメール, 受信メールの一覧を出す, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
+import { mailIds, メールの見出しを読む, 宛先に届いたメール, メールの見出しの表を出す, 受信メールの一覧を出す, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
 import { adminUrl, hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
 import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import * as db from "../../db/f08_05";
@@ -1397,10 +1397,18 @@ async function 基本情報で申込む(c: CaseCtx, n: string): Promise<{ mail: 
 caseTest("IT-F08-05-039", async (c) => {
   const { mail, 番号 } = await 基本情報で申込む(c, "039");
   const 見出し = await メールの見出しを読む(番号);
-  await c.expected(async () => {
-    expect.soft(見出し.送信元のアドレス, "確認メールの送信元のアドレス").toBe(基本情報の値.送信元);
-    expect.soft(見出し.送信元の表示名, "確認メールの送信元に併記された店舗名").toBe(基本情報の値.店名);
-  });
+  // 受け口から読んだ送信元の見出しを表にして別のタブに出し、期待結果の画像に写す。表のタブは、確かめて撮ったあとに閉じる
+  const 表 = await メールの見出しの表を出す(c.page.context(), 番号, mail, 見出し);
+  try {
+    await c.expected(async () => {
+      await expect.soft(表.アドレスの欄, "確認メールの送信元のアドレス").toHaveText(基本情報の値.送信元);
+      await expect.soft(表.表示名の欄, "確認メールの送信元に併記された店舗名").toHaveText(基本情報の値.店名);
+      expect.soft(見出し.送信元のアドレス, "確認メールの送信元のアドレス（メールの受け口の原文の見出し）").toBe(基本情報の値.送信元);
+      expect.soft(見出し.送信元の表示名, "確認メールの送信元に併記された店舗名（メールの受け口の原文の見出し）").toBe(基本情報の値.店名);
+    });
+  } finally {
+    await 表.タブ.close().catch(() => undefined);
+  }
   note(`${メールの注記(mail)}。${共有の注記}。送信元は、受け口の原文の送信元の見出し（符号化された文字は元に戻した）で確かめた`);
 });
 
