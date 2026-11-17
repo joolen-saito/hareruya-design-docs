@@ -1104,7 +1104,10 @@ caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected, capture
     await 支店.ログインする(a.mail, a.password);
     note(`支店でログインしたあとの画面のアドレス: ${new URL(page.url()).pathname}`);
   });
-  await step(4, async () => { await 三画面を読む(支店, 結果.支店, "支店"); });
+  await step(4, async () => {
+    await 三画面を読む(支店, 結果.支店, "支店");
+    note("支店のマイページ＞入荷待ち商品は、アプリが本店以外には 404（ページが見つからない）を返す仕様（NotifylistController の本店判定）。404 の画面が写るのは「支店の3画面には表示されない」の表れで、商品一覧・商品詳細の画像は上の別画像に撮っている");
+  });
   await expected(async () => {
     // 本店の3画面には入荷時通知機能が表示される
     expect.soft(結果.本店.一覧.商品カード, "本店の商品一覧に店舗表示確認商品が表示されている（カードの数）").toBe(1);
