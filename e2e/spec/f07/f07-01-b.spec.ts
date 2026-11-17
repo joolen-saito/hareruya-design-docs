@@ -77,14 +77,17 @@ caseTest("IT-F07-01-050", async ({ page, notes, step, expected }) => {
 function スライダー(n: string, 出る: string[], 出ない: string[], 特設を見る: boolean): CaseBody {
   return async ({ page, notes, step, expected }) => {
     const top = new EventTopPage(page);
-    let slide: string[] = []; let special: string[] = [];
+    let slide: string[] = []; let srcs: string[] = []; let special: string[] = [];
     await step(1, async () => { await top.open(notes.get(`〔店舗ID-F0701-${n}〕`)); });
-    await step(2, async () => { await page.locator(".p-hareruya-event-top__mv").scrollIntoViewIfNeeded().catch(() => undefined); slide = await top.スライドのalt一覧(); });
+    await step(2, async () => { await page.locator(".p-hareruya-event-top__mv").scrollIntoViewIfNeeded().catch(() => undefined); slide = await top.スライドのalt一覧(); srcs = await top.スライドの画像URL一覧(); });
     if (特設を見る) await step(3, async () => { special = (await top.大会特設ページの欄.count()) ? await top.バナーのalt一覧(top.大会特設ページの欄) : []; });
     note(`${店の注記}。イベント名は実行の印つき。バナースライダー: ${slide.join(" / ") || "なし"}${特設を見る ? `。大会特設ページ一覧: ${special.join(" / ") || "なし（欄が無い）"}` : ""}`);
     await expected(async () => {
       for (const a of 出る) expect.soft(slide.includes(a), `バナースライダーに画像alt属性「${a}」のバナーが表示される`).toBe(true);
       for (const a of 出ない) expect.soft(slide.includes(a), `バナースライダーに画像alt属性「${a}」のバナーが表示されない`).toBe(false);
+      // 設定バナーの画像URL（?f0701=名-印）で見分ける。イベント自身のバナーは別のアドレス（?f0701ev=）
+      for (const a of 出ない) expect.soft(srcs.some((u) => u.includes(`f0701=${a}-`)), `バナースライダーに設定バナー「${a}」の画像（アドレスで見分ける）が表示されない`).toBe(false);
+      for (const a of 出る) expect.soft(srcs.some((u) => u.includes(`f0701=${a}-`)), `バナースライダーに設定バナー「${a}」の画像（アドレスで見分ける）が表示される`).toBe(true);
       if (特設を見る) expect.soft(special.filter((a) => [...出る, ...出ない].includes(a)), "大会特設ページ一覧にこれらのバナーが表示されない").toEqual([]);
     });
   };

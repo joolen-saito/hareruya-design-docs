@@ -312,12 +312,25 @@ caseTest("IT-F06-13-048", async ({ page, step, expected }) => {
   await step(4, async () => {
     const 画面の誤り = (await page.locator(".p-hareruya-identification-photograph__form .ec-errorMessage, .p-hareruya-identification-photograph__form .invalid-feedback, .p-hareruya-identification-photograph__form .c-hareruya-form__error").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
     if (画面の誤り.length) 文.push(...画面の誤り);
+    // ダイアログは画像に写らないので、出た文を画面の上に枠で写す（読み取った文そのもの）
+    await page.evaluate((t) => {
+      const d = document.createElement("div");
+      d.id = "e2e-dialog-text";
+      d.setAttribute("style", "position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#fff;border:2px solid #333;padding:8px;font-size:14px;white-space:pre-wrap;color:#000");
+      d.textContent = `確認ダイアログに出た文:\n${t}`;
+      document.body.appendChild(d);
+    }, 文.join("\n"));
     note(`撮影項目の入力エラーは、画面のスクリプトの確認ダイアログ（未撮影の項目を列挙する）で出る。出た文: ${文.join(" / ")}`);
   });
   await step(5, async () => { 結果 = 変わっていない(会員("048").メール); });
   await expected(async () => {
     const all = 文.join("\n");
     expect.soft(p.撮影画面か, `撮影画面が表示されたまま（実際: ${p.path}）`).toBe(true);
+    const 枠 = page.locator("#e2e-dialog-text");
+    await expect.soft(枠, "確認ダイアログの文に未撮影のオモテ面（表）が出る").toContainText("（表）");
+    await expect.soft(枠, "確認ダイアログの文に未撮影のウラ面・別ページ（裏）が出る").toContainText("（裏）");
+    await expect.soft(枠, "確認ダイアログの文に未撮影の斜め（斜め）が出る").toContainText("（斜め）");
+    await expect.soft(枠, "確認ダイアログの文に撮影済みの本人の顔写真が出ない").not.toContainText("本人の顔写真");
     expect.soft(all.includes("（表）"), "未撮影のオモテ面にエラーが出る").toBe(true);
     expect.soft(all.includes("（裏）"), "未撮影のウラ面・別ページにエラーが出る").toBe(true);
     expect.soft(all.includes("（斜め）"), "未撮影の斜めにエラーが出る").toBe(true);

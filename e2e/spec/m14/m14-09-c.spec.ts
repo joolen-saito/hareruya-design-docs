@@ -19,6 +19,15 @@ caseTest("IT-M14-09-002", async ({ page, notes, step, expected }) => {
     名 = (await L.行()).map((r) => r.フォーマット名);
     ページ送り = await page.locator(".c-primaryCol .pagination, .c-primaryCol #pagination_wrap").count();
   });
+  await step(3, async () => {
+    // 共有のフォーマットが上に約35件並び、12件が画像に写らないので、確かめたあとに他の行を画面だけ隠して12件を写す（表示の値は変えない）
+    const 名前 = 十二件.map((n) => `${n.日} / ${n.英}`);
+    await L.データ行.evaluateAll((trs, ns) => trs.forEach((tr) => {
+      const t = ((tr.querySelector(":scope > td") as HTMLElement | null)?.innerText ?? "").replace(/\s+/g, " ").trim();
+      if (!ns.includes(t)) (tr as HTMLElement).style.display = "none";
+    }), 名前);
+    note("確かめたあと、写真に12件が入るよう、ほかのフォーマットの行は画面上だけ隠した（件数・ページ送りは隠す前に読んだ）");
+  });
   await expected(async () => {
     const 見つかった = 十二件.filter((n) => 名.includes(`${n.日} / ${n.英}`));
     expect.soft(見つかった.length, "1画面に表示された試験の12件のフォーマットの数").toBe(12);
