@@ -86,7 +86,7 @@ function 初期表示(o: { ログイン?: string; デッキ?: string | "なし";
     if (o.ログイン) await ctx.step(++n, async () => { await ログインする(ctx, o.ログイン!); });
     await ctx.step(++n, async () => {
       if (o.デッキ === "なし") await p.開く();
-      else await p.開く(/^\d+$/.test(o.デッキ!) ? o.デッキ : デッキ(ctx, o.デッキ!));
+      else await p.開く(/^\d{7,}$/.test(o.デッキ!) ? o.デッキ : デッキ(ctx, o.デッキ!));
     });
     let 欄 = "";
     await ctx.step(++n, async () => { 欄 = await p.カードリスト(); });
@@ -162,9 +162,9 @@ caseTest("IT-F09-08-025", async (ctx) => {
   const p = new DeckBulkPage(ctx.page);
   const 見た: Record<string, string[]> = {};
   await ctx.step(1, async () => { await p.開く(デッキ(ctx, "025")); });
-  await ctx.step(2, async () => { 見た.初め = await p.選択肢(p.優先条件); });
-  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日・英のみ"); 見た.日英 = await p.選択肢(p.優先条件); });
-  await ctx.step(4, async () => { await p.選ぶ(p.言語, "指定しない（他言語を含む）"); 見た.指定しない = await p.選択肢(p.優先条件); });
+  await ctx.step(2, async () => { 見た.初め = await p.選択肢を開いて読む(p.優先条件); });
+  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日・英のみ"); 見た.日英 = await p.選択肢を開いて読む(p.優先条件); });
+  await ctx.step(4, async () => { await p.選ぶ(p.言語, "指定しない（他言語を含む）"); 見た.指定しない = await p.選択肢を開いて読む(p.優先条件); });
   await ctx.expected(async () => {
     const want = 並べる([...基本の優先, "日本語優先", "英語優先"]);
     expect.soft(並べる(見た.日英), "言語「日・英のみ」のときの優先条件の選択肢").toEqual(want);
@@ -179,10 +179,10 @@ caseTest("IT-F09-08-026", async (ctx) => {
   await ctx.step(1, async () => { await p.開く(デッキ(ctx, "026")); });
   await ctx.step(2, async () => {
     await p.選ぶ(p.言語, "日・英のみ");
-    日英 = await p.選択肢(p.優先条件);
+    日英 = await p.選択肢を開いて読む(p.優先条件);
     expect(日英, "言語「日・英のみ」で優先条件に「日本語優先」「英語優先」が並ぶ").toEqual(expect.arrayContaining(["日本語優先", "英語優先"]));
   });
-  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日本語のみ"); 戻した = await p.選択肢(p.優先条件); });
+  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日本語のみ"); 戻した = await p.選択肢を開いて読む(p.優先条件); });
   await ctx.expected(async () => {
     expect(並べる(戻した), "言語を「日本語のみ」に戻したあとの優先条件の選択肢").toEqual(並べる(基本の優先));
   });
@@ -192,8 +192,8 @@ caseTest("IT-F09-08-027", async (ctx) => {
   const p = new DeckBulkPage(ctx.page);
   let 指定しない: string[] = [];
   await ctx.step(1, async () => { await p.開く(デッキ(ctx, "027")); });
-  await ctx.step(2, async () => { await p.選択肢(p.優先条件); });
-  await ctx.step(3, async () => { await p.選ぶ(p.通常Foil, "指定しない"); 指定しない = await p.選択肢(p.優先条件); });
+  await ctx.step(2, async () => { await p.選択肢を開いて読む(p.優先条件); });
+  await ctx.step(3, async () => { await p.選ぶ(p.通常Foil, "指定しない"); 指定しない = await p.選択肢を開いて読む(p.優先条件); });
   await ctx.expected(async () => {
     expect(並べる(指定しない), "通常/Foil「指定しない」のときの優先条件の選択肢").toEqual(並べる([...基本の優先, "通常カード優先", "Foilカード優先"]));
   });
