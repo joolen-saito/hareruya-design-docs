@@ -156,6 +156,8 @@ function 値を替えて検索(o: { seedId: string; 商品名: string; 見出し
         await だけを選ぶ(search, o.見出し, o.組[i].表示名);
         if (o.組[i].表示名 !== o.組[i].正本) note(`${o.見出し}の正本の「${o.組[i].正本}」は、画面の選択肢の「${o.組[i].表示名}」を選んだ`);
         結果.push(並べる(await 検索して読む(search, list)));
+        // 商品名が同じで画像では見分けられないので、どの商品かの札を付けて撮る
+        await 商品の札を付ける(list, 札の対応(o.seedId, o.組.flatMap((g) => g.商品コード)));
       });
     }
     await expected(async () => {
@@ -331,6 +333,13 @@ caseTest("IT-F03-03-024", async ({ page, notes, step, expected }) => {
     expect(await search.画面を開く(`/ja/products/search/tags/${タグID}?saleFlg=1`), "タグとセールで絞り込んだ商品一覧の応答").toBeLessThan(400);
     await list.結果を待つ();
     note(`タグ T-F0303-024（タグID ${タグID}）はアドレスのパス、セールは商品一覧のセールの絞り込み（アドレスの引数）で絞り込んで開いた`);
+    // 前提の確認: 手順1の画面が「タグとセールの両方を持つ商品だけ」になっていなければ、詳細検索へ進まず止める（アプリの商品一覧はアドレスの saleFlg を検索へ渡さないため、E2E の側の前提が作れない）
+    const 一覧 = (await list.カードを読む()).map((c) => c.商品ID);
+    const 本件 = [F0303の商品ID(seedId, "PRESERVE-BOTH-024"), F0303の商品ID(seedId, "PRESERVE-TAG-024"), F0303の商品ID(seedId, "PRESERVE-SALE-024")];
+    const 出た = 本件.filter((x) => 一覧.includes(x));
+    if (出た.join() !== F0303の商品ID(seedId, "PRESERVE-BOTH-024")) {
+      throw new Error(`E2Eの止め: 手順1の「タグとセールで絞り込んだ商品一覧」が、タグとセールの両方を持つ商品だけになっていない（このケースの商品のうち出たのは ${出た.length} 件）。セールの絞り込みが商品一覧に効く開き方が作れないので、詳細検索へ進まず止める`);
+    }
   });
   await step(2, async () => { await 詳細検索を押す(search); });
   await step(3, async () => {
