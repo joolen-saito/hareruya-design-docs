@@ -283,10 +283,16 @@ caseTest("IT-M14-10-032", async ({ page, notes, step, expected }) => {
   let 応答 = 0; let 枚数: string[] = [];
   await step(1, async () => { await 編集を開く(page, id); });
   await step(2, async () => { 保存できた(await 設定して登録(page, { チェック: { IncludeBasicFlg: true } })); });
-  await step(3, async () => { 応答 = await ランキングを開く(page, id); 枚数 = await ランキングの枚数(page, 名); });
+  await step(3, async () => {
+    応答 = await ランキングを開く(page, id); 枚数 = await ランキングの枚数(page, 名);
+    // 基本土地は「土地採用枚数ランキング」のタブ側に出る。そのタブを開いて確かめる（開き直しでスペルのタブが既定）
+    await page.locator("label.deckSearch-cardAmount__tab--land").filter({ visible: true }).first().click({ timeout: 20_000 });
+    await expect(page.locator("#js-card-ranking-land"), "土地採用枚数ランキングのタブが開く").toBeVisible({ timeout: 10_000 });
+  });
   await expected(async () => {
     expect.soft(応答, "採用枚数ランキング画面の応答").toBe(200);
     expect.soft(枚数.length, "採用枚数ランキングに「基本土地テスト-032」が含まれる件数").toBeGreaterThanOrEqual(1);
+    await expect.soft(page.locator("#js-card-ranking-land").locator(`img[alt="${名}"]`).first(), "土地採用枚数ランキングに表示された「基本土地テスト-032」").toBeVisible();
   });
 });
 
