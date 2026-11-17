@@ -6,7 +6,7 @@ import { test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { 大会詳細の記録 } from "../../db/f07_03_x";
 import { EventDetailPage } from "../../pages/front/f07_03_event_detail";
-import { 開催店舗 } from "../../pages/admin/f07_03_setup";
+import { 開催店舗, 開催店舗を読む } from "../../pages/admin/f07_03_setup";
 import { F0703_011の画像alt, F0703_011の見出し, F0703_011の段落, 大会名一覧 } from "../../seeds/f07-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -24,13 +24,14 @@ async function 開く(d: EventDetailPage, id: string): Promise<void> {
   await expect(d.イベント名, "大会名の見出し").toBeVisible();
 }
 
-caseTest("IT-F07-03-003", async ({ page, notes, step, expected }) => {
+caseTest("IT-F07-03-003", async ({ page, browser, notes, step, expected }) => {
+  await 開催店舗を読む(browser); // 店舗ID 1 の店名は環境で違う（管理画面の店舗の選択肢から読む）
   const d = new EventDetailPage(page);
   let パンくず: string[] = []; let 情報: Record<string, string> = {}; let 札: string[] = []; let 名 = "";
   await step(1, async () => { await 開く(d, 詳細ID(notes, "003")); });
   await step(2, async () => { パンくず = await d.パンくずの文字(); 情報 = await d.基本情報(); 札 = await d.参加対象者層の札(); 名 = (await d.イベント名.innerText()).trim(); });
   note(`パンくず: ${パンくず.join(" > ")}。基本情報: ${Object.entries(情報).map(([k, v]) => `${k}=${v}`).join(" / ")}。参加対象者層: ${札.join("・") || "なし"}`);
-  note(`開催店舗は店舗ID 1 の画面の店名「${開催店舗}」（正本の「トーナメントセンター東京」と間の空白だけが違う）で比べた。日時は画面の書式（年/月/日 時:分）を年月日・時分の値にそろえて比べ、参加費は数字の部分で比べた。受付期間の見出しは画面では「受付時間」。イベント名は実行の印つき`);
+  note(`開催店舗は店舗ID 1 の画面の店名「${開催店舗}」（正本の「トーナメントセンター東京」は環境で店名が違う）で比べた。日時は画面の書式（年/月/日 時:分）を年月日・時分の値にそろえて比べ、参加費は数字の部分で比べた。受付期間の見出しは画面では「受付時間」。イベント名は実行の印つき`);
   await expected(async () => {
     expect.soft(パンくず.includes(開催店舗), `パンくずに開催店舗「${開催店舗}」が表示される`).toBe(true);
     expect.soft(パンくず.includes("スタンダード"), "パンくずに「スタンダード」が表示される").toBe(true);

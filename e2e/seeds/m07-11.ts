@@ -113,7 +113,7 @@ async function 商品を作る(page: Page, _前: 前提, seedId: string, n: stri
 
 const NEEDS = { needs: ["S-M07-11-ADM"] };
 
-function 作る(n: string, o: 作り方): (ctx: { browser: Browser; seed: { シードID: string }; notes: { set(k: string, v: string): void } }) => Promise<void> {
+function 作る(n: string, o: 作り方): (ctx: { browser: Browser; seed: { シードID: string; "状態・属性": string; 投入方法: string }; notes: { set(k: string, v: string): void; setExtra(k: string, v: string): void } }) => Promise<void> {
   return async ({ browser, seed, notes }) => {
     const seedId = seed.シードID;
     const issue = (m: string) => reportSeedIssue(seedId, m);
@@ -171,7 +171,9 @@ function 作る(n: string, o: 作り方): (ctx: { browser: Browser; seed: { シ�
       状況の履歴をDBで入れ替える(番号[i], メール, "振込完了", [`${o.振込完了日} 00:00:00+09`]);
       for (const m of b.明細) 実在庫履歴の前後を設定する(番号[i], メール, 品コード(n, m.枝), o.履歴[0], o.履歴[1]);
       if (o.実在庫の数量 !== undefined) 実在庫の数量を設定する(番号[i], メール, 品コード(n, b.明細[0].枝), o.実在庫の数量);
-      notes.set(買取番号の呼び名(n, o.買取.length > 1 ? b.末尾 : ""), 番号[i]);
+      // 買取番号はシード表が固定の番号で書き、呼び名で控えるとは定めない行がある（013・014 など）。定める行は set、定めない行は setExtra（ケースが引く）
+      const 呼び名 = 買取番号の呼び名(n, o.買取.length > 1 ? b.末尾 : "");
+      if ((seed["状態・属性"] + seed.投入方法).includes(呼び名)) notes.set(呼び名, 番号[i]); else notes.setExtra(呼び名, 番号[i]);
     }
     issue(`シード作成時の問題: 買取番号・会員IDは画面が振るので、シード表の固定の値の代わりに画面が振った値を控えて使った。会員はフロントの会員登録＋管理画面の会員登録編集（本会員）で作った（メールアドレスと姓は実行の印つき）。`
       + `査定担当者（メンバーを画面で登録。名称は実行の印つき）・振込完了日（${o.振込完了日}）・実在庫履歴の変更前${o.履歴[0]}・変更後${o.履歴[1]}${o.実在庫の数量 !== undefined ? `・実在庫の数量${o.実在庫の数量}` : ""}は画面で指定できないので、実行の印つきの行に限りDBで設定した`);

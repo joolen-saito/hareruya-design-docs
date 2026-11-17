@@ -14,6 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { closeFallbackBrowser } from "./live_browser";
 
 const DIR = path.resolve(__dirname, "..", ".runs", "shared_restore");
 const JOURNAL = path.join(DIR, "journal.tsv");
@@ -64,6 +65,7 @@ export async function runRestores(): Promise<string[]> {
     if (!ok) failed.push(`${e.label}（${why}）`);
   }
   pending = [];
+  await closeFallbackBrowser();
   if (failed.length) {
     fs.mkdirSync(DIR, { recursive: true });
     fs.appendFileSync(STOP_FILE, `${new Date().toISOString()}\t${testId}\t${failed.join("、")}\n`);

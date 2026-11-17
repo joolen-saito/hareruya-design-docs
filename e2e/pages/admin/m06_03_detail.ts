@@ -244,12 +244,13 @@ export class OtcDetail {
   readonly モーダルの結果の行 = () => this.モーダルの結果().locator("tr").filter({ has: this.page.locator("button.add-order-item") });
 
   /** モーダルの「商品名・ID・コード」に入れ（null なら変えない）、カテゴリを表示名で選び（null なら変えない）、検索を押して結果が出るのを待つ */
-  async モーダルで検索する(語: string | null, カテゴリ: string | null = null): Promise<void> {
+  async モーダルで検索する(語: string | null, カテゴリ: string | null = null, 先頭でよい = false): Promise<void> {
     if (語 !== null) await this.モーダルの検索語().fill(語, { timeout: OPEN });
     if (カテゴリ !== null) {
       const opts = await this.モーダルのカテゴリ().locator("option").evaluateAll((os) => os.map((o) => ({ v: (o as HTMLOptionElement).value, t: (o.textContent ?? "").replace(/[\s　]+/g, " ").trim() })));
       const hit = opts.filter((o) => o.v !== "" && o.t.replace(/^[└├─│\s]+/, "") === カテゴリ);
-      if (hit.length !== 1) throw new Error(`商品検索モーダルのカテゴリに「${カテゴリ}」の選択肢が ${hit.length} 件（1件のはず）`);
+      // 先頭でよい: 同じ名前が各セットの下に何件もあるとき、先頭を選ぶ（商品マスターの検索欄の先頭と同じ並び。シードが商品を入れたカテゴリ）
+      if (hit.length !== 1 && !(先頭でよい && hit.length > 1)) throw new Error(`商品検索モーダルのカテゴリに「${カテゴリ}」の選択肢が ${hit.length} 件（1件のはず）`);
       await this.モーダルのカテゴリ().selectOption(hit[0].v, { timeout: OPEN });
     }
     const res = this.page.waitForResponse((r) => r.request().method() === "POST" && /\/search\/product$/.test(new URL(r.url()).pathname), { timeout: 60_000 });

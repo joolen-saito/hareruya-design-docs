@@ -174,7 +174,7 @@ async function 作る(seedId: string, p: 計画, { browser, notes }: SeedCtx): P
           色順の番号 = hit[0].番号;
           issue(`カード ${n(c.名)} の色順は、並び順が ${c.色順の並び} の行（${hit[0].名称}）を選んだ`);
         }
-        const id = await カードを登録する(page, { 名日: n(c.名), 名英: n(c.名英 ?? c.名), カードタイプ: c.タイプ, 特殊タイプ: c.特殊 ?? [], 色順: 色順の番号 }, `${seedId} カード ${n(c.名)}`, issue);
+        const id = await カードを登録する(page, { 名日: n(c.名), 名英: n(c.名英 ?? c.名), カードタイプ: c.タイプ, 特殊タイプ: (c.特殊 ?? []).map(特殊の名前), 色順: 色順の番号 }, `${seedId} カード ${n(c.名)}`, issue);
         if (c.控え) notes.set(c.控え, id);
       }
       // 【カードセット】【カード・カード詳細・画像】【画像の言語を日本語にする】
@@ -216,6 +216,13 @@ defineSeed("S-F09-04-ENV", async () => {
      各ケースのシードが実行のたびに新しいフォーマットを作るので空（このファイルの先頭の説明） */
 });
 
+/**
+ * シード表の特殊タイプ『基本土地』『雪』は、アプリのマスター（初期データ）では『基本』（ID 1・Basic）『氷雪』（ID 4・Snow）の名前で入っている
+ * （2026-11-17 夜、開発環境のマスター一覧に「基本土地」の行が無く 001〜 のシードが全部止まった）。同じ種別なので、画面の名前に読み替える。
+ */
+const 特殊タイプの画面の名前: Record<string, string> = { 基本土地: "基本", 雪: "氷雪" };
+const 特殊の名前 = (名: string) => 特殊タイプの画面の名前[名] ?? 名;
+
 defineSeed("S-F09-04-MASTER", async ({ browser }) => {
   const seedId = "S-F09-04-MASTER";
   await 管理画面(browser, async (page) => {
@@ -223,16 +230,16 @@ defineSeed("S-F09-04-MASTER", async ({ browser }) => {
     for (const [名, 英] of [["クリーチャー", "Creature"], ["アーティファクト", "Artifact"]] as const) {
       if (await 行を用意する(page, "カードタイプ", 名, 英, seedId)) reportSeedIssue(seedId, `カードタイプ「${名}」が無かったので登録した`);
     }
-    for (const [名, 英] of [["伝説", "Legendary"], ["雪", "Snow"]] as const) {
-      if (await 行を用意する(page, "特殊タイプ", 名, 英, seedId)) reportSeedIssue(seedId, `特殊タイプ「${名}」が無かったので登録した`);
-    }
-    // 『土地』『基本土地』は DB へ直接設定する定め（画面では番号を指定できない）。この E2E では DB へ書かないので、あることを確かめるだけ
+    if (await 行を用意する(page, "特殊タイプ", "伝説", "Legendary", seedId)) reportSeedIssue(seedId, "特殊タイプ「伝説」が無かったので登録した");
+    // 『土地』『基本』は初期データにある行（ID 固定。画面では番号を指定できないので足さない）。あることを確かめるだけ
     const 種別 = await マスターの行を読む(page, "カードタイプ");
     const 特殊 = await マスターの行を読む(page, "特殊タイプ");
-    if (!種別.some((r) => r.日本語名 === "土地")) throw new Error(`${seedId}: カードタイプ「土地」の行が無い（DB への直接の設定が要る。この E2E では行わない）`);
-    if (!特殊.some((r) => r.日本語名 === "基本土地")) throw new Error(`${seedId}: 特殊タイプ「基本土地」の行が無い（DB への直接の設定が要る。この E2E では行わない）`);
+    if (!種別.some((r) => r.日本語名 === "土地")) throw new Error(`${seedId}: カードタイプ「土地」の行が無い（初期データの行。この E2E では足さない）`);
+    for (const 名 of ["基本土地", "伝説", "雪"]) {
+      if (!特殊.some((r) => r.日本語名 === 特殊の名前(名))) throw new Error(`${seedId}: 特殊タイプ「${特殊の名前(名)}」（シード表の「${名}」）の行が無い（初期データの行。この E2E では足さない）`);
+    }
     for (const 名 of ["クリーチャー", "アーティファクト"]) if (!種別.some((r) => r.日本語名 === 名)) throw new Error(`${seedId}: カードタイプ「${名}」の行が無い`);
-    for (const 名 of ["伝説", "雪"]) if (!特殊.some((r) => r.日本語名 === 名)) throw new Error(`${seedId}: 特殊タイプ「${名}」の行が無い`);
+    reportSeedIssue(seedId, "シード表の特殊タイプ「基本土地」「雪」は、アプリのマスターの名前「基本」「氷雪」で選んだ");
   });
 });
 

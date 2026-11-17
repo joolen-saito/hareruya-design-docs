@@ -7,7 +7,7 @@ import { Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { expectSaved, setChecked } from "./common";
 import { registerEvent } from "./event";
-import { 開催店舗 } from "./f07_03_setup";
+import { 開催店舗 } from "./f07_03_setup"; // 開催店舗を読む(browser) で読んだあとの店名（読む前は空）
 import { EntryEditPage } from "./m13_10_entry_edit";
 import { EntryNewPage } from "./m13_12_entry_new";
 import { registerSchedule } from "./schedule";
@@ -21,6 +21,7 @@ export type 日程の指定 = {
 
 /** 大会（イベント）と日程を1つ登録し、イベントIDと日程（イベント詳細）IDを返す。公開・定員10・参加費0・ルール適用度は初心者歓迎（任意の値） */
 export async function 大会と日程を登録する(page: Page, v: { 名日: string; 名英: string; フォーマット: string[]; 日程: 日程の指定 }): Promise<{ イベントID: string; 日程ID: string }> {
+  if (!開催店舗) throw new Error("開催店舗（店舗ID 1の店名）をまだ読んでいない。先に f07_03_setup の 開催店舗を読む(browser) を呼ぶ");
   const イベントID = await registerEvent(page, {
     イベント名日: v.名日, イベント名英: v.名英, 店舗: 開催店舗, フォーマット: v.フォーマット, ルール適用度: "初心者歓迎", 公開状態: "公開",
     定員: "10", 参加費: "0", チーム戦: false, 支払方法: [],

@@ -320,6 +320,16 @@ export function 査定番号の買取の件数(査定番号: string): number {
   return Number(query("select count(*)::text as n from dtb_otc_buy_order where assessment_id = $1", [査定番号])[0].n);
 }
 
+/**
+ * 無い商品規格ID。正本の 999999 を先に試し、あれば 999998・999997… と下げて、DB に無い最初の番号を返す。
+ * 開発環境の商品規格には 999999 が実在し（2026-11-17 の M06-03 008 の事前準備で判明）、正本の「商品規格ID 999999 は未登録」が成り立たない。
+ * 共有の環境では消さないので、同じ意味（存在しない商品規格ID）の別の番号に読み替える。
+ */
+export function 存在しない商品規格ID(): string {
+  for (let n = 999999; n > 999900; n--) if (!商品規格がある(String(n))) return String(n);
+  throw new Error("999900〜999999 の商品規格ID がすべて使われている（存在しない番号が見つからない）");
+}
+
 /** 商品規格の番号の行があるか（無いことの確かめ） */
 export function 商品規格がある(商品規格ID: string): boolean {
   return query("select id from dtb_product_class where id = $1::int", [数字(商品規格ID)]).length > 0;

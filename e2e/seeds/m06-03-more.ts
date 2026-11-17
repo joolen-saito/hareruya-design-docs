@@ -34,7 +34,7 @@ import { registerFrontMember } from "../pages/front/member_entry";
 import { applyAsMember, PurchaseHistoryPage } from "../pages/front/m06_otc_buy";
 import { 会員の買取の査定合計金額を設定する } from "../db/m06_04_prep";
 import {
-  商品規格がある, 査定番号の買取の件数, 店舗在庫の履歴を消す, 店舗在庫を設定する, 店舗在庫を調べる, 部門のID, 規格と商品のID,
+  商品規格がある, 存在しない商品規格ID, 査定番号の買取の件数, 店舗在庫の履歴を消す, 店舗在庫を設定する, 店舗在庫を調べる, 部門のID, 規格と商品のID,
 } from "../db/m06_03";
 import {
   M0603_STOCK, NEEDS_ONLY_STOCK, L_A, L_B, カードのカテゴリ, 共通商品, 商品を作る, 定義, 注文, 注文を作る, 追加商品, 作った,
@@ -132,8 +132,10 @@ defineSeed("S-M06-03-RF-APPR", { needs: ["S-M06-01-SHOPS"] }, async ({ browser, 
 defineSeed("S-M06-03-ABSENT", async ({ seed }) => {
   const n = 査定番号の買取の件数("20260999-99");
   if (n !== 0) throw new Error(`査定番号 20260999-99 の買取が ${n} 件ある。ほかの方のデータの可能性があり、共有の環境では消さない決まりなので止めた`);
-  if (商品規格がある("999999")) throw new Error("商品規格ID 999999 の商品規格がある。ほかの方のデータの可能性があり、共有の環境では消さない決まりなので止めた");
-  reportSeedIssue(seed.シードID, "削除はしない。査定番号 20260999-99 の買取と商品規格ID 999999 がDBに無いことを確かめただけ");
+  const 無い規格 = 存在しない商品規格ID();
+  reportSeedIssue(seed.シードID, "削除はしない。査定番号 20260999-99 の買取がDBに無いことを確かめただけ");
+  if (無い規格 !== "999999") reportSeedIssue(seed.シードID, `商品規格ID 999999 は開発環境に実在し、共有の環境では消さないので、同じ意味（存在しない商品規格ID）の「${無い規格}」に読み替える（DBに無いことを確かめた）`);
+  else reportSeedIssue(seed.シードID, "商品規格ID 999999 がDBに無いことを確かめた");
 });
 
 // ---------------------------------------------------------------- 店舗在庫（買取店舗A の EC-CUBE 在庫）

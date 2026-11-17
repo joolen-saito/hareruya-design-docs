@@ -14,7 +14,7 @@
  * - マイデッキを持つ会員（017・019・020・060・061・062・073・074・075）は、管理画面のデッキ登録のプレイヤー検索で1人に絞れるよう、
  *   お名前(名)の末尾に「F0616＋ケース番号＋実行の印」を付ける（ケースはお名前を確かめない）。プレイヤー検索にはこの語を入れる。
  * - 管理者: 全権限の管理者（SETUP_ADMIN）は編集可能店舗を持たず、イベント登録の店舗の選択肢が空になる。シード表の「シードを登録する管理者の
- *   編集可能店舗に晴れる屋2を加える」は、共有の管理者を書き換えないため、晴れる屋2を所属店舗・編集可能店舗とする試験管理者（f0616_admin・
+ *   編集可能店舗に晴れる屋2を加える」は、共有の管理者を書き換えないため、晴れる屋2を所属店舗・編集可能店舗とする試験管理者（S-F06-16-REF が用意する管理者・
  *   システム管理者）をメンバー管理で用意し、イベントと日程はこの管理者で登録する。ほかの登録（店舗・フォーマット・カード・デッキ）は SETUP_ADMIN。
  * - フォーマット（Standard・Modern・Legacy・Commander）とカード（Island・Negate・Alpha Wolf・Alpha Strike など）の名前は、末尾に実行の印を付けて
  *   毎回作る（例: Standard → Standard-印）。同じ名前の既存のマスタ（実在の Standard・Island など）に当てて、共有のマスタ（使用可能フォーマット・
@@ -46,6 +46,7 @@ import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
+import { 管理者 as REF管理者 } from "./f06-16";
 import { registerRestore } from "../lib/shared_restore";
 import { ページのレイアウト, 共有のレイアウトを書き換える } from "../pages/admin/f01_02_layout";
 import { ブロックを外した並び, ページ名 as アリーナのページ名 } from "../pages/admin/f06_16_arena_block";
@@ -69,7 +70,15 @@ import { registerFrontMember } from "../pages/front/member_entry";
 
 /** 店舗は作らない（依頼者 2026-11-15）。「晴れる屋2」は使い回す E2E の店舗 4973 で表す */
 export const 店名 = 店名を読む("4973");
-export const F0616_ADMIN: Account = { loginId: "f0616_admin", password: "Passw0rd!F0616" };
+/**
+ * イベント・日程を登録する試験管理者は、共有シード S-F06-16-REF（seeds/f06-16.ts）が用意する管理者（晴れる屋2を編集できる。ログインIDは f07a…）。
+ * 以前は、この版が定めた f0616_admin（用意する処理が無く、開発環境に存在しない）でログインして「管理画面にログインできない」で止まっていた
+ * （2026-11-17 F06-16 001・009・F06-17 012）。REF の用意した管理者を、使う時に読む。
+ */
+const 試験管理者 = (): Account => {
+  if (!REF管理者.loginId) throw new Error("S-F06-16-REF がまだ試験管理者を用意していない（このシードは REF のあとに作る）");
+  return REF管理者;
+};
 const 会員のパスワード = "Passw0rd!F0616";
 
 export type 形式キー = "Standard" | "Modern" | "Legacy" | "Commander";
@@ -197,7 +206,7 @@ async function 大会を作る(browser: Browser, notes: Notes, seedId: string, k
       公開状態: "公開",
     });
     return { 名, イベントID, イベント詳細ID };
-  }, F0616_ADMIN);
+  }, 試験管理者());
   notes.set(`〔イベントID-F0616-${n}〕`, made.イベントID);
   notes.set(`〔イベント詳細ID-F0616-${n}〕`, made.イベント詳細ID);
   大会一覧.set(key, made);
@@ -330,7 +339,7 @@ async function 旧デッキを用意する(browser: Browser, notes: Notes, seedI
 /** 管理画面のイベント申込登録で、会員の申込を足す（マイイベント・デッキ登録画面に大会を並べる） */
 async function 申込を足す(browser: Browser, seedId: string, m: 作った会員, e: 作った大会): Promise<void> {
   if (!m.検索語) throw new Error(`${seedId}: 申込のプレイヤー検索の語が無い（会員の指定に「識別」が要る）`);
-  await 管理画面(browser, (page) => 申込を登録する(page, e.イベント詳細ID, m.検索語, m.選手ID, `申込（${e.名}）の登録`), F0616_ADMIN);
+  await 管理画面(browser, (page) => 申込を登録する(page, e.イベント詳細ID, m.検索語, m.選手ID, `申込（${e.名}）の登録`), 試験管理者());
   reportSeedIssue(seedId, "マイイベント・デッキ登録画面に大会が並ぶよう、管理画面のイベント申込登録で会員の申込を足した（シード表に無い）");
 }
 
