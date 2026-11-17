@@ -22,7 +22,7 @@
 import { Page, test } from "@playwright/test";
 import { expect, CaseBody, caseTest } from "../../lib/case";
 import { Account, loginAdmin } from "../../lib/session";
-import { mailIds, 届くのを待つ } from "../../pages/mail_inbox";
+import { mailIds, 受信メールの一覧を出す, 届くのを待つ } from "../../pages/mail_inbox";
 import { 商品コードに関わる在庫分割結合, 店舗の在庫数 } from "../../db/m04_23_split_join_csv";
 import { searchStockList, stockRow, stockRowValues } from "../../pages/admin/m04_13_setup";
 import { numberOf, StockHistoryPage } from "../../pages/admin/m04_17_stock_history";
@@ -418,11 +418,11 @@ caseTest("IT-M04-23-081", standard(SPLIT, "081", "スマレジ", "case", stocks(
 caseTest("IT-M04-23-085", standard(JOIN, "085", "スマレジ", undefined, both(
   one("在庫結合", "M0423-CB085-A", { 明細: [["M0423-CB085-B", 10, 1]], ステータス: "結合元登録", 在庫区分: 2 }),
   stocks(["M0423-CB085-B", "EC-CUBE", 90], ["M0423-CB085-B", "スマレジ", 50]),
-)));
+), false, { 元: "M0423-CB085-A", ステータス: "結合元登録" }));
 caseTest("IT-M04-23-086", standard(JOIN, "086", "スマレジ", undefined, both(
   one("在庫結合", "M0423-CB086-A", { 明細: [["M0423-CB086-B", 10, 2]], ステータス: "結合元登録", 在庫区分: 2 }),
   stocks(["M0423-CB086-B", "スマレジ", 90], ["M0423-CB086-B", "EC-CUBE", 50]),
-)));
+), false, { 元: "M0423-CB086-A", ステータス: "結合元登録" }));
 
 // ================================================================ 083・084（他機能への反映）
 
@@ -518,18 +518,28 @@ function notified(kind: SplitJoinCsvKind, caseNo: string, who: (d: M0423CaseData
       await modal.chooseFile(d.csvPath);
     });
     await step(3, async () => { await register(page, modal); });
-    const 受信: { 宛先: string; 件名: string; 件数: number }[] = [];
+    const 受信: { 宛先: string; 件名: string; 件数: number; 件名の欄?: import("@playwright/test").Locator }[] = [];
+    const 開いたタブ: Page[] = [];
     let n = 4;
     for (const a of mails(d)) {
       await step(n++, async () => {
         const m = await 届くのを待つ(a, 控え);
-        受信.push({ 宛先: a, 件名: m.件名, 件数: m.件数 });
+        // 受信メールの一覧（宛先・件名・届いた日時）を別のタブに表にして出す（受け口の画面はアプリの画面ではないので、読んだ内容を表にする）
+        const r = await 受信メールの一覧を出す(page.context(), a, 控え);
+        開いたタブ.push(r.タブ);
+        const 最新 = r.一覧[r.一覧.length - 1];
+        受信.push({ 宛先: a, 件名: m.件名, 件数: m.件数, 件名の欄: 最新 ? r.件名の欄(最新.番号) : undefined });
       });
     }
     await expected(async () => {
       expect.soft(受信.length, "受信箱で確かめた承認通知先の数").toBe(mails(d).length);
-      for (const r of 受信) expect.soft(r.件数, `承認通知先 ${r.宛先} の受信メール一覧の、在庫分割の承認通知メールの件数`).toBe(1);
+      for (const r of 受信) {
+        expect.soft(r.件数, `承認通知先 ${r.宛先} の受信メール一覧の、在庫分割の承認通知メールの件数`).toBe(1);
+        expect.soft(r.件名, `承認通知先 ${r.宛先} に届いたメールの件名（承認通知メール）`).toBe("【在庫管理】承認通知メール");
+        if (r.件名の欄) await expect.soft(r.件名の欄, `受信メールの一覧の、承認通知先 ${r.宛先} に届いたメールの件名`).toContainText("【在庫管理】承認通知メール");
+      }
     });
+    for (const t of 開いたタブ) await t.close().catch(() => undefined);
     for (const r of 受信) note(`承認通知先 ${r.宛先} に届いたメールの件名: 「${r.件名}」`);
     note("受信箱は、「登録」の前に控えたメールの番号より後に、承認通知先のメールアドレスへ届いたメールだけを数えた（受信メール0件の準備の代わり）。承認通知先は、メンバー名のメールアドレス（正本の値のまま）");
   };

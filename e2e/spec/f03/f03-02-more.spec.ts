@@ -116,11 +116,19 @@ caseTest("IT-F03-02-068", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
   let n = -1;
   await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME); });
+  let 表: Awaited<ReturnType<typeof 値を表で見せる>> | undefined;
   await step(2, async () => {
     n = await d.英語版の対応付け.count();
-    note(`ページの言語の対応付け: ${JSON.stringify(await d.言語の対応付け())}。商品の販売制限は取込の「日本語英語両サイト」（英語向けの表示を含む）`);
+    const 対応 = await d.言語の対応付け();
+    note(`ページの言語の対応付け: ${JSON.stringify(対応)}。商品の販売制限は取込の「日本語英語両サイト」（英語向けの表示を含む）`);
+    // <head> の中身は画面に出ないので、開発者ツールで見る内容にあたる、対応付け（link rel=alternate）の出力を表にして示す
+    表 = await 値を表で見せる(page, "商品詳細の<head>の、言語ごとの対応付け（link rel=alternate）", 対応.map((x) => [`hreflang=${x.split("=")[0]}`, x.slice(x.indexOf("=") + 1)] as [string, string]));
   });
-  await expected(async () => { expect(n, "英語版ページとの対応付けの数").toBe(1); });
+  await expected(async () => {
+    expect(n, "英語版ページとの対応付けの数").toBe(1);
+    if (表) await expect.soft(表.タブ.locator("th", { hasText: "hreflang=en" }), "<head>の対応付けに英語版（hreflang=en）がある").toHaveCount(1);
+  });
+  await 表?.タブ.close().catch(() => undefined);
 });
 
 // ---- 会員の表示 ----
@@ -854,6 +862,19 @@ async function 共有を押す(page: Page, link: Locator): Promise<string> {
   await popup.close();
   return url;
 }
+/**
+ * 画面の<head>や宛先のアドレスなど、画面に出ない値を、同じブラウザの別のタブに表として出す（エビデンスの画面に残すため。アプリの画面ではない）。
+ * 開いたタブと、各行の値の欄を返す。呼んだ側は、値の欄を確かめ、撮ったあとにタブを閉じる。
+ */
+async function 値を表で見せる(page: Page, 題: string, 行: [string, string][]): Promise<{ タブ: Page; 値: Locator[] }> {
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+  const t = await page.context().newPage();
+  await t.setContent(`<html lang="ja"><head><meta charset="utf-8"><title>${esc(題)}</title></head><body style="font-family:sans-serif;padding:16px">
+    <h2>${esc(題)}</h2><p>E2E が読んだ値を表にしたもの（アプリの画面ではない）。</p>
+    <table border="1" cellpadding="8" style="border-collapse:collapse;font-size:15px">${行.map(([k, v], i) => `<tr><th>${esc(k)}</th><td class="v${i}" style="word-break:break-all">${esc(v)}</td></tr>`).join("")}</table></body></html>`);
+  return { タブ: t, 値: 行.map((_, i) => t.locator(`td.v${i}`)) };
+}
+
 const Xの文 = (url: string) => new URL(url).searchParams.get("text") ?? "";
 const LINEの文 = (url: string) => decodeURIComponent(new URL(url).pathname.replace(/^\/R\/msg\/text\//, ""));
 
@@ -885,12 +906,18 @@ caseTest("IT-F03-02-013", async ({ page, notes, step, expected }) => {
     const got = await 開く(d, 店.本店, id, { lang: "JP" });
     expect(got.商品名, "商品詳細画面の商品名の見出し（全角90文字）").toBe(name);
   });
-  await step(2, async () => { url = await 共有を押す(page, d.Xでシェア); note(`${共有の注記}。Xの宛先: ${url}`); });
+  let 表: Awaited<ReturnType<typeof 値を表で見せる>> | undefined;
+  await step(2, async () => {
+    url = await 共有を押す(page, d.Xでシェア); note(`${共有の注記}。Xの宛先: ${url}`);
+    表 = await 値を表で見せる(page, "Xの共有で渡された文（宛先のtext）", [["Xの共有文", Xの文(url)]]);
+  });
   await expected(async () => {
     const text = Xの文(url);
     expect.soft(text.startsWith(`【JP】 ${name.slice(0, 89)}… `), "共有文の商品名が先頭89文字と「…」").toBe(true);
     expect.soft(text, "共有文に90文字の商品名がそのままは入らない").not.toContain(name);
+    if (表) await expect.soft(表.値[0], "Xの共有文の、商品名が先頭89文字と「…」で切れている").toContainText(`${name.slice(0, 89)}…`);
   });
+  await 表?.タブ.close().catch(() => undefined);
 });
 
 caseTest("IT-F03-02-015", async ({ page, notes, step, expected }) => {

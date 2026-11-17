@@ -131,12 +131,18 @@ caseTest("IT-M14-10-058", async ({ page, notes, step, expected }) => {
   let 前: string[] | null = null, 後: string[] | null = null;
   const 開く_商品 = async () => { expect((await f.open("/ja", 商品ID))?.status() ?? 0, `商品ID ${商品ID} の商品詳細画面の応答`).toBe(200); };
   await step(1, async () => { await 開く_商品(); });
-  await step(2, async () => { 前 = await 使用可能フォーマット(page); note(`使用可能フォーマット: ${前?.join("、") ?? "欄が無い"}`); });
+  /** 使用可能フォーマットの欄を画面に出して枠で示す（商品詳細の最上部では欄が画面の外で、画像に写らない） */
+  const 欄を出す = async () => {
+    const dd = page.locator("dt").filter({ hasText: /^\s*使用可能フォーマット\s*$/ }).first().locator("xpath=following-sibling::dd[1]");
+    await dd.evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => undefined);
+    await expect(dd, "使用可能フォーマットの欄が表示されている").toBeVisible();
+  };
+  await step(2, async () => { 前 = await 使用可能フォーマット(page); note(`使用可能フォーマット: ${前?.join("、") ?? "欄が無い"}`); await 欄を出す(); });
   await step(3, async () => { await loginAdmin(page, M1410QL_ADMIN); });
   await step(4, async () => { d = await 開く(page, A); });
   await step(5, async () => { await 直して登録する(d, { 名日: 名("改名後フォーマットA-M1410QL001"), 並び順: "5303" }); });
   await step(6, async () => { await 開く_商品(); });
-  await step(7, async () => { 後 = await 使用可能フォーマット(page); note(`使用可能フォーマット: ${後?.join("、") ?? "欄が無い"}`); });
+  await step(7, async () => { 後 = await 使用可能フォーマット(page); note(`使用可能フォーマット: ${後?.join("、") ?? "欄が無い"}`); await 欄を出す(); });
   await expected(async () => {
     expect.soft(前, "手順2で確認した使用可能フォーマット（名称と並び）").toEqual([名("改名前フォーマットA-M1410QL001"), 名("順序確認フォーマットB-M1410QL001")]);
     expect.soft(後, "開き直した使用可能フォーマット（名称と並び）").toEqual([名("順序確認フォーマットB-M1410QL001"), 名("改名後フォーマットA-M1410QL001")]);
@@ -176,9 +182,14 @@ caseTest("IT-M14-10-060", async ({ page, notes, step, expected }) => {
     await s.条件を入れる({ 下限: 日, 上限: 日 });
     expect(await s.検索する(), "検索の応答").toBe(200);
   };
-  const 読む = async () => {
+  const 読む = async (見る名: string) => {
     const 枠 = (await イベントの枠(page)).filter((x) => x.イベント名 === イベント);
     expect(枠.length, `検索結果の「${イベント}」の枠の数`).toBe(1);
+    // フォーマットの札は文字が背景に溶けて画像では読めないので、読めるよう文字色・背景を付け、対象のイベントの札だけを枠で示す
+    const 札 = page.locator(".p-hareruya-event-card__item").filter({ has: page.locator(".p-hareruya-event-card__title", { hasText: イベント }) }).locator(".p-hareruya-event-label");
+    await 札.evaluateAll((els) => els.forEach((e) => { const h = e as HTMLElement; h.style.color = "#000"; h.style.background = "#fff"; h.style.fontSize = "16px"; h.style.border = "1px solid #000"; }));
+    await 札.first().evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => undefined);
+    await expect(札.first(), `「${イベント}」のフォーマットの札`).toHaveText(見る名);
     return 枠[0].フォーマット;
   };
   await step(1, async () => { expect(await s.open(), "大会詳細検索の応答").toBe(200); });
@@ -186,12 +197,12 @@ caseTest("IT-M14-10-060", async ({ page, notes, step, expected }) => {
     await 検索();
     note(`開催日時の欄は日付だけを選ぶ作り（時刻は入れられない）なので、下限・上限とも実行日の30日後の日付「${日}」を入れた`);
   });
-  await step(3, async () => { 前 = await 読む(); note(`「${イベント}」のフォーマット: ${前.join("、")}`); });
+  await step(3, async () => { 前 = await 読む(名("BeforeEvtFmt-M1410QL003")); note(`「${イベント}」のフォーマット: ${前.join("、")}`); });
   await step(4, async () => { await loginAdmin(page, M1410QL_ADMIN); });
   await step(5, async () => { d = await 開く(page, fid); });
   await step(6, async () => { await 直して登録する(d, { 名日: 名("AfterEvtFmt-M1410QL003"), 名英: 名("AfterEvtFmt-M1410QL003") }); });
   await step(7, async () => { expect(await s.open(), "大会詳細検索の応答").toBe(200); await 検索(); });
-  await step(8, async () => { 後 = await 読む(); note(`「${イベント}」のフォーマット: ${後.join("、")}`); });
+  await step(8, async () => { 後 = await 読む(名("AfterEvtFmt-M1410QL003")); note(`「${イベント}」のフォーマット: ${後.join("、")}`); });
   await expected(async () => {
     expect.soft(前, "手順3で確認したフォーマット").toEqual([名("BeforeEvtFmt-M1410QL003")]);
     expect.soft(後, "手順8で確認したフォーマット").toEqual([名("AfterEvtFmt-M1410QL003")]);
