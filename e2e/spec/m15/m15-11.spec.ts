@@ -93,7 +93,7 @@ caseTest("IT-M15-11-025", async ({ page, step, expected }) => {
   await step(2, async () => { await ログイン(page); });
   await step(3, async () => { await adm.開く(); note(開く注記); await adm.消去を押す(0); });
   await step(4, async () => { 押した結果の注記(await adm.設定を押す()); });
-  await step(5, async () => { await top.開く(); });
+  await step(5, async () => { await top.開く(); await top.直近の大会の区画の位置へ寄せる(); });
   await expected(async () => {
     await expect.soft(top.直近の大会の区画, "直近の大会の区画").toHaveCount(0);
     await expect.soft(top.直近の大会のリンク("QM1511-002-大会"), "大会「QM1511-002-大会」の行").toHaveCount(0);
@@ -182,13 +182,21 @@ caseTest("IT-M15-11-030", async ({ page, step, expected }) => {
   await step(1, async () => { await ログイン(page); });
   await step(2, async () => { await adm.開く(); note(開く注記); await adm.入れる(0, { 大会名日: "M1511-FG030-新" }); });
   await step(3, async () => { await adm.入れる(1, { 開催日時: "2026-12-24 18:00" }); });
+  let r!: Awaited<ReturnType<LatestEventDeckPage["設定を押す"]>>;
+  let 成功の数 = -1;
   await step(4, async () => {
-    const r = await adm.設定を押す();
+    // ブラウザの入力チェック（入力のある行の項目は必須）だけで止まると、サーバ側の検証を確かめたことにならない。開発者ツールでの書き換えに当たる操作で入力チェックを外し、サーバへ送る
+    await adm.入力チェックを外す();
+    note("ブラウザの入力チェックが送信を止めるため、画面のスクリプトでフォームの入力チェックを外してから押し、サーバ側の入力の検証まで確かめた");
+    r = await adm.設定を押す();
     押した結果の注記(r);
+    成功の数 = await adm.成功メッセージ.count();
     if (r.送った) note(`送信された（応答 ${r.応答}）。画面上部のメッセージ: ${(await adm.上部のメッセージ()).join(" / ") || "なし"}`);
   });
   await step(5, async () => { await adm.開く(); 行 = (await adm.すべて読む()).slice(0, 2); });
   await expected(async () => {
+    expect(r.送った, "2行目の開催日だけを入れて「直近の大会設定」を送信した").toBe(true);
+    expect.soft(成功の数, "送信のあとに保存の成功のメッセージが出ない").toBe(0);
     expect.soft(行.length, "読めた行の数（1・2行目）").toBe(2);
     行を確かめる(行[0], { 開催日時: "2026-09-01 10:00", フォーマット: fmt, 大会名日: "M1511-FG030-旧", 大会名英: "M1511-FG030-OldE", 参加人数: "30" }, "1行目");
     行を確かめる(行[1], 空の行, "2行目");

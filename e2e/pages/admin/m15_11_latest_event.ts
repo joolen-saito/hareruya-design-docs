@@ -112,6 +112,11 @@ export class LatestEventDeckPage {
     return { 送った: true, 応答: res.status(), 止めた項目: [] };
   }
 
+  /** フォームのブラウザの入力チェックを外す（開発者ツールでの書き換えに当たる）。サーバ側の入力の検証まで届かせるため */
+  async 入力チェックを外す(): Promise<void> {
+    await this.フォーム.evaluate((f) => { (f as HTMLFormElement).noValidate = true; });
+  }
+
   /** 画面上部のメッセージ（開発用の設定のときに常に出る帯は除く） */
   async 上部のメッセージ(): Promise<string[]> {
     const read = async (l: Locator) => (await l.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && !t.includes("デバッグモードが有効"));

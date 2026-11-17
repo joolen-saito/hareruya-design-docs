@@ -156,6 +156,12 @@ export class DeckTopPage {
     return this.page.locator(".deckSearch-top__flexwrapper--second a.deckSearch-top__metagame-title, .deckSearch-top__flexwrapper--last a.deckSearch-top__metagame-title")
       .filter({ hasText: new RegExp(`^\\s*${正規(フォーマット名)}メタゲーム\\s*$`) });
   }
+  /** 「その他」ボタンを画面の上端に寄せる。直近の大会の区画があるはずの位置（その他の下・フッターの上）を画像に写すため */
+  async 直近の大会の区画の位置へ寄せる(): Promise<void> {
+    await this.その他の入口.evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await this.page.waitForTimeout(300);
+  }
+
   get その他の入口(): Locator { return this.page.locator("a.deckSearch-top__metagame-title-other"); }
 
   // ---- 直近の大会 ----

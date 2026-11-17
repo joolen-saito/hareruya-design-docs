@@ -116,7 +116,7 @@ caseTest("IT-M07-08-008", async ({ page, notes, step, expected }) => {
     // 送信の応答（リダイレクト）の画面にエラーの帯が出てから文を読む（移る前の画面の文を読まない）
     await expect.soft(topErrorAlerts(page).first(), "管理画面上部のエラー表示").toBeVisible();
     const top = (await topErrorAlerts(page).allInnerTexts()).join(" / ");
-    expect.soft(top, "エラーの文（選択した全件が存在しない）").toMatch(/存在しない|存在しません|見つかりません/);
+    expect.soft(top, "エラーの文（選択した全件が存在しない）").toMatch(/対象のデータが見つかりません。/);
     expect.soft(new URL(page.url()).pathname, "買取一覧(検索結果)画面").toMatch(/^\/admin\/purchase\/(list|page\/\d+)?$/);
   });
 });
@@ -136,7 +136,7 @@ caseTest("IT-M07-08-009", async ({ page, notes, step, expected }) => {
     // 送信の応答（リダイレクト）の画面にエラーの帯が出てから文を読む（移る前の画面の文を読まない）
     await expect.soft(topErrorAlerts(page).first(), "管理画面上部のエラー表示").toBeVisible();
     const top = (await topErrorAlerts(page).allInnerTexts()).join(" / ");
-    expect.soft(top, "エラーの文（選択中に存在しない買取が含まれる）").toMatch(/存在しない|存在しません|見つかりません/);
+    expect.soft(top, "エラーの文（選択中に存在しない買取が含まれる）").toMatch(/買取番号: 7999999 は存在しません。/);
     expect.soft(new URL(page.url()).pathname, "買取一覧(検索結果)画面").toMatch(/^\/admin\/purchase\/(list|page\/\d+)?$/);
   });
 });
