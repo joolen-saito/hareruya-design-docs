@@ -1053,7 +1053,7 @@ caseTest("IT-F03-07-052", async ({ page, step, expected }) => {
     expect.soft(押した.map((r) => r.通知が出た), "NM・SP の2つの依頼の完了の通知が出た").toEqual([true, true]);
     expect.soft(rows.length, "検索結果の行数").toBe(1);
     expect.soft(rows[0]?.商品ID, "商品ID").toBe(productId);
-    expect.soft(rows[0]?.言語, "言語").toBe("日本語");
+    expect.soft(rows[0]?.言語, "言語（管理画面の一覧は日本語を「JP」と表示する）").toBe("JP");
     expect.soft(rows[0]?.商品名, "商品名").toBe(name);
     expect.soft(rows[0]?.通知待ち, "通知待ち（同じ商品の2規格への依頼が1件として集計される）").toBe("1");
   });
