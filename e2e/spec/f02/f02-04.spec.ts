@@ -220,6 +220,7 @@ function カート個数(seedId: string, 個数: string, 遮断: boolean) {
       if (遮断) note(`遮断した通信（カート個数の再取得）: ${遮断数()} 回`);
     });
     await ctx.expected(async () => {
+      await expect.soft(n.上部のカートの商品数(), "画面上部の帯のカートの商品数（画面に表示されている）").toBeVisible();
       expect.soft(数字(r.上), "画面上部の帯のカートの商品数").toBe(個数);
       expect.soft(数字(r.下), "画面下部の固定ナビのカートの商品数").toBe(個数);
       expect.soft(数字(r.上), "上部と下部の商品数が同じ").toBe(数字(r.下));
