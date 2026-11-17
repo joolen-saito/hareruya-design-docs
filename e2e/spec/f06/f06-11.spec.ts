@@ -444,6 +444,11 @@ caseTest("IT-F06-11-026", async ({ page, notes, step, expected }) => {
 
 // ---- 027・039〜041（買取店舗と買取金額合計）
 
+/** 数字の桁区切り（71111 → 71,111） */
+const 桁区切り = (n: string): string => n.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+/** 行の文に、金額が表記（71111・71,111・¥71,111・71,111円）で出ているか。数字だけに潰さず、前後が数字でない所の一致で探す（桁の連結の偶然の一致を避ける） */
+const 金額の表記で出ているか = (文: string, 金額: string): boolean => new RegExp(`(?<![\\d,])(?:${金額}|${桁区切り(金額)})(?![\\d,]*\\d)`).test(文);
+
 caseTest("IT-F06-11-027", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, { 前半: "f0611-027", パスワード: "F0611PwdCase027" });
@@ -456,7 +461,7 @@ caseTest("IT-F06-11-027", async ({ page, notes, step, expected }) => {
     const 金額 = { A: "71111", B: "72222", C: "73333" };
     for (const x of ["A", "B", "C"] as const) {
       expect.soft(行[x]?.買取金額合計, `買取番号${x}の買取金額合計欄（表示されない＝空）`).toBe("");
-      expect.soft(数字(文[x] ?? ""), `買取番号${x}の行に${金額[x]}円が表示されない`).not.toContain(金額[x]);
+      expect.soft(金額の表記で出ているか(文[x] ?? "", 金額[x]), `買取番号${x}の行に金額表記（${金額[x]}円・${桁区切り(金額[x])}円）が表示されない`).toBe(false);
     }
   });
 });
@@ -475,7 +480,7 @@ function 店舗と金額(n: string, 店舗: string, 金額: string | null, 表�
       expect.soft(r?.店舗 ?? "", "買取店舗").toBe(店舗);
       if (金額 !== null) expect.soft(数字(r?.買取金額合計 ?? ""), "買取金額合計（円）").toBe(金額);
       else expect.soft(r?.買取金額合計, "買取金額合計欄（表示されない＝空）").toBe("");
-      if (表示しない金額) expect.soft(数字(文), `行に${表示しない金額}円が表示されない`).not.toContain(表示しない金額);
+      if (表示しない金額) expect.soft(金額の表記で出ているか(文, 表示しない金額), `行に金額表記（${表示しない金額}円・${桁区切り(表示しない金額)}円）が表示されない`).toBe(false);
     });
   };
 }

@@ -12,7 +12,7 @@
  */
 import { Page, test } from "@playwright/test";
 import { EVIDENCE_PREFIX } from "./evidence";
-import { finishShot, prepareShot, Prepared, SHOT_CSS, takeMarksOfPage } from "./annotate";
+import { DEBUG_SELECTORS, finishShot, prepareShot, Prepared, SHOT_CSS, takeMarksOfPage } from "./annotate";
 
 export { scene } from "./evidence";
 
@@ -42,7 +42,8 @@ export async function 別のブラウザの画面を撮る(p: Page, 場面: stri
     }
     const full = MODE === "full" && height <= MAX_HEIGHT;
     // 開いていない詳細検索のパネルが、全体を撮ると半透明で写る（lib/annotate.ts の SHOT_CSS の説明）ので、撮る間だけ止める
-    const css = await p.addStyleTag({ content: SHOT_CSS }).catch(() => undefined);
+    // デバッグのツールバー・「DEBUG」の札は試験の対象でないので、撮る間だけ隠す（お客様提出の画像に写さない）
+    const css = await p.addStyleTag({ content: `${SHOT_CSS}\n${DEBUG_SELECTORS.join(",")}{display:none !important}` }).catch(() => undefined);
     try {
       await p.screenshot({ path: file, fullPage: full, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
     } finally {
