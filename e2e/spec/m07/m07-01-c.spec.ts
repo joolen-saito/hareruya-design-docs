@@ -88,11 +88,16 @@ caseTest("IT-M07-01-005", async ({ page, notes, step, expected }) => {
   const A = notes.get("〔買取番号-M0701-005A〕"), B = notes.get("〔買取番号-M0701-005B〕");
   await step(1, async () => { await l.open(); });
   await step(2, async () => { await l.買取状況を選ぶ(["未登録在庫あり", "入庫待ち"]); });
-  await step(3, async () => { await l.検索する(); });
+  await step(3, async () => {
+    await l.検索する();
+    // 該当が50件以内なら、表示件数を50件にして全件を1画面で確かめる（手順外の読み替え。結果の絞り込みは変わらない）
+    const n = await l.該当件数();
+    if (n !== null && n <= 50) { await l.件数を選ぶ(50); note(`該当 ${n} 件を全件確かめるため表示件数を50件にした`); }
+  });
   await expected(async () => {
     const rows = await l.行();
     note(共有の環境);
-    note(`1ページ目の行 ${rows.length} 件（うち作った買取以外 ${rows.filter((r) => r.番号 !== 番(A) && r.番号 !== 番(B)).length} 件）。該当件数 ${await l.該当件数()}`);
+    note(`表示した行 ${rows.length} 件（うち作った買取以外 ${rows.filter((r) => r.番号 !== 番(A) && r.番号 !== 番(B)).length} 件）。該当件数 ${await l.該当件数()}`);
     expect.soft(rows.some((r) => r.番号 === 番(A)), `買取番号〔買取番号-M0701-005A〕（${買取番号の表示(A)}）が表示される`).toBe(true);
     expect.soft(rows.some((r) => r.番号 === 番(B)), `買取番号〔買取番号-M0701-005B〕（${買取番号の表示(B)}）が表示される`).toBe(true);
     expect.soft(rows.filter((r) => !["未登録在庫あり", "入庫待ち"].includes(r.買取状況)).map((r) => `${r.買取番号}:${r.買取状況}`), "未登録在庫あり・入庫待ち以外の買取状況の行").toEqual([]);

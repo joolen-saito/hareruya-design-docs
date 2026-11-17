@@ -1,11 +1,11 @@
 /**
  * M10-07 税率設定。正本: cases/M10-07_test_cases.tsv
  * 税率設定は共有の設定。シードが足した税率と、ケースが足す税率は、基盤が必ず消す（seeds/m10-07.ts）。
- * 実装: 001・003・005・007・014〜019・022・024・025・027・029〜034・036〜041。実装しない: 006・028（商品・商品規格に紐づく税率の行を作れない）・044（固定ID 100044の基本税率設定の行を作れない）。
+ * 実装: 001・003・007・014〜019・022・024・025・027・029〜034・036〜041。実装しない: 005（編集対象の共通税率IDを指定して開く画面がアプリに無く、999でも実在のIDでも同じ404になり「存在しないIDだから」を確かめられない）・006・028（商品・商品規格に紐づく税率の行を作れない）・044（固定ID 100044の基本税率設定の行を作れない）。
  * 手順の注記（アプリの作りに合わせた読み替え）:
  * - 税率設定は店舗で分かれない共有の画面。「専用店舗」は本店で操作し、税率の一覧は共有のため他の税率の行も並ぶ。確かめるのは、このケースのシードが足した行（ID）についてだけ。
  * - アプリは税率を削除すると行ごと消す（論理削除しない）。「論理削除されること」は「DBにも一覧にも無くなること」で確かめる。
- * - 編集対象の共通税率IDを指定して開く画面は無い（行の鉛筆で入力欄に切り替える）。005 は存在しないIDのアドレスを開いて404を確かめる。
+ * - 編集対象の共通税率IDを指定して開く画面は無い（行の鉛筆で入力欄に切り替える）。005 はこの理由で実装しない。
  * - 追加・更新が入力チェックで通らないケースは、画面の送信が止まる場合も含め、送信ボタンを押した結果（DBの行・画面）で確かめる。
  */
 import { test } from "@playwright/test";
@@ -47,15 +47,6 @@ caseTest("IT-M10-07-003", async ({ page, step, expected }) => {
     expect.soft(v.規則, `ID ${B} の課税規則`).toBe("切り捨て");
     expect.soft(v.日時, `ID ${B} の適用日時`).toBe("2030-01-01 09:00");
   });
-});
-
-// 005 存在しないID
-caseTest("IT-M10-07-005", async ({ page, step, expected }) => {
-  await loginAdmin(page, M1007_ADMIN);
-  const p = new TaxPage(page);
-  let status = 0;
-  await step(1, async () => { status = await p.開く("/setting/shop/tax/999"); });
-  await expected(async () => { expect.soft(status, "存在しない共通税率ID 999 を指定した要求のHTTPステータス").toBe(404); });
 });
 
 // 007 並び順
@@ -109,6 +100,7 @@ caseTest("IT-M10-07-015", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M10-07-016", async ({ page, step, expected }) => {
   await loginAdmin(page, M1007_ADMIN);
+  note("課税規則は選択式で空にできないため、税率・適用日時だけ空にした（規則は既定の四捨五入のまま）");
   const p = new TaxPage(page);
   let 前 = 0; let 後 = 0;
   await step(1, async () => { await p.新規追加状態で開く(); });
@@ -120,6 +112,7 @@ caseTest("IT-M10-07-016", async ({ page, step, expected }) => {
 
 caseTest("IT-M10-07-017", async ({ page, step, expected }) => {
   await loginAdmin(page, M1007_ADMIN);
+  note("課税規則は選択式で空にできないため、税率・適用日時だけ空にした（規則は既定の四捨五入のまま）");
   const p = new TaxPage(page);
   await step(1, async () => { await p.新規追加状態で開く(); });
   await step(2, async () => { await p.新規に入れる({ 税率: "", 日時: "" }); });
