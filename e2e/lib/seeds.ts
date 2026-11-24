@@ -11,6 +11,7 @@ import path from "node:path";
 import { Browser, test } from "@playwright/test";
 import { getSeed, SeedRow } from "./catalog";
 import { Notes } from "./notes";
+import { markedAll, restoreMarked, RUN_MARK } from "./run_marker";
 import { giveUpError, recordSeedFailure, seedFailedInThisRun } from "./seed_give_up";
 import { pendingCount } from "./shared_restore";
 
@@ -49,6 +50,63 @@ const registry = new Map<string, { build: SeedBuilder; needs: string[] }>();
 const sharedDone = new Map<string, [string, string][]>();
 const sharedDoneExtra = new Map<string, [string, string][]>();
 
+// ---- 回の中の使い回し: 許可リストの共有シードを、同じ回のあとのプロセスが作り直さずに使う（e2e/review/infra_R1_disposition.md の A④） ----
+//
+// Playwright はケースが落ちるとワーカーのプロセスを作り直し、tools/pw_run.sh のまとまりごとにも起動し直す。そのたびに共有シードを
+// 作り直していた（2026-11-24: 30分以内の作り直しが 423回・約140分）。同じ回（E2E_SEED_CARRY_ID。無ければ E2E_SEED_RUN_ID）の中で、
+// 前のプロセスが作った・確かめた結果を .runs/shared_seed_done/<回>-<シードID>.json から読み、30分以内なら作り方を実行しない。
+// - 対象は config/shared_seed_carry.tsv に載せたシードだけ。作り方の全文を読んで、モジュール変数へ書かない・実行ごとの印（rc・RUN_MARK）を
+//   使わない・元に戻す登録（registerRestore）をしない、と確かめたものだけ載せる（載せ方はその表の先頭）。
+// - シードの注記（reportSeedIssue）・控えた番号（notes・extra）・実行の印の対応（rcFixed）は、ファイルに書いて戻す（エビデンスから欠けない）。
+// - 使い回したことは、手元の記録 .runs/seed_carry_log.tsv にだけ残す（lib/case.ts。エビデンスの注記には出さない）。
+// - E2E_SEED_CARRY=0 で止める（調べるときに、毎回作り直すため）。
+const CARRY_DIR = path.join(__dirname, "..", ".runs", "shared_seed_done");
+const CARRY_TTL = 30 * 60_000;
+type Carry = { 回: string; シードID: string; 日時: string; notes: [string, string][]; extra: [string, string][]; issues: string[]; marked: [string, string][] };
+/** 前のプロセスが作ったものを使い回したシード（シードID → エビデンスに残す文） */
+export const seedCarried = new Map<string, string>();
+
+function carryRun(): string {
+  return (process.env.E2E_SEED_CARRY_ID ?? process.env.E2E_SEED_RUN_ID ?? "").trim();
+}
+function carryFile(id: string): string | null {
+  const run = carryRun();
+  if (!run || process.env.E2E_SEED_CARRY === "0" || !listFile("shared_seed_carry.tsv").has(id)) return null;
+  return path.join(CARRY_DIR, `${run.replace(/[^0-9A-Za-z_.-]/g, "_")}-${id}.json`);
+}
+const pairs = (x: unknown): x is [string, string][] => Array.isArray(x) && x.every((e) => Array.isArray(e) && e.length === 2 && typeof e[0] === "string" && typeof e[1] === "string");
+/** 同じ回の前のプロセスが作った結果があれば、作ったものとして戻す。読めない・古い・形が違うときは何もしない（ふつうに作る） */
+function loadCarry(id: string): void {
+  const f = carryFile(id);
+  if (!f) return;
+  let w: Carry;
+  try { w = JSON.parse(fs.readFileSync(f, "utf8")) as Carry; } catch { return; }
+  const age = Date.now() - Date.parse(w.日時);
+  if (w.回 !== carryRun() || w.シードID !== id || !(age >= 0 && age < CARRY_TTL)) return;
+  if (!pairs(w.notes) || !pairs(w.extra) || !pairs(w.marked) || !Array.isArray(w.issues)) return;
+  sharedDone.set(id, w.notes);
+  sharedDoneExtra.set(id, w.extra);
+  for (const m of w.issues) reportSeedIssue(id, String(m));
+  restoreMarked(w.marked);
+  seedCarried.set(id, `${id}: この回の前の Playwright のプロセスが ${w.日時} に作った・確かめたものを、作り直さずに使った（30分以内。ケースが落ちる・まとまりが替わるとプロセスが作り直されるため）`);
+}
+/** 作れた共有シードの結果を、同じ回のあとのプロセスのために書く。書けなくても流しは続ける */
+function saveCarry(id: string, notes: [string, string][], extra: [string, string][], issuesBefore: number, markedBefore: Set<string>): void {
+  const f = carryFile(id);
+  if (!f) return;
+  const w: Carry = {
+    回: carryRun(), シードID: id, 日時: new Date().toISOString(), notes, extra,
+    issues: (seedIssues.get(id) ?? []).slice(issuesBefore), marked: markedAll().filter(([v]) => !markedBefore.has(v)),
+  };
+  // 実行ごとの印はプロセスごとに変わる。印つきの値を残すシードは、次のプロセスで名前が合わなくなるので書かない（許可リストの載せ誤りの保険）
+  if ([...w.notes, ...w.extra, ...w.marked].some(([, a]) => a.includes(RUN_MARK)) || w.issues.some((m) => m.includes(RUN_MARK))) return;
+  try {
+    fs.mkdirSync(CARRY_DIR, { recursive: true });
+    fs.writeFileSync(`${f}.${process.pid}.tmp`, JSON.stringify(w));
+    fs.renameSync(`${f}.${process.pid}.tmp`, f);
+  } catch { /* 書けなくても流しは続ける */ }
+}
+
 export function defineSeed(seedId: string, build: SeedBuilder): void;
 export function defineSeed(seedId: string, options: SeedOptions, build: SeedBuilder): void;
 export function defineSeed(seedId: string, a: SeedOptions | SeedBuilder, b?: SeedBuilder): void {
@@ -84,6 +142,7 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
   for (const id of usedIds) {
     const seed = getSeed(id);
     const shared = seed.共有.trim() === "共有可";
+    if (shared && !sharedDone.has(id)) loadCarry(id); // 同じ回の前のプロセスが作ったもの（許可リストのシードだけ）
     if (shared && sharedDone.has(id)) {
       notes.merge(sharedDone.get(id)!);
       notes.mergeExtra(sharedDoneExtra.get(id) ?? []);
@@ -92,11 +151,15 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
     // 同じ回の中で一度作れなかったシードは作り直さず、すぐ同じ理由で落とす（lib/seed_give_up.ts）
     const failed = seedFailedInThisRun(id);
     if (failed) throw giveUpError(id, failed);
+    const issuesBefore = (seedIssues.get(id) ?? []).length;
+    const markedBefore = new Set(markedAll().map(([v]) => v));
     const before = new Set(notes.entries().map(([k]) => k));
     const extraBefore = new Set(notes.extraEntries().map(([k]) => k));
     const restoresBefore = pendingCount();
+    const t0 = Date.now();
     try {
       await registry.get(id)!.build({ browser, seed, notes });
+      try { fs.appendFileSync(path.join(__dirname, "..", ".runs", "seed_timing.tsv"), `${new Date().toISOString()}\t${currentTestId()}\t${id}\t${shared ? "共有可" : "個別"}\t${Math.round((Date.now() - t0) / 100) / 10}\n`); } catch { /* 計測の記録は失敗しても流しを止めない */ }
     } catch (e) {
       recordSeedFailure(id, currentTestId(), e);
       throw e;
@@ -113,6 +176,7 @@ export async function buildSeeds(browser: Browser, seedIds: string[], notes: Not
       if (!promised.includes(l)) throw new Error(`${id} の作り方が、シード表に無い呼び名 ${l} を控えた`);
     }
     if (shared && !restores) { sharedDone.set(id, added); sharedDoneExtra.set(id, notes.extraEntries().filter(([k]) => !extraBefore.has(k))); }
+    if (shared && !restores) saveCarry(id, added, sharedDoneExtra.get(id) ?? [], issuesBefore, markedBefore); // 元に戻すシードは書かない
   }
   return usedIds;
 }

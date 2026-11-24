@@ -1,5 +1,7 @@
 /** メンバー管理・メンバー登録（メニュー「システム設定」→「メンバー管理」） */
 import { expect, Page } from "@playwright/test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { 管理者ID as ログインIDの管理者ID, 名前のメンバーID } from "../../db/member";
 import { available as dbAvailable } from "../../lib/db";
 import { adminUrl } from "../../lib/session";
@@ -21,14 +23,23 @@ export async function findMemberId(page: Page, 名前: string): Promise<string |
     if (ids.length > 1) throw new Error(`名前「${名前}」のメンバーが複数いる。どれを使うか決められない`);
     return ids[0] ?? null;
   }
+  // 名前の控え（.runs/member_id_cache.tsv のキー「name:名前」）。控えた ID の編集画面を直接開き、名前が合うときだけ使う（重い一覧を開かない。2026-11-24）
+  const nameKey = `name:${名前}`;
+  const cacheFile = path.join(__dirname, "..", "..", ".runs", "member_id_cache.tsv");
+  const cached = (() => { try { return fs.readFileSync(cacheFile, "utf-8").split("\n").map((l) => l.split("\t")).filter((a) => a[0] === nameKey).map((a) => a[1]).pop() ?? null; } catch { return null; } })();
+  if (cached) {
+    const r = await page.goto(adminUrl(`/setting/system/member/${cached}/edit`));
+    if (r && r.ok() && (await page.locator('[name="admin_member[name]"]').inputValue().catch(() => "")) === 名前) return cached;
+  }
+  const remember = (id: string | null): string | null => { if (id) { try { fs.appendFileSync(cacheFile, `${nameKey}\t${id}\n`); } catch { /* 控えられなくても流しは続ける */ } } return id; };
   // 一覧が開けなかったとき（環境が遅く、時間切れの500になるなど）を「いない」と取り違えて二重に登録しない
-  const res = await page.goto(adminUrl("/setting/system/member"));
+  const res = await page.goto(adminUrl("/setting/system/member"), { waitUntil: "domcontentloaded", timeout: 240_000 }); // 日中は重く60秒では足りない（11/24 M07-07・M07-01 が未判定）
   if (!res || !res.ok()) throw new Error(`メンバー一覧を開けない（応答 ${res?.status() ?? "なし"}）。名前「${名前}」のメンバーがいるかを確かめられない`);
   const rows = page.locator('tr[id^="ex-member-"]').filter({ has: page.locator("td").first().getByText(名前, { exact: true }) });
   const n = await rows.count();
   if (n === 0) return null;
   if (n > 1) throw new Error(`名前「${名前}」のメンバーが複数いる。どれを使うか決められない`);
-  return ((await rows.first().getAttribute("id")) ?? "").replace("ex-member-", "");
+  return remember(((await rows.first().getAttribute("id")) ?? "").replace("ex-member-", ""));
 }
 
 /**
@@ -142,13 +153,21 @@ export async function changeMemberAuthority(page: Page, 管理者ID: string, 権
  */
 export async function findMemberIdByLoginId(page: Page, ログインID: string, 名前: string): Promise<string | null> {
   if (dbAvailable) return ログインIDの管理者ID(ログインID);
-  const res = await page.goto(adminUrl("/setting/system/member"));
+  // DB が無いとき、メンバー一覧（重い）を毎回開くと準備が約2分かかる（2026-11-24 計測）。見つけた管理者ID を手元に控え、次からは編集画面を直接開いて、ログインIDが合うことだけ確かめる
+  const cacheFile = path.join(__dirname, "..", "..", ".runs", "member_id_cache.tsv");
+  const cached = (() => { try { return fs.readFileSync(cacheFile, "utf-8").split("\n").map((l) => l.split("\t")).filter((a) => a[0] === ログインID).map((a) => a[1]).pop() ?? null; } catch { return null; } })();
+  if (cached) {
+    const r = await page.goto(adminUrl(`/setting/system/member/${cached}/edit`));
+    if (r && r.ok() && (await page.locator('[name="admin_member[login_id]"]').inputValue().catch(() => "")) === ログインID) return cached;
+  }
+  const remember = (id: string | null): string | null => { if (id) { try { fs.appendFileSync(cacheFile, `${ログインID}\t${id}\n`); } catch { /* 控えられなくても流しは続ける */ } } return id; };
+  const res = await page.goto(adminUrl("/setting/system/member"), { waitUntil: "domcontentloaded", timeout: 240_000 });
   if (!res || !res.ok()) throw new Error(`メンバー一覧を開けない（応答 ${res?.status() ?? "なし"}）。ログインID「${ログインID}」のメンバーがいるかを確かめられない`);
   const rows = page.locator('tr[id^="ex-member-"]').filter({ has: page.locator("td").first().getByText(名前, { exact: true }) });
   const ids = (await rows.evaluateAll((trs) => trs.map((tr) => tr.id))).map((id) => id.replace("ex-member-", ""));
   for (const id of ids) {
     await page.goto(adminUrl(`/setting/system/member/${id}/edit`));
-    if ((await page.locator('[name="admin_member[login_id]"]').inputValue()) === ログインID) return id;
+    if ((await page.locator('[name="admin_member[login_id]"]').inputValue()) === ログインID) return remember(id);
   }
   return null;
 }

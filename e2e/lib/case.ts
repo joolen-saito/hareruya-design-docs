@@ -18,7 +18,7 @@ import { test, expect, Browser, Page } from "@playwright/test";
 import { CaseRow, getCase, getSeed, seedIdsOf, stepsOf } from "./catalog";
 import { markedIn } from "./run_marker";
 import { Notes } from "./notes";
-import { buildSeeds, destructiveSeeds, seedIssues, sharedSettingSeeds } from "./seeds";
+import { buildSeeds, destructiveSeeds, seedCarried, seedIssues, sharedSettingSeeds } from "./seeds";
 import nodeFs from "node:fs";
 import nodePath from "node:path";
 
@@ -102,6 +102,8 @@ export function caseTest(testId: string, body: CaseBody): void {
       const usedSeedIds = await buildSeeds(browser, seedIdsOf(c), notes);
       for (const id of usedSeedIds) {
         for (const m of seedIssues.get(id) ?? []) test.info().annotations.push({ type: "シード作成時の問題", description: `${id}: ${m}` });
+        // 同じ回の前のプロセスが作った共有シードを使ったこと（lib/seeds.ts の「回の中の使い回し」）。晴れる屋様に渡るエビデンスの注記には出さず、手元の記録（.runs/seed_carry_log.tsv）にだけ残す（依頼者決定 2026-11-24）
+        if (seedCarried.has(id)) { try { fs.appendFileSync(nodePath.join(__dirname, "..", ".runs", "seed_carry_log.tsv"), `${new Date().toISOString()}\t${c.テストID}\t${id}\t${seedCarried.get(id)}\n`); } catch { /* 記録できなくても続ける */ } }
       }
       // ケースの文に出てくる呼び名が、すべて控えてあること
       // ただし、手順の中で「控える（以下〔…〕）」と定める呼び名は、その手順で控えるので除く（読むところで控えたかを確かめる。依頼者了承 2026-11-11）

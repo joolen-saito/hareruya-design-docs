@@ -33,6 +33,10 @@ h_=$((10#$(date +%H))); if [ $h_ -ge 21 ] || [ $h_ -lt 7 ]; then MAXS=7; fi
 # 1本で流す回（PW_SLOTS=1）は、ほかの回と並べない（ほかの回が終わるのを待つ）。並べるのは PW_SLOTS を2以上にした回どうしだけ
 (( SLOTS == 1 )) && SOLO=1
 fid=$1; spec=$2; shift 2
+# 2026-11-18 依頼者「短くしよう」: 1件の制限時間は既定10分。外部の索引・店舗の登録を待つ遅い機能だけ30分（PW_TIMEOUT_MS で上書き可）
+if [ -z "${PW_TIMEOUT_MS:-}" ]; then
+  case "$fid" in F03-01|F03-02|F03-03|F05-02|F05-03|F05-04|F10-03|M10-15) TIMEOUT=1800000 ;; *) TIMEOUT=600000 ;; esac
+fi
 # 「早く諦める」の回（lib/seed_give_up.ts）: この呼び出しのまとまり全部で1回。同じ回で一度作れなかったシードは作り直さない
 export E2E_SEED_RUN_ID=${E2E_SEED_RUN_ID:-$fid-$(date +%Y%m%dT%H%M%S)-$$}
 tag=$(echo "$fid" | tr -d '-' | tr 'A-Z' 'a-z')
@@ -59,6 +63,9 @@ results_of() { # <json> <番号…>
 start=$(date +%s)
 remaining=()
 all=("$@")
+# 索引用のシードのまとめ（seeds/f05_index_batch.ts）が、この回のケースの分だけ作るための番号。まとまり（chunk）ではなく呼び出し全体を渡す
+# （まとまりごとに渡すと、1つ目のまとまりが自分の分だけ作って「済み」と書き、2つ目のまとまりのシードが無くなる）
+export E2E_CASE_FID=$fid E2E_CASE_NUMS="${all[*]}"
 i=0
 while (( i < ${#all[@]} )); do
   # ほかの流しを止める回（run_shared_solo の深夜 3〜6時）が待たされないよう、2〜6時は並べる回のまとまりを PW_EXCL_BATCH 件（既定3。単独の回の待ちの上限15分に収まるように）までに切る
@@ -102,8 +109,9 @@ while (( i < ${#all[@]} )); do
       npx playwright test "$spec" -g "@IT-$fid-($pat)( |\$)" --timeout "$TIMEOUT" --output "$OUT/slot-$slot/test-results" \
       --reporter=list,json,./lib/evidence_reporter.ts > "$log" 2>&1
     rc=$?
-    rm -rf "$OUT/results-$name"
-    [ -d "$OUT/slot-$slot/test-results" ] && cp -r "$OUT/slot-$slot/test-results" "$OUT/results-$name"
+    # 2026-11-18 ディスクが埋まった（写しが1塊1GB前後）ため、写しは zip にして置く（エビデンスは evidence_dev に別にある）
+    rm -rf "$OUT/results-$name" "$OUT/results-$name.zip"
+    [ -d "$OUT/slot-$slot/test-results" ] && (cd "$OUT/slot-$slot" && zip -qr "$OUT/results-$name.zip" test-results -i '*.md' '*.json')
     while IFS=$'\t' read -r n st; do
       case "$st" in
         passed|skipped) crc=0 ;;
