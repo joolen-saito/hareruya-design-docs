@@ -9,7 +9,7 @@
  * 実装しないケース（実施不可の候補）:
  * - 024: 処理の途中で「DBセッションBのトランザクションを取り消す」（別のDB接続を開いたまま、取込の途中で取り消す）。
  *   E2E はDBへ参照以外の接続を保持して取り消す手段を持たない（lib/db_write.ts は1回で終わる書き込みだけ）。
- * - 043: 公開側のブラウザがユニサーチ試験環境へ接続できること（S-M04-22-QE-ENV。外部の試験環境）と、ユニサーチへのフィード反映が要る。
+ * 043 は、ユニサーチへのフィード反映（商品管理「ユニサーチフィード作成」。依頼者の決定 2026-11-11 夜）で行う。店舗「QE0422-001支店」は共有の試験店舗Aで読み替える。
  *
  * 画面の作り・アプリの動きから決めたこと（手順の注記に残す）:
  * - モーダルの送信のボタンの表示名は「登録」。見出し違い・形式違いの誤りは、在庫移動・振替検索一覧の上部の赤い帯（誤り）で見る。
@@ -28,7 +28,11 @@ import {
 } from "../../pages/admin/m04_22_csv_register";
 import { CsvModalKind, csvModal, openMoveTransferList, pressCsvRegisterButton, waitModalSettled } from "../../pages/admin/m04_22_move_transfer_csv";
 import { chooseHistoryShopAndSource } from "../../pages/admin/m04_23_split_join_csv";
-import { APPROVER_A, APPROVER_B, APPROVER_Z, M0422_EDIT, M0422_VIEW, m0422Case, M0422CaseData, m0422Master, RD_OP } from "../../seeds/m04-22";
+import { APPROVER_A, APPROVER_B, APPROVER_Z, M0422_EDIT, M0422_VIEW, m0422Case, M0422CaseData, m0422Master, RD_OP, QE申請者, QE商品, QEのCSVのパス, QEの商品ID } from "../../seeds/m04-22";
+import { FrontProductList } from "../../pages/front/f03_01_product_list";
+import { hideDebugToolbar } from "../../lib/session";
+import { BASE_URL } from "../../config/env";
+import { 本店の店名 } from "../../pages/admin/f04_setup";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const MOVE: CsvModalKind = "在庫移動CSV登録";
@@ -622,5 +626,44 @@ caseTest("IT-M04-22-048", async ({ page, step, expected }) => {
     expect.soft(b && { 在庫: numberOf(b.在庫), 総原価: numberOf(b.総原価) }, "手順1: 行の在庫と総原価").toEqual({ 在庫: 10, 総原価: 1000 });
     expect.soft(a && { 店舗: a.店舗, 在庫区分: a.在庫区分, 在庫: numberOf(a.在庫), 総原価: numberOf(a.総原価) }, "手順4: 行の店舗・在庫区分・在庫・総原価")
       .toEqual({ 店舗: d.A.店名, 在庫区分: "EC-CUBE", 在庫: 7, 総原価: 700 });
+  });
+});
+
+// ================================================================ 043（公開側の商品一覧の在庫に、在庫移動CSVの登録が反映される）
+
+caseTest("IT-M04-22-043", async ({ page, browser, step, expected }) => {
+  const d = m0422Master();
+  const 本店 = await 本店の店名(browser);
+  const 前の文 = `ブラウザBの公開側（本店・日本語）で商品名「${QE商品.名}」を検索した`;
+  const modal = new CsvRegisterModal(page, MOVE);
+  // ブラウザB（公開側）は別のブラウザの文脈で開く
+  const ctxB = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  await hideDebugToolbar(ctxB);
+  const pb = await ctxB.newPage();
+  pb.setDefaultTimeout(60_000);
+  const list = new FrontProductList(pb);
+  const 在庫を読む = async (): Promise<number | null> => {
+    await list.open("/ja");
+    await list.ヘッダーで検索する(QE商品.名);
+    const card = (await list.カードを読む()).find((c) => c.商品ID === QEの商品ID());
+    return card?.行[0]?.在庫 ?? null;
+  };
+  let 前: number | null = null, 後: number | null = null;
+  try {
+    await step(1, async () => { 前 = await 在庫を読む(); note(`${前の文}。商品一覧の在庫の項目（1件目の状態）: ${前}`); });
+    await step(2, async () => { await loginAdmin(page, QE申請者); });
+    await step(3, async () => { await modal.open(); });
+    await step(4, async () => {
+      note(`店舗「QE0422-001支店」は ${d.A.店名} に読み替えた（出庫元 ${本店}・EC-CUBE、入庫先 ${d.A.店名}・EC-CUBE）`);
+      await modal.chooseMoveFrom(本店, "EC-CUBE");
+      await modal.chooseMoveTo(d.A.店名, "EC-CUBE");
+      await modal.chooseFile(QEのCSVのパス());
+      await register(page, modal);
+    });
+    await step(5, async () => { 後 = await 在庫を読む(); note(`移動CSV登録後に同じ検索語で検索し直した。商品一覧の在庫の項目: ${後}`); });
+  } finally { await ctxB.close(); }
+  await expected(async () => {
+    expect.soft(前, `手順1の商品一覧の「${QE商品.名}」の在庫の項目`).toBe(10);
+    expect.soft(後, `手順5（移動CSV登録後）の商品一覧の「${QE商品.名}」の在庫の項目`).toBe(7);
   });
 });
