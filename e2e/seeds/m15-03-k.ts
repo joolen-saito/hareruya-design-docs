@@ -11,8 +11,10 @@
  *   （ほかの人のデッキ・マスタを消さない。M15-04・M15-09 と同じ扱い）。一括削除で消すのは、この実行で作った印つきのデッキだけ。
  * - S-M15-03-QM-DECK-001 の2件目（選手乙）の順位は、投入方法の値（2）。状態・属性の「順位=1」とは食い違うが、ケースは順位を確かめない。
  *
+ * 3601秒以上の待ちがあるケース（002）のシード S-M15-03-QM-META-002 は、メタゲーム上位のキャッシュが空の新しいフォーマットを毎回作る
+ *   （待ちは spec/m15/m15-05-k.spec.ts の 141〜143 と同じく test.setTimeout を延ばして行う）。
+ *
  * 作らないシード（ケースを実装しない）:
- * - S-M15-03-QM-META-002（ケース 002 が3601秒以上の待ちを含み、1件の実行の制限時間を超える）
  * - S-M15-03-CBPAGEHEAD-006・S-M15-03-CBPAGEMID-008（デッキと試験記事の関連付けを DB へ直接設定する。依頼者の指示待ち）
  */
 import { Browser, Page } from "@playwright/test";
@@ -24,11 +26,12 @@ import { ensureM05Admin } from "../pages/admin/m05_admin_member";
 import { フォーマットを用意する } from "../pages/admin/m15_05_deck_edit";
 import { アーキタイプを登録する } from "../pages/admin/m15_09_archetype_edit";
 import { デッキを登録する } from "../pages/admin/m15_04_bulk_edit";
+import { メタ試験のデータを作る, 残りの注記 as メタの注記 } from "../pages/admin/m15_meta_seed";
 
 export const M1503_QM: Account = { loginId: "m1503qm-adm", password: "Passw0rd-M1503QM" };
 
 /** 「QM1503-001-選手甲」→「QM1503-001-印-選手甲」 */
-export const QM名 = (n: "001" | "003", 後: string) => `${rc(`QM1503-${n}`)}-${後}`;
+export const QM名 = (n: "001" | "002" | "003", 後: string) => `${rc(`QM1503-${n}`)}-${後}`;
 /** 「M1503-CB004-選手01」→「M1503-CB004-印-選手01」 */
 export const CB名 = (n: "004", 後: string) => `${rc(`M1503-CB${n}`)}-${後}`;
 
@@ -77,4 +80,27 @@ defineSeed("S-M15-03-QM-DECK-003", { needs: ["S-M15-03-QM-ADM"] }, async ({ brow
     notes.set("〔デッキID-M1503-003〕", await 大会デッキ(page, N, { 選手: "選手甲", 順位: "1", 成績: "成績甲" }, issue));
   });
   issue(残りの注記);
+});
+
+// ---- 002: メタゲーム上位のデッキ検索TOPに出すデッキ（甲3件・乙1件）。3601秒以上の待ちのあと、一括削除で数が減ることを見る ----
+defineSeed("S-M15-03-QM-META-002", { needs: ["S-M15-03-QM-ADM"] }, async ({ browser, notes }) => {
+  const seedId = "S-M15-03-QM-META-002";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const N = (後: string) => QM名("002", 後);
+  await 管理画面(browser, M1503_QM, async (page) => {
+    const r = await メタ試験のデータを作る(page, issue, {
+      フォーマット日: N("フォーマット"), フォーマット英: N("Format"), 並び順: "9732",
+      型: [{ 日: N("型甲"), 英: N("TypeA") }, { 日: N("型乙"), 英: N("TypeB") }],
+      大会日: N("大会"), 大会英: N("Event"),
+      デッキ: [
+        { 型: N("型甲"), 選手: N("選手甲1"), 順位: "1", 成績: N("成績甲1") },
+        { 型: N("型甲"), 選手: N("選手甲2"), 順位: "2", 成績: N("成績甲2") },
+        { 型: N("型甲"), 選手: N("選手甲3"), 順位: "3", 成績: N("成績甲3") },
+        { 型: N("型乙"), 選手: N("選手乙1"), 順位: "4", 成績: N("成績乙1") },
+      ],
+    });
+    notes.set("〔デッキID-M1503-002A〕", r.デッキID[0]);
+    notes.set("〔デッキID-M1503-002B〕", r.デッキID[1]);
+  });
+  issue(メタの注記);
 });
