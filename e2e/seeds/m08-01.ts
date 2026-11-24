@@ -377,6 +377,10 @@ defineSeed("S-M08-01-PROVISIONAL-MAIL-053", async ({ browser, notes }) => {
   reportCurrentSeedIssue("メールアドレス provisional-m0801-053@example.test には、前の実行の残りと取り違えないよう実行の印を付けた。同宛先の受信メール0件の準備は行わない（メールの受信を確かめないため）");
   await 会員を登録する(browser, notes, "provisional-m0801-053", { 姓: "仮登録", 名: "花子-053", セイ: "カリトウロク", メイ: "ハナコ" }, "〔会員ID-M0801-053〕", true);
 });
+defineSeed("S-M08-01-PROVISIONAL-MAIL-052", async ({ browser, notes }) => {
+  reportCurrentSeedIssue("メールアドレス provisional-m0801-052@example.test には、前の実行の残りと取り違えないよう実行の印を付けた。受信箱の「0件」は、会員登録で届いた仮登録のメールを消せないので、ケースが再送の直前に控えた番号より後に届いたメールだけを数える読み替えにした");
+  await 会員を登録する(browser, notes, "provisional-m0801-052", { 姓: "仮登録", 名: "花子-052", セイ: "カリトウロク", メイ: "ハナコ" }, "〔会員ID-M0801-052〕", true);
+});
 defineSeed("S-M08-01-DELETE-056", async ({ browser, notes }) => {
   await 会員を登録する(browser, notes, "m0801-del-056", { 姓: "表示後削除", 名: "会員-056", セイ: "ヒョウジゴサクジョ", メイ: "カイイン" }, "〔会員ID-M0801-056〕");
 });
