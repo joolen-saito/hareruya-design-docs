@@ -75,3 +75,12 @@ export async function mailEnvelope(id: number): Promise<{ recipients: string[]; 
   const to = emails("To"), cc = emails("Cc");
   return { recipients, to, cc, bcc: recipients.filter((r) => !to.includes(r) && !cc.includes(r)) };
 }
+
+/** メールの原文のヘッダーから、指定のヘッダー（例: Reply-To）に書かれたメールアドレスを読む（読むだけ。小文字にそろえる） */
+export async function mailHeaderAddresses(id: number, header: string): Promise<string[]> {
+  const res = await fetch(`${MAIL_URL}/messages/${id}.source`);
+  if (!res.ok) throw new Error(`メール ${id} の原文を読めない（応答 ${res.status}）`);
+  const head = (await res.text()).split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
+  const m = new RegExp(`^${header.replace(/[-]/g, "\\-")}:(.*)$`, "im").exec(head);
+  return m ? (m[1].match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+/g) ?? []).map((x) => x.toLowerCase()) : [];
+}
