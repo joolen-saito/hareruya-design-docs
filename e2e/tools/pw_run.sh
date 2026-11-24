@@ -59,6 +59,9 @@ results_of() { # <json> <番号…>
 start=$(date +%s)
 remaining=()
 all=("$@")
+# 索引用のシードのまとめ（seeds/f05_index_batch.ts）が、この回のケースの分だけ作るための番号。まとまり（chunk）ではなく呼び出し全体を渡す
+# （まとまりごとに渡すと、1つ目のまとまりが自分の分だけ作って「済み」と書き、2つ目のまとまりのシードが無くなる）
+export E2E_CASE_FID=$fid E2E_CASE_NUMS="${all[*]}"
 i=0
 while (( i < ${#all[@]} )); do
   # ほかの流しを止める回（run_shared_solo の深夜 3〜6時）が待たされないよう、2〜6時は並べる回のまとまりを PW_EXCL_BATCH 件（既定3。単独の回の待ちの上限15分に収まるように）までに切る
