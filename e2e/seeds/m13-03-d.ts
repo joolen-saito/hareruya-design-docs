@@ -101,6 +101,7 @@ export const M1303_RI_ADMIN: Account = { loginId: "m1303_ri_admin", password: "P
 export const M1303連携店舗 = 表の店舗("6").店名;
 export const M1303RI名 = {
   日付002: rc("RI日付大会-002"), 日付002英: rc("RI Date Cup 002"), デッキのプレイヤー名002: rc("RI日付 太郎-002"),
+  追加001: rc("RI追加大会-001"), 追加001英: rc("RI Add Cup 001"),
 };
 
 defineSeed("S-M13-03-RI-ADM", async ({ browser, notes, seed }) => {
@@ -128,6 +129,15 @@ defineSeed("S-M13-03-RI-CARD", async ({ browser, notes, seed }) => {
 
 const RIイベント = (名日: string, 名英: string): EventInput => ({
   イベント名日: 名日, イベント名英: 名英, 店舗: M1303連携店舗, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0",
+});
+
+/** 061: 日程0件のイベント（連携店舗）。日程の追加は、ケースの手順で行う */
+defineSeed("S-M13-03-RI-EVENT-061", { needs: ["S-M13-03-RI-ADM"] }, async ({ browser, notes, seed }) => {
+  await withAdminSession(browser, M1303_RI_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    notes.set("〔イベントID-M1303-RI001〕", await registerEvent(page, RIイベント(M1303RI名.追加001, M1303RI名.追加001英)));
+  });
+  reportSeedIssue(seed.シードID, "イベント名に実行の印を付けた（日程は追加しない）");
 });
 
 defineSeed("S-M13-03-RI-DECK-062", { needs: ["S-M13-03-RI-ADM", "S-M13-03-RI-CARD"] }, async ({ browser, notes, seed }) => {
