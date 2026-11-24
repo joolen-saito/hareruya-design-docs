@@ -11,7 +11,7 @@ import { 在庫と購入上限, 在庫数を変える, 購入上限を変える 
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { CartPage } from "../../pages/front/f04_01_cart";
 import { 試験支店, 店名の読み替え } from "../../pages/admin/reuse_store";
-import { ケースの定め, 会員の, 共有の設定を整える, 共有の設定を戻す, 作ったものの, 支店のページ } from "../../seeds/f04-01";
+import { ケースの定め, 会員の, 共有の設定を整える, 共有の設定を戻す, 作ったものの, 支店のページ, 支店の店名, 三店のケース } from "../../seeds/f04-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -41,7 +41,10 @@ function ケース(番号: string, 本体: (ctx: CaseCtx, c: CartPage, x: Return
     try {
       await 共有の設定を整える(ctx.browser, 設定の例外[番号] ?? 既定);
       const d = ケースの定め[番号].d;
-      if (d.品.some((p) => p.店 === "支店A")) note(店名の読み替え("支店A", 試験支店.店名));
+      if (三店のケース.includes(番号)) {
+        note(店名の読み替え("支店A", 支店の店名("A", 番号)));
+        note(店名の読み替え("支店B", 支店の店名("B", 番号)));
+      } else if (d.品.some((p) => p.店 === "支店A")) note(店名の読み替え("支店A", 試験支店.店名));
       await frontLogin(ctx.page, 会員の(d));
       await 本体(ctx, new CartPage(ctx.page), 作ったものの(番号));
     } finally {
@@ -60,17 +63,16 @@ async function 表示中の字(c: CartPage, x: ReturnType<typeof 作ったもの
 }
 
 /**
- * 本店・支店A・支店Bの3店が要るケース（001・014・025）は流さない。試験店舗の使い回し（2026-11-13 依頼者決定）で、
- * 使える店舗は試験支店と本店の2店だけになった。テストの中身は、店舗が用意できたときのために残す（caseTest に渡さないので数えない）。
+ * 本店・支店A・支店Bの3店が要るケース（001・014・025）は、試験支店（店舗ID 1574）を使わず、支店A=トーナメントセンター 大阪（店舗ID 5）、
+ * 支店B=E2E退避用支店（店舗ID 221）で読み替えて流す（2026-11-24。店舗は作らない）。
  */
-const 店が足りず流さない = (_testId: string, _body: (ctx: CaseCtx) => Promise<void>): void => undefined;
 
 // ---- 店舗ごとのカート（001・014・025 は本店・支店A・支店B、ほかは支店A（試験支店で読み替え）） ----
-店が足りず流さない("IT-F04-01-001", (ctx) => ケース("001", async ({ step, expected }, c, x) => {
+caseTest("IT-F04-01-001", (ctx) => ケース("001", async ({ step, expected }, c, x) => {
   const 見えた: Record<string, string[]> = {};
   await step(1, async () => { await c.開く(); 見えた.本店 = await 表示中の字(c, x); });
-  await step(2, async () => { await c.開く(支店のページ("A")); 見えた.支店A = await 表示中の字(c, x); });
-  await step(3, async () => { await c.開く(支店のページ("B")); 見えた.支店B = await 表示中の字(c, x); });
+  await step(2, async () => { await c.開く(支店のページ("A", "001")); 見えた.支店A = await 表示中の字(c, x); });
+  await step(3, async () => { await c.開く(支店のページ("B", "001")); 見えた.支店B = await 表示中の字(c, x); });
   await expected(async () => {
     expect.soft(見えた.本店, "本店の買い物かごの商品（商品A・商品Bだけ）").toEqual(["A", "B"]);
     expect.soft(見えた.支店A, "支店Aの買い物かごの商品（商品C・商品Dだけ）").toEqual(["C", "D"]);
@@ -113,12 +115,12 @@ caseTest("IT-F04-01-013", (ctx) => ケース("013", async ({ step, expected }, c
   });
 })(ctx));
 
-店が足りず流さない("IT-F04-01-014", (ctx) => ケース("014", async ({ step, expected }, c, x) => {
+caseTest("IT-F04-01-014", (ctx) => ケース("014", async ({ step, expected }, c, x) => {
   const 見えた: Record<string, string[]> = {};
-  await step(1, async () => { await c.開く(支店のページ("A")); });
+  await step(1, async () => { await c.開く(支店のページ("A", "014")); });
   await step(2, async () => { await 商品を削除する(c, c.削除(規格(x, "C"))); });
   await step(3, async () => { await c.開く(); 見えた.本店 = await 表示中の字(c, x); });
-  await step(4, async () => { await c.開く(支店のページ("B")); 見えた.支店B = await 表示中の字(c, x); });
+  await step(4, async () => { await c.開く(支店のページ("B", "014")); 見えた.支店B = await 表示中の字(c, x); });
   await expected(async () => {
     expect.soft(見えた.本店, "本店のカートに商品A・商品Bが残る").toEqual(["A", "B"]);
     expect.soft(見えた.支店B, "支店Bのカートに商品E・商品Fが残る").toEqual(["E", "F"]);
@@ -144,13 +146,13 @@ caseTest("IT-F04-01-024", (ctx) => ケース("024", async ({ step, expected }, c
   });
 })(ctx));
 
-店が足りず流さない("IT-F04-01-025", (ctx) => ケース("025", async ({ step, expected }, c, x) => {
+caseTest("IT-F04-01-025", (ctx) => ケース("025", async ({ step, expected }, c, x) => {
   const 見えた: Record<string, string[]> = {};
-  await step(1, async () => { await c.開く(支店のページ("A")); });
+  await step(1, async () => { await c.開く(支店のページ("A", "025")); });
   await step(2, async () => { await expect(c.一括削除, "カート一括削除").toBeVisible(); });
   await step(3, async () => { note(`確認ダイアログ: ${await c.一括削除を押す(true)}`); });
   await step(4, async () => { await c.開く(); 見えた.本店 = await 表示中の字(c, x); });
-  await step(5, async () => { await c.開く(支店のページ("B")); 見えた.支店B = await 表示中の字(c, x); });
+  await step(5, async () => { await c.開く(支店のページ("B", "025")); 見えた.支店B = await 表示中の字(c, x); });
   await expected(async () => {
     expect.soft(見えた.本店, "本店のカートに商品A・商品Bが残る").toEqual(["A", "B"]);
     expect.soft(見えた.支店B, "支店Bのカートに商品E・商品Fが残る").toEqual(["E", "F"]);
