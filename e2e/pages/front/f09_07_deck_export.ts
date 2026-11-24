@@ -11,6 +11,7 @@
  */
 import fs from "node:fs";
 import { Download, expect, Locator, Page, Request, Response } from "@playwright/test";
+import { BASE_URL } from "../../config/env";
 import { デッキリスト詳細を開く } from "./m15_05_deck_show";
 
 export const 入口の名前 = {
@@ -172,3 +173,19 @@ export function JSONとして読む(本文: string): { success?: unknown; list?:
 
 /** 共通のエラー画面（フロントのエラー画面の本体） */
 export const 共通のエラー画面 = (page: Page): Locator => page.locator(".p-hareruya-error");
+
+/** 「デッキ情報参照のAPI」の応答の読み取り（キャッシュの有無の見分けに使う） */
+export type デッキ情報の応答 = { 状態: number; 項目: string[]; 即時保存の項目がある: boolean };
+
+/**
+ * ブラウザのアドレス欄でデッキ情報参照のAPI（デッキIDで引く）を開き、応答のJSONの項目を読む。
+ * デッキIDを鍵にした一時保存（キャッシュ）があるときだけ、応答に「即時保存の指定」の項目（instant_save_flag）が入る（アプリの Deck の取得の作り）。
+ */
+export async function デッキ情報の応答を読む(page: Page, デッキID: string): Promise<デッキ情報の応答> {
+  const res = await page.goto(`${BASE_URL}/api/deck/${デッキID}`, { waitUntil: "load", timeout: 90_000 });
+  const 本文 = (await page.locator("body").innerText()).trim();
+  let j: Record<string, unknown> | null = null;
+  try { j = JSON.parse(本文) as Record<string, unknown>; } catch { j = null; }
+  const 項目 = j ? Object.keys(j) : [];
+  return { 状態: res?.status() ?? 0, 項目, 即時保存の項目がある: 項目.includes("instant_save_flag") };
+}
