@@ -20,7 +20,8 @@
 import { Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { 既定のお届け先を削除済みにする, 完了した受注ID一覧, 受注の配送一覧, 二件目の配送を足す } from "../db/f04_03_x";
-import { 処理中受注ID一覧 } from "../db/f04_02";
+import { 処理中受注ID一覧, 表示中の配送方法名, 表示中の支払方法名 } from "../db/f04_02";
+import { available } from "../lib/db";
 import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { Notes } from "../lib/notes";
@@ -64,6 +65,8 @@ type 定め = {
   在庫変更CSV?: boolean;
   /** 購入完了済みの受注の配送の番号を控える呼び名（061） */
   完了の配送ID呼び名?: string;
+  /** 会員登録で自動で作られた既定のお届け先を、削除済みにしない（シード表が「既定のお届け先と…の計N件」と定めるもの。049・050・051・058） */
+  既定を残す?: boolean;
 };
 
 export type 状態 = { 会員: FrontMember; 会員ID: string; 商品: 作った商品; 言語: "ja" | "en"; 処理中の受注ID: string };
@@ -112,7 +115,7 @@ async function 作る({ browser, seed, notes }: SeedCtx, d: 定め): Promise<voi
   const m: FrontMember = { 姓: d.姓 ? rc(d.姓) : "試験", 名: "太郎", セイ: "シケン", メイ: "タロウ", メール: `${rc(d.メール)}@example.com`, パスワード: PASSWORD };
   await 会員を登録して待つ(browser, m);
   const 会員ID = await withAdminSession(browser, SETUP_ADMIN, (page) => 会員IDを一覧から読む(page, m.メール));
-  既定のお届け先を削除済みにする(seed.シードID, m.メール);
+  if (!d.既定を残す) 既定のお届け先を削除済みにする(seed.シードID, m.メール);
   const 言語 = d.言語 ?? "ja";
   const ids = new Map<string, string>();
   let 配送ID = "";
@@ -242,6 +245,32 @@ defineSeed("S-F04-03-CBORDMULTICAP-061", { needs: ["S-F04-03-REF", "S-F04-03-LIM
 defineSeed("S-F04-03-PA-ENV", async ({ seed }) => {
   reportSeedIssue(seed.シードID, "配送方法設定・支払方法設定（ゆうパックの送料・お届け時間・郵便振替の手数料など）は共有の設定なので書き換えず、開発環境の今の設定を使った（ケースは送料・手数料を確かめない。正本の外の補い）");
 });
+
+// 058: 購入完了済みの受注の配送先を、あとから変更しても受注のお届け先は変わらない。アドレス帳は既定のお届け先と「確定済住所CBF0403-058」の計2件
+defineSeed("S-F04-03-CBORDLOW-058", { needs: ["S-F04-03-REF", "S-F04-03-LIMIT"] }, (c) => 作る(c, {
+  番号: "058", メール: "cbf0403-ord-058", 商品コード: "CBF0403-B-058", 完了用の商品コード: "CBF0403-A-058", 姓: "確定CBF0403058", 在庫変更CSV: true,
+  住所: [住所("確定済住所CBF0403-058", "渋谷区神宮前", "1-1")], 完了の届け先: "確定済住所CBF0403-058", 開かない: true, 既定を残す: true,
+}));
+
+/** 本店の配送方法・支払方法が、ケースが選ぶ名前で表示中であることを DB の参照で確かめる（共有の設定は書き換えない。無ければ止める） */
+function 環境に有ること(seedId: string, 配送: string[], 支払: string[]): void {
+  if (!available) { reportSeedIssue(seedId, "DB確認の接続先が無いため、配送方法・支払方法の有無を確かめられなかった（ケースが選べなければそこで止まる）"); return; }
+  const 配送有 = 表示中の配送方法名(), 支払有 = 表示中の支払方法名();
+  const 無い = [...配送.filter((n) => !配送有.includes(n)).map((n) => `配送方法「${n}」`), ...支払.filter((n) => !支払有.includes(n)).map((n) => `支払方法「${n}」`)];
+  if (無い.length) throw new Error(`${seedId}: ${無い.join("・")}が表示中でない（共有の設定は書き換えないので止めた）`);
+  reportSeedIssue(seedId, `配送方法（${配送.join("・")}）・支払方法（${支払.join("・")}）が表示中であることを DB の参照で確かめた（書き換えていない）`);
+}
+const PA = (n: string, o: Partial<定め> & { 配送: string[]; 支払: string[] }) => (c: SeedCtx): Promise<void> => {
+  環境に有ること(c.seed.シードID, o.配送, o.支払);
+  return 作る(c, { 番号: `PA${n}`, メール: `f0403pa${n}`, 商品コード: `F0403PA-A-${n}`, 姓: `連携F0403PA${n}`, 既定を残す: true, 開かない: true, ...o });
+};
+// 049: 国内のお届け先を新規登録して注文する（ゆうパック・郵便振替）。050: 海外のお届け先（EMS・銀行振込）。051: 登録済みのお届け先を変更して注文する
+defineSeed("S-F04-03-PA-ADDR-049", { needs: ["S-F04-03-REF"] }, PA("001", { 配送: ["ゆうパック"], 支払: ["郵便振替"] }));
+defineSeed("S-F04-03-PA-ADDR-050", { needs: ["S-F04-03-REF"] }, PA("002", { 配送: ["EMS"], 支払: ["銀行振込"] }));
+defineSeed("S-F04-03-PA-ADDR-051", { needs: ["S-F04-03-REF"] }, PA("003", {
+  配送: ["ゆうパック"], 支払: ["郵便振替"],
+  住所: [{ ...自宅("変更前配送先-F0403-PA003"), 姓: "配送姓F0403PA003", 名: "太郎", カナ姓: "ハイソウ", カナ名: "タロウ", 電話: "03-1111-2222", 郵便番号: "1500001", 都道府県: "東京都", 住所1: "渋谷区神宮前", 住所2: "1-1" }],
+}));
 
 /** 受注情報を確かめる試験管理者（059）。開発環境に同じログインIDの手動テスト用のメンバーがありうるので、ログインID・名前に実行の印を付ける */
 export const F0403PA_ADMIN: Account = { loginId: rcFixed("f0403pa-admin").toLowerCase(), password: "Passw0rd-PA0403" };
