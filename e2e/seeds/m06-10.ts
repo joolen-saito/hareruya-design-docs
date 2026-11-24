@@ -20,6 +20,7 @@ import { rc } from "../lib/run_marker";
 import { Account, withAdminSession } from "../lib/session";
 import { defineSeed } from "./current_seed";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
+import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 規格を整える, カードを登録する, 実在庫に商品を追加する, 略称タグを登録する } from "../pages/admin/m06_11_setup";
 import { カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む, 単体カード配下のカテゴリID, 登録済みの割引率ID } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
@@ -96,7 +97,7 @@ defineSeed("S-M06-10-REF", async ({ browser, seed }) => {
   reportSeedIssue(seed.シードID, "参照マスタ（店頭買取ステータス・言語JP・状態NM）は書き換えず、既存のものを使った。略称ABCは、印つきの名称の略称タグを画面で登録して使う（013）");
 });
 
-type 品 = { 名: string; 価格: number; 販売価格?: number; 数?: number; タグ?: string };
+type 品 = { 名: string; 価格: number; 販売価格?: number; 数?: number; タグ?: string; Foil?: boolean; サプライ?: boolean };
 type 買取 = { ラベル: string; 品: 品[] };
 type 定義 = { 店: 店キー; 買取: 買取[]; 読み替え?: string[] };
 
@@ -108,7 +109,8 @@ let タグ並び = 9500;
 async function 作る(browser: Browser, seedId: string, 申込者の姓: string, d: 定義): Promise<string[]> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const p = await 前提を読む(browser, issue);
-  const 全品 = d.買取.flatMap((b) => b.品);
+  const 全品 = d.買取.flatMap((b) => b.品).filter((x) => !x.サプライ);
+  const サプライ品 = d.買取.flatMap((b) => b.品).filter((x) => x.サプライ);
   const タグ = [...new Set(全品.map((x) => x.タグ).filter((t): t is string => !!t))];
 
   await 店舗を用意する(browser, d.店, issue);
@@ -121,7 +123,7 @@ async function 作る(browser: Browser, seedId: string, 申込者の姓: string,
     for (const x of 全品) {
       const c = await カードを登録する(page, {
         カード名英: rc(x.名), カラー: "白",
-        詳細: { カードセットID: p.カードセット, カード番号: 次の番号(), レアリティ名: p.レア.C, Foil: false },
+        詳細: { カードセットID: p.カードセット, カード番号: 次の番号(), レアリティ名: p.レア.C, Foil: !!x.Foil },
       }, `${seedId}: カード ${x.名}`, issue);
       カード.set(x, c.カード詳細ID);
     }
@@ -143,6 +145,19 @@ async function 作る(browser: Browser, seedId: string, 申込者の姓: string,
       await 規格を整える(page, id, 規格[0].商品規格ID, {}, `${seedId}: 商品「${rc(x.名)}」の規格`, issue);
     }
   });
+  if (サプライ品.length) {
+    await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      await サプライ品を登録する(page, サプライ品.map((x) => ({ コード: rc(`${x.名}-${seedId}`), 名前: rc(x.名), 基準価格: String(x.価格), 買取価格: String(x.価格 - 1) })), issue);
+      for (const x of サプライ品) {
+        const id = await 商品名で商品IDを読む(page, rc(x.名));
+        const 規格 = await 商品規格一覧を読む(page, id);
+        if (規格.length !== 1) throw new Error(`${seedId}: サプライ品「${rc(x.名)}」の規格が ${規格.length} 件ある（1件のはず）`);
+        await 規格を整える(page, id, 規格[0].商品規格ID, {}, `${seedId}: サプライ品「${rc(x.名)}」の規格`, issue);
+      }
+    });
+    issue("サプライ品は、グッズ商品CSV登録（サプライ・グッズのカテゴリは画面の部品が読む）で作り、商品規格を連携しない・公開にして登録した。買取価格は基準価格より1円低い値（取込の入力チェックのため。正本は買取価格を定めない）。商品コードは正本の値に実行の印を付けた値");
+  }
   issue("商品は、カード商品CSV登録（カード詳細を指定）で作った。商品名・カード名は実行の印つき。商品規格は、スマレジ連携を「連携しない」・公開にして登録した。言語は日本語・状態はNM・非Foil。棚番号は設定しない（本店以外の買取では出ない）");
   for (const m of d.読み替え ?? []) issue(m);
 
@@ -200,3 +215,20 @@ for (const n of ["008", "009"]) {
   読み替え: ["シード表のサプライ品「略称確認サプライ-013」は作らない（ケースが確かめるのは、サプライ品でない商品の略称だけ。サプライ品はグッズ商品CSV登録が要るため作れない）。略称ABCは印つきの名称の略称タグ（CSVの略称も印つきの名称で出る）"],
 });
 買取シード("S-M06-10-CBLOWBR-016", "戻しCSV016", { 店: "branch", 買取: [{ ラベル: L("M0610-016"), 品: [{ 名: "支店最低閾値カード-016", 価格: 150 }] }] });
+
+// ---- 004・006・007: サプライ品を含む買取（サプライ品はグッズ商品CSV登録の部品で作る） ----
+買取シード("S-M06-10-SUPPLY-004", "戻しCSV004", { 店: "main", 買取: [{ ラベル: L("M0610-003-004"), 品: [{ 名: "戻し確認サプライ-004", 価格: 800, サプライ: true }] }] });
+for (const n of ["006", "007"]) {
+  買取シード(`S-M06-10-FIELDS-${n}`, `戻しCSV${n}`, {
+    店: "main",
+    買取: [{
+      ラベル: L(`M0610-006-${n}`),
+      品: [
+        { 名: `通常カード-${n}`, 価格: 600, 数: 2, タグ: "ABC" },
+        { 名: `Foilカード-${n}`, 価格: 700, Foil: true },
+        { 名: `項目確認サプライ-${n}`, 価格: 800, サプライ: true },
+      ],
+    }],
+    読み替え: ["略称ABCは印つきの名称の略称タグ（CSVの略称も印つきの名称で出る）。Foilカードは、カード詳細のFoilを選んだカードの商品で作った"],
+  });
+}
