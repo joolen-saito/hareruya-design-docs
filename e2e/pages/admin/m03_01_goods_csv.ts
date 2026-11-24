@@ -77,14 +77,26 @@ function decodeTemplate(bytes: Buffer): string[] {
 /** 正本どおり、管理画面の雛形を毎回ダウンロードして全列・列順を確定する。 */
 export async function downloadGoodsCsvTemplate(page: Page): Promise<GoodsCsvTemplate> {
   await page.goto(adminUrl("/product/product_goods_csv_upload"));
-  const [download] = await Promise.all([
-    page.waitForEvent("download"),
-    page.locator("#download-template-button").click(),
-  ]);
-  const stream = await download.createReadStream();
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  const headers = decodeTemplate(Buffer.concat(chunks));
+  // 共有の開発環境が混んでいると、ダウンロードの中身がエラー画面になって読めないことがある。画面を開き直して3回まで試す
+  let headers: string[] = [];
+  for (let attempt = 1; ; attempt++) {
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.locator("#download-template-button").click(),
+    ]);
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const bytes = Buffer.concat(chunks);
+    try {
+      headers = decodeTemplate(bytes);
+      break;
+    } catch (e) {
+      if (attempt >= 3) throw new Error(`${(e as Error).message}（${attempt}回目。先頭の文字: ${JSON.stringify(bytes.subarray(0, 60).toString("utf-8"))}、${bytes.length}バイト）`);
+      await page.waitForTimeout(3_000);
+      await page.goto(adminUrl("/product/product_goods_csv_upload"));
+    }
+  }
   const columns = await page.locator("table.table-striped.table-bordered:not(#csv_import_history_table) tbody tr").evaluateAll((rows) => rows.map((row) => {
     const cells = row.querySelectorAll("td");
     if (cells.length !== 2) throw new Error("グッズ商品 CSV の画面列定義を読めない");

@@ -8,8 +8,8 @@
  *   「その会員の会員ID」として確かめる。シード表に控える呼び名（〔…〕）が無いので、読んだ会員IDはこのファイルの表に持つ（同じ実行の中だけ）。
  *   メールアドレスの前半には実行の印を付ける（依頼者決定 2026-10-28）。パスワード・姓名はシード表の値。フリガナ（ケツゴウ・レンケイ）・
  *   生年月日・住所・電話番号は、フロントの登録で必須なので登録できる任意の値。
- * - 仮会員（MEM-015）・退会済み（MEM-016）: 本会員として作ったあと、管理画面の会員登録/編集画面で会員ステータスを「仮会員」「退会」にして登録する
- *   （仮会員機能の共有の設定を書き換えないため。退会処理はこの画面の会員ステータスで行う）。
+ * - 仮会員（MEM-015）・退会済み（MEM-016）: 本会員として作ったあと、仮会員は管理画面の会員登録/編集画面で会員ステータスを「仮会員」にして登録する
+ *   （仮会員機能の共有の設定を書き換えないため）。退会は、その画面の会員ステータスに「退会」の選択肢が無いので、会員本人がフロントの退会手続きで行う。
  * - 商品（PRD-009・PRD-010）: 商品コード・商品名には実行の印を付ける。CSV の列はシード表の値。「在庫あり」は、取り込んだあと本店の EC-CUBE 在庫へ
  *   5 を入庫して承認する（F03-02 と同じ作り方。数はシード表に無い）。取込直後の商品規格が非公開なら公開にする（F03-02 と同じ）。
  *   商品IDは控えない（シード表どおり）。ケースが商品詳細を開くために、商品コードで読んだ商品IDをこのファイルの表に持つ。
@@ -45,6 +45,7 @@ import { registerRestore } from "../lib/shared_restore";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
+import { WithdrawExecPage } from "../pages/front/f06_21_withdraw_exec";
 import { ページ管理 } from "../pages/admin/m09_04_page";
 import { ブロック管理 } from "../pages/admin/m09_07_block";
 import { レイアウトを登録する } from "../pages/admin/m09_layout";
@@ -128,6 +129,18 @@ async function 会員ステータスを変える(browser: Browser, seedId: strin
   });
 }
 
+/** 会員本人として、フロントの退会手続き（退会前→退会手続きへ→パスワード入力→退会する）で退会する。退会完了の画面になることを確かめる */
+async function 会員が退会する(browser: Browser, seedId: string): Promise<void> {
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(context);
+    const w = new WithdrawExecPage(await context.newPage());
+    await w.ログインする(メールの値(seedId), パスワードの値(seedId));
+    await w.退会前から退会を完了する(パスワードの値(seedId));
+    if (!(await w.退会完了画面である())) throw new Error(`${seedId}: 退会する操作のあと、退会完了の画面にならない（${w.path}）`);
+  } finally { await context.close(); }
+}
+
 /**
  * LAYOUT-012（2026-11-16）: ご利用規約画面（ページ管理「ご利用規約」のPCのレイアウト）の先頭部から、ブロック「GoogleAnalytics用会員ID連携スクリプト」を外す。
  * 共有のレイアウトなので、書き換える前に全部の置き場の並びを控え、ケースの終わりに画面で元の並びへ戻して、開き直して全部同じかを確かめる（lib/shared_restore.ts）。
@@ -171,8 +184,9 @@ defineSeed("S-F10-01-MEM-015", async ({ browser }) => {
 });
 defineSeed("S-F10-01-MEM-016", async ({ browser }) => {
   const id = await 会員を作る(browser, "S-F10-01-MEM-016");
-  await 会員ステータスを変える(browser, "S-F10-01-MEM-016", id, "退会");
-  reportSeedIssue("S-F10-01-MEM-016", "登録後の退会処理は、管理画面の会員登録/編集画面で会員ステータスを「退会」にして登録した");
+  // 管理画面の会員登録/編集画面の会員ステータスの選択肢は「仮会員」「本会員」だけで「退会」が無い。退会は、会員本人がフロントの退会手続きで行う
+  await 会員が退会する(browser, "S-F10-01-MEM-016");
+  reportSeedIssue("S-F10-01-MEM-016", "登録後の退会処理は、会員本人としてフロントにログインし、マイページの退会手続き（パスワード入力→退会する）で行った（管理画面の会員ステータスに「退会」の選択肢が無いため）");
 });
 defineSeed("S-F10-01-MEM-017", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-017"); });
 defineSeed("S-F10-01-MEM-021", async ({ browser }) => { await 会員を作る(browser, "S-F10-01-MEM-021"); });
