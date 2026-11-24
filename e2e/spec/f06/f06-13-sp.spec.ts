@@ -7,7 +7,9 @@
  */
 import { Browser, BrowserContext, Page, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
-import { hideDebugToolbar, loginAdmin } from "../../lib/session";
+import { hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
+import { mailEnvelope, mailHeaderAddresses, mailIds, mailsTo } from "../../lib/mail";
+import { AddSystemPage } from "../../pages/admin/m10_16_add_system";
 import { openEditFromResult, searchCustomer } from "../../pages/admin/f06_customer";
 import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
 import { caseTest, expect } from "../../lib/case";
@@ -188,6 +190,44 @@ caseTest("IT-F06-13-024", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(結果?.身分証種別, "選手情報の身分証種別").toBe("自動車運転免許証");
     expect.soft(結果?.本人確認ステータス, "選手情報の本人確認ステータス").toBe("確認中");
+  });
+});
+
+/** 追加システム設定の「買取専用メールアドレス」の今の値を読む（読むだけ。書き換えない） */
+async function 買取専用メールアドレスを読む(browser: Browser): Promise<string> {
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const a = new AddSystemPage(page);
+    await a.開く();
+    return ((await a.値("買取専用メールアドレス")) ?? "").trim().toLowerCase();
+  });
+}
+
+caseTest("IT-F06-13-025", async ({ page, browser, step, expected }) => {
+  const p = await ログインする(page, "025");
+  const メール = 会員("025").メール.toLowerCase();
+  const 買取 = await 買取専用メールアドレスを読む(browser);
+  note(`買取専用メールアドレスは共有の設定なので書き換えず、追加システム設定の今の値（${買取 || "（空）"}）を読んで比べた（正本の値 buy-f0613@example.test とは限らない）`);
+  const 前 = await mailIds();
+  let 通 = [] as { id: number; subject: string }[];
+  let 内訳 = { recipients: [] as string[], to: [] as string[], cc: [] as string[], bcc: [] as string[] };
+  let 返信先: string[] = [];
+  await step(1, async () => { await 種類を選んで撮影画面を開く(p, 免許); });
+  await step(2, async () => { await 全部撮影する(p); });
+  await step(3, async () => { await p.同意する(); await p.確定を押す(); await expect(p.申請完了の本人確認状況).toBeVisible(); });
+  await step(4, async () => {
+    for (let i = 0; i < 60 && 通.length === 0; i++) { 通 = await mailsTo(メール, 前); if (!通.length) await new Promise((r) => setTimeout(r, 1000)); }
+    await new Promise((r) => setTimeout(r, 5000));
+    通 = await mailsTo(メール, 前);
+    if (通.length) { 内訳 = await mailEnvelope(通[0].id); 返信先 = await mailHeaderAddresses(通[0].id, "Reply-To"); }
+    note(`宛先 ${メール} に届いたメール: ${通.map((m) => `「${m.subject}」`).join(" / ") || "なし"}。宛先 ${内訳.to.join("、")}・Reply-To ${返信先.join("、") || "なし"}・Bcc ${内訳.bcc.join("、") || "なし"}`);
+  });
+  await expected(async () => {
+    expect.soft(通.length, `申請会員（${メール}）へ送信された本人確認申請完了メールの通数`).toBe(1);
+    expect.soft(内訳.to, "メールの宛先（To）").toContain(メール);
+    expect.soft(買取 !== "", "買取専用メールアドレスの設定値が空でない").toBe(true);
+    expect.soft(返信先, "メールの Reply-To").toContain(買取);
+    expect(内訳.bcc, "メールの Bcc").toContain(買取);
   });
 });
 

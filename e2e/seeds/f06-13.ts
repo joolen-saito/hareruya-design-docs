@@ -90,6 +90,7 @@ defineSeed("S-F06-13-MEMBER-018", 会員の作り方("018"));
 defineSeed("S-F06-13-MEMBER-022", 会員の作り方("022"));
 defineSeed("S-F06-13-MEMBER-023", 会員の作り方("023"));
 defineSeed("S-F06-13-MEMBER-024", 会員の作り方("024"));
+defineSeed("S-F06-13-MEMBER-025", 会員の作り方("025"));
 defineSeed("S-F06-13-MEMBER-026", 会員の作り方("026"));
 defineSeed("S-F06-13-MEMBER-027", 会員の作り方("027"));
 defineSeed("S-F06-13-MEMBER-028", 会員の作り方("028"));

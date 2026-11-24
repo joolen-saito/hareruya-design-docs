@@ -7,7 +7,6 @@
  * - 002: 表示された QR コードをスマートフォンで読み取る操作は試験のブラウザでは行えない
  *   （QR 画像は画面のリンクと同じ宛先を指すが、読み取りを別の操作に代えない）。
  * - 023・026: 保存先のオブジェクトストレージを確認する手段が E2E に無い。
- * - 025: メールの Reply-To・Bcc を読む手段が無い（開発環境のメールの受け口は宛先と本文しか読めない）うえ、共有の設定（買取専用メールアドレス）を書き換える必要がある。
  */
 import { Browser, BrowserContext, Page, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
