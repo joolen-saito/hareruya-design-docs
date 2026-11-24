@@ -77,7 +77,10 @@ export const 店舗の注記 = "東京店・大阪店は、使い回す E2E の�
 defineSeed("S-M06-08-BROWSER", async ({ seed }) => {
   reportSeedIssue(seed.シードID, "サイトデータの消去・独立した2つのセッション・ダウンロードの許可は、テストの基盤が行う（ケースごとに新しいセッションで始まる）");
 });
-defineSeed("S-M06-08-MASTER", async ({ browser, seed }) => {
+defineSeed("S-M06-08-MASTER", async ({ browser, seed, notes }) => {
+  // 東京店・大阪店（共有A・共有B）は、使い回す E2E の店舗の店舗IDで控える（店舗は作らない）
+  notes.set("〔店舗ID-M0608-共有A〕", 役の店舗ID.A);
+  notes.set("〔店舗ID-M0608-共有B〕", 役の店舗ID.B);
   const 作った = await 正本の部門を用意する(browser, ["カード", "サプライ", "価格検証部門"]);
   if (作った.length) reportSeedIssue(seed.シードID, `開発環境に部門「${作った.join("」「")}」が無かったので、部門登録の画面で登録した（正本のコード D01・D02・D03 はアプリの部門コードが数字だけで登録できないので、数字のコード 680899911・680899912・680899913 で登録した。ケースの期待の D01〜D03 はその部門の実際のコードとして読む）`);
   既存の部門("カード"); 既存の部門("サプライ"); 三つ目の部門();
