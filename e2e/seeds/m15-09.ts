@@ -21,7 +21,7 @@
  * - 連携試験（QM-ARCH-061・062）: 「前回の残りを消す」は、名前に実行の印を付けて前回の残りに当たらないので行わない（ほかのデータを消さない）。
  *   フォーマットの「統率者を使う」「ハイランダー」などシード表に無い項目は付けない。
  *
- * 作らないシード（ケースを実装しない）: QM-ARCH-063・QM-META-064（ケースが3601秒以上の待ちを含み、1件の実行の制限時間を超える）。
+ * - 連携試験（QM-ARCH-063・QM-META-064）: ケースは3601秒以上の待ちがあるので、キャッシュが空の新しいフォーマットを毎回作る（待ちは test.setTimeout を延ばして行う）。
  */
 import { Browser, Page } from "@playwright/test";
 import { reportSeedIssue } from "../lib/seeds";
@@ -38,6 +38,7 @@ import { フォーマットコード } from "../pages/admin/f09_01_setup";
 import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, uploadCardCsv } from "../pages/admin/card_csv";
 import { デッキを登録する, デッキ編集画面, フォーマットを用意する } from "../pages/admin/m15_05_deck_edit";
 import { アーキタイプ入力, アーキタイプを登録する, アーキタイプ一覧, アーキタイプ編集画面, 代表カードを全ページ読む, 名前でIDを読む, 編集画面の値 } from "../pages/admin/m15_09_archetype_edit";
+import { メタ試験のデータを作る, 残りの注記 as メタの注記 } from "../pages/admin/m15_meta_seed";
 import { 名前の一致するアーキタイプの件数, 四項目の一致するアーキタイプのID, 番号のアーキタイプの件数, 番号のカード画像の件数 } from "../db/m15_09_archetype";
 
 export const M1509_ADMIN: Account = { loginId: "m1509_admin", password: "Passw0rd!M1509" };
@@ -74,7 +75,7 @@ export const 最大 = { 名日: "あ".repeat(255), 名英: "A".repeat(255), 解�
 export const 削除049の語 = () => rc("M1509DEL049");
 export const 削除049の名 = (nn: string) => `${削除049の語()}-${nn}`;
 /** 連携試験の名前（「QM1509-001-旧型」→「QM1509-001-印-旧型」） */
-export const QM名 = (n: "001" | "002", 後: string) => `${rc(`QM1509-${n}`)}-${後}`;
+export const QM名 = (n: "001" | "002" | "003" | "004", 後: string) => `${rc(`QM1509-${n}`)}-${後}`;
 
 const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, 管理者: Account = M1509_ADMIN) =>
   withAdminSession(browser, 管理者, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
@@ -368,3 +369,35 @@ function defineQmSeed(seedId: string, n: "001" | "002", 並び順: string, 控�
 }
 defineQmSeed("S-M15-09-QM-ARCH-061", "001", "9901");
 defineQmSeed("S-M15-09-QM-ARCH-062", "002", "9902", "〔デッキID-M1509-002〕");
+
+// ---- 連携試験（063・064）: キャッシュの保持時間が過ぎたあと、アーキタイプ名の変更が店頭に出る ----
+defineSeed("S-M15-09-QM-ARCH-063", { needs: ["S-M15-09-QM-ADM"] }, async ({ browser, notes }) => {
+  const seedId = "S-M15-09-QM-ARCH-063";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  await 管理画面(browser, async (page) => {
+    const r = await メタ試験のデータを作る(page, issue, {
+      フォーマット日: QM名("003", "フォーマット"), フォーマット英: QM名("003", "Format"), 並び順: "9903",
+      型: [{ 日: QM名("003", "旧型"), 英: QM名("003", "OldType") }],
+      大会日: QM名("003", "大会"), 大会英: QM名("003", "Event"),
+      デッキ: [{ 型: QM名("003", "旧型"), 選手: QM名("003", "選手"), 順位: "1", 成績: QM名("003", "成績"), 参加人数: "18" }],
+    });
+    notes.set("〔フォーマットID-M1509-003〕", r.フォーマットID);
+  }, M1509_QM);
+  issue(メタの注記);
+});
+
+defineSeed("S-M15-09-QM-META-064", { needs: ["S-M15-09-QM-ADM"] }, async ({ browser }) => {
+  const seedId = "S-M15-09-QM-META-064";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const N = (後: string) => QM名("004", 後);
+  await 管理画面(browser, async (page) => {
+    // フォーマット名(英)・アーキタイプ名(英)は、シード表のとおり名(日)と同じ値にする
+    await メタ試験のデータを作る(page, issue, {
+      フォーマット日: N("フォーマット"), フォーマット英: N("フォーマット"), 並び順: "9794",
+      型: [{ 日: N("型甲"), 英: N("型甲") }, { 日: N("型乙"), 英: N("型乙") }],
+      大会日: N("大会"), 大会英: N("Event"),
+      デッキ: [{ 型: N("型甲"), 選手: N("選手甲"), 順位: "1", 成績: N("成績甲") }],
+    });
+  }, M1509_QM);
+  issue(メタの注記);
+});
