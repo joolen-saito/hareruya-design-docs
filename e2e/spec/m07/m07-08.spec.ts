@@ -2,7 +2,8 @@
  * M07-08 戻しリストCSV出力。正本: cases/M07-08_test_cases.tsv
  *
  * サプライ品だけで準備できるケースを実装した（記録 review/M07-08_progress_2026-11-02.md）。
- * 言語・状態・色・レアリティの並び順をDBへ直接設定するシード（MASTER）を使うケースは実装していない。
+ * 言語・状態・色・レアリティの並び順をDBへ直接設定するシード（MASTER）を使うケース（002・003・005・011・015）は実装していない
+ * （商品名・棚・Foil・略称・色・レアリティを持つカードの実在庫を作る部品が無く、並び順は共有のマスタの書き換えになる）。014 はサプライ品の名前に表記を含める形で実装した。
  * 高額商品閾値（共有の設定）を書き換えるケースは、ケースが終わるたびに元の値へ戻し、DBで戻った値を確かめる。
  */
 import { Browser, Page, test } from "@playwright/test";
@@ -11,7 +12,7 @@ import { loginAdmin } from "../../lib/session";
 import { CSVの全行, CSVの内容を画面の枠に出す, CSVの枠のセル } from "../../lib/evidence_other";
 import { topErrorAlerts } from "../../pages/admin/common";
 import { BuyListPage, CSVを読む } from "../../pages/admin/m07_buy";
-import { M0708_ADMIN, カードスリーブ名, スリーブ016名, 閾値を戻す } from "../../seeds/m07-08";
+import { M0708_ADMIN, カードスリーブ名, スリーブ016名, スリーブ014名, 閾値を戻す } from "../../seeds/m07-08";
 import { 棚戻し済みか } from "../../db/m07";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -139,6 +140,28 @@ caseTest("IT-M07-08-009", async ({ page, notes, step, expected }) => {
     expect.soft(top, "エラーの文（選択中に存在しない買取が含まれる）").toMatch(/買取番号: 7999999 は存在しません。/);
     expect.soft(new URL(page.url()).pathname, "買取一覧(検索結果)画面").toMatch(/^\/admin\/purchase\/(list|page\/\d+)?$/);
   });
+});
+
+caseTest("IT-M07-08-014", async ({ page, browser, notes, step, expected }) => {
+  try {
+    await loginAdmin(page, M0708_ADMIN);
+    const l = new BuyListPage(page);
+    let csv: Awaited<ReturnType<typeof CSVを読む>> | null = null;
+    let 商品名: string[] = [];
+    await step(1, async () => { await l.open(); });
+    await step(2, async () => { await l.注文者名を入れる(氏名("戻しCSV基本試験-014")); await l.検索する(); });
+    await step(3, async () => { await l.対象にする(notes.get("〔買取番号-M0708-014〕")); });
+    await step(4, async () => {
+      const r = await l.ダウンロードを押す("戻しリストCSV");
+      expect(r.file, "戻しリストCSVのダウンロード").not.toBeNull();
+      csv = await CSVを読む(r.file!);
+      await CSVを枠に出す(l, r.file!, csv, スリーブ014名());
+    });
+    await step(5, async () => { 商品名 = csv!.行.map((r) => r["商品名"]); });
+    await expected(async () => {
+      expect.soft(商品名.filter((n) => n === スリーブ014名()).length, `商品名列に「${スリーブ014名()}」（略称・言語・状態・色・レアリティの表記を含んだまま）の行がある`).toBe(1);
+    });
+  } finally { await 戻す(browser); }
 });
 
 caseTest("IT-M07-08-016", async ({ page, browser, notes, step, expected }) => {
