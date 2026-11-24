@@ -29,7 +29,7 @@ import { expectNoProductCodes } from "../pages/admin/m04_17_seed_ops";
 import {
   chooseFileAndRegister, downloadBytes, downloadStockChangeTemplate, fillStockChangeCsvForm, openStockChangeCsv,
 } from "../pages/admin/m04_21_stock_change_csv";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member"; // 使い回す店舗に付け替えて使う（店舗は作らない）
 import { registerMove, requestOutboundApproval, searchStock } from "../pages/admin/m04_24_stock_move";
 import { M0424StoreInput } from "../pages/admin/m04_24_store";
 import { 店舗読み替えの注記, 試験支店ID } from "../pages/admin/test_store";

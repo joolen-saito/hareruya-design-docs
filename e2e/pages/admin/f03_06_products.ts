@@ -69,8 +69,10 @@ const thumbs = (page: Page) => page.locator("#product-image-thumb li.product-ima
  * 増えなければ、追加できなかったとして 0 を返す（落とさない。呼び出し側が、画像が要るケースだけ止める）。
  */
 export async function uploadProductImages(page: Page, files: { name: string; buffer: Buffer }[]): Promise<number> {
-  const input = page.locator("#admin_product_product_image");
-  await expect(input, "商品画像の追加欄").toHaveCount(1);
+  // 追加欄の id が、ファイル入力ではない要素（枠など）に付くことがある（setInputFiles が「Node is not an HTMLInputElement」で落ちた）。
+  // ファイル入力そのものを、id の下か、名前で探す。無ければ追加できなかったとして 0 を返す（呼び出し側が、画像が要るケースだけ止める）
+  const input = page.locator('input[type="file"]#admin_product_product_image, #admin_product_product_image input[type="file"], input[type="file"][name^="admin_product[product_image]"]').first();
+  if ((await input.count()) === 0) return 0;
   let added = 0;
   for (const f of files) {
     const before = await thumbs(page).count();
