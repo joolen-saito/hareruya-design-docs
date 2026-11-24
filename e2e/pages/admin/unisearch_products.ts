@@ -75,6 +75,8 @@ export type 索引の商品の定義 = {
   言語?: "日本語" | "英語" | "フランス語";
   基準価格: string; 販売価格: string; 買取価格: string;
   公開?: "公開" | "非公開";
+  /** 支店の商品公開ステータス（省略すると公開） */
+  支店公開?: "公開" | "非公開";
   /** 付けるタグ（タグID）。グッズ商品CSVのタグ(ID)の列で付ける */
   タグ?: string[];
   /** カードの詳細情報のカードセット（ID）。null ならカードを指定しない（カード以外の商品） */
@@ -148,7 +150,7 @@ export async function 索引の商品を作る(page: Page, defs: 索引の商品
     what: `${what}: グッズ商品CSV登録`, fileName, categoryId: goodsCat,
     common: { "地域別販売制限": "0", "スマレジ連携フラグ": "0", "原価単価": "10" },
     lines: defs.map((d) => ({
-      code: d.商品コード, nameJp: d.商品名, nameEn: d.商品名, productStatus: d.公開 ?? "公開",
+      code: d.商品コード, nameJp: d.商品名, nameEn: d.商品名, productStatus: d.公開 ?? "公開", ...(d.支店公開 ? { branchStatus: d.支店公開 } : {}),
       values: {
         "基準価格": d.基準価格, "販売価格": 販売価格のCSV値(d), "買取価格": d.買取価格,
         "商品カテゴリ(ID)": d.カードセットID ? cardCat : goodsCat,
