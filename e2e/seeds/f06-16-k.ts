@@ -14,7 +14,7 @@
  * - マイデッキを持つ会員（017・019・020・060・061・062・073・074・075）は、管理画面のデッキ登録のプレイヤー検索で1人に絞れるよう、
  *   お名前(名)の末尾に「F0616＋ケース番号＋実行の印」を付ける（ケースはお名前を確かめない）。プレイヤー検索にはこの語を入れる。
  * - 管理者: 全権限の管理者（SETUP_ADMIN）は編集可能店舗を持たず、イベント登録の店舗の選択肢が空になる。シード表の「シードを登録する管理者の
- *   編集可能店舗に晴れる屋2を加える」は、共有の管理者を書き換えないため、晴れる屋2を所属店舗・編集可能店舗とする試験管理者（S-F06-16-REF が用意する管理者・
+ *   編集可能店舗に晴れる屋2を加える」は、共有の管理者を書き換えないため、晴れる屋2を所属店舗・編集可能店舗とする試験管理者（f0616_admin・
  *   システム管理者）をメンバー管理で用意し、イベントと日程はこの管理者で登録する。ほかの登録（店舗・フォーマット・カード・デッキ）は SETUP_ADMIN。
  * - フォーマット（Standard・Modern・Legacy・Commander）とカード（Island・Negate・Alpha Wolf・Alpha Strike など）の名前は、末尾に実行の印を付けて
  *   毎回作る（例: Standard → Standard-印）。同じ名前の既存のマスタ（実在の Standard・Island など）に当てて、共有のマスタ（使用可能フォーマット・
@@ -32,8 +32,7 @@
  *
  * 作らないシード（ケースを実装しない）: 大会デッキのカード情報・マイデッキの作成日・選手情報の削除をDBへ直接設定するもの
  * （CASE-001・009・015・018・026・027・030・032・034・035・037・050・051、CBEX*-065〜068・071）、試験環境のメール受信サービスの停止（MAIL）、
- * 連携試験（PE-REF・PE-CASE-063）。
- * 2026-11-16 に作った: ARENABLOCK-054（大会デッキ登録編集のページのレイアウトから、ブロック「デッキ登録 インポート方法」を外した状態にする。書き換える前の並びを registerRestore で戻す）。
+ * レイアウトのブロック配置（ARENABLOCK-054）、連携試験（PE-REF・PE-CASE-063）。
  */
 import { 店名を読む } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";
@@ -43,13 +42,9 @@ import { 番号の日程の件数 } from "../db/f06_16_k";
 import { 旧カード, 旧カード情報を足す, 選手情報を会員から外す, マイデッキの日時を設定する } from "../db/f06_16_write";
 import { available } from "../lib/db";
 import { Notes } from "../lib/notes";
-import { rc, RUN_MARK } from "../lib/run_marker";
-import { reportSeedIssue, SeedBuilder, SeedOptions } from "../lib/seeds";
-import { defineSeed as 基のdefineSeed } from "./current_seed";
-import { 管理者 as REF管理者 } from "./f06-16";
-import { registerRestore } from "../lib/shared_restore";
-import { ページのレイアウト, 共有のレイアウトを書き換える } from "../pages/admin/f01_02_layout";
-import { ブロックを外した並び, ページ名 as アリーナのページ名 } from "../pages/admin/f06_16_arena_block";
+import { rc, rcFixed, RUN_MARK } from "../lib/run_marker";
+import { reportSeedIssue } from "../lib/seeds";
+import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { registerEvent } from "../pages/admin/event";
 import { 申込を登録する } from "../pages/admin/f06_14_setup";
@@ -70,15 +65,7 @@ import { registerFrontMember } from "../pages/front/member_entry";
 
 /** 店舗は作らない（依頼者 2026-11-15）。「晴れる屋2」は使い回す E2E の店舗 4973 で表す */
 export const 店名 = 店名を読む("4973");
-/**
- * イベント・日程を登録する試験管理者は、共有シード S-F06-16-REF（seeds/f06-16.ts）が用意する管理者（晴れる屋2を編集できる。ログインIDは f07a…）。
- * 以前は、この版が定めた f0616_admin（用意する処理が無く、開発環境に存在しない）でログインして「管理画面にログインできない」で止まっていた
- * （2026-11-17 F06-16 001・009・F06-17 012）。REF の用意した管理者を、使う時に読む。
- */
-const 試験管理者 = (): Account => {
-  if (!REF管理者.loginId) throw new Error("S-F06-16-REF がまだ試験管理者を用意していない（このシードは REF のあとに作る）");
-  return REF管理者;
-};
+export const F0616_ADMIN: Account = { loginId: "f0616_admin", password: "Passw0rd!F0616" };
 const 会員のパスワード = "Passw0rd!F0616";
 
 export type 形式キー = "Standard" | "Modern" | "Legacy" | "Commander";
@@ -115,8 +102,27 @@ export function 大会(key: string): 作った大会 {
   return e;
 }
 
-const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, account: Account = SETUP_ADMIN) =>
-  withAdminSession(browser, account, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
+/**
+ * 試験管理者（f0616_admin）を、初めて使う前にメンバー管理で1度だけ用意する（決まった名前で使い回す。2026-11-23）。
+ * 手元の環境では手で作られていて、開発環境には無かった（ログインできずに全ケースが止まった）。所属店舗・編集可能店舗は E2E の店舗（店名）。
+ */
+let 試験管理者を用意した = false;
+async function 試験管理者を用意する(browser: Browser): Promise<void> {
+  if (試験管理者を用意した) return;
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await ensureMember(page, {
+      名前: rcFixed("F06-16試験管理者"), 所属店舗: 店名, ログインID: F0616_ADMIN.loginId, メールアドレス: `${F0616_ADMIN.loginId}@example.test`,
+      パスワード: F0616_ADMIN.password, 権限: "システム管理者", デフォルト検索表示店舗: 店名, 編集可能店舗: [店名],
+    });
+  });
+  試験管理者を用意した = true;
+}
+
+const 管理画面 = async <T>(browser: Browser, fn: (page: Page) => Promise<T>, account: Account = SETUP_ADMIN): Promise<T> => {
+  if (account === F0616_ADMIN) await 試験管理者を用意する(browser);
+  return withAdminSession(browser, account, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
+};
 
 // ---------------------------------------------------------------------------
 // 参照マスタ（共有）
@@ -206,7 +212,7 @@ async function 大会を作る(browser: Browser, notes: Notes, seedId: string, k
       公開状態: "公開",
     });
     return { 名, イベントID, イベント詳細ID };
-  }, 試験管理者());
+  }, F0616_ADMIN);
   notes.set(`〔イベントID-F0616-${n}〕`, made.イベントID);
   notes.set(`〔イベント詳細ID-F0616-${n}〕`, made.イベント詳細ID);
   大会一覧.set(key, made);
@@ -250,41 +256,6 @@ async function カードが無いことを確かめる(browser: Browser, seedId:
 }
 
 const 共通 = ["S-F06-16-REF"];
-
-/**
- * このファイルのシードが使う、実行の印つきの参照マスタ（フォーマット4つ・アーキタイプ・共有カード・カード名リスト）を、1回の実行（プロセス）で1度だけ作る。
- * 以前は S-F06-16-REF（この版の作り方）が作っていたが、main の REF（印なしの Standard など）に置き換わって誰も作らなくなり、
- * 「選択肢「Standard-印」が無い」でイベント登録が止まっていた（2026-11-19）。シードIDを足せない（シード表に無いIDは登録できない）ので、各シードの作り方の頭で呼ぶ。
- * 印は実行（プロセス）ごとなので、別のプロセスと同じ名前を作り合うことは無い。呼び名（〔…共有A〕）は main の REF が控えるので、ここでは控えない。
- */
-let 印つきの参照: Promise<void> | undefined;
-function 印つきの参照を用意する(browser: Browser, seedId: string): Promise<void> {
-  印つきの参照 ??= 管理画面(browser, async (page) => {
-    const issue = (m: string) => reportSeedIssue(seedId, m);
-    for (const k of ["Standard", "Modern", "Legacy", "Commander"] as 形式キー[]) {
-      const c = 形式の設定[k];
-      await フォーマットを用意する(page, {
-        名: 形式(k), コード: `${c.コード}${RUN_MARK.slice(-5)}`, // フォーマットコードは10文字まで（F16St＋印の末尾5文字＝10文字）
-        並び順: c.並び順, ランキング表示: c.ランキング表示, メタ分布簡易化: c.メタ分布簡易化,
-        統率を使う: c.統率を使う, イベントに表示: true, デッキビルダー: true,
-      }, issue);
-      await アーキタイプを登録する(page, { 名: アーキタイプ名(k), フォーマット: 形式(k) }, issue);
-    }
-    for (const c of 共有カード) await カードを用意する(page, seedId, { 英: 札(c.名), 使用可: c.使用可 });
-    issue(`カード名リスト作成: ${await カード名リストを作成する(page)}`);
-    issue("フォーマット・カードの名前には実行の印を付けて作った（実在の同名のマスタを書き換えないため）。フォーマットには「イベントに表示」「デッキビルダーで利用」も付け、マイデッキの登録に要るアーキタイプをフォーマットごとに1つ登録した");
-  }).catch((e) => { 印つきの参照 = undefined; throw e; });
-  return 印つきの参照;
-}
-
-/** このファイルのシードは、作り方の頭で印つきの参照マスタを用意する */
-function defineSeed(seedId: string, a: SeedOptions | SeedBuilder, b?: SeedBuilder): void {
-  const [options, build] = typeof a === "function" ? [{}, a] : [a, b!];
-  基のdefineSeed(seedId, options, async (ctx) => {
-    await 印つきの参照を用意する(ctx.browser, seedId);
-    await build(ctx);
-  });
-}
 const 三つ: 形式キー[] = ["Standard", "Modern", "Legacy"];
 const 二つ: 形式キー[] = ["Standard", "Modern"];
 const 二つの大会 = (n: string): 大会指定 => ({ 名: `F06-16結合大会-${n}`, 形式: 二つ });
@@ -374,7 +345,7 @@ async function 旧デッキを用意する(browser: Browser, notes: Notes, seedI
 /** 管理画面のイベント申込登録で、会員の申込を足す（マイイベント・デッキ登録画面に大会を並べる） */
 async function 申込を足す(browser: Browser, seedId: string, m: 作った会員, e: 作った大会): Promise<void> {
   if (!m.検索語) throw new Error(`${seedId}: 申込のプレイヤー検索の語が無い（会員の指定に「識別」が要る）`);
-  await 管理画面(browser, (page) => 申込を登録する(page, e.イベント詳細ID, m.検索語, m.選手ID, `申込（${e.名}）の登録`), 試験管理者());
+  await 管理画面(browser, (page) => 申込を登録する(page, e.イベント詳細ID, m.検索語, m.選手ID, `申込（${e.名}）の登録`), F0616_ADMIN);
   reportSeedIssue(seedId, "マイイベント・デッキ登録画面に大会が並ぶよう、管理画面のイベント申込登録で会員の申込を足した（シード表に無い）");
 }
 
@@ -454,13 +425,3 @@ defineCaseSeed("S-F06-16-CBEXFAMUNM-066", "066", { 会員: CB("066", { 姓: "Joh
 defineCaseSeed("S-F06-16-CBEXGIVALL-067", "067", { 会員: CB("067", { 英名: undefined }), 大会: 組合せ大会("067"), あと: CBデッキ("067", false) });
 defineCaseSeed("S-F06-16-CBEXBOTHUNM-068", "068", { 会員: CB("068", { 姓: "佐藤", 名: "花子", セイ: "サトウ", メイ: "ハナコ", 英姓: undefined, 英名: undefined }), 大会: 組合せ大会("068"), あと: CBデッキ("068", true) });
 defineCaseSeed("S-F06-16-CBEXOVRALL-071", "071", { 会員: CB("071", { 姓: "John", 名: "Smith", 海外: true }), 大会: 組合せ大会("071"), あと: CBデッキ("071", false) });
-
-// 054: 大会デッキ登録編集のページのレイアウトに、ブロック「デッキ登録 インポート方法」が置かれていない状態にする（共有のレイアウト。書き換える前の並びを控え、ケースの終わりに戻す）
-defineCaseSeed("S-F06-16-ARENABLOCK-054", "054", {
-  大会: 二つの大会("054"),
-  あと: async ({ browser, seedId }) => {
-    const レイアウト = await 管理画面(browser, (page) => ページのレイアウト(page, アリーナのページ名));
-    await 共有のレイアウトを書き換える(browser, レイアウト, ブロックを外した並び, seedId, (m) => reportSeedIssue(seedId, m), registerRestore);
-    reportSeedIssue(seedId, `ページ「${アリーナのページ名}」のPCのレイアウト「${レイアウト.名前}」（ID ${レイアウト.id}）で、ブロック「デッキ登録 インポート方法」が置かれていない状態にした（置かれていたときは未使用へ移した。ケースの終わりに控えた並びへ戻す）。管理者 F0616-054-admin は新しく作らず、全権限の管理者（SETUP_ADMIN）で代える`);
-  },
-});

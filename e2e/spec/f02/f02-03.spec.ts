@@ -20,7 +20,7 @@ import { CategoryPage, createByCsv, purgeCategories } from "../../pages/admin/ca
 import { キャッシュを削除する } from "../../pages/admin/f03_04_category";
 import { RUN_MARK, rc } from "../../lib/run_marker";
 import { registerRestore } from "../../lib/shared_restore";
-import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B056, 空白なし, 画像の支店を用意する, 登録のそろった支店 } from "../../seeds/f02-03";
+import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B039, 支店B056, 空白なし, 画像の支店を用意する, 登録のそろった支店 } from "../../seeds/f02-03";
 import type { 試験支店 } from "../../lib/store_pick";
 import { 地図URLのある店舗を探す } from "../../lib/store_pick";
 import { 検索の試験データを読む } from "../../seeds/f02-03";
@@ -167,19 +167,15 @@ caseTest("IT-F02-03-039", async ({ page, step, expected }) => {
   const r: Record<string, string> = {};
   const 読む = async (k: string) => {
     r[`${k}郵便`] = await n.テキスト(n.店舗情報の郵便番号()); r[`${k}住所`] = await n.テキスト(n.店舗情報の住所());
-    r[`${k}電話`] = await n.テキスト(n.店舗情報の電話()); r[`${k}営業`] = await n.テキスト(n.店舗情報の営業時間());
+    r[`${k}電話`] = await n.テキスト(n.店舗情報の電話());
+    // 営業時間の行が画面に無いとき（店舗に営業時間が出ない）も時間切れで止めず、空として読んで期待結果の確かめで「表示されていない」と示す
+    r[`${k}営業`] = (await n.店舗情報の営業時間().count()) > 0 ? await n.テキスト(n.店舗情報の営業時間()) : "";
   };
-  // 支店Aと支店Bは、元からある店舗のうち、郵便番号・住所・電話番号・営業時間がすべて登録されている店舗から選ぶ
-  // （2026-11-16: 福岡店は営業時間が未登録で、支店ECTOP画面に営業時間の行そのものが出ず、読もうとして時間切れ（未判定）になった。シード表は支店Bの営業時間を登録済みとしている）
-  const 登録のそろった = (s: 試験支店): boolean => { try { return !!(s.支店URL && s.郵便番号 && s.都道府県 && s.住所1 && s.電話番号 && s.営業時間); } catch { return false; } };
-  const A = 登録のそろった(支店A) ? 支店A : 登録のそろった支店([支店B.id]);
-  const B = A && 登録のそろった(支店B) ? 支店B : A && 登録のそろった支店([A.id]);
-  if (!A || !B) throw new Error("郵便番号・住所・電話番号・営業時間がすべて登録されている支店（元からある店舗）が2つ見つからない");
-  if (B.id !== 支店B.id || A.id !== 支店A.id) note(`支店A・支店Bに当てた店舗（成田店・福岡店）に営業時間などの未登録の項目があるため、登録のそろった店舗（支店A=店舗ID ${A.id}・支店B=店舗ID ${B.id}）に読み替えた（画面は登録した値をそのまま出すので、店舗の登録値と比べる）`);
-  await step(1, async () => { await n.支店トップを開く(A.支店URL); await 読む("A"); });
-  await step(2, async () => { await n.支店トップを開く(B.支店URL); await 読む("B"); });
+  await step(1, async () => { await n.支店トップを開く(支店A.支店URL); await 読む("A"); });
+  await step(2, async () => { note(`支店Bは、営業時間が登録されている E2E の店舗（${支店B039.店名}）で表した（福岡店は店舗営業時間が未登録で、比べる値にならない。店舗の登録値は書き換えない）`);
+    await n.支店トップを開く(支店B039.支店URL); await 読む("B"); });
   await expected(async () => {
-    for (const [k, s] of [["A", A], ["B", B]] as const) {
+    for (const [k, s] of [["A", 支店A], ["B", 支店B039]] as const) {
       expect.soft(r[`${k}郵便`], `支店${k}の郵便番号`).toContain(s.郵便番号);
       expect.soft(空白なし(r[`${k}住所`]), `支店${k}の住所`).toContain(空白なし(`${s.都道府県}${s.住所1}${s.住所2}`));
       // 画面は登録した値をそのまま出すので、店舗に登録されている値（店舗は作らず、元からある店舗の登録値を読む）と比べる

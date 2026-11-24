@@ -30,7 +30,7 @@ import { カードを紐付ける, 試験用のカードを作る } from "../pag
 import { 決まった入庫の管理者, 入庫して承認する, 取込の商品と規格を読む } from "../pages/admin/a17_05_setup";
 import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
 import { DepartmentPage } from "../pages/admin/m03_18_department";
-import { 部門コードの部門の数 } from "../db/a06";
+import { 部門コードの部門の数, 商品をDBで廃止にする, 規格をDBで廃止にする } from "../db/a06";
 import { 部門を名前で探す } from "../db/m06_08_prep";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
@@ -87,6 +87,11 @@ export type カード商品の定め = {
   規格を廃止?: boolean;
   /** 商品規格に入れる高額商品コード */
   高額商品コード?: string;
+  /**
+   * 商品名(日)・商品名(英)に実行の印を付けず、渡した値のまま使う（呼ぶ側が印を名前の途中に入れたとき。
+   * 前方一致や記号の検索で、印を検索語の後ろに置けないため。A06-08 の 002・004・022・024）
+   */
+  名前はそのまま?: boolean;
 };
 
 /** 試験用のカード（カード名に実行の印）を1枚、詳細数件のカード詳細つきで登録する */
@@ -99,8 +104,8 @@ export type 作ったカード商品 = { 商品ID: string; 規格ID: string; カ
 export async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定め): Promise<作ったカード商品> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const 商品コード = rc(d.商品コード);
-  const 商品名日 = rc(d.商品名日);
-  const 商品名英 = rc(d.商品名英);
+  const 商品名日 = d.名前はそのまま ? d.商品名日 : rc(d.商品名日);
+  const 商品名英 = d.名前はそのまま ? d.商品名英 : rc(d.商品名英);
   const out = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const made = !d.カード && d.カード名日 && d.カード名英
@@ -132,8 +137,22 @@ export async function カード商品を作る(browser: Browser, seedId: string,
   // 廃止は入庫のあと（シード表の順。廃止の商品・規格は在庫検索一覧に出ず、入庫が止まるおそれがある）。どちらも読み戻して「廃止」を確かめる
   if (d.商品を廃止 || d.規格を廃止) {
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-      if (d.規格を廃止) await 規格を廃止にする(page, out.商品ID, out.規格ID, `${seedId}: ${商品コード} の商品規格の廃止`, issue);
-      if (d.商品を廃止) await 商品を廃止にする(page, out.商品ID, `${seedId}: ${商品コード} の商品の廃止`, issue);
+      if (d.規格を廃止) {
+        try { await 規格を廃止にする(page, out.商品ID, out.規格ID, `${seedId}: ${商品コード} の商品規格の廃止`, issue); }
+        catch (e) {
+          if (!String(e).includes("在庫がある商品規格は廃止にできません")) throw e;
+          規格をDBで廃止にする(`${seedId}: ${商品コード} の商品規格の廃止（DB）`, out.規格ID);
+          issue(`${商品コード} の商品規格の廃止: 在庫を入れたあとの規格は商品規格登録編集画面で「在庫がある商品規格は廃止にできません」となるため、E2E の規格の公開状態だけ DB で「廃止」にした（画面で作れない状態の書き足し）`);
+        }
+      }
+      if (d.商品を廃止) {
+        try { await 商品を廃止にする(page, out.商品ID, `${seedId}: ${商品コード} の商品の廃止`, issue); }
+        catch (e) {
+          if (!String(e).includes("在庫がある商品規格は廃止にできません")) throw e;
+          商品をDBで廃止にする(`${seedId}: ${商品コード} の商品の廃止（DB）`, out.商品ID);
+          issue(`${商品コード} の商品の廃止: 在庫を入れたあとの商品は商品登録編集画面で「在庫がある商品規格は廃止にできません」となるため、E2E の商品の商品公開ステータスだけ DB で「廃止」にした（画面で作れない状態の書き足し）`);
+        }
+      }
     });
   }
   if (d.画像) 商品画像を足す(`${seedId}: 商品画像 ${d.画像}`, out.商品ID, d.画像, 1);

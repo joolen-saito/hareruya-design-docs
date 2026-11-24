@@ -11,6 +11,7 @@
  * 画面のスクリプトの読み込み（load）を待ってから押す（確認モーダル・入力チェックはスクリプトで動く）。
  */
 import { Dialog, expect, Locator, Page } from "@playwright/test";
+import { selectAllStoresIfEmpty } from "../../lib/required_stores";
 import { rc } from "../../lib/run_marker";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
@@ -180,6 +181,8 @@ async function fillStockInWithoutDepartment(page: Page, v: StockEditInput): Prom
 export async function approveStockIns(page: Page, store: 店, ins: 入庫[], registrantName: string, onIssue: (m: string) => void): Promise<void> {
   const list = new StockApprovalListPage(page);
   await list.open(store);
+  // 表示件数のページで検索欄の店舗が空なら、店舗だけを選んでおく（2026-11-18 ECCUBE_HARERUYA-4094 で一覧の検索欄の店舗が必須になった。空のままだと「一括承認」で入力チェックが掛かり確認のモーダルが開かない）
+  if (await list.ensureShopChosen(store)) onIssue(`在庫編集承認一覧の検索欄の店舗が空だったので「${store}」を選んでから承認した`);
   const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrantName
     && r.shop.startsWith(store) && r.changeType.endsWith("入庫/その他"));
   const ids: string[] = [];
@@ -462,6 +465,8 @@ export class MoveTransferList {
   }
   field(name: string): Locator { return this.form.locator(`[name="admin_search_stock_move_transfer[${name}]"]`); }
   async pressSearch(): Promise<void> {
+    // 出庫元店舗・入庫先店舗が必須（ECCUBE_HARERUYA-4094）。空なら全店舗を選ぶ（lib/required_stores.ts）
+    await selectAllStoresIfEmpty(this.form, ["admin_search_stock_move_transfer_move_from_base_info", "admin_search_stock_move_transfer_move_to_base_info"], "在庫移動・振替検索一覧");
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
       this.form.locator('button[type="submit"]').first().click({ noWaitAfter: true }),

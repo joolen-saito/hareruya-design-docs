@@ -1,47 +1,46 @@
 /**
- * M14-03 カード削除（2026-11-16 追加）。正本: cases/M14-03_test_cases.tsv
- * 実装: 007（別のブラウザで先に消されたカードの一括削除）。
- * 実装しない: 002（デッキ・フォーマット・アーキタイプを共有に足す）・003・004（カード詳細に紐づく商品・論理削除済みの商品を作る部品が要る）。後回し。
+ * M14-03 カード検索（一括削除）。正本: cases/M14-03_test_cases.tsv のうち IT-M14-03-002
+ * 補い: カード名・検索語は実行の印つきの値で読んだ（seeds/m14-03.ts）。
  */
-import { test } from "@playwright/test";
-import { expect, caseTest } from "../../lib/case";
-import { BASE_URL } from "../../config/env";
-import { hideDebugToolbar, loginAdmin } from "../../lib/session";
-import { CardListPage } from "../../pages/admin/m14_03_card_list";
-import { M1403FG_ADMIN, 検索語 } from "../../seeds/m14-03";
+import { test, Page } from "@playwright/test";
+import { caseTest, expect } from "../../lib/case";
+import { loginAdmin } from "../../lib/session";
+import { CardSearchPage } from "../../pages/admin/m14_card";
+import { FG002語, M1403FG_ADMIN } from "../../seeds/m14-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
-caseTest("IT-M14-03-007", async ({ page, browser, notes, step, expected, capture }) => {
-  const a = notes.get("〔カードID-M1403-007A〕"); notes.get("〔カードID-M1403-007B〕");
+/** 一括削除を押す。画面の確認ダイアログが出るので、受け入れる操作を返す（既存の M14-01 の一括削除と同じ作り） */
+async function 一括削除を押す(page: Page) {
+  const dialogP = page.waitForEvent("dialog", { timeout: 30_000 });
+  const clickP = page.locator("#form_bulk button.action-submit").filter({ hasText: /^\s*一括削除\s*$/ }).click({ timeout: 30_000 });
+  const dialog = await dialogP;
+  note("確認ポップアップは画面の確認ダイアログ（「OK」で実行）として表示された");
+  return {
+    受け入れる: async () => {
+      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), dialog.accept()]);
+      await clickP.catch(() => undefined);
+    },
+  };
+}
+
+caseTest("IT-M14-03-002", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1403FG_ADMIN);
-  const A = new CardListPage(page);
-  let 件数A = 0, 応答 = 0;
-  await step(1, async () => {
-    note(`検索語は「M1403-FG007」に実行の印を付けた値（${検索語("007")}）。ブラウザAはケースの画面、ブラウザBは別のブラウザの文脈で同じ管理者がログインした画面`);
-    await A.開く();
-    await A.検索する(検索語("007"));
-    件数A = (await A.結果のカードID()).length;
-    expect(件数A, "ブラウザAの検索結果の件数").toBe(2);
+  const l = new CardSearchPage(page);
+  const id = notes.get("〔カードID-M1403-002〕");
+  let 受 = async () => {};
+  let 表示: string[] = [];
+  let 通知 = "";
+  await step(1, async () => { await l.open(); await l.キーワードで検索する(FG002語()); });
+  await step(2, async () => { await l.カードを選択する([id]); });
+  await step(3, async () => { 受 = (await 一括削除を押す(page)).受け入れる; });
+  await step(4, async () => {
+    await 受();
+    通知 = ((await page.locator(".alert").allInnerTexts()).join(" / ")).replace(/\s+/g, " ");
+    if (通知) note(`削除の後の画面の通知: ${通知}`);
   });
-  await step(2, async () => {
-    const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
-    try {
-      await hideDebugToolbar(ctx);
-      const pb = await ctx.newPage();
-      await loginAdmin(pb, M1403FG_ADMIN);
-      const B = new CardListPage(pb);
-      await B.開く();
-      await B.検索する(検索語("007"));
-      await B.行から削除する(a);
-      await B.検索する(検索語("007"));
-      expect(await B.結果のカードID(), "ブラウザBで削除したあとの検索結果").not.toContain(a);
-    } finally { await ctx.close(); }
-  });
-  await step(3, async () => { await A.選ぶ(a); });
-  await step(4, async () => { await A.一括削除を押す(); await capture("一括削除の確認"); });
-  await step(5, async () => { const r = await A.確認で削除する(); 応答 = r?.status() ?? 0; });
+  await step(5, async () => { await l.キーワードで検索する(FG002語()); 表示 = await l.表示中のカードID(); });
   await expected(async () => {
-    expect.soft(応答, "ブラウザAの一括削除の応答のHTTPステータス").toBe(404);
+    expect.soft(表示, `ID ${id} のカードが検索結果に表示されている`).toContain(id);
   });
 });

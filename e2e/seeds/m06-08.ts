@@ -24,10 +24,9 @@ import { 他の部門, 部門を名前で探す } from "../db/m06_08_prep";
 import { reportSeedIssue, SeedBuilder } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
-import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_reuse_k";
 import { 店名を読む } from "../lib/store_pick";
-import { 正本の部門を用意する } from "./m06-sections";
 
 /** ケース番号ごとの試験管理者 */
 export const M0608_ADMIN = (no: string): Account => ({ loginId: `m0608_admin_${no}`, password: `Passw0rd-M0608${no}` });
@@ -70,20 +69,18 @@ export function 三つ目の部門() {
   return o;
 }
 
-export const 部門の注記 = "部門は共有のマスタなので、あれば既存の部門（無ければ部門登録の画面で正本の名前・コードで登録した部門）「カード」「サプライ」と3つ目の部門（「価格検証部門」。無ければ、その2つ以外の先頭の既存の部門）を使った。"
+export const 部門の注記 = "部門は共有のマスタなので登録せず、既存の部門「カード」「サプライ」と3つ目の部門（「価格検証部門」。無ければ、その2つ以外の先頭の既存の部門）を使った。"
   + "正本の部門コード D01・D02・D03 は、その部門の実際のコードとして確かめた";
 export const 店舗の注記 = "東京店・大阪店は、使い回す E2E の店舗（東京店の役=店舗ID 221・大阪店の役=5006）に代えた（店舗は作らない決まり。依頼者 2026-11-15。買取集計を入れ替えるケースは一人で流す回で流す）";
 
 defineSeed("S-M06-08-BROWSER", async ({ seed }) => {
   reportSeedIssue(seed.シードID, "サイトデータの消去・独立した2つのセッション・ダウンロードの許可は、テストの基盤が行う（ケースごとに新しいセッションで始まる）");
 });
-defineSeed("S-M06-08-MASTER", async ({ browser, seed, notes }) => {
-  // 東京店・大阪店（共有A・共有B）は、使い回す E2E の店舗の店舗IDで控える（店舗は作らない）
-  notes.set("〔店舗ID-M0608-共有A〕", 役の店舗ID.A);
-  notes.set("〔店舗ID-M0608-共有B〕", 役の店舗ID.B);
-  const 作った = await 正本の部門を用意する(browser, ["カード", "サプライ", "価格検証部門"]);
-  if (作った.length) reportSeedIssue(seed.シードID, `開発環境に部門「${作った.join("」「")}」が無かったので、部門登録の画面で登録した（正本のコード D01・D02・D03 はアプリの部門コードが数字だけで登録できないので、数字のコード 680899911・680899912・680899913 で登録した。ケースの期待の D01〜D03 はその部門の実際のコードとして読む）`);
+defineSeed("S-M06-08-MASTER", async ({ seed, notes }) => {
   既存の部門("カード"); 既存の部門("サプライ"); 三つ目の部門();
+  // シード表が控えると定める店舗ID。東京店・大阪店は使い回す E2E の店舗（店舗の注記のとおり 221・5006）に代えたので、その番号を控える（2026-11-21）
+  notes.set("〔店舗ID-M0608-共有A〕", "221");
+  notes.set("〔店舗ID-M0608-共有B〕", "5006");
   reportSeedIssue(seed.シードID, `${部門の注記}。${店舗の注記}。店頭買取ステータス「買取成立」はこのケース群で使わない`);
 });
 
