@@ -13,6 +13,7 @@ import { ScheduleFormPage } from "../../pages/admin/m13_03_schedule";
 import { EntryListPage } from "../../pages/admin/m13_06_entry_list";
 import { デッキ表示を開く, デッキ表示を読む } from "../../pages/admin/m13_08_deck_display";
 import { EventSearchPage } from "../../pages/front/f07_02_event_search";
+import { EventDetailPage } from "../../pages/front/f07_03_event_detail";
 import { M1303_ADMIN } from "../../seeds/m13-03";
 import { M1303_RI_ADMIN, M1303RI名, M1303連携店舗, QK日程追加大会, 日程054 } from "../../seeds/m13-03-d";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
@@ -129,5 +130,30 @@ caseTest("IT-M13-03-062", async ({ page, notes, step, expected, capture }) => {
     expect.soft(後.length, "手順7のデッキ表示のプレイヤーのページ数").toBeGreaterThan(0);
     expect.soft(後.every((v) => 日(v, "2026", "12", "27")), `手順7のデッキ表示の Date が変更後の 2026-12-27（${後.join(" / ")}）`).toBe(true);
     await capture("デッキ表示（期待結果）");
+  });
+});
+
+// 055: QK連携店舗の日程の編集（開催日時・定員・参加費）が、公開側の大会詳細画面に反映される
+caseTest("IT-M13-03-055", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔イベントID-M1303-QK002〕"), 日程 = notes.get("〔日程ID-M1303-QK002〕");
+  const d = new EventDetailPage(page);
+  const s = new ScheduleFormPage(page);
+  let 前 = "", 後 = "";
+  await step(1, async () => { await d.開く(日程); 前 = await d.本文(); });
+  await step(2, async () => { await loginAdmin(page, QK1302_ADMIN); });
+  await step(3, async () => { await s.日程編集画面を開く(id, 日程); });
+  await step(4, async () => {
+    await s.入力する({ 開始時間: "2030-10-18 14:30", 定員: "32", 参加費: "0" });
+    const r = await s.押して送信を待つ(s.更新ボタン);
+    expect(r.sent, "更新の送信が送られた（ブラウザの入力チェックが止めていない）").toBe(true);
+  });
+  await step(5, async () => { await d.開く(日程); 後 = await d.本文(); });
+  await expected(async () => {
+    expect.soft(前, "手順1の開催日時（2030年10月17日 10時00分）").toContain("2030年10月17日 10時00分");
+    expect.soft(前, "手順1の定員（16人）").toContain("16人");
+    expect.soft(前, "手順1の参加費（500円）").toContain("500円");
+    expect.soft(後, "手順5の開催日時（2030年10月18日 14時30分）").toContain("2030年10月18日 14時30分");
+    expect.soft(後, "手順5の定員（32人）").toContain("32人");
+    expect.soft(後, "手順5の参加費（無料）").toContain("無料");
   });
 });
