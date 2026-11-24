@@ -56,6 +56,12 @@ export const M0910_ADMIN: Account = { loginId: "m0910_admin", password: "Passw0r
 
 /** 正本の店名・タグの名称・商品コードなどに実行の印を付けた値 */
 export const 印 = (正本: string): string => rc(正本);
+/** タグの英語名。タグ管理の英語名は半角の英数字・記号・スペースだけなので、日本語の名称には使えない。正本の名称から決まる短い符号に印を付ける */
+export const タグ英名 = (正本: string): string => {
+  let h = 0;
+  for (const ch of 正本) h = (h * 31 + ch.codePointAt(0)!) % 1_000_003;
+  return `M0910 Tag ${h.toString(36).toUpperCase()} ${RUN_MARK}`;
+};
 /** 正本の支店URL（省略名）から、画面で入れられる支店URL（半角英数字＋印の小文字）を作る */
 export const 支店URL = (正本: string): string => `${正本.replace(/[^0-9A-Za-z]/g, "").toLowerCase()}${RUN_MARK.toLowerCase()}`;
 
@@ -158,7 +164,7 @@ defineSeed("S-M09-10-ADM", async ({ browser }) => {
 defineSeed("S-M09-10-TAGS", async ({ browser, notes }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const keys = ["共通", "A", "B", "その他"] as const;
-    for (let i = 0; i < keys.length; i++) notes.set(`〔タグID-M0910-共有${i + 1}〕`, await タグを用意する(page, タグ名(keys[i]), "S-M09-10-TAGS"));
+    for (let i = 0; i < keys.length; i++) notes.set(`〔タグID-M0910-共有${i + 1}〕`, await タグを用意する(page, タグ名(keys[i]), "S-M09-10-TAGS", タグ英名(共有タグ[keys[i]])));
   });
 });
 
@@ -494,7 +500,7 @@ async function 商品の支店を作る(browser: Browser, seedId: string, notes:
   });
   const タグID = new Map<string, string>();
   await withAdminSession(browser, QI管理者.account(), async (page) => {
-    for (const t of d.タグ) タグID.set(t, await タグを用意する(page, 印(t), seedId));
+    for (const t of d.タグ) タグID.set(t, await タグを用意する(page, 印(t), seedId, タグ英名(t)));
   });
   const ids = await 商品と在庫を用意する(browser, seedId, {
     支店名: 店名, 登録者: QI管理者.account(), 承認者: QI承認者.account(), 承認者名: QI承認者.名前(), 在庫: d.在庫 ?? 1,

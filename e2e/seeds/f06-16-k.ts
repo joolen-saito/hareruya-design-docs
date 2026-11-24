@@ -44,8 +44,8 @@ import { 旧カード, 旧カード情報を足す, 選手情報を会員から�
 import { available } from "../lib/db";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
-import { reportSeedIssue } from "../lib/seeds";
-import { defineSeed } from "./current_seed";
+import { reportSeedIssue, SeedBuilder, SeedOptions } from "../lib/seeds";
+import { defineSeed as 基のdefineSeed } from "./current_seed";
 import { 管理者 as REF管理者 } from "./f06-16";
 import { registerRestore } from "../lib/shared_restore";
 import { ページのレイアウト, 共有のレイアウトを書き換える } from "../pages/admin/f01_02_layout";
@@ -250,6 +250,41 @@ async function カードが無いことを確かめる(browser: Browser, seedId:
 }
 
 const 共通 = ["S-F06-16-REF"];
+
+/**
+ * このファイルのシードが使う、実行の印つきの参照マスタ（フォーマット4つ・アーキタイプ・共有カード・カード名リスト）を、1回の実行（プロセス）で1度だけ作る。
+ * 以前は S-F06-16-REF（この版の作り方）が作っていたが、main の REF（印なしの Standard など）に置き換わって誰も作らなくなり、
+ * 「選択肢「Standard-印」が無い」でイベント登録が止まっていた（2026-11-19）。シードIDを足せない（シード表に無いIDは登録できない）ので、各シードの作り方の頭で呼ぶ。
+ * 印は実行（プロセス）ごとなので、別のプロセスと同じ名前を作り合うことは無い。呼び名（〔…共有A〕）は main の REF が控えるので、ここでは控えない。
+ */
+let 印つきの参照: Promise<void> | undefined;
+function 印つきの参照を用意する(browser: Browser, seedId: string): Promise<void> {
+  印つきの参照 ??= 管理画面(browser, async (page) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    for (const k of ["Standard", "Modern", "Legacy", "Commander"] as 形式キー[]) {
+      const c = 形式の設定[k];
+      await フォーマットを用意する(page, {
+        名: 形式(k), コード: `${c.コード}${RUN_MARK.slice(-5)}`, // フォーマットコードは10文字まで（F16St＋印の末尾5文字＝10文字）
+        並び順: c.並び順, ランキング表示: c.ランキング表示, メタ分布簡易化: c.メタ分布簡易化,
+        統率を使う: c.統率を使う, イベントに表示: true, デッキビルダー: true,
+      }, issue);
+      await アーキタイプを登録する(page, { 名: アーキタイプ名(k), フォーマット: 形式(k) }, issue);
+    }
+    for (const c of 共有カード) await カードを用意する(page, seedId, { 英: 札(c.名), 使用可: c.使用可 });
+    issue(`カード名リスト作成: ${await カード名リストを作成する(page)}`);
+    issue("フォーマット・カードの名前には実行の印を付けて作った（実在の同名のマスタを書き換えないため）。フォーマットには「イベントに表示」「デッキビルダーで利用」も付け、マイデッキの登録に要るアーキタイプをフォーマットごとに1つ登録した");
+  }).catch((e) => { 印つきの参照 = undefined; throw e; });
+  return 印つきの参照;
+}
+
+/** このファイルのシードは、作り方の頭で印つきの参照マスタを用意する */
+function defineSeed(seedId: string, a: SeedOptions | SeedBuilder, b?: SeedBuilder): void {
+  const [options, build] = typeof a === "function" ? [{}, a] : [a, b!];
+  基のdefineSeed(seedId, options, async (ctx) => {
+    await 印つきの参照を用意する(ctx.browser, seedId);
+    await build(ctx);
+  });
+}
 const 三つ: 形式キー[] = ["Standard", "Modern", "Legacy"];
 const 二つ: 形式キー[] = ["Standard", "Modern"];
 const 二つの大会 = (n: string): 大会指定 => ({ 名: `F06-16結合大会-${n}`, 形式: 二つ });

@@ -67,7 +67,7 @@ export async function 規格のセールを設定する(page: Page, 商品ID: st
 const 作ったタグ = new Map<string, string>();
 
 /** タグ管理でタグを作り、タグIDを返す（この実行で作った名称なら作らずに返す）。並び順は重ならなくてよいので固定の値 */
-export async function タグを用意する(page: Page, 名称: string, what: string): Promise<string> {
+export async function タグを用意する(page: Page, 名称: string, what: string, 名称英: string = 名称): Promise<string> {
   const known = 作ったタグ.get(名称);
   if (known) return known;
   const tag = new TagPage(page);
@@ -77,7 +77,7 @@ export async function タグを用意する(page: Page, 名称: string, what: st
   for (let attempt = 1; ; attempt++) {
     await tag.openNew();
     try {
-      id = await tag.register({ 名称日: 名称, 名称英: 名称, 並び順: "9999" }, `${what}: タグ管理で「${名称}」を登録`);
+      id = await tag.register({ 名称日: 名称, 名称英, 並び順: "9999" }, `${what}: タグ管理で「${名称}」を登録`);
       break;
     } catch (e) {
       if (attempt >= 3 || !String((e as Error).message).includes("登録できませんでした")) throw e;
