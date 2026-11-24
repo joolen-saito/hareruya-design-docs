@@ -1,6 +1,6 @@
 /**
  * M13-03 日程登録/編集（-d: 043・044 削除できない日程、054 大会詳細検索への日程追加の反映、062 デッキ表示の Date）。
- * 061 は書かない（手順5で控える呼び名〔日程ID-M1303-RI001〕に「以下」が無く、基盤がケースの開始前に控えてあることを求めるため。報告に挙げる）。
+ * 061 の手順5で控える日程ID（〔日程ID-M1303-RI001〕）は、シードではなくケースの手順で振られる番号なので、テストの中の変数に控えて手順6・期待結果で使う。
  * 正本: cases/M13-03_test_cases.tsv。シード: seeds/m13-03-d.ts（イベント名などに実行の印。連携店舗は店舗ID 6、QK連携店舗は店舗ID 4）。
  */
 import { Page, test } from "@playwright/test";
@@ -11,6 +11,7 @@ import { EventForm } from "../../pages/admin/event";
 import { EventListPage } from "../../pages/admin/m13_01_event_list";
 import { ScheduleFormPage } from "../../pages/admin/m13_03_schedule";
 import { EntryListPage } from "../../pages/admin/m13_06_entry_list";
+import { EntrySearchPage } from "../../pages/admin/m13_11_entry_search";
 import { デッキ表示を開く, デッキ表示を読む } from "../../pages/admin/m13_08_deck_display";
 import { EventSearchPage } from "../../pages/front/f07_02_event_search";
 import { EventDetailPage } from "../../pages/front/f07_03_event_detail";
@@ -130,6 +131,46 @@ caseTest("IT-M13-03-062", async ({ page, notes, step, expected, capture }) => {
     expect.soft(後.length, "手順7のデッキ表示のプレイヤーのページ数").toBeGreaterThan(0);
     expect.soft(後.every((v) => 日(v, "2026", "12", "27")), `手順7のデッキ表示の Date が変更後の 2026-12-27（${後.join(" / ")}）`).toBe(true);
     await capture("デッキ表示（期待結果）");
+  });
+});
+
+// 061: 日程0件のイベントに日程を追加すると、イベント申込登録の検索の結果に出る
+caseTest("IT-M13-03-061", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔イベントID-M1303-RI001〕");
+  await loginAdmin(page, M1303_RI_ADMIN);
+  const e = new EntrySearchPage(page);
+  const s = new ScheduleFormPage(page);
+  const 検索 = async () => { await e.開く(); await e.条件を入れて検索する([M1303連携店舗], M1303RI名.追加001); };
+  let 前の日程: string[] = [], 後の日程: string[] = [], 後のイベント: string[] = [], 日程ID = "";
+  await step(1, async () => { await e.開く(); });
+  await step(2, async () => { await e.条件を入れて検索する([M1303連携店舗], M1303RI名.追加001); 前の日程 = await e.新規登録ボタンの日程ID(); });
+  await step(3, async () => { await s.日程追加画面を開く(id); });
+  await step(4, async () => {
+    await s.入力する({ 開始時間: "2026-12-10 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, オンライン受付あり: true, オンライン受付: { 開始: "2026-10-01 00:00", 終了: "2026-11-30 00:00" } });
+    const r = await s.押して送信を待つ(s.登録ボタン);
+    if (!r.sent) throw new Error(`日程の登録がブラウザの入力チェックで止まった（${r.止めた項目.join("・")}）`);
+  });
+  await step(5, async () => {
+    日程ID = await s.ラベルの値("イベント詳細ID");
+    note(`日程編集画面のイベント詳細ID欄に表示された番号（日程ID）: ${日程ID}`);
+  });
+  await step(6, async () => {
+    // 共有の開発環境では、登録した直後の日程が検索結果にすぐ出ないことがあるので、0件のときは間をおいて検索し直す（最大で約1分）
+    for (let i = 0; i < 6; i++) {
+      await 検索();
+      後の日程 = await e.新規登録ボタンの日程ID();
+      if (後の日程.includes(日程ID)) break;
+      await page.waitForTimeout(10_000);
+    }
+    後のイベント = await e.表示されたイベントID();
+  });
+  await expected(async () => {
+    expect.soft(前の日程, "手順2の一覧に表示された日程（追加前は表示されない）").toEqual([]);
+    expect.soft(後のイベント, `手順6の一覧のイベントID（${id}）`).toContain(id);
+    expect.soft(後の日程, `手順6の一覧の日程ID（手順5で控えた ${日程ID}）`).toContain(日程ID);
+    const 行 = e.日程の行(日程ID);
+    await expect.soft(行, "手順6の一覧の、日程の行の開始時間（2026-12-10 10:00）").toContainText(/2026\D*12\D*10\D*10\D*00/);
+    await expect.soft(行, `手順6の一覧の、イベント名「${M1303RI名.追加001}」の行`).toContainText(M1303RI名.追加001);
   });
 });
 
