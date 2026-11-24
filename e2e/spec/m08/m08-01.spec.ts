@@ -1,6 +1,6 @@
 /**
  * M08-01 会員検索一覧。正本: cases/M08-01_test_cases.tsv
- * 実装しないケース: 021（12001件の会員を作る＝大量）、043（顧客CSV出力項目の共有の設定を書き換える）、052（メールの受信を確かめる）。
+ * 実装しないケース: 021（12001件の会員を作る＝大量）、043（顧客CSV出力項目の共有の設定を書き換える）。052 は開発環境のメールの受け口で実装した（2026-11-24）。
  * 残りは、会員を0件にする初期化を行わず、実行の印つきの語で対象の会員に絞る読み替えで実装した（seeds/m08-01.ts の注記）。
  */
 import { Dialog, expect as pwExpect, Page, test } from "@playwright/test";
@@ -13,6 +13,7 @@ import { M08CustomerMailPage } from "../../pages/admin/m08_customer_mail";
 import { 会員CSVPage } from "../../pages/admin/m08_03_csv";
 import { 会員を削除済みにする } from "../../db/m08_01_write";
 import { mailOf } from "../../seeds/m08-common";
+import { mailIds, 待ってから数える } from "../../pages/mail_inbox";
 import { 会員一覧の検索パターンの名前の長さ, 会員一覧の検索パターン, 会員一覧用の検索パターンの件数, 会員の削除フラグ, 検索パターンID, 保存の中身の値 } from "../../db/m08_01";
 import { M0801_ADMIN, 名前026, 名前032, 名前033, 名前034, 名前036, 名前037, 退会区分033, 検索語, 検索語009, 検索語alpha, 検索語メール, 組の語 } from "../../seeds/m08-01";
 
@@ -828,4 +829,25 @@ caseTest("IT-M08-01-056", async ({ page, notes, step, expected }) => {
     expect.soft(isListPath(new URL(page.url()).pathname), `会員一覧画面へ遷移（${new URL(page.url()).pathname}）`).toBe(true);
     expect.soft(await list.form.isVisible(), "会員検索一覧の検索欄が表示されている").toBe(true);
   });
+});
+
+// 052: 仮会員メール再送で確認メールが1通届く（開発環境のメールの受け口で、再送の前後の通数を比べる）
+caseTest("IT-M08-01-052", async ({ page, notes, step, expected }) => {
+  const list = await 一覧を開く(page);
+  const id = notes.get("〔会員ID-M0801-052〕");
+  const 宛先 = mailOf("provisional-m0801-052");
+  let 控え = new Set<number>();
+  let 届いた: Awaited<ReturnType<typeof 待ってから数える>> = [];
+  await step(1, async () => { await list.open(); await list.searchMulti(id); });
+  await step(2, async () => {
+    控え = await mailIds();
+    await list.仮会員メール再送を押す(id);
+    await pwExpect(page.locator(`#discontinuance_cus_${id}`)).toHaveCSS("opacity", "1", { timeout: 15_000 });
+  });
+  await step(3, async () => { await list.再送モーダルで送信する(id); });
+  await step(4, async () => { 届いた = await 待ってから数える(宛先, 控え, 8_000); });
+  await expected(async () => {
+    expect.soft(届いた.length, `${宛先} 宛てに再送で届いた確認メールの通数（1通）`).toBe(1);
+  });
+  note("受信箱の「0件」は、会員登録で届いた仮登録のメールを消せないので、再送の直前に控えた番号より後に届いたメールだけを数えた。宛先は実行の印を付けたメールアドレス");
 });
