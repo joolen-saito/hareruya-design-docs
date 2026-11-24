@@ -150,3 +150,17 @@ defineSeed("S-M13-03-RI-DECK-062", { needs: ["S-M13-03-RI-ADM", "S-M13-03-RI-CAR
   });
   issue(`会員のお名前(姓)「${姓}」・イベント名・デッキのプレイヤー名には実行の印を付けた。デッキのプレイヤーIDは、日程の新規申込登録画面のプレイヤー検索で読んだ（申込は登録していない）`);
 });
+
+// ---- 055: QK連携店舗の日程1件（2030-10-17 10:00・定員16・参加費500）のイベント ----
+export const QK日程更新大会 = (): string => rc("QK日程更新大会-1303-002");
+defineSeed("S-M13-03-QK-EVENT-055", { needs: ["S-M13-02-QK-ADM"] }, async ({ browser, notes, seed }) => {
+  await withAdminSession(browser, QK1302_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const id = await registerEvent(page, {
+      イベント名日: QK日程更新大会(), イベント名英: rc("QK Update 1303-002"), 店舗: QK連携店舗, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500",
+    });
+    notes.set("〔イベントID-M1303-QK002〕", id);
+    notes.set("〔日程ID-M1303-QK002〕", await registerSchedule(page, id, { 開始時間: "2030-10-17 10:00", 受付あり: false, デッキ登録あり: false, 定員: "16", 参加費: "500" }));
+  });
+  reportSeedIssue(seed.シードID, "イベント名には実行の印を付けた（「イベント名に〜を含むイベントはこの1件だけ」を印で満たす）");
+});
