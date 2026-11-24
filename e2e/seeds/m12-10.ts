@@ -78,7 +78,7 @@ for (const n of ["001", "002", "005"]) {
   const fmtName = `試験フォーマットA-${n}`;
   defineDataSeed(`S-M12-10-ONE-RESULT-${n}`, {
     prefix: "M1210",
-    newFormats: [{ key: n, 名日: fmtName, 名英: `M1210 Format ${n}`, 並び順: `91${n}` }],
+    newFormats: [{ key: n, 名日: fmtName, 名英: `M1210 Format ${n}`, 並び順: `9${n}` }],
     clear: [],
     cards: [{
       keys: [n],
