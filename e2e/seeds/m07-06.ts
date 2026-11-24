@@ -52,7 +52,7 @@ defineSeed("S-M07-06-ADM", async ({ browser }) => {
 
 type 前提 = {
   言語ID: { JP: string; EN: string };
-  レアリティID: { M: string; C: string };
+  レアリティID: { M: string; C: string; R?: string };
   略称タグ: string;
   common: { 見出し: string[]; 公開: { 商品公開ステータス: string; 支店の商品公開ステータス: string }; カテゴリ: string; 割引率: string; 購入グループ: string; カードセット: string; 日本語: string; 英語: string };
 };
@@ -77,19 +77,21 @@ async function 前提を読む(browser: Browser, seedId: string): Promise<前提
     const jp = await byCode("言語", "JP"), en = await byCode("言語", "EN");
     await byCode("状態", "NM");
     const m = await byCode("レアリティ", "M"), c = await byCode("レアリティ", "C");
+    // レアリティ R は M07-03 の 023 だけが使う。無くても他のケースは止めない（023 のシードが、R が無いときは M で代えて報告する）
+    const r = (await マスタを読む(page, "レアリティ")).find((x) => x.コード === "R");
     const tags = await 略称タグを読む(page);
     if (tags.length === 0) throw new Error("略称タグの一覧が空（共有のマスタは書き換えない）");
     const lang = await readLanguageIds(page);
     const cardset = await ensureCardset(page, rc("M0706試験カードセット"), `M0706 Test Set ${RUN_MARK}`, `M6${RUN_MARK}`, issue);
     return {
-      jp, en, m, c, tag: tags[0].名称,
+      jp, en, m, c, r, tag: tags[0].名称,
       common: {
         見出し: await カード商品CSVの見出し(page), 公開: await カード商品CSVの公開の値(page), カテゴリ: (await 単体カード配下のカテゴリID(page)).id, 割引率: (await 登録済みの割引率ID(page)).id,
         購入グループ: await readExistingSellGroupName(page), カードセット: cardset, 日本語: lang.日本語, 英語: lang.英語,
       },
     };
   });
-  控え = { 言語ID: { JP: v.jp.ID, EN: v.en.ID }, レアリティID: { M: v.m.ID, C: v.c.ID }, 略称タグ: v.tag, common: v.common };
+  控え = { 言語ID: { JP: v.jp.ID, EN: v.en.ID }, レアリティID: { M: v.m.ID, C: v.c.ID, R: v.r?.ID }, 略称タグ: v.tag, common: v.common };
   issue(`シード作成時の問題: MASTER は共有のマスタなので書き換えず、いまの値を読んで使った（言語のID 日本語=${v.jp.ID}・英語=${v.en.ID}、レアリティのID M=${v.m.ID}・C=${v.c.ID}）。`
     + `略称タグ「TAGA」「TAGB」は新しく作らず、略称タグの一覧の先頭にある既存の「${v.tag}」で代えた`);
   return 控え;
@@ -115,7 +117,12 @@ export type 明細 = {
   言語?: "JP" | "EN";
   /** 略称タグを付ける（既存の略称タグの先頭） */
   略称?: boolean;
-  レア?: "M" | "C";
+  レア?: "M" | "C" | "R";
+  /** 買取価格（省略は基準価格と同じ）。M07-03 の 023 が使う */
+  買取価格?: number;
+  /** 商品コード・商品名の上書き（省略は M0706-<番号>-<枝> など）。M07-03 の 023 が使う */
+  コード?: string;
+  商品名?: string;
 };
 export type 買取の定義 = { ラベル: string; 明細: 明細[]; 状況?: "入庫待ち" | "キャンセル済み" };
 
@@ -123,22 +130,35 @@ let cardSeq = 0;
 const CARD_NO_BASE = String(Date.now()).slice(-9);
 const 次のカード番号 = () => `${CARD_NO_BASE}${String(++cardSeq).padStart(2, "0")}`;
 
+/** 作ったカードのレアリティ（R が無く M で代えたときは、M07-03 の 023 の期待が読む） */
+export let 作ったレアリティ = "";
+function レアリティを決める(前: 前提, 指定: "M" | "C" | "R", issue: (m: string) => void): string {
+  if (指定 === "R" && !前.レアリティID.R) {
+    issue("シード作成時の問題: レアリティ「R」が共有のマスタに無いため、レアリティ「M」で代えた（共有のマスタは書き換えない）");
+    作ったレアリティ = "M";
+    return 前.レアリティID.M;
+  }
+  作ったレアリティ = 指定;
+  return 前.レアリティID[指定]!;
+}
+
 /** カード商品を1つ作る。商品IDを返す */
 async function 商品を作る(page: Page, 前: 前提, seedId: string, n: string, d: 明細): Promise<string> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const c = 前.common;
   const 言語 = d.言語 ?? "JP";
-  const name = 品名(n, d.枝);
-  const code = 品コード(n, d.枝);
+  const name = d.商品名 ?? 品名(n, d.枝);
+  const code = d.コード ?? 品コード(n, d.枝);
   const price = String(d.基準価格);
+  const 買取 = String(d.買取価格 ?? d.基準価格);
   const reg = await F0504カードを登録する(page, {
     カード名英: rc(`M0706 CARD ${n} ${d.枝}`),
-    詳細: [{ カードセットID: c.カードセット, カード番号: 次のカード番号(), レアリティID: 前.レアリティID[d.レア ?? "M"] }],
+    詳細: [{ カードセットID: c.カードセット, カード番号: 次のカード番号(), レアリティID: レアリティを決める(前, d.レア ?? "M", issue) }],
   }, `${seedId}: カード ${n}-${d.枝}`, issue);
   const row = (言語ID: string, 商品ID: string): Record<string, string> => ({
     "商品ID": 商品ID, "言語(ID)": 言語ID, "商品公開ステータス": c.公開.商品公開ステータス, "支店の商品公開ステータス": c.公開.支店の商品公開ステータス,
     "商品名(日)": name, "商品名(英)": name, "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": c.カテゴリ,
-    "購入グループ名称": c.購入グループ, "割引率(ID)": c.割引率, "基準価格": price, "販売価格": price, "買取価格": price,
+    "購入グループ名称": c.購入グループ, "割引率(ID)": c.割引率, "基準価格": price, "販売価格": price, "買取価格": 買取,
     "カード詳細(ID)": reg.カード詳細IDs[0],
   });
   await カード商品CSVを登録する(page, c.見出し, [row(c.日本語, "")], `m0706-${n}-${d.枝}-jp-${RUN_MARK.toLowerCase()}.csv`, `${seedId}: カード商品CSV登録（日本語）`, issue);
@@ -151,7 +171,7 @@ async function 商品を作る(page: Page, 前: 前提, seedId: string, n: strin
   }
   const rows = await 商品規格一覧を読む(page, productId);
   const target = 規格IDを選ぶ(rows, 言語, "NM");
-  await 商品規格を登録する(page, productId, target, { 商品コード: code, 買取価格: price }, `${seedId}: ${n}-${d.枝} の規格`, issue);
+  await 商品規格を登録する(page, productId, target, { 商品コード: code, 買取価格: 買取 }, `${seedId}: ${n}-${d.枝} の規格`, issue);
   if (言語 === "EN") {
     // 買取商品詳細で英語の規格が入れられるよう、日本語の規格は削除する
     for (const r of rows.filter((x) => x.言語 === "日本語")) await 商品規格を削除する(page, productId, r.商品規格ID, `${seedId}: ${n}-${d.枝} の日本語の規格`, issue);
@@ -160,7 +180,7 @@ async function 商品を作る(page: Page, 前: 前提, seedId: string, n: strin
 }
 
 /** 買取を作る: 商品 → 会員 → 申込 → 売却 → 買取状況。買取番号を ラベル → 番号 で返す */
-async function 買取を作る(browser: Browser, seedId: string, n: string, 買取: 買取の定義[], notes: Map<string, string> | { set(k: string, v: string): void }): Promise<void> {
+export async function 買取を作る(browser: Browser, seedId: string, n: string, 買取: 買取の定義[], notes: Map<string, string> | { set(k: string, v: string): void }): Promise<void> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const 前 = await 前提を読む(browser, seedId);
   const ids = new Map<string, string>();
@@ -192,7 +212,7 @@ async function 買取を作る(browser: Browser, seedId: string, n: string, 買�
     page.setDefaultTimeout(60_000);
     for (const b of 買取) {
       const num = 番号.get(b.ラベル)!;
-      await 売却を明細ごとに設定する(page, num, b.明細.map((d) => ({ 名前: 品名(n, d.枝), 売却: d.売却 })));
+      await 売却を明細ごとに設定する(page, num, b.明細.map((d) => ({ 名前: d.商品名 ?? 品名(n, d.枝), 売却: d.売却 })));
       if (b.状況) {
         const l = new BuyListPage(page);
         await l.open();
@@ -206,9 +226,9 @@ async function 買取を作る(browser: Browser, seedId: string, n: string, 買�
   for (const [k, v] of 番号) notes.set(k, v);
 }
 
-const NEEDS = ["S-M07-06-ADM", "S-M07-06-MASTER"];
+export const NEEDS = ["S-M07-06-ADM", "S-M07-06-MASTER"];
 
-function 作り方(n: string, 買取: 買取の定義[]): (ctx: { browser: Browser; seed: { シードID: string }; notes: { set(k: string, v: string): void } }) => Promise<void> {
+export function 作り方(n: string, 買取: 買取の定義[]): (ctx: { browser: Browser; seed: { シードID: string }; notes: { set(k: string, v: string): void } }) => Promise<void> {
   return async ({ browser, seed, notes }) => { await 買取を作る(browser, seed.シードID, n, 買取, notes); };
 }
 
@@ -236,3 +256,13 @@ defineSeed("S-M07-06-CBCANCELCSV-019", { needs: NEEDS }, 作り方("CB019", [{ �
 
 // 013: 買取番号 706013001 の買取情報が存在しない状態（作らない。画面から作れない番号で、前の実行の残りも作られない）
 defineSeed("S-M07-06-ZERO-013", { needs: NEEDS }, async () => { /* 買取情報を作らない */ });
+
+// ---------------------------------------------------------------------------
+// M07-03 の 023（買取情報編集の「買取商品一覧CSV出力」）が使う買取。M07-06 の作り方を使う
+// ---------------------------------------------------------------------------
+/** 023 の商品（正本は商品コード CSV-PROD-023・商品名 CSV確認商品。実行の印を付ける） */
+export const 商品023 = { コード: rc("CSV-PROD-023"), 商品名: rc("CSV確認商品") };
+defineSeed("S-M07-03-CASE-023", { needs: NEEDS }, 作り方("M0703-023", [{
+  ラベル: "〔買取番号-M0703-023〕",
+  明細: [{ 枝: "A", 数量: 2, 基準価格: 1500, 買取価格: 700, 売却: "売却する", 略称: true, レア: "R", コード: 商品023.コード, 商品名: 商品023.商品名 }],
+}]));
