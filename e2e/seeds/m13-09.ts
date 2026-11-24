@@ -19,13 +19,16 @@
  * - 日程の終了予定時刻（DB への直接の設定）は行わない（条件付き。022・023 のケースは終了予定時刻の値を確かめない。023 はヘッダ行だけを読む）。
  * - 申込プレイヤーID（画面に出ない番号）は、DB の参照（SELECT）で控える（シード表どおり。F07-04 の前例）。
  * - 023 の「CSV出力項目設定は初期投入のまま」は、共有の設定なので書き換えず、CSV出力項目設定画面でイベント申込CSVの出力する項目を読んでシードの注記に残す。
- *
- * 作らないシード（ケースを実装しない）: S-M13-09-INIT-017（支払番号・席順・DCIナンバー・終了予定時刻を DB へ直接設定し、ケースがその値を確かめる。
- * また CSV出力項目設定（共有の設定）を書き換えて戻す）。
+ * - S-M13-09-INIT-017: 支払番号（M1309-017-PAY-01）・席順（88）・DCIナンバー（793001701）は、E2E が作った印つきの申込・プレイヤーにだけ DB で書く
+ *   （db/m13_06_prep.ts・db/m13_09_write.ts・db/m13_08_write.ts）。CSV出力項目設定は「初期投入のまま」＝書き換えないので、読むだけ（注記に残す）。
+ *   終了予定時刻の DB 設定は行わない（ケースは確かめない）。
  */
 import { Browser } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { 申込の申込選手ID } from "../db/f07_04";
+import { 申込日時と支払番号を設定する } from "../db/m13_06_prep";
+import { 申込選手のプレイヤーID, 申込選手の席順を設定する } from "../db/m13_09_write";
+import { プレイヤーのDCI番号を設定する } from "../db/m13_08_write";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
@@ -91,7 +94,7 @@ async function 会員を登録する(browser: Browser, 姓: string, メール: s
 }
 
 /** 会員・イベント・日程・申込（入金待ち）を作り、呼び名を控える */
-function defineEntryCsvSeed(seedId: string, n: string, 設定を読む: boolean): void {
+function defineEntryCsvSeed(seedId: string, n: string, 設定を読む: boolean, 値を書く = false): void {
   defineSeed(seedId, { needs: ["S-M13-09-ADM"] }, async ({ browser, notes, seed }) => {
     const issue = (m: string) => reportSeedIssue(seed.シードID, m);
     const 姓 = rc(`M1309検証${n}`);
@@ -126,7 +129,16 @@ function defineEntryCsvSeed(seedId: string, n: string, 設定を読む: boolean)
       else if (金欄 !== "900") throw new Error(`イベント申込詳細・編集画面の支払金額が「${金欄}」（900 のはず）`);
       const 本文 = await f.本文();
       if (!本文.includes(姓)) issue(`イベント申込詳細・編集画面の本文に、支払会員のお名前「${姓}」が見当たらない（支払会員の表示を確かめられなかった）`);
-      notes.set(`〔申込プレイヤーID-M1309-${n}〕`, 申込の申込選手ID(申込ID));
+      const 申込プレイヤーID = 申込の申込選手ID(申込ID);
+      notes.set(`〔申込プレイヤーID-M1309-${n}〕`, 申込プレイヤーID);
+      if (値を書く) {
+        申込日時と支払番号を設定する(申込ID, null, `M1309-${n}-PAY-01`, RUN_MARK);
+        申込選手の席順を設定する(申込ID, 88, RUN_MARK);
+        const 選手 = 申込選手のプレイヤーID(申込ID);
+        if (!選手) throw new Error(`申込 ${申込ID} の申込選手のプレイヤーIDを読めない`);
+        プレイヤーのDCI番号を設定する(選手, "793001701");
+        issue("支払番号（M1309-017-PAY-01）・席順（88）・DCIナンバー（793001701）は画面で入れられないので、E2E が作った印つきの申込・プレイヤーにだけ DB で書いた（支払金額は参加費の900）");
+      }
       await 申込状況を変える(page, 申込ID, "入金待ち");
       // 確認: 印つきのイベント名(日)で検索して、このイベント1件だけ
       const ids = await searchEventIds(page, 名日);
@@ -140,3 +152,4 @@ function defineEntryCsvSeed(seedId: string, n: string, 設定を読む: boolean)
 }
 defineEntryCsvSeed("S-M13-09-FGCSV-022", "022", false);
 defineEntryCsvSeed("S-M13-09-FGCSV-023", "023", true);
+defineEntryCsvSeed("S-M13-09-INIT-017", "017", true, true);
