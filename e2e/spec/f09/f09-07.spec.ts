@@ -8,7 +8,8 @@
  * - ファイル・テキストの「行」は、復帰と改行（または改行）で区切った1つずつ。空行も1行として数える（正本が空行の位置を定めるケースがある）。
  * - 決め打ちの値（カード名・アーキタイプ名・会員のメールアドレス）には実行の印が付く（seeds/f09-07.ts）。期待結果の行も印つきの値で読む。
  *
- * 実装していないケース（理由は e2e/review/ の記録）: 043・044（キャッシュの保存先を調べる手順。キャッシュの中身は見ない）。
+ * 043・044（キャッシュの保存先を調べる手順）は、正本のシード表が定める代わりの確かめで行う: ブラウザのアドレス欄でデッキ情報参照のAPIを開き、
+ * 応答のJSONに「即時保存の指定」の項目が無いことで、デッキIDを鍵にしたキャッシュが無いことを見る（要求の前と後の両方）。保存先は直接見ない。
  * 018・034・021・038 は、DBで配置を設定する準備・DBでの確認（参照）を使う。039・049・051・053・055・057・059 は、
  * 実行の印つきの会員・デッキに限り、デッキビルダーのAPIで一時保存を作る（seeds/f09-07.ts）。
  */
@@ -17,7 +18,7 @@ import { CaseBody, caseTest, expect } from "../../lib/case";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import {
   DeckExportPage, JSONとして読む, アドレスを読む, アドレス欄で開く, 入口, 共通のエラー画面, 内容の種別, 行に分ける, 識別子を差し替える, 添付か, 添付のファイル名,
-  開いた結果, 送られた要求,
+  開いた結果, 送られた要求, デッキ情報の応答を読む, デッキ情報の応答,
 } from "../../pages/front/f09_07_deck_export";
 import { デッキの状態を読む, デッキの状態 } from "../../db/f09_07";
 import { N, アーキタイプ名008, 会員のパスワード, 会員のメール } from "../../seeds/f09-07";
@@ -58,14 +59,14 @@ function 行を残す(行: string[], what: string): void {
 type 経路の追加 = {
   ログイン?: string;
   /** 手順1の前に済ませておくこと（「要求前の…を控えておく」など、事前準備の控え） */
-  前?: (デッキID: string) => void | Promise<void>;
+  前?: (デッキID: string, page: Page) => void | Promise<void>;
   /** 最後に足す手順（DBでの確認など） */
-  最後の手順?: (デッキID: string) => Promise<void>;
+  最後の手順?: (デッキID: string, page: Page) => Promise<void>;
 };
 
 function ファイル経路(ケース: string | null, 確かめる: 確かめ, opt: 経路の追加 = {}): CaseBody {
   return async ({ page, notes, step, expected }) => {
-    if (opt.前 && ケース !== null) await opt.前(notes.get(デッキ(ケース)));
+    if (opt.前 && ケース !== null) await opt.前(notes.get(デッキ(ケース)), page);
     let 控え!: 送られた要求;
     let r!: 開いた結果;
     let 行: string[] = [];
@@ -86,7 +87,7 @@ function ファイル経路(ケース: string | null, 確かめる: 確かめ, o
       if (r.ファイル) { note(`受け取ったファイル「${r.ファイル.名前}」`); 行を残す(行, "ファイル"); }
       else note(`ファイルは受け取らなかった（応答 ${r.状態}）`);
     });
-    if (opt.最後の手順 && ケース !== null) await step(n++, async () => { await opt.最後の手順!(notes.get(デッキ(ケース))); });
+    if (opt.最後の手順 && ケース !== null) await step(n++, async () => { await opt.最後の手順!(notes.get(デッキ(ケース)), page); });
     await expected(async () => {
       expect.soft(アドレスを読む(r.アドレス).識別子, "開いたアドレスのデッキの識別子（控えたアドレスから書き換えたもの）").toBe(ケース === null ? "" : notes.get(デッキ(ケース)));
       await 確かめる(r, 行, page);
@@ -97,7 +98,7 @@ function ファイル経路(ケース: string | null, 確かめる: 確かめ, o
 /** テキストとして受け取る経路（アリーナ形式のテキスト）。識別子が null なら空にする */
 function テキスト経路(種類: "アリーナ" | "日本語", ケース: string | null, 確かめる: (r: 開いた結果, j: ReturnType<typeof JSONとして読む>, 行: string[]) => Promise<void>, opt: 経路の追加 = {}): CaseBody {
   return async ({ page, notes, step, expected }) => {
-    if (opt.前 && ケース !== null) await opt.前(notes.get(デッキ(ケース)));
+    if (opt.前 && ケース !== null) await opt.前(notes.get(デッキ(ケース)), page);
     let 控え!: 送られた要求;
     let r!: 開いた結果;
     let j: ReturnType<typeof JSONとして読む> = null;
@@ -123,7 +124,7 @@ function テキスト経路(種類: "アリーナ" | "日本語", ケース: str
       note(`本文: ${r.本文.slice(0, 500) || "（空）"}`);
       if (typeof j?.list === "string") 行を残す(行, "デッキリストのテキスト");
     });
-    if (opt.最後の手順 && ケース !== null) await step(n++, async () => { await opt.最後の手順!(notes.get(デッキ(ケース))); });
+    if (opt.最後の手順 && ケース !== null) await step(n++, async () => { await opt.最後の手順!(notes.get(デッキ(ケース)), page); });
     await expected(async () => {
       expect.soft(アドレスを読む(r.アドレス).識別子, "開いたアドレスのデッキの識別子（控えたアドレスから書き換えたもの）").toBe(ケース === null ? "" : notes.get(デッキ(ケース)));
       expect.soft(アドレスを読む(r.アドレス).言語の指定, "開いたアドレスの言語の指定（控えたアドレスのまま）").toBe(控え.言語の指定);
@@ -534,3 +535,24 @@ caseTest("IT-F09-07-059", テキスト経路("日本語", "059", async (_r, _j, 
   含む行が無い(行, N("059", "ADOPTEDJP"));
   含む行が無い(行, "-ARENA");
 }));
+
+// 043・044: 書き出しの要求で、デッキIDを鍵にしたキャッシュが作られない（デッキ情報参照のAPIの応答に、一時保存のときだけ入る項目が無い）
+const キャッシュの代わりの注記 = "キャッシュの保存先は直接見ず、正本のシード表のとおり、アドレス欄でデッキ情報参照のAPIを開いて、応答のJSONに「即時保存の指定」の項目（一時保存があるときだけ入る）が無いことで見た";
+const キャッシュが無い = (前: デッキ情報の応答 | null, 後: デッキ情報の応答 | null, id: string) => {
+  expect.soft(前?.即時保存の項目がある, `要求前のデッキ情報参照のAPIの応答（デッキID ${id}）に「即時保存の指定」の項目がある（キャッシュがある）`).toBe(false);
+  expect.soft(後?.即時保存の項目がある, `デッキID ${id} を鍵にしたキャッシュが、要求の後も無い（応答に「即時保存の指定」の項目がある）`).toBe(false);
+};
+{
+  let 前: デッキ情報の応答 | null = null, 後: デッキ情報の応答 | null = null, ID = "";
+  caseTest("IT-F09-07-043", ファイル経路("043", async (r) => { ファイルがある(r); キャッシュが無い(前, 後, ID); }, {
+    前: async (id, page) => { ID = id; 前 = await デッキ情報の応答を読む(page, id); note(`要求前のデッキ情報参照のAPIの応答の項目: ${前.項目.join("、")}（状態 ${前.状態}）。${キャッシュの代わりの注記}`); },
+    最後の手順: async (id, page) => { 後 = await デッキ情報の応答を読む(page, id); note(`要求後のデッキ情報参照のAPIの応答の項目: ${後.項目.join("、")}（状態 ${後.状態}）`); },
+  }));
+}
+{
+  let 前: デッキ情報の応答 | null = null, 後: デッキ情報の応答 | null = null, ID = "";
+  caseTest("IT-F09-07-044", テキスト経路("アリーナ", "044", async (r) => { expect.soft(r.状態, "応答のHTTPステータス").toBe(200); キャッシュが無い(前, 後, ID); }, {
+    前: async (id, page) => { ID = id; 前 = await デッキ情報の応答を読む(page, id); note(`要求前のデッキ情報参照のAPIの応答の項目: ${前.項目.join("、")}（状態 ${前.状態}）。${キャッシュの代わりの注記}`); },
+    最後の手順: async (id, page) => { 後 = await デッキ情報の応答を読む(page, id); note(`要求後のデッキ情報参照のAPIの応答の項目: ${後.項目.join("、")}（状態 ${後.状態}）`); },
+  }));
+}
