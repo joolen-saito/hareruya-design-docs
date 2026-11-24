@@ -14,7 +14,7 @@
 import { Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { 会員の最新の受注ID, 受注の支払方法, 配送方法の支払方法名 } from "../db/f04_02_b";
-import { 表示中の支払方法名 } from "../db/f04_02";
+import { 支払方法の利用条件, 表示中の支払方法名 } from "../db/f04_02";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
@@ -167,3 +167,16 @@ defineSeed("S-F04-02-CBBUNDLEBRANCH-150", 支店("150", "出荷指示", "銀行�
 defineSeed("S-F04-02-CBBUNDLEBRANCH-151", 支店("151", "入金待ち", "クレジットカード決済"));
 defineSeed("S-F04-02-CBBUNDLEBRANCH-152", 支店("152", "発送済み", "郵便振替"));
 defineSeed("S-F04-02-CBBUNDLEBRANCH-153", 支店("153", "発送済み", "クレジットカード決済"));
+
+// 085・138（見直しで追加）。同梱を選ぶと、既存受注の支払方法（銀行振込）に合わせて郵便振替と銀行振込だけが選べる
+defineSeed("S-F04-02-BUNDLE-PAY-085", (c) => 作る(c, { メール: "f0402-085", 商品コード: "F0402-085-PROD", 既存受注: [{ 状態: "注文受領", 支払: "銀行振込", 控え: "" }], 前提支払: ["銀行振込", "郵便振替"], 前提紐付け: 本店ゆうパック同梱 }));
+defineSeed("S-F04-02-CBBUNDLEIN-138", async (c) => {
+  // 郵便振替と銀行振込の利用条件が下限0・上限なしであること（共有の設定。書き換えず、DBの参照で確かめる）
+  for (const n of ["郵便振替", "銀行振込"]) {
+    const rows = 支払方法の利用条件(n);
+    if (!rows.some((r) => (r.下限 === "" || Number(r.下限) === 0) && r.上限 === "")) {
+      throw new Error(`支払方法「${n}」の利用条件が下限0・上限なしでない（${rows.map((r) => `${r.下限 || "なし"}〜${r.上限 || "なし"}`).join("、") || "表示中でない"}）。書き換えていない`);
+    }
+  }
+  await 国内("138", "注文受領", "銀行振込")(c);
+});
