@@ -3,7 +3,9 @@
  *
  * - S-F04-01-SHOPS（共有）: 本店（店舗ID 1）は既存の店舗を使う。
  *   シードでの解釈（試験店舗の使い回し・2026-11-13 依頼者決定。pages/admin/reuse_store.ts）: 支店Aは店舗を作らず、既にある「試験支店」で読み替える。
- *   支店Bは用意しない（本店・支店A・支店Bの3店が要る 001・014・025 は流さない。config/sheet_not_runnable.tsv）。
+ *   本店・支店A・支店Bの3店が要る 001・014・025 は、試験支店（店舗ID 1574）を使わず、支店A=トーナメントセンター 大阪（店舗ID 5）、
+ *   支店B=E2E退避用支店（店舗ID 221）で読み替える（店舗は作らない。2026-11-24。店舗の一覧は lib/store_create_ban.ts）。支店の在庫は、
+ *   決まった印の登録者・承認者（それぞれの支店に所属する承認者）で入庫する。
  *   正本の固定の配送方法ID（940100101〜103）は、ケースの文が使わないので作らない（支店の配送方法は、開発環境の試験支店の作りのまま）。
  *   支店の在庫を入庫・承認するため、本店・試験支店を編集できる試験用の登録者・承認者を作る（決まった印）。
  * - S-F04-01-SETTINGS（共有・≪共有の設定≫）: 送料無料条件（金額・数量）と入荷通知最大数は、ケースの開始時に spec が
@@ -19,6 +21,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { Browser } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN, STATE_DIR } from "../config/env";
+import { query } from "../lib/db";
+import { E2E共用店舗 } from "../lib/store_create_ban";
 import { 会員の店舗のカートID, カートの明細ID, 購入グループID, 商品の商品規格ID, 店舗の在庫ID, 本店の送料無料条件 } from "../db/f04_01";
 import { available as dbAvailable } from "../lib/db";
 import { expectSaved } from "../pages/admin/common";
@@ -38,18 +42,36 @@ import { カートに入れる } from "../pages/front/f04_shopping";
 import { CartPage } from "../pages/front/f04_01_cart";
 import { markedMail, 本会員を作る } from "./f06-member";
 
-// ---- 支店（共有）。支店Aは使い回しの試験支店で読み替える。支店Bは用意しない ----
-const 支店Bは無い = (): never => { throw new Error("支店Bは用意しない（試験店舗の使い回し・2026-11-13 依頼者決定。3店が要るケースは流さない）"); };
-export const 支店のページ = (k: "A" | "B"): string => (k === "A" ? 試験支店.ページ : 支店Bは無い());
-export const 支店の店名 = (k: "A" | "B"): string => (k === "A" ? 試験支店.店名 : 支店Bは無い());
+// ---- 支店（共有）。001・014・025 以外の支店Aは使い回しの試験支店で読み替える ----
+/** 本店・支店A・支店Bの3店が要るケース */
+export const 三店のケース = ["001", "014", "025"];
+export type 支店情報 = { 店舗ID: string; 店名: string; ページ: string };
+let 三店の支店の控え: Record<"A" | "B", 支店情報> | null = null;
+/** 三店のケースの支店A=大阪（店舗ID 5）・支店B=E2E退避用支店（店舗ID 221）。店名・支店URLは開発環境の店舗表で読む */
+export function 三店の支店(k: "A" | "B"): 支店情報 {
+  if (!三店の支店の控え) {
+    if (!dbAvailable) throw new Error("支店の店名・支店URLを読めない（DB を参照できない環境）");
+    const 読む = (id: string): 支店情報 => {
+      const r = query(`select shop_name, html_class_name from dtb_base_info where id = $1::int`, [id])[0];
+      if (!r || !r.shop_name || !r.html_class_name) throw new Error(`店舗ID ${id} の店名・支店URLを店舗表で読めない`);
+      return { 店舗ID: id, 店名: String(r.shop_name), ページ: `/${r.html_class_name}` };
+    };
+    三店の支店の控え = { A: 読む("5"), B: 読む(E2E共用店舗.id) };
+  }
+  return 三店の支店の控え[k];
+}
+const 支店Bは無い = (): never => { throw new Error("支店Bは、本店・支店A・支店Bの3店が要るケース（001・014・025）だけが使う"); };
+export const 支店のページ = (k: "A" | "B", 番号?: string): string => (番号 && 三店のケース.includes(番号) ? 三店の支店(k).ページ : k === "A" ? 試験支店.ページ : 支店Bは無い());
+export const 支店の店名 = (k: "A" | "B", 番号?: string): string => (番号 && 三店のケース.includes(番号) ? 三店の支店(k).店名 : k === "A" ? 試験支店.店名 : 支店Bは無い());
 const 店舗ID = new Map<string, string>([["本店", "1"]]);
-export const 店舗IDの = (店: 店): string => {
+export const 店舗IDの = (店: 店, 番号?: string): string => {
+  if (番号 && 三店のケース.includes(番号) && 店 !== "本店") return 三店の支店(店 === "支店A" ? "A" : "B").店舗ID;
   const id = 店舗ID.get(店);
   if (!id) throw new Error(`${店} の店舗IDをまだ控えていない（S-F04-01-SHOPS）`);
   return id;
 };
 export type 店 = "本店" | "支店A" | "支店B";
-export const 店のページ = (店: 店): string => (店 === "本店" ? "" : 支店のページ(店 === "支店A" ? "A" : "B"));
+export const 店のページ = (店: 店, 番号?: string): string => (店 === "本店" ? "" : 支店のページ(店 === "支店A" ? "A" : "B", 番号));
 
 const PASS = "Passw0rd!F0401";
 // 試験管理者は決まった印で1度だけ作って使い回す（2026-11-11 シードの使い回し）。
@@ -61,12 +83,35 @@ const F0401承認者: Record<"A", 管理者> = {
   A: { 名前: rcFixed("F0401承認者試験支店"), account: { loginId: rcFixed("f0401aprt").toLowerCase(), password: PASS } },
 };
 
+// 三店のケース（001・014・025）用: 本店・大阪・E2E退避用支店を編集できる登録者と、それぞれの支店に所属する承認者（決まった印で1度だけ作って使い回す）
+const F0401登録者三店: 管理者 = { 名前: rcFixed("F0401登録者三店"), account: { loginId: rcFixed("f0401reg3").toLowerCase(), password: PASS } };
+const F0401承認者三店: Record<"A" | "B", 管理者> = {
+  A: { 名前: rcFixed("F0401承認者大阪"), account: { loginId: rcFixed("f0401apr3a").toLowerCase(), password: PASS } },
+  B: { 名前: rcFixed("F0401承認者退避"), account: { loginId: rcFixed("f0401apr3b").toLowerCase(), password: PASS } },
+};
+let 三店の管理者の用意済み = false;
+async function 三店の管理者を用意する(browser: Browser): Promise<void> {
+  if (三店の管理者の用意済み) return;
+  const 本店 = await 本店の店名(browser);
+  const A = 三店の支店("A").店名, B = 三店の支店("B").店名;
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    for (const [a, 所属] of [[F0401登録者三店, 本店], [F0401承認者三店.A, A], [F0401承認者三店.B, B]] as [管理者, string][]) {
+      await ensureMember(page, {
+        名前: a.名前, 所属店舗: 所属, ログインID: a.account.loginId, メールアドレス: `${a.account.loginId}@example.test`,
+        パスワード: a.account.password, 権限: "システム管理者", デフォルト検索表示店舗: 所属, 編集可能店舗: [本店, A, B],
+      });
+    }
+  });
+  三店の管理者の用意済み = true;
+}
+
 defineSeed("S-F04-01-SHOPS", async ({ browser, notes }) => {
   const 本店 = await 本店の店名(browser);
   const id = 試験支店の店舗ID();
   店舗ID.set("支店A", id);
   notes.set("〔店舗ID-F0401-共有A〕", id);
-  notes.set("〔店舗ID-F0401-共有B〕", "（支店Bは用意しない。試験店舗の使い回しで、3店が要るケースは流さない）");
+  notes.set("〔店舗ID-F0401-共有B〕", E2E共用店舗.id);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     for (const [a, 所属] of [[F0401登録者, 本店], [F0401承認者.A, 試験支店.店名]] as [管理者, string][]) {
@@ -198,11 +243,11 @@ function 呼び名を控える(seedId: string, notes: Notes, d: 定め, x: 作�
     else if (種類 === "商品規格ID") v = p?.商品規格ID ?? "";
     else if (種類 === "在庫ID") v = p?.在庫ID ?? "";
     else if (種類 === "カートID") {
-      v = 会員の店舗のカートID(x.会員ID, 店舗IDの(店));
+      v = 会員の店舗のカートID(x.会員ID, 店舗IDの(店, d.番号));
       // 商品を1件も入れていないカートは、行がまだ作られない（ケースの手順・期待結果はこの番号を使わない）
       if (!v && !d.品.some((q) => q.店 === 店 && q.カート > 0)) v = "（商品を入れていないので、カートの行はまだ作られていない）";
     }
-    else if (種類 === "明細ID") v = p ? カートの明細ID(x.会員ID, 店舗IDの(p.店), p.商品規格ID) : "";
+    else if (種類 === "明細ID") v = p ? カートの明細ID(x.会員ID, 店舗IDの(p.店, d.番号), p.商品規格ID) : "";
     if (!v) throw new Error(`${seedId}: 呼び名 ${l} の値を読めない（作っていないか、画面が振っていない）`);
     notes.set(l, v);
   }
@@ -217,14 +262,16 @@ function ケースのシード(seedId: string, d: 定め): void {
     for (const 店 of ["本店", "支店A", "支店B"] as 店[]) {
       const items = d.品.filter((p) => p.店 === 店);
       if (items.length === 0) continue;
-      const 店名 = 店 === "本店" ? await 本店の店名(browser) : 支店の店名(店 === "支店A" ? "A" : "B");
+      const 三店 = 三店のケース.includes(d.番号);
+      if (三店 && 店 !== "本店") await 三店の管理者を用意する(browser);
+      const 店名 = 店 === "本店" ? await 本店の店名(browser) : 支店の店名(店 === "支店A" ? "A" : "B", d.番号);
       const made = await 商品を作って入庫する(browser, seedId, items.map((p) => ({
         商品コード: 商品コードの(d, p.字), 商品名: 商品コードの(d, p.字), 価格: String(p.価格 ?? 1000), 入庫数: p.在庫, 入庫方法: "在庫編集" as const,
         在庫変動理由: "結合テスト用", ...(p.上限 !== undefined ? { CSVの値: { "販売制限数": String(p.上限) } } : {}),
-      })), issue, 店 === "本店" ? {} : { 店舗名: 店名, 登録者: F0401登録者, 承認者: 店 === "支店A" ? F0401承認者.A : 支店Bは無い() });
+      })), issue, 店 === "本店" ? {} : { 店舗名: 店名, 登録者: 三店 ? F0401登録者三店 : F0401登録者, 承認者: 三店 ? F0401承認者三店[店 === "支店A" ? "A" : "B"] : 店 === "支店A" ? F0401承認者.A : 支店Bは無い() });
       items.forEach((p, i) => {
         const 商品規格ID = 商品の商品規格ID(made[i].productId);
-        x.品.set(p.字, { 商品ID: made[i].productId, 商品規格ID, 在庫ID: 店舗の在庫ID(商品規格ID, 店舗IDの(店)), 店, 商品コード: made[i].商品コード });
+        x.品.set(p.字, { 商品ID: made[i].productId, 商品規格ID, 在庫ID: 店舗の在庫ID(商品規格ID, 店舗IDの(店, d.番号)), 店, 商品コード: made[i].商品コード });
       });
     }
     const 入れる = d.品.filter((p) => p.カート > 0);
@@ -246,7 +293,7 @@ function ケースのシード(seedId: string, d: 定め): void {
         await hideDebugToolbar(ctx);
         const page = await ctx.newPage();
         await frontLogin(page, 会員);
-        for (const p of 入れる) await カートに入れる(page, 店のページ(p.店), x.品.get(p.字)!.商品ID, p.カート, `${seedId}: ${p.店}の商品${p.字}をカートへ`);
+        for (const p of 入れる) await カートに入れる(page, 店のページ(p.店, d.番号), x.品.get(p.字)!.商品ID, p.カート, `${seedId}: ${p.店}の商品${p.字}をカートへ`);
       } finally { await ctx.close(); }
     }
     作った.set(d.番号, x);
