@@ -319,6 +319,10 @@ for (const [id, ケース, 件数] of [
   ["S-F09-02-SIZECHG-032", "032", 45], ["S-F09-02-CBPAGEDEF-061", "CB061", 45], ["S-F09-02-CBPAGE40-062", "CB062", 45], ["S-F09-02-CBPAGEOVR40-063", "CB063", 45],
 ] as const) definePlanSeed(id, { ケース, フォーマット: ["FMT"], CSVで作る: true, デッキ: 連番(件数, 2, undefined, { 参加人数: "32", 日前: 30 }) });
 
+// ページ送りの表示（101件・121件。デッキ登録CSVアップロードの1回で作る。「他のデッキは存在しない」は、ケースがこのフォーマットに絞って読み替える）
+definePlanSeed("S-F09-02-PAGERNG-029", { ケース: "029", フォーマット: ["FMT"], CSVで作る: true, リストを公開にする: true, デッキ: 連番(101, 2, undefined, { 参加人数: "32" }) });
+definePlanSeed("S-F09-02-PAGEMID-050", { ケース: "050", フォーマット: ["FMT"], CSVで作る: true, リストを公開にする: true, デッキ: 連番(121, 3, undefined, { 参加人数: "32" }) });
+
 definePlanSeed("S-F09-02-SIZEDATE-034", {
   ケース: "034", フォーマット: ["FMT"],
   デッキ: [{ プレイヤー: "PA", 大会: "TA", 日前: 30 }, { プレイヤー: "PB", 大会: "TB", 日前: 400 }],
