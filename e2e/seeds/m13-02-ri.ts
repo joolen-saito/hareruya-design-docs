@@ -12,6 +12,7 @@
  * - CBEVENT-090・091: 店舗A・M13-02 の試験管理者は seeds/m13-02.ts の共有シード。申込の会員は会員登録済みの試験会員（seeds/members.ts）。
  */
 import { Browser } from "@playwright/test";
+import path from "node:path";
 import { SETUP_ADMIN } from "../config/env";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
@@ -23,6 +24,7 @@ import { EntryNewPage } from "../pages/admin/m13_12_entry_new";
 import { カードを用意する, 大会デッキを登録する } from "../pages/admin/m13_08_deck_display";
 import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule, ScheduleInput } from "../pages/admin/schedule";
+import { BannerImagePage, 準備のアップロード } from "../pages/admin/m13_15_banner_image";
 import { 印店名 } from "../pages/admin/m13_marked_shop";
 import { 店舗IDで選ぶ, 表の店舗 } from "../pages/admin/store_pick";
 import { 本会員を作る } from "./f06-member";
@@ -176,3 +178,20 @@ defineSeed("S-M13-02-QK-EVENT-085", { needs: ["S-M13-02-QK-ADM"] }, async ({ bro
 });
 /** 085 の日程ID（2030-10-18・2030-10-19 の順。シード表は控えないので、画面が振った番号をシードの中で持つ） */
 export const 日程085: string[] = [];
+
+// ---- 084: QK連携店舗の編集前イベント（日程1件・バナーURLは空）と、同じ店舗にアップロードした画像 ----
+export const QK編集前大会 = (): string => rc("QK編集前大会-1302-001");
+export const QK編集後大会 = (): string => rc("QK編集後大会-1302-001");
+defineSeed("S-M13-02-QK-EVENT-084", { needs: ["S-M13-02-QK-ADM"] }, async ({ browser, notes, seed }) => {
+  await withAdminSession(browser, QK1302_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const id = await registerEvent(page, {
+      イベント名日: QK編集前大会(), イベント名英: rc("QK Before 1302-001"), 店舗: QK連携店舗, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "500",
+    });
+    notes.set("〔イベントID-M1302-QK001〕", id);
+    notes.set("〔日程ID-M1302-QK001〕", await registerSchedule(page, id, { 開始時間: "2030-10-18 10:00", 受付あり: false, デッキ登録あり: false }));
+    const url = await 準備のアップロード(new BannerImagePage(page), QK連携店舗, path.join(__dirname, "..", "fixtures", "m13-15", "valid.png"));
+    notes.set("〔画像URL-M1302-QK001〕", url);
+  });
+  reportSeedIssue(seed.シードID, "イベント名には実行の印を付けた。画像「QK-1302-001.png」は名前を決めて置けないので、QK連携店舗（店舗ID 4・札幌店）に既存の入力ファイル valid.png を画面からアップロードし、増えた画像のURLを控えた（名前は画面が採番する）");
+});

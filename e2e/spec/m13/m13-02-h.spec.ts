@@ -13,7 +13,8 @@ import { デッキ表示を開く, デッキ表示を読む } from "../../pages/
 import { EntryEditPage, 申込一覧の行から開く } from "../../pages/admin/m13_10_entry_edit";
 import { EntrySearchPage } from "../../pages/admin/m13_11_entry_search";
 import { M1302_ADMIN } from "../../seeds/m13-02";
-import { M1302_RI_ADMIN, M1302RI名, M1302連携店舗, QK日程削除大会, 日程085 } from "../../seeds/m13-02-ri";
+import { M1302_RI_ADMIN, M1302RI名, M1302連携店舗, QK日程削除大会, QK編集後大会, QK編集前大会, 日程085 } from "../../seeds/m13-02-ri";
+import { EventDetailPage } from "../../pages/front/f07_03_event_detail";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
 import { EventSearchPage } from "../../pages/front/f07_02_event_search";
 
@@ -203,3 +204,37 @@ function クレカのイベントの更新(n: "CB090" | "CB091") {
 }
 caseTest("IT-M13-02-090", クレカのイベントの更新("CB090"));
 caseTest("IT-M13-02-091", クレカのイベントの更新("CB091"));
+
+// 084: QK連携店舗のイベントの編集が、公開側の大会詳細画面に反映される
+caseTest("IT-M13-02-084", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔イベントID-M1302-QK001〕"), 日程 = notes.get("〔日程ID-M1302-QK001〕"), 画像 = notes.get("〔画像URL-M1302-QK001〕");
+  const d = new EventDetailPage(page);
+  type 表示 = { 名: string; バナー: number; バナーの元: string; 札: string[]; 基本: string };
+  const 読む = async (): Promise<表示> => ({
+    名: (await d.イベント名.innerText()).trim(), バナー: await d.バナー画像.count(), バナーの元: (await d.バナー画像.first().getAttribute("src").catch(() => null)) ?? "",
+    札: await d.参加対象者層の札(), 基本: Object.values(await d.基本情報()).join(" "),
+  });
+  let 前!: 表示, 後!: 表示;
+  let form!: EventForm;
+  await step(1, async () => { await d.開く(日程); 前 = await 読む(); });
+  await step(2, async () => { await loginAdmin(page, QK1302_ADMIN); });
+  await step(3, async () => { form = await openEventEdit(page, id); });
+  await step(4, async () => {
+    await form.fill({ イベント名日: QK編集後大会(), バナーURL日: 画像, フォーマット: ["モダン"], ルール適用度: "カジュアル対戦" });
+    送られた(await form.送信して待つ(form.更新ボタン));
+  });
+  await step(5, async () => { await d.開く(日程); 後 = await 読む(); });
+  await expected(async () => {
+    expect.soft(前.バナー, "手順1の大会詳細画面のバナー画像の数（表示されない）").toBe(0);
+    expect.soft(前.名, "手順1のイベント名").toContain(QK編集前大会());
+    expect.soft(前.札.join(" "), "手順1のルール適用度").toContain("初心者歓迎");
+    expect.soft(前.基本, "手順1のフォーマット（スタンダード）").toContain("スタンダード");
+    expect.soft(後.バナー, "手順5の大会詳細画面のバナー画像の数").toBeGreaterThan(0);
+    expect.soft(後.バナーの元, "手順5のバナー画像の元（手順4で入れた画像のURL）").toContain(画像.split("/").pop() ?? 画像);
+    expect.soft(後.名, "手順5のイベント名").toContain(QK編集後大会());
+    expect.soft(後.札.join(" "), "手順5のルール適用度").toContain("カジュアル対戦");
+    expect.soft(後.基本, "手順5のフォーマット（モダン）").toContain("モダン");
+    expect.soft(後.基本, "手順5のフォーマットにスタンダードは表示されない").not.toContain("スタンダード");
+  });
+  note("画像「QK-1302-001.png」は名前を決めて置けないので、QK連携店舗に画面から画像をアップロードして画面が採番した名前のURLを使った。イベント名には実行の印が付く");
+});
