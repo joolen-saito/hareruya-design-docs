@@ -46,3 +46,35 @@ export function 表示中の支払方法名(): string[] {
 export function 受注の備考(受注ID: string): string {
   return query(`select coalesce(message,'') as m from dtb_order where id = $1`, [受注ID])[0]?.m ?? "";
 }
+
+/** 受注（注文者）の住所3 */
+export function 受注の注文者住所3(受注ID: string): string {
+  return query(`select coalesce(addr03,'') as a from dtb_order where id = $1`, [受注ID])[0]?.a ?? "";
+}
+/** 受注の1件目の配送先に保存されている配送方法の名称 */
+export function 受注の配送方法名(受注ID: string): string {
+  return query(`select coalesce(shipping_delivery_name,'') as n from dtb_shipping where order_id = $1 order by id limit 1`, [受注ID])[0]?.n ?? "";
+}
+/** 受注に保存された支払方法名・手数料・送料・使用ポイント・合計・配送先の郵便番号 */
+export function 受注の保存金額(受注ID: string): { 支払方法: string; 手数料: string; 送料: string; 使用ポイント: string; 合計: string; 郵便番号: string } {
+  const r = query(
+    `select coalesce(o.payment_method,'') as pm, o.charge as ch, o.delivery_fee_total as df, coalesce(o.spended_points,0) as up, o.payment_total as pt,
+            coalesce((select postal_code from dtb_shipping where order_id = o.id order by id limit 1),'') as pc
+       from dtb_order o where o.id = $1`, [受注ID])[0];
+  return { 支払方法: r?.pm ?? "", 手数料: r?.ch ?? "", 送料: r?.df ?? "", 使用ポイント: r?.up ?? "", 合計: r?.pt ?? "", 郵便番号: r?.pc ?? "" };
+}
+/** 会員のカートに、商品コードの商品が入っている明細の数（本店・支店を問わない） */
+export function カートの商品の数(会員ID: string, 商品コード: string): number {
+  return Number(query(
+    `select count(*) as n from dtb_cart_item ci join dtb_cart c on c.id = ci.cart_id join dtb_product_class pc on pc.id = ci.product_class_id
+      where c.customer_id = $1 and pc.product_code = $2`, [会員ID, 商品コード])[0]?.n ?? "0");
+}
+/** 会員の保有ポイント */
+export function 会員の保有ポイント(会員ID: string): number {
+  return Number(query(`select point::text as p from dtb_player where customer_id = $1::int and deleted_at is null order by id desc limit 1`, [会員ID])[0]?.p ?? "0");
+}
+/** 表示中の支払方法の利用条件（下限・上限。空は設定なし）と手数料。名称が同じものは全部 */
+export function 支払方法の利用条件(名称: string): { 下限: string; 上限: string; 手数料: string }[] {
+  return query(`select coalesce(rule_min::text,'') as lo, coalesce(rule_max::text,'') as hi, charge as c from dtb_payment where payment_method = $1 and visible = true order by id`, [名称])
+    .map((r) => ({ 下限: r.lo ?? "", 上限: r.hi ?? "", 手数料: r.c ?? "" }));
+}
