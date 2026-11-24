@@ -74,6 +74,10 @@ export const スリーブ016名 = (): string => rc("戻しスリーブM0708-CB01
 一件("S-M07-08-BASIC-008", "戻しCSV基本試験-008", sup("M0708-INVALID-BASE-008", "M0708-INVALID-BASE-008", "50", "S01"), "1", ["入庫待ち"], "〔買取番号-M0708-008〕");
 一件("S-M07-08-CBSUPPLY-016", "戻しリスト組合せ試験-M0708-CB016", sup("M0708-CB016-A", "戻しスリーブM0708-CB016", "50", "S01", "30"), "3", ["入庫待ち", "入庫済み"], "〔買取番号-M0708-CB016〕", "3", true);
 
+// 014: サプライ品の商品名に、略称・言語・状態・色・レアリティの表記を含める（「戻しスリーブM0708-014[DOM]【JP/NM】金R」。印は表記の前の部分に付ける）
+export const スリーブ014名 = (): string => `${rc("戻しスリーブM0708-014")}[DOM]【JP/NM】金R`;
+一件("S-M07-08-DP-SUPNAME-014", "戻しCSV基本試験-014", { コード: rc("M0708-SUP-014"), 名前: スリーブ014名(), 基準価格: "50", 棚: "S01", 買取価格: "1" }, "3", ["入庫待ち"], "〔買取番号-M0708-014〕", "3", true);
+
 /** 2件の買取（A・B）を作る */
 function 二件(seedId: string, 注文者: string, a: サプライ, b: サプライ, 状況A: string[], 状況B: string[], la: string, lb: string, needsConfig = false): void {
   defineSeed(seedId, { needs: needsConfig ? [...NEEDS, "S-M07-08-CONFIG"] : NEEDS }, async ({ browser, notes }) => {
