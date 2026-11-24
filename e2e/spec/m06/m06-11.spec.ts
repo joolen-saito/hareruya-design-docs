@@ -7,11 +7,12 @@
  *   「支店A」の閾値 2000/7000/12000 は、同じ閾値の試験用の支店Aで確かめる。商品仕訳の見出し・順は同じ文で確かめる。
  * - 買取番号は買取一覧の「査定ID」の欄の値（控えた番号）。商品名・略称タグ・色順の名称は実行の印つき。
  * 実装していないケース（理由は報告）:
- * - 002・003・015・023: サプライ品を使う。サプライ品の作成はグッズ商品CSV登録しか無く、カテゴリIDの不具合（ECCUBE_HARERUYA-3966）に当たる。
+ * - 002・003・015・023: サプライ品を含む。グッズ商品CSV登録の部品で作って実装した（2026-11-24）。
  * - 004・029: 棚番号の並びは本店（店舗ID 1）限定で、試験用の店舗では確かめられない。029は本店の共有の閾値にも依る。
  */
 import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
+import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
 import { 査定申込日時を入れる } from "../../pages/admin/m06_11_setup";
@@ -75,6 +76,7 @@ async function 手順1から5(ctx: CaseCtx, o: 開始, 検索: "買取番号" | 
 
 const 位置 = (p: PDF, 名: string): number => p.行.findIndex((r) => r.商品名.trim() === 品名(名));
 const 行 = (p: PDF, 名: string): PDFの行 | undefined => p.行[位置(p, 名)];
+const 数字 = (x: string) => x.replace(/[^\d]/g, "");
 const q = (名: string) => `「${名}」`;
 
 /** 名の順に上から出ているか */
@@ -197,3 +199,41 @@ caseTest("IT-M06-11-050", CB型("050", "main", 12000, "レアリティMの A が
 caseTest("IT-M06-11-051", CB型("051", "main", 12000, "色順マスターで先の色順の A が B より先"));
 caseTest("IT-M06-11-052", CB型("052", "main", 12000, "コレクター番号ソートの略称タグで、コレクター番号の小さい A が B より先"));
 caseTest("IT-M06-11-053", CB型("053", "main", 12000, "アルファベットソートの略称タグで、英語カード名の先の A が B より先"));
+
+// ---- サプライ品を含む買取 ----
+const サプライ見出し = "（サプライ）";
+
+function 閾値の区分のケース(n: string, k: 店, 名と価格: [string, number][], サプライ名: string) {
+  return async (ctx: CaseCtx) => {
+    const p = await 手順1から5(ctx, { 対象: [ctx.notes.get(L(n))] }, "買取番号");
+    await ctx.expected(async () => {
+      note(`${閾値の文(k)}。サプライ品は、グッズ商品CSV登録で作った印つきの名称の商品`);
+      for (const [名, 価格] of 名と価格) {
+        expect.soft(行(p, 名)?.仕訳 ?? "（行が無い）", `「${名}」の商品仕訳（基準価格${f(価格)}円の見出し「${見出し(k, 価格)}」）`).toContain(見出し(k, 価格));
+      }
+      expect.soft(行(p, サプライ名)?.仕訳 ?? "（行が無い）", `サプライ品「${サプライ名}」の商品仕訳（見出し「${サプライ見出し}」）`).toContain(サプライ見出し);
+      const o = 順(p, [...名と価格.map(([名]) => 名), サプライ名]);
+      expect.soft(o.ok, o.項目).toBe(true);
+    });
+  };
+}
+caseTest("IT-M06-11-002", 閾値の区分のケース("002", "main", [["M-0900", 900], ["M-1000", 1000], ["M-5000", 5000], ["M-10000", 10000]], "M-SUPPLY"));
+caseTest("IT-M06-11-003", 閾値の区分のケース("003", "branch", [["B-1900", 1900], ["B-2000", 2000], ["B-7000", 7000], ["B-12000", 12000]], "B-SUPPLY"));
+
+caseTest("IT-M06-11-015", async (ctx) => {
+  const p = await 手順1から5(ctx, { 対象: [ctx.notes.get(L("015"))] }, "買取番号");
+  await ctx.expected(async () => {
+    note(`${閾値の文("main")}。色「金」・レアリティRは共有のマスタに足さず、既存の色「白」・レアリティCのカードを使った（価格欄と商品仕訳だけを確かめる）。セール中価格は商品の販売価格に入れた`);
+    expect.soft(数字(行(p, "FIELD-CARD-015")?.価格 ?? "（行が無い）"), "「FIELD-CARD-015」の価格欄（基準価格6000円）").toBe("6000");
+    expect.soft(行(p, "FIELD-CARD-015")?.仕訳 ?? "（行が無い）", "「FIELD-CARD-015」の商品仕訳（基準価格6000円の見出し）").toContain(見出し("main", 6000));
+  });
+});
+
+caseTest("IT-M06-11-023", async (ctx) => {
+  const p = await 手順1から5(ctx, { 対象: [ctx.notes.get(L("023"))] }, "買取番号");
+  await ctx.expected(async () => {
+    note("略称タグは、共有の略称タグに足さず、印つきの名称の略称タグを商品に付けた。略称欄は印つきの名称で比べた");
+    expect.soft(行(p, "M0611-023-CARD")?.略称 ?? "（行が無い）", "「M0611-023-CARD」の略称欄").toBe(rc("M0611-023-TAG"));
+    expect.soft(行(p, "M0611-023-SUPPLY")?.略称 ?? "（行が無い）", "「M0611-023-SUPPLY」の略称欄（空）").toBe("");
+  });
+});
