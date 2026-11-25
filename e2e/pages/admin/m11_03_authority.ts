@@ -37,3 +37,48 @@ export async function 管理画面のパスを開く(page: Page, パス: string)
     ログイン画面か: (await page.locator("#login_id").count()) > 0 && (await page.locator("#password").count()) > 0,
   };
 }
+
+export type 会員詳細の結果 = { 応答: number; パス: string; ログイン画面か: boolean; 詳細画面か: boolean };
+
+/** 会員詳細画面（会員編集画面）をアドレス欄から直接開く */
+export async function 会員詳細を開く(page: Page, 会員ID: string): Promise<会員詳細の結果> {
+  const res = await page.goto(adminUrl(`/customer/${会員ID}/edit`), { timeout: 60_000 });
+  await page.waitForLoadState("load");
+  return {
+    応答: res?.status() ?? 0,
+    パス: new URL(page.url()).pathname,
+    ログイン画面か: (await page.locator("#login_id").count()) > 0 && (await page.locator("#password").count()) > 0,
+    詳細画面か: (await page.locator("#customer_form").count()) > 0,
+  };
+}
+
+export type 身分証画像の欄 = { 枠の数: number; 画像の数: number; 閲覧不可の数: number; 登録データなしの数: number; 画像のURL: string[] };
+
+/** 会員詳細画面の「オンライン本人確認」のポップアップを開き、身分証画像の欄（顔・オモテ・ウラ・斜め）を読む */
+export async function 身分証画像の欄を読む(page: Page): Promise<身分証画像の欄> {
+  await page.locator('a[data-bs-target="#online_identification_detail"]').click({ timeout: 30_000 });
+  const pop = page.locator("#online_identification_detail");
+  await pop.waitFor({ state: "visible", timeout: 30_000 });
+  await page.waitForTimeout(3_000);
+  const imgs = pop.locator("img.expand-image");
+  const text = (await pop.textContent()) ?? "";
+  return {
+    枠の数: 4,
+    画像の数: await imgs.count(),
+    閲覧不可の数: (text.match(/閲覧不可/g) ?? []).length,
+    登録データなしの数: (text.match(/登録データなし/g) ?? []).length,
+    画像のURL: await imgs.evaluateAll((els) => els.map((e) => (e as HTMLImageElement).getAttribute("src") ?? "")),
+  };
+}
+
+/** 身分証画像のアドレス（記録したもの）を直接開き、応答の状態を読む */
+export async function 身分証画像のURLを開く(page: Page, src: string): Promise<{ 応答: number; 種別: string }> {
+  const res = await page.goto(new URL(src, page.url()).toString(), { timeout: 60_000 });
+  return { 応答: res?.status() ?? 0, 種別: res?.headers()["content-type"] ?? "" };
+}
+
+/** 管理画面からログアウトする（ログアウトのアドレスを開く） */
+export async function 管理画面からログアウトする(page: Page): Promise<void> {
+  await page.goto(adminUrl("/logout"), { timeout: 60_000 });
+  await page.waitForLoadState("load");
+}

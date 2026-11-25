@@ -25,6 +25,10 @@ import { ensureMember } from "../pages/admin/member";
 import { 試験支店 } from "../pages/admin/reuse_store";
 import { 権限に拒否URLを足す } from "../db/m11_03";
 import { markedMail, 本会員を作る } from "./f06-member";
+import { BASE_URL } from "../config/env";
+import { hideDebugToolbar } from "../lib/session";
+import { frontLogin } from "../pages/admin/m04_19_order_shortage";
+import { IdentificationPage, スマホ端末, テスト用カメラを用意する, 全撮影枠 } from "../pages/front/f06_13_identification";
 
 export const M1103_036 = { 前半: "m1103-036-member", パスワード: "Pw-M1103-036!" };
 export const M1103_036のメール = (): string => markedMail(M1103_036.前半);
@@ -55,7 +59,7 @@ function 試験権限を定める(seedId: string, d: 試験権限の定め): voi
       page.setDefaultTimeout(120_000);
       const id = await ensureAuthorityMasterRow(page, 権限名);
       reportSeedIssue(seedId, `権限「${d.権限名}」は、実行の印を付けた「${権限名}」で権限のマスターに足した（正本の権限グループID は画面が振った番号 ${id} に読み替え）。拒否URLは ${d.拒否URL.join("、")} だけを DB で足した（E2E が作った権限だけ。既存の権限・拒否URLには触れない）`);
-      権限に拒否URLを足す(権限名, d.拒否URL);
+      if (d.拒否URL.length > 0) 権限に拒否URLを足す(権限名, d.拒否URL);
       const メンバーID = await ensureMember(page, {
         名前: `${d.名前}-${RUN_MARK}`, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
         パスワード: account.password, 権限: 権限名, デフォルト検索表示店舗: 試験支店.店名, 編集可能店舗: [試験支店.店名],
@@ -66,6 +70,86 @@ function 試験権限を定める(seedId: string, d: 試験権限の定め): voi
     await withAdminSession(browser, account, async () => undefined); // 作ったメンバーでログインできること
     accounts.set(seedId, account);
   });
+}
+
+// ---- 身分証画像のシード（017・018・019）----
+// 正本は会員・選手情報・身分証画像・権限グループ・拒否設定・メンバーを固定の番号で DB に足し、画像を保存先へ置く。
+// ここでは同じ状態を画面で作る（番号は画面が振った番号に読み替え）: 会員はフロントの会員登録、身分証画像はフロントのオンライン本人確認の申請
+// （撮影4枠・保存先へ画像が置かれる）、権限グループとメンバーは管理画面。拒否設定「身分証閲覧不可権限」だけは
+// 画面で指定できないため、E2E が作った権限にだけ DB で足す（seeds 上の 試験権限を定める と同じ）。
+
+/** シードID → 会員（身分証画像を申請した会員）の管理画面の会員ID */
+const 身分証会員 = new Map<string, string>();
+export function M1103の身分証会員ID(seedId: string): string {
+  const id = 身分証会員.get(seedId);
+  if (!id) throw new Error(`${seedId} のシードがまだ作られていない（会員IDが無い）`);
+  return id;
+}
+
+async function 身分証画像つきの会員を作る(browser: import("@playwright/test").Browser, seedId: string, 番号: string): Promise<void> {
+  const 前半 = `m1103-${番号}-idm`;
+  const パスワード = `Pw-M1103-${番号}-idm!`;
+  const 会員ID = await 本会員を作る(browser, { 姓: "結合", 名: `身分証${番号}`, セイ: "ケツゴウ", メイ: "ミブンショウ", 前半, パスワード });
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true, ...スマホ端末 });
+  try {
+    await hideDebugToolbar(context);
+    await テスト用カメラを用意する(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    page.setDefaultNavigationTimeout(120_000);
+    await frontLogin(page, { メール: markedMail(前半), パスワード });
+    const p = new IdentificationPage(page);
+    await p.開く();
+    await p.種類を選ぶ("自動車運転免許証");
+    await p.撮影画面へ();
+    for (const 枠 of 全撮影枠) await p.撮影する(枠);
+    await p.同意する();
+    await p.確定を押す();
+    if (!(await p.申請完了画面か())) throw new Error(`${seedId}: 会員の身分証画像の申請が完了の画面にならない`);
+  } finally { await context.close(); }
+  reportSeedIssue(seedId, `正本の固定の番号（会員ID・選手情報ID・身分証画像ID・メンバーID・権限グループID・拒否設定ID）は、画面が振った番号に読み替えた。身分証画像は、フロントのオンライン本人確認でテスト用カメラの絵を申請して保存先へ置いた（画像識別子は画面が振った名前）。会員は ${会員ID}`);
+  身分証会員.set(seedId, 会員ID);
+}
+
+/** 権限グループ・メンバー（拒否設定が空なら権限グループは画面で作るだけ） */
+async function 身分証用の管理者を作る(browser: import("@playwright/test").Browser, seedId: string, d: 試験権限の定め, 番号: string): Promise<void> {
+  const 権限名 = `${d.権限名}-${RUN_MARK}`;
+  const account: Account = { loginId: `${d.ログインID}-${RUN_MARK}`.toLowerCase(), password: d.パスワード };
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    const id = await ensureAuthorityMasterRow(page, 権限名);
+    reportSeedIssue(seedId, `権限「${d.権限名}」は、実行の印を付けた「${権限名}」で権限のマスターに足した（権限グループID は画面が振った番号 ${id}）。` +
+      (d.拒否URL.length > 0 ? `拒否設定は ${d.拒否URL.join("、")} だけを DB で足した（E2E が作った権限だけ）` : "拒否設定は持たない（会員詳細画面と身分証画像を許可）"));
+    if (d.拒否URL.length > 0) 権限に拒否URLを足す(権限名, d.拒否URL);
+    await ensureMember(page, {
+      名前: `${d.名前}-${RUN_MARK}`, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
+      パスワード: account.password, 権限: 権限名, デフォルト検索表示店舗: 試験支店.店名, 編集可能店舗: [試験支店.店名],
+    });
+  });
+  await withAdminSession(browser, account, async () => undefined);
+  accounts.set(`${seedId}#${番号}`, account);
+}
+
+const 身分証制限 = (n: string): 試験権限の定め => ({ 控え: "", 権限名: `身分証制限権限-${n}`, 名前: `身分証制限メンバー${n}`, ログインID: `id_restricted-${n}`, パスワード: `Passw0rd-${n}!M1103R-${n}`, 拒否URL: ["身分証閲覧不可権限"] });
+const 身分証許可 = (n: string): 試験権限の定め => ({ 控え: "", 権限名: `身分証許可権限-${n}`, 名前: `身分証許可メンバー${n}`, ログインID: `id_allowed-${n}`, パスワード: `Passw0rd-${n}!M1103A-${n}`, 拒否URL: [] });
+
+defineSeed("S-M11-03-ID-IMAGE-017", async ({ browser, seed }) => {
+  await 身分証画像つきの会員を作る(browser, seed.シードID, "017");
+  await 身分証用の管理者を作る(browser, seed.シードID, 身分証制限("017"), "R");
+});
+defineSeed("S-M11-03-ID-IMAGE-018", async ({ browser, seed }) => {
+  await 身分証画像つきの会員を作る(browser, seed.シードID, "018");
+  await 身分証用の管理者を作る(browser, seed.シードID, 身分証制限("018"), "R");
+});
+defineSeed("S-M11-03-ID-IMAGE-019", async ({ browser, seed }) => {
+  await 身分証画像つきの会員を作る(browser, seed.シードID, "019");
+  await 身分証用の管理者を作る(browser, seed.シードID, 身分証許可("019"), "A");
+  await 身分証用の管理者を作る(browser, seed.シードID, 身分証制限("019"), "R");
+});
+
+/** 身分証画像のシードの管理者（番号 "R"=制限側・"A"=許可側） */
+export function M1103の身分証管理者(seedId: string, 側: "R" | "A"): Account {
+  return M1103のアカウント(`${seedId}#${側}`);
 }
 
 試験権限を定める("S-M11-03-DPNAV-041", { 控え: "〔メンバーID-M1103-041〕", 権限名: "左ナビ混在確認権限M1103-041", 名前: "左ナビ混在確認メンバー041", ログインID: "m1103_nav-041", パスワード: "Passw0rd-M1103041", 拒否URL: ["/product"] });
