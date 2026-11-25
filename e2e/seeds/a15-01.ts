@@ -43,6 +43,8 @@ export type 会員の定め = {
    * （シード表が会員IDだけを控えると書くシード。例 A15-01 の 005・021。009 は会員IDが 009A、選手IDが 009）
    */
   選手の呼び名?: string | false;
+  /** true なら会員ID・選手IDを notes に控えない（シード表が呼び名を定めない会員。例 A15-09 の 010。番号はケースが DB で読む） */
+  呼び名を控えない?: boolean;
 };
 
 /** 会員を登録し（本会員にする）、会員ID（・選手ID・デッキユーザーID）を控える。返り値は会員ID（A15-02 も使う） */
@@ -55,6 +57,7 @@ export async function 会員を作る({ browser, seed, notes }: SeedCtx, d: 会�
   if (d.選手 && !m.選手ID) throw new Error(`${seed.シードID}: 会員 ${メール} の選手が DB に無い（MTG Companion登録名を入れて登録した）`);
   if (!d.選手 && m.選手ID) throw new Error(`${seed.シードID}: 会員 ${メール} に選手ができた（シード表は選手が無い会員）`);
   const k = d.機能 ?? "A1501";
+  if (d.呼び名を控えない) return m.会員ID;
   notes.set(`〔${d.会員IDの名 ?? "会員ID"}-${k}-${d.呼び名}〕`, m.会員ID);
   if (d.選手 && d.選手の呼び名 !== false) {
     const n = d.選手の呼び名 ?? d.呼び名;
