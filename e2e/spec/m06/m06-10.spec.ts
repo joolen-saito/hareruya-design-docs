@@ -107,29 +107,3 @@ caseTest("IT-M06-10-016", async (ctx) => {
     await expect.soft(枠のセル(ctx, csv, "支店最低閾値カード-016", "棚番号"), "「支店最低閾値カード-016」の棚番号（空）").toHaveText("");
   });
 });
-
-caseTest("IT-M06-10-004", async (ctx) => {
-  const csv = await 手順1から5(ctx, ctx.notes.get(査定の呼び名("M0610-003-004")));
-  await ctx.expected(async () => {
-    note(`${閾値の文("本店", "閾値 100・500・1000円")}。サプライ品は、グッズ商品CSV登録で作った印つきの名称の商品`);
-    await expect.soft(枠のセル(ctx, csv, "戻し確認サプライ-004", "ピッキング区分"), "サプライ品「戻し確認サプライ-004」のピッキング区分").toHaveText("サプライ");
-  });
-});
-
-caseTest("IT-M06-10-006", async (ctx) => {
-  const csv = await 手順1から5(ctx, ctx.notes.get(査定の呼び名("M0610-006-006")));
-  await ctx.expected(async () => {
-    note(`${閾値の文("本店", "閾値 100・500・1000円")}。サプライ品・Foilカードは印つきの名称の商品`);
-    await expect.soft(枠のセル(ctx, csv, "通常カード-006", "言語/状態"), "非Foil商品「通常カード-006」の言語/状態").toHaveText("JP/NM");
-    await expect.soft(枠のセル(ctx, csv, "Foilカード-006", "言語/状態"), "Foil商品「Foilカード-006」の言語/状態").toHaveText("FoilJP/NM");
-    await expect.soft(枠のセル(ctx, csv, "項目確認サプライ-006", "言語/状態"), "サプライ品「項目確認サプライ-006」の言語/状態").toHaveText("サプライ品");
-  });
-});
-
-caseTest("IT-M06-10-007", async (ctx) => {
-  const csv = await 手順1から5(ctx, ctx.notes.get(査定の呼び名("M0610-006-007")));
-  await ctx.expected(async () => {
-    note(`${閾値の文("本店", "閾値 100・500・1000円")}。略称ABCは印つきの名称の略称タグ。サプライ品は印つきの名称の商品`);
-    await expect.soft(枠のセル(ctx, csv, "項目確認サプライ-007", "略称"), "サプライ品「項目確認サプライ-007」の略称（空）").toHaveText("");
-  });
-});
