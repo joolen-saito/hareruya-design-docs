@@ -9,6 +9,7 @@
  * 書かないケース: 015（外部・作れない前提）、030・034・045・048・049（アーキタイプの画像・登録日時の違うカード画像が要る）。
  */
 import { test } from "@playwright/test";
+import { 会員を読む, 選手を削除済みにする } from "../../db/a15_01";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import {
   デッキの内容を読む, プレイヤーのデッキ, 公開区分の番号, 区分別に読む, 区分別の文字列, 明細の件数, カードの番号,
@@ -290,6 +291,27 @@ caseTest("IT-A15-18-014", async (ctx) => {
   });
   await ctx.step(2, async () => {
     r = await 更新する(ctx, token, id, { フォーマット: 型B(ctx), カードリスト: ["1 結合試験カードA"], デッキ名: "署名不正更新", 公開区分: 公開() }, "署名不正更新");
+  });
+  await ctx.step(3, async () => { note(要点(r)); });
+  await ctx.expected(async () => {
+    expect.soft(r.ステータス, "HTTP ステータス").toBe(401);
+    expect.soft(r.json !== null && "code" in r.json, "応答に処理結果コードが含まれる").toBe(true);
+    expect.soft(r.json?.message, "処理結果メッセージ").toBe("Access Token is incorrect");
+  });
+});
+
+caseTest("IT-A15-18-015", async (ctx) => {
+  let token = ""; let r!: 応答;
+  const id = 対象(ctx, "015");
+  await ctx.step(1, async () => { note(開発者ツールの代わり); });
+  await ctx.step(2, async () => {
+    token = await トークンを受け取る(ctx, "015");
+    const 定め = 会員の定め["015"];
+    const m = 会員を読む(定め.メール);
+    if (!m?.選手ID) throw new Error(`試験会員 ${定め.メール} の選手が見つからない`);
+    選手を削除済みにする("A15-18 015: プレイヤーが存在しない顧客", m.選手ID, 定め.メール);
+    supplement("「対応するプレイヤーが未登録」は、E2E が作った試験会員でログインしてトークンを受け取ったあと、その会員の選手だけを削除済みにして作った（lib/db_write.ts・E2E の試験会員の選手だけ）。更新の対象デッキは、別の試験会員（共有A）のデッキを使った");
+    r = await 更新する(ctx, token, id, { フォーマット: 型B(ctx), カードリスト: ["1 結合試験カードA"], デッキ名: "プレイヤー不在更新", 公開区分: 公開() }, "プレイヤー不在更新");
   });
   await ctx.step(3, async () => { note(要点(r)); });
   await ctx.expected(async () => {
