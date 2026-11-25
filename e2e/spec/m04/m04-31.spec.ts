@@ -23,7 +23,8 @@ import {
   headings, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, PlanRow, pressReflectExecute, topMessages,
 } from "../../pages/admin/m04_31_inventory_plan";
 import {
-  M0431_ADMIN, M0431_NOEDIT, PREFIX025, 棚卸名255, 棚卸名, 表示名, RC160, RC160_PLAN, RC161, RC161_PLAN, RC162, RC162_PLAN, RcPlan,
+  CasePlan, M0431_ADMIN, M0431_NOEDIT, PLAN063, PLAN130, PLAN131, PLAN136, PREFIX025, 棚卸名255, 棚卸名, 表示名,
+  RC160, RC160_PLAN, RC161, RC161_PLAN, RC162, RC162_PLAN, RcPlan,
 } from "../../seeds/m04-31";
 import { mainShopName } from "../../seeds/m04-02";
 
@@ -423,6 +424,137 @@ caseTest("IT-M04-31-162", async ({ page, step, expected, notes }) => {
   await expected(async () => {
     expect.soft(before, "手順2（在庫反映前）の在庫数は10").toBe(10);
     expect.soft(after, "手順7（在庫反映後）の在庫数は13").toBe(13);
+  });
+});
+
+// ---- 063・130・131・136: 棚卸計画をシードで作っておき、一覧から開いて操作する ----
+
+const CREATED_DATE_NOTE = "シード表の棚卸計画の作成日（2026/10/10）は、画面で指定できず、DBへも設定していない（実行日のまま。このケースは作成日を見ない）。" +
+  "棚卸名・商品コードには実行ごとの印が付いている（正本の「M0431-…」「M0431…P1」の末尾に印）";
+
+/** 手順2: 一覧で店舗A・EC-CUBE を検索し、棚卸名の行を返す */
+async function findPlanRow(page: Page, plan: CasePlan): Promise<PlanRow> {
+  const rows = await searchList(page, "店舗A", "EC-CUBE");
+  const hit = rows.filter((r) => r.棚卸名 === plan.棚卸名);
+  expect(hit, `棚卸計画一覧に「${plan.棚卸名}」の行が1件`).toHaveLength(1);
+  return hit[0];
+}
+
+/** 手順3: 棚卸名のリンクを押して棚卸計画編集画面を開く */
+async function openPlanByLink(page: Page, plan: CasePlan, row: PlanRow): Promise<void> {
+  const link = page.locator(`#inventory_plan_list_main__item--${row.id} a`).first();
+  await Promise.all([page.waitForURL(new RegExp(`/product/stock/inventory_plan/${row.id}$`), { waitUntil: "load", timeout: 60_000 }), link.click()]);
+  expect(await new InventoryPlanEditPage(page).name(), "棚卸計画編集画面の棚卸名").toBe(plan.棚卸名);
+}
+
+/** 一覧の行の「商品数」「計上済み商品数」（見出しの文字は画面の文言。「商品数」は「計上済み商品数」「差異あり商品数」の一部にもなるので分けて読む） */
+function countsOf(全文: string): { 商品数: number; 計上済み商品数: number; 差異あり商品数: number } {
+  const n = (re: RegExp) => Number(re.exec(全文)?.[1] ?? NaN);
+  return { 商品数: n(/(?:^|\s)商品数\s*:\s*(\d+)/), 計上済み商品数: n(/計上済み商品数\s*:\s*(\d+)/), 差異あり商品数: n(/差異あり商品数\s*:\s*(\d+)/) };
+}
+
+caseTest("IT-M04-31-063", async ({ page, step, expected }) => {
+  const plan = PLAN063;
+  const code = plan.商品[0].商品コード;
+  await loginAdmin(page, M0431_ADMIN);
+  note(CREATED_DATE_NOTE);
+  let row: PlanRow | null = null;
+  let result: Awaited<ReturnType<InventoryPlanEditPage["uploadCsvAndRead"]>> | null = null;
+  let count = "";
+  const edit = new InventoryPlanEditPage(page);
+  await step(1, () => new InventoryPlanListPage(page).open());
+  await step(2, async () => { row = await findPlanRow(page, plan); });
+  await step(3, () => openPlanByLink(page, plan, row!));
+  await step(4, async () => {
+    await expect(page.locator('button[data-bs-target="#inventoryPlanProductCsvModal"]'), "「商品登録」ボタン").toBeEnabled();
+    note("「商品登録」ボタンは、押すと棚卸商品CSV登録のモーダルを表示する（手順5でそのモーダルを操作する）");
+  });
+  await step(5, async () => {
+    result = await edit.uploadCsvAndRead("商品登録", { name: "m0431-063-blank.csv", body: `商品コード\n${code}\n""\n` });
+    note(`登録のあと: ${result.url}・上部のメッセージ ${JSON.stringify(result.メッセージ)}`);
+    if (edit.planIdInUrl() !== row!.id) await edit.openById(row!.id);
+    count = await edit.labeled("商品数");
+    note(`棚卸計画編集画面の商品数: ${count}`);
+  });
+  await expected(async () => {
+    expect.soft(result!.メッセージ.エラー.length, "エラーが表示される（登録が取り消された）").toBeGreaterThan(0);
+    expect.soft(result!.メッセージ.成功, "成功のメッセージは出ない").toEqual([]);
+    expect.soft(count, "棚卸計画編集画面の商品数が0").toBe("0");
+  });
+});
+
+caseTest("IT-M04-31-130", async ({ page, step, expected }) => {
+  const plan = PLAN130;
+  await loginAdmin(page, M0431_NOEDIT);
+  note(CREATED_DATE_NOTE);
+  let row: PlanRow | null = null;
+  let after: { url: string; エラー: string[]; 押せた: boolean } | null = null;
+  const edit = new InventoryPlanEditPage(page);
+  await step(1, () => new InventoryPlanListPage(page).open());
+  await step(2, async () => { row = await findPlanRow(page, plan); });
+  await step(3, () => openPlanByLink(page, plan, row!));
+  await step(4, async () => {
+    const button = edit.reflectButton();
+    await expect(button, "「棚卸結果の在庫反映」ボタンは1つ").toHaveCount(1);
+    const enabled = await button.isEnabled();
+    if (enabled) {
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), button.click()]);
+    } else {
+      note("編集できない店舗の棚卸計画編集画面では、「棚卸結果の在庫反映」ボタンは押せない状態（無効）で、押しても何も起きなかった");
+    }
+    after = { url: page.url(), エラー: (await topMessages(page)).エラー, 押せた: enabled };
+    note(`「棚卸結果の在庫反映」のあと: ${JSON.stringify(after)}`);
+  });
+  await expected(async () => {
+    expect.soft(after!.エラー.join(" / "), "「この店舗の棚卸を編集する権限がありません。」が表示される").toContain("この店舗の棚卸を編集する権限がありません。");
+    expect.soft(after!.url, "棚卸計画編集画面に遷移する").toMatch(new RegExp(`/product/stock/inventory_plan/${row!.id}$`));
+    expect.soft(after!.url, "棚卸在庫反映画面が表示されない").not.toMatch(/stock_reflect_confirm/);
+  });
+});
+
+caseTest("IT-M04-31-131", async ({ page, step, expected }) => {
+  const plan = PLAN131;
+  await loginAdmin(page, M0431_ADMIN);
+  note(CREATED_DATE_NOTE);
+  let row: PlanRow | null = null;
+  let finalName = "";
+  let finalUrl = "";
+  const edit = new InventoryPlanEditPage(page);
+  await step(1, () => new InventoryPlanListPage(page).open());
+  await step(2, async () => { row = await findPlanRow(page, plan); });
+  await step(3, () => openPlanByLink(page, plan, row!));
+  await step(4, () => edit.pressReflect());
+  await step(5, async () => {
+    const back = page.locator("form a.c-baseLink, a.c-baseLink").filter({ hasText: "詳細へ戻る" });
+    await expect(back, "「詳細へ戻る」ボタンは1つ").toHaveCount(1);
+    await Promise.all([page.waitForURL(new RegExp(`/product/stock/inventory_plan/${row!.id}$`), { waitUntil: "load", timeout: 60_000 }), back.click()]);
+    finalName = await edit.name();
+    finalUrl = page.url();
+    note(`「詳細へ戻る」のあと: ${finalUrl}・棚卸名「${finalName}」`);
+  });
+  await expected(async () => {
+    expect.soft(finalUrl, "棚卸計画編集画面が表示される").toMatch(new RegExp(`/product/stock/inventory_plan/${row!.id}$`));
+    expect.soft(finalName, "棚卸名「M0431-131-A」の棚卸計画編集画面").toBe(plan.棚卸名);
+  });
+});
+
+caseTest("IT-M04-31-136", async ({ page, step, expected }) => {
+  const plan = PLAN136;
+  await loginAdmin(page, M0431_ADMIN);
+  note(CREATED_DATE_NOTE);
+  note("期待結果の「在庫確認済みの商品数」は、一覧の行の「計上済み商品数」（棚卸数量を入れた商品の数。画面に「在庫確認済み」の項目は無い）として確かめた。" +
+    "この計画では棚卸数量を入れた商品と差異確認済みの商品はどちらも同じ2件なので、読み替えの違いで結果は変わらない");
+  let row: PlanRow | null = null;
+  let counts = { 商品数: NaN, 計上済み商品数: NaN, 差異あり商品数: NaN };
+  await step(1, () => new InventoryPlanListPage(page).open());
+  await step(2, async () => {
+    row = await findPlanRow(page, plan);
+    counts = countsOf(row.全文);
+    note(`一覧の行: ${row.全文.slice(0, 300)}・読んだ件数 ${JSON.stringify(counts)}`);
+  });
+  await expected(async () => {
+    expect.soft(counts.商品数, "登録されている商品数は3").toBe(3);
+    expect.soft(counts.計上済み商品数, "在庫確認済みの商品数は2").toBe(2);
   });
 });
 

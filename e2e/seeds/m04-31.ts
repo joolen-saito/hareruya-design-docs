@@ -34,6 +34,7 @@ import {
   ensureClosedStore, 店舗IDの指定, InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, pressDiffConfirm, topMessages,
 } from "../pages/admin/m04_31_inventory_plan";
 import { createGoodsProduct } from "../pages/admin/m04_31_seed_ops";
+import { 試験支店, 試験支店の店舗ID } from "../pages/admin/reuse_store";
 import { defineRcOrg, rcOrg, RcOrg, RcStore, storeNameOf } from "./m04-02";
 
 /** 共通の withAdminSession に、待ちの上限（操作120秒・画面の移動180秒）を付けたもの。誤ったセレクタでロックを長く持たないように（店舗登録の保存は30秒を超えることがある。2026-10-22 の104） */
@@ -272,3 +273,114 @@ function defineRcPlan(seedId: string, orgSeedId: string, org: RcOrg, store: RcSt
 defineRcPlan("S-M04-31-RC-PLAN-160", "S-M04-31-RC-ORG-160", RC160, RC160_STORE, RC160_PLAN);
 defineRcPlan("S-M04-31-RC-PLAN-161", "S-M04-31-RC-ORG-161", RC161, RC161_STORE, RC161_PLAN);
 defineRcPlan("S-M04-31-RC-PLAN-162", "S-M04-31-RC-ORG-162", RC162, RC162_STORE, RC162_PLAN);
+
+// ---- 063・130・131・136: 棚卸計画と棚卸詳細を画面で作る（作成日は実行日のまま） ----
+
+/**
+ * シード表の「棚卸計画の作成日（2026/10/10）は画面で指定できないためDBへ直接設定する」は行っていない。
+ * 4つのケース（063・130・131・136）は、手順・期待結果のどこでも作成日を見ない（見るのは商品数・計上済み商品数・メッセージ・遷移先）。
+ * 画面で作った計画の作成日は実行日になる。注記に残す（DB への書き込みを足さない）。
+ * 「前回の棚卸計画を DB で削除してやり直す」も行わない。棚卸名・商品コードに実行ごとの印を付けて、毎回別の名前で作る。
+ */
+export type CaseItem = { 商品コード: string; 商品名: string; 棚卸数量: string | null; 差異確認: boolean };
+export type CasePlan = { 棚卸名: string; 商品: CaseItem[] };
+
+const item = (code: string, qty: string | null, confirm: boolean): CaseItem => ({ 商品コード: rc(code), 商品名: rc(`商品${code}`), 棚卸数量: qty, 差異確認: confirm });
+export const PLAN063: CasePlan = { 棚卸名: 棚卸名("063"), 商品: [item("M0431063P1", null, false)] };
+export const PLAN130: CasePlan = { 棚卸名: 棚卸名("130"), 商品: [item("M0431130P1", "8", true)] };
+export const PLAN131: CasePlan = { 棚卸名: 棚卸名("131"), 商品: [item("M0431131P1", "8", true)] };
+export const PLAN136: CasePlan = {
+  棚卸名: 棚卸名("136"),
+  商品: [item("M0431136P1", "8", true), item("M0431136P2", "7", true), item("M0431136P3", null, false)],
+};
+const ORG130 = rcOrg("rc0431t-130", "RC0431T-130", "Passw0rd-RC0431130");
+const ORG131 = rcOrg("rc0431t-131", "RC0431T-131", "Passw0rd-RC0431131");
+const ORG136 = rcOrg("rc0431t-136", "RC0431T-136", "Passw0rd-RC0431136");
+
+/**
+ * 店舗Aは試験支店（S-M04-31-BASES の読み替え）。商品はグッズ商品CSV登録で作って規格を公開にする。
+ * org があるときは、商品ごとに申請者の在庫編集（入庫/その他・試験データ・10・仕入単価100）を承認者が承認して店舗A・EC-CUBE の在庫を10にし
+ * （シード表の「商品CSV登録の在庫数10」は、いまのグッズ商品CSV登録では在庫を入れられないので、RC-PLAN と同じ在庫編集の承認で代える）、
+ * 承認者で棚卸計画を登録して、棚卸商品CSV登録・棚卸商品数量CSV登録・差異確認までを画面で行う。
+ * org が無いとき（063）は、管理者 m0431_admin で棚卸計画を登録するだけ（棚卸商品CSV登録はケースの手順で行う）。
+ */
+function defineCasePlan(seedId: string, org: RcOrg | null, plan: CasePlan): void {
+  defineSeed(seedId, { needs: org ? [] : ["S-M04-31-ADM"] }, async ({ browser }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    const shop = 試験支店.店名;
+    if (planCountByName(plan.棚卸名) > 0) throw new Error(`${seedId}: 棚卸名 ${plan.棚卸名} の棚卸計画が前の実行から残っている`);
+    issue("補い: 棚卸計画の作成日（2026/10/10）はDBへ設定していない（画面で作った計画の作成日＝実行日のまま。このケースは作成日を見ない）。" +
+      "棚卸名・商品コード・商品名には実行ごとの印を付けた（前回の残りをDBで削除しない代わり）");
+    issue(`店舗Aは「${shop}」（店舗ID ${試験支店の店舗ID()}）に読み替えた（S-M04-31-BASES と同じ）`);
+    await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      if (org) {
+        for (const who of [org.申請者, org.承認者]) {
+          await ensureMemberByStoreIds(page, {
+            名前: who.名前, ログインID: who.account.loginId, メールアドレス: who.email, パスワード: who.account.password,
+            権限: "システム管理者", 所属店舗ID: 試験支店の店舗ID(), デフォルト検索表示店舗ID: 試験支店の店舗ID(), 編集可能店舗ID: [試験支店の店舗ID()],
+          });
+        }
+      }
+      await expectNoProductCodes(page, plan.商品.map((i) => i.商品コード), seedId);
+      for (const i of plan.商品) {
+        await createGoodsProduct(page, {
+          商品コード: i.商品コード, 商品名: i.商品名, 商品名英: `${i.商品名}-EN`, 基準価格: "1", 販売価格: "1", 買取価格: "1", 原価単価: "1",
+        }, seedId, issue);
+      }
+    });
+    if (org) {
+      for (const who of [org.申請者, org.承認者]) await withAdminSession(browser, who.account, async () => undefined);
+      for (const i of plan.商品) {
+        await withAdminSession(browser, org.申請者.account, async (page) => {
+          const list = await searchStockByCode(page, { 商品コード: i.商品コード, 店舗: shop, 在庫区分: "EC-CUBE" });
+          const row = list.row(i.商品コード, shop, "EC-CUBE");
+          expect(await stockInRow(row), `${seedId}: 入庫の前の ${shop}・EC-CUBE の在庫`).toBe(0);
+          await list.openEdit(row);
+          await fillStockEdit(page, { 在庫変動区分: "入庫/その他", 在庫変動理由: "試験データ", 在庫増減数: "10", 仕入単価: "100", 承認通知先: org.承認者.名前 });
+          await submitStockEdit(page, `${seedId} の在庫編集（入庫10・${i.商品コード}）`, issue);
+        });
+        await withAdminSession(browser, org.承認者.account, async (page) => {
+          await searchApprovals(page, { 店舗: shop, 登録者: org.申請者.名前 });
+          await approveOne(page, "在庫編集", `${seedId} の在庫編集の承認（${i.商品コード}）`, issue);
+          const list = await searchStockByCode(page, { 商品コード: i.商品コード, 店舗: shop, 在庫区分: "EC-CUBE" });
+          expect(await stockInRow(list.row(i.商品コード, shop, "EC-CUBE")), `${seedId}: 承認のあとの ${shop}・EC-CUBE の在庫は10`).toBe(10);
+        });
+      }
+    }
+    await withAdminSession(browser, org ? org.承認者.account : M0431_ADMIN, async (page) => {
+      const planList = new InventoryPlanListPage(page);
+      await planList.open();
+      await planList.pressNew();
+      const form = new InventoryPlanNewPage(page);
+      await form.fill({ 棚卸名: plan.棚卸名, 店舗: shop, 在庫区分: "EC-CUBE" });
+      if ((await form.submit()) !== "送信") throw new Error(`${seedId}: 棚卸計画の登録がブラウザの入力チェックで止まった: ${(await form.invalidFields()).join(" / ")}`);
+      const edit = new InventoryPlanEditPage(page);
+      const id = edit.planIdInUrl();
+      const m = await topMessages(page);
+      if (!id || m.エラー.length) throw new Error(`${seedId}: 棚卸計画を登録できない（${page.url()}・${m.エラー.join(" / ")}）`);
+      if (!org) { issue(`棚卸計画「${plan.棚卸名}」（棚卸計画ID ${id}）を登録した（棚卸詳細は0件）`); return; }
+      await edit.uploadCsv("商品登録", { name: `${seedId}-items.csv`, body: `商品コード\n${plan.商品.map((i) => i.商品コード).join("\n")}\n` }, `${seedId} の棚卸商品CSV登録`, issue);
+      const withQty = plan.商品.filter((i) => i.棚卸数量 !== null);
+      await edit.uploadCsv("数量登録", { name: `${seedId}-qty.csv`, body: `商品コード,棚卸数量\n${withQty.map((i) => `${i.商品コード},${i.棚卸数量}`).join("\n")}\n` }, `${seedId} の棚卸商品数量CSV登録`, issue);
+      for (const i of plan.商品.filter((x) => x.差異確認)) {
+        await edit.openDetail(i.商品コード);
+        await pressDiffConfirm(page, `${seedId} の差異確認（${i.商品コード}）`);
+        await edit.openById(id);
+      }
+      const rows = await edit.detailRows();
+      expect(rows, `${seedId}: 棚卸詳細の件数`).toHaveLength(plan.商品.length);
+      for (const i of plan.商品) {
+        const r = rows.find((x) => x["商品コード"] === i.商品コード);
+        expect(r?.["在庫数量"], `${seedId}: ${i.商品コード} の在庫数量`).toBe("10");
+        expect(r?.["棚卸数量"] ?? "", `${seedId}: ${i.商品コード} の棚卸数量`).toBe(i.棚卸数量 ?? "");
+        expect(r?.["差異確認"] === "済", `${seedId}: ${i.商品コード} の差異確認済み`).toBe(i.差異確認);
+      }
+      issue(`棚卸計画「${plan.棚卸名}」（棚卸計画ID ${id}）を登録し、棚卸詳細 ${plan.商品.length} 件（在庫数量10）を作った`);
+    });
+  });
+}
+
+defineCasePlan("S-M04-31-IMPBLANK-063", null, PLAN063);
+defineCasePlan("S-M04-31-RFNOEDIT-130", ORG130, PLAN130);
+defineCasePlan("S-M04-31-RFBACK-131", ORG131, PLAN131);
+defineCasePlan("S-M04-31-CONFCNT-136", ORG136, PLAN136);
