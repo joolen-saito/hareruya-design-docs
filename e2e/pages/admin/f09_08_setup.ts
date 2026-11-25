@@ -23,6 +23,7 @@ import { chooseByLabel, expectSaved } from "./common";
 import { readLanguageChoicesFromClassForm } from "./m03_01_product_class";
 import { CardSearchPage } from "./m14_card";
 import { デッキ編集画面 } from "./m15_05_deck_edit";
+import { 決定を押してカード検索が閉じるのを待つ } from "./card_decide";
 
 type Issue = (m: string) => void;
 
@@ -130,8 +131,7 @@ export async function カードを指定して商品を登録する(page: Page, 
   const row = modal.locator("#searchCardDetailModalList tbody tr")
     .filter({ has: page.locator("td:first-child", { hasText: new RegExp(`^\\s*${v.カード詳細ID}\\s*$`) }) });
   await expect(row, `${what}: カード検索の結果に、カード詳細ID ${v.カード詳細ID} の行がある`).toHaveCount(1, { timeout: 30_000 });
-  await row.getByRole("button", { name: "決定", exact: true }).click();
-  await expect(modal, `${what}: カードを決定するとカード検索が閉じる`).toBeHidden();
+  await 決定を押してカード検索が閉じるのを待つ(modal, row.getByRole("button", { name: "決定", exact: true }), `${what}: カードを決定するとカード検索が閉じる`);
   await expect(form.locator("#admin_product_CardDetail"), `${what}: 選んだカード詳細が商品に入る`).toHaveValue(v.カード詳細ID);
 
   for (const [name, label] of [["name", "商品名(日)"], ["name_en", "商品名(英)"]] as const) {

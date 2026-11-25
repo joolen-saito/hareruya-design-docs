@@ -24,8 +24,12 @@ export async function openClassListFromProductEdit(page: Page, productId: string
   await page.waitForLoadState("load");
   const setting = page.getByRole("link", { name: "規格設定", exact: true });
   await expect(setting).toHaveCount(1);
-  await setting.click();
   const confirm = page.locator("#confirmFormChangeModal");
+  // 開発環境が遅いと、押しても移動の確認が10秒で開かないことがある（2026-11-24 F03-03-019）。開かなければ押し直す（3回まで）
+  for (let i = 0; i < 3; i++) {
+    await setting.click();
+    if (await confirm.waitFor({ state: "visible", timeout: 15_000 }).then(() => true, () => false)) break;
+  }
   await expect(confirm, "規格設定を押すと移動の確認が出る").toBeVisible();
   await confirm.getByRole("link", { name: "保存せずに移動", exact: true }).click();
   await expect(page).toHaveURL(adminUrl(`/product/product/class/${productId}`));

@@ -149,5 +149,6 @@ export async function registerStockChangeCsv(page: Page, v: 在庫変更CSVの�
 
   // 登録履歴の一覧に、このファイルの行がある
   const row = page.locator('tr[id^="ex-stock-"]').filter({ hasText: v.ファイル名 });
-  await expect(row, `${what}: 在庫変更CSV登録履歴にファイル「${v.ファイル名}」の行`).toHaveCount(1);
+  // アプリは登録するCSVを100行ごとに分けて履歴に残す（101行なら2行）。100行以下は1行
+  await expect(row, `${what}: 在庫変更CSV登録履歴にファイル「${v.ファイル名}」の行`).toHaveCount(Math.max(1, Math.ceil(v.行.length / 100)));
 }

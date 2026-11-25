@@ -21,7 +21,7 @@ export class HistoryDetailPage {
     return res?.status() ?? 0;
   }
   /** 購入履歴詳細の見出し（購入履歴詳細画面にだけある） */
-  get 詳細の見出し(): Locator { return this.page.getByRole("heading", { name: "購入履歴詳細" }); }
+  get 詳細の見出し(): Locator { return this.page.locator("h1.c-hareruya-heading--lev1").filter({ hasText: /^購入履歴詳細$/ }); } // パンくずにも同じ文字の見出しがあるので、画面の見出しだけに絞る
   async 詳細画面である(): Promise<boolean> { return (await this.詳細の見出し.count()) > 0; }
 
   /** 画面の項目（見出しと値）。注文情報の行と、金額の集計の行を上から */

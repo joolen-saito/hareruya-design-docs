@@ -20,6 +20,7 @@ import { chooseByLabel, expectSaved } from "./common";
 import { CardSearchPage } from "./m14_card";
 import { ShelfNumberPage } from "./m03_21_shelf_number";
 import { ShortTagPage } from "./short_tag";
+import { 決定を押してカード検索が閉じるのを待つ } from "./card_decide";
 
 const OPEN = 30_000;
 type Issue = (m: string) => void;
@@ -264,9 +265,13 @@ export async function 商品をカードにする(page: Page, 商品ID: string, 
     const modal = page.locator("#searchCardDetailModal");
     await expect(modal, "カード検索").toBeVisible({ timeout: OPEN });
     await modal.locator("#admin_search_card_detail_card_name").fill(c.カード名日 || c.カード名英, { timeout: OPEN });
-    await modal.locator("#searchCardDetailModalButton").click({ timeout: OPEN });
     const decide = modal.locator(`#searchCardDetailModalList .set-carddetail[data-card-detail="${c.詳細ID}"]`);
     const anyResult = modal.locator("#searchCardDetailModalList table, #searchCardDetailModalList .box-title");
+    // 検索の応答が返らず結果が出ないことがある（2026-11-16 M07-01-111）。結果が出なければ「検索」を押し直す（3回まで）
+    for (let i = 0; i < 3; i++) {
+      await modal.locator("#searchCardDetailModalButton").click({ timeout: OPEN });
+      if (await anyResult.first().waitFor({ state: "visible", timeout: 30_000 }).then(() => true, () => false)) break;
+    }
     await expect(anyResult.first(), "カード検索の結果").toBeVisible({ timeout: 60_000 });
     for (let pageNo = 2; pageNo <= 10 && (await decide.count()) === 0; pageNo++) {
       const link = modal.locator("#card_detail_pagination a.page-link").filter({ hasText: new RegExp(`^\\s*${pageNo}\\s*$`) });
@@ -277,8 +282,7 @@ export async function 商品をカードにする(page: Page, 商品ID: string, 
       await expect(anyResult.first(), `カード検索の結果の ${pageNo} ページ目`).toBeVisible({ timeout: 60_000 });
     }
     await expect(decide, `カード検索の結果に、カード詳細ID ${c.詳細ID}（${c.カード名日 || c.カード名英}）の「決定」`).toHaveCount(1, { timeout: OPEN });
-    await decide.click({ timeout: OPEN });
-    await expect(modal, "カードを決定するとカード検索が閉じる").toBeHidden({ timeout: OPEN });
+    await 決定を押してカード検索が閉じるのを待つ(modal, decide, "カードを決定するとカード検索が閉じる");
   }
   for (const [name, 値] of [["admin_product[name]", v.商品名], ["admin_product[name_en]", v.商品名英 ?? v.商品名]] as const) {
     const f = form.locator(`input[name="${name}"]`);
