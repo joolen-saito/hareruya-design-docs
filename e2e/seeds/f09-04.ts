@@ -30,14 +30,14 @@ import { 在庫承認の最大ID } from "../db/f03_08";
 import { savePublishedClass } from "../pages/admin/f03_07_restock";
 import { カードを登録する as m14カードを登録する, カード詳細IDs } from "../pages/admin/m14_card";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
-import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
+import { downloadGoodsCsvTemplate, readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
 import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
 import { ensureMember } from "../pages/admin/member";
 import { storeNameById } from "../pages/admin/m04_19_masters";
 import { Account, withAdminSession } from "../lib/session";
-import { F0904CSVデッキ, サプライ・グッズのカテゴリID, カードを登録する, デッキをCSVで登録する, フォーマットを登録する, フォーマット登録画面の応答, マスターの行を読む } from "../pages/admin/f09_04_setup";
+import { F0904CSVデッキ, カードを登録する, デッキをCSVで登録する, フォーマットを登録する, フォーマット登録画面の応答, マスターの行を読む } from "../pages/admin/f09_04_setup";
 
 /** 正本の値「F0904-<ケース>-<名>」を、実行の印つきの値にする（印はケースの前半に付ける） */
 export const N = (ケース: string, 名: string) => `${rc(`F0904-${ケース}`)}-${名}`;
@@ -468,7 +468,10 @@ async function 商品と在庫を用意する(page: Page, issue: (m: string) => 
   issue("カードの詳細情報の必須項目（レアリティ・レイアウト・プロモ種別）は選択肢の先頭、Foil はなし・フレームは通常にした");
   // 【カードに紐づく商品】グッズ商品CSV登録
   const code = n("SKU");
-  const categoryId = await サプライ・グッズのカテゴリID(page);
+  // 名前「サプライ・グッズ」の行（開発環境では番号61）は、グッズ商品CSV登録が受け付ける範囲（番号2・4・5 とその子孫）の外で「商品カテゴリ(ID)の値が異常です」になる。
+  // 受け付ける範囲の既存のカテゴリ（番号2の下）を使う。ケースは商品カテゴリを確かめない
+  const categoryId = await readExistingGoodsChildCategoryId(page);
+  issue(`グッズ商品CSVの商品カテゴリ(ID)は、グッズ商品CSV登録が受け付ける既存のカテゴリ（ID ${categoryId}）にした（名前「サプライ・グッズ」のカテゴリは受け付けられない）`);
   const headers = (await downloadGoodsCsvTemplate(page)).headers;
   const extra = Object.fromEntries(headers.filter((h) => h.includes("地域") || h === "スマレジ連携フラグ").map((h) => [h, "0"]));
   issue(`グッズ商品CSVの地域別販売制限・スマレジ連携フラグの列（${Object.keys(extra).join("・") || "雛形に無い"}）を 0 にした`);
