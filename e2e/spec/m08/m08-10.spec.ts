@@ -1,9 +1,8 @@
 /**
  * M08-10 オンライン本人確認。正本: cases/M08-10_test_cases.tsv
- * 実装した: 001〜003・011〜020・024・026・028
+ * 実装した: 001〜003・005〜009・011〜020・024・026・028
  * 実装しない:
- * - 005〜010・025: 身分証画像（本人の顔写真・身分証明書の表裏斜め）を持つ会員が要る。画像の情報を DB で足し、同じキーの試験画像を本人確認画像の保管先へ入れる作りで、保管先へ入れる手段が無い。
- *   006・010 は、あわせて本人確認画像を閲覧できない権限の管理者が要る（権限を新しく作る）。
+ * - 010・025: 010 は身分証画像を持つ会員と、本人確認画像を閲覧できない管理者での画像の取得（別の依頼で扱う）。025 は画像の混在する会員が要る。
  * - 023・027: フロントのネット買取の申込みで作る買取情報が要る（023 は買取依頼日の DB 書き換えも）。
  * - 029: 本人確認ステータスのマスタ（全員が使う共有の表）の1件を消す手順。
  * 補い:
@@ -19,7 +18,8 @@ import { expect, caseTest } from "../../lib/case";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { M0810IdentificationPage } from "../../pages/admin/m08_10_identification";
 import { ChangePage, 会員としてログインする } from "../../pages/front/f06_18_change";
-import { M0810_VIEW, M0810_QH_ADMIN } from "../../seeds/m08-10";
+import { M0810_VIEW, M0810_QH_ADMIN, M0810_NOVIEW } from "../../seeds/m08-10";
+import { 身分証画像の記録 } from "../../db/m08_10";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 編集画面のパス = (id: string) => new URL(adminUrl(`/customer/${id}/edit`)).pathname;
@@ -75,6 +75,117 @@ caseTest("IT-M08-10-003", async ({ page, notes, step, expected }) => {
     expect.soft(v(7), "住所2").toBe("結合ビル810");
     expect.soft(v(9), "生年月日（1990年5月6日）").toMatch(/^1990年0?5月0?6日$/);
     expect.soft(v(10), "職業").toBe("会社員");
+  });
+});
+
+const 枠の見出し = { 顔: "本人の顔写真", 表: "顔写真付きの身分証明書（表）", 裏: "顔写真付きの身分証明書（裏）", 斜め: "顔写真付きの身分証明書（斜め）" } as const;
+const 種別 = { 顔: "1", 表: "2", 裏: "3", 斜め: "4" } as const;
+const note画像 = () => note("身分証画像は、スマートフォン版のフロントの本人確認の申請で撮影して登録したもの。画像のキーは登録時に振られたもので、正本の m0810-all-*.png ではない。対応は、登録した画像の情報の種別とキーで確かめる");
+
+caseTest("IT-M08-10-005", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0810_VIEW);
+  const id = notes.get("〔会員ID-M0810-共有B〕");
+  note画像();
+  let e!: M0810IdentificationPage;
+  const 表示 = new Map<string, { 表示: boolean; アドレス: string }>();
+  await step(1, async () => { e = await 編集画面を開く(page, id); });
+  await step(2, async () => { await e.モーダルを開く(); });
+  await step(3, async () => {
+    for (const [k, h] of Object.entries(枠の見出し)) {
+      表示.set(k, { 表示: await e.画像が表示されているか(h), アドレス: (await e.枠の画像(h).count()) ? await e.枠の画像のアドレス(h) : "" });
+    }
+    note(`各枠の画像: ${[...表示].map(([k, v]) => `${k}=${v.表示 ? "表示" : "表示なし"}`).join(" / ")}`);
+  });
+  const 記録 = 身分証画像の記録(id);
+  await expected(async () => {
+    for (const k of Object.keys(枠の見出し) as (keyof typeof 枠の見出し)[]) {
+      const 登録 = 記録.filter((g) => g.画像種別 === 種別[k]);
+      expect.soft(登録.length, `${k}の画像の登録件数`).toBe(1);
+      expect.soft(表示.get(k)?.表示, `${枠の見出し[k]}の枠に画像が表示されている`).toBe(true);
+      expect.soft(decodeURIComponent(表示.get(k)?.アドレス ?? ""), `${枠の見出し[k]}の枠の画像が、会員へ登録した${k}の画像`).toContain(登録[0]?.キー ?? "（登録なし）");
+    }
+  });
+});
+
+caseTest("IT-M08-10-006", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0810_NOVIEW());
+  const id = notes.get("〔会員ID-M0810-共有B〕");
+  note画像();
+  note("閲覧できない権限の管理者は、権限のマスターへ足した実行の印つきの権限（拒否の設定は本人確認画像の閲覧だけ）で作った");
+  let e!: M0810IdentificationPage;
+  const 文字 = new Map<string, string>();
+  const 画像数 = new Map<string, number>();
+  await step(1, async () => { e = await 編集画面を開く(page, id); });
+  await step(2, async () => { await e.モーダルを開く(); });
+  await step(3, async () => {
+    for (const h of Object.values(枠の見出し)) { 文字.set(h, await e.枠の文字(h)); 画像数.set(h, await e.枠の画像(h).count()); }
+    note(`各枠の表示: ${[...文字].map(([h, t]) => `${h}=「${t}」`).join(" / ")}`);
+  });
+  await expected(async () => {
+    for (const h of Object.values(枠の見出し)) {
+      expect.soft(画像数.get(h), `${h}の枠の画像の数`).toBe(0);
+      expect.soft(文字.get(h), `${h}の枠の表示（閲覧不可）`).toBe("閲覧不可");
+    }
+  });
+});
+
+caseTest("IT-M08-10-007", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0810_VIEW);
+  const id = notes.get("〔会員ID-M0810-共有C〕");
+  note("身分証画像は、スマートフォン版のフロントの本人確認の申請で撮影して登録し、本人の顔写真の画像情報だけを DB で消した（正本の画像のキーは登録時に振られたものに読み替え）");
+  let e!: M0810IdentificationPage;
+  let 文字 = "";
+  let 画像数 = -1;
+  await step(1, async () => { e = await 編集画面を開く(page, id); });
+  await step(2, async () => { await e.モーダルを開く(); });
+  await step(3, async () => {
+    画像数 = await e.枠の画像(枠の見出し.顔).count();
+    文字 = await e.枠の文字(枠の見出し.顔);
+    note(`本人の顔写真の枠: 画像の数 ${画像数}・文字「${文字}」`);
+  });
+  await expected(async () => {
+    expect.soft(画像数, "本人の顔写真の枠の画像の数").toBe(0);
+    expect.soft(文字, "本人の顔写真の枠の表示（未登録状態）").toBe("登録データなし");
+  });
+});
+
+caseTest("IT-M08-10-008", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0810_VIEW);
+  const id = notes.get("〔会員ID-M0810-共有B〕");
+  note画像();
+  let e!: M0810IdentificationPage;
+  let 表のアドレス = "";
+  await step(1, async () => { e = await 編集画面を開く(page, id); });
+  await step(2, async () => { await e.モーダルを開く(); });
+  await step(3, async () => {
+    expect(await e.画像が表示されているか(枠の見出し.表), "表の画像が読み込まれている").toBe(true);
+    表のアドレス = await e.枠の画像のアドレス(枠の見出し.表);
+    await e.枠の中を押す(枠の見出し.表);
+  });
+  const 拡大の画像 = async () => (await e.拡大表示の画像.getAttribute("src")) ?? "";
+  await expected(async () => {
+    await expect(e.拡大表示, "拡大表示").toBeVisible();
+    const 拡大 = await 拡大の画像();
+    note(`拡大表示の画像: ${拡大}`);
+    expect(拡大, "拡大表示の画像が、表の画像（裏・斜め・顔写真ではない）").toBe(表のアドレス);
+    for (const k of ["顔", "裏", "斜め"] as const) {
+      expect.soft(拡大 === (await e.枠の画像のアドレス(枠の見出し[k])), `拡大表示の画像が${k}の画像ではない`).toBe(false);
+    }
+  });
+});
+
+caseTest("IT-M08-10-009", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0810_VIEW);
+  const id = notes.get("〔会員ID-M0810-共有C〕");
+  note("身分証画像は、スマートフォン版のフロントの本人確認の申請で撮影して登録し、本人の顔写真の画像情報だけを DB で消した（正本の画像のキーは登録時に振られたものに読み替え）");
+  let e!: M0810IdentificationPage;
+  await step(1, async () => { e = await 編集画面を開く(page, id); });
+  await step(2, async () => { await e.モーダルを開く(); });
+  await step(3, async () => { await e.枠の中を押す(枠の見出し.顔); });
+  await expected(async () => {
+    await expect(e.オンライン本人確認ポップアップ, "オンライン本人確認モーダル（開いたまま）").toBeVisible();
+    await expect(e.拡大表示, "本人の顔写真の拡大表示が開かない").toBeHidden();
+    expect(await e.拡大表示の画像.getAttribute("src"), "拡大表示の画像の参照先（空のまま）").toBeNull();
   });
 });
 

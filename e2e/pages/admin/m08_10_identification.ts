@@ -67,4 +67,33 @@ export class M0810IdentificationPage extends M08CustomerEditPage {
   async 上部の表示(): Promise<string[]> {
     return (await this.page.locator(".alert-danger, .alert-success, .alert-warning").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && !/デバッグモード/.test(t));
   }
+
+  /** モーダルの身分証画像の枠（見出しの文字で選ぶ。見出しは「本人の顔写真」「顔写真付きの身分証明書（表）」など） */
+  画像の枠(見出し: string): Locator {
+    return this.オンライン本人確認ポップアップ.locator(".modal-top-border .col-6").filter({ has: this.page.locator(`.row:first-child > span:text-is("${見出し}")`) });
+  }
+  /** 枠の中の画像 */
+  枠の画像(見出し: string): Locator { return this.画像の枠(見出し).locator("img.expand-image"); }
+  /** 枠の中の文字（「閲覧不可」「登録データなし」） */
+  async 枠の文字(見出し: string): Promise<string> {
+    return (await this.画像の枠(見出し).locator("span").allInnerTexts()).slice(1).join(" ").replace(/\s+/g, " ").trim();
+  }
+  /** 画像が読み込めて表示されているか（読み込みが終わり、幅が0でない） */
+  async 画像が表示されているか(見出し: string): Promise<boolean> {
+    const img = this.枠の画像(見出し);
+    if ((await img.count()) !== 1) return false;
+    await this.page.waitForFunction((el) => (el as HTMLImageElement).complete, await img.elementHandle(), { timeout: T }).catch(() => undefined);
+    return img.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth > 0);
+  }
+  async 枠の画像のアドレス(見出し: string): Promise<string> { return (await this.枠の画像(見出し).getAttribute("src", { timeout: T })) ?? ""; }
+
+  /** 拡大表示（画像を押すと開く） */
+  get 拡大表示(): Locator { return this.page.locator("#online_identification_image_preview"); }
+  get 拡大表示の画像(): Locator { return this.page.locator("#online_identification_image_preview_image"); }
+  /** 枠の中を押す（画像があれば画像、無ければ枠の文字を押す） */
+  async 枠の中を押す(見出し: string): Promise<void> {
+    const img = this.枠の画像(見出し);
+    if ((await img.count()) > 0) await img.click({ timeout: T });
+    else await this.画像の枠(見出し).locator(".row").nth(1).click({ timeout: T });
+  }
 }
