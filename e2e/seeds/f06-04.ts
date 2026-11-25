@@ -195,8 +195,9 @@ for (const n of ["021", "048"]) {
 // ---- 仮会員にリセットキーがある ----
 defineSeed("S-F06-04-RESET-PROVISIONAL-022", async ({ browser }) => {
   const 前半 = "f0604-temp-key-022";
-  await 会員を作る(browser, 前半, "BeforeReset!Temp", true);
+  await 会員を作る(browser, 前半, "BeforeReset!Temp1", true); // 会員情報登録の入力チェックが英字と数字をそれぞれ1文字以上求めるので、正本の「BeforeReset!Temp」に数字の1を足した
   prep.リセットキーを設定する(mailOf(前半), `ProvisionalKey604022${RUN_MARK}`, "2099-12-31 23:59:59");
+  記す("ログイン用パスワードは、正本の「BeforeReset!Temp」に数字の1を足した「BeforeReset!Temp1」にした（会員情報登録の入力チェックが英字と数字をそれぞれ1文字以上求めるため。ケースはこのパスワードを使わない）");
   記す(`DBで仮会員のリセットキーを ProvisionalKey604022${RUN_MARK}（実行の印つき）、有効期限を2099-12-31 23:59:59に設定した（仮会員には画面で再発行できない）。会員IDは画面が振った番号`);
 });
 export const 仮会員のキー = `ProvisionalKey604022${RUN_MARK}`;

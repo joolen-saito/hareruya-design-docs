@@ -8,6 +8,7 @@ import { adminUrl } from "../../lib/session";
 import { expectSaved } from "./common";
 import { uploadProductImages } from "./f03_06_products";
 import type { CardAssignment } from "./product_card_assign";
+import { 決定を押してカード検索が閉じるのを待つ } from "./card_decide";
 
 export type CardAssignmentInSet = CardAssignment & {
   /** 絞り込みに選ぶカードセットの番号（無いときはカード名だけで検索する） */
@@ -40,8 +41,7 @@ export async function assignCardOnProductEditInSet(page: Page, a: CardAssignment
     await page.waitForTimeout(1500);
   }
   await expect(row, `カード検索の結果に、カード詳細ID ${a.cardDetailId} の「${a.cardNameJp}」がある`).toHaveCount(1);
-  await row.getByRole("button", { name: "決定", exact: true }).click();
-  await expect(modal, "カードを決定するとカード検索が閉じる").toBeHidden();
+  await 決定を押してカード検索が閉じるのを待つ(modal, row.getByRole("button", { name: "決定", exact: true }), "カードを決定するとカード検索が閉じる");
   await expect(form.locator("#admin_product_CardDetail"), "選んだカード詳細が商品に入る").toHaveValue(a.cardDetailId);
 
   const nameJp = form.locator('input[name="admin_product[name]"]');

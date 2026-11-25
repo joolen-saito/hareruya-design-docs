@@ -15,7 +15,7 @@
  *     更新した管理者・更新日時が「変わらない」ことは、ケースの操作の前の値と比べて確かめる（spec）。
  * - SHOP ≪共有の設定を書き換える≫: 本店の店舗基本設定を seeds/shop-restore.ts で控えて書き換え、ケースの終わりに戻す。
  *   住所「東京都千代田区千代田1-1」は、都道府県「東京都」・市区町村名「千代田区」・番地・ビル名「千代田1-1」に分けて入れた。
- * - L-MEMBER-045: メンバー管理で登録する。所属店舗・デフォルト検索表示店舗・編集可能店舗は店名「東京店」の店舗のうち番号のいちばん小さいもの、
+ * - L-MEMBER-045: メンバー管理で登録する。所属店舗・デフォルト検索表示店舗・編集可能店舗は使い回す店舗（店舗ID 221。店名「東京店」の店舗は開発環境に無い）、
  *   所属・権限は開発環境にあるものへ読み替える（M11-02 と同じ: トレード→試験所属A、システム権限→システム管理者）。自動ログアウト設定を有効にする。
  *   名前・ログインID・メールアドレスには実行の印を付ける（決め打ちの識別の値。依頼者決定 2026-10-28）。
  *
@@ -23,7 +23,7 @@
  */
 import { Browser, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
-import { 店名の店舗ID } from "../db/m11_02";
+import { 店舗IDで選ぶ } from "../pages/admin/store_pick";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
@@ -174,10 +174,11 @@ defineSeed("S-M10-16-SHOP", async ({ browser, seed }) => {
 
 export const M1016_L_MEMBER_045: Account = { loginId: rc("m1016lmem002").toLowerCase(), password: "M1016LinkOut2!" };
 defineSeed("S-M10-16-L-MEMBER-045", async ({ browser, notes, seed }) => {
-  const 東京店 = 店名の店舗ID("東京店");
-  if (!東京店) throw new Error("店名「東京店」の店舗が無い");
+  const 店舗の読み替え: string[] = [];
   const id = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
+    // 店名「東京店」の店舗は開発環境に無い。店舗は作らず、使い回す店舗（店舗ID 221）で表す
+    const 東京店 = (await 店舗IDで選ぶ(page, "221", "東京店", (m) => 店舗の読み替え.push(m), "所属店舗・デフォルト検索表示店舗・編集可能店舗")).id;
     const p = new MemberEditPage(page);
     await p.新規登録を開く();
     await p.入れる({
@@ -191,5 +192,6 @@ defineSeed("S-M10-16-L-MEMBER-045", async ({ browser, notes, seed }) => {
     return m[1];
   });
   notes.set("〔メンバーID-M1016-045〕", id);
-  reportSeedIssue(seed.シードID, `名前・ログインID・メールアドレスには実行の印を付けた（ログインID ${M1016_L_MEMBER_045.loginId}）。所属店舗・デフォルト検索表示店舗・編集可能店舗は店名「東京店」の店舗（番号 ${東京店}）、所属「トレード」は開発環境の「試験所属A」、権限「システム権限」は「システム管理者」へ読み替えた`);
+  for (const m of 店舗の読み替え) reportSeedIssue(seed.シードID, m);
+  reportSeedIssue(seed.シードID, `名前・ログインID・メールアドレスには実行の印を付けた（ログインID ${M1016_L_MEMBER_045.loginId}）。所属店舗・デフォルト検索表示店舗・編集可能店舗は店舗ID 221 の店舗、所属「トレード」は開発環境の「試験所属A」、権限「システム権限」は「システム管理者」へ読み替えた`);
 });
