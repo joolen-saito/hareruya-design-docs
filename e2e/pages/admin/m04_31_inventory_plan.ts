@@ -264,6 +264,22 @@ export class InventoryPlanEditPage {
     onIssue(`${what}: 「${m.成功.join(" / ")}」`);
   }
 
+  /** uploadCsv と同じ操作で、エラーでも投げずに、そのあとの画面の上部のメッセージと移った先のアドレスを返す（エラーを期待するケース用） */
+  async uploadCsvAndRead(kind: "商品登録" | "数量登録", file: { name: string; body: string }): Promise<{ メッセージ: { 成功: string[]; エラー: string[] }; url: string }> {
+    const modalId = kind === "商品登録" ? "#inventoryPlanProductCsvModal" : "#inventoryPlanQuantityCsvModal";
+    const opener = this.page.locator(`button[data-bs-target="${modalId}"]`);
+    await expect(opener, `「${kind}」ボタン`).toBeEnabled();
+    await opener.click();
+    const modal = this.page.locator(modalId);
+    await expect(modal, `${kind}のモーダル`).toBeVisible();
+    await modal.locator('input[type="file"]').setInputFiles({ name: file.name, mimeType: "text/csv", buffer: Buffer.from(file.body, "utf-8") });
+    await Promise.all([
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
+      modal.locator('form button[type="submit"]').click(),
+    ]);
+    return { メッセージ: await topMessages(this.page), url: this.page.url() };
+  }
+
   /** 棚卸対象商品の一覧の行（商品名・商品コード・在庫数量・棚卸数量・在庫差異・差異確認） */
   async detailRows(): Promise<Record<string, string>[]> {
     const table = this.page.locator(".card-body table.table").first();
