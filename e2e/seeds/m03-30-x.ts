@@ -38,8 +38,9 @@ import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { PriceCsvUploadPage } from "../pages/admin/m03_30_price_csv";
 import { 雛形の見出し } from "../pages/admin/m03_30_x";
 import * as w from "../db/m03_30_x";
+import { 率の行を足す } from "../db/m16_discount_write";
 import {
-  addClass, classStatusLabel, deleteClassOnEdit, openClassEdit, openClassList, registerGoodsProduct, saveClassEdits,
+  addClass, assignFirstCard, classStatusLabel, 割引率を選んで商品を登録する, deleteClassOnEdit, openClassEdit, openClassList, registerGoodsProduct, saveClassEdits,
 } from "../pages/admin/m03_30_products";
 import { classRowsFromProductEdit, openProductEditByCode, productIdsByCode } from "../pages/admin/m03_23_seed_products";
 import { M0330_COLUMNS } from "./m03-30";
@@ -55,6 +56,8 @@ type 規格の定め = {
   セール販売価格?: string;
   /** DB で書き足す販売価格 */
   販売価格?: number;
+  /** 新規作成で足す規格の状態（画面の表示名。既定はニアミント） */
+  状態?: string;
 };
 type 商品の定め = {
   /** 商品コード・商品名の番号（"001"・"021A" など） */
@@ -63,6 +66,11 @@ type 商品の定め = {
   商品ID呼び名?: string;
   規格: 規格の定め[];
   廃止?: boolean;
+  /** 規格を足す前に、カード指定（先頭のカード）でシングルカードの商品にする */
+  カード?: boolean;
+  /** 画面に登録の手段が無い販売割引率・買取減額率（名称は実行の印つき。DBで足し、商品登録編集画面で選ぶ）。率はカード状態のコードごと */
+  販売割引率?: Record<string, string>;
+  買取減額率?: Record<string, string>;
 };
 type ファイルの定め = {
   名前: string;
@@ -118,6 +126,9 @@ function ファイルを書く(seedId: string, no: string, f: ファイルの定
   return { ファイル: p, ファイル名 };
 }
 
+const 割引率の名称 = (番号: string): string => rc(`割引率M0330-${番号}`);
+const 減額率の名称 = (番号: string): string => rc(`買取減額率M0330-${番号}`);
+
 async function 商品を作る(page: Page, seedId: string, p: 商品の定め, issue: (m: string) => void): Promise<作った商品> {
   const code = rc(`M0330-${p.番号}`);
   const name = rc(`M0330試験商品${p.番号}`);
@@ -137,12 +148,13 @@ async function 商品を作る(page: Page, seedId: string, p: 商品の定め, i
   const status = await classStatusLabel(page);
   if (status !== "公開") throw new Error(`${seedId}: 取込でできた商品規格の公開ステータスが「${status}」（公開のはず）`);
   const 規格: 作った規格[] = [{ 商品規格ID: rows[0].商品規格ID, 商品コード: code }];
+  if (p.カード) await assignFirstCard(page, { productId: 商品ID, productNameJp: name, productNameEn: name }, seedId, issue);
   // 足す規格（取込でできた最初の規格のあと）
   for (const k of p.規格.slice(1)) {
     await openClassList(page, 商品ID);
     const c = rc(`M0330-${p.番号}${k.末尾 ?? ""}`);
     const id = await addClass(page, 商品ID, {
-      言語: "日本語", 状態: "ニアミント", 商品コード: c, 基準価格: String(p.基準価格), 販売価格: String(p.基準価格), 買取価格: String(p.買取価格),
+      言語: "日本語", 状態: k.状態 ?? "ニアミント", 商品コード: c, 基準価格: String(p.基準価格), 販売価格: String(p.基準価格), 買取価格: String(p.買取価格),
       高額商品コード: k.高額商品コード,
     }, `${seedId}: ${c}`, issue);
     規格.push({ 商品規格ID: id, 商品コード: c });
@@ -161,12 +173,28 @@ async function 商品を作る(page: Page, seedId: string, p: 商品の定め, i
     await openClassEdit(page, 商品ID, 規格[i].商品規格ID);
     await deleteClassOnEdit(page, `${seedId}: ${規格[i].商品コード} の削除`, issue);
   }
+  if (p.販売割引率 || p.買取減額率) {
+    await 割引率を選んで商品を登録する(page, {
+      productId: 商品ID, 販売割引率: p.販売割引率 ? 割引率の名称(p.番号) : undefined, 買取減額率: p.買取減額率 ? 減額率の名称(p.番号) : undefined,
+    }, seedId, issue);
+  }
   return { 商品ID, 規格 };
 }
 
 function 定める(seedId: string, d: シードの定め): void {
   defineSeed(seedId, { needs: ["S-M03-30-MASTER"] }, async ({ browser, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
+    // 画面に登録の手段が無い割引率・買取減額率は、商品を作る前にDBで足す（名称に実行の印。商品が参照するので、足した行は消さない）
+    for (const p of d.商品) {
+      if (p.販売割引率) {
+        率の行を足す("販売割引率", `${seedId}: 販売割引率の試験の行を足す`, [{ 名称: 割引率の名称(p.番号), 率: p.販売割引率 }]);
+        issue(`販売割引率「${割引率の名称(p.番号)}」と組別の率は、画面に登録の手段が無いためDBで足した（名称に実行の印。商品が参照するので、足した行は消さない）`);
+      }
+      if (p.買取減額率) {
+        率の行を足す("買取減額率", `${seedId}: 買取減額率の試験の行を足す`, [{ 名称: 減額率の名称(p.番号), 率: p.買取減額率 }]);
+        issue(`買取減額率「${減額率の名称(p.番号)}」と組別の率は、画面に登録の手段が無いためDBで足した（名称に実行の印。商品が参照するので、足した行は消さない）`);
+      }
+    }
     const 商品 = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
       const out: 作った商品[] = [];
@@ -236,6 +264,30 @@ const 一行 = (基準: string, 買取: string, 原価: string, 言語 = "1") =>
 普通("AGAIN-088", { 履歴0: true, ファイル: { 名前: "dp-m0330-088.tsv", 行: 一行("1200", "500", "350") } });
 普通("AGAIN-089", { 履歴0: true, ファイル: { 名前: "dp-m0330-089.tsv", 行: 一行("1200", "500", "350") } });
 普通("DUP-090", { 履歴0: true, ファイル: { 名前: "dp-m0330-090.tsv", 行: (ids) => [[ids[0], "1", "1200", "500", "350"], [ids[0], "1", "1500", "700", "350"]] } });
+
+// ---- 販売割引率・買取減額率が設定された商品（DISC・BUYDISC。率の行はDBで足す） ----
+for (const no of ["080", "081"]) {
+  定める(`S-M03-30-DISC-${no}`, {
+    商品: [{
+      番号: no, 基準価格: 1000, 買取価格: 600, 商品ID呼び名: `〔商品ID-M0330-${no}〕`,
+      規格: [{ 呼び名: `〔商品規格ID-M0330-${no}〕` }], 販売割引率: { NM: "95" },
+    }],
+    価格履歴を0件に: true,
+    ファイル: { 名前: `dp-m0330-${no}.tsv`, 行: 一行("1234", "600", "500") },
+  });
+}
+// シングルカードの商品。ニアミントの規格は、SP の規格を足したあとで削除する（廃止規格）。SP の規格が 〔商品規格ID-M0330-08xS〕
+for (const no of ["083", "084"]) {
+  定める(`S-M03-30-BUYDISC-${no}`, {
+    商品: [{
+      番号: no, 基準価格: 2000, 買取価格: 1000, 商品ID呼び名: `〔商品ID-M0330-${no}〕`, カード: true,
+      規格: [{ 削除: true }, { 呼び名: `〔商品規格ID-M0330-${no}S〕`, 末尾: "B", 状態: "スライトリープレイド" }],
+      買取減額率: { SP: "85" },
+    }],
+    価格履歴を0件に: true,
+    ファイル: { 名前: `dp-m0330-${no}.tsv`, 行: 一行("2000", "1234", "500") },
+  });
+}
 
 // ---- 複数の規格（削除済み・高額商品コード） ----
 定める("S-M03-30-DATA-004", {

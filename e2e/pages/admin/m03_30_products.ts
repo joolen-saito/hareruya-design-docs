@@ -251,3 +251,47 @@ export async function expectNoProductWithId(page: Page, productId: string, what:
   await search.submitAndWaitForResult();
   await expect(page.getByText("検索条件に合致するデータが見つかりませんでした"), `${what}: 商品ID ${productId} の商品が無い`).toBeVisible();
 }
+
+/**
+ * 商品登録編集画面で、販売割引率・買取減額率を名称（実行の印つき）で選んで「商品を登録」を押す（正本: 割引率に「…」を選んで商品を登録）。
+ * 選択肢の表示は「名称 率の並び」なので、名称で始まるものを選ぶ。必須の選択欄が未選択なら先頭を選ぶ（assignCardOnProductEdit と同じ扱い）。
+ * 保存したあとの画面で、選んだ値になっていることを確かめる。
+ */
+export async function 割引率を選んで商品を登録する(page: Page, a: { productId: string; 販売割引率?: string; 買取減額率?: string }, what: string, onIssue: Issue): Promise<void> {
+  await page.goto(adminUrl(`/product/product/${a.productId}/edit`));
+  await page.waitForLoadState("load");
+  const form = page.locator("form#form1");
+  await expect(form, `${what}: 商品登録編集画面`).toBeVisible();
+  const choose = async (field: "Discount" | "BuyDiscount", name: string, label: string): Promise<void> => {
+    const select = form.locator(`select[name="admin_product[${field}]"]`);
+    const value = await select.locator("option").evaluateAll((ns, n) => (ns as HTMLOptionElement[])
+      .find((o) => (o.textContent ?? "").trim().startsWith(`${n} `) || (o.textContent ?? "").trim() === n)?.value ?? "", name);
+    if (!value) throw new Error(`${what}: ${label}の選択肢に「${name}」が無い`);
+    await select.selectOption(value);
+  };
+  if (a.販売割引率) await choose("Discount", a.販売割引率, "割引率");
+  if (a.買取減額率) await choose("BuyDiscount", a.買取減額率, "買取減額率");
+  const requiredRows = form.locator(".row").filter({ has: page.locator(":scope > .col-3 .badge", { hasText: "必須" }) });
+  for (const r of await requiredRows.all()) {
+    const label = ((await r.locator(":scope > .col-3 span").first().textContent()) ?? "").trim();
+    for (const select of await r.locator(":scope > .col select").all()) {
+      if (await select.inputValue()) continue;
+      const options = await select.locator("option").evaluateAll((ns) => ns.map((n) => ({ value: (n as HTMLOptionElement).value, label: n.textContent?.trim() ?? "" })).filter((o) => o.value !== ""));
+      if (options.length === 0) throw new Error(`${what}: 必須の「${label}」に選べる値が無い`);
+      await select.selectOption(options[0].value);
+      onIssue(`${what}: 必須で未選択の「${label}」に「${options[0].label}」を選んだ（正本に指定が無い）`);
+    }
+    const radios = r.locator(':scope > .col input[type="radio"]');
+    if (await radios.count() > 0 && await r.locator(':scope > .col input[type="radio"]:checked').count() === 0) {
+      await radios.first().check();
+      onIssue(`${what}: 必須で未選択の「${label}」の先頭を選んだ（正本に指定が無い）`);
+    }
+  }
+  await form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click();
+  await page.waitForLoadState("domcontentloaded");
+  for (const w of await expectSaved(page, `${what}: 商品ID ${a.productId} の割引率の登録`)) onIssue(`${what}: 警告「${w}」`);
+  const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const now = async (field: "Discount" | "BuyDiscount") => ((await page.locator(`select[name="admin_product[${field}]"] option:checked`).textContent()) ?? "").trim();
+  if (a.販売割引率) expect(await now("Discount"), `${what}: 登録後の割引率`).toMatch(new RegExp(`^${esc(a.販売割引率)}(\\s|$)`));
+  if (a.買取減額率) expect(await now("BuyDiscount"), `${what}: 登録後の買取減額率`).toMatch(new RegExp(`^${esc(a.買取減額率)}(\\s|$)`));
+}
