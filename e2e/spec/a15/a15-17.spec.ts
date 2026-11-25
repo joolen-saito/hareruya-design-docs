@@ -8,6 +8,7 @@
  * 023（デッキビルダーの画面）と 014（標準のトークン発行処理の呼び出しが要る）は書かない。
  */
 import { test } from "@playwright/test";
+import { 会員を読む, 選手を削除済みにする } from "../../db/a15_01";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import {
   デッキ名の数, デッキのキャンペーンタグ, デッキの採用カード, デッキ画像のカード名, デッキを読む, プレイヤーのデッキ, 公開区分の番号, 採用カード,
@@ -311,6 +312,27 @@ function 認証失敗(n: "012" | "013", デッキ名: string) {
     });
   };
 }
+caseTest("IT-A15-17-014", async (ctx) => {
+  let token = ""; let r!: 応答; let 前 = 0;
+  await ctx.step(1, async () => { 前 = デッキ名の数("プレイヤー不在デッキ"); note(`DB でデッキ名「プレイヤー不在デッキ」の件数を記録した（${前}件）`); });
+  await ctx.step(2, async () => {
+    token = await トークンを受け取る(ctx, "014");
+    const 定め = 会員の定め["014"];
+    const m = 会員を読む(定め.メール);
+    if (!m?.選手ID) throw new Error(`試験会員 ${定め.メール} の選手が見つからない`);
+    選手を削除済みにする("A15-17 014: プレイヤーが存在しない顧客", m.選手ID, 定め.メール);
+    supplement("「対応するプレイヤーが0件の顧客のトークン」は、E2E が作った試験会員でログインしてトークンを受け取ったあと、その会員の選手だけを削除済みにして作った（lib/db_write.ts）");
+    r = await 送る(ctx, token, { フォーマット: 型A(ctx), カードリスト: ["1 結合試験カードA"], デッキ名: "プレイヤー不在デッキ", 公開区分: 公開() }, "プレイヤー不在デッキ");
+  });
+  await ctx.step(3, async () => { note(`応答 HTTP ${r.ステータス}・結果コード ${JSON.stringify(r.json?.code)}・結果メッセージ ${JSON.stringify(r.json?.message)}`); });
+  await ctx.expected(async () => {
+    expect.soft(r.ステータス, "HTTP ステータス").toBe(401);
+    expect.soft(r.json !== null && "code" in r.json, "応答に処理結果コードが含まれる").toBe(true);
+    expect.soft(["Access Token is incorrect", "Authentication failed"], "処理結果メッセージ").toContain(String(r.json?.message));
+    expect.soft(デッキ名の数("プレイヤー不在デッキ"), "「プレイヤー不在デッキ」の件数が増加しない").toBe(前);
+  });
+});
+
 caseTest("IT-A15-17-012", 認証失敗("012", "トークン欠落デッキ"));
 caseTest("IT-A15-17-013", 認証失敗("013", "署名不正デッキ"));
 
