@@ -14,11 +14,22 @@ export type TenantInput = {
 
 /** 店舗一覧で、店名の行に表示されたIDを読む。無ければ null */
 export async function findTenantId(page: Page, 店名: string): Promise<string | null> {
-  await page.goto(adminUrl("/mall/tenant/page/1?page_count=10000"));
-  const row = page.locator("table.table tbody tr").filter({ has: page.getByRole("link", { name: 店名, exact: true }) });
-  if ((await row.count()) === 0) return null;
-  if ((await row.count()) > 1) throw new Error(`店名「${店名}」の店舗が複数ある。どれを使うか決められない`);
-  return (await row.locator("td").nth(1).innerText()).trim();
+  // 1ページの件数は、画面の選択肢（10・50・100 など）にある値だけが効く（10000 は効かず、先頭の10件だけを見て「店舗一覧に無い」になっていた）。
+  // 選択肢のいちばん大きい件数で開き、見つからなければ次のページへ進む（件数は画面が覚えている）
+  await page.goto(adminUrl("/mall/tenant/page/1"));
+  const sizes = await page.locator("#page_count_pulldown option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  const biggest = sizes.sort((a, b) => Number(/page_count=(\d+)/.exec(b)?.[1] ?? 0) - Number(/page_count=(\d+)/.exec(a)?.[1] ?? 0))[0];
+  // 選択肢の値は「/admin/…」の相対のアドレス。page.goto は相対を公開側のアドレスに付けてしまい（管理画面のホストではないのでログイン画面へ飛ぶ）、一覧が空に見えた。今開いている画面を基準に絶対のアドレスにする
+  if (biggest) await page.goto(new URL(biggest, page.url()).toString());
+  const linkRow = () => page.locator("table.table tbody tr").filter({ has: page.getByRole("link", { name: 店名, exact: true }) });
+  for (let no = 1; no <= 60; no++) {
+    if (no > 1) await page.goto(adminUrl(`/mall/tenant/page/${no}`));
+    if ((await page.locator("table.table tbody tr").count()) === 0) return null;
+    const row = linkRow();
+    if ((await row.count()) > 1) throw new Error(`店名「${店名}」の店舗が複数ある。どれを使うか決められない`);
+    if ((await row.count()) === 1) return (await row.locator("td").nth(1).innerText()).trim();
+  }
+  return null;
 }
 
 export async function createTenant(page: Page, v: TenantInput): Promise<void> {
