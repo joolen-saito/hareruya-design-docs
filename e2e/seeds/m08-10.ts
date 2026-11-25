@@ -6,10 +6,16 @@
  * 必要ならフロントで住所2を書き換えて本人確認ステータスを未確認へ戻す（身分証有効期限は残る）。メールアドレスの前半には実行の印を付ける。
  *
  * 作らないシード（これらを使うケースは実装していない）:
- * - 身分証画像を持つ会員（ALL-IMAGES-READ・FACE-MISSING-READ・MIX-025）: 画像の情報を DB で足し、同じキーの試験画像を本人確認画像の保管先へ入れる作りで、保管先へ入れる手段が無い。
- * - 本人確認画像を閲覧できない管理者（ADM-NOVIEW）: 閲覧できない権限を新しく作る必要がある。
+ * - 身分証画像を持つ会員（MIX-025）: 実装していない。
  * - 買取情報を持つ会員（L-CUST-023・RH-CUST-027）: フロントのネット買取の申込みと、買取依頼日の DB 書き換え（023）が要る。
  * - CBNOSTATUS-029: 本人確認ステータスのマスタ（全員が使う共有の表）の1件を消す手順。
+ *
+ * 身分証画像つきの会員（ALL-IMAGES-READ・FACE-MISSING-READ）:
+ * - 保管先へ試験画像を入れる手段が無いので、画像の情報だけを DB へ足すのでなく、スマートフォン版のフロントの本人確認の申請で撮影（テスト用カメラ入力）して登録する。
+ *   保管先へ実際に画像が入り、画像の情報も画面の登録と同じ形で付く。シード表の画像の名前（m0810-all-face.png など）は保管先のキーなので画面の登録では指定できず、登録時に振られたキーになる（ケースは対応を画像の情報で確かめる）。
+ * - 申請すると本人確認ステータスが「確認中」になるので、DB で「未確認」へ戻す（E2E の印つきの会員だけ。身分証有効期限はそのまま）。
+ * - FACE-MISSING-READ は、画面では顔写真を省けないので4枚登録したあと、本人の顔写真の画像情報だけ DB で消す（E2E の印つきの会員だけ。保管先の画像はそのまま）。
+ * - 本人確認画像を閲覧できない管理者（ADM-NOVIEW）: 権限のマスターへ、実行の印つきの権限を画面で足し、拒否の設定は DB で足す（M11-03 と同じ。使い回す試験支店の所属）。
  *
  * シードでの解釈:
  * - 管理者の権限は、会員管理を操作でき本人確認画像も閲覧できる「システム管理者」にした（権限の細かい指定はシード表に無い）。
@@ -18,7 +24,15 @@
  */
 import { SETUP_ADMIN } from "../config/env";
 import { 会員の保存内容 } from "../db/m08_04";
-import { 選手情報の番号, 本人確認ステータスの名前 } from "../db/m08_10";
+import { 権限に拒否URLを足す } from "../db/m11_03";
+import { 選手情報の番号, 本人確認ステータスの名前, 本人確認ステータスを未確認へ戻す, 顔写真の画像情報を消す } from "../db/m08_10";
+import { RUN_MARK } from "../lib/run_marker";
+import { withAdminSession } from "../lib/session";
+import { ensureAuthorityMasterRow } from "../pages/admin/m04_22_move_transfer_csv";
+import { ensureMember } from "../pages/admin/member";
+import { 試験支店 } from "../pages/admin/reuse_store";
+import { frontLogin } from "../pages/admin/m04_19_order_shortage";
+import { IdentificationPage, スマホ端末, テスト用カメラを用意する, 全撮影枠 } from "../pages/front/f06_13_identification";
 import { Notes } from "../lib/notes";
 import { Account, hideDebugToolbar } from "../lib/session";
 import { BASE_URL } from "../config/env";
@@ -51,6 +65,8 @@ defineSeed("S-M08-10-STATUS", async () => { ステータスを確かめる(); })
 defineSeed("S-M08-10-QH-STATUS", async () => { ステータスを確かめる(); });
 
 type 会員の作り方 = {
+  /** 身分証画像を画面（スマートフォン版の本人確認の申請）で登録する。顔なし = 4枚登録したあと顔写真の画像情報を消す */
+  画像?: "全種類" | "顔写真なし";
   前半: string; 姓: string; 名: string; セイ: string; メイ: string; 電話: string; 登録時の住所2: string; パスワード?: string;
   /** 確認済にして入れる身分証有効期限（undefined なら確認済にしない） */
   期限?: string;
@@ -60,6 +76,27 @@ type 会員の作り方 = {
   /** 登録時の追加（QH: 性別・会社名・MTG登録名・住所） */
   追加?: { 住所1?: string; 住所2?: string };
 };
+
+/** スマートフォン版のフロントで、本人確認の申請（自動車運転免許証・4枚撮影）を出す。保管先へ画像が入り、画像の情報が付く */
+async function 身分証画像を画面で登録する(browser: import("@playwright/test").Browser, メール: string, パスワード: string): Promise<void> {
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true, ...スマホ端末 });
+  try {
+    await hideDebugToolbar(context);
+    await テスト用カメラを用意する(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    page.setDefaultNavigationTimeout(120_000);
+    await frontLogin(page, { メール, パスワード });
+    const p = new IdentificationPage(page);
+    await p.開く();
+    await p.種類を選ぶ("自動車運転免許証");
+    await p.撮影画面へ();
+    for (const 枠 of 全撮影枠) await p.撮影する(枠);
+    await p.同意する();
+    await p.確定を押す();
+    if (!(await p.申請完了画面か())) throw new Error(`身分証画像の申請が完了しない（${page.url()}）`);
+  } finally { await context.close(); }
+}
 
 async function 会員を作る(ctx: SeedCtx, o: 会員の作り方): Promise<{ 会員ID: string; メール: string; パスワード: string }> {
   const { browser, seed, notes } = ctx;
@@ -101,6 +138,11 @@ async function 会員を作る(ctx: SeedCtx, o: 会員の作り方): Promise<{ �
       await edit.登録する();
       if ((await edit.成功メッセージ()) === null) throw new Error(`${seed.シードID}: 海外用郵便番号を入れて登録できない: ${(await edit.エラー文()).join(" / ")}`);
     });
+  }
+  if (o.画像) {
+    await 身分証画像を画面で登録する(browser, メール, パスワード);
+    本人確認ステータスを未確認へ戻す(会員ID);
+    if (o.画像 === "顔写真なし") 顔写真の画像情報を消す(会員ID);
   }
   const 保存 = 会員の保存内容(会員ID);
   const 想定ステータス = o.期限 === undefined ? "未確認" : o.変更後の住所2 ? "未確認" : "オンライン本人確認済み";
@@ -144,4 +186,36 @@ defineSeed("S-M08-10-CBNOPLAYER-028", async (ctx) => {
 });
 defineSeed("S-M08-10-QH-MEMBER-024", async (ctx) => {
   await 会員を作る(ctx, { 前半: "qh0810-001", 姓: "確認姓001", 名: "確認名001", セイ: "カクニンセイ", メイ: "カクニンメイ", 電話: "0344440001", 登録時の住所2: "確認ビル001", 追加: { 住所1: "千代田区確認町001" }, パスワード: "Passw0rd-QH0810-001" });
+});
+
+defineSeed("S-M08-10-ALL-IMAGES-READ", async (ctx) => {
+  await 会員を作る(ctx, { 前半: "m0810-images", ...結合, 名: "画像", メイ: "ガゾウ", 電話: "0300008102", 登録時の住所2: "結合ビル仮", パスワード: "Passw0rd!M0810", 期限, 変更後の住所2: "結合ビル810", 画像: "全種類" });
+  reportCurrentSeedIssue("身分証画像は、スマートフォン版のフロントの本人確認の申請で撮影して登録した（保管先へ画像が入る）。画像のキーは登録時に振られたもの（シード表の m0810-all-*.png ではない）。申請で「確認中」になったステータスは DB で「未確認」へ戻した");
+});
+defineSeed("S-M08-10-FACE-MISSING-READ", async (ctx) => {
+  await 会員を作る(ctx, { 前半: "m0810-missing", ...結合, 名: "欠落", メイ: "ケツラク", 電話: "0300008103", 登録時の住所2: "結合ビル仮", パスワード: "Passw0rd!M0810", 期限, 変更後の住所2: "結合ビル810", 画像: "顔写真なし" });
+  reportCurrentSeedIssue("身分証画像は、スマートフォン版のフロントの本人確認の申請で4枚撮影して登録し、本人の顔写真の画像情報だけを DB で消した（E2E の印つきの会員だけ）。申請で「確認中」になったステータスは DB で「未確認」へ戻した");
+});
+
+const noviewAccounts: Account[] = [];
+/** 本人確認画像を閲覧できない管理者（ADM-NOVIEW を作ったあとに読む） */
+export function M0810_NOVIEW(): Account {
+  if (!noviewAccounts[0]) throw new Error("S-M08-10-ADM-NOVIEW がまだ作られていない（管理者のログイン情報が無い）");
+  return noviewAccounts[0];
+}
+defineSeed("S-M08-10-ADM-NOVIEW", async ({ browser }) => {
+  const 権限名 = `本人確認画像閲覧不可権限M0810-${RUN_MARK}`;
+  const account: Account = { loginId: `m0810_deny-${RUN_MARK}`.toLowerCase(), password: "Passw0rd!M0810D" };
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    await ensureAuthorityMasterRow(page, 権限名);
+    権限に拒否URLを足す(権限名, ["身分証閲覧不可権限"]);
+    await ensureMember(page, {
+      名前: `M08-10閲覧不可管理者-${RUN_MARK}`, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
+      パスワード: account.password, 権限: 権限名, デフォルト検索表示店舗: 試験支店.店名, 編集可能店舗: [試験支店.店名],
+    });
+  });
+  await withAdminSession(browser, account, async () => undefined);
+  noviewAccounts[0] = account;
+  reportCurrentSeedIssue(`本人確認画像を閲覧できない権限は、権限のマスターへ実行の印つきの権限「${権限名}」を足し、拒否の設定「身分証閲覧不可権限」だけを DB で足して作った（既存の権限には触れない）。会員管理は許可のまま。ログインIDは実行の印を付けた「${account.loginId}」`);
 });
