@@ -21,7 +21,8 @@ export async function findTenantId(page: Page, 店名: string): Promise<string |
   await page.goto(adminUrl("/mall/tenant/page/1"));
   const sizes = await page.locator("#page_count_pulldown option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
   const biggest = sizes.sort((a, b) => Number(/page_count=(\d+)/.exec(b)?.[1] ?? 0) - Number(/page_count=(\d+)/.exec(a)?.[1] ?? 0))[0];
-  if (biggest) await page.goto(biggest);
+  // 選択肢の値は「/admin/…」の相対のアドレス。page.goto は相対を公開側のアドレスに付けてしまい（管理画面のホストではないのでログイン画面へ飛ぶ）、一覧が空に見えた。今開いている画面を基準に絶対のアドレスにする
+  if (biggest) await page.goto(new URL(biggest, page.url()).toString());
   const linkRow = () => page.locator("table.table tbody tr").filter({ has: page.getByRole("link", { name: 店名, exact: true }) });
   for (let no = 1; no <= 60; no++) {
     if (no > 1) await page.goto(adminUrl(`/mall/tenant/page/${no}`));

@@ -40,7 +40,11 @@ async function 全ステータスを選ぶ(page: Page): Promise<void> {
 }
 
 /** 受注一覧をメールアドレスで検索し、その受注の受注情報編集画面を開く。受注IDと注文番号を返す（1件のはず） */
-export async function メールで受注を開く(page: Page, メール: string, 本店: string, what: string): Promise<{ 受注ID: string; 注文番号: string }> {
+/**
+ * 固定のメールアドレスの会員が、実行のたびに注文を重ねる（受注は消せない）ときは、最新の1件（受注IDが最大）を開く（最新の1件 = true）。
+ * 開いたあと、注文番号を渡されていれば、画面の注文番号と同じことを確かめる。
+ */
+export async function メールで受注を開く(page: Page, メール: string, 本店: string, what: string, opts: { 最新の1件?: boolean; 注文番号?: string } = {}): Promise<{ 受注ID: string; 注文番号: string }> {
   // 注文した直後は、混んでいる時間帯に受注一覧へ出るのが遅れて 0 件になることがある（2026-11-15 の開発環境で M05-11 の 105・122・129 が0件で止まった。
   // 注文完了の画面には注文番号が出ていた）。出るまで、間をあけて検索し直す（最大4回。1件に決まらなければ従来どおり止める）
   let ids: string[] = [];
@@ -73,12 +77,15 @@ export async function メールで受注を開く(page: Page, メール: string,
     ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
     if (ids.length > 0) break;
   }
+  if (opts.最新の1件 && ids.length > 1) ids = [String(Math.max(...ids.map(Number)))];
   if (ids.length !== 1) throw new Error(`${what}: 受注一覧でメールアドレス「${メール}」の受注が ${ids.length} 件（1件のはず）`);
   await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`), { timeout: 120_000 }), page.locator(`a.action-edit[href$="/order/${ids[0]}/edit"]`).first().click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const no = page.locator("a.order-history-order-no-link").first();
   await expect(no, `${what}: 受注情報編集画面の注文番号`).toBeVisible();
-  return { 受注ID: ids[0], 注文番号: ((await no.textContent()) ?? "").trim() };
+  const 画面の注文番号 = ((await no.textContent()) ?? "").trim();
+  if (opts.注文番号 && 画面の注文番号 !== opts.注文番号) throw new Error(`${what}: 最新の受注の注文番号が「${画面の注文番号}」で、注文完了の画面の注文番号「${opts.注文番号}」と違う`);
+  return { 受注ID: ids[0], 注文番号: 画面の注文番号 };
 }
 
 /**

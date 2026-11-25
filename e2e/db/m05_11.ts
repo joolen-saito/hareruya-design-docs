@@ -113,9 +113,9 @@ export function 受注の商品のカテゴリID(注文番号: string): string |
 /** お届け先の お届け日・お届け時間・送り状No.（空は ""） */
 export function お届け先の配送項目(注文番号: string): { お届け日: string; お届け時間: string; 送り状No: string } {
   const r = query(
-    `select coalesce(s.delivery_date::text, '') as "d", coalesce(s.delivery_time, '') as "t", coalesce(o.invoice_number, '') as "n"
+    `select coalesce(s.delivery_date::text, '') as "d", coalesce(s.delivery_time, '') as "時間", coalesce(o.invoice_number, '') as "n"
        from dtb_shipping s join dtb_order o on o.id = s.order_id where o.order_number = $1 and o.base_info_id = 1 order by o.id desc, s.id limit 1`, [注文番号])[0];
-  return { お届け日: r?.d ?? "", お届け時間: r?.t ?? "", 送り状No: r?.n ?? "" };
+  return { お届け日: r?.d ?? "", お届け時間: r?.時間 ?? "", 送り状No: r?.n ?? "" };
 }
 
 /** 受注の商品明細の識別（受注明細ID）。商品コードごと */
@@ -137,10 +137,11 @@ export function 受注明細の商品名(注文番号: string): Record<string, s
 /** 受注の合計金額（合計・お支払い合計。数値） */
 export function 受注の合計金額(注文番号: string): { 合計: number; お支払い合計: number } {
   const r = query(
-    `select o.total::text as "t", o.payment_total::text as "p" from dtb_order o
+    `select o.total::text as "合計", o.payment_total::text as "お支払い合計" from dtb_order o
       where o.order_number = $1 and o.base_info_id = 1 order by o.id desc limit 1`, [注文番号])[0];
   if (!r) throw new Error(`注文番号「${注文番号}」の受注が無い`);
-  return { 合計: Number(r.t), お支払い合計: Number(r.p) };
+  // 列の名前を t にすると、DB の窓口が包む「row_to_json(t)」の t と重なって止まる（M05-11-239）
+  return { 合計: Number(r.合計), お支払い合計: Number(r.お支払い合計) };
 }
 
 export type 配送商品行 = {
