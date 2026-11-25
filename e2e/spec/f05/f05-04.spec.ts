@@ -223,7 +223,7 @@ caseTest("IT-F05-04-016", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await d.画像拡大ボタン.click(); });
   await expected(async () => {
     await expect.soft(d.拡大表示, "商品画像の拡大表示").toBeVisible();
-    expect.soft(ファイル名((await d.拡大画像.getAttribute("src")) ?? ""), "拡大画像（商品の画像）").toBe(p.画像["JP-NM"]);
+    expect.soft(ファイル名((await d.拡大画像.getAttribute("src")) ?? ""), "拡大画像（商品の画像）").toBe(ファイル名(p.画像["JP-NM"]));
   });
 });
 
