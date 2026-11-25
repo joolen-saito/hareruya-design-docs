@@ -196,7 +196,7 @@ defineSeed("S-M05-11-BASE-READ", { needs: ["S-M05-11-ADM-A", "S-M05-11-MEMBER-RE
 });
 
 /** NULL-READ: 受注のポイント付帯情報（発生・使用・付与率）と送り状No.・ポイント連携エラーが未設定の受注 */
-export const NULLの会員 = (): FrontMember => 試験会員("m0511-共有NULL", "試験姓", "試験名", "example.com");
+export const NULLの会員 = (): FrontMember => 試験会員("m0511-shared-null", /* メールアドレスの@の前に日本語は使えない（正本の「共有NULL」を ASCII に） */"試験姓", "試験名", "example.com");
 defineSeed("S-M05-11-NULL-READ", { needs: ["S-M05-11-ADM-A"] }, async ({ browser, notes, seed }) => {
   const seedId = seed.シードID;
   const m = NULLの会員();

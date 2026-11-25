@@ -34,8 +34,8 @@ export class DeckBulkPage {
   get 誤りの欄(): Locator { return this.page.locator("#error_field ul li"); }
 
   /** 日本語表示のデッキ一括購入画面を開く（デッキIDを省くと識別子なし）。画面のスクリプトの読み込みまで待つ */
-  async 開く(デッキID?: string): Promise<Response | null> {
-    const path = デッキID === undefined ? "/ja/deck/bulk" : `/ja/deck/bulk/${デッキID}`;
+  async 開く(デッキID?: string, クエリ = ""): Promise<Response | null> {
+    const path = (デッキID === undefined ? "/ja/deck/bulk" : `/ja/deck/bulk/${デッキID}`) + (クエリ ? `?${クエリ}` : "");
     const res = await this.page.goto(`${BASE_URL}${path}`, { waitUntil: "load", timeout: 60_000 });
     await expect(this.カードリスト欄, "デッキ一括購入画面のカードリスト欄").toBeVisible();
     return res;
@@ -53,6 +53,11 @@ export class DeckBulkPage {
   async 選択中(sel: Locator): Promise<string> { return ((await sel.locator("option:checked").first().textContent()) ?? "").trim(); }
   /** 選択欄の選択肢の表示名（上から順） */
   async 選択肢(sel: Locator): Promise<string[]> { return (await sel.locator("option").allTextContents()).map((t) => t.trim()); }
+  /** 選択欄の選択肢を、画面で全部読める形に開いて見せる（閉じた選択欄では一覧が画像に写らないため、一覧表示の枠に広げる）。読んだ表示名を返す */
+  async 選択肢を開いて読む(sel: Locator): Promise<string[]> {
+    await sel.evaluate((n) => { const s = n as HTMLSelectElement; s.size = Math.max(2, s.options.length); });
+    return this.選択肢(sel);
+  }
   /** 表示名で選ぶ（画面のスクリプトが優先条件の選択肢を足し引きする） */
   async 選ぶ(sel: Locator, 表示名: string): Promise<void> {
     const have = await this.選択肢(sel);

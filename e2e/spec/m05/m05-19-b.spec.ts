@@ -14,7 +14,7 @@ import { M0519_ADMIN } from "../../seeds/m05-19";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const BASE = (k: string) => `〔${k}〕`;
-const DATE_NOTE = "日付の欄は日時の入力欄（年-月-日 時:分）なので、日付だけの指定は、その日の0時0分として入力した（時刻の入力は手順に無い）";
+const DATE_NOTE = "日付の欄は日時の入力欄（年-月-日 時:分）なので、日付だけの指定は、From はその日の0時0分、To はその日の終わり（23:59）として入力した（設計は「To は指定日の23:59:59 以下」。アプリは入力した日時以下で比べるため、To を0時にすると当日の行が外れる）";
 
 /** 画面の日時の文字から、年月日と時刻（あれば）を読む */
 function 日時を読む(text: string): { 年月日: string; 時刻: string | null } {
@@ -199,7 +199,7 @@ caseTest("IT-M05-19-028", async ({ page, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M05-19-029", async ({ page, notes, step, expected }) => {
+caseTest("IT-M05-19-029", async ({ page, notes, step, expected, capture }) => {
   page.setDefaultTimeout(60_000);
   const id = notes.get(BASE("出荷指示番号-M0519-029"));
   await loginAdmin(page, M0519_ADMIN);
@@ -212,7 +212,9 @@ caseTest("IT-M05-19-029", async ({ page, notes, step, expected }) => {
   await step(3, async () => {
     await s.メニューボタン(id).click();
     await expect(s.メニューの操作(id, "削除"), "ポップアップメニューの「削除」").toBeVisible({ timeout: 10_000 });
+    await capture("削除を押す前のメニュー（「削除」が見えている）");
     確認 = await s.削除を押す(id);
+    note(`「削除」を押して出た確認ダイアログの文: ${確認.確認の文 ?? "（ダイアログが出なかった）"}`);
   });
   await step(4, async () => { expect(確認.確認の文 !== null, "削除の確認ダイアログが表示される").toBe(true); ok = await s.確認でOKを押す(); });
   await expected(async () => {

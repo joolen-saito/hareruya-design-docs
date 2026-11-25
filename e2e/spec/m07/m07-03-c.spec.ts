@@ -39,17 +39,11 @@ async function 始める(ctx: CaseCtx, n: string, 呼び名 = `〔買取番号-M
 }
 
 /** 買取状況を変えて保存し、DBの値を読む（手順2〜4） */
-async function 状況を変えて保存<T>(ctx: CaseCtx, n: string, 状況: string, 読む: ((番号: string) => T) | null, まとめて件数: number | null = null): Promise<{ 番号: string; 値: T }> {
+async function 状況を変えて保存<T>(ctx: CaseCtx, n: string, 状況: string, 読む: ((番号: string) => T) | null): Promise<{ 番号: string; 値: T }> {
   const { 番号, e, s } = await 始める(ctx, n);
   let 値!: T;
   await ctx.step(2, async () => {
     await e.買取状況を選ぶ(状況);
-    if (まとめて件数 !== null) {
-      // まとめて買取の明細は欄を開いたときに読み込まれ、保存の送信に載る。開かずに保存すると、まとめて買取の明細が無いものとして実在庫情報が作られない。
-      // 売却する明細を画面で確かめてから保存する利用者の操作に合わせ、保存の前に欄を開いて明細が並ぶのを待つ（正本は手順に書いていない）
-      await s.まとめてを開く(まとめて件数);
-      note(`保存の前に「まとめて買取」の欄を開き、明細${まとめて件数}件が並んだのを確かめた（開かずに保存すると、まとめて買取の明細が保存の送信に載らず実在庫情報が作られない）`);
-    }
   });
   await ctx.step(3, async () => {
     const r = await e.保存を押す();
@@ -373,7 +367,8 @@ caseTest("IT-M07-03-123", async (ctx) => {
 // ---- 買取状況の変更と実在庫 ----
 
 caseTest("IT-M07-03-022", async (ctx) => {
-  const { 番号, e } = await 始める(ctx, "022", "〔買取番号-M0703-022A〕");
+  const { 番号, e } = await 始める(ctx, "022", "〔買取番号-M0703-022A〕", true);
+  note("買取依頼日が 2026/08/10 の買取は、買取検索一覧の買取依頼日の既定の絞り込み（2026/08/14〜）に入らず一覧に出ないので、手順1の「買取情報編集画面を開く」は編集画面のアドレスで開いた");
   let ダウンロードしたCSV!: Awaited<ReturnType<M0703EditPage["古物台帳CSV出力を押す"]>>;
   await ctx.step(2, async () => { ダウンロードしたCSV = await e.古物台帳CSV出力を押す(); });
   await ctx.step(3, async () => { note(`ダウンロードされたCSVの見出し: ${ダウンロードしたCSV.見出し.join("・")}（${ダウンロードしたCSV.行.length}行）`); });
@@ -415,7 +410,7 @@ caseTest("IT-M07-03-080", async (ctx) => {
 });
 
 caseTest("IT-M07-03-082", async (ctx) => {
-  const r = await 状況を変えて保存(ctx, "082", "査定内容承諾", 実在庫を読む, 1);
+  const r = await 状況を変えて保存(ctx, "082", "査定内容承諾", 実在庫を読む);
   await ctx.expected(async () => {
     const hit = r.値.filter((x) => x.商品コード === 品("M0703-082-BULK"));
     expect.soft(hit.length, "DBの、M0703-082-BULK の商品規格に紐づく実在庫情報の数").toBe(1);
@@ -423,20 +418,20 @@ caseTest("IT-M07-03-082", async (ctx) => {
   });
 });
 caseTest("IT-M07-03-120", async (ctx) => {
-  const r = await 状況を変えて保存(ctx, "120", "査定内容承諾", 実在庫履歴を読む, 1);
+  const r = await 状況を変えて保存(ctx, "120", "査定内容承諾", 実在庫履歴を読む);
   await ctx.expected(async () => {
     expect(r.値.filter((x) => x.商品コード === 品("M0703-120-BULK")).length, "DBの、M0703-120-BULK の実在庫に対応する実在庫履歴の数").toBe(1);
   });
 });
 caseTest("IT-M07-03-126", async (ctx) => {
-  const r = await 状況を変えて保存(ctx, "126", "査定内容承諾", 実在庫を読む, 2);
+  const r = await 状況を変えて保存(ctx, "126", "査定内容承諾", 実在庫を読む);
   await ctx.expected(async () => {
     expect.soft(r.値.map((x) => `${x.商品コード}:${x.数量}`), "DBの、この買取の実在庫情報（売却する M0703-126-BULK の数量3の1件だけ）").toEqual([`${品("M0703-126-BULK")}:3`]);
     expect.soft(r.値.some((x) => x.商品コード === 品("M0703-126-BULKN")), "売却しない M0703-126-BULKN の実在庫情報がある（作られない）").toBe(false);
   });
 });
 caseTest("IT-M07-03-145", async (ctx) => {
-  const r = await 状況を変えて保存(ctx, "145", "査定内容承諾", 実在庫を読む, 1);
+  const r = await 状況を変えて保存(ctx, "145", "査定内容承諾", 実在庫を読む);
   await ctx.expected(async () => {
     expect.soft(r.値.length, "DBの、この買取の実在庫情報の数").toBe(2);
     expect.soft(r.値.map((x) => `${x.商品コード}:${x.数量}`).sort(), "実在庫情報（M0703-145-SUP の数量2・M0703-145-BULK の数量3）").toEqual([`${品("M0703-145-BULK")}:3`, `${品("M0703-145-SUP")}:2`].sort());
@@ -626,6 +621,8 @@ caseTest("IT-M07-03-070", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(送信.送信された && 書き換えた, `商品規格IDを存在しない ${存在しないID} に書き換えた登録の要求が送られ、応答があった`).toBe(true);
     expect.soft(pathOf(ctx.page), "商品規格の確認後の画面（買取情報編集）").toMatch(編集のパス(番号));
+    expect.soft(m.エラー.join(" / "), "管理画面上部のエラーメッセージ（M07-03-MSG-020）").toContain("商品規格が見つかりません。");
+    expect.soft(m.成功.join(" / "), "管理画面上部の成功メッセージ（実在庫を登録できていない）").not.toContain("実在庫登録が完了しました");
   });
   note(`送信する商品規格IDを route で ${存在しないID} に書き換えた（応答 ${送信.応答 ?? "なし"}）。画面上部のメッセージ: 成功「${m.成功.join(" / ")}」 エラー「${m.エラー.join(" / ")}」`);
 });

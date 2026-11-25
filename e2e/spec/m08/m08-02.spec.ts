@@ -34,15 +34,29 @@ caseTest("IT-M08-02-001", async (ctx) => {
   await 結果を開く(ctx, 検索語("001"));
   const m = new M08CustomerMailPage(page);
   let 対象: { 会員ID: string; 氏名: string }[] = []; let 確認: { 件名: string; 本文: string } = { 件名: "", 本文: "" };
+  let 書き換え後 = ""; let 送信した値 = "";
   await step(1, async () => { await m.一覧で選ぶ([a, b, c]); await m.その他からメール一括送信を押す(); });
   await step(2, async () => { await m.入力する("一括Mail-01", "本文Body-01"); });
   await step(3, async () => {
     const before = await m.会員IDリストを読む();
     const sep = before.includes(",") ? "," : "\n";
-    await m.会員IDリストを変える([c, "999999", a, b].join(sep));
+    const 書き換える = [c, "999999", a, b].join(sep);
+    await m.会員IDリストを変える(書き換える);
+    書き換え後 = await m.会員IDリストを読む();
+    // 書き換えが効いていなければ、元の並びのまま送って同じ結果になってしまう。ここで落とす
+    if (書き換え後 !== 書き換える) throw new Error(`非表示の会員IDリストの書き換えが効いていない（書き換えた後の値「${書き換え後}」・期待「${書き換える}」）`);
+    note(`非表示の会員IDリスト（開発者ツールで変える欄）を書き換えた。書き換える前の値「${before}」→ 書き換えた後に読み返した値「${書き換え後}」（C,999999,A,B の順に会員ID ${c},999999,${a},${b}）`);
   });
-  await step(4, async () => { await m.送信内容を確認を押す(); 対象 = await m.配信対象者(); 確認 = await m.確認画面の件名と本文(); });
+  await step(4, async () => {
+    const 要求 = page.waitForRequest((q) => q.method() === "POST" && /\/customer\/mail/.test(q.url()), { timeout: 60_000 });
+    await m.送信内容を確認を押す();
+    try { 送信した値 = new URLSearchParams((await 要求).postData() ?? "").get("admin_customer_mail[ids]") ?? "（その欄が要求に無い）"; } catch { 送信した値 = "（送った要求を控えられなかった）"; }
+    note(`確認画面へ送った要求の中身（非表示の会員IDリストの欄 admin_customer_mail[ids]）の値「${送信した値}」`);
+    対象 = await m.配信対象者(); 確認 = await m.確認画面の件名と本文();
+  });
   await expected(async () => {
+    expect.soft(書き換え後, "非表示の会員IDリストを書き換えた後に読み返した値（C,999999,A,B）").toBe([c, "999999", a, b].join(書き換え後.includes(",") ? "," : "\n"));
+    expect.soft(送信した値, "送った要求の中身（非表示の会員IDリストの欄）が書き換えた値（999999 を含み C が先頭）").toBe(書き換え後);
     expect.soft(await m.確認画面である(), "メール一括送信確認画面が表示されている").toBe(true);
     expect.soft(確認.件名, "確認画面のタイトル").toContain("一括Mail-01");
     expect.soft(確認.本文, "確認画面の本文").toBe("本文Body-01");
@@ -111,7 +125,8 @@ caseTest("IT-M08-02-012", async (ctx) => {
   await step(2, async () => { r = await m.その他からメール一括送信を押す(); note(`押した結果: 画面遷移${r.遷移した ? "あり" : "なし"}、ダイアログ ${r.ダイアログ ?? "なし"}`); });
   await step(3, async () => { 件数 = ids.map(送信履歴の件数); });
   await expected(async () => {
-    ids.forEach((id, i) => expect.soft(件数[i], `会員ID ${id} の送信履歴の件数（0件のまま）`).toBe(0));
+    // 会員IDごとの照会の条件が帯に正しく付くよう、確かめの直前に1人ずつ読む
+    for (const id of ids) expect.soft(送信履歴の件数(id), `会員ID ${id} の送信履歴の件数（0件のまま）`).toBe(0);
   });
 });
 

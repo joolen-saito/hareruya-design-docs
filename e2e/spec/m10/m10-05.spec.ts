@@ -1,7 +1,7 @@
 /**
  * M10-05 送料無料条件（本店の店舗基本設定を書き換えて、買い物かごの案内を確かめる）。正本: cases/M10-05_test_cases.tsv
  * 本店の店舗基本設定は共有の設定。シードが書き換える前の全項目を控えて基盤へ登録し、ケースの終わりに画面から元の値へ戻して確かめる。
- * 実装: 001〜005・015〜019。実装しない: 006〜014（受注の送料。宅配便の都道府県別の送料表を作り直す必要があり、共有の配送方法を元のとおりには戻せない）。
+ * 実装: 001〜005・015〜019。006〜014（受注の送料）は spec/m10/m10-05-b.spec.ts。
  * 手順の注記: 買い物かごの案内は、金額条件があるときだけ表示される画面の作り。個数条件の案内文は画面に無い。
  */
 import { test } from "@playwright/test";
@@ -10,7 +10,7 @@ import { loginAdmin } from "../../lib/session";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import { CartPage } from "../../pages/front/f04_01_cart";
-import { M1005L_ADMIN, 会員の } from "../../seeds/m10-05";
+import { M1005L_ADMIN, 会員の, 組合せ } from "../../seeds/m10-05";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 送料無料です = "現在送料無料です。";
@@ -87,7 +87,17 @@ function かご(番号: string, 確かめ: 検査) {
   return async ({ page, step, expected }: CaseCtx): Promise<void> => {
     const cart = new CartPage(page);
     let 案内 = ""; let 文 = "";
-    await step(1, async () => { await frontLogin(page, 会員の(番号)); });
+    await step(1, async () => {
+      // 実行直前の店舗基本設定（共有の設定で、ほかの実行で書き換わることがある）を管理画面で読んで控え、シードの値と違えば前提が崩れているので止める
+      await loginAdmin(page, M1005L_ADMIN);
+      const p = new ShopBasicPage(page);
+      await p.open();
+      const 金額 = (await p.値("送料無料条件(金額)")).replace(/,/g, ""), 数量 = (await p.値("送料無料条件(数量)")).replace(/,/g, "");
+      note(`実行直前の店舗基本設定: 送料無料条件(金額)=${金額 || "設定なし"}・送料無料条件(数量)=${数量 || "設定なし"}（シードの値: 金額=${組合せ[番号][0] || "設定なし"}・数量=${組合せ[番号][1] || "設定なし"}）`);
+      if (金額 !== 組合せ[番号][0] || 数量 !== 組合せ[番号][1]) throw new Error(`E2Eの前提: 本店の店舗基本設定の送料無料条件が、シードで書いた値と違う（金額 ${金額 || "なし"}／数量 ${数量 || "なし"}）。共有の設定が書き換わっているので、アプリの合否は判定しない`);
+      await page.context().clearCookies();
+      await frontLogin(page, 会員の(番号));
+    });
     await step(2, async () => {
       // 商品Aを数量4でカートに入れる操作は、同じ内容をシードで先に行ってある。ここではカートに入っている数量を確かめる
       await cart.開く();

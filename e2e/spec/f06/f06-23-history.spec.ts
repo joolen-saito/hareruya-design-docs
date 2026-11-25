@@ -51,7 +51,9 @@ caseTest("IT-F06-23-005", async ({ page, browser, step, expected }) => {
     let 一覧: string[] = [];
     await step(1, async () => {
       await b.h.開く(); 番号B = await 行の番号を読む(b.h, 日.B);
-      // 会員Bは別のセッションなので自動の撮影に写らない。会員Bの履歴の画面（送信日時の行と番号）を残す
+      // 会員Bは別のセッションなので自動の撮影に写らない。会員Bの履歴の画面（送信日時の行と番号）を残す。
+      // 商品詳細検索のパネルが開いて履歴の一覧を覆っていたので、閉じてから撮る
+      await b.h.商品詳細検索のパネルを閉じる();
       await 別のブラウザの画面を撮る(b.h.page, scene.stepLabel(1, "会員B（別のブラウザ）のお問い合わせ履歴"));
     });
     await step(2, async () => { await a.開く(); });
@@ -239,7 +241,9 @@ caseTest("IT-F06-23-021", async ({ page, browser, step, expected }) => {
     let 応答 = 0;
     await step(1, async () => {
       await b.h.開く(); 番号B = await 行の番号を読む(b.h, 日.B);
-      // 会員Bは別のセッションなので自動の撮影に写らない。会員Bの履歴の画面（送信日時の行と番号）を残す
+      // 会員Bは別のセッションなので自動の撮影に写らない。会員Bの履歴の画面（送信日時の行と番号）を残す。
+      // 商品詳細検索のパネルが開いて履歴の一覧を覆っていたので、閉じてから撮る
+      await b.h.商品詳細検索のパネルを閉じる();
       await 別のブラウザの画面を撮る(b.h.page, scene.stepLabel(1, "会員B（別のブラウザ）のお問い合わせ履歴"));
     });
     await step(2, async () => { await a.開く(); await a.押して遷移する(a.番号の行(await 行の番号を読む(a, 日.履歴1))); });

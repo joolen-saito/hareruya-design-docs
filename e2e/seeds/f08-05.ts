@@ -44,8 +44,8 @@ import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { blacklistRows, ensureBlacklist, readTempMember, setTempMember } from "../pages/admin/f06_masters";
 import { 自動送信メールのテンプレート名 } from "../pages/admin/f08_05_member";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
-import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_reuse_k";
+import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { customerIdByEmail } from "../pages/admin/m06_04_member";
 import { 管理画面で本会員にする } from "../pages/admin/member_activate";
 import { EntryPage } from "../pages/front/f06_01_entry";
@@ -168,6 +168,8 @@ defineSeed("S-F08-05-PD-MEMBER-074", async ({ browser, notes }) => {
     page.setDefaultTimeout(60_000);
     await registerFrontMember(page, {
       姓: "履歴丙", 名: "三郎", セイ: "レキシヘイ", メイ: "サブロウ", メール: email, パスワード: PD_MEMBER_PASSWORD,
+      // 店頭買取査定申込の入力画面は職業が必須で、会員の職業が空だと「会員情報が反映された状態」のまま「次のページへ進む」を押しても進めない（11/16 IT-F08-05-074）。シード表は職業を定めないので会社員にした
+      職業: "会社員",
       詳細: { 郵便番号1: "160", 郵便番号2: "0023", 都道府県: "東京都", 住所1: "新宿区西新宿1-1-1", 住所2: "履歴ビル003", 電話: ["03", "1234", "5678"] },
     });
   } finally {
@@ -179,6 +181,7 @@ defineSeed("S-F08-05-PD-MEMBER-074", async ({ browser, notes }) => {
     if (!id) throw new Error(`会員 ${email} が会員一覧に出ない`);
     notes.set("〔会員ID-F0805-003〕", id);
   });
+  reportSeedIssue("S-F08-05-PD-MEMBER-074", "会員情報登録で職業を「会社員」にした（シード表は職業を定めない。店頭買取査定申込の入力画面は職業が必須で、空のままだと会員情報が反映された状態で「次のページへ進む」を押しても進めない）");
 });
 
 /**

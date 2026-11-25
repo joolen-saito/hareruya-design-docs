@@ -15,7 +15,7 @@ import { FIXED_MARK, rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { 店舗の設定をケースの間だけ書き換える } from "../pages/admin/store_setting_restore";
 import { 店舗の実際を読む, 読み替えの文 } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";

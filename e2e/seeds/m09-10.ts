@@ -24,7 +24,8 @@
  *   商品の在庫を入れる支店（033・048・052・058・064）は、在庫編集の登録者と承認者を別のメンバーにする。
  */
 import { Browser } from "@playwright/test";
-import { SETUP_ADMIN } from "../config/env";
+import { BASE_URL, SETUP_ADMIN } from "../config/env";
+import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
 import { writeTestData } from "../db/write_adapter";
 import { available as DBがある } from "../lib/db";
 import { FIXED_MARK, RUN_MARK, rc, rcFixed } from "../lib/run_marker";
@@ -38,7 +39,7 @@ import { E2Eの店舗 } from "../lib/store_create_ban";
 import { 店舗の実際を読む } from "../lib/store_pick";
 import { 店舗IDで選ぶ } from "../pages/admin/store_pick";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMember, ensureMemberFixed } from "../pages/admin/member";
 import { タグを付けて商品を登録する, タグを用意する } from "../pages/admin/f01_02_setup";
 import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -55,6 +56,12 @@ export const M0910_ADMIN: Account = { loginId: "m0910_admin", password: "Passw0r
 
 /** 正本の店名・タグの名称・商品コードなどに実行の印を付けた値 */
 export const 印 = (正本: string): string => rc(正本);
+/** タグの英語名。タグ管理の英語名は半角の英数字・記号・スペースだけなので、日本語の名称には使えない。正本の名称から決まる短い符号に印を付ける */
+export const タグ英名 = (正本: string): string => {
+  let h = 0;
+  for (const ch of 正本) h = (h * 31 + ch.codePointAt(0)!) % 1_000_003;
+  return `M0910 Tag ${h.toString(36).toUpperCase()} ${RUN_MARK}`;
+};
 /** 正本の支店URL（省略名）から、画面で入れられる支店URL（半角英数字＋印の小文字）を作る */
 export const 支店URL = (正本: string): string => `${正本.replace(/[^0-9A-Za-z]/g, "").toLowerCase()}${RUN_MARK.toLowerCase()}`;
 
@@ -71,6 +78,9 @@ export const 標準のタイル = (): タイル入力[] => [
 ];
 /** 正本の例「4行とも『ピックアップ商品』でタイルタグは選ばない」 */
 const 全部ピックアップ = (): タイル入力[] => ([1, 2, 3, 4] as const).map((位置) => ({ 位置, 属性: "ピックアップ商品", タグ: null }));
+
+/** タイルが2行だけの状態（正本）を作る。画面は、足りない行（3・4行目）を「ピックアップ商品以外・タグ無し」で足して送り、保存できないので、3・4行目はピックアップ商品で登録し、あとで DB で消す */
+const 二行と仮のピックアップ2行 = (): タイル入力[] => [...標準のタイル().slice(0, 2), { 位置: 3, 属性: "ピックアップ商品", タグ: null }, { 位置: 4, 属性: "ピックアップ商品", タグ: null }];
 
 const issueOf = (seedId: string) => (m: string) => reportSeedIssue(seedId, m);
 
@@ -154,7 +164,7 @@ defineSeed("S-M09-10-ADM", async ({ browser }) => {
 defineSeed("S-M09-10-TAGS", async ({ browser, notes }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const keys = ["共通", "A", "B", "その他"] as const;
-    for (let i = 0; i < keys.length; i++) notes.set(`〔タグID-M0910-共有${i + 1}〕`, await タグを用意する(page, タグ名(keys[i]), "S-M09-10-TAGS"));
+    for (let i = 0; i < keys.length; i++) notes.set(`〔タグID-M0910-共有${i + 1}〕`, await タグを用意する(page, タグ名(keys[i]), "S-M09-10-TAGS", タグ英名(共有タグ[keys[i]])));
   });
 });
 
@@ -192,10 +202,11 @@ const QIのID = new Map<string, string>();
 async function QIメンバーを用意する(browser: Browser, who: typeof QI管理者, key: string): Promise<void> {
   const shop = await 本店の店名(browser);
   const a = who.account();
-  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMember(page, {
+  // 前の実行・前のケースで支店ごとに編集可能店舗を足してあるので、本店だけの前提へ直して使う（直すのは編集可能店舗だけ。支店は各ケースのシードが足す）
+  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberFixed(page, {
     名前: who.名前(), 所属店舗: shop, ログインID: a.loginId, メールアドレス: `${a.loginId}@example.test`, パスワード: a.password,
     権限: "システム管理者", デフォルト検索表示店舗: shop, 編集可能店舗: [shop],
-  }));
+  }, (m) => reportSeedIssue(`S-M09-10-QI-${key}`, m)));
   QIのID.set(key, id);
 }
 defineSeed("S-M09-10-QI-ADM", async ({ browser }) => { await QIメンバーを用意する(browser, QI管理者, "ADM"); });
@@ -325,12 +336,12 @@ const LOCAL: Record<string, 支店の定め> = {
   "S-M09-10-LOCAL-031": { 支店ID呼び名: "〔支店ID-M0910-031〕", 画像名: "m0910-old-banner-031.png", タイル: 全部ピックアップ },
   ...共通適用の支店("006"), ...共通適用の支店("007"), ...共通適用の支店("008"),
   "S-M09-10-PARTIAL": {
-    支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: () => 標準のタイル().slice(0, 2),
-    タイルID呼び名: ["〔タイルID-M0910-共有D1〕", "〔タイルID-M0910-共有D2〕"],
+    支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: 二行と仮のピックアップ2行,
+    タイルID呼び名: ["〔タイルID-M0910-共有D1〕", "〔タイルID-M0910-共有D2〕"], 後処理: (c) => タイルを消す(c, "ピックアップ商品"),
   },
   "S-M09-10-PARTIAL-015": {
-    支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: () => 標準のタイル().slice(0, 2),
-    タイルID呼び名: ["〔タイルID-M0910-015A〕", "〔タイルID-M0910-015B〕"],
+    支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: 二行と仮のピックアップ2行,
+    タイルID呼び名: ["〔タイルID-M0910-015A〕", "〔タイルID-M0910-015B〕"], 後処理: (c) => タイルを消す(c, "ピックアップ商品"),
   },
   "S-M09-10-NO-BANNER": {
     支店ID呼び名: "〔支店ID-M0910-共有C〕", 画像名: "m0910-c-banner.png", タイル: 標準のタイル,
@@ -440,6 +451,19 @@ defineSeed("S-M09-10-LINK-PRODUCTS-033", { needs: ["S-M09-10-LOCAL-033", "S-M09-
       { code: 印("EXCLUDED-001-033"), name: 印("EXCLUDED-001-033"), タグID: null },
     ],
   });
+  // 支店の商品一覧は検索サービス（ユニサーチ）の索引から描くので、フィードを送り、バナータグAの一覧に BAN-001-033 が出るまで待つ
+  // （送っていなかったため、一覧が「0点」になり、EXCLUDED が出ないことの確かめが無意味に合格していた。2026-11-16 検証で指摘）
+  const url = `${BASE_URL}/ja/${LOCALの支店URL("S-M09-10-LOCAL-033")}/products/search/tags/${tagA}`;
+  const 待つ商品 = 印("BAN-001-033");
+  await フィードを送って反映を待つ(browser, async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+    const card = page.locator(".p-hareruya-product-card").filter({ hasText: 待つ商品 });
+    await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+    const k = await card.count();
+    return { ok: k > 0, 様子: `${url} の「${待つ商品}」のカード ${k} 件` };
+  }, `${seedId}: 支店の商品一覧への反映`);
+  reportSeedIssue(seedId, `作った商品を検索サービスの索引へ載せるため、ユニサーチフィードを送り、バナータグAの商品一覧（${url}）に「${待つ商品}」が出るまで待った`);
 });
 
 // ---- タイルに商品を載せる支店（048・052・058・064） ----
@@ -476,7 +500,7 @@ async function 商品の支店を作る(browser: Browser, seedId: string, notes:
   });
   const タグID = new Map<string, string>();
   await withAdminSession(browser, QI管理者.account(), async (page) => {
-    for (const t of d.タグ) タグID.set(t, await タグを用意する(page, 印(t), seedId));
+    for (const t of d.タグ) タグID.set(t, await タグを用意する(page, 印(t), seedId, タグ英名(t)));
   });
   const ids = await 商品と在庫を用意する(browser, seedId, {
     支店名: 店名, 登録者: QI管理者.account(), 承認者: QI承認者.account(), 承認者名: QI承認者.名前(), 在庫: d.在庫 ?? 1,

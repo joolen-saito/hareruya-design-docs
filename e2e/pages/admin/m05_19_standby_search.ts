@@ -15,9 +15,10 @@ export class StandbySearchPage {
   }
 
   /** テキストの欄に入れる。日時の欄が日時入力の型なら、同じ日時を入力できる形（年-月-日T時:分）にして入れる */
-  private async fillDate(l: Locator, ymd: string): Promise<void> {
+  private async fillDate(l: Locator, ymd: string, 端: "from" | "to" = "from"): Promise<void> {
     const type = await l.getAttribute("type");
-    if (type === "datetime-local") await l.fill(`${ymd.replace(/\//g, "-")}T00:00`);
+    // 日時の入力欄では、From は指定日の始まり（00:00）、To は指定日の終わり（23:59。設計は「To は指定日の 23:59:59 以下」）として入れる
+    if (type === "datetime-local") await l.fill(`${ymd.replace(/\//g, "-")}T${端 === "to" ? "23:59" : "00:00"}`);
     else await l.fill(ymd);
   }
 
@@ -25,9 +26,9 @@ export class StandbySearchPage {
     await this.f("standby_id").fill(v.出荷指示番号);
     await this.f("order_id").fill(v.注文番号);
     await this.fillDate(this.f("create_date_from"), v.登録日);
-    await this.fillDate(this.f("create_date_to"), v.登録日);
+    await this.fillDate(this.f("create_date_to"), v.登録日, "to");
     await this.fillDate(this.f("update_date_from"), v.更新日);
-    await this.fillDate(this.f("update_date_to"), v.更新日);
+    await this.fillDate(this.f("update_date_to"), v.更新日, "to");
     return [await this.f("create_date_from").getAttribute("type") ?? ""];
   }
 
@@ -103,11 +104,11 @@ export class StandbySearchPage {
   /** 登録日（From・To）に同じ日付を入れる */
   async 登録日を入れる(ymd: string): Promise<void> {
     await this.fillDate(this.f("create_date_from"), ymd);
-    await this.fillDate(this.f("create_date_to"), ymd);
+    await this.fillDate(this.f("create_date_to"), ymd, "to");
   }
   async 更新日を入れる(ymd: string): Promise<void> {
     await this.fillDate(this.f("update_date_from"), ymd);
-    await this.fillDate(this.f("update_date_to"), ymd);
+    await this.fillDate(this.f("update_date_to"), ymd, "to");
   }
   async 日付の欄の型(): Promise<string> { return (await this.f("create_date_from").getAttribute("type")) ?? "text"; }
 
@@ -168,6 +169,10 @@ export class StandbySearchPage {
   // ---- 出荷指示リスト作成条件（生成欄） ----
   /** 作成条件の見出し（文字） */
   get 作成条件の見出し(): Locator { return this.page.locator("#generate_form .card-title"); }
+  /** 作成条件の見出しの行（見出しの文字と、右端の開閉の矢印を含む） */
+  get 作成条件の見出しの行(): Locator { return this.page.locator("#generate_form .card-header"); }
+  /** 見出しの行の右端にある、作成条件を開閉する矢印 */
+  get 作成条件の開閉の矢印(): Locator { return this.page.locator('#generate_form .card-header a[data-bs-toggle="collapse"]'); }
   get 作成条件の本体(): Locator { return this.page.locator("#generateList"); }
   get 注文番号の範囲の欄(): Locator { return this.page.locator('#generate_form [name="admin_generate_shipping_standby[order_id_from]"], #generate_form [name="admin_generate_shipping_standby[order_id_to]"]'); }
   get 注文日の範囲の欄(): Locator { return this.page.locator('#generate_form [name="admin_generate_shipping_standby[order_date_from]"], #generate_form [name="admin_generate_shipping_standby[order_date_to]"]'); }

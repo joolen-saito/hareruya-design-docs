@@ -12,13 +12,13 @@
 import { test } from "@playwright/test";
 import { CaseBody, caseTest, CaseCtx, expect } from "../../lib/case";
 import * as db from "../../db/f08_05";
-import { 会員の査定申込みの数 } from "../../db/f08_02";
+import { メールの会員の保存された登録番号, 会員の査定申込みの数 } from "../../db/f08_02";
 import { StoreEntryPage } from "../../pages/front/f08_store_url";
 import { MemberApplyPage } from "../../pages/front/f08_05_apply";
 import { OtcApplyPage, 申込入力, 申込者 } from "../../pages/front/f08_05_confirm";
 import { OtcInputPage, 会員登録フォームのURL, 入力画面のURL, 入力欄の値, 言語 } from "../../pages/front/f08_02_input";
 import {
-  CBSKIPの申込者, CB海外の入力, F0802の会員, IN_EN, IN_ENの申込者, IN_JP, IN_JPの申込者, IN_MINOR, IN_MINORの申込者, IN_REGNO_058,
+  CBSKIPの申込者, CB海外の入力, F0802の会員, IN_EN, IN_ENの申込者, IN_JP, IN_JPの申込者, IN_MINOR, IN_MINORの申込者, IN_REGNO_058, 登録番号058,
   IN_SUPPLY1_059, IN_SUPPLY_045, IN_TEL5_044, PD_STORE, 住所ブラックリスト, 印つきメール,
 } from "../../seeds/f08-02";
 
@@ -58,8 +58,15 @@ async function 入力して進む(p: 部品, v: 申込入力, who: 申込者): P
   await p.a.入力する(v, who);
   await p.i.次のページへ進むを押す();
   const shown = await p.i.会員登録フォームか();
-  if (!shown) note(`「次のページへ進む」を押したあと、会員登録フォームが表示されなかった（${p.i.パス}）`);
+  if (!shown) note(`「次のページへ進む」を押したあと、会員登録フォームが表示されなかった（${p.i.パス}）。入力画面の入力欄の誤りの表示: ${await 入力欄の誤りの文(p)}`);
   return shown;
+}
+
+/** 入力画面に出ている、入力欄の誤りの表示（フォームの誤り・知らせ）の文。会員登録フォームへ進めなかった原因を残す */
+async function 入力欄の誤りの文(p: 部品): Promise<string> {
+  const t = await p.i.page.locator(".invalid-feedback, .c-hareruya-form-error, .is-invalid ~ .invalid-feedback, .ec-errorMessage, .p-hareruya-form__error, [class*='error']:visible").allInnerTexts().catch(() => [] as string[]);
+  const s = [...new Set(t.map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean))];
+  return s.length ? s.join(" / ") : "なし";
 }
 
 /** 手順「会員登録フォームで保持された査定申込情報を確認する」: 会員登録フォームから「会員登録をスキップする」で確認画面へ移る。確認画面へ移れたかを返す */
@@ -569,9 +576,10 @@ caseTest("IT-F08-02-058", async (c) => {
   await c.step(3, async () => { ok = await 保持された申込情報を開く(p, shown); });
   await c.expected(async () => {
     expect(ok, "会員登録フォームから、保持された申込情報を表示する確認画面へ移れた").toBe(true);
-    expect.soft(await p.a.確認の値("適格請求書発行事業者確認"), "保持された適格請求書発行事業者確認と登録番号").toMatch(/^はい／登録番号:\s*TF0802-058$/);
+    expect.soft(await p.a.確認の値("適格請求書発行事業者確認"), "保持された適格請求書発行事業者確認と登録番号").toMatch(new RegExp(`^はい／登録番号:\\s*${登録番号058}$`));
   });
   note(店舗の読み替え);
+  note(`登録番号は、正本の「TF0802-058」でなく「${登録番号058}」に読み替えた。正本の値は14文字でも半角英数字だけでもない（ハイフンを含み10文字）ので、画面が「14文字ちょうどで入力してください」「全角を含むことは出来ません」の誤りで受け付けず、会員登録フォームへ進めない。保持の確かめは、14文字の半角英数字（Tと数字13桁）で行った`);
 });
 
 caseTest("IT-F08-02-059", async (c) => {
@@ -693,6 +701,8 @@ function 会員の登録番号を確かめる(seedId: string, 答え: "はい" |
       expect.soft(v!.登録番号を入力できる, `適格請求書発行事業者登録番号の欄（${答え === "はい" ? "入力できる" : "入力できない"}）`).toBe(答え === "はい");
       期待(v!);
     });
+    // 前提（会員に登録番号が保存されている）が成り立っていたかを、DBの参照で残す（成り立たないまま「反映されない」を合格にしないため）
+    try { note(`DBの参照: 会員（${m.メール}）のネット買取に保存された登録番号 ${JSON.stringify(メールの会員の保存された登録番号(m.メール).map((x) => x.登録番号))}`); } catch { /* DBを参照できない環境 */ }
     note(`${会員の注記(m.メール)}。「入力対象として表示される／されない」は、登録番号の欄に入力できる／できないこととして確かめた（画面は欄を出したまま入力できなくする作り）`);
   };
 }
@@ -756,7 +766,9 @@ caseTest("IT-F08-02-014", async (c) => {
   const p = 部品(c);
   await エントリーを始める(p, "en");
   const mail = 印つきメール("f0802-abroad-014@example.invalid");
-  await 会員登録して申し込む(c, p, IN_EN, IN_ENの申込者, mail, "Passw0rdF0802Abroad-014!");
+  // S-F08-02-IN-EN は郵便番号を入れないが、国が日本以外でも郵便番号は必須で、空のままでは「郵便番号を入力してください」と出て進めない（2026-11-16 の実行）。
+  // 手順2が実行できるよう、国が日本以外のときの1欄の郵便番号（海外郵便番号）を補って入れる（F08-05-020 と同じ。期待結果の都道府県・カナには関わらない）
+  await 会員登録して申し込む(c, p, { ...IN_EN, 海外郵便番号: "90210" }, IN_ENの申込者, mail, "Passw0rdF0802Abroad-014!");
   let rows: db.会員[] = [];
   await c.step(6, async () => { rows = db.会員(mail); });
   await c.expected(async () => {
@@ -765,7 +777,7 @@ caseTest("IT-F08-02-014", async (c) => {
     expect.soft(rows[0].セイ, "登録された会員の氏名カナ（姓）").toBe("Smith");
     expect.soft(rows[0].メイ, "登録された会員の氏名カナ（名）").toBe("Alice");
   });
-  note(`${店舗の読み替え}。メールアドレスは正本の前半に実行の印を付けた値（${mail}）。${入力値の補い}`);
+  note(`${店舗の読み替え}。メールアドレスは正本の前半に実行の印を付けた値（${mail}）。${入力値の補い}。正本の入力値（S-F08-02-IN-EN）は郵便番号を入れないが、画面は国が日本以外でも郵便番号が必須で進めないので、海外郵便番号「90210」を補った（正本の手順が画面で実行できない点。依頼者の判断待ち）`);
 });
 
 caseTest("IT-F08-02-015", async (c) => {

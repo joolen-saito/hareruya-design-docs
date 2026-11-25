@@ -23,7 +23,7 @@ import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { resultCustomerId, searchCustomer } from "../pages/admin/f06_customer";
 import { 件名の値, 件名の表, 件名の表を読む, 件名を書き換える } from "../pages/admin/f06_22_subjects";
 import { registerFrontMember } from "../pages/front/member_entry";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { E2Eの店舗, 元からある店舗 } from "../lib/store_create_ban";
 import { 表示の値の一覧 } from "../db/store_pick";
 import { 店舗を選んだ, 使う店舗 } from "./f06-22";

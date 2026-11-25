@@ -25,7 +25,7 @@ import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryI
 import { savePublishedClass } from "./f03_07_restock";
 import { ensureStockAdmin, STOCK_ADMIN } from "./f03_08_masters";
 import { searchStockByCode, stockInRow } from "./m04_02_rc_stock";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
+import { approveAndSettle, loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
 
 type Issue = (m: string) => void;
 
@@ -176,7 +176,7 @@ export async function 店舗の在庫を入れる(browser: Browser, what: string
       const rows = (await list.rowValues()).filter((r) => !before.has(r.id) && r.status === "未承認" && r.registrant === registeredBy
         && r.changeType.endsWith("入庫/その他") && r.quantity === String(数));
       if (rows.length !== 商品コード.length) throw new Error(`${what}: 在庫編集のあとに増えた未承認の行が ${rows.length} 件（${商品コード.length} 件のはず）`);
-      await list.approve(rows.map((r) => r.id), `${what}: 在庫編集の承認（${rows.length}件）`, issue);
+      await approveAndSettle(list, rows.map((r) => r.id), `${what}: 在庫編集の承認（${rows.length}件）`, issue);
       for (const code of 商品コード) {
         const after = await searchStockByCode(page, { 商品コード: code, 店舗: shop, 在庫区分: "EC-CUBE" });
         const n = await stockInRow(after.row(code, shop, "EC-CUBE"));

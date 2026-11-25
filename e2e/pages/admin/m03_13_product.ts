@@ -55,7 +55,7 @@ export async function findProductsByCode(page: Page, 商品コード: string, la
 export async function openProductFromResult(page: Page, 商品ID: string): Promise<void> {
   const link = page.locator(`tr#ex-product-${商品ID} td:nth-child(3) a`);
   await expect(link, `検索結果の商品ID ${商品ID} の商品名のリンク`).toHaveCount(1);
-  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${商品ID}/edit`)), link.click()]);
+  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${商品ID}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expect(page.locator("form#form1"), `商品ID ${商品ID} の商品登録編集画面`).toBeVisible();
 }

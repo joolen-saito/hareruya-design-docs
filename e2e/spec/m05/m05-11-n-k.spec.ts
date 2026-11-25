@@ -147,21 +147,21 @@ caseTest("IT-M05-11-160", async (ctx) => {
 });
 
 // ---- 受注データ更新履歴 ----
-caseTest("IT-M05-11-196", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-196", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   let st = "";
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("196"))); });
-  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => { await h.status.waitFor({ state: "attached", timeout: 30_000 }); st = await h.現在のステータス(); });
   await expected(async () => { expect.soft(st, "履歴画面の受注情報部の受注ステータス").toBe("入金済み"); });
 });
-caseTest("IT-M05-11-197", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-197", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   let memo = "";
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("197"))); });
-  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => { await h.status.waitFor({ state: "attached", timeout: 30_000 }); memo = await h.note.inputValue(); });
   await expected(async () => { expect.soft(memo, "履歴画面のショップ用メモ欄").toBe("履歴メモ197"); });
 });

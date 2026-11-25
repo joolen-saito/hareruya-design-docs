@@ -37,3 +37,20 @@ export function 申込に参加者を足す(申込ID: string, プレイヤーID:
     最大行数: 1,
   });
 }
+
+/**
+ * 申込の申込履歴を、直近の履歴と同じ申込状況でもう1件足す（DB への書き込み）。
+ * シード表は「何も変えずに登録ボタンを1回押し、申込履歴を2件にする」と定めるが、アプリは直近の履歴と申込状況が同じ保存では履歴を足さない
+ * （設計 M13-10 design.txt L0148「更新が成功するたびに申込履歴を1件記録」とは違う）ので、画面では2件にならない。実行の印つきのイベントの申込だけに足す。
+ */
+export function 申込履歴を足す(申込ID: string, 印: string): void {
+  writeTestData({
+    理由: `実行の印つきの申込 ${申込ID} に、直近の履歴と同じ申込状況の履歴を1件足す（何も変えずに保存しても、アプリは同じ申込状況では履歴を足さないため）`,
+    sql: `insert into dtb_entry_history (event_entry_id, entry_status_id, member_id, create_date) values ($1::int, (select h.entry_status_id from dtb_entry_history h where h.event_entry_id = $1::int order by h.id desc limit 1), null, now())`,
+    params: [申込ID],
+    対象の確かめ: `select ee.id as 申込ID, ev.name_jp as 印つきの名前 from dtb_event_entry ee join dtb_event_detail d on d.id = ee.event_detail_id join dtb_event ev on ev.id = d.event_id where ee.id = $1::int`,
+    確かめのparams: [申込ID],
+    印,
+    最大行数: 1,
+  });
+}

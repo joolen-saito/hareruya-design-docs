@@ -10,7 +10,7 @@ export const 店舗作成禁止の理由 = "店舗の新規作成は禁止（依
 export const 店舗登録画面 = /\/mall\/tenant\/(create|new)\b/;
 
 export function 店舗の作成は禁止(呼び出し元: string): never {
-  throw new Error(`${店舗作成禁止の理由}。店舗登録画面を開かずに止めた（呼び出し元: ${呼び出し元}）`);
+  throw new Error(`E2Eの止め: ${店舗作成禁止の理由}。店舗登録画面を開かずに止めた（呼び出し元: ${呼び出し元}）`);
 }
 
 /**
@@ -30,7 +30,7 @@ export const E2E共用店舗 = { id: "221", 店名: "E2E退避用支店-E2E", �
  */
 import fs from "node:fs";
 import path from "node:path";
-import { adminUrl } from "./session";
+import { ADMIN_BASE_URL, ADMIN_ROUTE } from "../config/env";
 export const 作ってよいケース = ["IT-M10-15-008", "IT-M10-15-012", "IT-M10-15-063", "IT-M10-15-066"] as const;
 const 上限 = 4;
 const 台帳 = path.resolve(__dirname, "..", ".runs", "store_create_allowed.tsv");
@@ -44,7 +44,7 @@ export function 店舗の作成を1回だけ許す(呼び出し元: string, ケ�
   if (rows.length >= 上限) 店舗の作成は禁止(`${呼び出し元}（作ってよい${上限}店舗に達した）`);
   fs.mkdirSync(path.dirname(台帳), { recursive: true });
   fs.appendFileSync(台帳, `${ケースID}\t${new Date().toISOString()}\t${呼び出し元}\n`);
-  return adminUrl("/mall/tenant/create");
+  return `${ADMIN_BASE_URL}/${ADMIN_ROUTE}/mall/tenant/create`;
 }
 
 /**

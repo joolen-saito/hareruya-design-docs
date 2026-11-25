@@ -22,6 +22,7 @@ import { searchStockByCode } from "./m04_02_rc_stock";
 import { ensureMember } from "./member";
 import { ProductSearchPage } from "./product_search";
 import { fillStockEdit, loggedInMemberName, StockApprovalListPage } from "./stock_edit";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
 export type Issue = (m: string) => void;
 
@@ -270,6 +271,8 @@ async function 承認する(page: Page, id: string, what: string, issue: Issue):
   await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  const 直した = await ensureApprovalSearchFormValid(page);
+  if (直した) issue(`${what}: ${直した}`);
   const lineItems = page.waitForResponse((r) => r.request().method() === "POST" && /\/approval_list\/line_items$/.test(new URL(r.url()).pathname), { timeout: 180_000 });
   await bulk.click();
   const modal = page.locator("#stockApprovalListConfirmModal");

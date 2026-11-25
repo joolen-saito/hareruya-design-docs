@@ -18,8 +18,10 @@ import { Account, withAdminSession } from "../lib/session";
 import { createMember, findMemberId } from "../pages/admin/member";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { setMemberStores, WaitingTagPage } from "../pages/admin/m05_27_waiting_tag";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { 支店URLを読む, 店名を読む, 読み替えの文 } from "../lib/store_pick";
+import { 受注の状態を書く, 店舗の数字札を全件消す, 数字札を足す } from "../db/f06_25_x";
+import { M05_BUYER, ensureBuyer, 会員が注文する } from "../pages/front/m05_front_order";
 
 defineSeed("S-F06-25-SHOPS", async () => {
   if (available) {
@@ -159,3 +161,93 @@ defineTagSeed("S-F06-25-POLL-013", { 札: ["KEEP-013", "OLD"], 控える: { "013
 defineTagSeed("S-F06-25-DPPOLL-020", { 札: ["KEEP-020"] });
 const 英字26 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
 defineTagSeed("S-F06-25-ALPHA26-017", { 札: 英字26, 控える: Object.fromEntries(英字26.map((c) => [`017${c}`, c])) });
+
+
+// ---------------------------------------------------------------- 2026-11-16 追加: 数字札（ピック完了の受注の番号）を使うシード
+//
+// 読み替え（正本の外の補い。既存の 008〜013・017 と同じく、本店の役＝E2E の店舗 221・大阪の役＝E2E の店舗 5006 のモニターで確かめる）:
+//  - シード表の受注ID・数字札IDの固定の番号は使わない。受注は E2E の試験会員（M05 の共有の試験会員）がフロントで注文して作り、
+//    受注の状態（ピック完了13・出荷完了5・対応中4）だけを DB で書き換える。同じ状態の数字札は、同じ1件の受注を親にして足す
+//    （店頭モニターは数字札の受注の状態だけを見る。正本は番号ごとに受注を分けるが、表示の結果は変わらない）。
+//  - 数字札は DB で、E2E の店舗の行だけを足す（店頭の処理が作る行で、画面から作れない）。前の実行の数字札・番号札は E2E の店舗の分だけ消す。
+//  - 英字札は画面（店頭注文番号札管理）で登録する（TCA・OSA・A〜C は半角英字だけなので、そのまま登録できる）。
+
+type 数字札 = { 番号: number; 状態: 13 | 5 | 4 };
+type 数字札のシード = { 本店の数字: 数字札[]; 本店の英字: string[]; 支店の数字?: 数字札[]; 支店の英字?: string[]; 控える?: Record<string, { 店: "本店" | "支店"; 値: string }> };
+
+async function 英字札を登録する(browser: Browser, seedId: string, 店: string, 値: string[]): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  if (値.length === 0) return ids;
+  await withAdminSession(browser, F0625_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const w = new WaitingTagPage(page);
+    await w.open();
+    await w.検索店舗を選ぶ(店);
+    for (const v of 値) {
+      const r = await w.登録する(v);
+      if (!r.成功の表示) throw new Error(`${seedId}: ${店}に番号札「${v}」を登録できない: ${r.エラーの表示.join(" / ") || "成功の表示なし"}`);
+    }
+    await w.検索店舗を選ぶ(店);
+    for (const v of 値) ids.set(v, await w.番号札ID(v));
+  });
+  return ids;
+}
+
+function define数字札のシード(seedId: string, spec: 数字札のシード): void {
+  defineSeed(seedId, { needs: ["S-F06-25-ADM"] }, async ({ browser, notes }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    await ensureStores(browser, seedId, [本店, 支店]);
+    let 消した = 0;
+    for (const 店 of [本店, 支店]) 消した += 店舗の番号札を全件消す(店舗ID(店)) + 店舗の数字札を全件消す(店舗ID(店));
+    if (消した > 0) issue(`E2E の店舗（本店の役・大阪の役）に前の実行の番号札・数字札が${消した}件残っていたので、DBで消した（E2E の店舗の行だけ）`);
+    // 受注（状態ごとに1件）
+    const 状態 = [...new Set([...spec.本店の数字, ...(spec.支店の数字 ?? [])].map((x) => x.状態))];
+    const 注文: Map<number, string> = new Map();
+    if (状態.length) await ensureBuyer(browser);
+    for (const s of 状態) {
+      const no = await 会員が注文する(browser, M05_BUYER, `${seedId}: 状態 ${s} の受注`);
+      受注の状態を書く(seedId, no, M05_BUYER.メール, s);
+      注文.set(s, no);
+    }
+    for (const [店, list] of [[本店, spec.本店の数字], [支店, spec.支店の数字 ?? []]] as const) {
+      for (const s of 状態) {
+        const 番号 = list.filter((x) => x.状態 === s).map((x) => x.番号);
+        if (番号.length) 数字札を足す(seedId, 店舗ID(店), 注文.get(s)!, M05_BUYER.メール, 番号);
+      }
+    }
+    if (状態.length) issue(`受注は E2E の試験会員（${M05_BUYER.メール}）がフロントで販売中の商品1点を注文して作り（${[...注文].map(([s, no]) => `状態 ${s}: ご注文番号 ${no}`).join("・")}）、受注の状態だけを DB で書き換えた。数字札は DB で E2E の店舗の行だけを足し、同じ状態の番号は同じ受注を親にした（シード表の受注ID・数字札IDの固定の番号は使わない）`);
+    const 本店ID = await 英字札を登録する(browser, seedId, 本店, spec.本店の英字);
+    const 支店ID = await 英字札を登録する(browser, seedId, 支店, spec.支店の英字 ?? []);
+    issue(`英字札は店頭注文番号札管理の画面で登録した（本店の役: ${spec.本店の英字.join("・") || "なし"}・大阪の役: ${(spec.支店の英字 ?? []).join("・") || "なし"}）。シード表の店舗ID 1・5（共有の店舗）は、E2E の店舗 ${店舗ID(本店)}（本店の役）・${店舗ID(支店)}（大阪の役）に読み替えた`);
+    for (const label of Notes.labelsIn(getSeed(seedId)["状態・属性"] + getSeed(seedId).投入方法)) {
+      const m = /^〔英字札ID-F0625-(\d{3}[A-Z]?)〕$/.exec(label);
+      const c = m ? spec.控える?.[m[1]] : undefined;
+      const id = c ? (c.店 === "本店" ? 本店ID : 支店ID).get(c.値) : undefined;
+      if (!id) throw new Error(`${seedId}: 呼び名 ${label} に当たる英字札が無い`);
+      notes.set(label, id);
+    }
+  });
+}
+
+const ピック = (番号: number): 数字札 => ({ 番号, 状態: 13 });
+const 出荷 = (番号: number): 数字札 => ({ 番号, 状態: 5 });
+for (const n of ["001", "002"]) {
+  define数字札のシード(`S-F06-25-BASE-${n}`, {
+    本店の数字: [ピック(101), 出荷(102)], 本店の英字: ["TCA"], 支店の数字: [ピック(201), 出荷(202)], 支店の英字: ["OSA"],
+    控える: { [`${n}A`]: { 店: "本店", 値: "TCA" }, [`${n}B`]: { 店: "支店", 値: "OSA" } },
+  });
+}
+define数字札のシード("S-F06-25-BASE-007", { 本店の数字: [ピック(101)], 本店の英字: ["TCA"], 控える: { "007": { 店: "本店", 値: "TCA" } } });
+const 一から = (n: number): number[] => Array.from({ length: n }, (_, i) => i + 1);
+define数字札のシード("S-F06-25-MAX25-014", { 本店の数字: 一から(25).map(ピック), 本店の英字: [] });
+define数字札のシード("S-F06-25-GAP-ALL-DELIVERED-015", {
+  本店の数字: 一から(25).map((n) => (n === 2 || n === 3 ? 出荷(n) : ピック(n))), 本店の英字: ["A", "B", "C"],
+  控える: { "015A": { 店: "本店", 値: "A" }, "015C": { 店: "本店", 値: "C" } },
+});
+define数字札のシード("S-F06-25-GAP-MIXED-016", {
+  本店の数字: 一から(25).map((n): 数字札 => (n === 2 ? 出荷(n) : n === 3 ? { 番号: 3, 状態: 4 } : ピック(n))), 本店の英字: ["A", "B", "C"],
+  控える: { "016A": { 店: "本店", 値: "A" }, "016C": { 店: "本店", 値: "C" } },
+});
+define数字札のシード("S-F06-25-GAP-UNDERCAP-019", {
+  本店の数字: 一から(5).map((n) => (n === 2 || n === 3 ? 出荷(n) : ピック(n))), 本店の英字: ["A"], 控える: { "019": { 店: "本店", 値: "A" } },
+});

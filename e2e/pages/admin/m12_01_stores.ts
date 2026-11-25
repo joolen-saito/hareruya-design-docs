@@ -3,9 +3,8 @@
  * 正本の店舗の性質（公開・開店・売上集計の検索項目・表示順）に合わないものだけ、ケース（シード）の間だけ店舗登録画面で性質を変え、
  * ケースの終わりに必ず元へ戻す（registerRestore。戻したあと読み直して照合する）。
  */
-import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { Page } from "@playwright/test";
-import { findTenantId as 店舗IDを探す } from "./tenant_k";
+import { findTenantId as 店舗IDを探す } from "./tenant";
 import { E2E共用店舗 } from "../../lib/store_create_ban";
 import { TenantEditPage, 戻すことを登録する, 押して保存 } from "./m10_15_tenant";
 import { 店舗IDで選ぶ } from "./store_pick";

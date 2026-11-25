@@ -1,10 +1,12 @@
 /** 管理画面へのログイン。ケースの「新しいブラウザセッションで…ログイン」は、テストごとの新しいコンテキストで行う */
 import { Browser, BrowserContext, Page, expect } from "@playwright/test";
-import { ADMIN_ROUTE, BASE_URL } from "../config/env";
+import { 店舗登録画面 } from "./store_create_ban";
+import { 生きたブラウザ } from "./live_browser";
+import { ADMIN_BASE_URL, ADMIN_ROUTE, BASE_URL } from "../config/env";
 
 export type Account = { loginId: string; password: string };
 
-export const adminUrl = (p = "") => `${BASE_URL}/${ADMIN_ROUTE}${p}`;
+export const adminUrl = (p = "") => `${ADMIN_BASE_URL}/${ADMIN_ROUTE}${p}`;
 
 /**
  * 開発用のデバッグ表示（画面下のツールバー）は、ボタンを覆って押せなくする。試験の対象ではないので隠す。
@@ -83,11 +85,18 @@ const adminStates = new Map<string, Awaited<ReturnType<BrowserContext["storageSt
 const reuseAdminSession = process.env.E2E_ADMIN_SESSION_REUSE !== "0";
 
 /** シードを画面から作るための、別のブラウザセッション（ケースのセッションを汚さない） */
-export async function withAdminSession<T>(browser: Browser, account: Account, fn: (page: Page, context: BrowserContext) => Promise<T>): Promise<T> {
+export async function withAdminSession<T>(testBrowser: Browser, account: Account, fn: (page: Page, context: BrowserContext) => Promise<T>): Promise<T> {
+  // ケースの終わりの戻し（時間切れのあと）では、テストのブラウザが閉じている。そのときは戻すためのブラウザで開く（lib/live_browser.ts）
+  const browser = await 生きたブラウザ(testBrowser);
   const saved = reuseAdminSession ? adminStates.get(account.loginId) : undefined;
-  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true, ...(saved ? { storageState: saved } : {}) });
+  // 管理画面はいつも PC の画面で開く。spec の test.use（スマホの端末）は browser.newContext にも引き継がれ、管理画面がスマホの幅で開いて
+  // 検索欄が一覧の行を覆った（2026-11-14 F02-02 のシードの在庫編集）。値は Desktop Chrome の既定と同じなので、PC の spec では何も変わらない
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true,
+    viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false, ...(saved ? { storageState: saved } : {}) });
   try {
     await hideDebugToolbar(context);
+    // 店舗の新規作成は禁止（lib/store_create_ban.ts）。店舗登録画面への通信そのものを遮断する（部品の止めを通らない経路の保険）
+    await context.route(店舗登録画面, (r) => r.abort("blockedbyclient"));
     const page = await context.newPage();
     let loggedIn = false;
     if (saved) {

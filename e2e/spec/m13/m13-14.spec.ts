@@ -62,13 +62,22 @@ async function シード表の値か(p: BannerSettingPage): Promise<void> {
   }
 }
 
-type 流した結果 = { 前: string[]; 後: string[]; エラー: string[]; 出た: string[] };
+type 流した結果 = { 前: string[]; 後: string[]; エラー: string[]; 出た: string[]; p?: BannerSettingPage };
+
+/** 開き直した画面で、変更を入れた枠（識別番号2・3 の画像alt属性）が元の値のまま写ることを確かめる（画像の赤枠が、その枠に付く） */
+async function 元の値が写る(r: 流した結果, 枠: number[]): Promise<void> {
+  if (!r.p) return;
+  for (const n of 枠) {
+    const nn = String(n).padStart(2, "0");
+    await expect.soft(r.p.欄("image_alt", n), `識別番号${n}の画像alt属性が保存前のまま（変更前${nn}）`).toHaveValue(`変更前${nn}`);
+  }
+}
 
 /** 008・009・010: 送信して入力エラーになり、保存されない */
 async function 入力エラーを流す({ page, step }: CaseCtx, n: string, 内容: (p: BannerSettingPage) => Promise<void>, 代替: string): Promise<流した結果> {
   await loginAdmin(page, M1314_ADMIN(n));
   const p = new BannerSettingPage(page);
-  const r: 流した結果 = { 前: [], 後: [], エラー: [], 出た: [] };
+  const r: 流した結果 = { 前: [], 後: [], エラー: [], 出た: [], p };
   await step(1, async () => { await p.開く(); r.前 = 内容の一覧(await p.全枠を読む()); await シード表の値か(p); });
   await step(2, async () => { await 内容(p); });
   await step(3, async () => { await p.入力する("image_alt", 2, 代替); });
@@ -81,7 +90,7 @@ async function 入力エラーを流す({ page, step }: CaseCtx, n: string, 内�
 async function アラートを流す({ page, step }: CaseCtx, n: string, 並べる: (p: BannerSettingPage, 枠: number[]) => Promise<void>, altの枠: number, 代替: string): Promise<流した結果> {
   await loginAdmin(page, M1314_ADMIN(n));
   const p = new BannerSettingPage(page);
-  const r: 流した結果 = { 前: [], 後: [], エラー: [], 出た: [] };
+  const r: 流した結果 = { 前: [], 後: [], エラー: [], 出た: [], p };
   let 枠: number[] = [];
   await step(1, async () => {
     await p.開く();
@@ -120,6 +129,7 @@ caseTest("IT-M13-14-008", async (c) => {
   await c.expected(async () => {
     expect.soft(r.エラー.length, `送信後の入力エラーの表示（${r.エラー.join(" / ") || "なし"}）`).toBeGreaterThan(0);
     expect.soft(r.後, 更新されない).toEqual(r.前);
+    await 元の値が写る(r, [1, 2]);
   });
 });
 
@@ -131,6 +141,7 @@ caseTest("IT-M13-14-009", async (c) => {
   await c.expected(async () => {
     expect.soft(r.エラー.length, `送信後の入力エラーの表示（${r.エラー.join(" / ") || "なし"}）`).toBeGreaterThan(0);
     expect.soft(r.後, 更新されない).toEqual(r.前);
+    await 元の値が写る(r, [1, 2]);
   });
 });
 
@@ -141,6 +152,7 @@ caseTest("IT-M13-14-010", async (c) => {
   await c.expected(async () => {
     expect.soft(r.エラー.length, `送信後の入力エラーの表示（${r.エラー.join(" / ") || "なし"}）`).toBeGreaterThan(0);
     expect.soft(r.後, 更新されない).toEqual(r.前);
+    await 元の値が写る(r, [1, 2]);
   });
 });
 
@@ -149,6 +161,7 @@ caseTest("IT-M13-14-012", async (c) => {
   await c.expected(async () => {
     expect.soft(r.出た.join(" / "), "表示されたアラートの文言").toMatch(/並び順が空/);
     expect.soft(r.後, 更新されない).toEqual(r.前);
+    await 元の値が写る(r, [1, 2]);
   });
 });
 
@@ -161,5 +174,6 @@ caseTest("IT-M13-14-014", async (c) => {
   await c.expected(async () => {
     expect.soft(r.出た.join(" / "), "表示されたアラートの文言").toMatch(/同じ並び順があります/);
     expect.soft(r.後, 更新されない).toEqual(r.前);
+    await 元の値が写る(r, [1, 2, 3]);
   });
 });

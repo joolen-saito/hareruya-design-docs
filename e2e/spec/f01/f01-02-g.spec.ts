@@ -65,14 +65,17 @@ caseTest("IT-F01-02-004", async ({ page, step, expected }) => {
   });
 });
 
+// 応答の状態（HTTP）を読む確かめの帯に「DB で確認」と出ないよう、支店のURLはケースの外で決める（帯の出どころは、確かめた値を作った式をたどって決まる）
+const 支店URL005 = 支店URL("005");
+const 支店名005 = 支店名("005");
 caseTest("IT-F01-02-005", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
   let status = 0;
-  await step(1, async () => { status = await top.open(支店URL("005")); });
+  await step(1, async () => { status = await top.open(支店URL005); });
   await expected(async () => {
     expect.soft(status, "支店ECTOPのルートURLの応答").toBe(200);
     expect.soft(await top.支店ECTOPか(), "支店ECTOPの画面").toBe(true);
-    expect.soft(await page.title(), "画面の題名（支店の名前）").toContain(支店名("005"));
+    expect.soft(await page.title(), "画面の題名（支店の名前）").toContain(支店名005);
   });
 });
 
@@ -143,7 +146,11 @@ function 採用情報(n: string, 幅: keyof typeof 画面幅, 出る: boolean): 
       if (await top.採用情報.count()) await top.採用情報.first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => undefined);
       見える = await top.採用情報.first().isVisible().catch(() => false);
       // QRコード & 採用情報欄の位置が画像に写るように、その欄まで画面を送って撮る（採用情報が隠れていても、欄は見えている）
-      if (await top.QRコード欄.first().isVisible().catch(() => false)) {
+      if (見える) {
+        // 採用情報が見えるときは、その位置（採用のバナー）で撮る
+        await top.採用情報.first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => undefined);
+        await capture(`QRコード & 採用情報欄の採用情報（${幅}幅）`);
+      } else if (await top.QRコード欄.first().isVisible().catch(() => false)) {
         await top.QRコード欄.first().scrollIntoViewIfNeeded({ timeout: 5_000 }).catch(() => undefined);
         await capture(`QRコード & 採用情報欄（${幅}幅）`);
       } else {
@@ -153,7 +160,11 @@ function 採用情報(n: string, 幅: keyof typeof 画面幅, 出る: boolean): 
         await capture(`QRコード & 採用情報欄があるはずの位置（${幅}幅）`);
       }
     });
-    await expected(async () => { expect.soft(見える, `${幅}幅で、QRコード & 採用情報欄の採用情報が見える`).toBe(出る); });
+    await expected(async () => {
+      // 画面の要素そのものを確かめ、見えるときは採用のバナーに枠が付くようにする
+      if (出る) await expect.soft(top.採用情報.first(), `${幅}幅で、QRコード & 採用情報欄の採用情報が見える`).toBeVisible();
+      else await expect.soft(top.採用情報.first(), `${幅}幅で、QRコード & 採用情報欄の採用情報が見えない`).toBeHidden();
+    });
   };
 }
 caseTest("IT-F01-02-078", 採用情報("078", "PC", true));

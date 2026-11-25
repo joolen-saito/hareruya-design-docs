@@ -75,6 +75,7 @@ defineSeed("S-F06-16-CASE-017", { needs: ["S-F06-16-REF"] }, async (ctx) => {
 });
 
 // ---- 019: 本人所有 Own New と、他会員所有 Other Deck ----
+// 取り込まれたのがどちらの中身か画面で見分けられるよう、Other Deck の内容は Own New（1 Island）と違えて「1 Negate」にする（シード表は任意の1行）
 defineSeed("S-F06-16-CASE-019", { needs: ["S-F06-16-REF"] }, async (ctx) => {
   const { 会員 } = await 会員と大会を作る(ctx, "019", "F06-16結合大会-019", SM, { 呼び名: "019A", 国内: 英YT });
   const 他 = await 会員を用意する(ctx.browser, { ベース: "cbf0616-019-b", 英字名: { 姓: "OTHER", 名: "PLAYER" } });
@@ -84,7 +85,7 @@ defineSeed("S-F06-16-CASE-019", { needs: ["S-F06-16-REF"] }, async (ctx) => {
   ctx.notes.set(label("選手ID", "019B"), 他選手);
   await 設定管理画面(ctx, async (page) => {
     ctx.notes.set(label("マイデッキID", "019A"), await マイデッキを登録する(page, { 名: "Own New", フォーマット: "Standard", メイン: "1 Island", 選手ID: 会員.選手ID, 選手名: "YAMADA TARO" }));
-    ctx.notes.set(label("マイデッキID", "019B"), await マイデッキを登録する(page, { 名: "Other Deck", フォーマット: "Standard", メイン: "1 Island", 選手ID: 他選手, 選手名: "OTHER PLAYER" }));
+    ctx.notes.set(label("マイデッキID", "019B"), await マイデッキを登録する(page, { 名: "Other Deck", フォーマット: "Standard", メイン: "1 Negate", 選手ID: 他選手, 選手名: "OTHER PLAYER" }));
   });
 });
 

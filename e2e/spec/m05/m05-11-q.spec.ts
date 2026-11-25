@@ -45,12 +45,12 @@ caseTest("IT-M05-11-075", async ({ page, browser, notes, step, expected }) => {
 });
 
 // ---- 履歴画面 ----
-caseTest("IT-M05-11-137", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-137", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   let 支払 = "";
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("137"))); });
-  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => {
     await h.status.waitFor({ state: "attached", timeout: 30_000 });
     await h.お支払情報を開く();
@@ -59,14 +59,14 @@ caseTest("IT-M05-11-137", async ({ page, browser, notes, step, expected }) => {
   await expected(async () => { expect.soft(支払, "履歴画面のお支払情報のお支払方法").toBe("銀行振込"); });
 });
 
-caseTest("IT-M05-11-143", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-143", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   note("ポイント連携エラーは、通常の受注情報編集でも入力できない欄（常に非活性）。履歴画面でも操作・入力ができないことを確かめた");
   let p!: OrderEditPage, h!: OrderEditPage, q!: OrderEditQ;
   let ス = { 活性: true, 入力できた: true };
   const 文: Record<string, { 活性: boolean; 入力できた: boolean }> = {};
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("143"))); });
-  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); q = new OrderEditQ(h.page); await h.status.waitFor({ state: "attached", timeout: 30_000 }); });
+  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); q = new OrderEditQ(h.page); await h.status.waitFor({ state: "attached", timeout: 30_000 }); });
   await step(3, async () => { ス = await q.操作できるか(q.履歴の欄("変更後のステータス"), "変更後のステータス"); });
   await step(4, async () => {
     await q.欄が開いている();

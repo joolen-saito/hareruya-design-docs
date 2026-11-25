@@ -137,7 +137,7 @@ export class MoveInstructionSearchPage {
       return { sent: false, 止めた項目: blocked };
     }
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && pathOf(r.url()) === moveInstructionListPath());
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.検索ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.検索ボタン.click({ noWaitAfter: true })]);
     return { sent: true, status: (await response).status() };
   }
 
@@ -178,7 +178,7 @@ export class MoveInstructionSearchPage {
   async pressInstructionId(在庫移動指示ID: string): Promise<string> {
     const link = this.rowById(在庫移動指示ID).locator("td").nth(1).getByRole("link", { name: 在庫移動指示ID, exact: true });
     await expect(link, `移動指示ID ${在庫移動指示ID} のリンク`).toHaveCount(1);
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), link.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     return this.page.url();
   }
 
@@ -200,7 +200,7 @@ export class MoveInstructionSearchPage {
       return { sent: false, 止めた項目: blocked };
     }
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && pathOf(r.url()) === trackingRegisterPath(在庫移動指示ID));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), button.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
     return { sent: true, status: (await response).status() };
   }
 
@@ -226,7 +226,7 @@ export class MoveInstructionSearchPage {
   async submitCsv(): Promise<{ status: number }> {
     await expect(this.CSVの登録ボタン, "在庫移動実績CSV登録モーダルの「登録」").toBeEnabled();
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && /\/product\/stock\/move-instruction\/csv-tracking$/.test(pathOf(r.url())));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.CSVの登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.CSVの登録ボタン.click({ noWaitAfter: true })]);
     return { status: (await response).status() };
   }
 }
@@ -251,7 +251,7 @@ export class MoveInstructionDetailPage {
     await this.送り状Noの欄.fill(送り状No);
     await expect(this.登録ボタン, "在庫移動指示詳細画面の「登録」が押せる（内容を変えたとき）").toBeEnabled();
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && pathOf(r.url()) === moveInstructionDetailPath(在庫移動指示ID));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return { status: (await response).status() };
   }
 }

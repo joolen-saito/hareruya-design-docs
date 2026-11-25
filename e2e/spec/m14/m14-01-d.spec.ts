@@ -9,10 +9,11 @@ import { test, Page } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { BASE_URL } from "../../config/env";
 import { カードの記録 as 記録, type カードの記録 } from "../../db/m14_01";
 import { CardSearchPage, select2に入れる, 検索欄, 展開式を選ぶ } from "../../pages/admin/m14_card";
-import { M1401_ADMIN } from "../../seeds/m14-01";
+import { M1401_ADMIN, PAGINGの件数 } from "../../seeds/m14-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ID群 = (notes: { get(l: string): string }, prefix: string, 文字: string) => [...文字].map((c) => notes.get(`〔カードID-${prefix}${c}〕`));
@@ -236,7 +237,13 @@ async function ブラウザで開く(page: Page, 名前: string, 目印?: string
 /** バッチの結果が反映されるまで（目印のカード名が入るまで）待ってから、ファイルを読む */
 async function 反映後に開く(page: Page, 名前: string, 目印: string): Promise<ファイル> {
   let f: ファイル = { 状態: 0, 配列: null };
-  await expect.poll(async () => { f = await リストを開く(page, 名前); return f.配列?.includes(目印) ?? false; }, { timeout: 60_000, message: `${名前} にカード名「${目印}」が入るまで` }).toBe(true).catch(() => undefined);
+  // 反映待ちは expect.poll にしない（時間切れが手順の中の確かめの ✗ として残り、合格の結果と食い違うため）。自分で繰り返し、最後に読んだ内容を返す（含まれるかの確かめは期待結果で行う）
+  const 期限 = Date.now() + 150_000;
+  for (;;) {
+    f = await リストを開く(page, 名前);
+    if (f.配列?.includes(目印) || Date.now() > 期限) break;
+    await page.waitForTimeout(3_000);
+  }
   return f;
 }
 
@@ -246,7 +253,13 @@ async function 作成する(page: Page, step: (n: number, f: () => Promise<void>
   let 実行!: () => Promise<string[]>;
   let msgs: string[] = [];
   await step(1, async () => { await l.open(); });
-  await step(2, async () => { const r = await l.カード名リスト作成を押す(); 実行 = r.実行する; });
+  await step(2, async () => {
+    // 押すと確認ダイアログが開き、開いている間は画面を撮れないので、押す前の画面（押すリンクが見えている）を手順2の画像として撮る
+    await expect(page.getByRole("link", { name: "カード名リスト作成", exact: true }), "押す「カード名リスト作成」のリンク").toBeVisible();
+    await 別のブラウザの画面を撮る(page, scene.stepLabel(2, "「カード名リスト作成」を押す前の画面（押すと確認ダイアログが開く）"));
+    const r = await l.カード名リスト作成を押す(); 実行 = r.実行する;
+    note(`確認ダイアログの文: 『${r.確認の文}』（ダイアログは画面に描かれず撮れないので、文を注記に出した）`);
+  });
   await step(3, async () => { msgs = await 実行(); note(`確認ポップアップは画面の確認ダイアログとして表示された。完了の表示: ${msgs[1]}`); });
   return msgs;
 }
@@ -368,3 +381,73 @@ caseTest("IT-M14-01-102", async ({ page, step, expected }) => {
     expect.soft(標準.配列?.some((n) => n.includes(`${T}-X`)), "cardNameList_St.json にモダンだけのカードの名前が含まれない").toBe(false);
   });
 });
+
+// ---- 064・101・103（2026-11-16 足した）: 作成前のファイルに入っていた「…-OLD」が、作成し直したあとに消える ----
+const OLDの前置き = "作成前のファイルの「…-OLD」は、シードがカード名(英)「…-OLD」のカードを登録してカード名リスト作成を1度実行して入れた（共有のファイルを直接書かない。中身を「OLD だけ」にはしていない）";
+
+caseTest("IT-M14-01-064", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1401_ADMIN);
+  note(OLDの前置き);
+  notes.get("〔カードID-M1401-064〕");
+  const T = rc("M1401-064");
+  const A = `${T}-A`, OLD = `${T}-OLD`;
+  const 読んだ: ファイル[] = [];
+  const 名前 = ["cardNameList.json", "cardNameList_St.json", "cardNameList_Mo.json"];
+  await 作成する(page, step);
+  await step(4, async () => {
+    for (const f of 名前) await 反映後に開く(page, f, A);
+    for (const f of 名前) 読んだ.push(await ブラウザで開く(page, f, A));
+  });
+  await expected(async () => {
+    名前.forEach((f, i) => {
+      expect.soft(読んだ[i].配列 !== null, `${f} は JSON の配列`).toBe(true);
+      expect.soft(読んだ[i].配列?.includes(A), `${f} に「${A}」が含まれる`).toBe(true);
+      expect.soft(読んだ[i].配列?.includes(OLD), `${f} に作成前の「${OLD}」が含まれない`).toBe(false);
+    });
+  });
+});
+
+function OLDが消える(n: "101" | "103") {
+  return async ({ page, notes, step, expected }: import("../../lib/case").CaseCtx): Promise<void> => {
+    await loginAdmin(page, M1401_ADMIN);
+    note(OLDの前置き);
+    notes.get(`〔カードID-M1401-${n}X〕`);
+    const T = rc(`M1401-CB${n}`);
+    const X = n === "103" ? `${T}+${T}-X` : `${T}-X`, Y = `${T}-Y`, OLD = `${T}-OLD`;
+    let 全: ファイル = { 状態: 0, 配列: null }, 標準: ファイル = { 状態: 0, 配列: null };
+    await 作成する(page, step);
+    await step(4, async () => {
+      await 反映後に開く(page, "cardNameList.json", Y);
+      await 反映後に開く(page, "cardNameList_St.json", Y);
+      全 = await ブラウザで開く(page, "cardNameList.json", Y);
+      標準 = await ブラウザで開く(page, "cardNameList_St.json", Y);
+    });
+    await expected(async () => {
+      expect.soft(全.配列?.includes(X), `cardNameList.json に「${X}」が含まれる`).toBe(true);
+      expect.soft(全.配列?.includes(Y), `cardNameList.json に「${Y}」が含まれる`).toBe(true);
+      expect.soft(全.配列?.includes(OLD), `cardNameList.json に「${OLD}」が含まれない`).toBe(false);
+      expect.soft(標準.配列?.includes(Y), `cardNameList_St.json に「${Y}」が含まれる`).toBe(true);
+      expect.soft(標準.配列?.includes(X), `cardNameList_St.json に「${X}」が含まれない`).toBe(false);
+      expect.soft(標準.配列?.includes(OLD), `cardNameList_St.json に「${OLD}」が含まれない`).toBe(false);
+    });
+  };
+}
+// ---- 038（2026-11-16 足した）: 並び順を変えたあとも表示件数50件が保持される ----
+caseTest("IT-M14-01-038", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1401_ADMIN);
+  const l = new CardSearchPage(page);
+  note(`シードは12001件でなく、カード名に「${rc("M1401PAGE")}」を含むカード ${PAGINGの件数} 件（50件表示の保持を見るのに足りる件数）で作った（読み替え）`);
+  let 件数 = 0;
+  await l.open();
+  await step(1, async () => { await l.キーワードで検索する(rc("M1401PAGE")); 件数 = (await l.検索結果件数()) ?? 0; note(`検索した件数: ${件数}`); });
+  await step(2, async () => { await l.表示件数を選ぶ(50); });
+  await step(3, async () => { await l.並び順を選ぶ("カードID", "昇順"); });
+  await expected(async () => {
+    expect.soft(await l.表示件数の選択値(), "並び順を変えたあとの表示件数の選択").toBe("50件");
+    expect.soft(await l.並び順の選択値(), "並び順の選択").toBe("カードID（昇順）");
+    expect.soft((await l.表示中のカードID()).length, "一覧に表示されたカードの件数（50件）").toBe(50);
+  });
+});
+
+caseTest("IT-M14-01-101", OLDが消える("101"));
+caseTest("IT-M14-01-103", OLDが消える("103"));

@@ -14,9 +14,11 @@ import { test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
+import { parseCsv } from "../../lib/csv";
+import { CSVの内容を画面の枠に出す, CSVの枠の題 } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import {
-  会員の購入実績, 検索パターンの件数, 検索パターンを消す, 注文番号を書き換える, 注文番号を含む受注の数, 受注ID, 受注の記録, 受注の削除日時,
+  会員の受注の状況, 会員の購入実績, 検索パターンの件数, 検索パターンを消す, 注文番号を書き換える, 注文番号を含む受注の数, 受注ID, 受注の記録, 受注の削除日時,
 } from "../../db/m05_01_order_write";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
 import { M0501_ADMIN, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
@@ -451,12 +453,15 @@ caseTest("IT-M05-01-032", async ({ page, step, expected }) => {
     // 送り状CSVは UTF-8（先頭に BOM）。文字化けしないよう UTF-8 で読み、BOM を除く
     body = path ? readFileSync(path).toString("utf-8").replace(/^\uFEFF/, "") : "";
     const 行 = body.split(/\r?\n/).filter(Boolean);
+    // ダウンロードしたCSVの中身（見出しと各行）を画面の枠に出し、期待結果の画像に残す（アプリの画面ではなく、試験が読み取った内容と枠に明記される）
+    await CSVの内容を画面の枠に出す(page, [{ 題: "ダウンロードした送り状CSV", 行: parseCsv(body).filter((r) => r.some((x) => x !== "")) }], 40, "4px 12px");
     note(`ダウンロードしたCSVの行数: ${行.length}（見出しを含む）。データの行に載った注文番号: ${[a, b, c].filter((n) => 行.slice(1).some((l) => l.includes(n))).join("、") || "なし"}`);
   });
   await expected(async () => {
     expect(dl !== null, "送り状CSVがダウンロードされた").toBe(true);
     // データの行（見出しを除く）に載った受注の注文番号（選んだ A・C と、選ばなかった B のうち）
     const 載った注文番号 = [a, b, c].filter((n) => body.split(/\r?\n/).filter(Boolean).slice(1).some((l) => l.includes(n)));
+    await expect.soft(CSVの枠の題(page, 0), "画面の枠に出したCSVの中身（見出しと各行）").toContainText("ダウンロードした送り状CSV");
     expect.soft(載った注文番号, `CSVの出力対象に M0501-CSV-032-A（${a}）が含まれる`).toContain(a);
     expect.soft(載った注文番号, `CSVの出力対象に M0501-CSV-032-C（${c}）が含まれる`).toContain(c);
     expect.soft(載った注文番号, `CSVの出力対象に選ばなかった M0501-CSV-032-B（${b}）は含まれない`).not.toContain(b);
@@ -742,7 +747,11 @@ caseTest("IT-M05-01-043", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await p.clickSearch(); });
   await step(3, async () => { d = await 削除を押す(page, p, no); });
   await step(4, async () => { await OKを押す(page, d!); });
-  await step(5, async () => { r = 会員の購入実績(mid); note(実績の注記); });
+  await step(5, async () => {
+    r = 会員の購入実績(mid); note(実績の注記);
+    note(`DBの照会（読むだけ）: 会員ID ${mid} の会員の購入回数 ${r.購入回数}・購入金額 ${r.購入金額}（削除の画面操作のあとに読んだ値）`);
+    note(`同じ会員の受注（削除したものを含む）: ${会員の受注の状況(mid).join("、") || "なし"}`);
+  });
   await expected(async () => {
     const v = r as 実績;
     expect.soft(Number(v.購入回数), "購入回数").toBe(5);

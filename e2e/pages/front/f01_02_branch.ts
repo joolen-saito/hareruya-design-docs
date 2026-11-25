@@ -97,7 +97,7 @@ export class BranchTopPage {
   /** 商品人気ランキングの区画（見出し「ランキング」） */
   get 商品人気ランキング(): Locator { return this.page.locator("section.p-hareruya-top__ranking"); }
 
-  /** 画像を、ブラウザの中で読み込んだ中身（読み込めなければ null） */
+  /** 画像の中身（まず画面の中で読み、別ドメインで止まれば画面の外から読み直す。読めなければ null） */
   async 画像の中身(src: string): Promise<Buffer | null> {
     const b64 = await this.page.evaluate(async (u) => {
       try {
@@ -108,7 +108,12 @@ export class BranchTopPage {
         return btoa(s);
       } catch { return null; }
     }, src);
-    return b64 ? Buffer.from(b64, "base64") : null;
+    if (b64) return Buffer.from(b64, "base64");
+    // 画像が別のドメイン（配信網）にあると、画面の中の読み込みは CORS で止まる。ブラウザの外から同じ画像を読み直す（読めなければ null）
+    try {
+      const r = await this.page.request.get(new URL(src, this.page.url()).toString(), { timeout: 30_000 });
+      return r.ok() ? Buffer.from(await r.body()) : null;
+    } catch { return null; }
   }
 
   /**

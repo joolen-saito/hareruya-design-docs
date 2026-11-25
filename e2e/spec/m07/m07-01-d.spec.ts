@@ -18,6 +18,7 @@ import { M0701ListPage, 日付の状況 } from "../../pages/admin/m07_01_list";
 import { M0701_ADMIN } from "../../seeds/m07-01";
 import { 注文者名 } from "../../seeds/m07-01-b";
 import { 控え } from "../../seeds/m07-01-d";
+import { 戻しリスト用の商品属性 } from "../../db/m07";
 import { 作った買取一覧, 品 } from "../../seeds/m07-03-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -94,7 +95,7 @@ caseTest("IT-M07-01-034", async ({ page, notes, step, expected }) => {
 
 // ---- 会員（019〜022）。買取依頼日 2026/08/20 ----
 
-function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表示: string[], 出ない: string[], 行の条件: (r: { 本人確認: string; 利用回数: string }) => boolean, 条件の名: string, 手順3に検索を含む = false): CaseBody {
+function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表示: string[], 出ない: string[], 行の条件: (r: { 本人確認: string; 利用回数: string }) => boolean, 条件の名: string, 手順3に検索を含む = false, 全ページを見る = false): CaseBody {
   return async ({ page, notes, step, expected }) => {
     const l = await 始める(page);
     const 番号 = (x: string) => notes.get(`〔買取番号-M0701-共有会員${x}〕`);
@@ -114,6 +115,13 @@ function 会員の絞り込み(手順3: (l: M0701ListPage) => Promise<void>, 表
       for (const x of 出ない) expect.soft(!rows.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が表示されない`).toBe(true);
       一ページ目で見てよい(rows, 出ない.map(番号), await l.該当件数());
       expect.soft(rows.filter((r) => !行の条件(r)).map((r) => `${r.買取番号}:本人確認=${r.本人確認}・利用回数=${r.利用回数}`), `${条件の名}に合わない行`).toEqual([]);
+      if (全ページを見る) {
+        // 正本は「条件に合う履歴だけが表示される」。2ページ目以降も含め、全ページの行が条件に合うことを確かめる
+        const 全部 = await l.全ページの行();
+        note(`全ページの行 ${全部.length} 件（ページ送りで集めた）`);
+        expect.soft(全部.filter((r) => !行の条件(r)).map((r) => `${r.買取番号}:本人確認=${r.本人確認}・利用回数=${r.利用回数}`), `${条件の名}に合わない行（全ページ）`).toEqual([]);
+        for (const x of 出ない) expect.soft(!全部.some((r) => r.番号 === 番(番号(x))), `〔買取番号-M0701-共有会員${x}〕（${買取番号の表示(番号(x))}）が全ページのどこにも表示されない`).toBe(true);
+      }
     });
   };
 }
@@ -142,11 +150,11 @@ caseTest("IT-M07-01-020", 会員の絞り込み(
 ));
 caseTest("IT-M07-01-021", 会員の絞り込み(
   async (l) => { await l.利用回数を入れる("from", "2"); },
-  ["B", "C"], ["A"], (r) => Number(r.利用回数) >= 2, "利用回数が2回以上", true,
+  ["B", "C"], ["A"], (r) => Number(r.利用回数) >= 2, "利用回数が2回以上", true, true,
 ));
 caseTest("IT-M07-01-022", 会員の絞り込み(
   async (l) => { await l.利用回数を入れる("to", "2"); },
-  ["A", "B"], ["C"], (r) => Number(r.利用回数) <= 2, "利用回数が2回以下", true,
+  ["A", "B"], ["C"], (r) => Number(r.利用回数) <= 2, "利用回数が2回以下", true, true,
 ));
 
 // ---- 状況ごとの日付（069・071〜077） ----
@@ -269,7 +277,7 @@ caseTest("IT-M07-01-082", async ({ page, notes, step, expected }) => {
 type 出力 = "買取商品一覧CSV" | "買取商品（キャンセル）CSV";
 
 /** 注文者名で検索（step 2）→ 対象にチェック（step 3）→ 出力（step 4）→ 開く（step 5）。行は 見出し→値 の組 */
-async function CSVを出す(ctx: CaseCtx, l: M0701ListPage, 姓の正本: string, 対象: string[] | "すべて", 項目: 出力): Promise<{ 行: Record<string, string>[]; 見出し: string[] }> {
+async function CSVを出す(ctx: CaseCtx, l: M0701ListPage, 姓の正本: string, 対象: string[] | "すべて", 項目: 出力, 余白?: string): Promise<{ 行: Record<string, string>[]; 見出し: string[] }> {
   let file: Awaited<ReturnType<M0701ListPage["ダウンロードを押す"]>>["file"] = null;
   let out = { 行: [] as Record<string, string>[], 見出し: [] as string[] };
   await ctx.step(1, async () => { await l.open(); });
@@ -287,7 +295,7 @@ async function CSVを出す(ctx: CaseCtx, l: M0701ListPage, 姓の正本: string
     const c = await CSVを読む(file!);
     out = { 行: c.行, 見出し: c.見出し };
     await l.ダウンロードの選択肢を閉じる();
-    await CSVの内容を画面の枠に出す(ctx.page, [{ 題: `ファイル名：${file!.suggestedFilename()}`, 行: CSVの全行(c) }]);
+    await CSVの内容を画面の枠に出す(ctx.page, [{ 題: `ファイル名：${file!.suggestedFilename()}`, 行: CSVの全行(c) }], 40, 余白);
   });
   return out;
 }
@@ -303,9 +311,14 @@ const 行の組 = (rows: Record<string, string>[], 数の見出し: string) => r
 caseTest("IT-M07-01-056", async (ctx) => {
   const l = await 始める(ctx.page);
   const c = 控え.get("S-M07-01-PRODUCT-056")!;
-  const { 行: rows } = await CSVを出す(ctx, l, "商品出力試験", [作った("S-M07-01-PRODUCT-056").番号], "買取商品一覧CSV");
+  const { 行: rows } = await CSVを出す(ctx, l, "商品出力試験", [作った("S-M07-01-PRODUCT-056").番号], "買取商品一覧CSV", "14px 12px");
   await ctx.expected(async () => {
-    note("買取ID7300001・商品ID10056／20056は決め打ちにできないので、画面が振った買取番号と、グッズ商品CSV登録で作った2商品（A=商品ID10056の役、B=20056の役）を使った。コードなしの明細は、状態のない明細（CSVでは商品コードが空）。略称タグ・レアリティは共有のマスタを書き換えないので設定しておらず、確かめない");
+    note("買取ID7300001・商品ID10056／20056は決め打ちにできないので、画面が振った買取番号と、グッズ商品CSV登録で作った2商品（A=商品ID10056の役、B=20056の役）を使った。コードなしの明細は、状態のない明細（CSVでは商品コードが空）。略称タグはシードが実行の印つきで新しく登録して商品A・Bに付け、レアリティは商品A・Bに指定した既存のカードのものを、DBの値と比べて確かめた（個別入力商品は略称タグ・レアリティなし）");
+    const 属性 = { A: 戻しリスト用の商品属性(c["A"]), B: 戻しリスト用の商品属性(c["B"]) };
+    expect.soft(属性.A?.略称, "前提: 商品Aに付けた略称タグ（シードが登録した値）").toBe(c["略称タグ"]);
+    expect.soft(属性.B?.略称, "前提: 商品Bに付けた略称タグ（シードが登録した値）").toBe(c["略称タグ"]);
+    expect.soft(属性.A?.レアリティ, "前提: 商品Aに指定したカードのレアリティ（空でない）").not.toBe("");
+    expect.soft(属性.B?.レアリティ, "前提: 商品Bに指定したカードのレアリティ（空でない）").not.toBe("");
     await expect.soft(CSVの枠のデータ行(ctx.page, 0), "CSVのデータ行の数（売却するものだけ。売却しない通常明細は出ない）").toHaveCount(4);
     const 期待 = [
       { 商品コード: c["A"], 在庫増減数: "2", 商品名: c["A"], 販売価格: "1000", 買取価格: "300", 状態: "HP" },
@@ -322,6 +335,12 @@ caseTest("IT-M07-01-056", async (ctx) => {
       await expect.soft(枠(ctx, i, "販売価格"), `CSVの${i + 1}行目（${名[i]}）の販売価格`).toHaveText(金額表示(e.販売価格));
       await expect.soft(枠(ctx, i, "買取価格"), `CSVの${i + 1}行目（${名[i]}）の買取価格`).toHaveText(金額表示(e.買取価格));
       await expect.soft(枠(ctx, i, "状態"), `CSVの${i + 1}行目（${名[i]}）の状態`).toHaveText(e.状態);
+      // 1〜3行目の商品はグッズ商品CSV登録で作った日本語の規格（言語ID 1）。4行目（個別入力商品）の言語IDは下で確かめる
+      // 略称タグ・レアリティ: 通常商品（コードあり・なしとも）は商品に付けた略称タグと指定したカードのレアリティ、個別入力商品は空
+      const 属 = i === 0 || i === 1 ? 属性.A : i === 2 ? 属性.B : null;
+      await expect.soft(枠(ctx, i, "略称タグ"), `CSVの${i + 1}行目（${名[i]}）の略称タグ`).toHaveText(属 ? 属.略称 : "");
+      await expect.soft(枠(ctx, i, "レアリティ"), `CSVの${i + 1}行目（${名[i]}）のレアリティ`).toHaveText(属 ? 属.レアリティ : "");
+      if (i < 3) await expect.soft(枠(ctx, i, "言語ID"), `CSVの${i + 1}行目（${名[i]}）の言語ID（日本語の規格）`).toHaveText("1");
     }
     await expect.soft(CSVの枠の列(ctx.page, 0, "商品名").filter({ hasText: new RegExp(`^${正規(c["売却しない"])}$`) }), "売却しない通常明細の行（出力されない）").toHaveCount(0);
     await expect.soft(枠(ctx, 3, "言語ID"), "個別入力商品の言語ID").toHaveText("1");

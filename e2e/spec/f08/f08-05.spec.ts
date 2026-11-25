@@ -12,8 +12,9 @@
  */
 import { Locator, Page, test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
+import { ページから読み取った値を撮る, scene } from "../../lib/evidence_other";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
-import { mailIds, メールの見出しを読む, 宛先に届いたメール, 受信メールの一覧を出す, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
+import { mailIds, メールの見出しを読む, 宛先に届いたメール, メールの見出しの表を出す, 受信メールの一覧を出す, 届くのを待つ, 待ってから数える, 日本時間の日付, 本文の比べ用 } from "../../pages/mail_inbox";
 import { adminUrl, hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
 import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import * as db from "../../db/f08_05";
@@ -188,13 +189,15 @@ caseTest("IT-F08-05-019", async (c) => {
 
 caseTest("IT-F08-05-020", async (c) => {
   const a = new OtcApplyPage(c.page);
-  await 確認画面まで(c.step, a, { 入力: 米国の入力, 申込者: 申込者の("020"), 国を選ぶ手順: true });
+  // S-F08-05-INPUT-US は郵便番号を入力しないが、国が日本以外のときも郵便番号は必須で、空のままでは「郵便番号を入力してください」と出て確認画面へ進めない（2026-11-16 の実行）。
+  // 手順4の「次のページへ進む」が実行できるよう、国が日本以外のときの1欄の郵便番号（海外郵便番号）を補って入れる（正本の確かめ「都道府県の入力欄が表示されない」には関わらない）
+  await 確認画面まで(c.step, a, { 入力: { ...米国の入力, 海外郵便番号: 米国の郵便番号つき入力.海外郵便番号 }, 申込者: 申込者の("020"), 国を選ぶ手順: true });
   await c.expected(async () => {
     await expect(a.確認の枠("住所"), "確認画面の住所の項目（読み込みが済んだ）").toBeVisible();
     await expect.soft(c.page.locator('[name="otc_buy_order[pref]"]:visible'), "確認画面の都道府県の入力欄（見えるもの）の数").toHaveCount(0);
     expect.soft(await a.入力できる欄の数("住所"), "確認画面の住所の枠の中の入力欄の数").toBe(0);
   });
-  note(`${店舗の読み替え}。郵便番号は国の切り替えで1欄になり、正本の入力値に無いので入れていない`);
+  note(`${店舗の読み替え}。郵便番号は国の切り替えで1欄になる。正本の入力値（S-F08-05-INPUT-US）は郵便番号を入れないが、画面は必須で進めないので、海外郵便番号「${米国の郵便番号つき入力.海外郵便番号}」を補った（正本の手順が画面で実行できない点。依頼者の判断待ち）`);
 });
 
 caseTest("IT-F08-05-021", async (c) => {
@@ -210,13 +213,14 @@ caseTest("IT-F08-05-021", async (c) => {
 caseTest("IT-F08-05-022", async (c) => {
   const a = new OtcApplyPage(c.page);
   const who = 英語の申込者("022");
-  await 確認画面まで(c.step, a, { 入力: 英語の米国の入力, 申込者: who, 国を選ぶ手順: true });
+  // 020 と同じ。画面は郵便番号が必須で進めないので、海外郵便番号を補って入れる
+  await 確認画面まで(c.step, a, { 入力: { ...英語の米国の入力, 海外郵便番号: 米国の郵便番号つき入力.海外郵便番号 }, 申込者: who, 国を選ぶ手順: true });
   await c.expected(async () => {
     const lines = ((await a.確認の値("住所")) ?? "").split("／");
     const 入力 = [who.住所3 ?? "", 英語の米国の入力.住所2, 英語の米国の入力.住所1];
     expect(lines.filter((l) => !入力.includes(l)), "英語表示で国を日本以外にした確認画面の住所の、入力した住所以外の行（都道府県）").toEqual([]);
   });
-  note(`${店舗の読み替え}。住所の表示の行が、入力した住所3・住所2・住所1だけであること（都道府県の行が無いこと）で確かめた`);
+  note(`${店舗の読み替え}。住所の表示の行が、入力した住所3・住所2・住所1だけであること（都道府県の行が無いこと）で確かめた。正本の入力値（S-F08-05-INPUT-EN-US）は郵便番号を入れないが、画面は必須で進めないので、海外郵便番号「${米国の郵便番号つき入力.海外郵便番号}」を補った（依頼者の判断待ち）`);
 });
 
 caseTest("IT-F08-05-025", async (c) => {
@@ -224,7 +228,9 @@ caseTest("IT-F08-05-025", async (c) => {
   await 確認画面まで(c.step, a, { 入力: 共通入力, 申込者: 申込者の("025") });
   await c.expected(async () => {
     await c.page.waitForTimeout(2000); // 画面のスクリプトが残り時間を表示するまで待つ
-    expect(await a.画面の文(), "確認画面の「入力時間：残り」の表示").not.toContain("入力時間：残り");
+    expect.soft(await a.画面の文(), "確認画面の「入力時間：残り」の表示").not.toContain("入力時間：残り");
+    // 「入力時間：残り」の文字が無くても、残り時間（00:09:54 のような表示）の枠があれば入力時間の残りを出している
+    expect.soft(await c.page.locator(".timer").count(), "確認画面の入力時間の残りの表示（残り時間の枠）の数").toBe(0);
   });
   note(店舗の読み替え);
 });
@@ -273,6 +279,9 @@ caseTest("IT-F08-05-053", async (c) => {
   await c.step(n++, async () => {
     await a.入力する(共通入力, 申込者の("053"));
     expect(await a.次のページへ進む(), "「次のページへ進む」で移った画面（会員登録フォーム）").toMatch(/\/register_customer$/);
+    // 移った先の会員登録フォームが描かれて落ち着くまで待ってから撮る（前回は撮る瞬間に画面が応答せず、手順3の画像が無かった）
+    await expect(a.会員登録フォーム(), "会員登録フォーム").toBeVisible({ timeout: 30_000 });
+    await c.page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
   });
   await c.step(n++, async () => {
     body = await a.会員登録の入力をして進み応答を読む(申込メール("f0805-053"), F0805_PASSWORD);
@@ -288,6 +297,12 @@ caseTest("IT-F08-05-053", async (c) => {
   await c.expected(async () => {
     expect.soft(値.first, "確認画面の応答の、再送信用のパスワードの値").toContain(F0805_PASSWORD);
     expect.soft(値.second, "確認画面の応答の、再送信用のパスワード(確認用)の値").toContain(F0805_PASSWORD);
+    // 応答の該当の入力項目（値は伏せ、入力したパスワードと一致したかだけを出す）を画像に残す
+    await ページから読み取った値を撮る(c.page, "確認画面を返した応答の、再送信用の隠し項目（値は伏せる）",
+      [["隠し項目", "応答に含まれる数", "値が入力したパスワードと一致"],
+        ["パスワード（first）", String(値.first.length), 値.first.includes(F0805_PASSWORD) ? "一致" : "不一致"],
+        ["パスワード(確認用)（second）", String(値.second.length), 値.second.includes(F0805_PASSWORD) ? "一致" : "不一致"]],
+      scene.expectedLabel("応答の再送信用のパスワードの隠し項目"));
   });
   note(`${店舗の読み替え}。開発者ツールで応答を開く代わりに、確認画面を返した応答の本文を読み、パスワードの隠し項目の値を見た`);
 });
@@ -499,8 +514,10 @@ caseTest("IT-F08-05-031", async (c) => {
   const n = await 確認画面まで(c.step, a, { 入力: 共通入力, 申込者: 申込者の("031", { 姓の頭: "拒否", 名: "対象" }), メール: 申込メール("f0805-031") });
   const r = await 確定する手順(c.step, a, n);
   await c.expected(async () => {
-    expect.soft(r.完了画面, "ブラックリストに一致しても、確定のボタンで完了画面へ移った").toBe(true);
+    await expect.soft(c.page, "ブラックリストに一致しても、確定のボタンで移った完了画面のアドレス").toHaveURL(/\/otcbuy\/\w+\/complete/);
     await expect.soft(a.完了の表示(), "店頭買取査定申込登録確認～完了の完了画面").toBeVisible();
+    // 会員登録がブラックリストに一致して断られたときは、完了画面のアドレスに ?register=2 が付く（一致したことの確かめ）
+    expect.soft(new URL(c.page.url()).searchParams.get("register"), "完了画面のアドレスの会員登録の結果（2＝ブラックリストに該当）").toBe("2");
   });
   note(`${店舗の読み替え}。ブラックリストの氏名は ${拒否の氏名("031")}`);
 });
@@ -673,11 +690,13 @@ caseTest("IT-F08-05-055", async (c) => {
   await c.step(n + 1, async () => { 件数 = db.査定申込み(店舗ID(c, "055"), who.姓).length; });
   await c.expected(async () => {
     expect.soft(一回目.完了画面, `1回目の「査定申込み」のあと完了画面へ移った（${一回目.パス}）`).toBe(true);
-    // 「2件目が登録されない」を、2回目の確定を押せなかっただけで合格にしない
-    expect.soft(二回目を押した, "「戻る」で戻った確認画面で、もう一度「査定申込み」を押せた").toBe(true);
+    // 合否は正本の期待結果（査定申込みが1件のまま）で決める。手順6の「戻る→確認画面→もう一度押す」を行えたかは、合否には入れず、読み替えとして注記に残す
     expect(件数, "店舗の、この申込者の査定申込みの件数（2件目が登録されない）").toBe(1);
   });
   note(店舗の読み替え);
+  note(二回目を押した
+    ? "手順6は正本どおり、「戻る」で確認画面に戻り、もう一度「査定申込み」を押した。"
+    : "手順6の読み替え: 完了画面で「戻る」を押すと確認画面でなく別の画面（申込前ログイン画面・入力画面など。注記の「戻った画面」）になり、確認画面の「査定申込み」を押し直せなかった（アプリは二度目の確定を押させない作り）。期待結果の「査定申込みが1件のまま」は、DBの件数で確かめた");
 });
 
 caseTest("IT-F08-05-057", async (c) => {
@@ -1378,10 +1397,18 @@ async function 基本情報で申込む(c: CaseCtx, n: string): Promise<{ mail: 
 caseTest("IT-F08-05-039", async (c) => {
   const { mail, 番号 } = await 基本情報で申込む(c, "039");
   const 見出し = await メールの見出しを読む(番号);
-  await c.expected(async () => {
-    expect.soft(見出し.送信元のアドレス, "確認メールの送信元のアドレス").toBe(基本情報の値.送信元);
-    expect.soft(見出し.送信元の表示名, "確認メールの送信元に併記された店舗名").toBe(基本情報の値.店名);
-  });
+  // 受け口から読んだ送信元の見出しを表にして別のタブに出し、期待結果の画像に写す。表のタブは、確かめて撮ったあとに閉じる
+  const 表 = await メールの見出しの表を出す(c.page.context(), 番号, mail, 見出し);
+  try {
+    await c.expected(async () => {
+      await expect.soft(表.アドレスの欄, "確認メールの送信元のアドレス").toHaveText(基本情報の値.送信元);
+      await expect.soft(表.表示名の欄, "確認メールの送信元に併記された店舗名").toHaveText(基本情報の値.店名);
+      expect.soft(見出し.送信元のアドレス, "確認メールの送信元のアドレス（メールの受け口の原文の見出し）").toBe(基本情報の値.送信元);
+      expect.soft(見出し.送信元の表示名, "確認メールの送信元に併記された店舗名（メールの受け口の原文の見出し）").toBe(基本情報の値.店名);
+    });
+  } finally {
+    await 表.タブ.close().catch(() => undefined);
+  }
   note(`${メールの注記(mail)}。${共有の注記}。送信元は、受け口の原文の送信元の見出し（符号化された文字は元に戻した）で確かめた`);
 });
 

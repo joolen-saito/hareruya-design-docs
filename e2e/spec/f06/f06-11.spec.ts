@@ -9,6 +9,7 @@
  */
 import { test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
+import { scene, ページから読み取った値を撮る, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { PurchaseHistoryListPage, PurchaseHistoryPage, ページ送り, ページ送りの位置, 一覧の行 } from "../../pages/front/f06_11_purchase_history";
 import { 買取の保存値 } from "../../db/f06_prep";
 import { mailOf, 作った番号を引く, ページング会員, ページング会員の番号, 並び順005, 品, 読み替えた店舗名 } from "../../seeds/f06-11";
@@ -43,6 +44,9 @@ caseTest("IT-F06-11-004", async ({ page, step, expected }) => {
   await step(3, async () => { await expect(page.locator("main, body").first(), "英語版マイページが表示されている").toBeVisible({ timeout: 30_000 }); });
   await expected(async () => {
     expect.soft(h.path, "英語版のマイページが表示されている").toMatch(/^\/en\/mypage\/?$/);
+    // 枠を付ける対象は、リンクが無いことを確かめるメニューの区画全体（関係の無い欄に付かないようにする）
+    await expect.soft(page.locator(".p-hareruya-mypage__menu"), "英語版マイページのメニューの区画（買取履歴一覧画面へのリンクが表示されない）").toBeVisible();
+    await expect.soft(page.locator(".p-hareruya-mypage__menu").locator('a[href$="/mypage/purchase_history"]'), "英語版マイページのメニューの買取履歴一覧画面へのリンク").toHaveCount(0);
     expect.soft(await h.買取履歴へのリンク.count(), "買取履歴一覧画面へのリンクの数").toBe(0);
   });
 });
@@ -140,9 +144,15 @@ caseTest("IT-F06-11-038", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, CB("038"));
   let r: 一覧の行 | null = null;
-  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-038〕")); });
+  let 保存: ReturnType<typeof 買取の保存値> | null = null;
+  await step(3, async () => {
+    r = await h.行を読む(notes.get("〔買取番号-F0611-038〕"));
+    // 行の詳細の宛先の番号（買取ID）で、シードが入れた明細をDBから読んで帯に示す（読むだけ）
+    保存 = 買取の保存値((await h.リンクの宛先(notes.get("〔買取番号-F0611-038〕"))).番号);
+  });
   await expected(async () => {
     note(`買取金額合計の表示は「${r?.買取金額合計 ?? ""}」。金額は桁区切り・通貨記号を除いた数字で比べた`);
+    note(`シードがDBに入れた明細（商品コード/買取区分/数量/査定価格/売却）: ${保存?.明細.join("、") ?? ""}（査定承諾金額合計は売却する明細の査定価格×数量の合計）`);
     expect.soft(r?.店舗 ?? "", "買取店舗").toBe("オンラインショップ");
     expect.soft(数字(r?.買取金額合計 ?? ""), "買取金額合計（円）").toBe("51038");
   });
@@ -216,6 +226,13 @@ caseTest("IT-F06-11-013", async ({ page, step, expected }) => {
     読み替えの注記();
     expect.soft((await h.ページ送りを読む("上部")).現在, "いまのページ（先頭ページ）").toBe("1");
     expect.soft(行数, "先頭ページの買取履歴の行の数").toBe(50);
+    // 縦に長い画面で50件目まで画像に写るよう、先頭の行と50件目の行を確かめて枠を付け、買取番号の一覧も出す
+    await expect.soft(h.履歴の行.first(), "先頭ページの買取履歴の1件目の行").toBeVisible();
+    await expect.soft(h.履歴の行.nth(49), "先頭ページの買取履歴の50件目の行").toBeVisible();
+    const 並び = await h.番号の並び();
+    await ページから読み取った値を撮る(page, "先頭ページの買取履歴の買取番号（表示件数50）",
+      [["件目", "買取番号"], ...Array.from({ length: Math.ceil(並び.length / 10) }, (_, i) => [`${i * 10 + 1}〜${Math.min(i * 10 + 10, 並び.length)}`, 並び.slice(i * 10, i * 10 + 10).join(" / ")])],
+      scene.expectedLabel("先頭ページの50件の買取番号"));
   });
 });
 
@@ -250,11 +267,15 @@ caseTest("IT-F06-11-015", async ({ page, step, expected }) => {
   await ページング会員で開く(h, step);
   const 記録: string[] = [];
   const 開いたページ: string[] = [];
+  const ページごと: string[][] = [];
   await step(3, async () => {
     for (let i = 0; i < 20; i++) {
       const p = await h.ページ送りを読む("上部");
       開いたページ.push(p.現在);
-      記録.push(...(await h.番号の並び()));
+      const 並び = await h.番号の並び();
+      記録.push(...並び);
+      ページごと.push([`${p.現在}ページ目`, String(並び.length), 並び.join(" / ")]);
+      await 別のブラウザの画面を撮る(page, scene.stepLabel(3, `${p.現在}ページ目の買取履歴一覧`));
       const 次 = Number(p.現在) + 1;
       if (!p.番号リンク.includes(String(次))) break;
       await h.ページ番号を押す("上部", 次);
@@ -268,6 +289,7 @@ caseTest("IT-F06-11-015", async ({ page, step, expected }) => {
     expect.soft(new Set(記録).size, "重複を除いた買取番号の数").toBe(101);
     expect.soft([...記録].sort(), "記録した買取番号（ページング会員の101件と過不足なく一致）").toEqual([...ページング会員の番号].sort());
     expect.soft(件数, "画面の総件数（101件）").toMatch(/(^|[^\d])101\s*件/);
+    await ページから読み取った値を撮る(page, "各ページの買取番号（全ページを順に開いて記録した）", [["ページ", "行の数", "買取番号"], ...ページごと], scene.expectedLabel("全ページの買取番号"));
   });
 });
 
@@ -422,6 +444,11 @@ caseTest("IT-F06-11-026", async ({ page, notes, step, expected }) => {
 
 // ---- 027・039〜041（買取店舗と買取金額合計）
 
+/** 数字の桁区切り（71111 → 71,111） */
+const 桁区切り = (n: string): string => n.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+/** 行の文に、金額が表記（71111・71,111・¥71,111・71,111円）で出ているか。数字だけに潰さず、前後が数字でない所の一致で探す（桁の連結の偶然の一致を避ける） */
+const 金額の表記で出ているか = (文: string, 金額: string): boolean => new RegExp(`(?<![\\d,])(?:${金額}|${桁区切り(金額)})(?![\\d,]*\\d)`).test(文);
+
 caseTest("IT-F06-11-027", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, { 前半: "f0611-027", パスワード: "F0611PwdCase027" });
@@ -434,7 +461,7 @@ caseTest("IT-F06-11-027", async ({ page, notes, step, expected }) => {
     const 金額 = { A: "71111", B: "72222", C: "73333" };
     for (const x of ["A", "B", "C"] as const) {
       expect.soft(行[x]?.買取金額合計, `買取番号${x}の買取金額合計欄（表示されない＝空）`).toBe("");
-      expect.soft(数字(文[x] ?? ""), `買取番号${x}の行に${金額[x]}円が表示されない`).not.toContain(金額[x]);
+      expect.soft(金額の表記で出ているか(文[x] ?? "", 金額[x]), `買取番号${x}の行に金額表記（${金額[x]}円・${桁区切り(金額[x])}円）が表示されない`).toBe(false);
     }
   });
 });
@@ -453,7 +480,7 @@ function 店舗と金額(n: string, 店舗: string, 金額: string | null, 表�
       expect.soft(r?.店舗 ?? "", "買取店舗").toBe(店舗);
       if (金額 !== null) expect.soft(数字(r?.買取金額合計 ?? ""), "買取金額合計（円）").toBe(金額);
       else expect.soft(r?.買取金額合計, "買取金額合計欄（表示されない＝空）").toBe("");
-      if (表示しない金額) expect.soft(数字(文), `行に${表示しない金額}円が表示されない`).not.toContain(表示しない金額);
+      if (表示しない金額) expect.soft(金額の表記で出ているか(文, 表示しない金額), `行に金額表記（${表示しない金額}円・${桁区切り(表示しない金額)}円）が表示されない`).toBe(false);
     });
   };
 }

@@ -12,6 +12,7 @@ import { アーキタイプを探す } from "../../db/m15_10_archetype";
 import { csvの文面, アーキタイプCSV取込 } from "../../pages/admin/m15_10_archetype";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { 印, 既存名, 連携名, M1510_ADMIN, M1510L_ADMIN, PIONEER } from "../../seeds/m15-10";
+import "../../seeds/m15-10-k"; // 042・045 が使う S-M15-10-CARD-IMAGES の作り方はこちら（読み込まないと「作り方が登録されていない」で止まる）
 
 type Step = Parameters<CaseBody>[0]["step"];
 type Notes = Parameters<CaseBody>[0]["notes"];

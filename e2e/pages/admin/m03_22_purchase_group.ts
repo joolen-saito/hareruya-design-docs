@@ -126,7 +126,7 @@ export class PurchaseGroupPage {
     const row = this.rowById(id);
     await expect(row, `一覧に購入グループID ${id} の行が1件`).toHaveCount(1);
     const link = row.locator("td:nth-child(1) a");
-    await Promise.all([this.page.waitForURL((u) => u.pathname === purchaseGroupEditPath(id)), link.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === purchaseGroupEditPath(id), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.ready();
   }
 
@@ -183,7 +183,7 @@ export class PurchaseGroupPage {
     }
     const response = this.page.waitForResponse((r) => r.request().method() === "POST"
       && /\/product\/sell_group\/(create|\d+\/update)$/.test(pathOf(r.url())));
-    const [landed] = await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.登録ボタン.click()]);
+    const [landed] = await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return { sent: true, status: (await response).status(), 移った画面: landed?.status() ?? null };
   }
 

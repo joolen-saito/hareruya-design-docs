@@ -9,7 +9,8 @@
  * - 画面の表示名は正本と少し違う（アプリの Twig・翻訳ファイルで確かめた）: デッキ一覧の「CSV,TSV取り込み」→「CSV登録」、
  *   「CSVファイルのアップロード」→「CSVファイルをアップロード」、アーキタイプ管理の「検索する >」→「検索する」。違いは手順の注記に残す。
  * - 開催日の保存値は日本時間で読む（CSV の「2025-09-01 10:00:00」と同じ形に直して比べる）。
- * - 実装しないケース: 038（旧デッキIDを持つデッキは画面で作れず DB での準備が要る）、052（手順に「3601秒以上待つ」があり、1件の実行の制限時間を超える）。
+ * - 052 は手順に「3601秒以上待つ」がある。M15-05 の 141〜143 と同じく、実行の制限時間を100分に延ばし、手順1でデッキ検索TOPを表示した時刻から待つ。
+ * - 実装しないケース: 038（旧デッキIDを持つデッキは画面で作れず DB での準備が要る）。
  */
 import { test, Page } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
@@ -21,6 +22,7 @@ import { デッキCSV登録画面, 一覧からCSV登録を開く, CSV登録画�
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { CSVの内容を画面の枠に出す, CSVの枠を外す, CSVの表 } from "../../lib/evidence_other";
 import { DeckSearchModal, DeckTopPage } from "../../pages/front/f09_01_deck_top";
+import { 時刻から待つ } from "../../pages/admin/m15_meta_seed";
 import { DeckResultPage } from "../../pages/front/f09_02_deck_result";
 import { デッキリスト詳細を開く, 情報欄 } from "../../pages/front/m15_05_deck_show";
 import {
@@ -597,14 +599,18 @@ caseTest("IT-M15-06-049", async ({ page, step, expected, capture }) => {
   await step(5, async () => { await 選んで送る(s, "new-qm001.csv", undefined, capture); note(アップロードの注記); });
   await step(6, async () => { await 店頭で検索(page, 選手); note(クリアの注記); });
   await expected(async () => {
-    const rows = (await r.行()).filter((x) => x.プレイヤー === 選手);
-    expect(rows.length, `一覧のプレイヤー「${選手}」の行の数`).toBe(1);
-    expect.soft(rows[0].アーキタイプ, "アーキタイプ").toBe(`${QM("001", "型")}/${QM("001", "Type")}`);
-    expect.soft(rows[0].大会名, "大会名").toBe("QM1506-001-大会");
-    expect.soft(rows[0].成績, "成績").toBe("QM1506-001-成績");
-    expect.soft(rows[0].参加人数, "参加人数").toBe("16");
-    expect.soft(rows[0].開催日, "開催日").toBe("2025/03/10");
-    expect.soft(rows[0].非公開の印, "デッキリストが非公開であることを示す印").toBe(true);
+    // 一覧の行（画面）の値を、行の要素そのものを確かめて赤枠で示す（「DB で確認」と読まれないよう、値でなく要素で確かめる）
+    const 行 = r.一覧の項目.filter({ has: page.locator(".deckSearch-searchResult__item__playerName__td", { hasText: 選手 }) });
+    await expect(行, `一覧のプレイヤー「${選手}」の行の数`).toHaveCount(1);
+    // アーキタイプの欄は、一覧では長い名前が「…」で省略されて画像に読めない。撮る画面だけ、省略せず全文を出す（値は変えない）
+    const 全文 = await r.アーキタイプの全文を出す();
+    note("一覧のアーキタイプの欄は長い名前が省略表示になるため、画像では省略せず全文が読めるよう、撮る画面にだけ表示の指定を足した（値は変えていない）。読んだ全文: " + 全文.join(" / "));
+    await expect.soft(行.locator(".deckSearch-searchResult__item__deckName"), `アーキタイプ（画面の全文: ${全文.join(" / ")}）`).toHaveText(`${QM("001", "型")}/${QM("001", "Type")}`);
+    await expect.soft(行.locator(".deckSearch-searchResult__item__tournamentName__td"), "大会名").toHaveText("QM1506-001-大会");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__result__td"), "成績").toHaveText("QM1506-001-成績");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__playerNumber__td"), "参加人数").toHaveText("16");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__tournamentDate__td"), "開催日").toHaveText("2025/03/10");
+    await expect.soft(行.locator(".deckSearch-searchResult__item__link.private"), "デッキリストが非公開であることを示す印").toHaveCount(1);
   });
 });
 
@@ -681,3 +687,33 @@ caseTest("IT-M15-06-058", async ({ page, step, expected, capture }) => {
   });
 });
 
+
+// ---------------------------------------------------------------- 052 取込でデッキが増えると、キャッシュの保持時間が過ぎたあとメタゲームのデッキ数が増える
+
+caseTest("IT-M15-06-052", async ({ page, step, expected, capture }) => {
+  test.setTimeout(100 * 60_000);
+  page.setDefaultTimeout(60_000);
+  page.setDefaultNavigationTimeout(120_000);
+  const fmt = QM("004", "フォーマット"), 甲 = QM("004", "型甲"), 乙 = QM("004", "型乙");
+  const top = new DeckTopPage(page);
+  const 数 = (a: { 名前: string; デッキ数: string }[], 名前: string) => a.find((x) => x.名前 === 名前)?.デッキ数;
+  let 起点 = 0;
+  await step(1, async () => {
+    await top.開く();
+    起点 = Date.now();
+    const a = await top.アーキタイプ(fmt);
+    expect.soft(数(a, 甲), `取込前の「${甲}」のデッキ数`).toBe("デッキ数：1");
+    expect.soft(数(a, 乙), `取込前の「${乙}」のデッキ数`).toBe("デッキ数：1");
+  });
+  await step(2, async () => { await login(page, M1506_QM); });
+  let s!: デッキCSV登録画面;
+  await step(3, async () => { s = await 一覧から開く(page); });
+  await step(4, async () => { await 選んで送る(s, "new-qm004.csv", undefined, capture); note(アップロードの注記); });
+  await step(5, async () => { await 時刻から待つ(page, 起点, 3601, "手順1でデッキ検索TOPを表示した時刻"); });
+  let a: { 名前: string; デッキ数: string }[] = [];
+  await step(6, async () => { await top.開く(); a = await top.アーキタイプ(fmt); });
+  await expected(async () => {
+    expect.soft(数(a, 甲), `「${fmt}」のメタゲームの区画の「${甲}」のデッキ数`).toBe("デッキ数：2");
+    expect(数(a, 乙), `「${fmt}」のメタゲームの区画の「${乙}」のデッキ数`).toBe("デッキ数：1");
+  });
+});

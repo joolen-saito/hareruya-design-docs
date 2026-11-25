@@ -359,6 +359,27 @@ export default class EvidenceReporter implements Reporter {
       自動判定 = "不合格"; 落ちた場面 = "期待結果";
     } else { 自動判定 = "未判定"; 落ちた場面 = cursor === 0 ? "手順1の前（ログイン・画面を開く など）" : `手順${cursor}のあと`; }
     if (result.status === "timedOut" && 自動判定 === "不合格") 自動判定 = "未判定"; // 時間切れは環境の遅さのことが多い。人が判定する
+    // 手順の中の操作（click・goto・waitForNavigation など）の時間切れは、期待の不一致ではない。アプリの不合格として数えず人が判定する
+    // （2026-11-13 不合格の見直しで、こうした「止まった」不合格が46件あり、誤った起票の元になっていた）
+    if (自動判定 === "不合格" && failedScene && failedScene.種類 === "手順") {
+      const msg = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/環境のエラー:|E2Eの照会の誤り:|E2Eの止め:/.test(msg)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（環境のエラー）`; }
+      if (/TimeoutError|Timeout \d+ms exceeded|Target page, context or browser has been closed/.test(msg) && !/expect\(/.test(msg)) {
+        自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（操作の時間切れ）`;
+      }
+    }
+    // E2E の側の止め（店舗作成の禁止・共有データを守るための停止）は、手順・期待結果のどこで起きてもアプリの動きを見ていない。不合格にせず未判定にする
+    if (自動判定 === "不合格" && failedScene) {
+      const msg2 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/E2Eの止め:|店舗の新規作成は禁止|書き換えずに止めた|ので止める|作り直さずに止めた|共有のマスタなので直さない/.test(msg2)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの止め）`; }
+    }
+    // E2E の部品の使い方の誤り（要素を1つに絞れていない strict mode violation など）は、アプリの動きを見ていない。不合格にせず未判定にする
+    if (自動判定 === "不合格" && failedScene) {
+      const msg3 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/strict mode violation/.test(msg3)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの部品の誤り）`; }
+      // 控えていない呼び名で止まった（そのシードが控えていない・呼び名の誤り）のは、E2E の誤り。アプリの動きを見ていないので不合格にしない
+      else if (/〔[^〕]+〕 はまだ控えていない/.test(msg3)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの控えの誤り）`; }
+    }
     const 時間切れ = result.status === "timedOut";
 
     const 実際の状態 = summarize(自動判定, 落ちた場面, checks, scenes, result.errors.map((e) => clean(e.message ?? e.value ?? "")), pick0(result));

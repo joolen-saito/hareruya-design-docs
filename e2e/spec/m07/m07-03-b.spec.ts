@@ -20,6 +20,9 @@ import { chooseHistoryShopAndZone, searchStockByCode } from "../../pages/admin/m
 import { 本店の店名 } from "../../pages/admin/m05_admin_member";
 import { PurchaseHistoryPage, 会員の買取履歴の状況, 会員の買取履歴から開く, 在庫の行の値 } from "../../pages/admin/m07_03_rg";
 import { openEditFromResult, searchCustomer } from "../../pages/admin/f06_customer";
+import { CSVを読む } from "../../pages/admin/m07_buy";
+import { 編集画面からCSVを出す } from "../../pages/admin/m07_06";
+import { 商品023, 作ったレアリティ, 読んだ前提 } from "../../seeds/m07-06";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const pathOf = (page: Page) => new URL(page.url()).pathname;
@@ -121,7 +124,12 @@ caseTest("IT-M07-03-008", async (ctx) => {
   let opened: Page | undefined;
   await ctx.step(2, async () => { opened = await e.依頼者情報の詳細を押す(); url = new URL(opened.url()).pathname; });
   await ctx.expected(async () => {
-    expect(url, "開いた画面（会員詳細＝会員登録編集）").toMatch(new RegExp(`/customer/${ctx.notes.get("〔会員番号-M0703-008〕")}/edit$`));
+    const 会員 = ctx.notes.get("〔会員番号-M0703-008〕");
+    expect(url, "開いた画面（会員詳細＝会員登録編集）").toMatch(new RegExp(`/customer/${会員}/edit$`));
+    // 開いたタブの画像にも、期待結果の帯と赤枠（会員IDの欄）が付くよう、開いたタブの画面の要素を確かめる
+    if (opened) {
+      await expect.soft(opened.locator("#ordererInfo .card-body .row.mb-2").filter({ hasText: /会員ID/ }).first().locator("p"), `開いた会員登録編集の画面の会員ID（買取の依頼者の会員番号 ${会員} と同じ）`).toHaveText(会員);
+    }
   });
   // 開いた会員登録編集のタブは、期待結果の画像（開いているタブをすべて撮る）に写るよう、期待結果のあとで閉じる
   await opened?.close();
@@ -201,6 +209,28 @@ async function 商品を追加する(e: M0703EditPage, コード: string): Promi
   await e.商品を検索する(コード);
   await e.結果の商品を決定する(コード);
 }
+
+caseTest("IT-M07-03-018", async (ctx) => {
+  const { e } = await 始める(ctx, "〔買取番号-M0703-018〕");
+  const sup = 品("ADD-SUP-001"), card = 品("ADD-CARD-001");
+  let 全行: string[] = [];
+  await ctx.step(2, async () => { await e.商品追加を押す(); });
+  await ctx.step(3, async () => {
+    await e.商品を検索する("ADD-");
+    // 商品名・ID・コードに「ADD-」を含む商品は、前の実行の残りの分も出るので、ページ送りで今回の商品が出るまで（最大10ページ）読む
+    全行 = await e.商品検索の結果の文();
+    for (let p = 2; p <= 10 && !全行.some((t) => t.includes(sup)); p++) {
+      if ((await e.商品検索の結果().locator("a.page-link").filter({ hasText: new RegExp(`^\\s*${p}\\s*$`) }).count()) === 0) break;
+      await e.結果のページを押す(p);
+      全行 = [...全行, ...(await e.商品検索の結果の文())];
+    }
+    note(`検索語「ADD-」の結果の行数: ${全行.length}（前の実行の残りの同じ名前の商品も出る。今回の商品コードは実行の印つき: ${sup}・${card}）`);
+  });
+  await ctx.expected(async () => {
+    expect.soft(全行.some((t) => t.includes(sup)), `商品追加モーダルの検索結果にサプライ品 ${sup} が表示される`).toBe(true);
+    expect.soft(全行.some((t) => t.includes("ADD-CARD-001")), `商品追加モーダルの検索結果にカード ${card} が表示されない（カードの行がひとつも無い）`).toBe(false);
+  });
+});
 
 caseTest("IT-M07-03-019", async (ctx) => {
   const { e } = await 始める(ctx, "〔買取番号-M0703-019〕");
@@ -1103,7 +1133,12 @@ caseTest("IT-M07-03-150", async (ctx) => {
   await ctx.step(6, async () => { await e.買取状況を選ぶ("入庫済み"); });
   await ctx.step(7, async () => { const r = await e.保存を押す(); note(`保存の結果: 成功「${r.成功.join(" / ")}」 エラー「${r.エラー.join(" / ")}」`); });
   await ctx.step(8, async () => { await h.open(); await h.clearConditions(); await 在庫履歴を検索(ctx.page, h, code, shop); });
-  await ctx.step(9, async () => { 後 = ネット買取の行(await h.rows()); });
+  await ctx.step(9, async () => {
+    後 = ネット買取の行(await h.rows());
+    // 一覧は横に長く、仕入単価・原価単価の列は画像の右端に写らないことがあるので、読んだ行の値を注記に出す
+    note(`在庫履歴の「ネット買取」の行（横に長い表の右側の列まで読んだ値）: ${JSON.stringify(後[0] ?? {})}`);
+    note("シードの読み替え（買取情報の申込時買取価格500・査定価格1,100）は、入庫の仕入単価の正本値（1,100）の確かめには使っていない。在庫履歴の「仕入単価」の列の値で確かめた");
+  });
   await ctx.expected(async () => {
     expect.soft(後.length, "登録元「ネット買取」の行の数（加わった1行）").toBe(1);
     const r = 後[0] ?? {};
@@ -1199,3 +1234,31 @@ caseTest("IT-M07-03-153", async (ctx) => {
   });
 });
 
+
+// 023: 買取情報編集の「買取商品一覧CSV出力」の項目構成と値
+caseTest("IT-M07-03-023", async (ctx) => {
+  const { e: _e } = await 始める(ctx, "〔買取番号-M0703-023〕");
+  let file: import("@playwright/test").Download | null = null;
+  let csv: Awaited<ReturnType<typeof CSVを読む>> | null = null;
+  await ctx.step(2, async () => { file = await 編集画面からCSVを出す(ctx.page); });
+  await ctx.step(3, async () => {
+    expect(file, "CSVのダウンロード").not.toBeNull();
+    csv = await CSVを読む(file!);
+    note(`ダウンロードしたCSV（ファイル名 ${file!.suggestedFilename()}）の見出し: ${csv.見出し.join("、")}。行数 ${csv.行.length}`);
+  });
+  await ctx.expected(async () => {
+    const p = 読んだ前提();
+    const r = (csv?.行 ?? []).filter((x) => x["商品コード"] === 商品023.コード);
+    expect.soft(csv?.見出し, "見出し行の9項目（買取商品一覧CSV出力項目の識別ID順）").toEqual(["商品コード", "在庫増減数", "商品名", "販売価格", "買取価格", "言語ID", "略称タグ", "レアリティ", "状態"]);
+    expect.soft(r.length, `商品コード ${商品023.コード} の行の数`).toBe(1);
+    expect.soft(Number(r[0]?.["在庫増減数"]), "在庫増減数（買取個数）").toBe(2);
+    expect.soft(r[0]?.["商品名"], "商品名").toBe(商品023.商品名);
+    expect.soft(Number(r[0]?.["販売価格"]), "販売価格").toBe(1500);
+    expect.soft(Number(r[0]?.["買取価格"]), "買取価格").toBe(700);
+    expect.soft(r[0]?.["言語ID"], "言語ID（日本語）").toBe(p.言語ID.JP);
+    expect.soft(r[0]?.["略称タグ"], "略称タグ").toBe(p.略称タグ);
+    expect.soft(r[0]?.["レアリティ"], "レアリティ").toBe(作ったレアリティ || "R");
+    expect(r[0]?.["状態"], "状態").toBe("NM");
+  });
+  note("略称タグ「CSV23」は共有のマスタの追加になるので新しく作らず、略称タグの一覧の先頭の既存の略称タグで代えた（M07-06 と同じ）。言語IDは共有のマスタを読んだ値。売却は「する」で保存した買取の明細");
+});

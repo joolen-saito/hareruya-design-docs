@@ -11,7 +11,7 @@
  * 閲覧履歴のCookieの設定は、ケースの事前準備としてテスト側（pages/front/f03_06_recent.ts）が行う。
  *
  * 作らないシード（記録 e2e/review/F03-06_progress_2026-10-30.md）:
- * - ELIGIBILITY-010（商品規格のカード状態をDBへ直接設定する）、BASE-014（DBフィクチャで投入する）。依頼者の決まりで、DBでの準備を含むシードは実装しない。
+ * - （2026-11-16 に作った: ELIGIBILITY-010（商品規格の販売価格・カード状態は E2E が作った商品の規格の行だけ DB で書く）、BASE-014（画面で作る。商品画像つき））
  *
  * 決め打ちの識別の値（商品コード・商品名・カード名）には実行ごとの印を付ける（rc。依頼者決定 2026-10-28）。
  * 正本の外で補ったこと:
@@ -31,8 +31,10 @@ import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_cs
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { openProductEditByCode, registerCard } from "../pages/admin/m03_23_seed_products";
 import { expectNoProductWithId } from "../pages/admin/m03_30_products";
+import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { ensureCardset } from "../pages/admin/product_masters";
+import { 規格のカード状態を書く, 規格の販売価格を書く } from "../db/f03_06_x";
 
 // ---- 実行中に控える対応（ケースの文の値 → 実際の値） ----
 
@@ -151,6 +153,13 @@ async function create(browser: Browser, seedId: string, notes: Notes, defs: 商�
       out.push(p);
     }
   });
+  // 最近チェックした商品の欄は、本店の在庫のある商品だけを出す（アプリは在庫0の商品を欄に出さない。2026-11-16 の F03-06-018・020・021 で、履歴に入れた商品が欄に出なかった）。
+  // シード表は在庫を定めないので、公開の商品に本店の在庫5を補って入れる（非公開の商品は欄に出ないので入れない）
+  const 在庫あり = defs.filter((d) => d.status !== "非公開");
+  if (在庫あり.length) {
+    await 在庫を増減して承認する(browser, seedId, 在庫あり.map((d) => ({ 商品コード: rc(codeOf(d)), 数: 5, 区分: "入庫/その他" as const, 承認後の在庫: 5 })), issue);
+    issue(`シード表に無い補い: 最近チェックした商品の欄は在庫のある商品だけを出すので、本店のEC-CUBE在庫を5入庫・承認した（${在庫あり.map((d) => rc(codeOf(d))).join("・")}）。TC大阪支店で出す商品の大阪の在庫は入れていない`);
+  }
   noteLabels(seedId, notes, out);
   return out;
 }
@@ -258,4 +267,22 @@ defineSeed("S-F03-06-BASE-020", { needs: [ENV_SEED] }, async ({ browser, notes }
 });
 defineSeed("S-F03-06-HQ-NOFLAG-021", { needs: [ENV_SEED] }, async ({ browser, notes }) => {
   await create(browser, "S-F03-06-HQ-NOFLAG-021", notes, [{ name: "F0306-021-NOFLAG", code: "F0306-021-NOFLAG", price: 100, buy: 50, region: 1, card: true, branch: "非公開" }]);
+});
+
+// 010: NMの規格がありNMの販売価格が100円の商品だけが欄に出る。NMの販売価格0円・NMの規格なし（EX の読み替えとして SP のみ）の商品は出ない
+defineSeed("S-F03-06-ELIGIBILITY-010", { needs: [ENV_SEED] }, async ({ browser, notes, seed }) => {
+  const made = await create(browser, "S-F03-06-ELIGIBILITY-010", notes, [
+    { name: "ELIGIBLE-NM-010", price: 100, buy: 50, region: 1 },
+    { name: "NM-PRICE-ZERO-010", price: 100, buy: 50, region: 1 },
+    { name: "EX-ONLY-010", price: 100, buy: 50, region: 1 },
+  ]);
+  void made;
+  規格の販売価格を書く(`${seed.シードID}: NM-PRICE-ZERO-010 のNM販売価格を0円`, rc("F0306-NM-PRICE-ZERO-010"), 0);
+  規格のカード状態を書く(`${seed.シードID}: EX-ONLY-010 の規格を NM 以外の状態に`, rc("F0306-EX-ONLY-010"), "SP");
+  reportSeedIssue(seed.シードID, "NM-PRICE-ZERO-010 の NM販売価格0円は、グッズ商品CSVで取り込めないので、E2E が作った商品の規格の行に DB で書いた。EX-ONLY-010（EX販売価格100円・NM規格なし）は、アプリの状態のマスタに EX が無い（NM・SP・MP・HP・OT）ので、NM以外の状態 SP（販売価格100円）に読み替え、取り込みで作られた NM の規格を SP に DB で書き換えた（NM の規格が無い状態）");
+});
+
+// 014: PC版で、商品画像つきの商品の画像を押すと拡大画像が出る
+defineSeed("S-F03-06-BASE-014", { needs: [ENV_SEED] }, async ({ browser, notes }) => {
+  await create(browser, "S-F03-06-BASE-014", notes, [{ name: "UI-SALE-014", price: 500, buy: 100, region: 0, card: true, images: ["THUMB-FIRST-014"], imageRequired: true }]);
 });

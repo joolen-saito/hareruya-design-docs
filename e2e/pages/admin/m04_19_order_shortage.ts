@@ -16,6 +16,7 @@ import { expect, Locator, Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { adminUrl } from "../../lib/session";
 import { expectSaved } from "./common";
+import { トップを止めて送る } from "../front/login_without_top";
 
 export type 購入会員 = { メール: string; パスワード: string };
 
@@ -37,13 +38,20 @@ export async function frontLogin(page: Page, m: 購入会員): Promise<void> {
   await expect(form, "フロントのログイン画面").toBeVisible();
   await form.locator('input[name="login_email"]').fill(m.メール);
   await form.locator('input[name="login_pass"]').fill(m.パスワード);
-  // ログインのボタンは動きのある表示で位置が定まらないことがあるので、押す操作をボタンに直接送る
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    form.locator('button[type="submit"]').dispatchEvent("click"),
-  ]);
+  // ログインのボタンは動きのある表示で位置が定まらないことがあるので、押す操作をボタンに直接送る。
+  // ログインの成否は、送信の応答（移動先）で決める。開発環境では、ログイン後に移るトップページが60秒たっても返らないことがあった
+  // （2026-11-12・M05-01 など。送信は302で済んでいた）ので、トップページが開き終わるのは待たない（呼び出し側は次の画面を開き直す）
+  // ログイン後のトップへの移動はアプリへ送らない（作り続けるトップがセッションを書き戻し、次の画面のセッションの中身を消すため。pages/front/login_without_top.ts）
+  const res = await トップを止めて送る(page, async () => {
+    const posted = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/mypage/login"), { timeout: 120_000 });
+    await form.locator('button[type="submit"]').dispatchEvent("click");
+    return posted;
+  });
+  const to = res.headers()["location"] ?? "";
+  if (res.status() >= 300 && res.status() < 400 && to && !/\/mypage\/login/.test(to)) return;
+  await page.waitForLoadState("domcontentloaded", { timeout: 120_000 });
   if (/\/mypage\/login/.test(page.url())) {
-    const why = (await page.locator(".p-hareruya-login__form-error").allTextContents()).map((t) => t.trim()).filter(Boolean);
+    const why = (await page.locator("form#login_mypage .p-hareruya-login__form-error").allTextContents()).map((t) => t.trim()).filter(Boolean);
     throw new Error(`フロントにログインできない（${m.メール}）: ${why.join(" / ") || "ログイン画面のまま"}`);
   }
 }
@@ -56,7 +64,7 @@ export async function clearCart(page: Page, onDialog: (m: string) => void): Prom
   if ((await clear.count()) === 0) return;
   const off = acceptDialogs(page, onDialog);
   try {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), clear.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), clear.click({ noWaitAfter: true })]);
   } finally {
     off();
   }
@@ -93,27 +101,45 @@ export async function addToCart(page: Page, 商品ID: string, 数量: number, wh
  * カートからご注文手続きへ進み、支払方法を選んで注文を確定する。ご注文完了の画面のご注文番号と、選んだ支払方法を返す。
  * 支払方法は、銀行振込以外で、決済代行（外部の画面）へ移らないものを、prefer の順に選ぶ。
  */
-export async function checkout(page: Page, prefer: string[], what: string): Promise<{ 注文番号: string; 支払方法: string }> {
+export async function checkout(page: Page, prefer: string[], what: string, opt: { 配送を選び直す?: boolean } = {}): Promise<{ 注文番号: string; 支払方法: string }> {
   await page.goto(front("/cart"));
   await page.waitForLoadState("load");
   const toShopping = page.locator("a.p-hareruya-cart__checkout-btn");
   await expect(toShopping, `${what}: カートの「購入手続きへ」`).toHaveCount(1);
-  await Promise.all([page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded" }), toShopping.click()]);
+  // 開発環境ではご注文手続きの画面が出るまで1分を超えることがあった（2026-11-12・M05-01）ので、3分まで待つ
+  await Promise.all([page.waitForURL(/\/shopping(\?.*)?$/, { waitUntil: "domcontentloaded", timeout: 180_000 }), toShopping.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
 
   const radios = page.locator('input[name="_shopping_order[Payment]"]');
   await expect(radios.first(), `${what}: ご注文手続きの支払方法の選択肢`).toBeAttached();
-  const choices = await radios.evaluateAll((nodes) => nodes.map((n) => ({
+  const readChoices = () => radios.evaluateAll((nodes) => nodes.map((n) => ({
     value: (n as HTMLInputElement).value,
     label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
     checked: (n as HTMLInputElement).checked,
   })));
-  const pick = prefer.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+  let choices = await readChoices();
+  let pick = prefer.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+  // 支払方法は配送方法ごとに決まる。初期選択の配送方法（ほかの試験が作った配送方法のことがある）に選びたい支払方法が無いときは、
+  // 出荷指示リストから除外されない配送方法を、最初からあった配送方法のほう（一覧の後ろ）から順に選び直して探す（呼び出し側が求めたときだけ）
+  if (!pick && opt.配送を選び直す) {
+    const dsel = 'input[name="_shopping_order[Shippings][0][Delivery]"]';
+    const ds = await page.locator(dsel).evaluateAll((nodes) => nodes.map((n) => ({
+      value: (n as HTMLInputElement).value, checked: (n as HTMLInputElement).checked,
+      label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+    })));
+    for (const d of ds.filter((x) => !x.checked && !["店頭受取", "スムーズ店頭受取", "晴れる屋定期便"].some((e) => x.label.includes(e))).reverse()) {
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator(`${dsel}[value="${d.value}"]`).check({ force: true })]);
+      await page.waitForLoadState("load");
+      choices = await readChoices();
+      pick = prefer.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+      if (pick) break;
+    }
+  }
   if (!pick) throw new Error(`${what}: 支払方法に ${prefer.join("・")} のどれも無い（ある選択肢: ${choices.map((c) => c.label).join("、")}）`);
   if (!pick.checked) {
     // 選ぶと画面のスクリプトが送信して画面を作り直す
     await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded" }),
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }),
       page.locator(`input[name="_shopping_order[Payment]"][value="${pick.value}"]`).check({ force: true }),
     ]);
     await page.waitForLoadState("load");
@@ -126,7 +152,7 @@ export async function checkout(page: Page, prefer: string[], what: string): Prom
   const submit = page.locator("button[data-js-payment-submit]");
   await expect(submit, `${what}: 確定のチェックで注文のボタンが押せる`).toBeEnabled();
   // 押すと注文の確認と確定の要求を送り、ご注文完了の画面（確定できなければご注文手続きの画面かエラーの画面）へ移る
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), submit.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), submit.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   if (!/\/shopping\/complete/.test(page.url())) {
     const errors = (await page.locator(".p-hareruya-message-box--error, .ec-alert-warning, .error, .c-hareruya-form-input__field-error--server")
@@ -235,13 +261,13 @@ export async function openOrderEditByProductCode(page: Page, 商品コード: st
     }
   }
   await form.locator("#admin_search_order_multi").fill(商品コード);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator("#search_submit").click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
   const ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
   if (ids.length !== 1) throw new Error(`${what}: 受注情報検索で商品コード「${商品コード}」の受注が ${ids.length} 件（1件のはず）`);
   const link = page.locator(`a.action-edit[href$="/order/${ids[0]}/edit"]`).first();
-  await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`)), link.click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   return readOrderEditIds(page, what);
 }
@@ -284,7 +310,7 @@ export async function registerShortages(page: Page, items: { 商品コード: st
   await expect(register, `${what}: 「受注情報を登録」`).toBeVisible();
   const off = acceptDialogs(page, (m) => onWarning(`「受注情報を登録」を押したときのダイアログを受け入れた: ${m}`));
   try {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), register.click()]);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), register.click({ noWaitAfter: true })]);
   } finally {
     off();
   }

@@ -536,6 +536,14 @@ caseTest("IT-F09-02-040", async ({ page, step, expected }) => {
   });
 });
 
+caseTest("IT-F09-02-039", async ({ page, step, expected }) => {
+  const rows = await 行を見る(page, step, "039", "P");
+  await expected(async () => {
+    expect.soft(rows.length, "一覧の行の数").toBe(1);
+    expect.soft(rows[0]?.画像 ?? "", `一覧の行の画像の参照先（代表カード画像 ${N("039", "IMG")}.jpg）`).toContain(`${N("039", "IMG")}.jpg`.replace(/^.*?(F0902-)/, "$1"));
+  });
+});
+
 caseTest("IT-F09-02-041", async ({ page, step, expected }) => {
   const rows = await 行を見る(page, step, "041", "P");
   await expected(async () => {
@@ -590,5 +598,29 @@ caseTest("IT-F09-02-046", async ({ page, step, expected }) => {
     expect.soft(前.更新日時, "検索の前の3件の更新日時（準備の確認）").toEqual(Array(3).fill("2025/01/05 10:00:00"));
     expect.soft(後.件数, "プレイヤー名P1・P2・P3のデッキの件数（それぞれ1件で計3件）").toEqual([1, 1, 1]);
     expect.soft(後.更新日時, "検索のあとの3件の更新日時").toEqual(Array(3).fill("2025/01/05 10:00:00"));
+  });
+});
+
+// 029: ページ送りの表示（先頭ページ。6ページ目は省略の印にまとまる）
+caseTest("IT-F09-02-029", async ({ page, step, expected }) => {
+  const modal = await 開いてクリアする(page, step, "029");
+  await step(3, async () => { await 検索する(page, modal); });
+  await expected(async () => {
+    const 表示 = await 結果(page).ページ送りの表示();
+    expect.soft(表示.現在, "現在ページ").toBe("1");
+    expect.soft(表示.並び, "ページ送りの並び（1に続いて2・3・4・5、6は番号にならず省略の印）").toEqual(["1", "2", "3", "4", "5", "…"]);
+  });
+});
+
+// 050: ページ送りの表示（6ページ目。前側は省略の印、後ろに7）
+caseTest("IT-F09-02-050", async ({ page, step, expected }) => {
+  const modal = await 開いてクリアする(page, step, "050");
+  await step(3, async () => { await 検索する(page, modal); });
+  await step(4, async () => { await 結果(page).ページ番号を押す(5); });
+  await step(5, async () => { await 結果(page).ページ番号を押す(6); });
+  await expected(async () => {
+    const 表示 = await 結果(page).ページ送りの表示();
+    expect.soft(表示.現在, "現在ページ").toBe("6");
+    expect.soft(表示.並び, "ページ送りの並び（1は省略の印にまとまり、6の前に2・3・4・5、6の後に7）").toEqual(["…", "2", "3", "4", "5", "6", "7"]);
   });
 });

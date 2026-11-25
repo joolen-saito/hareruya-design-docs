@@ -5,6 +5,7 @@
  */
 import { Locator, Page, Request, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { 別のブラウザの画面を撮る, 新しいタブの描画を待つ, 新しいタブが描かれた } from "../../lib/evidence_other";
 
 const T = 30_000;
 export type 言語 = "ja" | "en";
@@ -163,7 +164,8 @@ export class MainNavPage {
    * 新しいタブで開くリンクを押し、開いたタブが移ったアドレス（リダイレクトを含め、順に）を返す。外部のサイトは読み込みきれなくてもよい。
    * 開いたタブは閉じる。
    */
-  async 押して新しいタブのアドレスを読む(l: Locator): Promise<{ アドレス: string[]; 最後: string }> {
+  /** 新しいタブのアドレスを読む。場面を渡すと、閉じる前にそのタブの画面を撮る（画像に移り先の画面を残す） */
+  async 押して新しいタブのアドレスを読む(l: Locator, 場面?: string): Promise<{ アドレス: string[]; 最後: string; 描かれた: boolean }> {
     const [p] = await Promise.all([this.page.context().waitForEvent("page", { timeout: T }), l.click({ timeout: T })]);
     const urls: string[] = [];
     const add = (u: string) => { if (/^https?:/.test(u) && urls[urls.length - 1] !== u) urls.push(u); };
@@ -174,8 +176,10 @@ export class MainNavPage {
     await p.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => undefined);
     add(p.url());
     const 最後 = p.url();
+    let 描かれた = true;
+    if (場面) { await 新しいタブの描画を待つ(p); 描かれた = await 新しいタブが描かれた(p); await 別のブラウザの画面を撮る(p, 場面); }
     await p.close().catch(() => undefined);
-    return { アドレス: urls, 最後 };
+    return { アドレス: urls, 最後, 描かれた };
   }
   async テキスト(l: Locator): Promise<string> { return (await l.innerText({ timeout: T })).replace(/\s+/g, " ").trim(); }
   async 見えている(l: Locator): Promise<boolean> { return l.isVisible(); }

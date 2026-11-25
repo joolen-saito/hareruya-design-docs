@@ -56,6 +56,15 @@ export class Notes {
     return [...this.map.entries()];
   }
 
+  /** setExtra で控えた番号（共有シードを使い回すとき、一緒に引き継ぐ） */
+  extraEntries(): [string, string][] {
+    return [...this.extra.entries()];
+  }
+
+  mergeExtra(entries: Iterable<[string, string]>): void {
+    for (const [k, v] of entries) this.setExtra(k, v);
+  }
+
   merge(entries: Iterable<[string, string]>): void {
     for (const [k, v] of entries) this.set(k, v);
   }

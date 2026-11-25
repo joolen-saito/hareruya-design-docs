@@ -116,6 +116,27 @@ export class ArchetypeSearchPage {
       値: (it.querySelector("input") as HTMLInputElement | null)?.value ?? "",
     })));
   }
+  /** フォーマットの選択欄（select2）を押して候補の一覧を開き、開いた一覧の候補の表示名を上から返す（一覧は開いたまま。M15-08 の 012 で足した） */
+  async フォーマットの一覧を開く(): Promise<string[]> {
+    const box = this.フォーマット.locator("xpath=following-sibling::span[contains(@class,'select2-container')][1]");
+    await box.locator(".select2-selection").click();
+    const list = this.page.locator(".select2-container--open .select2-results__option");
+    await expect(list.first(), "フォーマットの候補の一覧").toBeVisible();
+    return (await list.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+  }
+  /** フォーマットの選択欄の選択肢の表示名（並び順のまま） */
+  async フォーマットの選択肢(): Promise<string[]> {
+    return (await this.フォーマット.locator("option").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+  }
+  /** 検索条件の欄（フォーマット・カラー・デッキタグ）が画面に見えているか（M15-08 の 013 で足した） */
+  async 詳細条件の欄が見えているか(): Promise<{ フォーマット: boolean; カラー: boolean; デッキタグ: boolean }> {
+    const box = (sel: Locator) => sel.locator("xpath=following-sibling::span[contains(@class,'select2-container')][1]");
+    return {
+      フォーマット: await box(this.フォーマット).isVisible(),
+      カラー: await this.カラーの欄.first().isVisible(),
+      デッキタグ: await box(this.デッキタグ).isVisible(),
+    };
+  }
   /** デッキタグの選択肢の表示名と値 */
   async デッキタグの選択肢(): Promise<{ 名: string; 値: string }[]> {
     return this.デッキタグ.locator("option").evaluateAll((os) => os.map((o) => ({ 名: (o.textContent ?? "").trim(), 値: (o as HTMLOptionElement).value })));

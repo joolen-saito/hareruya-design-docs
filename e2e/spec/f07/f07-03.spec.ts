@@ -14,7 +14,7 @@ import { caseTest, CaseBody, expect } from "../../lib/case";
 import { BASE_URL } from "../../config/env";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { EventDetailPage, クエリの値, 検索条件の札 } from "../../pages/front/f07_03_event_detail";
-import { 開催店舗 } from "../../pages/admin/f07_03_setup";
+import { 開催店舗, 開催店舗を読む } from "../../pages/admin/f07_03_setup";
 import { 会員一覧, 大会名一覧 } from "../../seeds/f07-03";
 import "../../seeds/f07-03";
 
@@ -46,7 +46,8 @@ async function 詳細を開く(d: EventDetailPage, id: string): Promise<void> {
 
 // ---- パンくずの遷移（004・005・006） ----
 
-caseTest("IT-F07-03-004", async ({ page, notes, step, expected }) => {
+caseTest("IT-F07-03-004", async ({ page, browser, notes, step, expected }) => {
+  await 開催店舗を読む(browser); // 店舗ID 1 の店名は環境で違う（管理画面の店舗の選択肢から読む）
   const d = new EventDetailPage(page);
   const id = 詳細ID(notes, "004");
   await step(1, async () => { await 詳細を開く(d, id); });

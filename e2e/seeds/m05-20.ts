@@ -86,12 +86,20 @@ export async function リストを作る(browser: Browser, seedId: string, issue
     const status = await new StandbyDetailPage(page).open("999999");
     if (status !== 404) throw new Error(`${seedId}: 出荷指示リストID 999999 が未登録のはずなのに、詳細画面の応答が ${status}。削除は自動ではしない`);
   });
-  const 受注: 作った受注[] = [];
-  for (let i = 0; i < (opt.件数 ?? 1); i++) 受注.push(await 注文する(browser, admin, `${seedId} の注文 ${i + 1}`, issue));
-  const nums = 受注.map((o) => o.注文番号).sort((a, b) => Number(a) - Number(b));
-  // 生成の前に、注文番号の範囲に、ほかの人の受注が入っていないことを確かめる（入っていると、その受注まで出荷指示リストに入り状態が変わるため、生成せずに止める）
-  const 他 = 範囲内のほかの受注の件数(nums[0], nums[nums.length - 1], 受注.map((o) => o.受注ID));
-  if (他 > 0) throw new Error(`${seedId}: 注文番号 ${nums[0]}〜${nums[nums.length - 1]} の範囲に、いま注文した受注以外の受注が ${他} 件ある。ほかの人の受注を出荷指示リストに入れないため、生成せずに止めた`);
+  // 注文番号は開発環境の全員で共有の連番なので、続けて注文する間にほかの方・ほかの E2E の注文が入ることがある。
+  // 入ったら、そのまま（ほかの人の受注を出荷指示リストに入れず）、注文し直す（最大3回。前の回の注文は実行の印つきのまま残す）
+  let 受注: 作った受注[] = [];
+  let nums: string[] = [];
+  for (let 回 = 1; ; 回++) {
+    受注 = [];
+    for (let i = 0; i < (opt.件数 ?? 1); i++) 受注.push(await 注文する(browser, admin, `${seedId} の注文 ${i + 1}`, issue));
+    nums = 受注.map((o) => o.注文番号).sort((a, b) => Number(a) - Number(b));
+    // 生成の前に、注文番号の範囲に、ほかの人の受注が入っていないことを確かめる（入っていると、その受注まで出荷指示リストに入り状態が変わるため、生成せずに止める）
+    const 他 = 範囲内のほかの受注の件数(nums[0], nums[nums.length - 1], 受注.map((o) => o.受注ID));
+    if (他 === 0) break;
+    if (回 >= 3) throw new Error(`${seedId}: 注文番号 ${nums[0]}〜${nums[nums.length - 1]} の範囲に、いま注文した受注以外の受注が ${他} 件ある（注文し直しても3回続いた）。ほかの人の受注を出荷指示リストに入れないため、生成せずに止めた`);
+    issue(`注文番号 ${nums[0]}〜${nums[nums.length - 1]} の範囲に、ほかの方の受注が ${他} 件入ったので、注文し直した（${回}回目）`);
+  }
   const リストID = await withAdminSession(browser, admin, async (page) => {
     const id = await 出荷指示リストを範囲で生成する(page, nums[0], nums[nums.length - 1], 受注[0].注文番号, seedId);
     if (opt.備考) await 備考を登録する(page, id, opt.備考, seedId);

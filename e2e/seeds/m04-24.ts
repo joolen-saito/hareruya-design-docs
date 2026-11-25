@@ -40,7 +40,7 @@ import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { expectSaved } from "../pages/admin/common";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member"; // 使い回す店舗に付け替えて使う（店舗は作らない）
 import { MoveInstructionSearchPage } from "../pages/admin/m04_24_move_instruction";
 import {
   approveOutbound, MoveTransferListPage, openStockApprovalListForStore, registerMove, requestOutboundApproval, searchStock, stockOf,

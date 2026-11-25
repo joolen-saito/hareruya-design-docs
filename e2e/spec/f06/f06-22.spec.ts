@@ -49,15 +49,21 @@ caseTest("IT-F06-22-048", async ({ page, step, expected }) => {
   const ja = new ContactPage(page, "ja");
   const en = new ContactPage(page, "en");
   let jaN3 = -1, jaN1 = -1, enN3 = -1, enN1 = -1;
-  let enType: string | null = null;
+  let 数字以外のエラー: string | null = null, 数字のエラー: string | null = "（未実施）";
   await step(1, async () => { await ja.開く(); jaN3 = await ja.表示されている数(ja.電話番号の3分割欄); jaN1 = await ja.表示されている数(ja.電話番号の1欄); });
-  await step(2, async () => { await en.開く(); enN3 = await en.表示されている数(en.電話番号の3分割欄); enN1 = await en.表示されている数(en.電話番号の1欄); enType = await en.電話番号欄の種類(); });
+  await step(2, async () => { await en.開く(); enN3 = await en.表示されている数(en.電話番号の3分割欄); enN1 = await en.表示されている数(en.電話番号の1欄);
+    // 「数値を入力する1欄」は入力チェックの書式。画面の type ではなく、数字以外を入れて「確認画面へ」を押したときのエラーと、数字なら出ないことで確かめる（正本の外の補い）
+    test.info().annotations.push({ type: "手順の注記", description: "英語ページの電話番号の1欄が数値の書式かを、「abcde」と「0312345678」を順に入れて「確認画面へ」を押し、その欄の入力チェックのエラーが出る・出ないで確かめた（ほかの必須項目は未入力のまま）" });
+    数字以外のエラー = await en.電話番号の1欄に入れて確認へ("abcde");
+    数字のエラー = await en.電話番号の1欄に入れて確認へ("0312345678");
+  });
   await expected(async () => {
     expect.soft(jaN3, "日本語ページの電話番号の3分割欄の数").toBe(3);
     expect.soft(jaN1, "日本語ページの電話番号の1欄の数").toBe(0);
     expect.soft(enN3, "英語ページの電話番号の3分割欄の数").toBe(0);
     expect.soft(enN1, "英語ページの電話番号の1欄の数").toBe(1);
-    expect.soft(enType, "英語ページの電話番号欄の入力の種類（数値）").toBe("number");
+    expect.soft(数字以外のエラー, "英語ページの電話番号欄に数字以外「abcde」を入れて確認画面へを押したときの、その欄のエラー（数値の書式）").toMatch(/must be numbers|数字/i);
+    expect.soft(数字のエラー, "英語ページの電話番号欄に数字「0312345678」を入れたときの、その欄のエラー（出ない）").toBeNull();
   });
 });
 

@@ -10,6 +10,7 @@ import { 関連データの件数 } from "../../db/f06_01";
 import { パスワードの保存値, リセットキーの保存値, リセットの状態 } from "../../db/f06_04";
 import { 有効期限を設定する } from "../../db/f06_04_prep";
 import { BASE_URL } from "../../config/env";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { hideDebugToolbar } from "../../lib/session";
 import { available } from "../../lib/db";
 import { mailIds } from "../../lib/mail";
@@ -563,7 +564,7 @@ caseTest("IT-F06-04-043", async ({ page, browser, step, expected }) => {
   const v = { Bの後: null as string | null, Aの後: null as string | null };
   try {
     await step(1, async () => { await A.URLを開く(再発行URL("043")); await B.f.URLを開く(再発行URL("043")); });
-    await step(2, async () => { await B.f.再設定する(メール, "FirstChange!604"); });
+    await step(2, async () => { await B.f.再設定する(メール, "FirstChange!604"); await 別のブラウザの画面を撮る(B.f.page, scene.stepLabel(2, "ブラウザBの再設定を送信した後の画面")); });
     await step(3, async () => { v.Bの後 = パスワードの保存値(メール); });
     await step(4, async () => { await A.再設定する(メール, "SecondChange!604"); });
     await step(5, async () => { v.Aの後 = パスワードの保存値(メール); });

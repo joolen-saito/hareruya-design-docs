@@ -191,7 +191,7 @@ caseTest("IT-M04-03-014", async (ctx) => {
     const f = 行の仕入単価(page, 0);
     expect.soft(await f.inputValue(), "仕入単価が空になる").toBe("");
     const 入力できる = await f.evaluate((el) => !(el as HTMLInputElement).disabled && !(el as HTMLInputElement).readOnly);
-    expect.soft(入力できる, "仕入単価が入力できない状態").toBe(false);
+    expect.soft(!入力できる, "仕入単価が入力できない状態").toBe(true);
   });
 });
 

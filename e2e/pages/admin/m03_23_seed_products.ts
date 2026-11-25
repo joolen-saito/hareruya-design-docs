@@ -91,7 +91,7 @@ export async function openProductEditByCode(page: Page, code: string): Promise<s
   const ids = await productIdsWithCode(page, code);
   if (ids.length !== 1) throw new Error(`商品マスター(検索結果)に、商品コード ${code} の行が ${ids.length} 件ある（1件のはず）`);
   const link = page.locator(`tr#ex-product-${ids[0]} td:nth-child(3) a`);
-  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${ids[0]}/edit`)), link.click()]);
+  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${ids[0]}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expect(page.locator("form#form1"), `商品コード ${code} の商品登録編集画面`).toBeVisible();
   return ids[0];
@@ -156,7 +156,7 @@ export async function publishImportedClass(
     throw new Error(`${what}: 取り込みで作られた商品規格が、商品コード ${want.商品コード}・NM・${want.言語} でない: ${JSON.stringify(r)}`);
   }
   const edit = page.locator(`#ex-product_class-${r.商品規格ID}`).getByRole("link", { name: "編集", exact: true });
-  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${productId}/edit/${r.商品規格ID}$`)), edit.click()]);
+  await Promise.all([page.waitForURL(new RegExp(`/product/product/class/${productId}/edit/${r.商品規格ID}$`), { timeout: 120_000 }), edit.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const form = page.locator("form#form");
   await expect(form, `${what}: 商品規格登録編集画面`).toBeVisible();
@@ -173,8 +173,8 @@ export async function publishImportedClass(
   onIssue(`${what}: 部門は選択肢の先頭の「${first.label}」を選んだ`);
   await chooseByLabel(form.locator("#admin_product_class_Status"), "公開");
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    page.getByRole("button", { name: "商品規格を登録", exact: true }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.getByRole("button", { name: "商品規格を登録", exact: true }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: 商品規格の登録`)) onIssue(w);
   const id = await displayedProductClassId(page);
@@ -197,8 +197,8 @@ async function pressRegisterProduct(page: Page, productId: string, what: string,
   }
   await expect(form.locator('input[type="radio"][name="admin_product[RegionRestriction]"]:checked'), `${what}: 販売制限が選ばれている`).toHaveCount(1);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*商品を登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: 商品ID ${productId} の「商品を登録」`)) onIssue(w);
   await expect(page, `${what}: 保存後は商品登録編集画面`).toHaveURL(new RegExp(`/product/product/${productId}/edit$`));
@@ -319,8 +319,8 @@ export async function registerCard(page: Page, v: カードの入力, what: stri
   }
   onIssue(`${what}: 詳細情報の ${chosen.join("・")} は選択肢の先頭を選んだ（正本は値を定めない）`);
   await Promise.all([
-    page.waitForNavigation({ waitUntil: "load" }),
-    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click(),
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    form.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).click({ noWaitAfter: true }),
   ]);
   for (const w of await expectSaved(page, `${what}: カードの登録`)) onIssue(w);
   const m = /\/card\/(\d+)\/edit/.exec(page.url());

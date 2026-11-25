@@ -411,6 +411,34 @@ export async function ensureMaster(page: Page, 種別: マスター種別, 日�
   return true;
 }
 
+/**
+ * 既にあるマスターの行の英語名を、指定の値に直す（同じなら何もしない）。直したら true。
+ * 選択欄の候補が英語名で出る種別（イラストレーター）で、日本語名を入れて候補が出るようにするための、E2E が作った「試験」の行だけに使う。
+ */
+export async function ensureMasterEnglishName(page: Page, 種別: マスター種別, 日本語名: string, 英語名: string, what: string): Promise<boolean> {
+  await openMaster(page, 種別);
+  const cur = await page.locator("form#edit_form table.mtg-master-table tbody tr").evaluateAll((trs, jp) => {
+    for (const tr of trs) {
+      const first = tr.querySelector("input[name], select[name]") as HTMLInputElement | null;
+      const m = /^rows\[(.+?)\]\[/.exec(first?.getAttribute("name") ?? "");
+      if (!m || m[1] === "new") continue;
+      const v = (f: string) => ((tr.querySelector(`[name="rows[${m[1]}][${f}]"]`) as HTMLInputElement | null)?.value ?? "");
+      if (v("name_jp") === jp) return { id: m[1], 英: v("name_en") };
+    }
+    return null;
+  }, 日本語名);
+  if (!cur) throw new Error(`${what}: ${種別}「${日本語名}」の行が無い`);
+  if (cur.英 === 英語名) return false;
+  await page.locator(`[name="rows[${cur.id}][name_en]"]`).fill(英語名);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="edit_form"]').click({ noWaitAfter: true }),
+  ]);
+  await page.waitForLoadState("load");
+  await expectSaved(page, `${what}: ${種別}「${日本語名}」の英語名の更新`);
+  return true;
+}
+
 /** フォーマット一覧にフォーマット名(日)が一致する行があれば、そのフォーマットID */
 export async function findFormat(page: Page, 名日: string): Promise<string | null> {
   const res = await page.goto(adminUrl("/format"));

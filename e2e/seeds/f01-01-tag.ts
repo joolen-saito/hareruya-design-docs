@@ -17,7 +17,7 @@
  *   - 優先表示商品: 各タグの「その他の設定」の優先表示商品に、その群の 01〜31 の商品コードを改行区切りで入れて登録する。
  *   - 最後のタグの設定から31秒待つ（本店TOPの商品の欄の30秒のキャッシュ）。
  * シードで行わないこと（注記にも出す）:
- *   - 各群の01の週間販売数5（シード表が「DBへ直接設定する」とする）。DB は書かない。この週間販売数を確かめるケース（029）は実装していない。
+ *   （各群の01の週間販売数5は、シード表が「DBへ直接設定する」とするので、E2E が作った印つきの商品の規格の行に DB で書き、ケースの終わりに 0 に戻す。2026-11-16 029 のために足した）
  *   - 商品画像（この環境のアプリは商品画像の追加欄にファイルを渡しても取り込まない）。このシードを使う実装したケースは画像を確かめない。
  */
 import fs from "node:fs";
@@ -28,6 +28,7 @@ import { csvLine, decodeCsvBytes, parseCsv } from "../lib/csv";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { registerRestore } from "../lib/shared_restore";
+import { 週間販売数を設定する, 印つき商品の週間販売数 } from "../db/f01_01_x";
 import { withAdminSession } from "../lib/session";
 import { キャッシュの期限切れを待つ, 共有タグの対象を空にする, 固定タグ, 固定タグ名, タグの対象の商品 } from "../pages/admin/f01_01_shared";
 import { 既存のカードを指定する } from "../pages/admin/f01_02_setup";
@@ -145,7 +146,8 @@ async function 商品を作る(browser: Browser, seedId: string, tagIds: Record<
 defineSeed("S-F01-01-TAG-PRODUCTS", async ({ browser, seed, notes }) => {
   const seedId = seed.シードID;
   const issue = (m: string) => reportSeedIssue(seedId, m);
-  const tagIds = await 共有タグの対象を空にする(browser, seedId, 商品群.map((g) => g.タグ), issue);
+  // 共有の開発環境では「最新入荷アイテム」の対象が多く（2026-11-16: 191件）空にできない。そのタグは対象を外さず、優先表示商品（下）で群の商品を欄の先頭に出す
+  const tagIds = await 共有タグの対象を空にする(browser, seedId, 商品群.map((g) => g.タグ), issue, { 上限を超えたら外さない: true });
   Object.assign(固定タグのID, tagIds);
   // 作った商品のタグを外す戻し（固定タグの対象の戻しより先に動くよう、あとから登録する）
   registerRestore(
@@ -162,6 +164,12 @@ defineSeed("S-F01-01-TAG-PRODUCTS", async ({ browser, seed, notes }) => {
     await 管理画面(browser, (page) => 作った商品のタグを置き換える(page, seedId, 全商品.map((p) => [作った商品ID.get(p.コード)!, tagIds[p.群.タグ]])));
     issue("商品は、この起動の前のケースで作ったものを使い、商品タグ更新CSV登録でタグを付け直した");
   }
+  // 各群の01の週間販売数5（シード表は DB へ直接設定する）。書くのは E2E が作った印つきの商品の規格の行だけ。ケースの終わりに 0 に戻す
+  const 週間5 = 商品群.map((g) => rc(群のコード(g.名, 1)));
+  registerRestore("この E2E が作った商品群（S-F01-01-TAG-PRODUCTS）の各群の01の本店の週間販売数", { 商品コード: 週間5, 戻す値: 0 },
+    async () => { for (const c of 週間5) 週間販売数を設定する(c, 0); },
+    async () => 週間5.every((c) => 印つき商品の週間販売数(c) === 0));
+  for (const c of 週間5) 週間販売数を設定する(c, 5);
   // 優先表示商品（各タグの その他の設定）
   await 管理画面(browser, async (page) => {
     for (const g of 商品群) {
@@ -176,7 +184,7 @@ defineSeed("S-F01-01-TAG-PRODUCTS", async ({ browser, seed, notes }) => {
       await tag.register({ 優先表示商品: Array.from({ length: 31 }, (_, i) => rc(群のコード(g.名, i + 1))).join("\n") }, `タグ「${g.タグ}」の優先表示商品に ${g.名}-01〜31 を入れる`);
     }
   });
-  issue("各群の01の週間販売数5（シード表は DB へ直接設定する）は設定していない。商品画像は付けていない（このシードを使う実装したケースは確かめない）");
+  issue("各群の01の週間販売数は、DB で E2E が作った印つきの商品の規格の行に 5 を書いた（シード表は DB へ直接設定する。02 は書かないので 0）。ケースの終わりに 0 に戻す。商品画像は付けていない（この環境のアプリは商品画像の追加欄にファイルを渡しても取り込まない）");
   issue(`除外商品は群ごとに「<群>-X-PRIVATE」（非公開）・「<群>-X-NOSTOCK」（在庫0）・「<群>-X-LANG」（言語不一致）の3件にした（シード表は件数と商品コードを定めない）`);
   await キャッシュの期限切れを待つ();
   notes.set("〔商品ID-F0101-共有-タグ〕", 全商品.filter((p) => !p.コード.includes("-X-")).map((p) => `${p.コード}=${作った商品ID.get(p.コード)}`).join(" "));

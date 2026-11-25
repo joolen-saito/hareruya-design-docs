@@ -21,7 +21,7 @@ import { Notes } from "../lib/notes";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 買取を整える, 個別入力商品を足す, 状態の番号 } from "../db/m06_04_prep";
 import { 受注ID, 買取明細を足す, 実在庫に紐づく個別入力商品を足す, 実在庫と履歴を足す, 実在庫履歴を消す, 商品規格を整える, 会員を設定する } from "../db/m06_05";
@@ -33,6 +33,7 @@ import {
 import { 一件ずつ申込む } from "./m06-01";
 import { 本会員を作る } from "./f06-member";
 import { CategoryPage } from "../pages/admin/category";
+import { シングルカードのカテゴリ } from "../pages/admin/f05_04_products";
 import { 商品のカテゴリを選ぶ } from "../pages/admin/f01_02_layout";
 import { 規格の高額商品コードを設定する, 規格を追加する, 追加する規格 } from "../pages/admin/f01_02_setup";
 import { rcFixed } from "../lib/run_marker";
@@ -94,7 +95,12 @@ export const 追加商品 = {
   BAD_NM: "BADLANDS-NM", BAD名: "Badlands", MOX_NM: "MOXPEARL-NM", MOX名: "Mox Pearl",
 } as const;
 
-/** 最上位のカテゴリ「カード」（無ければ「シングルカード」）のIDと名称 */
+/**
+ * 最上位のカテゴリ「カード」（無ければ「シングルカード」）のIDと名称。
+ * 開発環境のカテゴリツリーは最上位が「最新セット」「スタンダード」…（セット別）で、「カード」も「シングルカード」も最上位に無い
+ * （2026-11-17 夜、M06-03 の S-M06-03-PRODUCTS が全部止まった）。最上位に無ければ、F05-04 と同じく、商品マスターの検索欄のカテゴリの選択肢で
+ * 先頭の「シングルカード」を使う（読むだけ。カテゴリは書き換えない）。
+ */
 export async function カードのカテゴリ(page: Page): Promise<{ id: string; 名称: string }> {
   const c = new CategoryPage(page);
   await c.openTop();
@@ -103,7 +109,8 @@ export async function カードのカテゴリ(page: Page): Promise<{ id: string
     const hit = rows.filter((r) => r.nameJp === n);
     if (hit.length === 1) return { id: hit[0].id, 名称: n };
   }
-  throw new Error("最上位のカテゴリに「カード」も「シングルカード」も無い");
+  const s = await シングルカードのカテゴリ(page);
+  return { id: s.id, 名称: s.名称 };
 }
 
 defineSeed("S-M06-03-PRODUCTS", async ({ browser, seed }) => {
@@ -141,7 +148,7 @@ defineSeed("S-M06-03-PRODUCTS", async ({ browser, seed }) => {
   issue("商品は実行の印つきのサプライ品（グッズ商品CSV登録）で作り、商品ID・規格IDは画面が振る値（正本の 6303101・7001 などの決め打ちの番号は使わない）");
   issue("BASE-A の SP・MP、SRCH-BLK-SP（英語・SP・基準価格800円）、BlackLotus の SP は、商品規格一覧の新規作成（商品規格登録編集）で足した。BASE-A の SP・MP の価格は正本に指定が無いので NM と同じにした");
   issue(`高額商品コードは、BASE-B-NM に「${rc(x.高額B)}」（正本は値の指定なし）、SRCH-BLK-NM に「${rc(x.高額BLK)}」を商品規格登録編集で入れた`);
-  issue(`検索対象商品のカテゴリは、商品登録編集で最上位のカテゴリ「${カード名}」だけにした。検索外商品はサプライ・グッズのまま`);
+  issue(`検索対象商品のカテゴリは、商品登録編集でカテゴリ「${カード名}」だけにした（開発環境には最上位に「カード」「シングルカード」が無いので、検索欄の選択肢の先頭の「シングルカード」）。検索外商品はサプライ・グッズのまま`);
 });
 
 // ---------------------------------------------------------------- 買取
@@ -357,11 +364,27 @@ const 別商品の注記 = ["商品IDは規格ごとに別の商品（同じ商�
   { コード: "M0603-078-A-NM", 名前: "M0603-078-商品", 在庫: { 数量: 4, 単価: 1000 } },
   { コード: "M0603-078-A-SP", 名前: "M0603-078-商品", 状態: "SP", 在庫: { 数量: 2, 単価: 800 } },
 ], {}, 別商品の注記);
-専用商品の定義("S-M06-03-EDITQTY-079", "079", [
-  { コード: "M0603-079-A-NM", 名前: "M0603-079-商品", 在庫: { 数量: 4, 単価: 1000 } },
-  { コード: "M0603-079-A-SP", 名前: "M0603-079-商品", 状態: "SP", 在庫: { 数量: 2, 単価: 800 } },
-  { コード: "M0603-079-A-MP", 名前: "M0603-079-商品", 状態: "MP", 在庫: { 数量: 3, 単価: 600 } },
-], {}, 別商品の注記);
+// 079: 正本どおり1つの商品に NM・SP・MP の3規格を持たせる（NM の商品を作り、商品規格一覧の新規作成で SP・MP の規格を足す）
+定義({
+  id: "S-M06-03-EDITQTY-079", needs: NEEDS_ONLY_STOCK,
+  注記: ["商品は1つで、NM の規格をサプライ品の登録で作り、SP・MP の規格は商品規格一覧の新規作成（商品規格登録編集）で足した。SP・MP の価格は正本に指定が無いので在庫の単価ではなく基準価格1000円にした"],
+  async 作る(browser, issue) {
+    const [nm, sp, mp] = ["M0603-079-A-NM", "M0603-079-A-SP", "M0603-079-A-MP"].map((c) => rc(c));
+    await 商品を作る(browser, [{ コード: nm, 名前: rc("M0603-079-商品"), 基準価格: 1000, 状態: "NM" }], issue);
+    const 商品ID = 規格と商品のID(nm).商品ID;
+    await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      for (const [状態, コード] of [["SP", sp], ["MP", mp]] as const) {
+        await 規格を追加する(page, 商品ID, { 言語: "日本語", 状態, 商品コード: コード, 基準価格: "1000", 販売価格: "1000", 買取価格: "500" }, `S-M06-03-EDITQTY-079: ${コード}`, issue);
+      }
+    });
+    const 作った = await 注文を作る(browser, {
+      姓: "M0603-079", 状態: "入庫待ち",
+      在庫: [{ コード: nm, 数量: 4, 単価: 1000 }, { コード: sp, 数量: 2, 単価: 800 }, { コード: mp, 数量: 3, 単価: 600 }],
+    });
+    return { 作った, 商品コード: [nm, sp, mp] };
+  },
+});
 
 定義({
   id: "S-M06-03-INDIV-077", needs: ["S-M06-01-SHOPS"],

@@ -12,7 +12,7 @@ import { adminUrl, withAdminSession } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { ensureStockAdmin, STOCK_ADMIN } from "./f03_08_masters";
 import { addClass, openClassList } from "./m03_30_products";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
+import { approveAndSettle, loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
 
 type Issue = (m: string) => void;
 
@@ -166,7 +166,7 @@ export async function 在庫を入れて在庫IDを読む(browser: Browser, what
       const rows = (await list.rowValues()).filter((r) => !before.has(r.id) && r.status === "未承認" && r.registrant === registeredBy
         && r.changeType.endsWith("入庫/その他") && qty.has(r.quantity));
       if (rows.length !== 入れる.length) throw new Error(`${what}: 在庫編集のあとに増えた未承認の行が ${rows.length} 件（${入れる.length} 件のはず）`);
-      await list.approve(rows.map((r) => r.id), `${what}: 在庫編集の承認（${rows.length}件）`, issue);
+      await approveAndSettle(list, rows.map((r) => r.id), `${what}: 在庫編集の承認（${rows.length}件）`, issue);
       for (const t of 入れる) {
         await page.goto(hrefs.get(t.商品規格ID)!);
         await page.waitForLoadState("load");

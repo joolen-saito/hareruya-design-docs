@@ -1,6 +1,8 @@
 /** M14-01 カード検索（一覧・条件抽出）。正本: cases/M14-01_test_cases.tsv */
 import { caseTest, CaseBody, expect } from "../../lib/case";
+import { test } from "@playwright/test";
 import { rc } from "../../lib/run_marker";
+import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { CardSearchPage, select2に入れる, 検索欄, 検索条件の入力値, 展開式の選択肢, 展開式を選ぶ } from "../../pages/admin/m14_card";
 import { M1401_ADMIN } from "../../seeds/m14-01";
@@ -133,16 +135,19 @@ caseTest("IT-M14-01-029", async ({ page, step, expected }) => {
   await loginAdmin(page, M1401_ADMIN);
   const list = new CardSearchPage(page);
   const 候補: Record<string, string[]> = {};
-  const 入力 = async (欄: keyof typeof 検索欄, 語: string) => { 候補[欄] = await select2に入れる(page, 検索欄[欄], 語, false); };
+  // 候補が開いている間に撮る（候補の一覧が画像に写る）
+  const 入力 = async (n: number, 欄: keyof typeof 検索欄, 語: string) => {
+    候補[欄] = await select2に入れる(page, 検索欄[欄], 語, false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(n, `${欄}の欄で候補が開いた状態`)));
+  };
   await list.open();
   await list.検索条件を展開する();
-  await step(1, async () => { await 入力("カードタイプ", "試験カードタイプ"); });
-  await step(2, async () => { await 入力("サブタイプ", "試験サブタイプ"); });
-  await step(3, async () => { await 入力("特殊タイプ", "試験特殊タイプ"); });
-  await step(4, async () => { await 入力("カードセット", "試験カードセット"); });
-  await step(5, async () => { await 入力("使用可能フォーマット", "試験フォーマット"); });
-  await step(6, async () => { await 入力("イラストレーター", "試験イラストレーター"); });
-  await step(7, async () => { await 入力("プロモ種別", "試験プロモ種別"); });
+  await step(1, async () => { await 入力(1, "カードタイプ", "試験カードタイプ"); });
+  await step(2, async () => { await 入力(2, "サブタイプ", "試験サブタイプ"); });
+  await step(3, async () => { await 入力(3, "特殊タイプ", "試験特殊タイプ"); });
+  await step(4, async () => { await 入力(4, "カードセット", "試験カードセット"); });
+  await step(5, async () => { await 入力(5, "使用可能フォーマット", "試験フォーマット"); });
+  await step(6, async () => { await 入力(6, "イラストレーター", "試験イラストレーター"); });
+  await step(7, async () => { await 入力(7, "プロモ種別", "試験プロモ種別"); });
   await expected(async () => {
     for (const [欄, 語] of [["カードタイプ", "試験カードタイプ"], ["サブタイプ", "試験サブタイプ"], ["特殊タイプ", "試験特殊タイプ"], ["カードセット", "試験カードセット"],
       ["使用可能フォーマット", "試験フォーマット"], ["イラストレーター", "試験イラストレーター"], ["プロモ種別", "試験プロモ種別"]]) {
@@ -173,20 +178,29 @@ caseTest("IT-M14-01-030", async ({ page, step, expected }) => {
   });
 });
 
-function 選択肢を確かめる(欄: string, 見出し: string, 期待: string[]): CaseBody {
+const 他ケースの印 = /^M\d{4}-\d{3}-/;
+function 選択肢を確かめる(欄: string, 見出し: string, 期待: string[], 試験データを除く = false): CaseBody {
   return async ({ page, step, expected }) => {
     await loginAdmin(page, M1401_ADMIN);
     const list = new CardSearchPage(page);
     await step(1, async () => { await list.open(); });
     await step(2, async () => { await list.検索条件を展開する(); });
     let 選択肢: string[] = [];
-    await step(3, async () => { 選択肢 = (await 展開式の選択肢(page, 欄)).map((x) => x.ラベル); });
+    await step(3, async () => {
+      選択肢 = (await 展開式の選択肢(page, 欄)).map((x) => x.ラベル);
+      if (試験データを除く) {
+        // カラーは共有のマスタから出る。ほかのケースのシードが入れた印つきの行（「M1404-049-A」など）は除いて、固定の6色を確かめる
+        const 除いた = 選択肢.filter((x) => 他ケースの印.test(x));
+        選択肢 = 選択肢.filter((x) => !他ケースの印.test(x));
+        test.info().annotations.push({ type: "手順の注記", description: `${見出し}の選択肢から、ほかのケースのシードが共有のカラーマスタに入れた印つきの行${除いた.length}件を除いて確かめた: ${JSON.stringify(除いた)}` });
+      }
+    });
     await expected(async () => {
-      expect.soft(選択肢, `${見出し}の選択肢`).toEqual(期待);
+      expect.soft(選択肢, `${見出し}の選択肢${試験データを除く ? "（ほかのケースの試験データの行を除く）" : ""}`).toEqual(期待);
     });
   };
 }
 const 色 = ["白", "青", "黒", "赤", "緑", "無色"];
-caseTest("IT-M14-01-073", 選択肢を確かめる("color", "カラー", 色));
-caseTest("IT-M14-01-074", 選択肢を確かめる("color_identity", "固有色", 色));
+caseTest("IT-M14-01-073", 選択肢を確かめる("color", "カラー", 色, true));
+caseTest("IT-M14-01-074", 選択肢を確かめる("color_identity", "固有色", 色, true));
 caseTest("IT-M14-01-075", 選択肢を確かめる("foil", "Foil", ["なし", "通常", "特殊"]));

@@ -17,8 +17,9 @@ import { expect, caseTest, CaseBody } from "../../lib/case";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { BASE_URL } from "../../config/env";
 import {
-  会員のポイントを読む, 会員のメール送信履歴, 受注のメール送信履歴, 受注の取込結果, 配送の出荷日を設定, 配送情報の出荷日一覧, 取込結果, 会員のポイント,
+  会員のポイントを読む, 会員のメール送信履歴, 受注の会員ID, 受注のメール送信履歴, 受注の取込結果, 配送の出荷日を設定, 配送情報の出荷日一覧, 取込結果, 会員のポイント,
 } from "../../db/m05_26";
+import { DBで読み取った値を撮る, scene } from "../../lib/evidence_other";
 import { 取込ファイル, ShippingResultImportPage, アップロード結果, 受注編集の出荷日, 会員のポイント履歴Page } from "../../pages/admin/m05_26_import";
 import { OrderEditPage } from "../../pages/admin/m05_11_order_edit";
 import { 本店の店名 } from "../../pages/admin/m05_admin_member";
@@ -99,6 +100,8 @@ type 更新の定め = {
   日時: string;
   送り状?: string;
   注記?: string[];
+  /** 非会員の受注であること（会員との関連が無いこと）も、DBで読んで示す */
+  非会員?: boolean;
 };
 function 更新の本体(d: 更新の定め): CaseBody {
   return async ({ page, step, expected, capture }) => {
@@ -163,7 +166,11 @@ type 不変の定め = {
   ファイル: (get: 受注の引き, imp: ShippingResultImportPage) => ファイル;
   /** 取り込み全体が取り消される（エラーが表示される）ケースは true */
   エラー?: boolean;
+  /** エラーの文言が、ファイルの行によるもの（正本の取り消しの理由）であることの確かめ */
+  エラー文?: { 名前: string; 形: RegExp };
   注記?: string[];
+  /** 非会員の受注であること（会員との関連が無いこと）も、DBで読んで示す */
+  非会員?: boolean;
 };
 function 不変の本体(d: 不変の定め): CaseBody {
   return async ({ page, step, expected, capture }) => {
@@ -179,12 +186,37 @@ function 不変の本体(d: 不変の定め): CaseBody {
       r = await imp.アップロードする(d.ファイル(get, imp));
       await capture("アップロード後の画面");
     });
-    await step(3, async () => { 後 = d.対象.map((k) => 状態を読む(get(k))); });
+    await step(3, async () => {
+      後 = d.対象.map((k) => ({ 結果: 受注の取込結果(get(k).受注ID), 配送: 配送情報の出荷日一覧(get(k).受注ID) }));
+      if (!d.エラー) {
+        // 取込後の画面だけでは受注の状態が読めないため、DBで読み取った取込の前後の値を、画面の上に枠で載せて撮る
+        const 表 = [["注文番号", "項目", "取込前", "取込後"]];
+        d.対象.forEach((k, i) => {
+          const 会 = 受注の会員ID(get(k).受注ID);
+          表.push([get(k).注文番号, "ステータス", 前[i].結果.ステータス, 後[i].結果.ステータス]);
+          表.push([get(k).注文番号, "受注の出荷日", String(前[i].結果.出荷日 ?? "（空）"), String(後[i].結果.出荷日 ?? "（空）")]);
+          表.push([get(k).注文番号, "送り状No.", String(前[i].結果.送り状No ?? "（空）"), String(後[i].結果.送り状No ?? "（空）")]);
+          表.push([get(k).注文番号, "配送の出荷日", 前[i].配送.map((x) => x ?? "（空）").join("・"), 後[i].配送.map((x) => x ?? "（空）").join("・")]);
+          if (d.非会員) 表.push([get(k).注文番号, "会員ID（空なら非会員）", "—", 会 === null ? "（空）" : 会]);
+        });
+        await DBで読み取った値を撮る(page, "受注の取込前後のステータス・出荷日・送り状No.・配送の出荷日", 表, scene.stepLabel(3, "DBで読み取った取込前後の値"));
+      }
+    });
     await expected(async () => {
-      const l = d.対象.flatMap((k, i) => 不変の確かめ(前[i], 後[i], `注文番号 ${get(k).注文番号}`));
+      if (d.非会員) expect.soft(受注の会員ID(get("").受注ID), "受注に会員が紐づいていない（非会員の受注）").toBeNull();
+      const l: 確かめ[] = [];
+      // 値は DB で読んだものなので、確かめの式に DB から読んだ値を直接渡す（画面の同じ文字の要素を囲まないため）
+      d.対象.forEach((k, i) => {
+        const 名 = `注文番号 ${get(k).注文番号}`;
+        expect.soft(後[i].結果.ステータス, `${名}のステータスが取込前のまま`).toBe(前[i].結果.ステータス);
+        expect.soft(後[i].結果.出荷日, `${名}の受注情報の出荷日が取込前のまま`).toBe(前[i].結果.出荷日);
+        expect.soft(後[i].結果.送り状No, `${名}の送り状No.が取込前のまま`).toBe(前[i].結果.送り状No);
+        expect.soft(後[i].配送, `${名}の配送情報の出荷日が取込前のまま`).toEqual(前[i].配送);
+      });
       if (d.エラー) {
         l.push({ 名前: `取り込み全体が取り消されてエラーが表示される（表示: ${r.エラー.join(" / ")}）`, 実際: r.エラー.length > 0, 期待: true });
         // 取込の実行中・ロックの失敗で中身を読まずに止まったエラーでは、ファイルの行による取り消しを確かめたことにならない
+        if (d.エラー文) { const 文 = d.エラー文; l.push({ 名前: `エラーが ${文.名前}（表示: ${r.エラー.join(" / ")}）`, 実際: r.エラー.some((t) => 文.形.test(t)), 期待: true }); }
         l.push({ 名前: "エラーが、取込の実行中・DBのロックの失敗（ファイルの中身を読む前に止まったもの）ではない", 実際: r.エラー.some((t) => 中身の前のエラー.test(t)), 期待: false });
       } else {
         l.push(完了の確かめ(r));
@@ -199,30 +231,30 @@ caseTest("IT-M05-26-006", 不変の本体({
   ファイル: (g) => 取込ファイル("m0526_empty_shipping_date-006.csv", [H2, [g().注文番号, ""]]),
 }));
 caseTest("IT-M05-26-007", 不変の本体({
-  seed: "S-M05-26-SKIP-007", 対象: [""],
+  seed: "S-M05-26-SKIP-007", 対象: [""], 非会員: true,
   注記: ["非会員の注文番号 00052603 は、非会員にした受注の注文番号（数字11桁）に読み替えた"],
   ファイル: (g) => 取込ファイル("m0526_guest_empty_date-007.csv", [H2, [g().注文番号, ""]]),
 }));
 caseTest("IT-M05-26-009", 不変の本体({
-  seed: "S-M05-26-ERRORS-009", 対象: [""], エラー: true,
-  ファイル: (g) => 取込ファイル("m0526_blank_order_empty_date-009.csv", [H2, [g().注文番号, "2026/09/14 09:00"], ["", ""]]),
+  seed: "S-M05-26-ERRORS-009", 対象: [""], エラー: true, エラー文: { 名前: "注文番号が空の3行目のもの（送り状No.の列が無い警告ではない）", 形: /3\s*行目/ },
+  ファイル: (g) => 取込ファイル("m0526_blank_order_empty_date-009.csv", [H3, [g().注文番号, "2026/09/14 09:00", "E2E-009"], ["", "", ""]]),
 }));
 caseTest("IT-M05-26-010", 不変の本体({
-  seed: "S-M05-26-ERRORS-010", 対象: [""], エラー: true,
-  ファイル: (g) => 取込ファイル("m0526_missing_order_empty_date-010.csv", [H2, [g().注文番号, "2026/09/14 09:00"], ["99999999", ""]]),
+  seed: "S-M05-26-ERRORS-010", 対象: [""], エラー: true, エラー文: { 名前: "存在しない注文番号の3行目のもの（送り状No.の列が無い警告ではない）", 形: /99999999.*3\s*行目/ },
+  ファイル: (g) => 取込ファイル("m0526_missing_order_empty_date-010.csv", [H3, [g().注文番号, "2026/09/14 09:00", "E2E-010"], ["99999999", "", ""]]),
 }));
 caseTest("IT-M05-26-014", 不変の本体({
-  seed: "S-M05-26-ERRORS-014", 対象: ["A"], エラー: true,
-  ファイル: (g) => 取込ファイル("m0526_column_count-014.csv", [H2, [g("A").注文番号, "2026/09/14 09:00"], [g("B").注文番号, "2026/09/14 10:00", "EXTRA"]]),
+  seed: "S-M05-26-ERRORS-014", 対象: ["A"], エラー: true, エラー文: { 名前: "列数の合わない3行目のもの（送り状No.の列が無い警告ではない）", 形: /3\s*行目/ },
+  ファイル: (g) => 取込ファイル("m0526_column_count-014.csv", [H3, [g("A").注文番号, "2026/09/14 09:00", "E2E-014"], [g("B").注文番号, "2026/09/14 10:00", "E2E-014", "EXTRA"]]),
 }));
 caseTest("IT-M05-26-016", 不変の本体({
-  seed: "S-M05-26-ERRORS-016", 対象: [""], エラー: true,
+  seed: "S-M05-26-ERRORS-016", 対象: [""], エラー: true, エラー文: { 名前: "非会員の3行目のもの（「3 行目の会員は非会員状態の可能性があります」）", 形: /3\s*行目の会員は非会員状態/ },
   注記: ["非会員受注 00052603 は、非会員にした受注の注文番号（数字11桁）に読み替えた"],
-  ファイル: (g) => 取込ファイル("m0526_guest_with_date-016.csv", [H2, [g().注文番号, "2026/09/14 09:00"], [g("NM").注文番号, "2026/09/14 11:00"]]),
+  ファイル: (g) => 取込ファイル("m0526_guest_with_date-016.csv", [H3, [g().注文番号, "2026/09/14 09:00", "E2E-016"], [g("NM").注文番号, "2026/09/14 11:00", "E2E-016"]]),
 }));
 caseTest("IT-M05-26-017", 不変の本体({
-  seed: "S-M05-26-ERRORS-017", 対象: ["A"], エラー: true,
-  ファイル: (g) => 取込ファイル("m0526_invalid_date-017.csv", [H2, [g("A").注文番号, "2026/09/14 09:00"], [g("B").注文番号, "not-a-date"]]),
+  seed: "S-M05-26-ERRORS-017", 対象: ["A"], エラー: true, エラー文: { 名前: "出荷日の形が誤りの3行目のもの（送り状No.の列が無い警告ではない）", 形: /3\s*行目/ },
+  ファイル: (g) => 取込ファイル("m0526_invalid_date-017.csv", [H3, [g("A").注文番号, "2026/09/14 09:00", "E2E-017"], [g("B").注文番号, "not-a-date", "E2E-017"]]),
 }));
 
 // ---------------------------------------------------------------- 画面の表示だけを確かめる取込
@@ -249,7 +281,7 @@ caseTest("IT-M05-26-015", async ({ page, step, expected, capture }) => {
   let r!: アップロード結果;
   await step(1, async () => { await imp.open(); });
   await step(2, async () => {
-    r = await imp.アップロードする(取込ファイル("m0526_column_count-015.csv", [H2, [get("A").注文番号, "2026/09/14 09:00"], [get("B").注文番号, "2026/09/14 10:00", "EXTRA"]]));
+    r = await imp.アップロードする(取込ファイル("m0526_column_count-015.csv", [H3, [get("A").注文番号, "2026/09/14 09:00", "E2E-015"], [get("B").注文番号, "2026/09/14 10:00", "E2E-015", "EXTRA"]]));
   });
   let 表示 = "";
   await step(3, async () => { 表示 = r.エラー.join(" / "); await capture("アップロード欄のエラー"); });
@@ -279,9 +311,9 @@ caseTest("IT-M05-26-035", async ({ page, step, expected, capture }) => {
   const files: ファイル[] = [
     取込ファイル("m0526_missing_order_header-035.csv", [["出荷日", "送り状No."], ["2026/09/14 09:00", "52603501"]]),
     取込ファイル("m0526_header_only-035.csv", [H2]),
-    取込ファイル("m0526_column_count-035.csv", [H2, [a, "2026/09/14 09:00"], [b, "2026/09/14 10:00", "EXTRA"]]),
-    取込ファイル("m0526_blank_order_empty_date-035.csv", [H2, [a, "2026/09/14 09:00"], ["", ""]]),
-    取込ファイル("m0526_guest_with_date-035.csv", [H2, [a, "2026/09/14 09:00"], [g, "2026/09/14 11:00"]]),
+    取込ファイル("m0526_column_count-035.csv", [H3, [a, "2026/09/14 09:00", "E2E-035"], [b, "2026/09/14 10:00", "E2E-035", "EXTRA"]]),
+    取込ファイル("m0526_blank_order_empty_date-035.csv", [H3, [a, "2026/09/14 09:00", "E2E-035"], ["", "", ""]]),
+    取込ファイル("m0526_guest_with_date-035.csv", [H3, [a, "2026/09/14 09:00", "E2E-035"], [g, "2026/09/14 11:00", "E2E-035"]]),
   ];
   const 結果: アップロード結果[] = [];
   for (const [i, f] of files.entries()) {
@@ -296,6 +328,7 @@ caseTest("IT-M05-26-035", async ({ page, step, expected, capture }) => {
       // 同じ画面へ戻る作りなので、画面のアドレスだけでなく、そのファイルのエラーが表示されたことも確かめる
       expect.soft(結果[i].エラー.length, `${f.名前} のエラーが表示される（表示: ${結果[i].エラー.join(" / ")}）`).toBeGreaterThan(0);
       expect.soft(結果[i].エラー.some((t) => 中身の前のエラー.test(t)), `${f.名前} のエラーが、取込の実行中・DBのロックの失敗ではない`).toBe(false);
+      if (f.名前.startsWith("m0526_guest_with_date")) expect.soft(結果[i].エラー.some((t) => /非会員状態/.test(t)), `${f.名前} のエラーが非会員の行のもの（表示: ${結果[i].エラー.join(" / ")}）`).toBe(true);
       expect.soft(結果[i].取込画面, `${f.名前} のエラー後に出荷実績インポート登録画面が再表示される`).toBe(true);
     }
   });
@@ -569,7 +602,7 @@ caseTest("IT-M05-26-048", async ({ page, step, expected }) => {
 
 // ---------------------------------------------------------------- 取込の前後に別の画面で見える内容を確かめる
 
-caseTest("IT-M05-26-041", async ({ page, browser, step, expected }) => {
+caseTest("IT-M05-26-041", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   page.setDefaultTimeout(60_000);
   const o = 受注の取得("S-M05-26-QF-ORDER-041");
   note(`ブラウザAの会員は、シード表の qf-m0526-001@example.test に代えて、写した会員（${会員のメール(o.会員ID!)}）を使った。ブラウザBの管理者は qf-m0526-admin`);
@@ -580,15 +613,15 @@ caseTest("IT-M05-26-041", async ({ page, browser, step, expected }) => {
     const 履歴 = new 購入履歴の出荷日Page(pageA);
     let 前 = "?", 後 = "?";
     let r!: アップロード結果;
-    await step(1, async () => { await 履歴.ログインして購入履歴を開く({ メール: 会員のメール(o.会員ID!), パスワード: 会員のパスワード }); });
+    await step(1, async () => { 撮る画面を替える(pageA); await 履歴.ログインして購入履歴を開く({ メール: 会員のメール(o.会員ID!), パスワード: 会員のパスワード }); }); // 手順1・2・6と期待結果の確かめは、ブラウザA（会員の購入履歴）の画面
     await step(2, async () => { await 履歴.詳細を開く(o.注文番号); 前 = await 履歴.出荷日欄(); });
     const imp = await 管理者で入る(page, M0526_QF_ADMIN);
-    await step(3, async () => { await imp.open(); });
+    await step(3, async () => { 撮る画面を替える(page); await imp.open(); }); // 手順3〜5は管理画面（ブラウザB）
     await step(4, async () => { r = await imp.アップロードする(取込ファイル("qf-m0526-001.csv", [H2, [o.注文番号, "2026/10/01 10:00"]])); });
     await step(5, async () => {
       expect.soft(r.完了.some((t) => t.includes("登録が完了しました。")), `「登録が完了しました。」が表示される（表示: ${r.完了.join(" / ")}）`).toBe(true);
     });
-    await step(6, async () => { await 履歴.開き直す(); 後 = await 履歴.出荷日欄(); });
+    await step(6, async () => { 撮る画面を替える(pageA); await 履歴.開き直す(); 後 = await 履歴.出荷日欄(); });
     await expected(async () => {
       expect.soft(前, "手順2では出荷日欄が空欄").toBe("");
       expect.soft(後, "手順6では出荷日欄に「2026年10月01日」と表示される").toBe("2026年10月01日");

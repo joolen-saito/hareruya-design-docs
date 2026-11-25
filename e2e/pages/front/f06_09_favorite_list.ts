@@ -107,6 +107,7 @@ export class FavoriteListPage {
         在庫の文: 空白を詰める((await r.locator(".p-hareruya-product-card__stock").innerText().catch(() => "")) ?? ""),
         商品数が見える: (await qty.count()) > 0 && (await qty.first().isVisible()),
         商品数を変えられる: (await qty.count()) > 0 && (await qty.locator(".btn-plus").first().isEnabled().catch(() => false)),
+        在庫なし: ((await r.getAttribute("class")) ?? "").split(/\s+/).includes("is-disabled"),
       });
     }
     return out;
@@ -256,4 +257,6 @@ export type 明細 = {
   在庫の文: string;
   商品数が見える: boolean;
   商品数を変えられる: boolean;
+  /** 在庫が無い明細（行が無効の表示。価格の代わりに「-」が出る） */
+  在庫なし: boolean;
 };

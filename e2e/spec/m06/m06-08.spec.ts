@@ -219,7 +219,7 @@ caseTest("IT-M06-08-018", async ({ page, step, expected }) => {
   note(店舗の注記);
 });
 
-caseTest("IT-M06-08-023", async ({ page, browser, step, expected }) => {
+caseTest("IT-M06-08-023", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   const s = await 開く(page, "023");
   const ctxB = await browser.newContext({ ignoreHTTPSErrors: true });
   const pageB = await ctxB.newPage();
@@ -230,7 +230,7 @@ caseTest("IT-M06-08-023", async ({ page, browser, step, expected }) => {
     await step(1, async () => { await s.open(); });
     await step(2, async () => { await 検索する(s, ["2026-09-01", "2026-09-01"], 店名("023"), "カード"); });
     await step(3, async () => { 送信先 = await s.CSVダウンロードのボタン().evaluate((b) => new URL((b.closest("form") as HTMLFormElement).action, location.href).toString()); });
-    await step(4, async () => { await loginAdmin(pageB, M0608_ADMIN("023")); await sB.open(); });
+    await step(4, async () => { 撮る画面を替える(pageB); await loginAdmin(pageB, M0608_ADMIN("023")); await sB.open(); }); // 手順4以降の確かめはブラウザBの画面
     await step(5, async () => {
       const dl = pageB.waitForEvent("download", { timeout: 10_000 }).then(() => true, () => false);
       const 送信先のパス = new URL(送信先).pathname;

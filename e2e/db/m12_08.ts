@@ -234,3 +234,8 @@ export function 明細の商品ID(明細ID: string): string {
   if (r.length === 0 || !r[0].id) throw new Error(`明細ID ${明細ID} の商品が無い`);
   return String(r[0].id);
 }
+
+/** 売上分析タグの全件（表示順・ID の順。読むだけ。2026-11-16 追加） */
+export function 売上分析タグの全件(): { id: string; 名称: string; 表示順: string }[] {
+  return query(`select id, name, "rank" as r from mtb_tag_sales_analysis order by "rank", id`).map((x) => ({ id: String(x.id), 名称: String(x.name), 表示順: String(x.r) }));
+}

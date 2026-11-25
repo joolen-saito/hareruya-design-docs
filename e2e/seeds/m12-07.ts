@@ -44,7 +44,7 @@ type データの定め = {
   非閏年のみ?: boolean;
   受注: (y: number) => 定め[];
   /** 控える呼び名の末尾（受注・明細。受注が複数のとき A・B） */
-  控え: { 受注: string[]; 明細: string[]; 商品: string };
+  控え: { 受注: string[]; 明細: string[]; 商品: string; /** シード表が商品を2つ控えると定める行（003）の2つ目 */ 商品B?: string };
   注記?: string[];
 };
 
@@ -59,6 +59,8 @@ function 基の受注(browser: Browser, issue: (m: string) => void): Promise<{ �
 
 function 控える(notes: Notes, d: データの定め, 受注: 作った受注[]): void {
   notes.set(`〔商品ID-M1207-${d.控え.商品}〕`, 明細の商品ID(受注[0].明細[0].明細ID));
+  // シード表は B の商品も別に控えると定める（003）。商品は基の受注の商品（グッズ商品）を使うので、B の明細の商品IDを読んで控える
+  if (d.控え.商品B) notes.set(`〔商品ID-M1207-${d.控え.商品B}〕`, 明細の商品ID(受注[1].明細[0].明細ID));
   d.控え.受注.forEach((k, i) => notes.set(`〔受注ID-M1207-${k}〕`, 受注[i].受注ID));
   d.控え.明細.forEach((k, i) => notes.set(`〔受注明細ID-M1207-${k}〕`, 受注[i].明細[0].明細ID));
 }
@@ -93,7 +95,7 @@ defineSalesDataSeed("S-M12-07-DATA-003", {
     { 日: day(y, 4, 1), 状態: "入金済み", 明細: [{ 単価: 1000, 数量: 1, タグ: 1 }] },
     { 日: day(y, 4, 2), 状態: "入金済み", 明細: [{ 単価: 200, 数量: 1, タグ: 2 }], 店頭受取: true },
   ],
-  控え: ふたつ("003"),
+  控え: { ...ふたつ("003"), 商品B: "003B" },
 });
 defineSalesDataSeed("S-M12-07-CBTSUHANTENPO-025", { 月: 1, 受注: (y) => [{ 日: day(y, 1, 10), 状態: "入金済み", 明細: [{ 単価: 1000, 数量: 1, タグ: 1 }], 店頭受取: true }], 控え: ひとつ("025") });
 defineSalesDataSeed("S-M12-07-CBTSUHANCARD-026", {

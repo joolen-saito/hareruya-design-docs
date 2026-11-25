@@ -55,7 +55,8 @@ caseTest("IT-M12-09-004", async ({ page, step, expected }) => {
   const p = new UsedCardPage(page);
   await step(1, async () => { await p.open(); });
   await expected(async () => {
-    expect(await p.CSVボタン.count(), "出力条件を指定していない状態で表示されている、集計結果CSVを取得するボタンの数").toBe(0);
+    note("この画面のボタンは1つだけで、押すとすぐ CSV が取得される（出力条件を固めてから CSV を取る2段の流れが無い）。条件を指定していない最初の画面に、CSV を取るボタンが出ている");
+    await expect.soft(p.CSVボタン, "出力条件を指定していない状態で表示されている、集計結果CSVを取得するボタン").toHaveCount(0);
   });
 });
 
@@ -120,7 +121,7 @@ caseTest("IT-M12-09-013", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(await p.集計日From.isEditable(), "出力条件の入力欄が編集できる状態").toBe(true);
     expect.soft((await p.選ばれたフォーマット()).includes("試験フォーマットA"), "フォーマットに「試験フォーマットA」が選択されている").toBe(false);
-    expect.soft(await p.CSVボタン.count(), "集計結果CSVを取得する操作入口の数（表示されないはず）").toBe(0);
+    await expect.soft(p.CSVボタン, "集計結果CSVを取得する操作入口（表示されないはず）").toHaveCount(0);
   });
 });
 

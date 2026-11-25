@@ -148,6 +148,8 @@ export class PurchaseTopPage {
 
   /** 目玉買取商品の区画（見出し「目玉買取商品」） */
   get 目玉の区画(): Locator { return this.page.locator("section.p-hareruya-purchase-top__highlight"); }
+  /** 強化買取商品コーナー（タグID 1000）の区画。タグ付きの商品を描く区画の印（ec-tagged-products-block-<タグID>）で探す */
+  get 強化の区画(): Locator { return this.page.locator("#ec-tagged-products-block-1000"); }
   /** 目玉買取商品の「もっと見る」 */
   get 目玉のもっと見る(): Locator { return this.目玉の区画.locator("a.p-hareruya-heading--more-link"); }
   /** 買取特集コーナーの、タグごとの枠（見出し・商品カード・「もっと見る」） */

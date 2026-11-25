@@ -1,6 +1,6 @@
 /**
  * F04-04 決済〜購入完了。正本: cases/F04-04_test_cases.tsv
- * 実装しないケース（記録 review/F04-04_progress_2026-11-10_dev.md）: 手順で DB を書き換えるもの（010〜015・048・049）、在庫無制限を DB で設定するシード（050・060）、
+ * 039 は開発環境のメールの受け口で実装した（2026-11-24）。実装しないケース（記録 review/F04-04_progress_2026-11-10_dev.md）: 手順で DB を書き換えるもの（010〜015・048・049）、在庫無制限を DB で設定するシード（050・060）、
 開発環境に無い店舗「TC東京」の店内アカウント（057）、ほか（DB での準備・外部の決済など）。
  * 事前準備の「専用ブラウザで完全ログインし、購入処理中の受注がある」は、シードの専用ブラウザの Cookie をケースのブラウザへ移して作る（seeds/f04-04.ts）。
  */
@@ -19,6 +19,7 @@ import { カートの中身 } from "../../pages/front/f03_01_product_list";
 import { 会員の累計, 商品の総在庫と総原価, 商品を非公開にする, 商品規格ID, 受注の支払方法を変える, 受注の明細, 在庫数を変える, 購入制限数を変える } from "../../db/f04_04_w";
 import { PB_ADM, 専用ブラウザにする, 準備の, 購入完了フリーエリアを整える, 購入完了フリーエリアを戻す } from "../../seeds/f04-04";
 import { adminUrl } from "../../lib/session";
+import { mailIds, 届くのを待つ } from "../../pages/mail_inbox";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const チェックの注記 = "「注文する」ボタンは「この内容で注文を確定します。」のチェックを付けるまで押せない作りなので、チェックを付けてから押した";
@@ -43,14 +44,14 @@ caseTest("IT-F04-04-003", async ({ page, step, expected }) => {
 
 // ---- 銀行振込の購入処理中の受注を注文する ----
 /** 事前準備（専用ブラウザ）と手順1「ご注文方法指定画面を開く」・手順2「注文する」、あれば手順3を行う */
-async function 銀行振込の注文まで(ctx: CaseCtx, seedId: string, 手順3?: (c: CheckoutPage) => Promise<void>): Promise<CheckoutPage> {
+async function 銀行振込の注文まで(ctx: CaseCtx, seedId: string, 手順3?: (c: CheckoutPage) => Promise<void>, 注文の前?: () => Promise<void>): Promise<CheckoutPage> {
   await 専用ブラウザにする(ctx.page.context(), seedId);
   const c = new CheckoutPage(ctx.page);
   await ctx.step(1, async () => {
     await c.ご注文方法指定画面を開く();
     note(`ご注文方法指定画面で選ばれているお支払い方法: ${await c.選ばれている支払方法() || "（なし）"}`);
   });
-  await ctx.step(2, async () => { note(チェックの注記); await 注文する(c); });
+  await ctx.step(2, async () => { note(チェックの注記); if (注文の前) await 注文の前(); await 注文する(c); });
   if (手順3) await ctx.step(3, async () => { await 手順3(c); });
   return c;
 }
@@ -379,6 +380,23 @@ caseTest("IT-F04-04-055", async ({ page, browser, notes, step, expected }) => {
       expect.soft(b.値, "2回目の注文（〔注文番号-F0404-055B〕）の行の変更前在庫・変更後在庫・在庫増減数・変更前総原価・変更後総原価").toEqual({ 変更前在庫: 7, 変更後在庫: 4, 在庫増減数: -3, 変更前総原価: 3500, 変更後総原価: 2000 });
     });
   } finally { await B.ctx.close(); }
+});
+
+// ---- 039: 注文完了メール（開発環境のメールの受け口で読む） ----
+caseTest("IT-F04-04-039", async (ctx) => {
+  const 宛先 = `${rc("f0404-mail-039")}@example.test`;
+  let 控え = new Set<number>();
+  let 届き: Awaited<ReturnType<typeof 届くのを待つ>> | null = null;
+  const c = await 銀行振込の注文まで(ctx, "S-F04-04-MAIL-039", async () => {
+    // 手順3: 受信確認画面（メールの受け口）で宛先あてのメールを読む
+    届き = await 届くのを待つ(宛先, 控え);
+  }, async () => { 控え = await mailIds(); });
+  await ctx.expected(async () => {
+    expect.soft(await c.購入完了画面か(), "購入完了画面へ移った").toBe(true);
+    expect.soft(届き?.件数 ?? 0, `${宛先} 宛ての受信箱に、注文後に届いたメールの通数（1通）`).toBe(1);
+    expect.soft(届き?.件名 ?? "（届かない）", "届いたメールの件名（注文に関するメール）").toMatch(/注文/);
+  });
+  note("宛先は、シードの会員のメールアドレス（実行の印つき）。受信箱の「開始時0件」は、会員登録の本登録メールが届いた後の状態を基準に、注文の直前に控えた番号より後に届いたメールだけを数えた");
 });
 
 // ---- 2026-11-20 追加: 通常の注文の確かめ（001・019・020）と、手順で DB を書き換えるケース（010〜017・048・049・050・060） ----

@@ -45,6 +45,7 @@ const 保存後メッセージを注記 = async (e: M08CustomerEditPage) => {
 // ---- 基本の更新 ----
 caseTest("IT-M08-04-004", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-004〕");
+  supplement(`メールアドレスは、正本の「updated8004@example.test」を実行の印つき「${更新後メール004()}」に読み替えて入力・確認した（共有の開発環境で、ほかの実行や既存の会員と重ならないようにするため）。事前準備③「同じアドレスの会員を削除する」も、既存の会員を消さずに、印つきのアドレスでまだ誰も使っていない状態を使うことで代えている`);
   let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => { await e.set("name][name01", "更新"); await e.set("address][addr03", "海外住所更新"); await e.set("email", 更新後メール004()); });
@@ -201,6 +202,7 @@ caseTest("IT-M08-04-016", async ({ page, notes, step, expected }) => {
 
 caseTest("IT-M08-04-018", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-018A〕");
+  supplement(`メールアドレスは、正本の「before8004-018@example.test」「duplicate@example.test」を実行の印つきの「${重複前メール018()}」「${重複先メール018()}」に読み替えて入力・確認した（共有の開発環境で、ほかの実行や既存の会員と重ならないようにするため）。重複先の会員（018B）も、「duplicate@example.test」でなく印つきのアドレスで作ってあり、アドレスの重複が起きる条件は同じ（同じアドレスの会員がすでにいる）`);
   let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => { await e.set("email", 重複先メール018()); });
@@ -242,27 +244,36 @@ caseTest("IT-M08-04-024", async ({ page, notes, step, expected }) => {
 
 caseTest("IT-M08-04-025", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-025〕");
+  const 先頭 = (v: string) => `${v.slice(0, 10)}…（${v.length}文字）`;
   let e!: M08CustomerEditPage; let before = "", after = "";
-  await step(1, async () => { before = String(保存内容(id).パスワード); });
+  await step(1, async () => { before = String(保存内容(id).パスワード); note(`保存前のパスワードの値（先頭）: ${先頭(before)}`); });
   await step(2, async () => { e = await 開く(page, id); });
   await step(3, async () => { await e.set("plain_password][first", "NewPass8004!"); await e.set("plain_password][second", "NewPass8004!"); });
   await step(4, async () => { await e.登録する(); await 保存後メッセージを注記(e); });
-  await step(5, async () => { after = String(保存内容(id).パスワード); });
+  await step(5, async () => { after = String(保存内容(id).パスワード); note(`保存後のパスワードの値（先頭）: ${先頭(after)}`); });
   await expected(async () => {
+    expect.soft(先頭(after), `保存後のパスワードの値（先頭）が保存前（${先頭(before)}）から更新されている`).not.toBe(先頭(before));
     expect.soft(after !== before, "暗号化されたパスワード値が保存前から更新されている").toBe(true);
     expect.soft(after !== "NewPass8004!" && after !== "", "保存された値が入力値そのままでなく、暗号化された値").toBe(true);
+    // アプリのパスワードの暗号化は、Symfony のパスワードハッシュ（設定 algorithm: auto → bcrypt）。bcrypt は「$2y$ + コスト2桁 + $ + 53文字」の計60文字
+    expect.soft(/^\$2y\$\d{2}\$.{53}$/.test(after), `保存後の値（先頭 ${先頭(after)}）が暗号化された値（bcrypt の形式 $2y$…、60文字）である`).toBe(true);
   });
 });
 
 // ---- 本人確認ステータス ----
 caseTest("IT-M08-04-026", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-026〕");
-  let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
-  await step(1, async () => { e = await 開く(page, id); });
+  let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>; let 前 = "";
+  await step(1, async () => {
+    前 = String(保存内容(id).身分証有効期限 ?? "空");
+    // 前提（身分証有効期限 2027年12月31日）が入っていたことを、操作の前に確かめる
+    expect.soft(保存内容(id).身分証有効期限, "操作の前の身分証有効期限（前提）").toBe("2027-12-31");
+    e = await 開く(page, id);
+  });
   await step(2, async () => { await e.ラジオを選ぶ("Player][IdentityConfirmStatus", "未確認"); });
   await step(3, async () => { await e.登録する(); await 保存後メッセージを注記(e); });
   await step(4, async () => { r = 保存内容(id); });
-  await expected(async () => { expect.soft(空(r.身分証有効期限), `身分証有効期限が空欄に更新されている（実際: ${r.身分証有効期限 ?? "空"}）`).toBe(true); });
+  await expected(async () => { expect.soft(空(r.身分証有効期限), `身分証有効期限が空欄に更新されている（前 ${前} → 後 ${r.身分証有効期限 ?? "空"}）`).toBe(true); });
 });
 
 caseTest("IT-M08-04-028", async ({ page, notes, step, expected }) => {
@@ -549,6 +560,8 @@ caseTest("IT-M08-04-008", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await e.登録する(); await 保存後メッセージを注記(e); });
   await step(4, async () => { r = 保存内容(id); });
   await expected(async () => {
+    // 帯の「DB で確認」が国の行にも付くよう、確かめの直前に保存内容を読み直す（5項目とも同じ照会の値）
+    r = 保存内容(id);
     expect.soft(r.国, "国").toBe(国); expect.soft(r.都道府県, "都道府県").toBe(都道府県); expect.soft(r.性別, "性別").toBe(性別);
     expect.soft(r.職業, "職業").toBe(職業); expect.soft(r.顧客グループ, "顧客グループ").toBe(グループ);
   });

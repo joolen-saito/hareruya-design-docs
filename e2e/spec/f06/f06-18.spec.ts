@@ -394,7 +394,11 @@ caseTest("IT-F06-18-025", async ({ page, step, expected }) => {
     await c.入れる("address][addr01", v.住所); await c.入れる("address][addr02", v.住所);
     await c.入れる("company_name", v.会社); await c.MTG登録名を入れる(v.MTG, v.MTG);
   });
-  await step(3, async () => { 送信の注記((await c.変更するを押す()).sent); });
+  await step(3, async () => {
+    送信の注記((await c.変更するを押す()).sent);
+    const 文言 = await page.locator('.invalid-feedback, .is-invalid ~ *, [class*="error-message"], [class*="errorMessage"]').evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()).filter(Boolean)).catch(() => [] as string[]);
+    if (文言.length) note(`画面に出たエラー文言: ${[...new Set(文言)].join(" / ")}`);
+  });
   await step(4, async () => { r = 会員の値(m.会員ID); p = 選手の値(m.会員ID); });
   await expected(async () => {
     expect.soft(r?.姓, "お名前(姓)（「あ」16文字）").toBe(v.名);
@@ -603,9 +607,10 @@ async function 連携の手順1から6(ctx: CaseCtx, o: 連携): Promise<{ page:
       送信の注記((await c.変更するを押す()).sent);
       expect(c.path, "会員情報変更完了画面が表示された").toBe(完了画面のパス);
     });
+    ctx.撮る画面を替える(b.page); // 手順5以降は管理画面（ブラウザB）の操作と確かめ。赤枠・帯はブラウザBの画面に付ける
     await step(5, async () => { await loginAdmin(b.page, PC_ADMIN); });
     await step(6, async () => { await searchCustomer(b.page, o.検索語); });
-  } catch (e) { await b.close(); throw e; }
+  } catch (e) { await b.close(); ctx.撮る画面を替える(page); throw e; }
   return b;
 }
 const 住所の変更 = async (c: ChangePage) => {

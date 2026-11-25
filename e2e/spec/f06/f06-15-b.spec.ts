@@ -232,6 +232,7 @@ caseTest("IT-F06-15-038", async (ctx) => {
     const [p] = await Promise.all([d.page.context().waitForEvent("page", { timeout: 30_000 }), link.dispatchEvent("click")]);
     await p.waitForLoadState("load");
     新しい = p;
+    ctx.撮る画面を替える(p); // 確かめる別ウィンドウに赤枠・帯を付ける
   });
   await ctx.expected(async () => {
     expect.soft(新しい !== null, "別ウィンドウが開く").toBe(true);

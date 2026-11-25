@@ -8,7 +8,8 @@ import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { BASE_URL } from "../../config/env";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
-import { DBで読み取った値を撮る, 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
+import { DEBUG_SELECTORS } from "../../lib/annotate";
+import { DBで読み取った値を撮る, ページから読み取った値を撮る, 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { 支払方法の名前, 顧客グループの件数, 顧客グループIDの保存内容, 顧客グループ名の保存内容, 名称の顧客グループの件数 } from "../../db/m08_12";
 import { M08CustomerGroupPage } from "../../pages/admin/m08_customer_group";
 import { LoginPage } from "../../pages/front/f06_03_login";
@@ -187,6 +188,10 @@ function マイページ系(メール前半: string, pw: string) {
         try {
           const res = await tab.goto(`${BASE_URL}${画面[i][1]}`, { timeout: 60_000 });
           await tab.waitForLoadState("load");
+          // 撮る前に、読み込みが終わり、詳細検索のモーダルが開いていない（閉じている）ことを待つ。デバッグの表示（Loading…）は撮る間だけ隠す
+          await tab.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+          await tab.locator(".p-hareruya-search-modal.is-visible").first().waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+          await tab.addStyleTag({ content: `${DEBUG_SELECTORS.join(",")} { display: none !important; }` }).catch(() => undefined);
           const text = await tab.locator("body").innerText();
           結果.push({ 名前: 画面[i][0], status: res?.status() ?? 0, path: new URL(tab.url()).pathname, エラー: /システムエラー/.test(text) });
           // 新しいタブで開いた画面は、閉じる前に画像に残す（自動の撮影はケースの画面のタブしか撮らない）
@@ -195,6 +200,8 @@ function マイページ系(メール前半: string, pw: string) {
       });
     }
     await expected(async () => {
+      // 期待結果の画像: 6画面それぞれの応答・開いた先・システムエラーの有無（元のタブの画面の上に、試験が読み取った値として載せる）
+      await ページから読み取った値を撮る(page, "新しいタブで開いた6画面の結果", [["画面", "応答のHTTPステータス", "開いたアドレス", "システムエラーの表示"], ...結果.map((r) => [r.名前, String(r.status), r.path, r.エラー ? "あり" : "なし"])], scene.expectedLabel("新しいタブで開いた6画面の結果"));
       for (let i = 0; i < 画面.length; i++) {
         const r = 結果[i];
         expect.soft(r?.status ?? 0, `${画面[i][0]}の応答のHTTPステータス`).toBeLessThan(400);

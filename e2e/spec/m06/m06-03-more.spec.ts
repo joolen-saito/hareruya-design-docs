@@ -15,11 +15,13 @@ import { Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { Notes } from "../../lib/notes";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { rc, rcFixed } from "../../lib/run_marker";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
 import {
   買取の現状, 実在庫の現状, 実在庫履歴, 店舗在庫と履歴の件数, 個別入力商品の詳細, 実在庫の全部, 買取明細の件数, 買取の合計金額,
   店舗在庫を調べる, 店舗在庫の履歴, 総在庫, 規格と商品のID,
+  存在しない商品規格ID,
 } from "../../db/m06_03";
 import { OtcDetail, 数, 権限エラーの文, 送られた値, 送信先 } from "../../pages/admin/m06_03_detail";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
@@ -289,7 +291,7 @@ caseTest("IT-M06-03-036", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await d.モーダルで検索する(前の桁); r.前 = await 結果の商品ID(d); });
   await step(5, async () => { await d.モーダルで検索する(id); r.ID = await 結果の商品ID(d); });
   await step(6, async () => {
-    try { await d.モーダルで検索する(null, "カード"); } catch { カテゴリ = "シングルカード"; await d.モーダルで検索する(null, カテゴリ); }
+    try { await d.モーダルで検索する(null, "カード"); } catch { カテゴリ = "シングルカード"; await d.モーダルで検索する(null, カテゴリ, true); }
     r.カテゴリ = await 結果の商品ID(d);
   });
   await expected(async () => {
@@ -300,7 +302,7 @@ caseTest("IT-M06-03-036", async ({ page, notes, step, expected }) => {
     expect.soft(r.カテゴリ, `カテゴリー「${カテゴリ}」を選んだ結果に、カテゴリーが「${カテゴリ}」の検索対象商品がある`).toContain(id);
   });
   note(`${商品IDの読み替え}。手順4の「700」は、7001 の末尾の1桁を除いた値なので、検索対象商品の商品IDの末尾の1桁を除いた「${前の桁}」にした`);
-  note(`手順6は正本のとおりカテゴリーだけを選んで検索した（商品名・ID・コードの欄は手順5の値のまま）。カテゴリーの名前は、この環境の最上位のカテゴリ「${カテゴリ}」`);
+  note(`手順6は正本のとおりカテゴリーだけを選んで検索した（商品名・ID・コードの欄は手順5の値のまま）。カテゴリーの名前は、この環境のカテゴリ「${カテゴリ}」（最上位に「カード」は無く、各セットの下にある「シングルカード」の先頭）`);
   note("結果は商品IDの大きい順に出るので、新しく作った検索対象商品は1ページ目に出る");
 });
 
@@ -486,21 +488,24 @@ caseTest("IT-M06-03-045", async ({ page, notes, step, expected }) => {
   const id = 注文ID(notes, "共有UNREG-ONE");
   let row: import("@playwright/test").Locator | undefined;
   let 送信: { 本文: string; 状態: number } | undefined;
+  // 正本の 999999 は開発環境に実在する商品規格（共有なので消さない）。DBに無い最初の番号（999999 が無ければ 999999）に読み替える
+  const 無い規格ID = 存在しない商品規格ID();
   await step(1, async () => { await d.open(id); });
   await step(2, async () => { await d.実在庫登録を押す("個別商品C"); });
   await step(3, async () => {
     await d.モーダルで検索する(X("SRCH_NM"));
     row = await d.モーダルで規格を選ぶ(X("SRCH_NM"));
-    await d.選んだ規格の値を変える(row, "999999");
+    await d.選んだ規格の値を変える(row, 無い規格ID);
   });
   await step(4, async () => { const w = d.送信を見張る(実在庫情報登録); await d.決定して送る(row!); 送信 = await w(); });
   await step(5, async () => { 個別入力商品の詳細(id); });
   await expected(async () => {
-    expect.soft(送られた値(送信?.本文 ?? "", "商品規格ID"), "送られた商品規格ID").toBe("999999");
+    expect.soft(送られた値(送信?.本文 ?? "", "商品規格ID"), "送られた商品規格ID").toBe(無い規格ID);
     expect.soft(送信?.状態 ?? 0, "実在庫情報登録の送信が送られ、応答があった（応答の状態）").toBeGreaterThan(0);
       await 個別が変わらない(id, "個別商品C", d, page, true);
   });
   note("開発者ツールでの値の変更は、画面のスクリプトで、選んだ規格の選択肢の値を書き換えて行った。手順3では、まず商品コード SRCH-BLK-NM を検索して選んだ");
+  if (無い規格ID !== "999999") note(`正本の商品規格ID 999999 は開発環境に実在し、共有の環境では消さないので、DBに無い「${無い規格ID}」に読み替えた（同じ意味の、存在しない商品規格ID）`);
 });
 
 // 046: 登録後の遷移
@@ -764,8 +769,11 @@ async function 一覧から詳細を開く(pageB: Page, 番号: string): Promise
 /** 開いている買取詳細で「経理払い出し済」を押し、確認のポップアップで確定する */
 async function 経理払い出し済にする(pageB: Page): Promise<void> {
   const d = new OtcDetail(pageB);
+  await 別のブラウザの画面を撮る(pageB, scene.stepLabel(4, "ブラウザB（管理画面）の買取詳細（「経理払い出し済」を押す前）"));
   await d.経理払い出し済を押す();
   await d.確認ダイアログに応える(true);
+  await pageB.waitForLoadState("load").catch(() => undefined);
+  await 別のブラウザの画面を撮る(pageB, scene.stepLabel(4, "ブラウザB（管理画面）の買取詳細（「経理払い出し済」を押して確認に応えた後）"));
 }
 
 const 今日 = () => {
@@ -785,7 +793,7 @@ caseTest("IT-M06-03-082", async ({ page, browser, notes, step, expected }) => {
     let r2 = { 処理状態: "", 買取金額合計: "" }; let r5 = { 処理状態: "", 買取金額合計: "" };
     await step(1, async () => { await frontLogin(page, { メール: email, パスワード: QG_MEMBER_PASSWORD }); await a.openList(); });
     await step(2, async () => { r2 = await a.一覧の行(no); });
-    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); });
+    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); await 別のブラウザの画面を撮る(pageB, scene.stepLabel(3, "ブラウザB（管理画面）で開いた買取詳細")); });
     await step(4, async () => { await 経理払い出し済にする(pageB); });
     await step(5, async () => { await a.openList(); r5 = await a.一覧の行(no); });
     await expected(async () => {
@@ -812,7 +820,7 @@ caseTest("IT-M06-03-083", async ({ page, browser, notes, step, expected }) => {
     let s2 = ""; let s5 = ""; let d5 = "";
     await step(1, async () => { await frontLogin(page, { メール: email, パスワード: QG_MEMBER_PASSWORD }); await a.openList(); });
     await step(2, async () => { await a.openDetail(no); s2 = await a.detailValue("処理状態"); });
-    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); });
+    await step(3, async () => { await loginAdmin(pageB, QG0603_ACC); await 一覧から詳細を開く(pageB, no); await 別のブラウザの画面を撮る(pageB, scene.stepLabel(3, "ブラウザB（管理画面）で開いた買取詳細")); });
     let 押した日 = 今日();
     await step(4, async () => { 押した日 = 今日(); await 経理払い出し済にする(pageB); });
     await step(5, async () => { await a.openList(); await a.openDetail(no); s5 = await a.detailValue("処理状態"); d5 = await a.detailValue("成立日"); });

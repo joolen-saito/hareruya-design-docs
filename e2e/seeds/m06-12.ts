@@ -23,11 +23,11 @@ import { reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { Notes } from "../lib/notes";
 import { defineSeed } from "./current_seed";
-import { 受注ID, 申込日時と更新日時を設定する } from "../db/m06_05";
+import { 受注ID, 査定IDを一意にする, 申込日時と更新日時を設定する } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
 import { 個別入力明細を足す, 商品コードの規格ID, 規格の状態を外す, 規格を商品コードなしにする, 買取明細を足す } from "../db/m06_12";
-import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
-import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_reuse_k";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { goodsCsvCategoryId } from "../pages/admin/m03_22_product";
 import { findProductsByCode } from "../pages/admin/m03_13_product";
@@ -161,7 +161,9 @@ async function 規格を作る(browser: Browser, 商品ID: string, v: { コー�
 async function 買取を作る(browser: Browser, 姓: string, 番号: string): Promise<{ 査定ID: string; 注文内部ID: string }> {
   const 印つきの姓 = rc(姓);
   await 申込を行う(browser, 試験店舗.支店URL, [申込者の(印つきの姓, rc("M0612太郎"), "カイトリシケン", "イチロウ")]);
-  const [査定ID] = await 査定IDを読む(browser, 印つきの姓, 1);
+  const [申込直後の査定ID] = await 査定IDを読む(browser, 印つきの姓, 1);
+  // 申込日時を過去へ動かすと、あとの申込に同じ査定IDが振られて、買取一覧で別々の買取が同じ査定IDで並ぶ。動かす前に、重ならない番号へ付け替える
+  const 査定ID = 査定IDを一意にする(申込直後の査定ID);
   const 注文内部ID = 受注ID(査定ID);
   買取を整える(注文内部ID, RUN_MARK, { 状態: "買取成立", 成立日: `2026-09-28 10:${番号}:00`, 合計金額: null });
   申込日時と更新日時を設定する(査定ID, { 申込: `2026-09-28 09:${番号}:00` });

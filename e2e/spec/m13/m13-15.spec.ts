@@ -344,14 +344,17 @@ caseTest("IT-M13-15-019", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     const 増えた = 追加分(前の画像, 後の画像);
-    expect.soft(増えた.length, "画像ファイルが1件保管された").toBe(1);
-    for (const u of 増えた) await expect.soft(行のURL(p, u), `増えた画像「${u}」の行（東京店の一覧）`).toBeVisible();
+    // 前後の値の表は、赤枠・吹き出しを付ける前に撮る（表を撮ると画面の先頭へ動くため、あとで付ける枠がずれる）
     const 文前 = DB前.map(バナー設定の文), 文後 = DB後.map(バナー設定の文);
-    expect.soft(DB前.length, "DBで読んだバナー設定の行数（識別番号1〜15）").toBe(15);
-    expect.soft(文後, `DBのバナー設定内容（識別番号1〜15の全列）がアップロード前から変わらない（前後とも ${DB前.length}行）`).toEqual(文前);
     await DBで読み取った値を撮る(page, "バナー設定の識別番号1〜15の全列（画像URL・リンク先・表示タイプ・代替文・表示店舗・言語）を、アップロードの前と後に読んだ",
       [["識別番号", "アップロード前に読んだ内容", "アップロード後に読んだ内容", "同じか"], ...DB前.map((_, i) => [String(DB前[i].識別番号), 文前[i], 文後[i] ?? "（無い）", 文前[i] === 文後[i] ? "同じ" : "違う"])],
       scene.expectedLabel("DBで読み取ったバナー設定の前後"));
+    // 増えた画像の行を画面の中に動かしてから、その行だけに赤枠・吹き出しを付ける
+    if (増えた.length) await 行のURL(p, 増えた[0]).scrollIntoViewIfNeeded().catch(() => undefined);
+    expect.soft(増えた.length, "画像ファイルが1件保管された").toBe(1);
+    for (const u of 増えた) await expect.soft(行のURL(p, u), `増えた画像「${u}」の行（東京店の一覧）`).toBeVisible();
+    expect.soft(DB前.length, "DBで読んだバナー設定の行数（識別番号1〜15）").toBe(15);
+    expect.soft(文後, `DBのバナー設定内容（識別番号1〜15の全列）がアップロード前から変わらない（前後とも ${DB前.length}行）`).toEqual(文前);
     expect.soft(後, "画面の上部のバナー設定の内容がアップロードの前から変わらない").toBe(前);
   });
 });
@@ -507,9 +510,13 @@ function 店舗が空のアップロード(n: string, 見る店: string[]) {
         expect.soft(追加分(前[店], 後[店]), `「${店}」の画像一覧に増えた画像が無い（画像が保管されていない。送信前${前[店].length}件・送信後${後[店].length}件）`).toEqual([]);
         expect.soft(後[店].length, `「${店}」の画像一覧の件数が送信前と同じ（送信前${前[店].length}件・送信後${後[店].length}件）`).toBe(前[店].length);
       }
+      // 表を撮る前に画面を開き直し、画像一覧が描かれてから表を一覧の直前に置いて撮る（描き直し中に撮ると真っ白になる）
+      await p.開く();
+      await p.選択店舗を選ぶ(見る店[見る店.length - 1]);
+      await p.画像の行.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
       await ページから読み取った値を撮る(page, "アップロードの送信の前と後の、画像一覧の件数",
         [["選択店舗", "送信前の件数", "送信後の件数", "増えた画像"], ...見る店.map((店) => [店, String(前[店].length), String(後[店].length), String(追加分(前[店], 後[店]).length)])],
-        scene.expectedLabel("送信の前後の画像一覧の件数"));
+        scene.expectedLabel("送信の前後の画像一覧の件数"), "#upload_wrap table.table-striped");
     });
   };
 }

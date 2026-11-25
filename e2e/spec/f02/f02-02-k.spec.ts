@@ -106,16 +106,20 @@ caseTest("IT-F02-02-011", お気に入りの商品数("011", "2"));
 caseTest("IT-F02-02-067", お気に入りの商品数("067", "1"));
 caseTest("IT-F02-02-068", お気に入りの商品数("068", null));
 
-caseTest("IT-F02-02-012", async ({ page, step, expected }) => {
-  const n = new SpNavPage(page);
-  スマホの注記();
-  let r: 移った先 | undefined;
-  await step(1, async () => { await ログインする(page, "012"); });
-  await step(2, async () => { await n.ECTOPを開く(); });
-  await step(3, async () => { r = await n.下部のリンクを利用者と同じ押し方で押して移った先(n.お気に入り(), "画面下部のお気に入り"); });
-  await expected(async () => {
-    note(会員識別子の注記("012"));
-    expect.soft(パス(r!.アドレス), "移った先の画面（お気に入り商品一覧）").toMatch(画面.お気に入り一覧);
+// 画面下部のナビを指で押す: 縮小表示（isMobile）だと押す座標がずれて届かないため、画面幅 390px・タッチありで縮小しないブラウザで押す
+test.describe("下部のナビを指で押す（縮小表示にしない）", () => {
+  test.use({ userAgent, viewport, deviceScaleFactor, isMobile: false, hasTouch: true });
+  caseTest("IT-F02-02-012", async ({ page, step, expected }) => {
+    const n = new SpNavPage(page);
+    スマホの注記();
+    let r: 移った先 | undefined;
+    await step(1, async () => { await ログインする(page, "012"); });
+    await step(2, async () => { await n.ECTOPを開く(); });
+    await step(3, async () => { r = await n.下部のリンクを利用者と同じ押し方で押して移った先(n.お気に入り(), "画面下部のお気に入り"); });
+    await expected(async () => {
+      note(会員識別子の注記("012"));
+      expect.soft(パス(r!.アドレス), "移った先の画面（お気に入り商品一覧）").toMatch(画面.お気に入り一覧);
+    });
   });
 });
 
@@ -149,28 +153,36 @@ caseTest("IT-F02-02-009", カートの商品数("009", "2"));
 caseTest("IT-F02-02-065", カートの商品数("065", "1"));
 caseTest("IT-F02-02-066", カートの商品数("066", null));
 
-caseTest("IT-F02-02-010", async ({ page, step, expected }) => {
-  const n = new SpNavPage(page);
-  スマホの注記();
-  let r: 移った先 | undefined;
-  await カートのブラウザにする(page, "S-F02-02-CART-010");
-  await step(1, async () => { await n.ECTOPを開く(); });
-  await step(2, async () => { r = await n.下部のリンクを利用者と同じ押し方で押して移った先(n.カート(), "画面下部のカート"); });
-  await expected(async () => {
-    expect.soft(パス(r!.アドレス), "移った先の画面（カート）").toMatch(画面.カート);
+// 画面下部のナビを指で押す: 縮小表示（isMobile）だと押す座標がずれて届かないため、画面幅 390px・タッチありで縮小しないブラウザで押す
+test.describe("下部のナビを指で押す（縮小表示にしない）", () => {
+  test.use({ userAgent, viewport, deviceScaleFactor, isMobile: false, hasTouch: true });
+  caseTest("IT-F02-02-010", async ({ page, step, expected }) => {
+    const n = new SpNavPage(page);
+    スマホの注記();
+    let r: 移った先 | undefined;
+    await カートのブラウザにする(page, "S-F02-02-CART-010");
+    await step(1, async () => { await n.ECTOPを開く(); });
+    await step(2, async () => { r = await n.下部のリンクを利用者と同じ押し方で押して移った先(n.カート(), "画面下部のカート"); });
+    await expected(async () => {
+      expect.soft(パス(r!.アドレス), "移った先の画面（カート）").toMatch(画面.カート);
+    });
   });
 });
 
-caseTest("IT-F02-02-021", async ({ page, step, expected }) => {
-  const n = new SpNavPage(page);
-  スマホの注記();
-  let r: 移った先 | undefined;
-  await step(1, async () => { await ログインする(page, "021"); });
-  await step(2, async () => { await n.ECTOPを開く(); });
-  await step(3, async () => { r = await n.下部のリンクを利用者と同じ押し方で押して移った先(n.ログインマイページ(), "ログイン/マイページ"); });
-  await expected(async () => {
-    note(会員識別子の注記("021"));
-    expect.soft(パス(r!.アドレス), "移った先の画面（マイページ画面）").toMatch(画面.マイページ);
+// 画面下部のナビを指で押す: 縮小表示（isMobile）だと押す座標がずれて届かないため、画面幅 390px・タッチありで縮小しないブラウザで押す
+test.describe("下部のナビを指で押す（縮小表示にしない）", () => {
+  test.use({ userAgent, viewport, deviceScaleFactor, isMobile: false, hasTouch: true });
+  caseTest("IT-F02-02-021", async ({ page, step, expected }) => {
+    const n = new SpNavPage(page);
+    スマホの注記();
+    let r: 移った先 | undefined;
+    await step(1, async () => { await ログインする(page, "021"); });
+    await step(2, async () => { await n.ECTOPを開く(); });
+    await step(3, async () => { r = await n.下部のリンクを利用者と同じ押し方で押して移った先(n.ログインマイページ(), "ログイン/マイページ"); });
+    await expected(async () => {
+      note(会員識別子の注記("021"));
+      expect.soft(パス(r!.アドレス), "移った先の画面（マイページ画面）").toMatch(画面.マイページ);
+    });
   });
 });
 
@@ -337,6 +349,7 @@ caseTest("IT-F02-02-063", async ({ page, notes, step, expected }) => {
   スマホの注記();
   let rec: ReturnType<SpNavPage["候補の要求を記録する"]> | undefined;
   let 値: string[] = [];
+  let 宛先: string[] = [];
   await step(1, async () => { await ログインする(page, "063"); });
   await step(2, async () => { await n.ECTOPを開く(); });
   await step(3, async () => { rec = n.候補の要求を記録する(); });
@@ -344,11 +357,13 @@ caseTest("IT-F02-02-063", async ({ page, notes, step, expected }) => {
     await n.商品検索に入れる("火");
     await expect.poll(() => rec!.要求.length, { message: "候補リストの取得先への要求が送られる", timeout: 15_000 }).toBeGreaterThan(0);
   });
-  await step(5, async () => { rec!.止める(); 値 = rec!.要求.map((u) => n.会員を識別する値(u)); });
+  await step(5, async () => { rec!.止める(); 宛先 = [...rec!.要求]; 値 = 宛先.map((u) => n.会員を識別する値(u)); });
   await expected(async () => {
     note("「開発者ツールの通信記録」は、ブラウザが送った要求を試験の基盤で記録して代えた");
     note(会員識別子の注記("063"));
     const id = notes.get("〔会員レコードID-F0202-063〕");
+    note(`記録した要求のアドレスと loginid の値: ${JSON.stringify(宛先)}`);
+    expect.soft(宛先.join("\n"), "記録した候補リストの取得先への要求のアドレス（loginid に値が付く）").toMatch(/unisuggest_api\?[^\n]*loginid=[^&\n]+/);
     expect.soft(値.length, "候補リストの取得先への要求の数").toBeGreaterThan(0);
     expect.soft(値.filter((v) => v === "").length, "会員を識別する値が無い要求の数").toBe(0);
     expect.soft(値.filter((v) => v === id || v === 会員["063"].メール).length, "会員を識別する値が、会員IDやメールアドレスそのまま（ハッシュ値でない）の要求の数").toBe(0);
@@ -360,16 +375,19 @@ caseTest("IT-F02-02-069", async ({ page, step, expected }) => {
   スマホの注記();
   let rec: ReturnType<SpNavPage["候補の要求を記録する"]> | undefined;
   let 値: string[] = [];
+  let 宛先: string[] = [];
   await step(1, async () => { await n.ECTOPを開く(); });
   await step(2, async () => { rec = n.候補の要求を記録する(); });
   await step(3, async () => {
     await n.商品検索に入れる("火");
     await expect.poll(() => rec!.要求.length, { message: "候補リストの取得先への要求が送られる", timeout: 15_000 }).toBeGreaterThan(0);
   });
-  await step(4, async () => { rec!.止める(); 値 = rec!.要求.map((u) => n.会員を識別する値(u)); });
+  await step(4, async () => { rec!.止める(); 宛先 = [...rec!.要求]; 値 = 宛先.map((u) => n.会員を識別する値(u)); });
   await expected(async () => {
     note("「開発者ツールの通信記録」は、ブラウザが送った要求を試験の基盤で記録して代えた");
     note(会員識別子の注記("069"));
+    note(`記録した要求のアドレス（loginid が無い）: ${JSON.stringify(宛先)}`);
+    expect.soft(宛先.join("\n"), "記録した候補リストの取得先への要求のアドレス（loginid に値が付かない）").not.toMatch(/loginid=[^&\n]/);
     expect.soft(値.length, "候補リストの取得先への要求の数（読めている）").toBeGreaterThan(0);
     expect.soft(値.filter((v) => v !== "").length, "会員を識別する値が付いた要求の数").toBe(0);
   });

@@ -49,7 +49,7 @@ caseTest("IT-F05-04-021", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     await expect.soft(page.locator("body.purchase_search"), "ネット買取商品一覧の画面へ遷移した").toHaveCount(1);
-    expect.soft(rows.map((x) => x.商品ID).sort(), "商品ID 〔商品ID-F0504-021A〕と〔商品ID-F0504-021B〕が表示された").toEqual([notes.get("〔商品ID-F0504-021A〕"), notes.get("〔商品ID-F0504-021B〕")].sort());
+    expect.soft(rows.map((x) => x.商品ID).sort(), `商品ID 〔商品ID-F0504-021A〕と〔商品ID-F0504-021B〕が表示された（画面では商品名で見える。商品ID と商品名の対応: ${rows.map((x) => `${x.商品ID}＝${x.商品名}`).join("、")}）`).toEqual([notes.get("〔商品ID-F0504-021A〕"), notes.get("〔商品ID-F0504-021B〕")].sort());
   });
 });
 

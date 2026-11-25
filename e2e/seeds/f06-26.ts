@@ -29,7 +29,7 @@ import { Browser } from "@playwright/test";
 import { SHARED_ENV } from "../config/env";
 import { registerRestore } from "../lib/shared_restore";
 import { 本会員を作る } from "./f06-member";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { 店名を読む } from "../lib/store_pick";
 import { グッズ商品を登録する } from "../pages/admin/f02_02_setup";
 import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";

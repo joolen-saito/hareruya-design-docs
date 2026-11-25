@@ -190,7 +190,7 @@ export class OtcListPage {
   /** 戻しリストPDFのデータ取得の要求を遮断する（開発者ツールでの要求のブロックと同じ） */
   async 戻しリストPDFの要求を遮断する(): Promise<void> {
     // 開いたポップアップを画像に残せるよう、遮断（失敗）を少し遅らせる。失敗した結果は同じ
-    await this.page.route(this.pdfRoute, async (r) => { await new Promise((res) => setTimeout(res, 3_000)); await r.abort().catch(() => undefined); });
+    await this.page.route(this.pdfRoute, async (r) => { await new Promise((res) => setTimeout(res, 5_000)); await r.abort().catch(() => undefined); });
   }
 
   /**

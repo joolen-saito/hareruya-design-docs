@@ -29,7 +29,8 @@ import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { resultCustomerId, searchCustomer } from "../pages/admin/f06_customer";
 import { blacklistRows, ensureBlacklist, ensureMemberAdmin, readRememberMe, readTempMember } from "../pages/admin/f06_masters";
-import { お届け先, お届け先を足す, スマレジIDを読む, 配送先の番号 } from "../pages/admin/f06_18_setup";
+import { お届け先, お届け先を足す, スマレジIDを読む, 配送先の行数 } from "../pages/admin/f06_18_setup";
+import { 既定の配送先ID } from "../db/f06_20_k";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { 職業の行を読む, 職業マスタを開く } from "../pages/admin/m11_05_master";
 import { 入力値 } from "../pages/front/f06_01_entry";
@@ -168,15 +169,20 @@ defineSeed("S-F06-18-JP", async (ctx) => {
     本人確認: "オンライン本人確認済み", 呼び名: ["〔会員レコードID-F0618-共有JP〕"], 読み替え: ["番号", "スマレジ", "更新日時", "確認済み"],
   });
   // 共有の開発環境では、フロントで登録した直後の会員の配送先が、会員登録/編集画面の一覧にすぐ出ないことがある。出ないときは間をおいて開き直す（最大で約1分）
-  const 配送先 = await 管理画面(ctx.browser, async (page) => {
-    let 番号 = await 配送先の番号(page, m.会員ID);
-    for (let i = 0; i < 6 && 番号.length === 0; i++) {
+  // 既定の配送先は、管理画面の一覧では編集リンクが付かない行（既定でない配送先だけにリンクが付く）。行数で1件を確かめ、番号はDBの参照（読むだけ）で控える
+  const 行数 = await 管理画面(ctx.browser, async (page) => {
+    let n = await 配送先の行数(page, m.会員ID);
+    for (let i = 0; i < 6 && n === 0; i++) {
       await page.waitForTimeout(10_000);
-      番号 = await 配送先の番号(page, m.会員ID);
+      n = await 配送先の行数(page, m.会員ID);
     }
-    return 番号;
+    return n;
   });
-  if (配送先.length !== 1) throw new Error(`S-F06-18-JP: 会員 ${m.メール} の配送先が ${配送先.length} 件（既定の配送先1件であること）`);
+  if (行数 !== 1) throw new Error(`S-F06-18-JP: 会員 ${m.メール} の配送先が ${行数} 件（既定の配送先1件であること）`);
+  if (!available) throw new Error("S-F06-18-JP: 既定の配送先のレコードIDは管理画面に出ず（既定の行には編集リンクが無い）、DBの参照で控えるが、この環境はDB確認の接続先が無い");
+  const 既定 = 既定の配送先ID(m.会員ID);
+  if (!既定) throw new Error(`S-F06-18-JP: 会員 ${m.メール} の既定の配送先をDBの参照で見つけられない`);
+  const 配送先 = [既定];
   ctx.notes.set("〔既定配送先レコードID-F0618-共有JP〕", 配送先[0]);
   // 選手情報レコードIDは管理画面に表示されない（シード表のとおり、DBの参照で控える）
   if (!available) throw new Error("S-F06-18-JP: 選手情報レコードIDは画面に表示されず、DBの参照で控える（シード表のとおり）が、この環境はDB確認の接続先が無い");

@@ -15,9 +15,9 @@ import { RUN_MARK, rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { 買取を整える } from "../db/m06_04_prep";
-import { 受注ID, 申込日時と更新日時を設定する } from "../db/m06_05";
+import { 受注ID, 査定IDを一意にする, 申込日時と更新日時を設定する } from "../db/m06_05";
 import { 事業者区分を設定する, 個別入力商品を数量で足す, 買取明細を数量で足す, 身分証を設定する } from "../db/m06_02";
 import { 支店URL } from "./m06-01";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
@@ -44,7 +44,8 @@ const 共通の注記 = [
 async function 買取群を作る(browser: Browser, 姓の元: string, 件数: number, 指定: (i: number) => 整え): Promise<string[]> {
   const 姓 = rc(姓の元);
   await 申込を行う(browser, 支店URL("A"), Array.from({ length: 件数 }, () => 申込者の(姓, rc(`${姓の元}太郎`), "カイトリシケン", "イチロウ")));
-  const ids = await 査定IDを読む(browser, 姓, 件数);
+  // 申込日時を過去へ動かすと、あとの申込に同じ査定IDが振られ、買取一覧で別々の買取が同じ査定IDで並ぶ。動かす前に、重ならない番号へ付け替える
+  const ids = (await 査定IDを読む(browser, 姓, 件数)).map((x) => 査定IDを一意にする(x));
   ids.forEach((id, i) => {
     const v = 指定(i);
     const 注文 = 受注ID(id);
@@ -59,6 +60,10 @@ async function 買取群を作る(browser: Browser, 姓の元: string, 件数: n
 }
 
 const NEEDS = { needs: ["S-M06-02-ADM"] };
+/** シード表が控えると定めている呼び名は set、定めていない呼び名（正本が固定の番号で書くもの）は、ケースが引くための setExtra で控える */
+function 控える(notes: { set(k: string, v: string): void; setExtra(k: string, v: string): void }, seed: { "状態・属性": string; 投入方法: string }, 呼び名: string, id: string): void {
+  if ((seed["状態・属性"] + seed.投入方法).includes(呼び名)) notes.set(呼び名, id); else notes.setExtra(呼び名, id);
+}
 type Build = Parameters<typeof defineSeed>[2];
 
 /** 1件の買取を作り、査定IDを〔査定ID-M0602-番号〕で控えるシード */
@@ -81,7 +86,7 @@ defineSeed("S-M06-02-CBNOTEXIST-020", NEEDS, 一件のシード("020", {}));
 // 012: 3件（申込の古い順に 001・002・003）
 defineSeed("S-M06-02-SELECTION-012", NEEDS, async ({ browser, notes, seed }) => {
   const ids = await 買取群を作る(browser, "M0602CASE012", 3, () => ({}));
-  ids.forEach((id, i) => notes.set(`〔査定ID-M0602-012-${i + 1}〕`, id));
+  ids.forEach((id, i) => 控える(notes, seed, `〔査定ID-M0602-012-${i + 1}〕`, id));
   for (const m of [...共通の注記, "3件の申込者姓は同じ（実行の印つき）。第2注文の国（アメリカ合衆国）は設定せず、申込のままにした（期待結果は国を確かめない）"]) reportSeedIssue(seed.シードID, m);
 });
 
@@ -89,21 +94,21 @@ defineSeed("S-M06-02-SELECTION-012", NEEDS, async ({ browser, notes, seed }) => 
 const 身分証7 = ["パスポート", "健康保険被保険者証", "外国人登録証明書", "住民基本台帳カード", "学生証、会社員証", "身体障害者手帳", "マイナンバーカード"];
 defineSeed("S-M06-02-IDTYPES-013", NEEDS, async ({ browser, notes, seed }) => {
   const ids = await 買取群を作る(browser, "M0602CASE013", 7, (i) => ({ 身分証: 身分証7[i] }));
-  ids.forEach((id, i) => notes.set(`〔査定ID-M0602-013-${i + 1}〕`, id));
+  ids.forEach((id, i) => 控える(notes, seed, `〔査定ID-M0602-013-${i + 1}〕`, id));
   for (const m of [...共通の注記, "身分証は身分証マスタの既存の行を名前で指した（マスタは変えない）。7件の申込者姓は同じ（実行の印つき）"]) reportSeedIssue(seed.シードID, m);
 });
 
 // 014: 事業者と事業者でない
 defineSeed("S-M06-02-BUSINESS-014", NEEDS, async ({ browser, notes, seed }) => {
   const ids = await 買取群を作る(browser, "M0602CASE014", 2, (i) => ({ 事業者: i === 0 }));
-  ids.forEach((id, i) => notes.set(`〔査定ID-M0602-014-${i + 1}〕`, id));
+  ids.forEach((id, i) => 控える(notes, seed, `〔査定ID-M0602-014-${i + 1}〕`, id));
   for (const m of [...共通の注記, "事業者の注文は、適格請求書発行事業者の区分だけを事業者にした（事業者番号の登録情報は足していない。事業者番号は期待結果で確かめない）"]) reportSeedIssue(seed.シードID, m);
 });
 
 // 018・019: 11件
 const 十一件のシード = (no: string): Build => async ({ browser, notes, seed }) => {
   const ids = await 買取群を作る(browser, `M0602CB${no}`, 11, () => ({}));
-  ids.forEach((id, i) => notes.set(`〔査定ID-M0602-${no}-${i + 1}〕`, id));
+  ids.forEach((id, i) => 控える(notes, seed, `〔査定ID-M0602-${no}-${i + 1}〕`, id));
   for (const m of [...共通の注記, "11件は申込の古い順に第1〜第11注文（IDが大きいほど新しい）。申込者姓は同じ（実行の印つき）で、ほかに部分一致する買取は無い"]) reportSeedIssue(seed.シードID, m);
 };
 defineSeed("S-M06-02-CBPAGEKEPT-018", NEEDS, 十一件のシード("018"));

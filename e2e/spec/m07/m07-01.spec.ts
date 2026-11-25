@@ -317,12 +317,12 @@ caseTest("IT-M07-01-081", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await l.注文者名を入れる("M0701-081-X"); await l.検索する(); });
   await step(4, async () => { await expect(l.結果の表の行().first(), "検索結果の行").toBeVisible({ timeout: 30_000 }); });
   await expected(async () => {
-    const rows = await l.行();
     for (const [x, 状況] of [["A", "注文"], ["B", "商品到着"], ["C", "査定中"], ["D", "査定中断"], ["E", "査定再開"], ["F", "MTGBuyer査定完了"]] as const) {
       // 正本の ● は設計書の注記の印（MTGBuyerで変更するステータス）で、表示名の一部ではない。印を除いた表示名で比べる
 
+      // 行ごとに、その行の買取状況の欄を確かめる（帯と赤枠がその行に付くように）
       const n = String(Number(notes.get(`〔買取番号-M0701-081${x}〕`)));
-      expect.soft(rows.find((r) => r.番号 === n)?.買取状況 ?? "（行が無い）", `買取番号〔買取番号-M0701-081${x}〕の買取状況`).toBe(状況);
+      await expect.soft(page.locator(`#result_list_main__item--${n} [id^="result_list_main__purchase_purchase_status--"]`), `買取番号〔買取番号-M0701-081${x}〕の買取状況は「${状況}」`).toHaveText(状況, { timeout: 10_000 });
     }
   });
 });

@@ -143,7 +143,8 @@ export class SpNavPage {
         await l.click({ timeout: T });
       } else if (重なりなら直接送る === "タップ") {
         try {
-          await l.click({ timeout: 10_000 });
+          await l.tap({ timeout: 10_000 }); // 要素を指でタップする（座標を自分で計算しない）
+          test.info().annotations.push({ type: "手順の注記", description: `「${何}」は、画面幅 390px・タッチありの（縮小表示にしない）ブラウザで、要素を指でタップして押した` });
         } catch (e) {
           if (!/intercepts pointer events/.test(String(e))) throw e;
           const 覆い = await l.evaluate((el) => {

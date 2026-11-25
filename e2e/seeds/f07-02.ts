@@ -70,6 +70,7 @@ function defineSearchSeed(seedId: string): void {
     const 残り呼び名 = 全呼び名.filter((l) => ![...控え.values()].includes(l));
     for (const e of events.filter((x) => !控え.has(x.英名))) { const l = 残り呼び名.shift(); if (l) 控え.set(e.英名, l); }
     if (残り呼び名.length) throw new Error(`${seedId}: 控える呼び名 ${残り呼び名.join("・")} に当てるイベントが無い`);
+    reportSeedIssue(seedId, "イベントの店舗は、店名でなく店舗ID 1（本店）で選んだ（シードの店名「Hareruya」は、開発環境では別の店名に変わっていた。2026-11-18）");
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       // 「イベントに表示」がチェックされたフォーマット（公開側の詳細検索に並ぶフォーマット）。検索結果に出るには、イベントのフォーマットがこれである必要がある
       await page.goto(`${BASE_URL}/ja/events/list`);
@@ -77,7 +78,7 @@ function defineSearchSeed(seedId: string): void {
       if (!フォーマット) throw new Error(`${seedId}: 「イベントに表示」がチェックされたフォーマットが1件も無い`);
       for (const [i, e] of events.entries()) {
         const v: EventInput = {
-          イベント名日: e.日名, イベント名英: e.英名, 店舗: "Hareruya", フォーマット: [フォーマット], ルール適用度: e.ルール ?? "初心者歓迎",
+          イベント名日: e.日名, イベント名英: e.英名, 店舗: "id:1", フォーマット: [フォーマット], ルール適用度: e.ルール ?? "初心者歓迎",
           公開状態: e.イベント公開 ?? "公開", 定員: "16", 参加費: e.参加費 ?? "0",
           ...(e.規模 ? { イベント規模: e.規模 } : {}), ...(e.賞品 ? { 賞品日: e.賞品 } : {}),
           ...(e.フリー.length ? { フリー入力エリア: [1, 2, 3].map((n) => { const f = e.フリー.find((x) => x.番号 === n); return f ? { 項目名日: f.項目名, 内容日: f.内容 } : undefined; }) as EventInput["フリー入力エリア"] } : {}),

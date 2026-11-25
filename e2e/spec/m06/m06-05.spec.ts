@@ -7,6 +7,7 @@
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { 選択肢を広げたままにする } from "../../lib/evidence_select";
 import { HistoryPage } from "../../pages/admin/m06_05_history";
 import { M0605_ALL, M0605_TOKYO, prepareRestore0, 大阪店の店名, 東京店の店名 } from "../../seeds/m06-05";
 
@@ -20,11 +21,14 @@ caseTest("IT-M06-05-001", async ({ page, step, expected }) => {
   let options: string[] = [];
   let selected = "";
   await step(2, async () => { options = await h.買取店舗の選択肢(); selected = await h.買取店舗の選択中(); });
+  // 期待結果の画像は、買取店舗の選択肢を広げたまま撮る（東京店・大阪店の読み替え先が選択肢に並ぶのを見せる）
+  const 戻す = await 選択肢を広げたままにする(h.買取店舗の選択());
   await expected(async () => {
     expect.soft(options, "買取店舗の選択肢（店舗マスタの東京店）").toContain(東京店の店名());
     expect.soft(options, "買取店舗の選択肢（店舗マスタの大阪店）").toContain(大阪店の店名());
     expect.soft(selected, "選択されている買取店舗（デフォルト検索表示店舗の東京店）").toBe(東京店の店名());
   });
+  await 戻す();
 });
 
 // 全店のメンバーは買取店舗が未選択

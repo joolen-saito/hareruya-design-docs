@@ -23,7 +23,7 @@ import { ブロック管理 } from "./m09_07_block";
 import { searchStockByCode } from "./m04_02_rc_stock";
 import { storeNameById } from "./m04_19_masters";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "./stock_edit";
-import { findTenantId } from "./tenant_k";
+import { findTenantId } from "./tenant";
 import { 店舗の実際を読む, 読み替えの文 } from "../../lib/store_pick";
 
 type Issue = (m: string) => void;

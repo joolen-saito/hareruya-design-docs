@@ -9,7 +9,7 @@ import { EventInput, registerEvent } from "./event";
 import { registerSchedule, ScheduleInput } from "./schedule";
 import { Account } from "../../lib/session";
 import { ensureMember } from "./member";
-import { findTenantId } from "./tenant_k";
+import { findTenantId } from "./tenant";
 import { 店名で使い回す店舗を探す, 店舗の実際を読む } from "../../lib/store_pick";
 
 /** 「他の店舗と重ならない」支店URL（半角英数字）。実行の印と通し番号から作る */

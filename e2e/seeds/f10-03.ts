@@ -33,6 +33,7 @@ import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { ページの先頭部へ試験用ブロックを置く } from "../pages/admin/f10_marker_layout";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { 言語IDの一覧, 規格を足す, 入庫して承認する } from "../pages/admin/f03_02_seed_ops";
@@ -47,6 +48,7 @@ import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { markedMail, 本会員を作る } from "./f06-member";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { 索引の束, 束の注記 } from "./unisearch_batch";
+import { カード商品を作る } from "./f03-02";
 
 const ENV_SEED = "S-F10-03-ENV";
 
@@ -214,6 +216,18 @@ defineGoodsSeed("S-F10-03-CART-LANGDUP-049", [
 defineGoodsSeed("S-F10-03-NOUPD-CART-051", [一つ("051")], 10);
 defineGoodsSeed("S-F10-03-NOUPD-PROD-052", [一つ("052")], 10);
 
+/**
+ * MARKER-046（2026-11-16）: 商品A（商品名F1003-046-A・本店公開・在庫10・日本語版NM・税込550円）と、買い物かご画面（ページ管理の URL が「cart」のページ）の
+ * PCのレイアウトの先頭部の最後に置く試験用ブロック（項目名 marker・値 F1003-046 の要素を1件積む）。共有のレイアウトなので、書き換える前の並びを控え、
+ * ケースの終わりに戻す（このシードを使うケースは1本だけで流す）。
+ */
+defineSeed("S-F10-03-MARKER-046", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [一つ("046", { コード: "F1003-046-A" })], 10);
+  await ページの先頭部へ試験用ブロックを置く(browser, {
+    ページのURL: "cart", ブロック名: rc("試験用ブロックF1003-046"), ファイル名: "f1003_046_marker_", 項目名: "marker", 値: "F1003-046", what: seed.シードID,
+  }, (m) => reportSeedIssue(seed.シードID, m));
+});
+
 // 商品詳細
 defineGoodsSeed("S-F10-03-DET-ID-011", [一つ("011")]);
 defineGoodsSeed("S-F10-03-DET-VALUE-012", [一つ("012", { 足す: [SP("012")] })]);
@@ -227,13 +241,52 @@ defineGoodsSeed("S-F10-03-DET-NOSPEC-017", [一つ("017", {
 defineGoodsSeed("S-F10-03-DET-EN-018", [一つ("018", { 足す: [EN_NM("018")] })]);
 defineGoodsSeed("S-F10-03-DET-SWSPECN-019", [一つ("019", { 足す: [SP("019")] })]);
 defineGoodsSeed("S-F10-03-DET-SWSPECV-020", [一つ("020", { 足す: [SP("020")] })]);
-defineGoodsSeed("S-F10-03-DET-SWLANGN-021", [一つ("021", { 足す: [EN_NM("021")] })]);
-defineGoodsSeed("S-F10-03-DET-SWLANGV-022", [一つ("022", { 足す: [EN_NM("022")] })]);
+/**
+ * 言語の切替（DET-SWLANGN-021・DET-SWLANGV-022）: 商品詳細の言語のボタン（言語タブ）は、カードの商品にだけ出る作り（アプリの商品詳細のテンプレート）。
+ * シード表の投入方法はグッズ商品CSV登録だが、グッズ商品の画面には言語のボタンが無く、手順2「画面上で商品の表示言語を英語へ切り替える」を行えない。
+ * 日本語版NM（500円）と英語版NM（700円）を持つ商品という事前準備の内容は変えず、カードの商品（カード登録→カード商品CSV登録）で作る読み替えをした。
+ */
+function 言語切替のカード商品(seedId: string, n: string): void {
+  defineSeed(seedId, async ({ browser, notes }) => {
+    const p = await カード商品を作る(browser, seedId, {
+      name: `F1003-${n}`,
+      読み替え: [`シード作成時の問題: 商品詳細の言語のボタンはカードの商品にだけ出るので、シード表のグッズ商品CSV登録の代わりに、カードの商品（カード登録→カード商品CSV登録）で作った。日本語版NM（500円）・英語版NM（700円）の規格は事前準備のとおり`],
+      csv: { 言語: "JP", 支店: "公開", 価格: "200", 正本の価格: "500", 買取: "10" },
+      規格: { NM: { 基準価格: "500", 販売価格: "500", 買取価格: "10" } }, 残す: ["NM"],
+      足す: [{ 言語: "EN", 状態: "NM", 商品コード: rc(`F1003-${n}-EN`), 基準価格: "700", 買取価格: "10" }],
+    });
+    notes.set(`〔商品ID-F1003-${n}〕`, p.productId);
+  });
+}
+言語切替のカード商品("S-F10-03-DET-SWLANGN-021", "021");
+言語切替のカード商品("S-F10-03-DET-SWLANGV-022", "022");
 defineGoodsSeed("S-F10-03-DET-PRIVATE-023", [一つ("023", { 公開: "非公開" })]);
 defineGoodsSeed("S-F10-03-STRUCT-DETNEST-035", [一つ("035")]);
 defineGoodsSeed("S-F10-03-STRUCT-DETID-036", [一つ("036")]);
 defineGoodsSeed("S-F10-03-STRUCT-DETVAL-037", [一つ("037")]);
-defineGoodsSeed("S-F10-03-DET-SWSPECID-050", [一つ("050", { 足す: [SP("050")] })]);
+/**
+ * 商品規格の切替（DET-SWSPECID-050）: 商品詳細の状態の欄の切替リンクは、カードの商品にだけ出る作り（アプリの商品詳細のテンプレート）。
+ * シード表の投入方法はグッズ商品CSV登録だが、グッズ商品の画面には切替リンクが無く、手順2「画面上で商品規格をNMからSPへ切り替える」を行えない。
+ * 日本語版NM（500円）とSPの規格を持つ商品という事前準備の内容は変えず、カードの商品（カード登録→カード商品CSV登録）で作る読み替えをした。
+ */
+defineSeed("S-F10-03-DET-SWSPECID-050", async ({ browser, notes }) => {
+  const seedId = "S-F10-03-DET-SWSPECID-050";
+  const p = await カード商品を作る(browser, seedId, {
+    name: "F1003-050",
+    読み替え: [
+      "シード作成時の問題: 商品詳細の状態の欄の切替リンクはカードの商品にだけ出るので、シード表のグッズ商品CSV登録の代わりに、カードの商品（カード登録→カード商品CSV登録）で作った。日本語版NM（500円）とSPの規格を持つ",
+      "SPの規格の販売価格は、正本の400円でなく200円にした（300円以上のNM以外の規格はスマレジ連携の対象になり外部へ送られるため）。このケースは商品IDだけを見るので価格は結果に関わらない",
+    ],
+    csv: { 言語: "JP", 支店: "公開", 価格: "200", 正本の価格: "500", 買取: "10" },
+    規格: { NM: { 基準価格: "500", 販売価格: "500", 買取価格: "10" } }, 残す: ["NM"],
+    足す: [{ 言語: "JP", 状態: "SP", 商品コード: rc("F1003-050-SP"), 基準価格: "200", 買取価格: "10" }],
+  });
+  notes.set("〔商品ID-F1003-050〕", p.productId);
+  const sp = p.classes.filter((c) => c.商品コード === rc("F1003-050-SP"));
+  if (sp.length !== 1) throw new Error(`${seedId}: SPの商品規格が ${sp.length} 件（1件のはず）`);
+  商品IDの表.set(key(seedId, "A"), p.productId);
+  規格IDの表.set(`${key(seedId, "A")}/JP-SP`, sp[0].商品規格ID);
+});
 // 044: カード以外の商品（雑貨＝グッズ）。シード表の控える呼び名は〔商品ID-F1003-044〕、商品名は F1003-044-X
 defineGoodsSeed("S-F10-03-DETSAME-OTHER-044", [一つ("044", { コード: "F1003-044-X", 控え: "〔商品ID-F1003-044〕" })], 10);
 

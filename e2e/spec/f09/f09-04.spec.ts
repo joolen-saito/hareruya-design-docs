@@ -9,8 +9,9 @@
  * カード画像の選び方（026〜031・047・048・055〜060）のシードは、カード詳細の決め打ちの番号の代わりに、未使用の番号を同じ大小の順で
  * 振る（PM の決定 2026-11-10。判定は条件付き）。画像は件の画像の参照先の最後のファイル名で比べる。
  *
- * 書いていないケースと理由:
- * 040〜044（DBでデッキ・カード詳細・フォーマットの設定を書き換える手順と、3601秒・601秒待つ手順）、045（フォーマット名(英)をDBへ直接設定する準備）。
+ * 041 は3601秒以上待つので、実行の制限時間を100分に延ばして書いた（M15-05 の 141〜143 と同じ）。
+ * 040〜045（キャッシュの保持・画像の保持と期限切れ・同名商品検索）は 2026-11-16 に書いた。手順の「DBで足す・書き換える」は、E2E が画面で作った行（実行の印つき）だけに
+ * db_write で行う（db/f09_04_w.ts）。044 は 601 秒以上待つので 10 分余りかかる。
  */
 import { Page, test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
@@ -19,6 +20,7 @@ import { DeckSearchModal } from "../../pages/front/f09_01_deck_top";
 import { MetagamePage, 選ばれている選択肢 } from "../../pages/front/f09_03_metagame";
 import { UsageRankingPage, メタゲーム一覧を開く, トップを開く, 言語を切り替える, 表示言語, 区分, 言語, ランキングの件 } from "../../pages/front/f09_04_usage_ranking";
 import { フォーマットのデッキとカードの全項目 } from "../../db/f09_04";
+import { カード詳細と画像を足す, フォーマットの基本土地を含める, 大会デッキを足す } from "../../db/f09_04_w";
 import { N } from "../../seeds/f09-04";
 import "../../seeds/f09-04";
 
@@ -501,5 +503,131 @@ caseTest("IT-F09-04-038", async ({ page, notes, step, expected }) => {
     const p = かご as Page | null;
     expect.soft(p ? new URL(p.url()).pathname : "", "開いた画面（買い物かご）").toMatch(/\/cart\/?$/);
     if (p) await expect.soft(p.getByText(N("038", "商品"), { exact: false }).first(), "買い物かごに商品 F0904-038-商品 が入っている").toBeVisible();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// キャッシュの保持（040・042）、画像の保持と期限切れ（043・044）、同名商品検索（045）
+// ---------------------------------------------------------------------------
+
+const 画像の名前 = (ケース: string, i: string) => `F0904-${ケース}-IMG-${i}.jpg`;
+const DB書き込みの注記 = "手順のDBの書き足し・書き換えは、E2E が画面で作った行（実行の印つきのデッキ・フォーマット・カード）を写した行・設定にだけ db_write で行った";
+
+caseTest("IT-F09-04-040", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔フォーマットID-F0904-040〕");
+  let r!: UsageRankingPage;
+  let 件: ランキングの件[] = [];
+  let 表示した時刻 = 0;
+  let 開き直した時刻 = 0;
+  await step(1, async () => { r = await 開く(page, id); });
+  await step(2, async () => { await r.切替を押す("スペル"); await r.件を読む("スペル"); 表示した時刻 = Date.now(); });
+  await step(3, async () => { 大会デッキを足す("F09-04-040 手順3", { フォーマットID: id, 元のデッキ名: N("040", "デッキ1"), 新しいデッキ名: N("040", "デッキ2"), 採用: [{ カード名: N("040", "カードA"), 枚数: 3 }] }); });
+  await step(4, async () => { r = await 開く(page, id); 開き直した時刻 = Date.now(); await r.切替を押す("スペル"); 件 = await r.件を読む("スペル"); });
+  note(`${DB書き込みの注記}。手順2のランキングを表示してから手順4の開き直しまで ${Math.round((開き直した時刻 - 表示した時刻) / 1000)} 秒（10分以内）`);
+  await expected(async () => {
+    expect.soft(件[0]?.名前, `スペルのランキングの1位のカード（${前印("040", "カードA")}）`).toBe(N("040", "カードA"));
+    expect.soft(件[0]?.枚数の文, "スペルのランキングの1位の枚数（4枚のまま）").toBe("4枚");
+  });
+});
+
+caseTest("IT-F09-04-041", async ({ page, notes, step, expected }) => {
+  // 手順4は、手順2でスペルのランキングが表示された後から3601秒以上待つ（M15-05 の 141〜143 と同じく、制限時間を100分に延ばす）
+  test.setTimeout(100 * 60_000);
+  const id = notes.get("〔フォーマットID-F0904-041〕");
+  let r!: UsageRankingPage;
+  let 件: ランキングの件[] = [];
+  let 表示した時刻 = 0;
+  let 待った秒 = 0;
+  await step(1, async () => { r = await 開く(page, id); });
+  await step(2, async () => { await r.切替を押す("スペル"); await r.件を読む("スペル"); 表示した時刻 = Date.now(); });
+  await step(3, async () => { 大会デッキを足す("F09-04-041 手順3", { フォーマットID: id, 元のデッキ名: N("041", "デッキ1"), 新しいデッキ名: N("041", "デッキ2"), 採用: [{ カード名: N("041", "カードA"), 枚数: 3 }] }); });
+  await step(4, async () => {
+    const rest = 表示した時刻 + 3601_000 - Date.now();
+    待った秒 = Math.max(0, Math.ceil(rest / 1000));
+    if (rest > 0) await page.waitForTimeout(rest);
+  });
+  await step(5, async () => { r = await 開く(page, id); await r.切替を押す("スペル"); 件 = await r.件を読む("スペル"); });
+  note(`${DB書き込みの注記}。手順2のスペルのランキングを表示した時刻から3601秒が過ぎるまで、手順3のあとさらに ${待った秒} 秒待った`);
+  await expected(async () => {
+    expect.soft(件[0]?.名前, `スペルのランキングの1位のカード（${前印("041", "カードA")}）`).toBe(N("041", "カードA"));
+    expect.soft(件[0]?.枚数の文, "スペルのランキングの1位の枚数（4枚から7枚）").toBe("7枚");
+  });
+});
+
+caseTest("IT-F09-04-042", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔フォーマットID-F0904-042〕");
+  let r!: UsageRankingPage;
+  let 件: ランキングの件[] = [];
+  await step(1, async () => { r = await 開く(page, id); });
+  await step(2, async () => { await r.切替を押す("土地"); await r.件を読む("土地"); });
+  await step(3, async () => { フォーマットの基本土地を含める("F09-04-042 手順3", id, N("042", "フォーマット"), true); });
+  await step(4, async () => { r = await 開く(page, id); await r.切替を押す("土地"); 件 = await r.件を読む("土地"); });
+  note(DB書き込みの注記);
+  await expected(async () => {
+    for (const [実際, 文, 値] of 並びの比べ("土地", "042", [["カードBL", 8], ["カードNL", 5]], 件)) expect.soft(実際, 文).toEqual(値);
+  });
+});
+
+/** 043・044: カードXの件の画像のファイル名を、キャッシュの時間の前後で読む */
+async function 画像のファイル名(r: UsageRankingPage, ケース: string): Promise<string> {
+  const x = (await r.件を読む("スペル")).filter((v) => v.名前 === N(ケース, "カードX"));
+  return x[0]?.画像のファイル名 ?? "";
+}
+async function 画像を足す(ケース: string): Promise<string> {
+  return カード詳細と画像を足す(`F09-04-${ケース} 手順4`, { カード名: N(ケース, "カードX"), カードセット名: N(ケース, "SET-2"), 画像のファイル名: 画像の名前(ケース, "2") });
+}
+
+caseTest("IT-F09-04-043", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔フォーマットID-F0904-043〕");
+  let r!: UsageRankingPage;
+  let 前 = "", 後 = "";
+  await step(1, async () => { r = await 開く(page, id); });
+  await step(2, async () => { await r.切替を押す("スペル"); });
+  await step(3, async () => { 前 = await 画像のファイル名(r, "043"); });
+  await step(4, async () => { await 画像を足す("043"); });
+  await step(5, async () => { r = await 開く(page, id); await r.切替を押す("スペル"); });
+  await step(6, async () => { 後 = await 画像のファイル名(r, "043"); });
+  note(`${DB書き込みの注記}。シードのカード詳細IDは、決め打ちの番号の代わりに未使用の番号を振ったもの。手順3で控えた画像 ${前}`);
+  await expected(async () => {
+    expect.soft(前, "手順3で控えた画像のファイル名").toBe(画像の名前("043", "1"));
+    expect.soft(後, `${前印("043", "カードX")} の件の画像（5分以内に開き直したので変わらない）`).toBe(画像の名前("043", "1"));
+  });
+});
+
+caseTest("IT-F09-04-044", async ({ page, notes, step, expected }) => {
+  test.setTimeout(1_200_000);
+  const id = notes.get("〔フォーマットID-F0904-044〕");
+  let r!: UsageRankingPage;
+  let 前 = "", 後 = "";
+  let 表示した時刻 = 0;
+  await step(1, async () => { r = await 開く(page, id); });
+  await step(2, async () => { await r.切替を押す("スペル"); 前 = await 画像のファイル名(r, "044"); 表示した時刻 = Date.now(); });
+  await step(3, async () => { await 画像を足す("044"); });
+  await step(4, async () => {
+    // 手順2で表示した後から 601 秒以上 3600 秒未満待つ（画像の選択結果のキャッシュは 600 秒）
+    const 待つ = 表示した時刻 + 610_000 - Date.now();
+    if (待つ > 0) await page.waitForTimeout(待つ);
+  });
+  await step(5, async () => { r = await 開く(page, id); await r.切替を押す("スペル"); });
+  await step(6, async () => { 後 = await 画像のファイル名(r, "044"); });
+  note(`${DB書き込みの注記}。手順2の表示から手順5の開き直しまで ${Math.round((Date.now() - 表示した時刻) / 1000)} 秒待った（601秒以上3600秒未満）。待つので10分余りかかる。手順2のときの画像 ${前}`);
+  await expected(async () => {
+    expect.soft(前, "手順2のときの画像のファイル名（IMG-1）").toBe(画像の名前("044", "1"));
+    expect.soft(後, `${前印("044", "カードX")} の件の画像（IMG-1 から IMG-2 に変わる）`).toBe(画像の名前("044", "2"));
+  });
+});
+
+caseTest("IT-F09-04-045", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔フォーマットID-F0904-045〕");
+  let r!: UsageRankingPage;
+  await step(1, async () => { r = await 開く(page, id); });
+  await step(2, async () => { await r.切替を押す("スペル"); });
+  await step(3, async () => { note("「件に操作して」は、画面幅の広い表示で件のカード画像にマウスを乗せること（乗せると商品ポップアップが出る作り）として行った"); await r.ポップアップを開く("スペル", N("045", "カードA")); });
+  await step(4, async () => { await r.同名商品検索を押す(); });
+  note("シード表のフォーマット名(英)「F0904-045-フォーマット」は日本語を含む英語名なので、ほかのケースと同じ英語名（FORMAT に実行の印）で作った。ケースはフォーマット名(英)を確かめない");
+  await expected(async () => {
+    const u = new URL(page.url());
+    expect.soft(u.pathname, `同名商品の検索結果の画面（アドレス: ${page.url()}）`).toMatch(/\/products\/search\/?$/);
+    expect.soft(u.searchParams.get("product") ?? "", "検索のキーワードがカード名").toBe(N("045", "カードA"));
   });
 });

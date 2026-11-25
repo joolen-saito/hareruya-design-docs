@@ -40,6 +40,11 @@ import { expectSaved } from "../pages/admin/common";
 import { 商品規格一覧を読む } from "../pages/admin/f05_04_products";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { productIdsByCode, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
+import { 規格の購入上限を設定する } from "../pages/admin/f05_06_buy";
+import { ShopBasicPage } from "../pages/admin/m10_01_shop";
+import { registerRestore } from "../lib/shared_restore";
+import { PurchaseFlowPage, 通常申込入力値 } from "../pages/front/f05_06_purchase";
+import { 買取価格を空にする } from "../db/f05_06_x";
 
 // ---- 管理者 ----
 
@@ -95,12 +100,14 @@ async function 商品を作る(
   if (d.英語) { 規格["EN-NM"] = { 買取: d.英語.NM }; 規格["EN-SP"] = { 買取: d.英語.SP }; 規格["EN-MP"] = { 買取: d.英語.MP }; }
   const made = await カード商品を作る(browser, seedId, notes, { 名英: d.カード名英 }, {
     名: d.名, 言語: d.英語 ? ["JP", "EN"] : ["JP"], 買取: d.買取.NM, 規格, 残す状態: 残す,
+    // 販売価格は規格のどの買取価格より低くできない（英語 NM 900 を入れる商品で、販売価格100のままだと「販売価格は買取価格「900」以上」で保存できなかった）
+    販売価格: Math.max(d.買取.NM, d.買取.SP ?? 0, d.買取.MP ?? 0, d.英語?.NM ?? 0, d.英語?.SP ?? 0, d.英語?.MP ?? 0),
   }, false);
   const nm = made.規格["JP-NM"];
   if (!nm) throw new Error(`${seedId}: 商品 ${d.名} の日本語・NMの規格が無い`);
   const p = { 商品ID: made.商品ID, 規格ID: nm, 商品コード: rc(d.コード), 商品名: rc(d.名) };
   products.set(d.キー, p);
-  reportSeedIssue(seedId, `シード作成時の問題（読み替え）: 商品「${d.名}」（商品コード ${d.コード}）は、カード登録・カード商品CSV登録・規格の買取価格で作った（グッズ商品CSV登録は商品カテゴリの不具合で使わない）。販売価格・基準価格は買取価格（NM）と同じ。商品コード・商品名には実行の印を付けた`);
+  reportSeedIssue(seedId, `シード作成時の問題（読み替え）: 商品「${d.名}」（商品コード ${d.コード}）は、カード登録・カード商品CSV登録・規格の買取価格で作った（グッズ商品CSV登録は商品カテゴリの不具合で使わない）。販売価格・基準価格は、規格の買取価格のうちいちばん高い値以上でないと保存できないので、その最高の買取価格にした（英語の規格がない商品は買取価格（NM）と同じ）。商品コード・商品名には実行の印を付けた`);
   return p;
 }
 
@@ -115,7 +122,7 @@ defineSeed("S-F05-06-PD-PRODUCT", async ({ browser, notes, seed }) => {
 defineSeed("S-F05-06-DP-QTY-PRODUCT", async ({ browser, notes, seed }) => {
   await 商品を作る(browser, seed.シードID, notes, { キー: "DPQ-A", カード名英: "F0506-DPQ-A Card", 名: "F0506-DPQ-A", コード: "F0506-DPQ-A", 買取: { NM: 100 } });
   await 商品を作る(browser, seed.シードID, notes, { キー: "DPQ-B", カード名英: "F0506-DPQ-B Card", 名: "F0506-DPQ-B", コード: "F0506-DPQ-B", 買取: { NM: 200 } });
-  reportSeedIssue(seed.シードID, "シード作成時の問題（読み替え）: 正本は購入上限5をDBで設定すると定めるが、購入上限を設定していない（購入上限は買取価格の合計を見るケースの結果に関わらない）");
+  await 購入上限を5にする(browser, seed.シードID, ["DPQ-A", "DPQ-B"]);
 });
 
 // ---- 会員 ----
@@ -155,6 +162,9 @@ const 会員の定義: 会員定義[] = [
   { seed: "S-F05-06-CARTLOST-068", 前半: "buyer-f0506-068", パスワード: "F0506Member068Pwd9!", ...結合, 住所3: "ITビル506" },
   { seed: "S-F05-06-PD-MEMBER-073", 前半: "it-f0506-pd-002", パスワード: "Member003Pwd9F0506pd!", 姓: "履歴丁", 名: "買取", セイ: "レキシテイ", メイ: "カイトリ", 郵便番号: "160-0023", 住所3: "履歴ビル004", 電話: "03-1234-5678" },
   { seed: "S-F05-06-DP-MEMBER-076", 前半: "dpf0506-076", パスワード: "Passw0rd-F0506076", ...結合, 郵便番号: "076-0506", 住所3: "ITビル076", 電話: "03-0506-0076" },
+  // 2026-11-16 追加: シード表の状態・属性の書き方が「項目=値」でないもの（パスワードが無い・「職業・生年月日とも未登録」）
+  { seed: "S-F05-06-PD-MEMBER-072", 前半: "it-f0506-pd-001", パスワード: "Member001Pwd9F0506pd!", 姓: "反映丙", 名: "買取", セイ: "ハンエイヘイ", メイ: "カイトリ", 郵便番号: "160-0023", 住所3: "履歴ビル003", 電話: "03-1234-5678", 職業なし: true, 生年月日なし: true },
+  { seed: "S-F05-06-DP-MEMBER-084", 前半: "dpf0506-084", パスワード: "Passw0rd-F0506084", ...結合, 郵便番号: "084-0506", 住所3: "ITビル084", 電話: "03-0506-0084", 職業なし: true, 生年月日なし: true },
 ];
 
 /** 会員を登録し、本会員にして、管理画面の会員一覧から会員IDを読む */
@@ -208,7 +218,7 @@ function defineMemberSeed(seedId: string): void {
     const made = await 会員を作る(browser, m);
     members.set(m.seed, made);
     for (const l of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
-      if (/^〔会員ID-F0506-\d+〕$/.test(l)) notes.set(l, made.会員ID);
+      if (/^〔会員ID-F0506-(CB)?\d+〕$/.test(l)) notes.set(l, made.会員ID);
     }
     reportSeedIssue(seed.シードID, `シード作成時の問題（読み替え）: 会員のメールアドレスは実行の印を付けた ${made.メール}。ログインと買取カートへの商品の追加は、ケースの事前準備（試験用ブラウザごと）で行う`);
   });
@@ -344,3 +354,98 @@ for (const id of [
   // 2026-11-13 追加（077 メモ・083 完了後の再申込）
   "S-F05-06-DP-MEMBER-077", "S-F05-06-DP-MEMBER-083",
 ]) defineMemberSeed(id);
+
+
+// =====================================================================================================
+// 2026-11-16 追加（見送っていたケース 003・006・008・010・071・072・074・075・084〜087 のシード）
+// =====================================================================================================
+
+/** 商品規格登録編集で、作った商品（キー）の規格の購入上限を5にする（シード表は DB で設定するとするが、画面の欄がある） */
+async function 購入上限を5にする(browser: Browser, seedId: string, キー: string[]): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    for (const k of キー) { const p = f0506商品(k); await 規格の購入上限を設定する(page, p.商品ID, p.規格ID, "5", `${seedId}: ${p.商品名}`); }
+  });
+  reportSeedIssue(seedId, `購入上限5は、DB でなく管理画面の商品規格登録編集の「購入上限」で入れた（${キー.map((k) => f0506商品(k).商品名).join("・")}）`);
+}
+
+defineSeed("S-F05-06-CART-QUANTITY", async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const defs: [string, number][] = [["Q-A-005", 100], ["Q-B-005", 200], ["Q-A-006", 100], ["Q-B-006", 200], ["Q-A-007", 100], ["Q-B-007", 200]];
+  for (const [k, 価格] of defs) await 商品を作る(browser, id, notes, { キー: k, カード名英: `F0506-${k} Card`, 名: `F0506-${k}`, コード: `F0506-${k}`, 買取: { NM: 価格 } });
+  await 購入上限を5にする(browser, id, defs.map(([k]) => k));
+  reportSeedIssue(id, "シード表の商品ID（50611005 など）は、画面で作った商品の商品IDに読み替えた。商品名は商品コードと同じ（シード表は商品名を定めない）");
+});
+
+defineSeed("S-F05-06-CART-NOPRICE", async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const a = await グッズ商品を作る(browser, id, { キー: "PRICED", コード: "F0506-PRICED", 名: "F0506-PRICED 価格あり商品", 名英: "F0506-PRICED Item", 買取: 100 });
+  const b = await グッズ商品を作る(browser, id, { キー: "NOPRICE", コード: "F0506-NOPRICE", 名: "F0506-NOPRICE 価格欠落商品", 名英: "F0506-NOPRICE Item", 買取: 100 });
+  買取価格を空にする(id, b.規格ID, b.商品コード);
+  notes.set("〔商品ID-F0506-共有G〕", a.商品ID);
+  notes.set("〔商品ID-F0506-共有H〕", b.商品ID);
+  reportSeedIssue(id, `F0506-NOPRICE は買取価格100で作り、そのあと DB で E2E が作った規格（ID ${b.規格ID}）の買取価格だけを空にした（シード表のとおり）`);
+});
+
+for (const n of ["085", "086", "087"]) {
+  defineSeed(`S-F05-06-CBPROD-${n}`, async ({ browser, notes, seed }) => {
+    await 商品を作る(browser, seed.シードID, notes, { キー: `CB${n}`, カード名英: `F0506-CB${n}-A Card`, 名: `組合せ申込カード${n}`, コード: `F0506-CB${n}-A`, 買取: { NM: 600 } });
+    reportSeedIssue(seed.シードID, `部門「組合せ申込部門${n}」は作っていない（ケースが部門を見ないので、規格の部門は設定しない）。販売価格・基準価格は買取価格と同じ600`);
+  });
+}
+
+// ---- 会員（シード表の状態・属性から読む） ----
+for (const id of [
+  "S-F05-06-REMEMBER-003", "S-F05-06-MEMBER-006", "S-F05-06-MEMBER-008", "S-F05-06-LOGINLOST-071", "S-F05-06-PD-MEMBER-072",
+  "S-F05-06-DP-MEMBER-074", "S-F05-06-DP-MEMBER-075", "S-F05-06-DP-MEMBER-084", "S-F05-06-CBMEM-085", "S-F05-06-CBMEM-086", "S-F05-06-CBMEM-087",
+]) defineMemberSeed(id);
+
+/** 010: 会員を作り、口座と登録番号を変えて買取を2回申込む（シード表の DB の口座2件・過去の買取2件を、画面の申込で作る） */
+export const F0506_010の口座 = {
+  旧: { 銀行名: "旧銀行", 支店名: "旧支店", 口座種別: "普通" as const, 口座番号: "1111111", 口座名義: "キュウメイギ", 登録番号: "T0000000000001" },
+  新: { 銀行名: "新銀行", 支店名: "新支店", 口座種別: "貯蓄" as const, 口座番号: "2222222", 口座名義: "シンメイギ", 登録番号: "T5060000000001" },
+};
+defineSeed("S-F05-06-MEMBER-010", { needs: ["S-F05-06-CART-BASE"] }, async ({ browser, seed }) => {
+  const id = seed.シードID;
+  const m = シード表の会員(seed);
+  const made = await 会員を作る(browser, m);
+  members.set(m.seed, made);
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(context);
+    const flow = new PurchaseFlowPage(await context.newPage());
+    await flow.会員ログインする(made.メール, made.パスワード);
+    const a = f0506商品("A");
+    for (const 口座 of [F0506_010の口座.旧, F0506_010の口座.新]) {
+      await flow.カートへ追加する(a.商品ID, a.規格ID, 1);
+      await flow.カートを開く();
+      await flow.買取手続きへを押す();
+      await expect(flow.記入画面の印, `${id}: 買取依頼内容の記入画面`).toBeVisible();
+      await flow.入力する({ ...通常申込入力値, ...口座, 適格請求書発行事業者: true });
+      await flow.申込みを押す();
+      await flow.モーダルの申込みを押す();
+      if (flow.パス !== "/purchase/complete") throw new Error(`${id}: 口座 ${口座.銀行名} の買取の申込が完了しない（${flow.パス}）`);
+    }
+  } finally { await context.close(); }
+  reportSeedIssue(id, `シード表の会員ID 50606010・口座ID・受注ID・適格情報IDの固定値は、画面で作った会員（${made.メール}）と、画面の申込で作った口座・買取・登録番号に読み替えた。`
+    + "買取は商品A（S-F05-06-CART-BASE）を1個で2回申込み、1回目を旧口座（旧銀行・旧支店・普通・1111111・キュウメイギ）と登録番号 T0000000000001、2回目を新口座（新銀行・新支店・貯蓄・2222222・シンメイギ）と T5060000000001 にした（2回目が新しい）。"
+    + "口座の更新日時（2026-01-01・01-02）は書いていない（申込の順で新しさが決まる）");
+});
+
+/** 003: 本店のショップ設定の「自動ログイン機能」を有効にする（≪共有の設定≫。全項目を控えて、ケースの終わりに戻す） */
+defineSeed("S-F05-06-AUTOLOGIN", async ({ browser, seed }) => {
+  const id = seed.シードID;
+  const 元 = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); const p = new ShopBasicPage(page); await p.open(); return { 全部: await p.全部読む(), 有効: await p.有効か("自動ログイン") }; });
+  if (元.有効) { reportSeedIssue(id, "本店のショップ設定の自動ログイン機能は、はじめから有効だった（書き換えていない）"); return; }
+  registerRestore(`本店のショップ設定（${id}・自動ログイン機能）`, 元.全部,
+    async () => { await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await new ShopBasicPage(page).控えへ戻して保存する(元.全部, "本店のショップ設定を元の値へ戻す"); }); },
+    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => { const p = new ShopBasicPage(page); await p.open(); const 今 = await p.全部読む(); return Object.keys(元.全部).every((k) => 元.全部[k] === 今[k]); }));
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const p = new ShopBasicPage(page);
+    await p.入れて保存する(`${id} 自動ログイン機能を有効にする`, async () => { await p.トグルを("自動ログイン", true); });
+    await p.open();
+    if (!(await p.有効か("自動ログイン"))) throw new Error(`${id}: 保存したあとも自動ログイン機能が有効にならない`);
+  });
+  reportSeedIssue(id, "本店のショップ設定の全項目を控えてから自動ログイン機能を有効にした（ケースの終わりに控えた値へ戻して確かめる）");
+});

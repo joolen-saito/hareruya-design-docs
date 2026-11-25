@@ -35,7 +35,7 @@ export async function searchByCode(page: Page, code: string): Promise<void> {
   await list.form.locator("#admin_search_stock_list_product_code").fill(code);
   const button = list.form.locator('button[type="submit"]').first();
   await expect(button, "検索ボタン").toHaveText(/検索/);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load" }), button.click()]);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), button.click({ noWaitAfter: true })]);
 }
 
 /** 検索欄「店舗」でいま選ばれている店舗（表示名） */

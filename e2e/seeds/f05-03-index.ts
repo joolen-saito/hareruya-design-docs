@@ -62,6 +62,7 @@ export const F0503作った = {
 const 上限 = { 作る分: 60 * 60_000, 続けて落ちたら: 3, 送る分: 20 * 60_000, 反映の分: 15 * 60_000 };
 export const F0503索引 = new 索引のまとめ("F05-03 ネット買取商品一覧", 上限.作る分 + 上限.送る分 + 上限.反映の分 + 10 * 60_000, {
   名: "f05-03",
+  絞る機能: "F05-03", // tools/pw_run.sh で流す回は、その回のケースが使うシードの分だけ作る（全部作ると約1時間）
   書き出す: () => ({ 印, 商品: [...F0503作った.商品], カテゴリ: [...F0503作った.カテゴリ] }),
   読み込む: (x) => {
     const v = x as { 印: string; 商品: [string, 作った索引用商品][]; カテゴリ: [string, string][] };
@@ -72,7 +73,7 @@ export const F0503索引 = new 索引のまとめ("F05-03 ネット買取商品�
 }, 上限);
 export function f0503商品(正本のコード: string): 作った索引用商品 {
   const p = F0503作った.商品.get(正本のコード);
-  if (!p) throw new Error(`商品 ${正本のコード} はまだ作っていない`);
+  if (!p) throw new Error(`商品 ${正本のコード} はまだ作っていない（tools/pw_run.sh の回は、その回のケースの使用シードの分だけ作る。ケースの使用シードに無いシードの商品なら、使用シードの漏れ。E2E_INDEX_BATCH_ALL=1 で全部作る）`);
   return p;
 }
 
@@ -95,7 +96,8 @@ async function タグを作る(c: C, 名: string, 説明: string, what: string):
     const tag = new TagPage(page);
     await tag.openNew();
     await tag.openOtherSettings();
-    await tag.fill({ 名称日: rc(名), 名称英: rc(名), 並び順: "9990", フリーエリア日: 説明 });
+    // 英名は半角の英数字・記号だけ受け付ける（日本語の名前だと入力チェックで止まり CB の11シードが全滅した。11/24）。タグの英名は spec で見ていない
+    await tag.fill({ 名称日: rc(名), 名称英: rc(説明), 並び順: "9990", フリーエリア日: 説明 });
     const r = await tag.pressRegister();
     if (!r.sent) throw new Error(`${what}: タグの登録が入力チェックで止まった（${r.止めた項目.join(" / ")}）`);
     await expectSaved(page, `${what}: タグ「${rc(名)}」の登録`);

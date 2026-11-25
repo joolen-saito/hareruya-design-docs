@@ -72,7 +72,7 @@ const 監査情報 = (r: 設定の行 | null | undefined) => (r ? { 更新者ID:
 // ---- 002 画面の位置づけ ----
 
 caseTest("IT-M10-16-002", async ({ page, step, expected }) => {
-  note("サイドメニューに「データ管理」は無い。追加システム設定がある大項目「設定」（その下の「基本設定」）を開いて「追加システム設定」を押した");
+  note("サイドメニューに「データ管理」は無い。追加システム設定がある大項目「設定」（その下の「基本情報設定」）を開いて「追加システム設定」を押した。メニューの位置の違い: 正本は「データ管理」の下、アプリは 設定＞基本情報設定 の下");
   await loginAdmin(page, M1016_ADMIN_A);
   const p = new AddSystemPage(page);
   await step(1, async () => { await p.大項目を開く(); });

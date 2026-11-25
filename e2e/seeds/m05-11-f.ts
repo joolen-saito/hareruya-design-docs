@@ -40,7 +40,7 @@ export const 商品IDの控え = (code: string): string => {
 };
 
 /** 商品をグッズ商品CSVで作り、規格を公開し、入庫する（承認まで） */
-export async function 商品を用意する(browser: Browser, seedId: string, defs: 商品[]): Promise<void> {
+export async function 商品を用意する(browser: Browser, seedId: string, defs: 商品[], opts: { カテゴリID?: string } = {}): Promise<void> {
   if (defs.length === 0) return;
   const issue = (m: string) => reportSeedIssue(seedId, m);
   await withAdminSession(browser, M0511_ADMIN_A, async (page) => {
@@ -55,7 +55,7 @@ export async function 商品を用意する(browser: Browser, seedId: string, de
         cardMap.set(rc(d.code), { 名, 詳細ID: c.カード詳細ID });
       }
     }
-    const categoryId = await readExistingGoodsChildCategoryId(page);
+    const categoryId = opts.カテゴリID ?? await readExistingGoodsChildCategoryId(page);
     // 「地域別販売制限は0（日英の両サイト）」: 雛形の「地域」を含む列をすべて 0 にする
     const region = Object.fromEntries((await downloadGoodsCsvTemplate(page)).headers.filter((h) => h.includes("地域")).map((h) => [h, "0"]));
     issue(`地域別販売制限の列: ${Object.keys(region).join("・") || "（雛形に無い）"} を 0 にした`);
@@ -172,7 +172,12 @@ type 設定 = {
 };
 
 /** 商品→入庫→会員登録→注文→受注番号を控え→（整える）の流れ */
-export function 商品注文のシード(seedId: string, s: 設定): void {
+export function 商品注文のシード(seedId: string, s0: 設定): void {
+  // 商品も注文も決めていないシードは、ほかの方の既存の販売中の商品（開発環境では「国内発送することができません」で注文へ進めない商品に当たった。11/16 M05-11-104）でなく、
+  // このシード用に E2E が作って入庫する商品1点（数量1）を注文する
+  const s: 設定 = (s0.商品.length === 0 && !s0.注文 && !s0.既存商品)
+    ? { ...s0, 商品: [{ code: `ORD-ANY-${s0.番号}`, name: `注文用商品${s0.番号}`, 入庫: [{ 数量: 20, 仕入単価: "100" }] }], 注文: [{ code: `ORD-ANY-${s0.番号}`, 数量: 1 }] }
+    : s0;
   defineSeed(seedId, { needs: ["S-M05-11-ADM-A"] }, async ({ browser, notes, seed }) => {
     await 商品を用意する(browser, seedId, s.商品);
     if (s.注文前) await s.注文前(browser, seedId);

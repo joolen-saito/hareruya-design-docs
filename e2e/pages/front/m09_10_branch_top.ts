@@ -30,6 +30,23 @@ export class 支店トップ {
   async タイルの商品名(タイル: Locator): Promise<string[]> {
     return (await this.タイルの商品(タイル).locator(".p-hareruya-product-card__name-text").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   }
+  /** タイルの商品のうち、画面に見えている（カルーセルの枠からはみ出していない）ものの名前。枠の外にある次の組の商品は数えない */
+  async タイルの見えている商品名(タイル: Locator): Promise<string[]> {
+    return タイル.locator(".p-hareruya-product-carousel__item").evaluateAll((els) => {
+      const clipper = (el: Element): Element | null => {
+        for (let p = el.parentElement; p; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === "hidden" || o === "auto" || o === "scroll" || o === "clip") return p; }
+        return null;
+      };
+      return els.filter((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === "hidden") return false;
+        const c = clipper(el)?.getBoundingClientRect();
+        if (!c) return true;
+        const w = Math.min(r.right, c.right) - Math.max(r.left, c.left);
+        return w >= r.width * 0.5;
+      }).map((el) => (el.querySelector(".p-hareruya-product-card__name-text")?.textContent ?? "").replace(/\s+/g, " ").trim());
+    });
+  }
   もっと見る(タイル: Locator): Locator { return タイル.locator(".p-hareruya-section__more a"); }
 
   /** 画面上部のヘッダー（支店のナビゲーションを含む） */
@@ -37,6 +54,14 @@ export class 支店トップ {
   /** ヘッダーの中で、文字がちょうど text の見えている要素の数 */
   async ヘッダーの表示数(text: string): Promise<number> {
     const all = this.ヘッダー.getByText(exact(text));
+    let n = 0;
+    for (const e of await all.all()) if (await e.isVisible()) n++;
+    return n;
+  }
+
+  /** ヘッダーの中で、文字がちょうど text の見えているリンク（a 要素）の数。現行の「支店ナビゲーション」の項目はリンク。共通のカテゴリナビ（ボタン）は数えない */
+  async ヘッダーのリンクの表示数(text: string): Promise<number> {
+    const all = this.ヘッダー.locator("a[href]").filter({ hasText: exact(text) });
     let n = 0;
     for (const e of await all.all()) if (await e.isVisible()) n++;
     return n;
@@ -53,6 +78,17 @@ export async function 商品一覧の商品名(page: Page): Promise<string[]> {
   await expect(page.locator(".product-list-unisearch-loading:visible"), "商品一覧の読み込み中の表示が消える").toHaveCount(0, { timeout: 30_000 }).catch(() => {});
   await page.waitForTimeout(1500);
   return (await page.locator(".p-hareruya-product-list__grid .p-hareruya-product-card__name-text").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+}
+
+/**
+ * 配信網（CDN）の写しに当たらないよう、毎回違う値のクエリを付けて開いた画像の中身（応答が200でなければ null）と、配信網の写しかどうかの応答の見出し。
+ * 差し替え前のURLの確かめで、アプリが旧画像を消したあとも配信網の写しが返るのを、アプリの動きと取り違えないための部品
+ */
+export async function 写しを避けて画像の中身(page: Page, url: string): Promise<{ status: number; body: Buffer | null; 写し: string }> {
+  const u = new URL(url);
+  u.searchParams.set("e2e_nocache", `${Date.now()}${Math.random().toString(36).slice(2, 8)}`);
+  const res = await page.request.get(u.toString(), { failOnStatusCode: false, headers: { "Cache-Control": "no-cache", Pragma: "no-cache" } });
+  return { status: res.status(), body: res.ok() ? await res.body() : null, 写し: res.headers()["x-cache"] ?? "" };
 }
 
 /** URL で開いた画像の中身（応答が200でなければ null） */

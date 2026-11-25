@@ -12,7 +12,7 @@
  */
 import { Page } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
-import { 商品の現在価格, 注文のポイント, 注文の金額 } from "../../db/f06_07_k";
+import { 商品の現在価格, 注文のポイント, 注文の店舗, 注文の金額 } from "../../db/f06_07_k";
 import { HistoryDetailPage, 数字 } from "../../pages/front/f06_07_history";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { PointHistoryPage } from "../../pages/front/f06_10_point_history";
@@ -151,27 +151,29 @@ caseTest("IT-F06-07-011", async (ctx) => {
 caseTest("IT-F06-07-012", async (ctx) => {
   const h = await 注文を開く(ctx, "012", "012");
   await ctx.expected(async () => {
+    // 画面の店舗欄はEC注文では「オンラインショップ」と出て、支店かどうかが画面から読めない。注文の店舗を DB で確かめ、本店（店舗ID 1）でないことを示す
+    const 店 = 注文の店舗(注文("012").番号);
+    expect.soft(店.店舗ID, `この注文の店舗は支店（本店は店舗ID 1。この注文の店舗は「${店.店名}」・店舗ID ${店.店舗ID}）`).not.toBe("1");
     expect.soft((await h.見出しの一覧()).includes(見出し.商品金額合計), "商品金額合計は表示される（画面の作りの確認）").toBe(true);
     await 項目を確かめる(h, [], ["送料", "手数料"]);
   });
 });
 
-caseTest("IT-F06-07-013", async ({ page, step, expected }) => {
+caseTest("IT-F06-07-013", async ({ page, step, expected, capture }) => {
   await ログインする(page, "013");
   const h = new HistoryDetailPage(page);
-  const 結果: { 種別: string; 詳細: boolean; ボタン数: number }[] = [];
+  const 注文の種類 = [["EC", "013A"], ["店頭受取", "013B"], ["店頭受取からスマレジ取引", "013D"], ["スマレジ取引", "013E"]] as const;
   await step(1, async () => {
-    for (const [種別, キー] of [["EC", "013A"], ["店頭受取", "013B"], ["店頭受取からスマレジ取引", "013D"], ["スマレジ取引", "013E"]] as const) {
-      await h.開く(注文(キー).ID);
-      結果.push({ 種別, 詳細: await h.詳細画面である(), ボタン数: await h.再購入のボタン.count() });
-    }
+    for (const [, キー] of 注文の種類) await h.開く(注文(キー).ID);
   });
   await expected(async () => {
-    expect.soft(結果.length, "4つの注文を開いた").toBe(4);
-    for (const r of 結果) {
+    // 4つの注文それぞれの画面に、その注文の期待結果の帯を付けて撮る（開き直して確かめる）
+    for (const [種別, キー] of 注文の種類) {
+      await h.開く(注文(キー).ID);
       // 画面が開けていないと「表示されない」は確かめにならないため、購入履歴詳細画面であることも確かめる
-      expect.soft(r.詳細, `${r.種別} の購入履歴詳細画面が表示されている`).toBe(true);
-      expect.soft(r.ボタン数, `${r.種別} の購入履歴詳細に「この注文品をもう一度購入する」ボタンが表示されない`).toBe(0);
+      await expect.soft(h.詳細の見出し, `${種別} の購入履歴詳細画面が表示されている`).toBeVisible();
+      await expect.soft(h.再購入のボタン, `${種別} の購入履歴詳細に「この注文品をもう一度購入する」ボタンが表示されない`).toHaveCount(0);
+      await capture(`${種別}の注文`);
     }
   });
 });
@@ -217,7 +219,7 @@ caseTest("IT-F06-07-015", async ({ page, step, expected }) => {
 
 /** ポイント履歴画面で、注文の番号（またはレシート番号）のリンクを押し、別タブで開いた購入履歴詳細を確かめる */
 function ポイント履歴から(番号: string, キー: string, リンクの文: () => string) {
-  return async ({ page, step, expected }: CaseCtx): Promise<void> => {
+  return async ({ page, step, expected, 撮る画面を替える }: CaseCtx): Promise<void> => {
     await ログインする(page, 番号);
     const p = new PointHistoryPage(page);
     const o = 注文(キー);
@@ -226,9 +228,16 @@ function ポイント履歴から(番号: string, キー: string, リンクの�
     await step(2, async () => {
       [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 30_000 }), page.getByRole("link", { name: リンクの文(), exact: true }).first().click()]);
       await popup.waitForLoadState("load");
+      撮る画面を替える(popup); // 確かめる購入履歴詳細（別タブ）に赤枠・帯を付ける
     });
     await expected(async () => {
       expect.soft(popup ? new URL(popup.url()).pathname : "", `注文ID ${o.ID} の購入履歴詳細画面へ遷移する`).toBe(詳細のパス(o.ID));
+      // 遷移先の詳細画面に、見出しと注文番号を確かめて帯と赤枠を付ける
+      if (popup) {
+        const d = new HistoryDetailPage(popup);
+        await expect.soft(d.詳細の見出し, "遷移先の購入履歴詳細画面の見出し").toBeVisible();
+        if (リンクの文() === o.番号) expect.soft((await d.値(見出し.注文番号)) ?? "", `遷移先の詳細画面の注文番号（${o.番号}）`).toContain(o.番号);
+      }
       expect.soft(popup ? await new HistoryDetailPage(popup).詳細画面である() : false, "購入履歴詳細画面が表示される").toBe(true);
     });
   };

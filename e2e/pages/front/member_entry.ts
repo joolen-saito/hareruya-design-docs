@@ -8,6 +8,8 @@ export type FrontMember = { 姓: string; 名: string; セイ: string; メイ: st
   会社名?: string;
   /** MTG Companion登録名（姓・名）。省略すると入れない */
   MTG姓?: string; MTG名?: string;
+  /** 職業（選択肢の表示名）。省略すると選ばない */
+  職業?: string;
   /** 省略すると登録できる任意の値（東京都千代田区・生年月日1990/1/1・電話03-0000-0000）を入れる */
   詳細?: { 郵便番号1: string; 郵便番号2: string; 都道府県: string; 住所1: string; 住所2: string; 電話: [string, string, string] } };
 
@@ -51,6 +53,7 @@ export async function registerFrontMember(page: Page, v: FrontMember): Promise<v
   await f("tel][tel01").fill(d.電話[0]);
   await f("tel][tel02").fill(d.電話[1]);
   await f("tel][tel03").fill(d.電話[2]);
+  if (v.職業 !== undefined) await f("job").selectOption({ label: v.職業 });
   if (v.MTG姓 !== undefined) await f("Player][lastNameEn").fill(v.MTG姓);
   if (v.MTG名 !== undefined) await f("Player][firstNameEn").fill(v.MTG名);
   // 開発環境では会員登録の送信の応答に17〜73秒かかった（2026-11-12 の trace）ので、送信を伴う操作は2分まで待つ

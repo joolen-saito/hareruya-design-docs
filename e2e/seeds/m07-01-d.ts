@@ -13,6 +13,10 @@
  * - 買取依頼日の検索は、アプリが「注文」の履歴の日時で絞るので、買取依頼日（買取の行）と「注文」の履歴の両方を同じ日時にした。
  */
 import { reportSeedIssue } from "../lib/seeds";
+import { SETUP_ADMIN } from "../config/env";
+import { withAdminSession } from "../lib/session";
+import { 商品をカードにする } from "../pages/admin/m07_09_card";
+import { 略称タグを登録する } from "../pages/admin/m06_11_setup";
 import { defineSeed } from "./current_seed";
 import { rc } from "../lib/run_marker";
 import { 注文者名, 印つきの姓, Issue, 商品を用意する, 申し込む, 申込品, 状況, 身分証, 一件 } from "./m07-01-b";
@@ -205,7 +209,15 @@ defineSeed("S-M07-01-PRODUCT-056", { needs: ADM }, async ({ browser, seed }) => 
   const id = seed.シードID;
   const issue: Issue = (m) => reportSeedIssue(id, m);
   const A = "M0701-PROD-A-056", B = "M0701-PROD-B-056", FB = "M0701-056-FB", IND = "M0701-PROD-IND-056";
-  const ids = await 商品を用意する(browser, [{ コード: A }, { コード: B }, { コード: FB }], issue);
+  const ids = await 商品を用意する(browser, [{ コード: A, カード: true }, { コード: B, カード: true }, { コード: FB }], issue);
+  // 略称タグ・レアリティ（正本の前提「各対象に略称、レアリティを設定」）: A・Bを既存のカードを指定した通常商品にし（レアリティはそのカードのもの）、
+  // 実行の印つきの略称タグを新しく登録して付ける（共有のマスタに印の無い値は足さない）
+  const タグ名 = rc("TAG-M0701-056");
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await 略称タグを登録する(page, { 名称: タグ名, 並び順: "1", アルファベット順: false }, `${id}: 略称タグ「${タグ名}」`);
+    for (const c of [A, B]) await 商品をカードにする(page, ids.get(c)!, { 商品名: 品(c), 略称タグ: タグ名 }, issue);
+  });
   if (!(Number(ids.get(A)) < Number(ids.get(B)))) throw new Error(`商品ID が A(${ids.get(A)}) < B(${ids.get(B)}) にならない`);
   const 姓 = 注文者名("商品出力試験");
   const [番号] = await 申し込む(browser, id, { 姓, メール: "m0701-056" }, ids, [{
@@ -221,9 +233,9 @@ defineSeed("S-M07-01-PRODUCT-056", { needs: ADM }, async ({ browser, seed }) => 
   ]);
   個別入力商品をDBで作る(番号, p, [{ 名前: 品(IND), 査定金額: 600, 数量: 5, 売却: "する" }]);
   作った買取一覧.set(id, { 番号, メール: p, 会員ID: "" });
-  控え.set(id, { A: 品(A), B: 品(B), 売却しない: 品(FB), 個別入力: 品(IND) });
+  控え.set(id, { A: 品(A), B: 品(B), 売却しない: 品(FB), 個別入力: 品(IND), 略称タグ: タグ名 });
   issue(印つきの姓(姓, "商品出力試験"));
-  issue("シード作成時の問題: 商品ID10056・20056は決め打ちにできないので、グッズ商品CSV登録で作った2商品（A=コードありの商品、B）を使い、Aの商品IDがBより小さいことを確かめた。数量・価格はシード表に無いので、A・HP（300円×2）／Aの状態なし＝コードなし（400円×4）／B・NM（500円×3）／個別入力商品（600円×5）／売却しない通常明細（申込みの商品）にした。略称タグ・レアリティは共有のマスタを書き換えないので設定していない（CSVでは空）");
+  issue("シード作成時の問題: 商品ID10056・20056は決め打ちにできないので、グッズ商品CSV登録で作った2商品（A=コードありの商品、B）を使い、Aの商品IDがBより小さいことを確かめた。数量・価格はシード表に無いので、A・HP（300円×2）／Aの状態なし＝コードなし（400円×4）／B・NM（500円×3）／個別入力商品（600円×5）／売却しない通常明細（申込みの商品）にした。A・Bは既存のカードを指定した通常商品にして、実行の印つきの略称タグ（新しく登録）を付けた（レアリティは指定したカードのもの。個別入力商品は略称タグ・レアリティなし）");
 });
 
 /** キャンセルCSV（058）。注文者名はキャンセル出力試験（実行の印つき） */

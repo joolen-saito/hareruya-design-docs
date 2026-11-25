@@ -128,7 +128,7 @@ caseTest("IT-M05-27-004", async ({ page, browser, step, expected, capture }) => 
   const A = 本店, B = 支店;
   await 開始する(page, browser, A, [A, B]);
   const w = new WaitingTagPage(page);
-  note("フロント表示用英字名は、画面の入力規則（半角英数字と空白だけ）のため、正本の m0527-b-004 ではなく、試験用の支店の固定の値（m0527p2）にした。店舗はシード表の店名ごとに作らず、M05-27専用の試験用店舗（本店・支店・権限外店舗）を使い回す");
+  note("フロント表示用英字名は、画面の入力規則（半角英数字と空白だけ）のため、正本の m0527-b-004 ではなく、M05-27専用の試験用の支店に設定済みの値で開いた（開いた先のアドレスは期待結果の注記に出す）。店舗はシード表の店名ごとに作らず、M05-27専用の試験用店舗（本店・支店・権限外店舗）を使い回す");
   let front: Page | null = null;
   await step(1, async () => { await w.open(); });
   await step(2, async () => { await w.検索店舗を選ぶ(B); });
@@ -136,6 +136,8 @@ caseTest("IT-M05-27-004", async ({ page, browser, step, expected, capture }) => 
   await expected(async () => {
     expect.soft(front, "別タブが開いた").not.toBeNull();
     await expect.poll(async () => (await front!.locator("body").innerText()).includes("BRAVO-004"), { timeout: 30_000, message: "フロント側の一覧に「BRAVO-004」が含まれる" }).toBe(true);
+    await expect.soft(front!.getByText("BRAVO-004").first(), "開いたフロント側の一覧に、試験支店の番号札「BRAVO-004」が表示される").toBeVisible();
+    note(`別タブで開いたフロント側の一覧のアドレス: ${front!.url()}`);
   });
 });
 
@@ -302,16 +304,21 @@ caseTest("IT-M05-27-021", async ({ page, browser, step, expected, capture }) => 
       expect(await b.一覧の番号札(), "ブラウザBで「STALE-021」が削除された").not.toContain("STALE-021");
     });
   });
+  let 応答 = 0, 本文 = "";
   await step(3, async () => {
-    await w.削除確認で削除する();
+    応答 = await w.削除確認で削除して応答を見る();
+    本文 = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
     メッセージ = await w.メッセージ();
     一覧 = await w.一覧の番号札();
     await capture("ブラウザAで削除を押した後の画面");
   });
   await expected(async () => {
-    expect.soft(メッセージ.join(" / "), "ブラウザAに削除対象が見つからない（既に削除されている）旨のメッセージが表示された").toContain("既に削除されています");
-    expect.soft(一覧, "ブラウザAの一覧にも「STALE-021」は無い").not.toContain("STALE-021");
+    note("正本の「削除対象が見つからない旨のエラー画面」は、別のエラー画面（応答404など）と読んだ。通常の番号札一覧に戻る画面（警告の帯つき）は「エラー画面ではない」と読んだ");
+    // 正本の期待は「削除対象が見つからない旨のエラー画面」。一覧に戻って警告の帯が出るだけの画面はエラー画面ではないので、エラー画面（404）かで確かめる
+    expect.soft(応答, "ブラウザAで削除を押した後の応答がエラー画面（404：削除対象が見つからない）").toBe(404);
+    expect.soft(w.一覧の画面か() && (await w.登録ボタン.count()) > 0, "削除を押した後の画面が、通常の番号札一覧に戻っていない（エラー画面である）").toBe(false);
   });
+  note(`ブラウザAで削除を押した後の応答は ${応答}。画面の文: ${本文.slice(0, 120)}／一覧の帯: ${メッセージ.join(" / ") || "なし"}／一覧に「STALE-021」: ${一覧.includes("STALE-021") ? "ある" : "ない"}`);
 });
 
 caseTest("IT-M05-27-027", async ({ page, browser, step, expected }) => {

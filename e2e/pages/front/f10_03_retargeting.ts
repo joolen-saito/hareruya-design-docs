@@ -102,7 +102,7 @@ export async function 数量を入れてカートに入れる(page: Page, 商品
 export async function 画面で商品規格を切り替える(page: Page, 規格ID: string): Promise<void> {
   const link = page.locator(`table.p-hareruya-product-detail__table:visible a.productClassChange[data-classid="${規格ID}"]`);
   if ((await link.count()) === 0) {
-    throw new Error(`商品詳細画面に、商品規格（商品規格ID ${規格ID}）へ切り替える操作（状態の欄のリンク）が無い。画面で商品規格を切り替えられない`);
+    throw new Error(`E2Eの止め: 商品詳細画面に、商品規格（商品規格ID ${規格ID}）へ切り替える操作（状態の欄のリンク）が無い。シード表はグッズ商品CSVで商品を作る定めだが、グッズ商品の詳細画面は状態の欄が無く規格を切り替えられない。正本の手順は規格の切り替えを求めるので、シード表と正本の食い違い（カード商品で作るか依頼者の判断待ち）。アプリの合否は見ていない`);
   }
   await link.first().click({ timeout: 30_000 });
   await page.waitForLoadState("load");

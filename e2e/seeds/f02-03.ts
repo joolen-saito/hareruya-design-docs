@@ -17,20 +17,28 @@
  *   - 商品名はシード表の値のまま（カートの表示を正本と比べるため）。商品コード・カード名に実行の印を付けて重なりを避ける。
  *   - MIX-053 の「在庫なし商品」は、カートへ入れたあと、この実行で作った商品の在庫の行だけを DB で0にする（writeTestData。E2E_DB_WRITE=1 のときだけ）。
  *
- * 作らないシード: 検索試験データ・ユニサーチ反映（カードセットは共有のマスタなので足さない。ケース003〜006は既存のカードセット・商品で代える）、
- * カテゴリ（共有のカテゴリへ子を足す）、送料無料条件・送料無料条件到達カート（共有の設定の書き換え）、連携試験のシード（共有のカードセットの編集）。
+ * - S-F02-03-SEARCH・S-F02-03-UNISEARCH（006）: 試験セットA・B（印つきのカードセット）と3商品を画面で作り、支店Aの在庫を入れ、ユニサーチフィードを送って
+ *   支店Aの検索に出るまで待つ（依頼者 2026-11-11「フィード連携はしてもよい」。2026-11-16 の検証で、既存データに頼らず作る形に直した）。
+ *
+ * 作らないシード: カテゴリ（共有のカテゴリへ子を足す）、送料無料条件・送料無料条件到達カート（共有の設定の書き換え）、連携試験のシード（共有のカードセットの編集）。
  */
 import path from "node:path";
+import { test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
-import { rc, rcFixed } from "../lib/run_marker";
+import { rc, rcFixed, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
+import { 元からある店舗 } from "../lib/store_create_ban";
 import { 読み替えの文, 店舗で表す, 試験支店, 店名を読む, 支店URLを読む } from "../lib/store_pick";
+import { 索引の束, 束の注記 } from "./unisearch_batch";
+import { カードセットのいちばん先の日付, 日前, 発売日つきのカードセットを登録する, 索引の商品を作る, 作った索引の商品 } from "../pages/admin/unisearch_products";
+import { 在庫の店舗, 店舗の在庫を入れる } from "../pages/admin/f02_02_setup";
+import { FrontProductList } from "../pages/front/f03_01_product_list";
 import { 店舗の画像と値をケースの間だけ設定する } from "../pages/admin/store_setting_restore";
 export type { 試験支店 };
 import { カート商品の定義, カート用商品を作る, 作った商品, 印つきの商品の在庫を0にする } from "../pages/admin/f02_03_cart_setup";
@@ -47,6 +55,15 @@ export const FIXTURES = path.resolve(__dirname, "../fixtures/f02-03");
 export const 支店A = 店舗で表す("2");
 export const 支店B = 店舗で表す("3");
 export const 支店B056 = 店舗で表す("4");
+/** 元からある支店のうち、支店URL・郵便番号・住所・電話番号・営業時間がすべて登録されている最初の店舗（除くの店舗IDは選ばない）。読むだけ */
+export function 登録のそろった支店(除く: string[]): 試験支店 | undefined {
+  for (const t of 元からある店舗) {
+    if (t.本店 || !t.公開 || !t.開店 || 除く.includes(t.id)) continue;
+    const s = 店舗で表す(t.id);
+    try { if (s.支店URL && s.郵便番号 && s.都道府県 && s.住所1 && s.電話番号 && s.営業時間) return s; } catch { /* 未登録の項目がある店舗は選ばない */ }
+  }
+  return undefined;
+}
 /**
  * 039（店舗情報の表示）の支店B。福岡店（店舗ID 3）は店舗営業時間が登録されておらず（営業時間の欄が空）、画面にも出ないので比べる値にならない。
  * 店舗の登録値を書き換えない決まりなので、営業時間を含む全項目が登録済みの E2E の店舗（店舗ID 5006・公開・開店の支店。読むだけ）で表す。
@@ -192,8 +209,69 @@ function defineReadSeed(seedId: string, 理由: string): void {
     reportSeedIssue(seed.シードID, 理由);
   });
 }
-defineReadSeed("S-F02-03-SEARCH", "カードセット（共有のマスタ）・検索対象の商品は登録せず、環境にある既存のカードセット・商品で代えた（外部の検索索引に画面で作った商品はすぐには出ないため）");
-defineReadSeed("S-F02-03-UNISEARCH", "外部の検索索引（ユニサーチ）へ商品データを送る作業は行わず、すでに反映されている既存の商品で代えた");
+
+// ---- 検索の試験データ（006）: 試験セットA・B と3商品を画面で作り、支店Aの在庫を入れ、検索サービス（ユニサーチ）の索引への反映を待つ ----
+
+/** 検索の試験データ（名前は実行の印つき）。「検索対象カード」は、別セットの商品名「検索対象カード別セット」にも含まれる語（同じ語の別のセットの商品） */
+export const 検索の名前 = () => ({
+  セットA: rc("試験セットA"), セットB: rc("試験セットB"),
+  対象: rc("検索対象カード"), 対象外: rc("検索対象外カード"), 別セット: `${rc("検索対象カード")}別セット`,
+});
+type 検索の試験データ = { セットA: { ID: string; 名: string }; セットB: { ID: string; 名: string }; 対象: 作った索引の商品; 対象外: 作った索引の商品; 別セット: 作った索引の商品 };
+let 検索の結果: 検索の試験データ | null = null;
+/** 検索の試験データ（S-F02-03-SEARCH・S-F02-03-UNISEARCH のシードが作ったもの） */
+export function 検索の試験データを読む(): 検索の試験データ {
+  if (!検索の結果) throw new Error("S-F02-03-SEARCH をまだ作っていない");
+  return 検索の結果;
+}
+
+const 検索の束 = new 索引の束<検索の試験データ>("F02-03（006 カードセットと検索語）", async (browser) => {
+  const issue = (m: string) => reportSeedIssue("S-F02-03-SEARCH", m);
+  const 名 = 検索の名前();
+  const 在庫の店: 在庫の店舗 = { 店舗ID: 支店A.id, 登録者: 支店A在庫登録者, 登録者を用意する: 支店A在庫登録者を用意する, 承認者: 支店A在庫承認者 };
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await 在庫の店.登録者を用意する(page); });
+  const made = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    // 発売日は、カードセットに入れられるいちばん先の日付（試験セットA）とその前日（試験セットB）。検索条件のカードセットの選択肢の先頭に出す
+    const 先 = await カードセットのいちばん先の日付(page);
+    const A = await 発売日つきのカードセットを登録する(page, { 名称: 名.セットA, 略称: `SA${RUN_MARK}`.slice(0, 12), 発売日: 先 }, issue);
+    const B = await 発売日つきのカードセットを登録する(page, { 名称: 名.セットB, 略称: `SB${RUN_MARK}`.slice(0, 12), 発売日: 日前(先, 1) }, issue);
+    const def = (記号: string, 商品名: string, セットID: string) => ({
+      記号, 商品コード: rc(`F0203-SRCH-${記号}`), 商品名, 基準価格: "200", 販売価格: "200", 買取価格: "10", カードセットID: セットID,
+    });
+    const items = await 索引の商品を作る(page, [def("A", 名.対象, A), def("X", 名.対象外, A), def("B", 名.別セット, B)],
+      "F02-03 検索の試験データ", `f02-03-search-${RUN_MARK}.csv`, issue, { CSVの取込み: (取込む) => withAdminSession(browser, 在庫の店.登録者, 取込む) });
+    const by = (k: string) => items.find((x) => x.記号 === k)!;
+    return { セットA: { ID: A, 名: 名.セットA }, セットB: { ID: B, 名: 名.セットB }, 対象: by("A"), 対象外: by("X"), 別セット: by("B") };
+  });
+  // 支店Aで検索に出すため、支店Aの在庫を入れる（在庫の行は、支店Aに所属する登録者で取り込んだので作られている）
+  await 店舗の在庫を入れる(browser, "S-F02-03-SEARCH", [made.対象.商品コード, made.対象外.商品コード, made.別セット.商品コード], 5, issue, 在庫の店);
+  return made;
+}, async (ctx, r) => {
+  const list = new FrontProductList(await ctx.newPage());
+  const 名 = 検索の名前();
+  const 様子: string[] = [];
+  let ok = true;
+  for (const [語, 待つ] of [[名.対象, [r.対象.商品ID, r.別セット.商品ID]], [名.対象外, [r.対象外.商品ID]]] as const) {
+    await list.open(`/ja/${支店A.支店URL}`, `/products/search?product=${encodeURIComponent(語)}`);
+    await list.結果を待つ().catch(() => undefined);
+    const ids = (await list.カードを読む()).map((c) => c.商品ID);
+    if (!待つ.every((id) => ids.includes(id))) ok = false;
+    様子.push(`支店A「${語}」→ ${ids.join(",") || "なし"}（待つ ${待つ.join(",")}）`);
+  }
+  return { ok, 様子: 様子.join("／") };
+});
+
+for (const seedId of ["S-F02-03-SEARCH", "S-F02-03-UNISEARCH"]) {
+  defineSeed(seedId, { needs: ["S-F02-03-STORE"] }, async ({ browser }) => {
+    test.info().setTimeout(Math.max(test.info().timeout, 90 * 60_000));
+    検索の結果 = await 検索の束.用意する(browser);
+    const 名 = 検索の名前();
+    reportSeedIssue(seedId, 束の注記("F02-03（006）"));
+    reportSeedIssue(seedId, `試験セットA「${名.セットA}」（商品「${名.対象}」「${名.対象外}」）・試験セットB「${名.セットB}」（商品「${名.別セット}」）を画面で作った。名前・商品コードに実行の印を付けた。` +
+      `3商品は公開・支店Aの在庫5（登録は ${支店A在庫登録者.loginId}、承認は ${支店A在庫承認者.loginId}）。検索語「検索対象カード」は、実行の印つきの「${名.対象}」として使う`);
+  });
+}
 defineReadSeed("S-F02-03-CATEGORY", "カテゴリは共有のマスタなので、最新セット・スタンダードなどの既存カテゴリへ試験用の子カテゴリを足さず、環境にある既存のカテゴリのツリーで代えた");
 defineReadSeed("S-F02-03-CBBROWSER-059", "専用ブラウザプロファイルは作らず、ケースのブラウザの表示領域を幅390pxにして代えた（会員未ログイン・カートに商品なしはケースの新しいブラウザの状態）");
 defineReadSeed("S-F02-03-CBBROWSER-060", "専用ブラウザプロファイルは作らず、ケースのブラウザで試験会員でログインし、表示領域を幅390pxにして代えた");

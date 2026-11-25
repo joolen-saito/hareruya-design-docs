@@ -74,6 +74,7 @@ function 会員の作り方(n: string, 状態?: ステータス): SeedBuilder {
 
 // 本人確認ステータス=未確認の会員（ケース専用）
 defineSeed("S-F06-13-MEMBER-001", 会員の作り方("001"));
+defineSeed("S-F06-13-MEMBER-002", 会員の作り方("002"));
 defineSeed("S-F06-13-MEMBER-003", 会員の作り方("003"));
 defineSeed("S-F06-13-MEMBER-005", 会員の作り方("005"));
 defineSeed("S-F06-13-MEMBER-006", 会員の作り方("006"));
@@ -87,7 +88,10 @@ defineSeed("S-F06-13-MEMBER-016", 会員の作り方("016"));
 defineSeed("S-F06-13-MEMBER-017", 会員の作り方("017"));
 defineSeed("S-F06-13-MEMBER-018", 会員の作り方("018"));
 defineSeed("S-F06-13-MEMBER-022", 会員の作り方("022"));
+defineSeed("S-F06-13-MEMBER-023", 会員の作り方("023"));
 defineSeed("S-F06-13-MEMBER-024", 会員の作り方("024"));
+defineSeed("S-F06-13-MEMBER-025", 会員の作り方("025"));
+defineSeed("S-F06-13-MEMBER-026", 会員の作り方("026"));
 defineSeed("S-F06-13-MEMBER-027", 会員の作り方("027"));
 defineSeed("S-F06-13-MEMBER-028", 会員の作り方("028"));
 defineSeed("S-F06-13-MEMBER-029", 会員の作り方("029"));

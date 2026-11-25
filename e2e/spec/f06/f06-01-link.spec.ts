@@ -30,7 +30,7 @@ const L = (n: string, 前半: string): 入力値 => ({
 type 結果 = { b: { page: Page; close: () => Promise<void> }; id: string | null };
 
 /** 手順1〜5（ブラウザAで登録 → ブラウザBで管理者ログイン → 会員検索）。ブラウザBは呼び出し側が閉じる */
-async function 手順1から5({ page, browser, step }: CaseCtx, v: 入力値, admin: { loginId: string; password: string }, 受け取る: (r: 結果) => void): Promise<void> {
+async function 手順1から5({ page, browser, step, 撮る画面を替える }: CaseCtx, v: 入力値, admin: { loginId: string; password: string }, 受け取る: (r: 結果) => void): Promise<void> {
   supplement(削除の補い);
   const b = await ブラウザB(browser);
   const r: 結果 = { b, id: null };
@@ -39,6 +39,7 @@ async function 手順1から5({ page, browser, step }: CaseCtx, v: 入力値, ad
   await step(1, async () => { await e.open(); });
   await step(2, async () => { await e.fill(v); await e.同意する(); });
   await step(3, async () => { await e.登録する(); expect(e.完了画面か, "仮会員登録完了画面が表示された").toBe(true); });
+  撮る画面を替える(b.page); // 手順4以降は管理画面（ブラウザB）の操作と確かめ。赤枠・帯はブラウザBの画面に付ける
   await step(4, async () => { await loginAdmin(b.page, admin); });
   await step(5, async () => { await searchCustomer(b.page, v.メール); r.id = await resultCustomerId(b.page, v.メール); });
 }

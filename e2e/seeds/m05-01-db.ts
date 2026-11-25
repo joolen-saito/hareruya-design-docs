@@ -25,7 +25,7 @@ import { defineSeed } from "./current_seed";
 import { Notes } from "../lib/notes";
 import { withAdminSession } from "../lib/session";
 import { SETUP_ADMIN } from "../config/env";
-import { ensureStore, M0424StoreInput, 使い回す店舗の入力 } from "../pages/admin/m04_24_reuse_k";
+import { ensureStore, M0424StoreInput, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { OrderSearchPage } from "../pages/admin/m05_01_order_search_k";
 import {
   M0501_ADMIN, M0501_BUYER, savePatterns, 支払方法を登録する, 受注を作る, 注文番号の読み替えを登録, 店舗Bの店名,

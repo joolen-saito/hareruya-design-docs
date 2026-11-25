@@ -115,7 +115,7 @@ export class 会員CSVPage {
   }
 
   /** 「CSVダウンロード」のプルダウンから「CSVダウンロード」を選ぶ。ダウンロードされたCSVの行列、またはダウンロードされなかった場合の画面の文を返す */
-  async CSVダウンロードを選ぶ(): Promise<{ 行?: string[][]; ファイル名?: string; ダウンロードなし?: { 画面の文: string[] } }> {
+  async CSVダウンロードを選ぶ(): Promise<{ 行?: string[][]; ファイル名?: string; ダウンロードなし?: { 画面の文: string[]; ダイアログ: string | null } }> {
     const dlP = this.page.waitForEvent("download", { timeout: 20_000 }).then((d) => d, () => null);
     let ダイアログ: string | null = null;
     const h = (d: import("@playwright/test").Dialog) => { ダイアログ = d.message(); void d.accept(); };
@@ -128,7 +128,7 @@ export class 会員CSVPage {
       await this.page.waitForLoadState("load").catch(() => undefined);
       const 文 = (await this.page.locator(".alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && !/デバッグモード/.test(t));
       if (ダイアログ) 文.push(`確認ダイアログ: ${ダイアログ}`);
-      return { ダウンロードなし: { 画面の文: 文 } };
+      return { ダウンロードなし: { 画面の文: 文, ダイアログ } };
     }
     const p = await dl.path();
     const 行 = parseCsv(decodeCsvBytes(fs.readFileSync(p)));

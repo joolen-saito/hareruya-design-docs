@@ -218,7 +218,7 @@ const コレクターNo = () => `${RUN_MARK}${String(++cardSeq).padStart(2, "0")
 
 // ---- カード商品 ----
 
-type カード商品の定義 = {
+export type カード商品の定義 = {
   /** 正本の商品名（カード名も同じ） */
   name: string;
   /** 商品名に実行の印を付けず、この値のままにするとき（文字数を確かめるケース用。値は実行ごとに重ならないようにしておく） */
@@ -246,7 +246,7 @@ type カード商品の定義 = {
   デッキ?: string[];
 };
 
-async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定義, before?: (page: Page) => Promise<{ カテゴリID?: string }>): Promise<作った商品> {
+export async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定義, before?: (page: Page) => Promise<{ カテゴリID?: string }>): Promise<作った商品> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const name = d.nameExact ?? rc(d.name);
   const cardName = d.cardName ? rc(d.cardName) : name;
@@ -619,7 +619,18 @@ async function JPをまとめて入荷通知にする(browser: Browser, seedId: 
   reportSeedIssue(seedId, `会員でログインし、商品ID ${productId} のJP商品詳細の「まとめて入荷通知」を押して、日本語の入荷通知依頼を1件作った（正本は、JPのNM規格の依頼1件をDBで準備。NMは在庫があり規格ごとの通知ボタンが出ないので、まとめての依頼に読み替えた）`);
 }
 
+import { 旧お気に入りを足す } from "../db/f03_02_x";
+import { 会員からプレイヤーを外す } from "../db/f09_08_x";
 const BASE = ["S-F03-02-BASE-CARD"];
+// 027: 選手情報が紐づいていない会員。会員に直接結ぶ旧お気に入りの関係あり（画面は選手のお気に入りだけを使う）。会員はフロントで登録し、選手の結び付きと旧お気に入りは E2E の会員の行だけ DB で書く
+defineMemberSeed("S-F03-02-MEMBER-NOPLAYER-027", "f0302-noplayer-027", "Passw0rd-F0302-027!", {
+  needs: BASE,
+  after: async (_b, m) => {
+    会員からプレイヤーを外す("S-F03-02-MEMBER-NOPLAYER-027: 会員の選手情報の結び付きを外す", m.mail);
+    旧お気に入りを足す("S-F03-02-MEMBER-NOPLAYER-027: 旧お気に入り", m.mail, productsOf("S-F03-02-BASE-CARD")[0].productId);
+    reportSeedIssue("S-F03-02-MEMBER-NOPLAYER-027", "会員はフロントの会員登録で作り、会員登録と同時にできる選手情報の結び付きを DB で外し（E2E の会員の行だけ）、会員に直接結ぶ旧お気に入りを商品について1件足した（旧お気に入りの表は言語の区別が無いので、JP・ENの2件ではなく商品1件で表した）");
+  },
+});
 defineMemberSeed("S-F03-02-MEMBER-007", "f0302-member-007", "Passw0rd-F0302-007!", { needs: BASE });
 defineMemberSeed("S-F03-02-MEMBER-008", "f0302-member-008", "Passw0rd-F0302-008!", { needs: BASE });
 defineMemberSeed("S-F03-02-MEMBER-020", "f0302-member-020", "Passw0rd-F0302-020!", { needs: BASE, after: (b, m) => JPをまとめて入荷通知にする(b, "S-F03-02-MEMBER-020", m) });

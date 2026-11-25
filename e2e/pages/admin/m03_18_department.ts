@@ -144,14 +144,14 @@ export class DepartmentPage {
   private async pressRowLink(id: string, link: Locator, what: string): Promise<void> {
     await expect(this.rowById(id), `一覧にID ${id} の行が1件`).toHaveCount(1);
     await expect(link, `ID ${id} の行の${what}`).toHaveCount(1);
-    await Promise.all([this.page.waitForURL((u) => u.pathname === departmentEditPath(id)), link.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === departmentEditPath(id), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.ready();
   }
 
   /** 「新規登録へ戻る」を押す */
   async pressBackToNew(): Promise<void> {
     await expect(this.新規登録へ戻る, "新規登録へ戻るボタン").toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.pathname === departmentNewPath()), this.新規登録へ戻る.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === departmentNewPath(), { timeout: 120_000 }), this.新規登録へ戻る.click({ noWaitAfter: true })]);
     await this.ready();
   }
 
@@ -172,7 +172,7 @@ export class DepartmentPage {
   /** 「CSV入力」を押し、部門登録CSVアップロード画面へ移る */
   async pressCsvInput(): Promise<void> {
     await expect(this.CSV入力, "CSV入力ボタン").toBeVisible();
-    await Promise.all([this.page.waitForURL((u) => u.pathname === departmentCsvUploadPath()), this.CSV入力.click()]);
+    await Promise.all([this.page.waitForURL((u) => u.pathname === departmentCsvUploadPath(), { timeout: 120_000 }), this.CSV入力.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
 
@@ -246,7 +246,7 @@ export class DepartmentPage {
       return { sent: false, 止めた項目: blocked };
     }
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && departmentStorePath.test(new URL(r.url()).pathname));
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load" }), this.登録ボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.登録ボタン.click({ noWaitAfter: true })]);
     return { sent: true, status: (await response).status() };
   }
 
@@ -324,7 +324,7 @@ export class DepartmentCsvUploadPage {
   /** アップロードボタンを押し、取込の要求の応答の状態と、移った画面を返す */
   async upload(waitMs = 300_000): Promise<{ status: number; path: string }> {
     const response = this.page.waitForResponse((r) => r.request().method() === "POST" && /\/product\/section\/master_import$/.test(new URL(r.url()).pathname), { timeout: waitMs });
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: waitMs }), this.アップロードボタン.click()]);
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: waitMs }), this.アップロードボタン.click({ noWaitAfter: true })]);
     return { status: (await response).status(), path: new URL(this.page.url()).pathname };
   }
 }

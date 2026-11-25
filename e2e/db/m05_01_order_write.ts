@@ -65,6 +65,8 @@ export type 受注の整え = {
   /** 購入金額（購入金額と合計の両方） */
   購入金額?: number;
   注文備考?: string | null; ショップ用メモ?: string | null; 注文者会社名?: string | null; 注文者セイ?: string;
+  /** 注文者の姓だけを変える（null で空） */
+  注文者姓?: string | null;
   氏名?: [string, string]; 性別ID?: 1 | 2; 送り状No?: string | null;
   /** 対応状況の名前（候補。先頭から探す） */
   対応状況?: string[];
@@ -126,6 +128,7 @@ export function 受注を整える(受注ID: string, v: 受注の整え): string
   if (v.ショップ用メモ !== undefined) { o.set("note", v.ショップ用メモ, "::text"); done.push(`ショップ用メモを ${v.ショップ用メモ ?? "未入力"} に`); }
   if (v.注文者会社名 !== undefined) { o.set("company_name", v.注文者会社名, "::text"); done.push(`注文者会社名を ${v.注文者会社名 ?? "未入力"} に`); }
   if (v.注文者セイ !== undefined) { o.set("kana01", v.注文者セイ, "::text"); done.push(`注文者のセイを ${v.注文者セイ} に`); }
+  if (v.注文者姓 !== undefined) { o.set("name01", v.注文者姓, "::text"); done.push(`注文者の姓を ${v.注文者姓 ?? "未入力"} に`); }
   if (v.氏名) { o.set("name01", v.氏名[0], "::text"); o.set("name02", v.氏名[1], "::text"); done.push(`注文者の姓名を ${v.氏名.join(" ")} に`); }
   if (v.性別ID !== undefined) { o.set("sex_id", v.性別ID, "::smallint"); done.push(`注文者の性別を ${v.性別ID === 1 ? "男性" : "女性"} に`); }
   if (v.送り状No !== undefined) { o.set("invoice_number", v.送り状No, "::text"); done.push(`送り状No.を ${v.送り状No ?? "未入力"} に`); }
@@ -298,6 +301,14 @@ export function 会員の購入実績(会員ID: string): { 購入回数: string 
   const r = query(`select buy_times::text as a, buy_total::text as b, to_char(first_buy_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as c, to_char(last_buy_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as d from dtb_customer where id = $1::int`, [会員ID])[0];
   if (!r) throw new Error(`会員ID ${会員ID} の会員が無い`);
   return { 購入回数: r.a, 購入金額: r.b, 初回購入日時: r.c, 最終購入日時: r.d };
+}
+
+/** 会員の受注の一覧（注文番号・対応状況・購入金額・削除済みか。削除済みも含める。読むだけ） */
+export function 会員の受注の状況(会員ID: string): string[] {
+  return query(
+    `select o.order_number, coalesce(s.name, o.order_status_id::text) as st, o.payment_total::text as pt, (o.deleted_at is not null)::text as del
+     from dtb_order o left join mtb_order_status s on s.id = o.order_status_id where o.customer_id = $1::int order by o.id`, [会員ID],
+  ).map((r) => `${r.order_number}（対応状況 ${r.st}・購入金額 ${r.pt}・${r.del === "true" ? "削除済み" : "削除されていない"}）`);
 }
 
 /** 受注の削除済み区分（削除日時。読むだけ） */

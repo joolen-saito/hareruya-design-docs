@@ -12,7 +12,8 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { EventInput, registerEvent } from "../pages/admin/event";
 import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
-import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
+import { ensureMarkedTenant, 印店名, 印店ID } from "../pages/admin/m13_marked_shop";
+import { イベントの店舗を設定する } from "../db/m13_04_write";
 import { 試験用の祝日を足す, 祝日が無いことを確かめる } from "../pages/admin/m13_holiday_setup";
 
 // 店舗を決まった名前にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（同名の店舗に所属した前の管理者とぶつけない）
@@ -56,6 +57,17 @@ defineEvents("S-M13-04-EVENT-003", [["〔イベントID-M1304-003〕", "M1304-00
 defineEvents("S-M13-04-EVENT-005", [["〔イベントID-M1304-005〕", "M1304-005基本イベント"]],
   async (page, _n, id) => { await 試験用の祝日を足す(page, "2026/09/10", "M1304-005休日", (m) => reportSeedIssue(id, m)); });
 defineEvents("S-M13-04-EVENT-034", [["〔イベントID-M1304-034〕", "M1304-034表示イベント"]]);
+// 027・028（2026-11-16 足した）: シード表のとおり店舗Aで2件登録し、A は店舗B（試験管理者が編集できない店舗）へ、B は店舗情報なしへ、DB で付け替える（印つきのイベントだけ）
+for (const n of ["027", "028"]) {
+  defineEvents(`S-M13-04-EVENT-${n}`, [
+    [`〔イベントID-M1304-${n}A〕`, `M1304-${n}権限外店舗イベント`],
+    [`〔イベントID-M1304-${n}B〕`, `M1304-${n}店舗情報なしイベント`],
+  ], async (_page, notes, id) => {
+    イベントの店舗を設定する(notes.get(`〔イベントID-M1304-${n}A〕`), 印店ID.B);
+    イベントの店舗を設定する(notes.get(`〔イベントID-M1304-${n}B〕`), null);
+    reportSeedIssue(id, `2件とも店舗Aで画面から登録し、DB で A の店舗を店舗B（店舗ID ${印店ID.B}）へ、B の店舗を空（店舗情報なし）へ付け替えた（実行の印つきのイベントだけ。登録画面の店舗の欄は必須で、試験管理者は店舗Bを選べない）`);
+  });
+}
 defineEvents("S-M13-04-EVENT-035", [["〔イベントID-M1304-035〕", "M1304-035表示イベント"]]);
 defineEvents("S-M13-04-EVENT-038", [["〔イベントID-M1304-038〕", "M1304-038基本イベント"]]);
 defineEvents("S-M13-04-EVENT-019", [["〔イベントID-M1304-019〕", "M1304-019有料支払方法なしイベント", { 支払方法: [] }]]);

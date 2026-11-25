@@ -23,7 +23,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { DepartmentPage } from "../pages/admin/m03_18_department";
-import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { customerIdByEmail } from "../pages/admin/m06_04_member";
 import { OtcOrderDetailPage } from "../pages/admin/m06_04_status";
 import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";

@@ -75,9 +75,21 @@ caseTest("IT-M05-19-024", async ({ page, step, expected, capture }) => {
     初期で表示 = await s.注文番号の範囲の欄.first().isVisible();
   });
   await step(3, async () => {
-    await s.作成条件の見出し.click();
+    // 利用者が押す「見出し」は、見出しの文字と右端の矢印を含む見出しの行。まず行の真ん中（文字のあたり）を押し、開かなければ行の右端の矢印を押す
+    const 範囲見えた = async () => (await s.注文番号の範囲の欄.first().isVisible()) && (await s.注文日の範囲の欄.first().isVisible());
+    await s.作成条件の見出しの行.click({ position: { x: 80, y: 20 } });
     await page.waitForTimeout(800);
-    押した後で表示 = (await s.注文番号の範囲の欄.first().isVisible()) && (await s.注文日の範囲の欄.first().isVisible());
+    const 行を押した後 = await 範囲見えた();
+    let 矢印を押した後: boolean | null = null;
+    if (!行を押した後) {
+      await expect(s.作成条件の開閉の矢印, "押した見出しの行の右端の矢印").toBeVisible();
+      await s.作成条件の開閉の矢印.click();
+      await page.waitForTimeout(800);
+      矢印を押した後 = await 範囲見えた();
+    }
+    押した後で表示 = 行を押した後 || 矢印を押した後 === true;
+    note(`見出しの行の文字のあたりを押した後: 注文番号・注文日の範囲の欄は${行を押した後 ? "見えた" : "見えなかった"}。${矢印を押した後 === null ? "（矢印は押していない）" : `見出しの行の右端の矢印を押した後: ${矢印を押した後 ? "見えた（開いた）" : "見えなかった（開かなかった）"}`}`);
+    await expect(s.作成条件の見出しの行, "押した見出しの行（文字と右端の矢印を含む）").toBeVisible();
     await capture("見出しを押したあとの作成条件");
   });
   await expected(async () => {

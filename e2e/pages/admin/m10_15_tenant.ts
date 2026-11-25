@@ -63,7 +63,7 @@ export class TenantEditPage {
    * 例外は、登録が成功することを確かめる4件（作ってよいケース）を E2E_STORE_CREATE_ONCE=1 で流したときの1回だけ。
    */
   async 新規を開く(): Promise<void> {
-    await this.page.goto(店舗の作成は禁止("pages/admin/m10_15_tenant.ts（店舗登録画面の新規）"), { timeout: 60_000 }); // 店舗は作らない（依頼者 2026-11-15。lib/store_create_ban.ts）
+    await this.page.goto(店舗の作成を1回だけ許す("pages/admin/m10_15_tenant.ts", test.info().title.split(" ")[0]), { timeout: 60_000 });
     await this.待つ();
   }
   /** 店舗IDの店舗登録画面を直接開く（URL で開く。応答の状態を返す） */

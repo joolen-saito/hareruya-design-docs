@@ -34,10 +34,10 @@ import { defineSeed } from "./current_seed";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { chooseByLabel, expectSaved } from "../pages/admin/common";
 import { findMemberId } from "../pages/admin/member";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { 店名を読む, 読み替えの文 } from "../lib/store_pick";
-import { 店舗の付け替えを許して確かめる } from "../pages/admin/m04_24_reuse_k";
-import { ensureMemberWithDept } from "../pages/admin/m04_24_reuse_k";
+import { 店舗の付け替えを許して確かめる } from "../pages/admin/m04_24_member";
+import { ensureMemberWithDept } from "../pages/admin/m04_21_stock_change_csv";
 import { countProductsByCode } from "../pages/admin/m04_13_setup";
 import { SplitJoinListPage } from "../pages/admin/m04_13_split_join";
 import { approveRows, readSupplyGoodsCategoryId, uploadGoodsLines } from "../pages/admin/m04_17_seed_ops";
@@ -164,6 +164,9 @@ export function m0423Master(): M0423Master {
 export const 承認一郎 = "承認一郎";
 export const 承認次郎 = "承認次郎";
 export const 一般三郎 = "一般三郎";
+/** 他店舗部（試験店舗Bにだけ編集可能で承認権限のあるメンバーの所属）の承認者。004「他店舗部が出ない」を、条件を作って確かめるためのメンバー */
+export const 承認四郎 = "承認四郎";
+const M0423_APR4: Account = { loginId: "m0423_apr4", password: "Passw0rd!M0423Ap4" };
 export const M0423_APR1: Account = { loginId: "m0423_apr1", password: "Passw0rd!M0423Ap1" };
 export const M0423_APR2: Account = { loginId: "m0423_apr2", password: "Passw0rd!M0423Ap2" };
 const M0423_GEN3: Account = { loginId: "m0423_gen3", password: "Passw0rd!M0423Gn3" };
@@ -191,14 +194,18 @@ defineSeed("S-M04-23-MASTER", async ({ browser, seed, notes }) => {
       [承認一郎, M0423_APR1, depts[0], "approver1@example.test", [a, b], "システム管理者"],
       [承認次郎, M0423_APR2, depts[1], "approver2@example.test", [a, b], "システム管理者"],
       [一般三郎, M0423_GEN3, depts[0], "m0423_gen3@example.test", [a], noAuth],
+      // 4人目: 他店舗部の所属・承認権限あり・編集可能店舗は試験店舗Bだけ（所属店舗もB）。店舗Aを選んだときの承認通知先に、この所属が出ないことを確かめるため
+      [承認四郎, M0423_APR4, depts[2], "approver4@example.test", [b], "システム管理者"],
     ];
     const ids: string[] = [];
     for (const [名前, acc, 所属, email, editable, 権限] of members) {
       ids.push(await 付け替えて用意する(page, {
         名前, ログインID: acc.loginId, メールアドレス: email, パスワード: acc.password, 権限,
-        所属店舗ID: a, 所属, デフォルト検索表示店舗ID: a, 編集可能店舗ID: editable,
+        所属店舗ID: 名前 === 承認四郎 ? b : a, 所属, デフォルト検索表示店舗ID: 名前 === 承認四郎 ? b : a, 編集可能店舗ID: editable,
       }));
     }
+    issue(`004「他店舗部が出ない」の条件として、4人目の承認者「${承認四郎}」を、所属「${depts[2]}」（他店舗部の読み替え）・システム管理者・編集可能店舗は試験店舗Bだけで用意した（店舗Aを選んだときの承認通知先の所属に、この所属が出ないことを確かめる）`);
+    issue(`承認一郎の所属は「${depts[0]}」（在庫部の読み替え）、承認次郎の所属は「${depts[1]}」（承認部の読み替え）。メンバー編集画面で読み戻して、登録した所属のとおりであることを確かめた（ids: ${ids.slice(0, 2).join("・")}）`);
     // ⑦ 在庫区分1・2はシステムに固定で用意されている。在庫変更CSV登録の在庫区分の選択肢で確かめる
     expect(await stockChangeCsvZoneLabels(page), "在庫変更CSV登録の在庫区分の選択肢").toEqual(["EC-CUBE", "スマレジ"]);
     notes.set("〔店舗ID-M0423-共有A〕", a);

@@ -23,6 +23,10 @@ import { expectSaved } from "../pages/admin/common";
 
 export const M1511_ADMIN: Account = { loginId: "m1511qm-adm", password: "Passw0rd-M1511QM" };
 
+/** フォーマットコード（シード表に定めが無い）。デッキ検索TOPの直近の大会の札は、既知のコード（st・pi・mo・le・vi・co・pa・sp・li・pm）にだけ地の色が付き、
+ *  無いコードでは白地に白文字で人には見えない。札が見えることを確かめるため、既知のコードの1つ（pm）を入れる */
+export const 札の色のコード = "pm";
+
 /** 正本のフォーマット名の前半（「QM1511-001」など）から、実行の印つきのフォーマット名(日)・(英) */
 export const フォーマット名 = (前半: string) => `${rc(前半)}-フォーマット`;
 export const フォーマット名英 = (前半: string) => `${rc(前半)}-Format`;
@@ -73,7 +77,7 @@ function defineLatestSeed(seedId: string, 前半: string, 並び順: string, 行
   defineSeed(seedId, { needs: ["S-M15-11-QM-ADM"] }, async ({ browser }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
     await 管理画面(browser, async (page) => {
-      await フォーマットを新規登録する(page, { 名日: フォーマット名(前半), 名英: フォーマット名英(前半), 並び順, メタ日数: "14" }, issue);
+      await フォーマットを新規登録する(page, { 名日: フォーマット名(前半), 名英: フォーマット名英(前半), 並び順, メタ日数: "14", コード: 札の色のコード }, issue);
       await 戻すことを登録する(browser, seedId);
       await 直近の大会を空にしてから入れる(page, 行.map((r) => ({ ...r, フォーマット: フォーマット名(前半) })), seedId, issue);
     });

@@ -21,8 +21,8 @@ import { registerGoodsCsv } from "./m03_01_goods_register";
 import { openProductEditByCode } from "./m03_23_seed_products";
 import { goodsCategoryIdForCsv } from "./m04_19_masters";
 import { registerStockChangeCsv } from "./m04_19_stock_change_csv";
-import { createMemberByStoreIds, expectMemberByStoreIds, M0424MemberInput } from "./m04_24_reuse_k";
-import { addToCart, checkoutWithDeliveryChoice, clearCart } from "./m04_19_order_shortage";
+import { createMemberByStoreIds, expectMemberByStoreIds, M0424MemberInput } from "./m04_24_member";
+import { addToCart, checkout, clearCart } from "./m04_19_order_shortage";
 import { フロントにログインする } from "../front/login_without_top";
 import { OrderEditPage } from "./m05_11_order_edit";
 import { OrderSearchPage } from "./m05_01_order_search_k";
@@ -160,7 +160,7 @@ export async function 会員が商品を注文する(browser: Browser, 会員: F
       await フロントにログインする(page, 会員);
       await clearCart(page, () => undefined);
       await addToCart(page, 商品ID, 1, what);
-      return await checkoutWithDeliveryChoice(page, ["代金引換", "郵便振替", "現金書留"], what);
+      return await checkout(page, ["代金引換", "郵便振替", "現金書留"], what, { 配送を選び直す: true });
     } finally {
       await context.close();
     }

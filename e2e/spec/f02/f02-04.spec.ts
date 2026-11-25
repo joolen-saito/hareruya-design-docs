@@ -12,6 +12,7 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { BranchSpPage, 数字 } from "../../pages/front/f02_04_branch_sp";
 import { アドレスの本体 } from "../../pages/front/f02_02_sp_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
+import { 新しいタブが描かれた } from "../../lib/evidence_other";
 import { FrontProductList } from "../../pages/front/f03_01_product_list";
 import { FIXTURES, カートのブラウザたち, カテゴリ名, カードセット名, スマホ, 会員, 会員036, 支店A, 支店B, 支店CDA, 画像の支店を用意する, 番号, 検索の商品名, 連携の値, 索引の商品 } from "../../seeds/f02-04";
 
@@ -112,8 +113,16 @@ caseTest("IT-F02-04-004", async (ctx) => {
   await ctx.expected(async () => {
     for (const 名前 of [カードセット名("テストセットA"), カードセット名("テストセットB")]) {
       expect.soft(names.includes(名前), `選択肢に「${名前}」がある`).toBe(true);
+      // 選択肢の一覧は枠の中で送られるので、確かめる選択肢が画像に写るよう、その位置まで送る
+      await n.カードセットの選択肢の(名前).scrollIntoViewIfNeeded().catch(() => undefined);
       await expect.soft(n.カードセットの選択肢の(名前), `「${名前}」が表示されている`).toBeVisible();
     }
+    // 画像にテストセットAとBの両方が写るよう、選択肢の枠の高さの制限を外して選択肢を全部並べる（最後の確かめなので戻さない）
+    await ctx.page.locator("[data-search-category-dropdown]").first().evaluate((el) => {
+      const e = el as HTMLElement;
+      e.style.maxHeight = "none"; e.style.height = "auto"; e.style.overflow = "visible";
+    }).catch(() => undefined);
+    await n.カードセットの選択肢の(カードセット名("テストセットA")).scrollIntoViewIfNeeded().catch(() => undefined);
   });
 });
 
@@ -211,6 +220,7 @@ function カート個数(seedId: string, 個数: string, 遮断: boolean) {
       if (遮断) note(`遮断した通信（カート個数の再取得）: ${遮断数()} 回`);
     });
     await ctx.expected(async () => {
+      await expect.soft(n.上部のカートの商品数(), "画面上部の帯のカートの商品数（画面に表示されている）").toBeVisible();
       expect.soft(数字(r.上), "画面上部の帯のカートの商品数").toBe(個数);
       expect.soft(数字(r.下), "画面下部の固定ナビのカートの商品数").toBe(個数);
       expect.soft(数字(r.上), "上部と下部の商品数が同じ").toBe(数字(r.下));
@@ -240,6 +250,7 @@ caseTest("IT-F02-04-013", async (ctx) => {
   await ctx.step(3, async () => { await expect(n.上部のポイントの数字(), "ポイント欄").toBeVisible({ timeout: 30_000 }); 値 = await n.文(n.上部のポイントの数字()); });
   await ctx.expected(async () => {
     expect.soft(数字(値), "ポイント欄の保有ポイント").toBe("1234");
+    await expect.soft(n.上部のポイントの数字(), "ヘッダのポイント欄の保有ポイント（1,234pt）").toHaveText(/1,?234/); // ヘッダのポイントの数字そのものに枠を付ける
   });
 });
 
@@ -343,6 +354,10 @@ caseTest("IT-F02-04-021", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(await n.カテゴリモーダルが開いているか(), "カテゴリモーダルが開いている").toBe(true);
     expect.soft((await n.カテゴリモーダル().innerText()).includes(親), `カテゴリツリーに第一階層の「${親}」がある`).toBe(true);
+    // 第一階層の一覧（第一階層の欄）の中に出ていることを、その行まで送って枠で示す
+    const 第一階層の行 = n.カテゴリモーダル().locator("[data-category-level1-container]").getByText(親, { exact: true }).first();
+    await 第一階層の行.scrollIntoViewIfNeeded().catch(() => undefined);
+    await expect.soft(第一階層の行, `第一階層の一覧の中の「${親}」`).toBeVisible();
   });
 });
 
@@ -402,7 +417,7 @@ caseTest("IT-F02-04-037", async (ctx) => {
 function 外部リンク(名前: string, 先: string, 転送を許す?: (url: string) => string) {
   return async (ctx: CaseCtx): Promise<void> => {
     const n = nav(ctx);
-    let 開いた先 = "", リンク先 = "", タブ数 = 0, 元の先 = "";
+    let 開いた先 = "", リンク先 = "", タブ数 = 0, 元の先 = "", 描かれた = true;
     await ctx.step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
     await ctx.step(2, async () => { await n.最下部までスクロールする(); await n.押す(n.開閉ボタン支店("お得な情報"), "お得な情報開閉ボタン"); await ctx.page.waitForTimeout(800); });
     await ctx.step(3, async () => {
@@ -411,6 +426,9 @@ function 外部リンク(名前: string, 先: string, 転送を許す?: (url: st
       const r = await n.押して新しいタブを開く(l, 名前);
       開いた先 = r.開いた先;
       supplementTab.push(r.タブ);
+      // 外部サイトの画面の中身が描かれるのを待った上で、描かれたかを控える（真っ白のままなら、環境のエラーとして未判定にする）
+      描かれた = await 新しいタブが描かれた(r.タブ);
+      note(`新しいタブの画面の中身: ${描かれた ? "描かれた" : "描かれなかった（真っ白）"}／アドレス ${r.タブ.url()}`);
     });
     await ctx.step(4, async () => {
       const pages = ctx.page.context().pages();
@@ -419,6 +437,8 @@ function 外部リンク(名前: string, 先: string, 転送を許す?: (url: st
       note(`開いているタブ: ${pages.map((p) => p.url()).join(" ／ ")}`);
     });
     await ctx.expected(async () => {
+      if (!描かれた) throw new Error(`環境のエラー: 外部サイト（${名前}）の新しいタブが真っ白のまま描かれなかった（アドレス ${開いた先}）`);
+      await expect.soft(n.支店フッタの項目("お得な情報", 名前), `「お得な情報」の欄の「${名前}」のリンクが表示されている（押したリンク）`).toBeVisible();
       const 正規 = 転送を許す ? 転送を許す(開いた先) : 開いた先;
       expect.soft(タブ数, "開いているタブの数").toBe(2);
       expect.soft(アドレスの本体(リンク先), `リンク先（${名前}）`).toBe(アドレスの本体(先));

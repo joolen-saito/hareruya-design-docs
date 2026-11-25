@@ -199,6 +199,57 @@ caseTest("IT-F03-01-009", async ({ page, notes, step, expected }) => {
   });
 });
 
+caseTest("IT-F03-01-016", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const search = new FrontDetailSearch(page);
+  let 結果: string[] = [];
+  await step(1, async () => {
+    await search.openProductList(店舗の入口.本店);
+    const 押したもの = await search.詳細検索を押す();
+    if (押したもの !== "商品一覧の詳細検索ボタン") note("固定のヘッダーが商品一覧の中の「詳細検索」ボタンを覆って押せなかったため、画面上部の「詳細検索」ボタンを押した");
+    await expect(search.モーダル, "商品詳細検索モーダル（開いた状態）").toHaveClass(/is-visible/);
+    // カテゴリ「絞り込み確認カテゴリ-016」は、サプライ・グッズの下に作った（共有の左メニューの最上位に増やさないため）。階層ごとに選ぶ
+    await search.カテゴリを選ぶ(0, "サプライ・グッズ");
+    await search.カテゴリを選ぶ(1, rc("絞り込み確認カテゴリ-016"));
+    await search.選択肢を選ぶ("フレーム", "特殊");
+    note("シード表のフレーム「ボーダーレス」は、アプリのフレームの選択肢（通常・特殊）の「特殊」に当たるとして指定した");
+    await search.検索する();
+    await list.結果を待つ();
+    結果 = await 商品IDの(list);
+  });
+  await expected(async () => {
+    expect.soft(結果, "フレームがボーダーレスの FILTER-ALL-016 だけが商品一覧に表示される").toEqual([notes.get("〔商品レコードID-F0301-016〕")]);
+  });
+});
+
+caseTest("IT-F03-01-036", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const cardId = F0301の商品ID("S-F03-01-STATES-036", "CARD-STATE-036"), goodsId = F0301の商品ID("S-F03-01-STATES-036", "GOODS-STATE-036");
+  type 見え方 = { 他の状態: { 状態: string; 価格: number | null; 見えている: boolean }[]; ボタン: boolean; 注意: boolean; カード商品: boolean };
+  let card: 見え方 = { 他の状態: [], ボタン: false, 注意: false, カード商品: false };
+  let goods: 見え方 = { 他の状態: [], ボタン: false, 注意: false, カード商品: false };
+  await step(1, async () => { expect(await list.openCategory(店舗の入口.本店, notes.get("〔カテゴリレコードID-F0301-036〕")), "状態確認カテゴリの商品一覧の応答").toBeLessThan(400); });
+  await step(2, async () => {
+    const c = await list.カード1枚を読む(cardId);
+    if (c?.他の状態ボタン) { await list.カードの他の状態ボタン(list.カード(cardId)).click({ timeout: 30_000 }); await page.waitForTimeout(800); }
+    const c2 = await list.カード1枚を読む(cardId);
+    card = { 他の状態: (c2?.行 ?? []).map((r) => ({ 状態: r.状態, 価格: r.価格, 見えている: r.見えている })), ボタン: !!c2?.他の状態ボタン, 注意: !!c2?.他の状態があります, カード商品: !!c2?.カード商品 };
+    note(`CARD-STATE-036 の行: ${card.他の状態.map((r) => `${r.状態}${r.価格}円${r.見えている ? "" : "（隠れている）"}`).join("、")}。正本の EX は SP、GD は MP に読み替えた`);
+  });
+  await step(3, async () => {
+    const g = await list.カード1枚を読む(goodsId);
+    goods = { 他の状態: (g?.行 ?? []).map((r) => ({ 状態: r.状態, 価格: r.価格, 見えている: r.見えている })), ボタン: !!g?.他の状態ボタン, 注意: !!g?.他の状態があります, カード商品: !!g?.カード商品 };
+  });
+  await expected(async () => {
+    const 見える = card.他の状態.filter((r) => r.見えている);
+    expect.soft(見える.some((r) => r.状態 === "SP" && r.価格 === 100), "CARD-STATE-036 では販売価格100円の状態（正本のEX）が他の状態に表示される").toBe(true);
+    expect.soft(card.他の状態.some((r) => r.価格 === 99 && r.見えている), "CARD-STATE-036 では販売価格99円の状態（正本のGD）は表示されない").toBe(false);
+    expect.soft(goods.カード商品, "GOODS-STATE-036 にはカード用の状態が表示されない").toBe(false);
+    expect.soft(goods.ボタン, "GOODS-STATE-036 には他の状態のボタンが表示されない").toBe(false);
+    expect.soft(goods.注意, "GOODS-STATE-036 には「他の状態があります」が表示されない").toBe(false);
+  });
+});
+
 caseTest("IT-F03-01-015", async ({ page, notes, step, expected }) => {
   const list = new FrontProductList(page);
   let 結果: string[] = [];

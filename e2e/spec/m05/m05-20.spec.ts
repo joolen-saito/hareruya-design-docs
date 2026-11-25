@@ -6,6 +6,7 @@
 import { test } from "@playwright/test";
 import { 出荷指示リストの件数 } from "../../db/m05_20";
 import { expect, caseTest } from "../../lib/case";
+import { 別のブラウザの画面を印つきで撮る, scene } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { StandbyDetailPage } from "../../pages/admin/m05_20_standby";
 import { M0520_ADMIN } from "../../seeds/m05-20";
@@ -18,13 +19,16 @@ caseTest("IT-M05-20-006", async ({ page, notes, step, expected }) => {
   const d = new StandbyDetailPage(page);
   let 開けた = 0, 見つからない = 0;
   let 詳細を表示: number = -1;
-  await step(1, async () => { 開けた = await d.open(notes.get("〔出荷指示リストID-M0520-006〕")); });
+  await step(1, async () => {
+    開けた = await d.open(notes.get("〔出荷指示リストID-M0520-006〕"));
+    // 手順1の確かめ（登録済みの詳細画面が開ける）は手順の中で行う。期待結果の帯は、手順2（未登録ID）のことだけにする
+    expect(開けた, "登録済みの出荷指示リストの詳細画面は開ける（応答）").toBeLessThan(400);
+  });
   await step(2, async () => {
     見つからない = await d.open("999999");
     詳細を表示 = await d.出荷指示番号の表示.count();
   });
   await expected(async () => {
-    expect.soft(開けた, "登録済みの出荷指示リストの詳細画面は開ける（応答）").toBeLessThan(400);
     expect.soft(詳細を表示, "出荷指示リストID 999999の詳細画面が表示されない（詳細の表示の件数）").toBe(0);
     expect.soft(見つからない, "見つからない旨の応答（404）が返る").toBe(404);
   });
@@ -103,6 +107,9 @@ caseTest("IT-M05-20-033", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(aOk.応答 !== null && aOk.応答 < 400, "タブAの1回目の削除は成功する（応答が異常でない）").toBe(true);
     expect.soft(bOk.応答, "削除済みの出荷指示リストへの2回目の削除で、見つからない旨の応答（404）が表示される").toBe(404);
+    // 期待結果の画像は、404 が表示されたタブBの画面に帯を付けて撮る
+    await expect.soft(pageB.locator("body"), "タブBの画面に、見つからない旨（404）が表示される").toContainText("404");
+    await 別のブラウザの画面を印つきで撮る(pageB, scene.expectedLabel("タブB（404 の画面）"));
   });
   note(`タブBの削除後の画面の文: ${bText}`);
 });

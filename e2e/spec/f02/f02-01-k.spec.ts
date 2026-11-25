@@ -8,8 +8,13 @@ import { BASE_URL } from "../../config/env";
 import { 会員のカートの商品の数量 } from "../../db/f02_01";
 import { expect, caseTest, type CaseBody } from "../../lib/case";
 import { Notes } from "../../lib/notes";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { MainNavPage, 通信記録, 送信内容の指定を読む, 文字を打つ, 言語 } from "../../pages/front/f02_01_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
+import { FrontProductList } from "../../pages/front/f03_01_product_list";
+import { 検索の商品, 検索の商品を用意する } from "../../seeds/f02-01-x";
+import { 検索履歴 } from "../../pages/front/f02_01_history";
+import { rc } from "../../lib/run_marker";
 import { カートの商品名, 会員, 支店CB078, 日本語限定商品, 日英対応商品, 試験セットA, 試験セットB } from "../../seeds/f02-01-k";
 import "../../seeds/f02-01"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
@@ -34,19 +39,21 @@ const クエリなし = (u: string): string => u.split(/[?#]/)[0];
 type 遷移 = { 名前: string; 新しいタブ: boolean; アドレス: string[]; 状態: number; 題名: string };
 
 /** リンクを押し、移った先（同じタブならアドレス・応答・題名、新しいタブならそのタブが移ったアドレスの並び）を控える */
-async function 押して遷移先を控える(n: MainNavPage, 名前: string, l0: Locator): Promise<遷移> {
+async function 押して遷移先を控える(n: MainNavPage, 名前: string, l0: Locator, 工程?: number): Promise<遷移> {
+  const 場面 = 工程 === undefined ? undefined : scene.stepLabel(工程, `「${名前}」を押した移り先の画面`);
   await expect(l0.first(), `「${名前}」のリンク`).toBeVisible();
   // 同じ名前の見えているリンクが複数あっても（パソコン用とスマートフォン用の並び など）、移り先が同じなら先頭を押す。移り先が違うときは止める
   const 移り先 = [...new Set(await l0.evaluateAll((as) => as.map((a) => a.getAttribute("href") ?? "")))];
   expect(移り先.length, `「${名前}」のリンクの移り先が1つに定まる（${移り先.join(" / ")}）`).toBe(1);
   const l = l0.first();
   if ((await l.getAttribute("target")) === "_blank") {
-    const r = await n.押して新しいタブのアドレスを読む(l);
+    const r = await n.押して新しいタブのアドレスを読む(l, 場面);
     return { 名前, 新しいタブ: true, アドレス: r.アドレス, 状態: 0, 題名: "" };
   }
   // 押す操作だけを待ち（noWaitAfter）、移るのは waitForNavigation で待つ。重い ECTOP（同じ /ja/ へ移る「ショップ」など）で、押せているのに click の待ちが時間切れにならないようにする
   const [res] = await Promise.all([n.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 90_000 }), l.click({ timeout: 30_000, noWaitAfter: true })]);
   await n.page.waitForLoadState("load");
+  if (場面) await 別のブラウザの画面を撮る(n.page, 場面); // 移り先の画面を画像に残す
   return { 名前, 新しいタブ: false, アドレス: [n.page.url()], 状態: res?.status() ?? 0, 題名: (await n.page.title()).trim() };
 }
 
@@ -102,6 +109,9 @@ caseTest("IT-F02-01-001", async ({ page, notes, step, expected }) => {
     await n.カードセット選択メニュー().click();
     await n.表示されている(n.カードセットの選択肢の名前(試験セットA()), "カードセットの選択肢");
     選択肢 = (await n.カードセットの選択肢().allInnerTexts()).map((t) => t.trim());
+    // 選択肢の一覧は枠の中で送られるので、試験セットAとBが画像に写るよう、その位置まで送る
+    await n.カードセットの選択肢の名前(試験セットA()).scrollIntoViewIfNeeded().catch(() => undefined);
+    await n.カードセットの選択肢の名前(試験セットB()).scrollIntoViewIfNeeded().catch(() => undefined);
   });
   await step(3, async () => { await n.カードセットの選択肢の名前(試験セットA()).click(); });
   await expected(async () => {
@@ -124,11 +134,11 @@ caseTest("IT-F02-01-002", async ({ page, step, expected }) => {
     const 押す先: [string, () => Locator][] = [["HARERUYA", () => n.ロゴ()],
       ...["ショップ", "買取", "記事", "デッキ検索", "デッキ構築", "イベント", "店舗一覧"].map((x): [string, () => Locator] => [x, () => n.ナビのリンク(x)])];
     for (const [名前, l] of 押す先) {
-      r[名前] = await 押して遷移先を控える(n, 名前, l());
+      r[名前] = await 押して遷移先を控える(n, 名前, l(), 2);
       await n.ECTOPを開く("ja");
     }
   });
-  await step(3, async () => { await n.フッタのロゴ().scrollIntoViewIfNeeded(); r.下 = await 押して遷移先を控える(n, "画面最下部のHARERUYA", n.フッタのロゴ()); });
+  await step(3, async () => { await n.フッタのロゴ().scrollIntoViewIfNeeded(); r.下 = await 押して遷移先を控える(n, "画面最下部のHARERUYA", n.フッタのロゴ(), 3); });
   await expected(async () => {
     expect.soft(Object.keys(r).length, "押して移り先を控えたリンクの数").toBe(9);
     遷移を確かめる(r.HARERUYA, 画面.ECTOP); 遷移を確かめる(r.ショップ, 画面.ECTOP); 遷移を確かめる(r.下, 画面.ECTOP);
@@ -148,7 +158,7 @@ caseTest("IT-F02-01-012", async ({ page, step, expected }) => {
     for (const [i, x] of 名前.entries()) {
       if (i > 0) { await n.ECTOPを開く("ja"); await n.マウスオーバーする(n.メニュー表示アイコン()); }
       await n.表示されている(n.メニュー(), "メニュー");
-      r[x] = await 押して遷移先を控える(n, x, n.メニューのリンク(x));
+      r[x] = await 押して遷移先を控える(n, x, n.メニューのリンク(x), 3);
     }
   });
   await expected(async () => {
@@ -169,7 +179,7 @@ caseTest("IT-F02-01-043", async ({ page, step, expected }) => {
   await step(2, async () => {
     for (const [i, x] of 名前.entries()) {
       if (i > 0 && !r[名前[i - 1]].新しいタブ) { await n.ECTOPを開く("ja"); await n.フッタの欄まで移動する("サイトマップ"); }
-      r[x] = await 押して遷移先を控える(n, x, n.フッタの欄のリンク("サイトマップ", x));
+      r[x] = await 押して遷移先を控える(n, x, n.フッタの欄のリンク("サイトマップ", x), 2);
     }
   });
   await expected(async () => {
@@ -182,7 +192,7 @@ caseTest("IT-F02-01-043", async ({ page, step, expected }) => {
   先の注記();
 });
 
-caseTest("IT-F02-01-044", async ({ page, step, expected }) => {
+caseTest("IT-F02-01-044", async ({ page, step, expected, capture }) => {
   const n = new MainNavPage(page);
   const r: Record<string, 遷移> = {};
   const 名前 = ["利用規約", "スタッフ募集", "特定商取引法表示", "個人情報保護指針", "企業情報"];
@@ -191,6 +201,8 @@ caseTest("IT-F02-01-044", async ({ page, step, expected }) => {
     for (const [i, x] of 名前.entries()) {
       if (i > 0 && !r[名前[i - 1]].新しいタブ) { await n.ECTOPを開く("ja"); await n.フッタの欄まで移動する("会社情報"); }
       r[x] = await 押して遷移先を控える(n, x, n.フッタの欄のリンク("会社情報", x));
+      // 移り先の画面が画像に残るよう、個人情報保護指針を押した直後の画面も撮る（これまでは最後の「企業情報」の移り先しか残らなかった）
+      if (x === "個人情報保護指針" && !r[x].新しいタブ) await capture("個人情報保護指針の移り先の画面");
     }
   });
   await expected(async () => {
@@ -451,7 +463,7 @@ function 押せない(番号: string, 商品名: string, 操作: "マイナス" 
 function 新しいタブで開く(移動先: "静的コンテンツ" | "お得な情報", 押す: (n: MainNavPage) => Locator, 名前: string, アドレス: string): CaseBody {
   return async ({ page, step, expected }) => {
     const n = new MainNavPage(page);
-    let r: { アドレス: string[]; 最後: string } = { アドレス: [], 最後: "" };
+    let r: { アドレス: string[]; 最後: string; 描かれた: boolean } = { アドレス: [], 最後: "", 描かれた: true };
     let 元 = "";
     await step(1, async () => { await n.ECTOPを開く("ja"); });
     await step(2, async () => {
@@ -459,12 +471,14 @@ function 新しいタブで開く(移動先: "静的コンテンツ" | "お得�
       else await page.locator("footer .p-hareruya-footer__banners").scrollIntoViewIfNeeded().catch(() => undefined);
       await n.表示されている(押す(n), 名前);
     });
-    await step(3, async () => { r = await n.押して新しいタブのアドレスを読む(押す(n)); 元 = page.url(); });
+    await step(3, async () => { r = await n.押して新しいタブのアドレスを読む(押す(n), scene.stepLabel(3, `「${名前}」を押して開いた新しいタブの画面`)); 元 = page.url(); });
     await expected(async () => {
+      // 新しいタブの画面の中身が描かれるのを待った上で、真っ白のままなら環境のエラーとして未判定にする
+      if (!r.描かれた) throw new Error(`環境のエラー: 外部サイト（${名前}）の新しいタブが真っ白のまま描かれなかった（アドレス ${r.最後}）`);
       expect.soft(new URL(元).pathname, "元のタブの画面（ECTOP画面のまま）").toMatch(/^\/ja\/?$/);
       expect.soft(r.アドレス.map(クエリなし), `新しいタブで開いたアドレス（${r.アドレス.join(" → ")}。アクセス解析用の「?」以降は比べない）`).toContain(クエリなし(アドレス));
     });
-    note("新しいタブは、そのタブが移ったアドレス（リダイレクトを含む）のどれかが正本のアドレスと一致するかで見た。外のサイトの中身は確かめない");
+    note("新しいタブは、そのタブが移ったアドレス（リダイレクトを含む）のどれかが正本のアドレスと一致するかで見た。外のサイトの中身は確かめない。新しいタブの画面は閉じる前に撮った（外のサイトが自動のブラウザで描画しないときは白く写る）");
   };
 }
 caseTest("IT-F02-01-061", 新しいタブで開く("静的コンテンツ", (n) => n.フッタのバナー("晴れる屋で働こう!"), "晴れる屋で働こう!の画像",
@@ -560,4 +574,89 @@ caseTest("IT-F02-01-079", async ({ page, step, expected }) => {
   });
   要求の注記(rec, p);
   note("指定の値の読み方は、アプリの商品の検索の要求の作り（買取価格 1~*・カード状態 1・高額商品コード -*・予約商品 0）に合わせた");
+});
+
+// ---- 履歴サジェスト（046〜048。履歴は検索サービスが持つ。ケースの新しいブラウザで検索して履歴を作る） ----
+const 履歴の補い = (n: string, A: string, B: string) => note(`事前準備: 履歴は検索サービスが専用ブラウザごとに持つので、ケースの新しいブラウザで「${A}」「${B}」を検索して作った（実行の印を付けた語）。開発環境の検索サービスが履歴を返さないと、履歴サジェストが出ず不合格になる（${n}）`);
+async function 履歴を作る(h: 検索履歴, A: string, B: string): Promise<void> {
+  await h.検索する(A);
+  await h.検索する(B);
+}
+
+caseTest("IT-F02-01-046", async ({ page, step, expected }) => {
+  const h = new 検索履歴(page);
+  const A = rc("履歴検索A-046"), B = rc("履歴検索B-046");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await 履歴を作る(h, A, B);
+  履歴の補い("046", A, B);
+  let 出た = false, 語: string[] = [];
+  await step(1, async () => { await h.ECTOPを開く(); });
+  await step(2, async () => { 出た = await h.カーソルを移す(); 語 = await h.履歴の語の一覧(); });
+  await expected(async () => {
+    expect.soft(出た, "履歴サジェストが表示される").toBe(true);
+    expect.soft(語.some((x) => x.includes(A)), `履歴サジェストに「${A}」が表示される（表示: ${語.join("、") || "なし"}）`).toBe(true);
+    expect.soft(語.some((x) => x.includes(B)), `履歴サジェストに「${B}」が表示される`).toBe(true);
+  });
+});
+
+caseTest("IT-F02-01-047", async ({ page, step, expected }) => {
+  const h = new 検索履歴(page);
+  const A = rc("履歴検索A-047"), B = rc("履歴検索B-047");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await 履歴を作る(h, A, B);
+  履歴の補い("047", A, B);
+  let 前: string[] = [], 後: string[] = [];
+  await step(1, async () => { await h.ECTOPを開く(); await h.カーソルを移す(); 前 = await h.履歴の語の一覧(); });
+  await step(2, async () => { await h.全て削除を押す(); });
+  await step(3, async () => { await h.ECTOPを開く(); });
+  await step(4, async () => { await h.カーソルを移す(); 後 = await h.履歴の語の一覧(); });
+  note(`全て削除の前の履歴: ${前.join("、") || "なし"}／後: ${後.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(後.some((x) => x.includes(A)), `履歴サジェストに「${A}」が表示されない`).toBe(false);
+    expect.soft(後.some((x) => x.includes(B)), `履歴サジェストに「${B}」が表示されない`).toBe(false);
+  });
+});
+
+caseTest("IT-F02-01-048", async ({ page, step, expected }) => {
+  const h = new 検索履歴(page);
+  const A = rc("履歴検索A-048"), B = rc("履歴検索B-048");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await 履歴を作る(h, A, B);
+  履歴の補い("048", A, B);
+  let 後: string[] = [];
+  await step(1, async () => { await h.ECTOPを開く(); await h.カーソルを移す(); });
+  await step(2, async () => { await h.個別削除を押す(A); });
+  await step(3, async () => { await h.ECTOPを開く(); });
+  await step(4, async () => { await h.カーソルを移す(); 後 = await h.履歴の語の一覧(); });
+  note(`個別削除のあとの履歴: ${後.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(後.some((x) => x.includes(A)), `履歴サジェストから「${A}」が削除される`).toBe(false);
+    expect.soft(後.some((x) => x.includes(B)), `履歴サジェストに「${B}」は表示される`).toBe(true);
+  });
+});
+
+// ---- 013: カードセット「試験セットA」と商品名「検索商品」の両方に一致する SEARCH-A だけが商品一覧に出る ----
+caseTest("IT-F02-01-013", async ({ page, browser, notes, step, expected }) => {
+  test.setTimeout(2_400_000);
+  const A = notes.get("〔カードセットID-F0201-共有A〕"), B = notes.get("〔カードセットID-F0201-共有B〕");
+  const 用意 = await 検索の商品を用意する(browser, { A, B });
+  const n = new MainNavPage(page);
+  let 一覧: string[] = [];
+  let 商品ID: string[] = [];
+  await step(1, async () => { await n.ECTOPを開く("ja"); });
+  await step(2, async () => { await n.カードセット選択メニュー().click(); await n.カードセットの選択肢の名前(試験セットA()).click(); });
+  await step(3, async () => { await n.商品検索テキストボックス().fill(検索の商品.検索商品); });
+  await step(4, async () => {
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), n.検索ボタン().click({ noWaitAfter: true })]);
+    await page.waitForLoadState("load");
+    const list = new FrontProductList(page);
+    await list.結果を待つ().catch(() => undefined);
+    const cards = await list.カードを読む();
+    一覧 = cards.map((c) => c.商品名);
+    商品ID = cards.map((c) => c.商品ID);
+  });
+  note(`ケースの前に、SEARCH-A（検索商品・試験セットA）・SEARCH-B（検索商品・試験セットB）・SEARCH-C（別商品・試験セットA）を画面で作り、ユニサーチフィードで送って公開側の検索に出るまで待った。商品ID: A ${用意.A}・B ${用意.B}・C ${用意.C}。表示された商品: ${一覧.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(商品ID, "商品一覧画面に表示されたのは SEARCH-A だけ").toEqual([用意.A]);
+  });
 });

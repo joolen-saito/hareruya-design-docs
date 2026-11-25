@@ -7,6 +7,21 @@
 import { execFileSync } from "node:child_process";
 import { pgEnvFromUrl, rethrowMasked } from "./pg_conn";
 import { DB_CONTAINER, DB_MODE, DB_URL, ENV_NAME } from "../config/env";
+import { noteDbQuery } from "./annotate";
+
+/** DB の窓口（SSM のトンネル）が一時的に切れたときだけ、つながるまで待って取り直す（2026-11-13 に 07:42・09:12 の切断で、シードが連鎖して未判定になった）。
+ *  まだつながっていない（Connection refused）ときだけ待つ。つながったあとの失敗は取り直さない（書き込みを二重にしない） */
+export function execPsqlRetry(cmd: string, args: string[], opt: Parameters<typeof execFileSync>[2]): string {
+  for (let k = 0; ; k++) {
+    try { return execFileSync(cmd, args, opt) as unknown as string; }
+    catch (e) {
+      const msg = `${(e as { stderr?: unknown }).stderr ?? ""}${(e as Error).message ?? ""}`;
+      if (k >= 12 || !/Connection refused|could not connect to server/.test(msg)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20_000);
+    }
+  }
+}
+
 
 export type Row = Record<string, string | null>;
 
@@ -28,18 +43,20 @@ export function query(sql: string, params: (string | number)[] = []): Row[] {
   let out: string;
   try {
     out = DB_MODE === "url"
-      ? execFileSync("psql", psqlArgs, opt)
+      ? execPsqlRetry("psql", psqlArgs, opt)
       : execFileSync("docker", ["exec", "-i", DB_CONTAINER, "sh", "-c",
         'PGPASSWORD="$POSTGRES_PASSWORD" exec psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-eccubedb}" "$@"', "psql", ...psqlArgs], opt);
   } catch (e) { rethrowMasked(e); }
   // csv 形式で1列（JSON文字列）。先頭は列名の行
   const lines = out.split("\n").filter((l) => l.length > 0);
   const body = lines.slice(lines.findIndex((l) => l === "row_to_json") + 1);
-  return body.map((l) => {
+  const rows = body.map((l) => {
     const json = l.startsWith('"') ? l.slice(1, -1).replace(/""/g, '"') : l;
     const obj = JSON.parse(json) as Record<string, unknown>;
     return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, v === null ? null : String(v)]));
   });
+  noteDbQuery(params, rows.length); // エビデンスの画像に書く照会の要約（条件の値と件数だけ。lib/annotate.ts）
+  return rows;
 }
 
 export function count(sql: string, params: (string | number)[] = []): number {

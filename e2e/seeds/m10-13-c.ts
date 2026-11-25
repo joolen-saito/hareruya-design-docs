@@ -5,7 +5,7 @@
  * - 出力項目の名前: 正本の「CSV商品コード」などは、出力項目をDBで揃えるシード（FIELDS）が付ける名前で、画面には無い。
  *   画面にある同じ位置づけの項目に読み替える（共有のマスタに試験の項目は足さない）。
  *     CSV公開状態 → 公開ステータス名称、CSV商品コード → 商品コード、CSV商品名 → 商品名(日)、CSV商品ID → 商品ID、CSV在庫コード → 商品コード（在庫CSV）、
- *     受注検索CSV の CSV受注番号 → 注文番号（受注CSV）、配送検索CSV の CSV配送番号 → 出荷ID（配送CSV）。
+ *     受注検索CSV の CSV受注番号 → 注文番号（受注CSV）、配送検索CSV の CSV配送番号 → 配送ID（配送CSV。2026-11-17 夜、開発環境の配送CSVの項目名は「出荷ID」でなく「配送ID」で、S-M10-13-FIELDS が止まった）。
  *   BASE-006 だけは、ケースが「有効・無効の両方が含まれる」ことを確かめるので、無効の項目「送料」を CSV公開状態の代わりにする。
  * - 定義の名称・商品コード・商品名は実行の印つき（rc）。流し直しても前の実行の分とぶつからない。
  * - 在庫移動・振替CSV・在庫分割結合CSV には出力項目が1件も無く、試験の項目を共有のマスタへ足さない方針なので、定義の出力項目は0件のまま作る（040・041。036・037 は実装しない）。
@@ -15,7 +15,8 @@
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
-import { 商品IDを読む, 無効な出力項目名 } from "../db/m10_13";
+import { 商品IDを読む, 出力項目の有効状態を書く, 出力項目の有効状態を読む } from "../db/m10_13";
+import { registerRestore } from "../lib/shared_restore";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
@@ -51,34 +52,45 @@ async function 項目があることを確かめる(browser: Browser, seedId: st
 }
 
 /**
- * 006 が使う、商品CSVの無効の項目2つ。正本の無効の項目（CSV商品名・CSV公開状態）は画面に無いので、画面にある無効の項目で代える。
- * 以前は「送料」「税率」と決め打ちだったが、開発環境の商品CSVにその項目が無く（2026-11-15）止まったので、DBの無効の項目から画面にあるものを2つ選ぶ。
+ * 006 が使う、商品CSVの無効の項目2つ（正本の無効の項目「CSV公開状態」「CSV商品名」に当たる、画面の「公開ステータス名称」「商品名(日)」）。
+ * 有効の項目は「商品コード」「商品ID」（CSV商品コード・CSV商品ID に当たる）。共有のマスタの有効・無効は、006 の前提として BASE-006 が書き換え、終わりに戻す。
  */
+const 無効にする項目 = ["公開ステータス名称", "商品名(日)"];
+const 有効にする項目 = ["商品コード", "商品ID"];
 let 無効の項目006: [string, string] | null = null;
 export function 無効の項目(): [string, string] {
-  if (!無効の項目006) throw new Error("S-M10-13-FIELDS がまだ006の無効の項目を決めていない");
+  if (!無効の項目006) throw new Error("S-M10-13-BASE-006 がまだ006の無効の項目を決めていない");
   return 無効の項目006;
+}
+
+/**
+ * 商品CSVの出力項目の有効・無効を、正本の事前準備（公開状態・商品名が無効、商品コード・商品IDが有効）にそろえる。
+ * 共有のマスタを書き換えるので、書き換える前に元の値を控えて registerRestore に登録し、ケースの終わりに元へ戻して確かめる（依頼者 OK 2026-11-16）。
+ * 書き換えるので 006 は solo_cases.tsv の一人で流す回で流す。
+ */
+function 商品CSVの有効無効を整える(seedId: string): void {
+  const 全部 = [...無効にする項目, ...有効にする項目];
+  const 前 = 出力項目の有効状態を読む("1", 全部);
+  const 求める = (x: { 名: string }) => 有効にする項目.includes(x.名);
+  const 戻す = async (): Promise<void> => {
+    for (const 有効 of [true, false]) 出力項目の有効状態を書く(`${seedId}（元へ戻す）`, "1", 前.filter((x) => x.有効 === 有効), 有効);
+  };
+  registerRestore("商品CSVの出力項目の有効・無効（公開ステータス名称・商品名(日)・商品コード・商品ID）", 前, 戻す,
+    async () => JSON.stringify(出力項目の有効状態を読む("1", 全部)) === JSON.stringify(前));
+  const 変える = 前.filter((x) => x.有効 !== 求める(x));
+  for (const 有効 of [true, false]) 出力項目の有効状態を書く(seedId, "1", 変える.filter((x) => 求める(x) === 有効), 有効);
+  const 後 = 出力項目の有効状態を読む("1", 全部);
+  if (!後.every((x) => x.有効 === 求める(x))) throw new Error(`${seedId}: 商品CSVの出力項目の有効・無効を、公開ステータス名称・商品名(日)が無効、商品コード・商品IDが有効にそろえられない（いま: ${後.map((x) => `${x.名}=${x.有効 ? "有効" : "無効"}`).join("、")}）`);
+  無効の項目006 = [無効にする項目[0], 無効にする項目[1]];
+  reportSeedIssue(seedId, `共有のマスタの商品CSVの出力項目の有効・無効を、DBで書き換えた（元: ${前.map((x) => `${x.名}=${x.有効 ? "有効" : "無効"}`).join("、")}。正本の事前準備の、公開状態（公開ステータス名称）・商品名（商品名(日)）が無効、商品コード・商品IDが有効にそろえた）。ケースの終わりに、元の有効・無効へ戻して確かめる（lib/shared_restore.ts）。書き換えるので一人で流す回で流す（依頼者 OK 2026-11-16）`);
 }
 
 defineSeed("S-M10-13-FIELDS", async ({ browser, seed }) => {
   await 項目があることを確かめる(browser, seed.シードID, "1", ["公開ステータス名称", "商品コード", "商品名(日)", "商品ID"]);
   await 項目があることを確かめる(browser, seed.シードID, "10", ["商品コード", "商品ID", "商品名"]);
-  // 006 は「有効・無効の両方」を確かめる。商品CSVの無効の項目（画面にあるもの）から2つと、有効の項目「商品コード」「商品ID」を使う
-  const 無効 = 無効な出力項目名("1");
-  for (const x of ["商品コード", "商品ID"]) if (無効.includes(x)) throw new Error(`${seed.シードID}: 商品CSVの項目「${x}」が無効になっている（006 の前提）`);
-  const 画面の項目 = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    page.setDefaultTimeout(60_000);
-    const p = new CustomCsvPage(page);
-    await p.open("1");
-    return [...(await p.出力しない項目名()), ...(await p.出力する項目名())];
-  });
-  const 使う = 画面の項目.filter((x) => 無効.includes(x));
-  if (使う.length < 2) throw new Error(`${seed.シードID}: 商品CSVに、画面にある無効の項目が2つ無い（無効の項目: ${無効.join("、") || "なし"}。共有のマスタは書き換えない。006 の前提）`);
-  無効の項目006 = [使う[0], 使う[1]];
-  reportSeedIssue(seed.シードID, `006 の無効の項目は、商品CSVの画面にある無効の項目「${使う[0]}」「${使う[1]}」で代えた（正本の無効の項目は画面に無い）`);
   await 項目があることを確かめる(browser, seed.シードID, "3", ["注文番号"]);
-  await 項目があることを確かめる(browser, seed.シードID, "4", ["出荷ID"]);
-  reportSeedIssue(seed.シードID, "出力項目はDBで揃える作り方だが、共有のマスタに試験の項目は足さず、画面にある項目（商品CSV: 公開ステータス名称・商品コード・商品名(日)・商品ID、在庫CSV: 商品コード・商品ID・商品名、受注CSV: 注文番号、配送CSV: 出荷ID）があることを確かめて読み替えた");
+  await 項目があることを確かめる(browser, seed.シードID, "4", ["配送ID"]);
+  reportSeedIssue(seed.シードID, "出力項目はDBで揃える作り方だが、共有のマスタに試験の項目は足さず、画面にある項目（商品CSV: 公開ステータス名称・商品コード・商品名(日)・商品ID、在庫CSV: 商品コード・商品ID・商品名、受注CSV: 注文番号、配送CSV: 配送ID）があることを確かめて読み替えた");
 });
 
 defineSeed("S-M10-13-APP-CONFIG", async ({ seed }) => {
@@ -108,14 +120,15 @@ async function 商品を作る(browser: Browser, seedId: string, lines: { code: 
 // ---- 既存の定義（商品CSV）----
 for (const n of ["006", "007", "008", "010", "011", "012", "013", "014", "015", "018", "025"]) {
   defineSeed(`S-M10-13-BASE-${n}`, { needs: NEEDS }, async ({ browser, notes, seed }) => {
-    // 006 は「有効・無効の両方が出力する項目に含まれる」ことを確かめるので、無効の項目（S-M10-13-FIELDS が決めた1つ目）を CSV公開状態の代わりにする
-    const 項目 = n === "006" ? [無効の項目()[0], "商品コード"] : ["公開ステータス名称", "商品コード"];
+    // 006 は「有効・無効の両方が出力する項目に含まれる」ことを確かめる。正本の事前準備のとおり、共有のマスタの有効・無効を整えて（終わりに戻す）から定義を作る
+    if (n === "006") 商品CSVの有効無効を整える(seed.シードID);
+    const 項目 = ["公開ステータス名称", "商品コード"];
     notes.set(`〔カスタム定義ID-M1013-${n}${n === "008" ? "A" : ""}〕`, await 定義を作る(browser, "1", 既存商品名(n), 項目, `${seed.シードID} の定義「${既存商品名(n)}」`));
     if (n === "008") {
       notes.set("〔カスタム定義ID-M1013-008B〕", await 定義を作る(browser, "1", rc("商品CSV予備-008"), [], `${seed.シードID} の定義「商品CSV予備-008」`));
     }
     reportSeedIssue(seed.シードID, n === "006"
-      ? `出力順は、正本の「CSV公開状態」「CSV商品コード」の代わりに、画面にある無効の項目「${無効の項目()[0]}」と有効の項目「商品コード」にした（ケースが有効・無効の両方を確かめるため）`
+      ? "出力順は、正本の「CSV公開状態」「CSV商品コード」の代わりに、画面の「公開ステータス名称」（無効にそろえた）と「商品コード」（有効）にした"
       : 読み替え);
   });
 }
@@ -132,14 +145,14 @@ defineSeed("S-M10-13-RESAVE-038", { needs: NEEDS }, async ({ seed }) => {
 defineSeed("S-M10-13-EXPORT", { needs: NEEDS }, async ({ browser, notes, seed }) => {
   notes.set("〔カスタム定義ID-M1013-共有A〕", await 定義を作る(browser, "1", 商品検索CSV名(), ["商品コード", "商品名(日)"], `${seed.シードID} の商品検索CSV`));
   notes.set("〔カスタム定義ID-M1013-共有B〕", await 定義を作る(browser, "3", rc("受注検索CSV"), ["注文番号"], `${seed.シードID} の受注検索CSV`));
-  notes.set("〔カスタム定義ID-M1013-共有C〕", await 定義を作る(browser, "4", rc("配送検索CSV"), ["出荷ID"], `${seed.シードID} の配送検索CSV`));
+  notes.set("〔カスタム定義ID-M1013-共有C〕", await 定義を作る(browser, "4", rc("配送検索CSV"), ["配送ID"], `${seed.シードID} の配送検索CSV`));
   await 商品を作る(browser, seed.シードID, [
     { code: 商品コードP("001"), name: "CSV出力確認商品A" },
     { code: 商品コードP("002"), name: "CSV出力確認商品B" },
   ]);
   notes.set("〔商品ID-M1013-共有A〕", 商品IDを読む(商品コードP("001")));
   notes.set("〔商品ID-M1013-共有B〕", 商品IDを読む(商品コードP("002")));
-  reportSeedIssue(seed.シードID, "出力項目は、商品検索CSVは「商品コード」「商品名(日)」、受注検索CSVは「注文番号」、配送検索CSVは「出荷ID」にした。商品の規格の部門・公開ステータスの個別の設定はしていない（取り込みの結果のまま）");
+  reportSeedIssue(seed.シードID, "出力項目は、商品検索CSVは「商品コード」「商品名(日)」、受注検索CSVは「注文番号」、配送検索CSVは「配送ID」にした。商品の規格の部門・公開ステータスの個別の設定はしていない（取り込みの結果のまま）");
   reportSeedIssue(seed.シードID, "受注ID 10139201・10139202 の受注と配送ID 10139301・10139302 の配送は作っていない（受注を作る手段が無く、受注CSVは明細ごとに1行出るため）。受注・配送を出力するケースは実装していない");
 });
 

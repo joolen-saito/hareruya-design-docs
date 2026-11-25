@@ -25,7 +25,7 @@ import { 入口 } from "../../pages/front/f03_04_category_list";
 import { NetBuyCartPage } from "../../pages/front/f05_04_net_detail";
 import { PurchaseTopPage, ツリーの項目 } from "../../pages/front/f05_01_purchase_top";
 import { F0501_まとめて買取商品 } from "../../seeds/f05-01";
-import { f0501索引の商品, f0501商品名, F0501U, 目玉, 特集の6タグ, 特集モダン } from "../../seeds/f05-01-index";
+import { f0501索引の商品, f0501商品名, F0501U, 強化, 目玉, 特集の6タグ, 特集モダン } from "../../seeds/f05-01-index";
 import { タグの商品IDを読む } from "../../pages/admin/unisearch_products";
 import { 印つきの商品の商品名を書き換える } from "../../db/unisearch_marked_rows";
 import type { CaseCtx } from "../../lib/case";
@@ -40,17 +40,20 @@ caseTest("IT-F05-01-001", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
   const purchase = new PurchaseTopPage(page);
   note("事前準備の支店は、手元に既にある公開の支店「トーナメントセンター 大阪」（支店URL osaka）を使った（正本は支店を定めない）");
+  // 設計 0301 支店ECTOP No.5「お取り寄せサービス & 高額買取はこちら」の高額買取側は、画面では「買取をご希望の方はこちら 高価買取サービス」のバナー（ネット買取トップへのリンク）
+  const 買取バナー = () => page.locator("a.p-hareruya-branch-top__item-banners-link[href*='purchase']").filter({ has: page.locator("img") });
+  note("「高額買取はこちら」は、支店ECTOPの「買取をご希望の方はこちら 高価買取サービス」のバナー（ネット買取トップへのリンク）と読んだ");
   let 数 = 0;
   await step(1, async () => {
     expect(await top.open("osaka"), "支店ECTOPの応答").toBeLessThan(400);
     await top.開いている();
-    await top.link("高額買取はこちら").first().waitFor({ state: "attached", timeout: 15_000 }).catch(() => undefined); // 読み込みの途中で数えて「無い」と誤らない
-    数 = await top.link("高額買取はこちら").count();
+    await 買取バナー().first().waitFor({ state: "attached", timeout: 15_000 }).catch(() => undefined); // 読み込みの途中で数えて「無い」と誤らない
+    数 = await 買取バナー().count();
   });
   await step(2, async () => {
     // リンクが無いときは押せない。押す操作で待ち続けて時間切れ（未判定）にせず、押さずに期待結果の確かめへ進み、ネット買取トップページへ移っていないことで不合格にする
-    if (数 === 0) note("支店ECTOPに「高額買取はこちら」のリンクが無い（リンクが無いので押さずに、移った先の確かめへ進んだ）");
-    else await purchase.押して移る(top.link("高額買取はこちら").first());
+    if (数 === 0) note("支店ECTOPに買取のバナーが無い（リンクが無いので押さずに、移った先の確かめへ進んだ）");
+    else await purchase.押して移る(買取バナー().first());
   });
   await expected(async () => {
     const u = new URL(page.url());
@@ -516,12 +519,12 @@ caseTest("IT-F05-01-043", async ({ page, browser, step, expected }) => {
 
 // ================================================================ 目玉買取商品・買取特集コーナーに印つきの商品を出すケース
 
-const 枠の名 = (枠: string) => (枠 === 目玉 ? "目玉買取商品枠" : `買取特集コーナーのタグID ${枠} の枠`);
+const 枠の名 = (枠: string) => (枠 === 目玉 ? "目玉買取商品枠" : 枠 === 強化 ? "強化買取商品コーナー" : `買取特集コーナーのタグID ${枠} の枠`);
 
 /** 枠の描画を待って商品カードを読む */
 async function 枠を読む(ctx: CaseCtx, 枠: string): Promise<カードの内容[]> {
   const purchase = new PurchaseTopPage(ctx.page);
-  const 区画 = 枠 === 目玉 ? purchase.目玉の区画 : purchase.特集の枠(枠);
+  const 区画 = 枠 === 目玉 ? purchase.目玉の区画 : 枠 === 強化 ? purchase.強化の区画 : purchase.特集の枠(枠);
   expect(await purchase.区画の描画を待つ(区画), `${枠の名(枠)}が画面にある`).toBe(true);
   // 枠の見出しが上の固定ヘッダーに隠れないよう、枠の先頭を少し下げて画面に入れる（画像で見出しと商品が読めるように）
   await 区画.first().evaluate((el) => { el.scrollIntoView({ block: "start" }); window.scrollBy(0, -140); });
@@ -714,3 +717,13 @@ caseTest("IT-F05-01-028", async (ctx) => {
   await expected(async () => { expect(確かめ方が決まっている, "30秒保持の確かめ方が決まっている").toBe(true); });
 });
 caseTest("IT-F05-01-053", 保持("053", "保持中商品-053", "保持終了後商品-053", "30秒以上"));
+
+// 強化買取商品コーナー（タグID 1000）。シードでの解釈は seeds/f05-01-index.ts
+caseTest("IT-F05-01-005", 出る出ない("005", 強化, { 出る: ["A", "B", "C"] }));
+caseTest("IT-F05-01-006", 出る出ない("006", 強化, { 前提: ["A", "B", "C"], 出ない: ["D", "E", "F", "G"] }));
+caseTest("IT-F05-01-047", 出る出ない("047", 強化, { 出る: ["A"] }));
+caseTest("IT-F05-01-050", 出る出ない("050", 強化, { 出ない: ["A"] }));
+caseTest("IT-F05-01-051", 出る出ない("051", 強化, { 出る: ["A"] }));
+caseTest("IT-F05-01-054", 出る出ない("054", 強化, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-055", 出る出ない("055", 強化, { 出る: ["A"], 出ない: ["B"] }));
+caseTest("IT-F05-01-056", 出る出ない("056", 強化, { 出る: ["A"], 出ない: ["B"] }));

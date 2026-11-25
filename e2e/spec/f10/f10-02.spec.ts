@@ -142,8 +142,10 @@ caseTest("IT-F10-02-018", async ({ page, step, expected }) => {
   await expected(async () => {
     const 名 = 商品名("018", "A");
     const 置き換え = Array.from(名).map((ch) => (ch.charCodeAt(0) > 127 ? `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}` : ch)).join("");
-    expect.soft(html.includes(名), `ページ先頭部のHTMLに商品名「${名}」がそのままの文字で含まれる`).toBe(true);
-    expect.soft(html.toLowerCase().includes(置き換え.toLowerCase()), `ページ先頭部のHTMLに商品名が文字コード置き換え表記（${置き換え}）で含まれない`).toBe(false);
+    // 先頭部のHTMLの該当部分（商品名の前後）を値として確かめ、帯に実際の中身が出るようにする
+    const 周辺 = (h: string, k: string) => { const i = h.toLowerCase().indexOf(k.toLowerCase()); return i < 0 ? "（該当なし）" : h.slice(Math.max(0, i - 40), i + k.length + 40).replace(/\s+/g, " "); };
+    expect.soft(周辺(html, 名), `ページ先頭部のHTMLに商品名「${名}」がそのままの文字で含まれる（該当部分）`).toContain(名);
+    expect.soft(周辺(html, 置き換え), `ページ先頭部のHTMLに商品名が文字コード置き換え表記（${置き換え}）で含まれない（該当部分）`).toBe("（該当なし）");
   });
 });
 
@@ -204,6 +206,15 @@ caseTest("IT-F10-02-031", async ({ page, step, expected }) => {
     expect.soft(売上の要素(d!).length, "項目名 transactionId を持つ要素の数").toBe(0);
   });
 });
+
+// 028: 売上の値は、先頭部に置いた試験用ブロックの要素より前に積まれる
+caseTest("IT-F10-02-028", 標準("028", (d) => {
+  const 売上 = 売上の要素(d);
+  const 目印 = 項目を持つ要素(d, "marker-F1002-028");
+  expect.soft(売上.length, "項目名 transactionId を持つ要素の数").toBe(1);
+  expect.soft(目印.length, "項目名 marker-F1002-028 を持つ試験用ブロックの要素の数").toBe(1);
+  expect.soft(売上[0]?.番号 ?? Infinity, `項目名 transactionId を持つ要素の位置（${売上[0]?.番号 ?? "無い"}）が、項目名 marker-F1002-028 の要素の位置（${目印[0]?.番号 ?? "無い"}）より前`).toBeLessThan(目印[0]?.番号 ?? -1);
+}));
 
 // 032: 明細2行でも、受注1件につき要素1件
 caseTest("IT-F10-02-032", 標準("032", (d) => expect.soft(売上の要素(d).length, `項目名 transactionId を持つ要素の数（積まれた値: ${値の並び(d, "transactionId")}）`).toBe(1)));

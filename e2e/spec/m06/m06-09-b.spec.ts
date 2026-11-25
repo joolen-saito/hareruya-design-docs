@@ -162,7 +162,7 @@ caseTest("IT-M06-09-009", async ({ page, step, expected }) => {
   note("CSVは添付ファイルとしてダウンロードされた（ダウンロードの開始で確かめた）。試験端末とアプリのサーバーの時計の同期（時刻差1秒未満）は確かめていない");
 });
 
-caseTest("IT-M06-09-011", async ({ page, browser, step, expected }) => {
+caseTest("IT-M06-09-011", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   const s = await 開く(page);
   const ctxB = await browser.newContext({ ignoreHTTPSErrors: true });
   const pageB = await ctxB.newPage();
@@ -174,7 +174,7 @@ caseTest("IT-M06-09-011", async ({ page, browser, step, expected }) => {
     await step(1, async () => { await s.open(); });
     await step(2, async () => { await 検索する(s, ["2026-09-01", "2026-09-01"], 店名["011"], "カード"); });
     await step(3, async () => { 送信先 = await s.CSVダウンロードのボタン().evaluate((b) => new URL((b.closest("form") as HTMLFormElement).action, location.href).toString()); });
-    await step(4, async () => { await loginAdmin(pageB, M0609_ADMIN); await sB.open(); });
+    await step(4, async () => { 撮る画面を替える(pageB); await loginAdmin(pageB, M0609_ADMIN); await sB.open(); }); // 手順4以降の確かめはブラウザBの画面
     await step(5, async () => {
       const dl = pageB.waitForEvent("download", { timeout: 10_000 }).then(() => true, () => false);
       const 応答 = pageB.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === new URL(送信先).pathname, { timeout: 60_000 }).then((r) => r.status(), () => 0);

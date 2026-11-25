@@ -139,6 +139,12 @@ export function resetForCase(page: Page): void {
   hookReads(page);
 }
 
+/** 撮る画面（ケースの画面）を別のブラウザセッションの画面に替える（足した部品。印の元になる画面もこれに替わる） */
+export function retargetMain(page: Page): void {
+  mainPage = page;
+  hookReads(page);
+}
+
 // ---------------------------------------------------------------------------------------------
 // 画面の要素から読んだ値の確かめ（expect(await locator.inputValue()) など）の、読んだ要素
 // ---------------------------------------------------------------------------------------------
@@ -300,20 +306,21 @@ const secrets = new Set<string>();
  * - パスワードの欄に入れた値（hookReads で控えた値）
  * - 「パスワード」「password」の語の後ろの値（「パスワード Passw0rd-1」「パスワード：…」「パスワードが「…」」「パスワード（確認）に「…」」）
  */
+export const SECRET_MASK = "〔入力したパスワード〕"; // 画面の伏せ字「********」と区別するため、帯の文では別の書き方にする
 export function maskSecrets(s: string): string {
   let out = s;
   // 「パスワード」の語が前に無い「「値」」は、何の値か読めるよう「（パスワード）」を添える（「「********」でログインでき」だけでは意味が読めない）
-  for (const v of secrets) if (v) out = out.replace(new RegExp(`(?<!パスワード[^「」]{0,8})「${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}」`, "g"), "「********」（パスワード）");
-  for (const v of secrets) if (v) out = out.split(v).join("********");
+  for (const v of secrets) if (v) out = out.replace(new RegExp(`(?<!パスワード[^「」]{0,8})「${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}」`, "g"), `「${SECRET_MASK}」`);
+  for (const v of secrets) if (v) out = out.split(v).join(SECRET_MASK);
   // 語の後ろの値（かぎかっこの中、または空白・記号で区切った英数記号の並び）
   const SEP_JA = String.raw`(?:（確認）|\(確認\)|欄)?(?:\s+|\s*(?:は|が|に|を|：|:|=)\s*(?:「|『|")?|\s*(?:「|『|"))`;
   const SEP_EN = String.raw`\s*(?::|=|：)\s*(?:"|「)?`;
   const VAL = String.raw`([!-~]{4,}?)(?=$|[」』"\s、。，,）)]|で|を|に|と|の|が)`;
-  const mask = (m0: string, head: string, val: string) => (/^\*+$/.test(val) ? m0 : `${head}********`);
+  const mask = (m0: string, head: string, val: string) => (/^\*+$/.test(val) ? m0 : `${head}${SECRET_MASK}`);
   out = out.replace(new RegExp(`(パスワード${SEP_JA})${VAL}`, "g"), mask);
   out = out.replace(new RegExp(`((?:password|passwd)${SEP_EN})${VAL}`, "gi"), mask);
   // 試験のパスワードの決まった形（Passw0rd…）
-  out = out.replace(/Passw0rd[!-~]*/g, (m0) => (/[」』）)]$/.test(m0) ? `********${m0.slice(-1)}` : "********"));
+  out = out.replace(/Passw0rd[!-~]*/g, (m0) => (/[」』）)]$/.test(m0) ? `${SECRET_MASK}${m0.slice(-1)}` : SECRET_MASK));
   return out;
 }
 
@@ -347,7 +354,13 @@ function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, v
     }
     case "メール": return `メールで確認${fn ? `：${fn}` : ""}${got}`;
     // ダウンロードが始まったか（真偽）の確かめは、ファイルの中身を見ていない。「ダウンロードしたファイルで確認」と書かない（2026-11-14 IT-M05-01-033 の「ダウンロードされないこと」）
-    case "ダウンロードしたファイル": if (typeof value === "boolean") return `ダウンロードが始まったかで確認${ok ? (value ? " → 始まった" : " → 始まらなかった") : got}`;
+    case "ダウンロードしたファイル": if (typeof value === "boolean") {
+      // 確かめの式の変数名で、何が来たか（来なかったか）を書き分ける。別のウィンドウが開いたかの確かめを「ダウンロードが始まった」と書かない（2026-11-17 M07-01 の戻しリストPDF）
+      const ex = o.expr ?? "", win = /popup|ウィンドウ|タブ/.test(ex), dl = /[Dd]ownload|ダウンロード/.test(ex);
+      if (win && dl) return `ダウンロードが始まったか・別のウィンドウが開いたかで確認${ok ? (value ? " → どちらかが来た" : " → どちらも来なかった") : got}`;
+      if (win) return `新しいウィンドウが開いたかで確認${ok ? (value ? " → 開いた" : " → 開かなかった") : got}`;
+      return `ダウンロードが始まったかで確認${ok ? (value ? " → 始まった" : " → 始まらなかった") : got}`;
+    }
       // 値が無い（null）のは、ファイルが落ちてこなかった・ウィンドウが開かなかったとき。ファイルの中身を読んではいない（2026-11-16 M06-01 の戻しリストの「ダウンロードしたファイルで確認 → 空（null）」）
       if (value === null) return /popup|ウィンドウ|タブ/.test(o.expr ?? "") ? "新しいウィンドウが開いたかで確認 → 開かなかった" : "ダウンロードが始まったかで確認 → 始まらなかった";
       return `${o.origin}で確認${got}`;

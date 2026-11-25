@@ -103,6 +103,13 @@ export function 受注の取込結果(受注ID: string): 取込結果 {
   return { ステータス: String(r.st), 出荷日: r.d, 送り状No: r.inv };
 }
 
+/** 受注に紐づく会員ID（非会員の受注なら null） */
+export function 受注の会員ID(受注ID: string): string | null {
+  const r = query(`select customer_id as c from dtb_order where id = $1::int`, [受注ID])[0];
+  if (!r) throw new Error(`受注ID ${受注ID} の受注が無い`);
+  return r.c === null || r.c === undefined ? null : String(r.c);
+}
+
 /** 受注の配送情報ごとの出荷日（日本時間 YYYY/MM/DD HH:MM。配送IDの小さい順） */
 export function 配送情報の出荷日一覧(受注ID: string): (string | null)[] {
   return query(`select to_char(shipping_date at time zone 'Asia/Tokyo', ${日時の書式}) as d from dtb_shipping where order_id = $1::int order by id`, [受注ID]).map((r) => r.d);

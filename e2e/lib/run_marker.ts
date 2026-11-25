@@ -5,6 +5,7 @@
  *   シードが止まる（商品は在庫の記録が付くと画面から消せない）。E2E では、値の末尾に実行ごとの印を付けて作り、
  *   ケースの事前準備・手順・期待結果の同じ値も、同じ印を付けた値として読む。正本の文は変えない。
  * - 印は1回の実行（Playwright のプロセス）の中では同じ。共有シードの控えた番号もプロセスの中だけで持ち回すので食い違わない。
+ *   （プロセスをまたいで使い回す共有シード（lib/seeds.ts の「回の中の使い回し」）は、実行ごとの印を使わないものだけ。印はプロセスごとに変わるため）
  * - ケースが値そのものの書式・文字数・重複を確かめるときは使わない（そのケースは正本の値のまま）。
  * - どの値にどの印を付けたかは、エビデンスの「控えた番号」に「実行の印: 正本の値」→ 実際の値 として残す（lib/case.ts）。
  * - 案と範囲: e2e/review/proposal_fixed_codes_2026-10-28.md
@@ -51,4 +52,14 @@ export function unrcText(text: string): string {
 /** 印を付けた値のうち、文 text に正本の値が出てくるもの（エビデンスに残す対応） */
 export function markedIn(text: string): [string, string][] {
   return [...used.entries()].filter(([v]) => text.includes(v));
+}
+
+/** 印を付けた値の対応のすべて（共有シードをプロセスをまたいで使い回すとき、作り方が付けた分を控えるため。lib/seeds.ts） */
+export function markedAll(): [string, string][] {
+  return [...used.entries()];
+}
+
+/** 前のプロセスが控えた対応を戻す（エビデンスの「実行の印」が欠けないように。このプロセスで付けたものは上書きしない） */
+export function restoreMarked(entries: Iterable<[string, string]>): void {
+  for (const [v, a] of entries) if (!used.has(v)) used.set(v, a);
 }

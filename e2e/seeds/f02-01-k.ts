@@ -34,7 +34,7 @@ import { reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { カードセットを登録する, グッズ商品を登録する, グッズ商品, 作ったグッズ, 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { 店舗の実際を読む, 読み替えの文 } from "../lib/store_pick";
 import { カート用商品を作る } from "../pages/admin/f02_03_cart_setup";
 import { ShopBasicPage } from "../pages/admin/m10_01_shop";
@@ -119,6 +119,11 @@ for (const n of ["001", "002", "003", "004", "005", "006", "008", "009", "011", 
   "026", "032", "033", "034", "036", "037", "038", "043", "044", "058", "061", "062", "063", "064", "065", "066", "067", "068", "069", "070", "071", "074",
   "007", "024", "025", "027", "028", "039", "040", "041", "042", "072", "073"]) {
   defineSeed(`S-F02-01-BROWSER-${n}`, async () => { /* ケースは新しいブラウザで始まる。ログインはケースの事前準備で行う */ });
+}
+// 046〜048: 履歴は検索サービスが持つ。ケースの新しいブラウザで検索して履歴を作る（ケースの手順の前。seeds の作り方は無い）
+for (const n of ["046", "047", "048"]) {
+  defineSeed(`S-F02-01-BROWSER-${n}`, async () => { /* ケースは新しいブラウザで始まる */ });
+  defineSeed(`S-F02-01-HISTORY-${n}`, async ({ seed }) => { reportSeedIssue(seed.シードID, "検索履歴は検索サービスが専用ブラウザごとに持つので、ケースが手順の前に、ケースのブラウザで「履歴検索A-…」「履歴検索B-…」を検索して作る（実行の印を付けた語）。開発環境の検索サービスが履歴を返すかは、流して確かめる"); });
 }
 for (const n of ["076", "077", "078", "079", "080"]) {
   defineSeed(`S-F02-01-CBBROWSER-${n}`, async () => { /* ケースは新しいブラウザで始まる（サイトデータ・検索語・カードセットの選択なし） */ });

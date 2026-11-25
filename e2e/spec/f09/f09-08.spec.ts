@@ -3,8 +3,7 @@
  *
  * 実装しないケース（理由）:
  * - 008・009: 限定公開用の値をデッキへ DB で直接設定する準備（画面で指定できない）
- * - 028: 商品の削除済みを DB で直接設定する準備
- * - 059: 商品・規格・デッキの更新日時を DB で直接設定する準備
+ * - （2026-11-16 に書いた: 028（商品の削除済みは E2E が作った商品の公開状態を DB で廃止にした）・059（更新日時は E2E が作った行に DB で書いた。f09-08-b.spec.ts））
  * - 068・070: 会員からプレイヤーを外すのを DB で直接設定する準備
  *
  * 会員でログインするケース（003・004・005・007）と、所有者の会員を作るシードを使うケース（006・010・069）は、
@@ -87,7 +86,7 @@ function 初期表示(o: { ログイン?: string; デッキ?: string | "なし";
     if (o.ログイン) await ctx.step(++n, async () => { await ログインする(ctx, o.ログイン!); });
     await ctx.step(++n, async () => {
       if (o.デッキ === "なし") await p.開く();
-      else await p.開く(/^\d+$/.test(o.デッキ!) ? o.デッキ : デッキ(ctx, o.デッキ!));
+      else await p.開く(/^\d{7,}$/.test(o.デッキ!) ? o.デッキ : デッキ(ctx, o.デッキ!));
     });
     let 欄 = "";
     await ctx.step(++n, async () => { 欄 = await p.カードリスト(); });
@@ -163,9 +162,9 @@ caseTest("IT-F09-08-025", async (ctx) => {
   const p = new DeckBulkPage(ctx.page);
   const 見た: Record<string, string[]> = {};
   await ctx.step(1, async () => { await p.開く(デッキ(ctx, "025")); });
-  await ctx.step(2, async () => { 見た.初め = await p.選択肢(p.優先条件); });
-  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日・英のみ"); 見た.日英 = await p.選択肢(p.優先条件); });
-  await ctx.step(4, async () => { await p.選ぶ(p.言語, "指定しない（他言語を含む）"); 見た.指定しない = await p.選択肢(p.優先条件); });
+  await ctx.step(2, async () => { 見た.初め = await p.選択肢を開いて読む(p.優先条件); });
+  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日・英のみ"); 見た.日英 = await p.選択肢を開いて読む(p.優先条件); });
+  await ctx.step(4, async () => { await p.選ぶ(p.言語, "指定しない（他言語を含む）"); 見た.指定しない = await p.選択肢を開いて読む(p.優先条件); });
   await ctx.expected(async () => {
     const want = 並べる([...基本の優先, "日本語優先", "英語優先"]);
     expect.soft(並べる(見た.日英), "言語「日・英のみ」のときの優先条件の選択肢").toEqual(want);
@@ -180,10 +179,10 @@ caseTest("IT-F09-08-026", async (ctx) => {
   await ctx.step(1, async () => { await p.開く(デッキ(ctx, "026")); });
   await ctx.step(2, async () => {
     await p.選ぶ(p.言語, "日・英のみ");
-    日英 = await p.選択肢(p.優先条件);
+    日英 = await p.選択肢を開いて読む(p.優先条件);
     expect(日英, "言語「日・英のみ」で優先条件に「日本語優先」「英語優先」が並ぶ").toEqual(expect.arrayContaining(["日本語優先", "英語優先"]));
   });
-  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日本語のみ"); 戻した = await p.選択肢(p.優先条件); });
+  await ctx.step(3, async () => { await p.選ぶ(p.言語, "日本語のみ"); 戻した = await p.選択肢を開いて読む(p.優先条件); });
   await ctx.expected(async () => {
     expect(並べる(戻した), "言語を「日本語のみ」に戻したあとの優先条件の選択肢").toEqual(並べる(基本の優先));
   });
@@ -193,8 +192,8 @@ caseTest("IT-F09-08-027", async (ctx) => {
   const p = new DeckBulkPage(ctx.page);
   let 指定しない: string[] = [];
   await ctx.step(1, async () => { await p.開く(デッキ(ctx, "027")); });
-  await ctx.step(2, async () => { await p.選択肢(p.優先条件); });
-  await ctx.step(3, async () => { await p.選ぶ(p.通常Foil, "指定しない"); 指定しない = await p.選択肢(p.優先条件); });
+  await ctx.step(2, async () => { await p.選択肢を開いて読む(p.優先条件); });
+  await ctx.step(3, async () => { await p.選ぶ(p.通常Foil, "指定しない"); 指定しない = await p.選択肢を開いて読む(p.優先条件); });
   await ctx.expected(async () => {
     expect(並べる(指定しない), "通常/Foil「指定しない」のときの優先条件の選択肢").toEqual(並べる([...基本の優先, "通常カード優先", "Foilカード優先"]));
   });
@@ -259,6 +258,7 @@ caseTest("IT-F09-08-021", 組を確かめる(["2 F0908-021-A"], ["日本語の�
 caseTest("IT-F09-08-022", 組を確かめる(["5 F0908-022-A"], ["日本語のみ", "NM", "指定しない", "安いカード優先"], [["022A", 3], ["022B", 2]]));
 caseTest("IT-F09-08-023", 組を確かめる(["2 F0908-023-A"], ["日本語のみ", "NM・SP", "通常カードのみ", "安いカード優先"], [["023B", 2]]));
 caseTest("IT-F09-08-024", 組を確かめる(["2 F0908-024-A"], ["日本語のみ", "NM・SP", "通常カードのみ", "高いカード優先"], [["024A", 2]]));
+caseTest("IT-F09-08-028", 組を確かめる(["3 F0908-028-A"], ["日本語のみ", "NM", "通常カードのみ", "安いカード優先"], [["028A", 3]], { 含まない: ["028B", "028C"] }));
 caseTest("IT-F09-08-029", 組を確かめる(["3 F0908-029-A"], ["日本語のみ", "NM・SP・MP", "通常カードのみ", "安いカード優先"], [["029A", 3]]));
 caseTest("IT-F09-08-030", 組を確かめる(["2 F0908-030-日本名"], ["日本語のみ", "NM", "通常カードのみ", "安いカード優先"], [["030", 2]]));
 caseTest("IT-F09-08-031", 組を確かめる(["2 F0908-031-EN"], ["日本語のみ", "NM", "通常カードのみ", "安いカード優先"], [["031", 2]]));

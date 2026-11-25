@@ -99,7 +99,14 @@ async function カードと商品を作る(c: C, seedId: string, card: Omit<索�
         "カード詳細(ID)": reg.詳細IDs[d.詳細],
       });
       const idOf = (l: 言語) => (l === "JP" ? k.JP : l === "EN" ? k.EN : k.その他);
-      await カード商品CSVを登録する(page, k.見出し, [row(idOf(d.言語[0]), "")], `${seedId}-${d.名}-1.csv`, `${seedId}: ${d.名} のカード商品CSV登録`, c.issue);
+      try {
+        await カード商品CSVを登録する(page, k.見出し, [row(idOf(d.言語[0]), "")], `${seedId}-${d.名}-1.csv`, `${seedId}: ${d.名} のカード商品CSV登録`, c.issue);
+      } catch (e) {
+        // 取り込みは通っていたのに応答が戻らず再実行になった（2026-11-16 IT-F05-04-024: VER-008 で「カードは商品マスターに登録済みです」）。
+        // この実行の印つきの商品が同じカード詳細で作られていれば、その商品を使う（無ければ、次の商品名の検索が1件でなく止まる）
+        if (!/商品マスターに登録済みです/.test((e as Error).message)) throw e;
+        c.issue(`${seedId}: ${d.名} は、カード詳細がすでに商品になっていた（前の取り込みが通っていた）ので、取り込み直さず、その商品を使った`);
+      }
       const 商品ID = await 商品名で商品IDを読む(page, name);
       for (const l of d.言語.slice(1)) {
         await カード商品CSVを登録する(page, k.見出し, [row(idOf(l), 商品ID)], `${seedId}-${d.名}-${l}.csv`, `${seedId}: ${d.名}（${l}）のカード商品CSV登録`, c.issue);

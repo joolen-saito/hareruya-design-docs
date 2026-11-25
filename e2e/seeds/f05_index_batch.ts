@@ -8,11 +8,13 @@
  * - 流すときは、その機能のケースを1回の起動にまとめる（PW_BATCH をケース数以上に）と、送るのが1回で済む。
  * - まとめて作る時間（商品の数による）と反映の待ち（最大30分）があるので、最初のケースの制限時間をその分だけ延ばす。
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Browser, BrowserContext, test } from "@playwright/test";
+import { getCase, seedIdsOf } from "../lib/catalog";
 import { Notes } from "../lib/notes";
-import { reportSeedIssue } from "../lib/seeds";
+import { reportSeedIssue, seedNeeds } from "../lib/seeds";
 import { ネット買取の検索結果 } from "../pages/front/f05_purchase_results";
 import { フィードを送る, 索引への反映を待つ } from "../pages/admin/unisearch_feed";
 
@@ -46,6 +48,16 @@ export type 持ち越し = {
   書き出す: () => unknown;
   /** 書き出したものを読み込む（別のプロセスで、作らずに使うとき） */
   読み込む: (x: unknown) => void;
+  /**
+   * この機能ID（例: F05-03）のケースを tools/pw_run.sh で流す回は、その回のケースが使う索引用のシードの分だけ作る
+   * （e2e/review/infra_R1_disposition.md の A⑥。全部作ると F05-03 は約1時間）。
+   * - その回のケースは、tools/pw_run.sh が E2E_CASE_FID（機能ID）・E2E_CASE_NUMS（呼び出し全体の番号。まとまり（PW_BATCH）ごとではない）で渡す。
+   *   まとまりごとの番号にすると、1つ目のまとまりが自分の分だけ作って「済み」と書き、2つ目のまとまりのシードが無くなる。
+   * - 変数が無い（npx playwright test を直接流す）・機能IDが違う・番号が読めない・E2E_INDEX_BATCH_ALL=1 のときは、今までどおり全部作る。
+   * - ケースの使用シードと、その依存先（needs）を対象にする。持ち越しのファイルの名に対象の組を入れるので、同じ回の番号で対象の違う呼び出しが
+   *   前の呼び出しの結果を読んで「自分のシードが無い」になることはない。
+   */
+  絞る機能?: string;
 };
 
 /** まとめの時間の上限（どれも省略すると、これまでどおり） */
@@ -72,6 +84,8 @@ type 書いたもの = {
   失敗: [string, string][];
   /** シードごとの報告（エビデンスの「シードの注記」。戻すときに同じ文を出す） */
   報告: [string, string[]][];
+  /** その回のケースの分だけ作ったときの、対象のシード（全部作ったときは無い） */
+  対象?: string[];
   中身?: unknown;
 };
 
@@ -90,10 +104,30 @@ export class 索引のまとめ {
     private readonly 確かめ方?: 反映の確かめ方,
   ) {}
 
+  private 対象の控え: Set<string> | null | undefined;
+  /** その回のケースが使う索引用のシード（依存先を含む）。全部作るときは null（持ち越し.絞る機能 の説明を参照） */
+  private 対象(): Set<string> | null {
+    if (this.対象の控え === undefined) this.対象の控え = this.対象を読む();
+    return this.対象の控え;
+  }
+
+  private 対象を読む(): Set<string> | null {
+    const fid = this.持ち越し?.絞る機能;
+    if (!fid || !回() || process.env.E2E_INDEX_BATCH_ALL === "1" || (process.env.E2E_CASE_FID ?? "").trim() !== fid) return null;
+    const nums = (process.env.E2E_CASE_NUMS ?? "").split(/\s+/).filter(Boolean);
+    if (!nums.length || !nums.every((n) => /^\d{3,}$/.test(n))) return null;
+    const want = new Set<string>();
+    const visit = (id: string) => { if (want.has(id)) return; want.add(id); for (const n of seedNeeds(id) ?? []) visit(n); };
+    try { for (const n of nums) for (const s of seedIdsOf(getCase(`IT-${fid}-${n}`))) visit(s); } catch { return null; } // 正本から読めなければ全部作る
+    return new Set([...want].filter((id) => this.作り方.has(id)));
+  }
+
   private ファイル(拡張子: "json" | "lock"): string | null {
     const r = 回();
     if (!this.持ち越し || !r) return null;
-    return path.join(持ち越しの場所, `${r.replace(/[^0-9A-Za-z_.-]/g, "_")}-${this.持ち越し.名}.${拡張子}`);
+    const 対象 = this.対象();
+    const 組 = 対象 ? `-t${crypto.createHash("sha1").update([...対象].sort().join(",")).digest("hex").slice(0, 8)}` : "";
+    return path.join(持ち越しの場所, `${r.replace(/[^0-9A-Za-z_.-]/g, "_")}-${this.持ち越し.名}${組}.${拡張子}`);
   }
 
   private 読む(): 書いたもの | null {
@@ -110,6 +144,7 @@ export class 索引のまとめ {
       結果: [...this.結果].map(([id, r]) => [id, { 控え: r.控え, 目印: r.目印 }]),
       失敗: [...this.失敗],
       報告: [...this.報告の控え],
+      対象: this.対象() ? [...this.対象()!].sort() : undefined,
       中身: 状態 === "済み" ? this.持ち越し!.書き出す() : undefined,
     };
     fs.mkdirSync(path.dirname(f), { recursive: true });
@@ -183,7 +218,10 @@ export class 索引のまとめ {
     const err = this.失敗.get(seedId);
     if (err) throw new Error(`${seedId}: まとめて作ったときに、このシードの商品を作れなかった（${err}）`);
     const r = this.結果.get(seedId);
-    if (!r) throw new Error(`${seedId}: まとめて作った中に、このシードの結果が無い`);
+    if (!r) {
+      const 対象 = this.対象();
+      throw new Error(`${seedId}: まとめて作った中に、このシードの結果が無い${対象 && !対象.has(seedId) ? "（この回のケースの分だけ作った。このシードは、回のケース（E2E_CASE_NUMS）の使用シード・依存先に入っていない。E2E_INDEX_BATCH_ALL=1 で全部作る）" : ""}`);
+    }
     for (const [k, v] of r.控え ?? []) notes.set(k, v);
   }
 
@@ -200,7 +238,9 @@ export class 索引のまとめ {
     const t0 = Date.now();
     let 続けて = 0;
     let 打ち切り = "";
+    const 対象 = this.対象();
     for (const [id, f] of this.作り方) {
+      if (対象 && !対象.has(id)) continue; // この回のケースが使わないシードは作らない
       if (!打ち切り && this.上限.作る分 !== undefined && Date.now() - t0 > this.上限.作る分) 打ち切り = `作る時間の上限（${Math.round(this.上限.作る分 / 60000)} 分）を過ぎたので作らなかった`;
       if (!打ち切り && this.上限.続けて落ちたら !== undefined && 続けて >= this.上限.続けて落ちたら) 打ち切り = `前の ${続けて} 個のシードが続けて落ちたので作らなかった（同じ原因とみて打ち切った。最後のエラー: ${[...this.失敗.values()].pop()}）`;
       if (打ち切り) { this.失敗.set(id, 打ち切り); continue; }
@@ -235,7 +275,7 @@ export class 索引のまとめ {
     }, { 何を: `${this.名前}の商品の索引への反映`, 上限ミリ秒: this.上限.反映の分 });
     for (const [id, r] of this.結果) {
       const 自分の目印 = this.確かめ方 ? [r.目印, ...(r.ほかの目印 ?? [])].filter((m): m is 反映の目印 => !!m) : 選んだ;
-      this.報告(id, `${this.名前}: 索引用の商品を（この機能の索引用のシードの分をまとめて）画面で作り、商品管理のユニサーチフィード作成で ${開始.toISOString()} に送り、公開側の検索に出たことを確かめた（目印: ${自分の目印.map((m) => `${m.パス ? `${m.パス} の` : ""}${m.商品名}`).join("、")}）`);
+      this.報告(id, `${this.名前}: 索引用の商品を（${対象 ? `この回のケースが使う索引用のシード ${対象.size} 個の分をまとめて` : "この機能の索引用のシードの分をまとめて"}）画面で作り、商品管理のユニサーチフィード作成で ${開始.toISOString()} に送り、公開側の検索に出たことを確かめた（目印: ${自分の目印.map((m) => `${m.パス ? `${m.パス} の` : ""}${m.商品名}`).join("、")}）`);
       if (r.反映のあと) await r.反映のあと();
     }
   }

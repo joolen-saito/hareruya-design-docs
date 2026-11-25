@@ -27,7 +27,7 @@ import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { setMemberStores, WaitingTagPage } from "../pages/admin/m05_27_waiting_tag";
 import { 番号札の値を書き換える, 店舗の番号札を全件消す } from "../db/m05_27_write";
 import { createMember, findMemberId } from "../pages/admin/member";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { 店名を読む, 読み替えの文 } from "../lib/store_pick";
 
 export const M0527_LIMIT: Account = { loginId: "m0527_limit", password: "Passw0rd!M0527L" };

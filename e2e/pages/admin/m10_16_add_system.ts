@@ -57,15 +57,16 @@ export class AddSystemPage {
   async 大項目を開く(): Promise<void> {
     const group = this.page.locator('.c-mainNavArea a.c-mainNavArea__navItemTitle[href="#nav-setting"]');
     await expect(group, "メニューの「設定」").toBeVisible();
-    if ((await group.getAttribute("aria-expanded")) !== "true") await group.click();
+    if (!(await this.page.locator("#nav-setting").isVisible())) await group.click();
     await expect(this.page.locator("#nav-setting"), "「設定」の下のメニュー").toBeVisible();
   }
 
-  /** 「基本設定」を開き、「追加システム設定」を押す */
+  /** 「基本情報設定」を開き、「追加システム設定」を押す（正本は「データ管理」の下だが、アプリは 設定＞基本情報設定 の下にある） */
   async 追加システム設定を押す(): Promise<void> {
     const sub = this.page.locator('#nav-setting a.c-mainNavArea__navItemSubTitle[href="#nav-basic_info"]');
-    if ((await sub.count()) > 0 && (await sub.getAttribute("aria-expanded")) === "false") await sub.click();
     const link = this.page.locator("#nav-setting").getByRole("link", { name: "追加システム設定", exact: true });
+    // アプリは閉じている中項目にも aria-expanded="true" を出すので、その値には頼らず、目的のリンクが見えなければ中項目を押して開く
+    if ((await sub.count()) > 0 && !(await link.isVisible())) await sub.click();
     await expect(link, "メニューの「追加システム設定」").toBeVisible();
     await Promise.all([this.page.waitForURL((u) => u.pathname.endsWith(PATH), { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");

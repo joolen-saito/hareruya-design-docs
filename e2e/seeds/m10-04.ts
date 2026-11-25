@@ -15,8 +15,8 @@ import { Account, withAdminSession } from "../lib/session";
 import { rc } from "../lib/run_marker";
 import { expectSaved } from "../pages/admin/common";
 import { PurchaseGroupPage } from "../pages/admin/m03_22_purchase_group";
-import { PaymentPage, 画像, 支払方法の入力 } from "../pages/admin/m10_04_payment";
-import { 受注を足す, 表示順を最後にする, 表示順を先頭にする } from "../db/m10_04_payment";
+import { PaymentPage, 色つきの画像, 支払方法の入力 } from "../pages/admin/m10_04_payment";
+import { 固定扱いにする, 受注を足す, 表示順を最後にする, 表示順を先頭にする } from "../db/m10_04_payment";
 import { ensureAnalysisAdmin } from "./m12-common";
 
 export const M1004L_ADMIN: Account = { loginId: "m1004l-admin", password: "Passw0rd!M1004L" };
@@ -52,7 +52,7 @@ export async function 支払方法を作る(page: Page, v: 支払方法の入力
   await p.openNew();
   await p.入れる(v);
   if (ロゴ) {
-    await p.ロゴを選ぶ(画像(ロゴ));
+    await p.ロゴを選ぶ(色つきの画像(ロゴ));
     await expect(p.ロゴの値, "ロゴ画像の保管").not.toHaveValue("", { timeout: 60_000 });
   }
   await p.登録を押す();
@@ -108,7 +108,7 @@ defineSeed("S-M10-04-DEL-042", async ({ browser }) => { await 作る(browser, �
 defineSeed("S-M10-04-DEL-059", async ({ browser }) => { await 作る(browser, 既定(名.p059(), "G059M1004n059-en")); });
 
 // ---- 追加分（依頼者の方針 2026-11-10: 既存データ・画面で作ったデータへの読み替え。画面で作れない部分は印つきの支払方法に限ってDBへ書く） ----
-const 読み替え = "シード表は「支払方法はこの1件／この3件だけ」と定めるが、支払方法は共有の環境に元からあり、ほかの支払方法を取り除かないので、画面で作った印つきの支払方法の並び・有無だけで確かめる（表示順の値は共有の支払方法の後ろに振られるため、実際の値でなく差で読む）。メール管理の「M10-04連携試験テンプレート」は作らず、元からある注文確認（銀行振込）のテンプレートを選ぶ。画面で作った支払方法は、DBの固定扱いの値が既定のまま（画面の操作の可否には使われていない）";
+const 読み替え = "シード表は「支払方法はこの1件／この3件だけ」と定めるが、支払方法は共有の環境に元からあり、ほかの支払方法を取り除かないので、画面で作った印つきの支払方法の並び・有無だけで確かめる（表示順の値は共有の支払方法の後ろに振られるため、実際の値でなく差で読む）。メール管理の「M10-04連携試験テンプレート」は作らず、元からある注文確認（銀行振込）のテンプレートを選ぶ。固定扱いが要る IT-M10-04-051 の支払方法だけ、シード表どおり DB で固定扱いに設定する";
 
 export const 基本 = (n: string) => ({ 既存: rc(`G${n}M1004n${n}既存支払方法`), 検証: rc(`G${n}M1004n${n}入力検証支払方法`), 途中: rc(`G${n}M1004n${n}入力途中支払方法`) });
 /** 並びを確かめるシードの3件（表示順は 丙<乙<甲） */
@@ -175,8 +175,9 @@ defineSeed("S-M10-04-ORD-049", async ({ browser, seed }) => {
 });
 defineSeed("S-M10-04-DP-MAXORD-066", async ({ browser, seed }) => { reportSeedIssue(seed.シードID, 読み替え); await 三件を作る(browser, "066"); });
 defineSeed("S-M10-04-FIX-051", async ({ browser, seed }) => {
-  reportSeedIssue(seed.シードID, "画面で作った支払方法は、DBの固定扱いの値が既定で「固定扱い」になる（シード表の「固定扱いはDBで設定」は、すでにその値のため書き込まない）");
   await 作る(browser, 既定(名追加.p051(), "G051M1004n051-en"));
+  固定扱いにする(名追加.p051());
+  reportSeedIssue(seed.シードID, "シード表どおり、画面で登録したこの支払方法を、DBで固定扱い（固定扱いの値を true）に設定した");
 });
 defineSeed("S-M10-04-REL-040", async ({ browser, seed }) => {
   reportSeedIssue(seed.シードID, "管理画面に受注を新規登録する画面が無く、フロントの注文は共有の商品の在庫を減らすので、DBで、この印つきの支払方法を設定した受注を1件追加した（購入者名・商品の明細は無い）");

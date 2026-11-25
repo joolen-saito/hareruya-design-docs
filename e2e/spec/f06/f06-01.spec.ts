@@ -178,7 +178,7 @@ caseTest("IT-F06-01-009", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F06-01-010", async ({ page, step, expected }) => {
+caseTest("IT-F06-01-010", async ({ page, step, expected, 撮る画面を替える }) => {
   const e = new EntryPage(page);
   let target: Page = page;
   await step(1, async () => { await e.open(); });
@@ -187,7 +187,7 @@ caseTest("IT-F06-01-010", async ({ page, step, expected }) => {
     const popup = page.context().waitForEvent("page", { timeout: 8_000 }).catch(() => null);
     await link.click({ timeout: 30_000 });
     const opened = await popup;
-    if (opened) { note("利用規約のリンクは別のタブで開いた（リンクが別タブで開く作り）"); target = opened; await opened.waitForLoadState("load"); }
+    if (opened) { note("利用規約のリンクは別のタブで開いた（リンクが別タブで開く作り）"); target = opened; await opened.waitForLoadState("load"); 撮る画面を替える(opened); }
     else await page.waitForLoadState("load");
   });
   await expected(async () => {

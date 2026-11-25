@@ -5,7 +5,8 @@ import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { DeckEditPage, 前面 } from "../../pages/front/f06_16_deck_entry";
 import { DeckCheckPage } from "../../pages/front/f06_17_deck_check";
 import * as DB from "../../db/f06_16";
-import { カード名, 店名17 } from "../../pages/admin/f06_17_setup";
+import { カード名, 英名, 店名17 } from "../../pages/admin/f06_17_setup";
+import { RUN_MARK } from "../../lib/run_marker";
 import { 会員一覧, 大会一覧, 提出したデッキ } from "../../seeds/f06-17";
 import "../../seeds/f06-17";
 
@@ -42,7 +43,8 @@ caseTest("IT-F06-17-001", async ({ page, notes, step, expected }) => {
     expect.soft(k.開催日時, "大会日").toBe("2099-12-20 10:00");
     expect.soft(k.公開設定, "公開区分").toBe("非公開");
     expect.soft(k.デッキタイプ, "デッキ種別（大会）").toBe("イベント");
-    expect.soft(DB.デッキのカード情報(k.デッキID).map((c) => `${c.ボード}:${c.枚数}`).sort(), "メインボードとサイドボードのカード").toEqual(["Main Board:1", "Side Board:1"]);
+    expect.soft(DB.デッキのカード情報(k.デッキID).map((c) => `${c.ボード}:${c.カード名}:${c.枚数}`).sort(), "メインボードとサイドボードのカード（ボード・カード名・枚数）")
+      .toEqual([`Main Board:${英名("NormalA", RUN_MARK)}:1`, `Side Board:${英名("NormalB", RUN_MARK)}:1`]);
   });
 });
 
@@ -54,6 +56,7 @@ caseTest("IT-F06-17-003", async ({ page, step, expected }) => {
   await step(3, async () => { await e.提出する(); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先（デッキ登録完了画面）").toMatch(/^\/ja\/deckentry\/\d+\/check\/?$/);
+    await expect.soft(new DeckCheckPage(page).見出し, "デッキ登録完了画面の見出し").toHaveText("デッキ登録完了");
   });
 });
 
@@ -134,6 +137,36 @@ caseTest("IT-F06-17-014", async ({ page, notes, step, expected }) => {
   });
 });
 
+/** 011・013: 開発者ツールで送信先のイベント詳細IDとフォーマットIDを書き換えて提出し、送信先の日程にデッキが登録されないことを見る */
+function 送信先を書き換えて提出(n: "011" | "013", フォーマットの呼び名: string) {
+  return async ({ page, notes, step, expected }: { page: Page; notes: { get: (k: string) => string }; step: (n: number, f: () => Promise<void>) => Promise<void>; expected: (f: () => Promise<void>) => Promise<void> }) => {
+    await ログイン(page, n);
+    const e = new DeckEditPage(page);
+    const b = 大会(`${n}B`);
+    await step(1, async () => { await e.開く(大会(n).日程ID); await expect(e.メイン).toBeVisible(); });
+    await step(2, async () => {
+      const fid = notes.get(フォーマットの呼び名);
+      await page.locator("form#decklist_submit").evaluate((f, [id]) => { (f as HTMLFormElement).action = (f as HTMLFormElement).action.replace(/\/deckentry\/\d+\/update/, `/deckentry/${id}/update`); }, [b.日程ID]);
+      await page.locator('form#decklist_submit input[name="format"]').first().evaluate((o, v) => { (o as HTMLInputElement).value = v; }, fid);
+    });
+    let r: Awaited<ReturnType<DeckEditPage["提出する"]>> | undefined;
+    await step(3, async () => {
+      await e.入力する("メイン", `1 ${A()}`); await e.入力する("サイド", `1 ${B()}`);
+      r = await e.提出する();
+      note(`送信先: ${r.応答 ? new URL(r.応答.url()).pathname : "（応答なし）"}・応答 ${r.応答?.status() ?? "なし"}`);
+    });
+    let 件数 = -1;
+    await step(4, async () => { 件数 = DB.日程の大会デッキ件数(b.日程ID); });
+    await expected(async () => {
+      expect.soft(r?.送信, "「デッキリストを提出する」で送信された（送信先の応答があった）").toBe(true);
+      expect.soft(r?.応答 ? new URL(r.応答.url()).pathname : "", "送信先（書き換えたイベント詳細ID）").toBe(`/ja/deckentry/${b.日程ID}/update`);
+      expect.soft(件数, `送信先の日程の大会デッキの件数（${n === "011" ? "妥当なフォーマットを特定できない" : "デッキ登録フラグがオフ"}ので登録されない）`).toBe(0);
+    });
+  };
+}
+caseTest("IT-F06-17-011", 送信先を書き換えて提出("011", "〔フォーマットID-F0617-共有E〕"));
+caseTest("IT-F06-17-013", 送信先を書き換えて提出("013", "〔フォーマットID-F0617-共有C〕"));
+
 const 不明 = "不明カードX";
 async function エラー形式の入力(e: DeckEditPage): Promise<void> {
   await e.入力する("メイン", [`1 ${不明}`, `1 ${カード名.禁止B()}`, `2 ${カード名.制限R()}`, `5 ${A()}`].join("\n"));
@@ -171,13 +204,14 @@ caseTest("IT-F06-17-016", async ({ page, step, expected }) => {
     expect.soft(new URL(page.url()).pathname, "表示している画面（デッキ登録完了画面）").toMatch(/^\/ja\/deckentry\/\d+\/check\/?$/);
     const main = await c.区画のエラー("メインボード");
     const side = await c.区画のエラー("サイドボード");
-    expect.soft(main, "メインボードのエラー（最大枚数・不明カード・禁止カード・制限カード・投入枚数超過）").toContain(不明);
-    expect.soft(main, "メインボードのエラーに禁止カードの名前").toContain(カード名.禁止B());
-    expect.soft(main, "メインボードのエラーに制限カードの名前").toContain(カード名.制限R());
-    expect.soft(main, "メインボードのエラーに投入枚数超過のカードの名前").toContain(A());
-    expect.soft(main, "メインボードのエラーに最大枚数").toMatch(/最大|上限|3/);
-    expect.soft(side, "サイドボードのエラーに範囲外カードの名前").toContain(カード名.範囲外O());
-    expect.soft(side, "サイドボードのエラーに最大枚数").toMatch(/最大|上限|2/);
+    // 文の全体で確かめる（行数・カード名・枚数まで）。メインは「3 枚を上回る」、サイドは「2 枚を上回る」（フォーマットの最大枚数）
+    expect.soft(main, "メインボードの最大枚数のエラー").toContain("ボード内のカード枚数が 3 枚を上回っています");
+    expect.soft(main, "メインボードの不明カードのエラー（1行目）").toContain(`1 行目の ${不明} は存在しません`);
+    expect.soft(main, "メインボードの禁止カードのエラー（2行目）").toContain(`2 行目の ${カード名.禁止B()} は禁止カードです`);
+    expect.soft(main, "メインボードの制限カードのエラー（3行目）").toContain(`3 行目の ${カード名.制限R()} は制限カードです`);
+    expect.soft(main, "メインボードの投入枚数超過のエラー（4行目）").toContain(`4 行目の ${A()} が5枚以上登録されています`);
+    expect.soft(side, "サイドボードの範囲外カードのエラー（1行目）").toContain(`1 行目の ${カード名.範囲外O()} はフォーマットの範囲から外れています`);
+    expect.soft(side, "サイドボードの最大枚数のエラー").toContain("ボード内のカード枚数が 2 枚を上回っています");
   });
 });
 
@@ -250,12 +284,17 @@ caseTest("IT-F06-17-020", async ({ page, step, expected }) => {
   await ログイン(page, "020");
   const c = new DeckCheckPage(page);
   await step(1, async () => { await c.開く(デッキ("020")); await expect(c.見出し).toBeVisible(); });
-  let 領域 = "", 項目名: string[] = [];
-  await step(2, async () => { 領域 = (await c.大会情報.innerText()).replace(/\s+/g, " "); 項目名 = (await c.大会情報.locator("dt").allInnerTexts()).map((t) => t.trim()); });
+  let 領域 = "", 項目名: string[] = [], 会員名の表示 = -1;
+  await step(2, async () => {
+    領域 = (await c.大会情報.innerText()).replace(/\s+/g, " "); 項目名 = (await c.大会情報.locator("dt").allInnerTexts()).map((t) => t.trim());
+    // 旧の画面上部の会員名の表示（「○○ 様」）。会員（姓 山田・名 太郎）の氏名＋「様」が、ページ全体のどこにも出ていないことを数える
+    会員名の表示 = await page.getByText(/山田\s*太郎\s*様/).count();
+  });
   await expected(async () => {
     expect.soft(領域.includes("DCI"), "DCIナンバーの表示").toBe(false);
+    expect.soft(会員名の表示, "画面上部の会員名の表示（旧「○○ 様」）の数").toBe(0);
     // 見出しは末尾に「：」が付くので、取り除いてから「名前」の項目があるかを見る
-    expect.soft(項目名.map((t) => t.replace(/[：:]\s*$/, "").trim()).includes("名前"), `項目「名前」の表示（項目: ${項目名.join(" / ")}）`).toBe(false);
+    expect.soft(項目名.map((t) => t.replace(/[：:]\s*$/, "").trim()).includes("名前"), `大会情報の項目「名前」の表示（項目: ${項目名.join(" / ")}）`).toBe(false);
     expect.soft(領域, "プレイヤー名").toContain("TEST TARO");
   });
 });
@@ -270,6 +309,8 @@ caseTest("IT-F06-17-021", async ({ page, step, expected }) => {
     リンク = await c.パンくずの現在ページ.locator("xpath=ancestor-or-self::a").count();
     url0 = page.url();
     await c.パンくずの現在ページ.click({ timeout: 5_000 }).catch(() => undefined);
+    await page.waitForLoadState("load").catch(() => undefined);
+    await page.waitForTimeout(1_500); // 押したあとの遷移があれば終わるのを待ってから、アドレスを読む
     url1 = page.url();
   });
   await expected(async () => {
@@ -303,6 +344,11 @@ caseTest("IT-F06-17-024", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "遷移先（デッキ編集画面）").toBe(`/ja/deckentry/${d.日程ID}/edit`);
     expect.soft(await new DeckEditPage(page).表示されている(), "デッキ編集画面が表示される").toBe(true);
+    // 提出済みのデッキの内容（フォーマット・メイン・サイド）が編集画面に入っている
+    const 編集 = new DeckEditPage(page);
+    await expect.soft(編集.大会名, "デッキ編集画面の大会名（フォーマット）").toContainText("スタンダード試験");
+    await expect.soft(編集.メイン, "メインボードの入力内容").toHaveValue(`1 ${A()}`);
+    await expect.soft(編集.サイド, "サイドボードの入力内容").toHaveValue(`1 ${B()}`);
   });
 });
 

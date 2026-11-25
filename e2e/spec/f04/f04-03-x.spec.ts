@@ -13,6 +13,7 @@ import { 本店の店名 } from "../../pages/admin/f04_setup";
 import { OrderEditPage } from "../../pages/admin/m05_11_order_edit";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { ShippingEditPage, ShoppingPage } from "../../pages/front/f04_shopping";
+import { CheckoutPage } from "../../pages/front/f04_04_checkout";
 import { F0403PA_ADMIN, 英語の買い物かごから開く, 状態の } from "../../seeds/f04-03-x";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -685,5 +686,197 @@ caseTest("IT-F04-03-061", async ({ page, notes, step, expected }) => {
     expect.soft([一件目?.住所1, 一件目?.住所2], "注文手続き中の1件目の配送先（住所1・住所2）").toEqual(["港区芝公園", "1-1"]);
     expect.soft([二件目?.住所1, 二件目?.住所2], "注文手続き中の2件目の配送先（住所1・住所2）").toEqual(["台東区上野", "2-2"]);
     expect.soft([完了?.住所1, 完了?.住所2], "購入完了済みの受注のお届け先（住所1・住所2）").toEqual(["新宿区西新宿", "1-1"]);
+  });
+});
+
+// ---- 注文を確定して、管理画面の受注情報編集のお届け先情報を見る（049・050・051・058） ----
+
+/** ブラウザB: 受注情報検索で、店舗に本店・注文者名に姓を入れて検索し、検索結果の件数を返す */
+async function 受注を検索する(b: Page, 本店: string, 姓: string): Promise<number> {
+  await b.goto(adminUrl("/order"));
+  await b.waitForLoadState("load");
+  const form = b.locator("form#search_form");
+  const tenants = form.locator("#admin_search_order_tenants");
+  if ((await tenants.count()) > 0) {
+    await tenants.evaluate((node, shop) => {
+      const sel = node as HTMLSelectElement;
+      for (const o of Array.from(sel.options)) o.selected = (o.textContent ?? "").trim() === shop;
+      const w = window as unknown as { jQuery?: (e: Element) => { trigger: (ev: string) => void } };
+      if (w.jQuery) w.jQuery(sel).trigger("change"); else sel.dispatchEvent(new Event("change", { bubbles: true }));
+    }, 本店);
+  }
+  const name = form.locator("#admin_search_order_name");
+  if (!(await name.isVisible())) await b.locator('button[data-bs-target="#searchDetail"]').first().click().catch(() => undefined);
+  await name.fill(姓);
+  await Promise.all([b.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator("#search_submit").click()]);
+  await b.waitForLoadState("load");
+  return b.locator('a.action-edit[href*="/order/"]').count();
+}
+/** ブラウザB: 検索結果の先頭の行の注文番号を押して受注情報編集画面を開く */
+async function 先頭の受注を開く(b: Page): Promise<void> {
+  const link = b.locator('a.action-edit[href*="/order/"]').first();
+  await Promise.all([b.waitForURL(/\/order\/\d+\/edit/), link.click()]);
+  await b.waitForLoadState("load");
+}
+type お届け先情報 = { 姓: string; 名: string; カナ姓: string; カナ名: string; 郵便番号1: string; 郵便番号2: string; 国: string; 海外郵便番号: string; 都道府県: string; 住所1: string; 住所2: string; 住所3: string; 電話: [string, string, string] };
+/** ブラウザB: お届け先情報のタイトルを押して開き、各項目を読む */
+async function お届け先情報を読む(b: Page): Promise<お届け先情報> {
+  await new OrderEditPage(b).お届け先情報を開く();
+  const v = (id: string) => b.locator(`#order_Shipping_${id}`).inputValue();
+  const sel = async (id: string) => ((await b.locator(`#order_Shipping_${id} option:checked`).first().textContent().catch(() => "")) ?? "").trim();
+  return {
+    姓: await v("name_name01"), 名: await v("name_name02"), カナ姓: await v("kana_kana01"), カナ名: await v("kana_kana02"),
+    郵便番号1: await v("postalCode_postalCode01"), 郵便番号2: await v("postalCode_postalCode02"), 国: await sel("Country"), 海外郵便番号: await v("abroad_postal_code"),
+    都道府県: await sel("address_pref"), 住所1: await v("address_addr01"), 住所2: await v("address_addr02"), 住所3: await v("address_addr03"),
+    電話: [await v("tel_tel01"), await v("tel_tel02"), await v("tel_tel03")],
+  };
+}
+const ブラウザBの注記 = "ブラウザBは、別のブラウザの文脈で開いた（実行の印つきの試験管理者でログイン）。管理画面の手順の画面はブラウザBのもの";
+
+caseTest("IT-F04-03-049", async ({ page, browser, step, expected }) => {
+  const s = 状態の("S-F04-03-PA-ADDR-049");
+  await login(page, "S-F04-03-PA-ADDR-049");
+  const sp = new ShoppingPage(page);
+  const 本店 = await 本店の店名(browser);
+  let ed!: ShippingEditPage;
+  await step(1, async () => { await sp.買い物かごから開く(); });
+  await step(2, async () => { await sp.押して配送先画面へ(await 新規のボタン(page)); ed = new ShippingEditPage(page); });
+  await step(3, async () => {
+    await 日本の住所を入れる(ed, { 名称: "配送先-F0403-PA001", 姓: "配送姓F0403PA001", 名: "花子", カナ姓: "ハイソウ", カナ名: "ハナコ", 電話: ["03", "1111", "2222"], 郵便: ["150", "0001"], 都道府県: "東京都", 住所1: "渋谷区神宮前", 住所2: "1-1-PA001" });
+    await ed.確認画面へ();
+  });
+  await step(4, async () => { await ed.確認画面で登録する(); });
+  await step(5, async () => { expect(await sp.選択中のお届け先名(), "ご注文方法指定画面のお届け先").toBe("配送先-F0403-PA001"); });
+  await step(6, async () => { await new CheckoutPage(page).配送方法を選ぶ("ゆうパック"); });
+  await step(7, async () => { await new CheckoutPage(page).支払方法を選ぶ("郵便振替"); });
+  await step(8, async () => { const co = new CheckoutPage(page); await co.確定のチェックを付ける(); await co.注文するを押す(); });
+  await step(9, async () => { expect(await new CheckoutPage(page).購入完了画面か(), "購入完了画面が表示される").toBe(true); });
+  let 件数 = 0; let v!: お届け先情報;
+  await withAdminSession(browser, F0403PA_ADMIN, async (b) => {
+    b.setDefaultTimeout(60_000);
+    await step(10, async () => { note(ブラウザBの注記); await b.goto(adminUrl("/order")); });
+    await step(11, async () => { 件数 = await 受注を検索する(b, 本店, s.会員.姓); });
+    await step(12, async () => { await 先頭の受注を開く(b); });
+    await step(13, async () => { v = await お届け先情報を読む(b); });
+  });
+  await expected(async () => {
+    expect.soft(件数, "受注情報検索の検索結果の件数").toBe(1);
+    expect.soft([v.姓, v.名], "お届け先情報のお名前（姓・名）").toEqual(["配送姓F0403PA001", "花子"]);
+    expect.soft([v.カナ姓, v.カナ名], "お届け先情報のお名前ふりがな").toEqual(["ハイソウ", "ハナコ"]);
+    expect.soft([v.郵便番号1, v.郵便番号2], "お届け先情報の郵便番号1・2").toEqual(["150", "0001"]);
+    expect.soft(v.都道府県, "お届け先情報の都道府県").toBe("東京都");
+    expect.soft([v.住所1, v.住所2], "お届け先情報の住所1・住所2").toEqual(["渋谷区神宮前", "1-1-PA001"]);
+    expect.soft(v.電話, "お届け先情報の電話番号1〜3").toEqual(["03", "1111", "2222"]);
+  });
+});
+
+caseTest("IT-F04-03-050", async ({ page, browser, step, expected }) => {
+  const s = 状態の("S-F04-03-PA-ADDR-050");
+  await login(page, "S-F04-03-PA-ADDR-050");
+  const sp = new ShoppingPage(page);
+  const 本店 = await 本店の店名(browser);
+  let ed!: ShippingEditPage;
+  await step(1, async () => { await sp.買い物かごから開く(); });
+  await step(2, async () => { await sp.押して配送先画面へ(await 新規のボタン(page)); ed = new ShippingEditPage(page); });
+  await step(3, async () => { await 国を選ぶ(ed, "United States"); });
+  await step(4, async () => {
+    await ed.配送先名称.fill("Overseas-F0403-PA002");
+    await ed.姓.fill("配送姓F0403PA002"); await ed.名.fill("花子");
+    await ed.電話1.fill("03"); await ed.電話2.fill("1111"); await ed.電話3.fill("2222");
+    await ed.海外郵便番号.fill("10001");
+    await ed.住所1.fill("1 Main St"); await ed.住所2.fill("New York"); await ed.住所3.fill("Dock 7-PA002");
+    await ed.確認画面へ();
+  });
+  await step(5, async () => { await ed.確認画面で登録する(); });
+  await step(6, async () => { expect(await sp.選択中のお届け先名(), "ご注文方法指定画面のお届け先").toBe("Overseas-F0403-PA002"); });
+  await step(7, async () => { await new CheckoutPage(page).配送方法を選ぶ("EMS"); });
+  await step(8, async () => { await new CheckoutPage(page).支払方法を選ぶ("銀行振込"); });
+  await step(9, async () => { const co = new CheckoutPage(page); await co.確定のチェックを付ける(); await co.注文するを押す(); });
+  await step(10, async () => { expect(await new CheckoutPage(page).購入完了画面か(), "購入完了画面が表示される").toBe(true); });
+  let 件数 = 0; let v!: お届け先情報;
+  await withAdminSession(browser, F0403PA_ADMIN, async (b) => {
+    b.setDefaultTimeout(60_000);
+    await step(11, async () => { note(ブラウザBの注記); await b.goto(adminUrl("/order")); });
+    await step(12, async () => { 件数 = await 受注を検索する(b, 本店, s.会員.姓); });
+    await step(13, async () => { await 先頭の受注を開く(b); });
+    await step(14, async () => { v = await お届け先情報を読む(b); });
+  });
+  await expected(async () => {
+    expect.soft(件数, "受注情報検索の検索結果の件数").toBe(1);
+    expect.soft([v.姓, v.名], "お届け先情報のお名前（姓・名）").toEqual(["配送姓F0403PA002", "花子"]);
+    expect.soft(v.海外郵便番号, "お届け先情報の海外用郵便番号").toBe("10001");
+    expect.soft(v.国, "お届け先情報の国").toBe("United States");
+    expect.soft(v.都道府県, "お届け先情報の都道府県").toBe("国外");
+    expect.soft([v.住所1, v.住所2, v.住所3], "お届け先情報の住所1・住所2・住所3").toEqual(["1 Main St", "New York", "Dock 7-PA002"]);
+  });
+});
+
+caseTest("IT-F04-03-051", async ({ page, browser, step, expected }) => {
+  const s = 状態の("S-F04-03-PA-ADDR-051");
+  await login(page, "S-F04-03-PA-ADDR-051");
+  const sp = new ShoppingPage(page);
+  const 本店 = await 本店の店名(browser);
+  let ed!: ShippingEditPage;
+  await step(1, async () => { await sp.買い物かごから開く(); });
+  await step(2, async () => { await sp.お届け先を選ぶ("変更前配送先-F0403-PA003"); });
+  await step(3, async () => { await sp.押して配送先画面へ(await 変更のボタン(page)); ed = new ShippingEditPage(page); });
+  await step(4, async () => {
+    await ed.名.fill("次郎"); await ed.電話3.fill("3333"); await ed.住所1.fill("新宿区西新宿"); await ed.住所2.fill("2-2-PA003");
+    await ed.確認画面へ();
+  });
+  await step(5, async () => { await ed.確認画面で登録する(); });
+  await step(6, async () => {
+    expect(await sp.行の文("変更前配送先-F0403-PA003"), "ご注文方法指定画面のお届け先に変更後の住所1が表示される").toContain("新宿区西新宿");
+  });
+  await step(7, async () => { await new CheckoutPage(page).配送方法を選ぶ("ゆうパック"); });
+  await step(8, async () => { await new CheckoutPage(page).支払方法を選ぶ("郵便振替"); });
+  await step(9, async () => { const co = new CheckoutPage(page); await co.確定のチェックを付ける(); await co.注文するを押す(); });
+  await step(10, async () => { expect(await new CheckoutPage(page).購入完了画面か(), "購入完了画面が表示される").toBe(true); });
+  let 件数 = 0; let v!: お届け先情報;
+  await withAdminSession(browser, F0403PA_ADMIN, async (b) => {
+    b.setDefaultTimeout(60_000);
+    await step(11, async () => { note(ブラウザBの注記); await b.goto(adminUrl("/order")); });
+    await step(12, async () => { 件数 = await 受注を検索する(b, 本店, s.会員.姓); });
+    await step(13, async () => { await 先頭の受注を開く(b); });
+    await step(14, async () => { v = await お届け先情報を読む(b); });
+  });
+  await expected(async () => {
+    expect.soft(件数, "受注情報検索の検索結果の件数").toBe(1);
+    expect.soft([v.姓, v.名], "お届け先情報のお名前（姓・名）（変更前の「太郎」でない）").toEqual(["配送姓F0403PA003", "次郎"]);
+    expect.soft(v.電話, "お届け先情報の電話番号1〜3（変更前の「2222」でない）").toEqual(["03", "1111", "3333"]);
+    expect.soft([v.住所1, v.住所2], "お届け先情報の住所1・住所2（変更前の「渋谷区神宮前」「1-1」でない）").toEqual(["新宿区西新宿", "2-2-PA003"]);
+  });
+});
+
+caseTest("IT-F04-03-058", async ({ page, browser, notes, step, expected }) => {
+  const s = 状態の("S-F04-03-CBORDLOW-058");
+  await login(page, "S-F04-03-CBORDLOW-058");
+  const 会員ID = notes.get("〔会員ID-F0403-058〕");
+  const sp = new ShoppingPage(page);
+  const ed = new ShippingEditPage(page);
+  await step(1, async () => { await sp.買い物かごから開く(); });
+  await step(2, async () => { await sp.お届け先を選ぶ("確定済住所CBF0403-058"); await sp.押して配送先画面へ(await 変更のボタン(page)); });
+  await step(3, async () => { await ed.住所2.fill("2-2"); await ed.確認画面へ(); });
+  await step(4, async () => { await ed.確認画面で登録する(); });
+  let 件数 = 0; let v!: お届け先情報;
+  const 本店 = await 本店の店名(browser);
+  await withAdminSession(browser, F0403PA_ADMIN, async (b) => {
+    b.setDefaultTimeout(60_000);
+    await step(5, async () => { note(ブラウザBの注記); await b.goto(adminUrl("/order")); });
+    await step(6, async () => { 件数 = await 受注を検索する(b, 本店, s.会員.姓); });
+    await step(7, async () => { await 先頭の受注を開く(b); });
+    await step(8, async () => { v = await お届け先情報を読む(b); });
+  });
+  let 住所: ReturnType<typeof アドレス帳の住所> = null; let 処理中: ReturnType<typeof 配送の住所> = null;
+  await step(9, async () => {
+    住所 = アドレス帳の住所(会員ID, "確定済住所CBF0403-058");
+    const 受注 = 処理中受注ID一覧(会員ID).slice(-1)[0] ?? "0";
+    処理中 = 受注の配送一覧(受注)[0] ?? null;
+  });
+  await expected(async () => {
+    expect.soft(件数, "受注情報検索の検索結果の件数").toBe(1);
+    expect.soft([v.住所1, v.住所2], "受注情報編集画面のお届け先情報（住所1・住所2）").toEqual(["渋谷区神宮前", "1-1"]);
+    expect.soft(住所?.住所2, "アドレス帳「確定済住所CBF0403-058」の住所2").toBe("2-2");
+    expect.soft([処理中?.住所1, 処理中?.住所2], "注文手続き中の1件目の配送先（住所1・住所2）").toEqual(["渋谷区神宮前", "2-2"]);
   });
 });

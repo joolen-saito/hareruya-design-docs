@@ -1,9 +1,9 @@
 /**
  * M13-09 CSVダウンロード（イベント管理）。正本: cases/M13-09_test_cases.tsv
  *
- * 実装するのは 022・023 の2件。
- * 実装しないケース: 017（シードの支払番号・席順・DCIナンバー・終了予定時刻が DB への直接の設定で、ケースが席順・DCIナンバーの値を確かめる。
- * また共有の設定の CSV出力項目設定を書き換えて戻す）。
+ * 実装するのは 017・022・023 の3件。
+ * 017 は、席順・DCIナンバー・支払番号を、E2E が作った印つきの申込・プレイヤーにだけ DB で書いて作る（seeds/m13-09.ts）。共有の CSV出力項目設定は書き換えない
+ * （「初期投入のまま」の設定を読んで確かめる。ケースは出力された CSV の項目だけを確かめる）。
  *
  * - イベント名は、シードと同じく実行の印を付けた値として読む（seeds/m13-09.ts）。
  * - 店舗・検索種別・開始時間(From) は初期値のまま検索する（開催日 2030-04-01 は開始時間(From) の初期値「表示日」より後）。
@@ -69,5 +69,31 @@ caseTest("IT-M13-09-023", async ({ page, step, expected }) => {
       // 拾った列で比べる（真偽にすると、帯が「ダウンロードが始まったか」の文になるため）
       expect.soft(ヘッダ.filter((v) => v === 名), `ヘッダ行に「${名}」を含まない`).toEqual([]);
     }
+  });
+});
+
+// 017: 席順・DCIナンバーがあっても、CSV の項目に出ない（支払番号などの項目は出る）
+caseTest("IT-M13-09-017", async ({ page, notes, step, expected }) => {
+  const list = new EntryListPage(page);
+  const 申込ID = notes.get("〔イベント申込ID-M1309-017〕");
+  let csv!: 取得したCSV;
+  let ヘッダ: string[] = [];
+  let 行: string[] = [];
+  await step(1, async () => { await loginAdmin(page, M1309_ADMIN); });
+  await step(2, async () => { await list.開く(); });
+  await step(3, async () => { await イベント名で検索する(list, イベント名("017")); });
+  await step(4, async () => { csv = await CSVダウンロードを選ぶ(page); });
+  await step(5, async () => {
+    ヘッダ = (csv.行[0] ?? []).map((v) => v.replace(/^﻿/, "").trim());
+    const i = ヘッダ.indexOf("イベント申込ID");
+    行 = (csv.行.slice(1).find((r) => (r[i] ?? "").trim() === 申込ID) ?? []).map((v) => v.trim());
+    note(`ダウンロードしたファイル「${csv.ファイル名}」（${csv.行.length}行）。見出し（${ヘッダ.length}項目）: ${ヘッダ.join("・")}。申込ID ${申込ID} の行: ${行.join("・")}`);
+  });
+  await expected(async () => {
+    expect.soft(行.length > 0, `イベント申込ID ${申込ID} を含む行がある`).toBe(true);
+    expect.soft(行.includes("88"), "行のどの項目も、席順の値 88 と一致しない").toBe(false);
+    expect.soft(行.includes("793001701"), "行のどの項目も、DCIナンバーの値 793001701 と一致しない").toBe(false);
+    expect.soft(ヘッダ[ヘッダ.length - 10], "イベント名(英) が右から10番目の項目である").toBe("イベント名(英)");
+    expect.soft(ヘッダ.filter((v) => v === "DCI確認フラグ"), "DCI確認フラグの列が出力されない").toEqual([]);
   });
 });

@@ -10,7 +10,11 @@ import { CaseBody, caseTest, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { FrontCart, FrontDetail, 店 } from "../../pages/front/f03_02_detail";
 import { FRONT_BRANCH, FrontFavorite } from "../../pages/front/f03_08_favorite";
-import { classIdOf, memberOf, 長い商品名 } from "../../seeds/f03-02";
+import { classIdOf, memberOf, productsOf, 長い商品名 } from "../../seeds/f03-02";
+import { 裏面カード詳細を結ぶ } from "../../db/f03_02_x";
+import { カード詳細IDs, カードを登録する } from "../../pages/admin/m14_card";
+import { SETUP_ADMIN } from "../../config/env";
+import { withAdminSession } from "../../lib/session";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const status = (r: Response | null) => r?.status() ?? 0;
@@ -112,11 +116,19 @@ caseTest("IT-F03-02-068", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
   let n = -1;
   await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME); });
+  let 表: Awaited<ReturnType<typeof 値を表で見せる>> | undefined;
   await step(2, async () => {
     n = await d.英語版の対応付け.count();
-    note(`ページの言語の対応付け: ${JSON.stringify(await d.言語の対応付け())}。商品の販売制限は取込の「日本語英語両サイト」（英語向けの表示を含む）`);
+    const 対応 = await d.言語の対応付け();
+    note(`ページの言語の対応付け: ${JSON.stringify(対応)}。商品の販売制限は取込の「日本語英語両サイト」（英語向けの表示を含む）`);
+    // <head> の中身は画面に出ないので、開発者ツールで見る内容にあたる、対応付け（link rel=alternate）の出力を表にして示す
+    表 = await 値を表で見せる(page, "商品詳細の<head>の、言語ごとの対応付け（link rel=alternate）", 対応.map((x) => [`hreflang=${x.split("=")[0]}`, x.slice(x.indexOf("=") + 1)] as [string, string]));
   });
-  await expected(async () => { expect(n, "英語版ページとの対応付けの数").toBe(1); });
+  await expected(async () => {
+    expect(n, "英語版ページとの対応付けの数").toBe(1);
+    if (表) await expect.soft(表.タブ.locator("th", { hasText: "hreflang=en" }), "<head>の対応付けに英語版（hreflang=en）がある").toHaveCount(1);
+  });
+  await 表?.タブ.close().catch(() => undefined);
 });
 
 // ---- 会員の表示 ----
@@ -268,6 +280,56 @@ function お気に入りを押す(a: { 会員: string; 会員ID: string; 前: nu
 }
 caseTest("IT-F03-02-025", お気に入りを押す({ 会員: "f0302-member-025", 会員ID: "〔会員ID-F0302-025〕", 前: 0, 後: 1 }));
 caseTest("IT-F03-02-026", お気に入りを押す({ 会員: "f0302-member-026", 会員ID: "〔会員ID-F0302-026〕", 前: 1, 後: 0 }));
+
+caseTest("IT-F03-02-027", async ({ page, notes, step, expected }) => {
+  const d = new FrontDetail(page);
+  const fav = new FrontFavorite(page);
+  const m = memberOf("f0302-noplayer-027");
+  const got = { JP: true, EN: true };
+  await step(1, async () => { await fav.login(m.mail, m.password); });
+  await step(2, async () => {
+    await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME, { lang: "JP" });
+    got.JP = await fav.登録済みの表示か(d.お気に入り);
+    note(`JPのお気に入りボタン: 登録済み=${got.JP}・文言「${await fav.ボタンの文言(d.お気に入り)}」。会員は選手情報が紐づかず、会員に直接結ぶ旧お気に入り（商品1件）を持つ`);
+  });
+  await step(3, async () => {
+    await d.言語ボタン("EN").click();
+    await expect(d.言語ボタン("EN"), "ENへ切り替わった（選択中）").toBeDisabled();
+    got.EN = await fav.登録済みの表示か(d.お気に入り);
+    note(`ENのお気に入りボタン: 登録済み=${got.EN}・文言「${await fav.ボタンの文言(d.お気に入り)}」`);
+  });
+  await expected(async () => {
+    expect.soft(got.JP, "JPのお気に入りの表示（お気に入り未登録）").toBe(false);
+    expect.soft(got.EN, "ENのお気に入りの表示（お気に入り未登録）").toBe(false);
+  });
+});
+
+caseTest("IT-F03-02-029", async ({ page, browser, notes, step, expected }) => {
+  const d = new FrontDetail(page);
+  const 表 = productsOf(BASE)[0];
+  if (!表.cardId) throw new Error("基準のカード商品のカードIDが無い");
+  // 事前準備: 裏面用のカード（ルールテキスト「裏面テスト能力」）をカード詳細(登録)で作り、その詳細IDを表のカード詳細の裏面カード詳細IDに書く（表のカードの行だけ DB。画面に裏面カード詳細IDの欄が無いため）
+  const 裏の詳細ID = await withAdminSession(browser, SETUP_ADMIN, async (adm) => {
+    adm.setDefaultTimeout(60_000);
+    await カードを登録する(adm, { カード名日: rc("F0302-裏面カード"), カード名英: rc("F0302-BackCard"), ルールテキスト日: "裏面テスト能力", 点数で見たマナ: "0", 詳細: {} }, "F03-02-029 裏面用のカード");
+    return (await カード詳細IDs(adm))[0];
+  });
+  裏面カード詳細を結ぶ("F03-02-029: 表のカード詳細の裏面カード詳細ID", 表.cardId, 裏の詳細ID);
+  let 表の説明 = "", 裏の説明 = "", 裏の表示 = false;
+  await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME); 表の説明 = await d.カード情報.first().innerText().catch(() => ""); });
+  await step(2, async () => {
+    note("裏面カードの画像は画面から足せない（商品画像・カード画像の取り込みが無い）ので、「裏面カード画像を押す」は、カード説明を裏面に切り替える操作（裏面へのリンク）を押す形に読み替えた");
+    await d.裏面へ切り替える操作.first().click();
+    await d.裏面のカード説明.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+    裏の表示 = await d.裏面のカード説明.first().isVisible().catch(() => false);
+    裏の説明 = 裏の表示 ? await d.裏面のカード説明.first().innerText() : "";
+  });
+  note(`裏面カード情報の設定: 表のカード（カードID ${表.cardId}）のカード詳細の裏面カード詳細IDを ${裏の詳細ID} にした（E2E が作った行だけ DB）。表の説明: ${表の説明.replace(/\s+/g, " ").slice(0, 80)}`);
+  await expected(async () => {
+    expect.soft(裏の表示, "カード説明が裏面に切り替わる（裏面のカード説明が見える）").toBe(true);
+    expect.soft(裏の説明, "カード説明が裏面カードの登録内容「裏面テスト能力」になる").toContain("裏面テスト能力");
+  });
+});
 
 caseTest("IT-F03-02-119", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
@@ -556,7 +618,7 @@ async function 新しいタブで開く(page: Page, link: Locator): Promise<Page
 const 外のページが無い = (text: string) => !/404|Not Found|お探しのページ/.test(text);
 
 function 新しいタブのリンク(a: { 押す: (d: FrontDetail) => Locator; 名前: string; 確かめ: (popup: Page) => Promise<void> }): CaseBody {
-  return async ({ page, notes, step, expected }) => {
+  return async ({ page, notes, step, expected, 撮る画面を替える }) => {
     const d = new FrontDetail(page);
     let popup: Page | null = null;
     await step(1, async () => { await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME); });
@@ -564,6 +626,7 @@ function 新しいタブのリンク(a: { 押す: (d: FrontDetail) => Locator; �
       const link = a.押す(d);
       await expect(link, `「${a.名前}」のリンク`).toBeVisible();
       popup = await 新しいタブで開く(page, link);
+      撮る画面を替える(popup); // 開いた先（新しいタブ）で確かめる。印はそのタブに付ける
       note(`「${a.名前}」のリンクは新しいタブで開く。開いた先: ${popup.url()}`);
     });
     await expected(async () => {
@@ -659,7 +722,11 @@ caseTest("IT-F03-02-074", async ({ page, notes, step, expected }) => {
     await 開いて確かめる(d, 店.本店, notes.get(BASE_ID), BASE_NAME);
     await d.閲覧履歴の書き込みを待つ();
   });
-  await step(3, async () => { shown = await d.最近チェックした商品(); note(`最近チェックした商品の欄: ${JSON.stringify(shown)}`); });
+  await step(3, async () => {
+    // 閲覧履歴は画面のJSが cookie に書き、欄はサーバが次の読み込みで描くため、読み込み直してから欄を読む
+    await page.reload({ waitUntil: "load" });
+    shown = await d.最近チェックした商品(); note(`最近チェックした商品の欄（読み込み直した後）: ${JSON.stringify(shown)}`);
+  });
   await expected(async () => {
     expect.soft(shown.length, "最近チェックした商品の欄に商品が表示されている（表示されたうえで数える）").toBeGreaterThan(0);
     expect.soft(shown[0], "閲覧履歴の先頭").toBe(rc(BASE_NAME));
@@ -692,13 +759,17 @@ function 見出しへ移動(a: { リンク: (d: FrontDetail) => Locator; 見出�
       押す前 = await a.見出し(d).evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; });
       note(`最上部で、「${a.名前}」の欄の見出しが表示領域に入っているか: ${押す前}`);
     });
+    let 後 = { scrollY: -1, top: -9999, bottom: -9999, innerHeight: 0 };
     await step(2, async () => {
       await a.リンク(d).click();
       await page.waitForTimeout(800);
+      // 撮る部品が画面を動かして写すと、押した直後の位置が画像に残らないため、位置は数値で読んで注記に出す（画面は動かさない）
+      後 = await a.見出し(d).evaluate((el) => { const r = el.getBoundingClientRect(); return { scrollY: Math.round(window.scrollY), top: Math.round(r.top), bottom: Math.round(r.bottom), innerHeight: window.innerHeight }; });
+      note(`押した直後: 縦のスクロール位置 ${後.scrollY}px・「${a.名前}」の見出しの上端 ${後.top}px・下端 ${後.bottom}px（表示領域の高さ ${後.innerHeight}px）`);
     });
     await expected(async () => {
       expect.soft(押す前, "押す前は見出しが表示領域に入っていない").toBe(false);
-      await expect.soft(a.見出し(d), `「${a.名前}」の欄の見出しが表示領域に入る`).toBeInViewport();
+      expect.soft(後.bottom > 0 && 後.top < 後.innerHeight, `「${a.名前}」の欄の見出しが表示領域に入る（見出しの上端 ${後.top}px・表示領域の高さ ${後.innerHeight}px）`).toBe(true);
     });
   };
 }
@@ -765,8 +836,10 @@ caseTest("IT-F03-02-088", 状態の表({
 caseTest("IT-F03-02-089", 状態の表({
   商品ID: "〔商品ID-F0302-089〕", 商品名: "状態価格カード F0302-089-A",
   確かめ: async (rows) => {
-    expect.soft(rows.map((r) => 行の状態(r.状態)), "状態の欄の状態（NMとEX＝SP）").toEqual(["NM", "SP"]);
-    expect.soft(rows.map((r) => 数字(r.価格)), "状態の欄の価格（NM 99円・SP 100円）").toEqual([99, 100]);
+    // 正本は「NM 99円とEX 100円の両方が表示される」だけで並び順を定めない。並びを問わず、状態ごとの価格で確かめる（並びは注記に出す）
+    const 組 = rows.map((r) => `${行の状態(r.状態)}:${数字(r.価格)}`);
+    note(`状態の欄の並び（正本は並び順を定めないので比べない）: ${組.join("、")}`);
+    expect.soft([...組].sort(), "状態の欄に表示された「状態:価格」（NM 99円とEX＝SP 100円の両方。並びは問わない）").toEqual(["NM:99", "SP:100"]);
   },
 }));
 caseTest("IT-F03-02-113", 状態の表({
@@ -797,6 +870,19 @@ async function 共有を押す(page: Page, link: Locator): Promise<string> {
   await popup.close();
   return url;
 }
+/**
+ * 画面の<head>や宛先のアドレスなど、画面に出ない値を、同じブラウザの別のタブに表として出す（エビデンスの画面に残すため。アプリの画面ではない）。
+ * 開いたタブと、各行の値の欄を返す。呼んだ側は、値の欄を確かめ、撮ったあとにタブを閉じる。
+ */
+async function 値を表で見せる(page: Page, 題: string, 行: [string, string][]): Promise<{ タブ: Page; 値: Locator[] }> {
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
+  const t = await page.context().newPage();
+  await t.setContent(`<html lang="ja"><head><meta charset="utf-8"><title>${esc(題)}</title></head><body style="font-family:sans-serif;padding:16px">
+    <h2>${esc(題)}</h2><p>E2E が読んだ値を表にしたもの（アプリの画面ではない）。</p>
+    <table border="1" cellpadding="8" style="border-collapse:collapse;font-size:15px">${行.map(([k, v], i) => `<tr><th>${esc(k)}</th><td class="v${i}" style="word-break:break-all">${esc(v)}</td></tr>`).join("")}</table></body></html>`);
+  return { タブ: t, 値: 行.map((_, i) => t.locator(`td.v${i}`)) };
+}
+
 const Xの文 = (url: string) => new URL(url).searchParams.get("text") ?? "";
 const LINEの文 = (url: string) => decodeURIComponent(new URL(url).pathname.replace(/^\/R\/msg\/text\//, ""));
 
@@ -828,12 +914,18 @@ caseTest("IT-F03-02-013", async ({ page, notes, step, expected }) => {
     const got = await 開く(d, 店.本店, id, { lang: "JP" });
     expect(got.商品名, "商品詳細画面の商品名の見出し（全角90文字）").toBe(name);
   });
-  await step(2, async () => { url = await 共有を押す(page, d.Xでシェア); note(`${共有の注記}。Xの宛先: ${url}`); });
+  let 表: Awaited<ReturnType<typeof 値を表で見せる>> | undefined;
+  await step(2, async () => {
+    url = await 共有を押す(page, d.Xでシェア); note(`${共有の注記}。Xの宛先: ${url}`);
+    表 = await 値を表で見せる(page, "Xの共有で渡された文（宛先のtext）", [["Xの共有文", Xの文(url)]]);
+  });
   await expected(async () => {
     const text = Xの文(url);
     expect.soft(text.startsWith(`【JP】 ${name.slice(0, 89)}… `), "共有文の商品名が先頭89文字と「…」").toBe(true);
     expect.soft(text, "共有文に90文字の商品名がそのままは入らない").not.toContain(name);
+    if (表) await expect.soft(表.値[0], "Xの共有文の、商品名が先頭89文字と「…」で切れている").toContainText(`${name.slice(0, 89)}…`);
   });
+  await 表?.タブ.close().catch(() => undefined);
 });
 
 caseTest("IT-F03-02-015", async ({ page, notes, step, expected }) => {

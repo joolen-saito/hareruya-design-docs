@@ -155,8 +155,8 @@ caseTest("IT-M14-10-057", async ({ page, step, expected, capture }) => {
   let 名一覧: string[] = [];
   await step(1, async () => { await e.開く(); });
   await step(2, async () => {
-    // 一覧は複数ページ。「表示確認イベントA-057」が載ったページを画像に残す（Aの行だけに赤い枠を付ける）
-    名一覧 = await e.全ページのイベント名(8, async (n, このページ) => {
+    // 一覧は複数ページ。最後のページまで全部読む。「表示確認イベントA-057」が載ったページを画像に残す（Aの行だけに赤い枠を付ける）
+    名一覧 = await e.全ページのイベント名(300, async (n, このページ) => {
       if (!このページ.includes(名A)) return;
       const 行 = page.locator("p.p-hareruya-event-card__title").filter({ hasText: 名A }).first();
       await expect.soft(行, `「${名A}」が載った一覧（${n}ページ目）の行`).toBeVisible();
@@ -164,8 +164,8 @@ caseTest("IT-M14-10-057", async ({ page, step, expected, capture }) => {
     });
   });
   await expected(async () => {
-    expect.soft(名一覧.includes(名A), `「表示確認イベントA-057」が表示されている（${名一覧.length}件のうち）`).toBe(true);
-    expect.soft(名一覧.includes(名B), "「表示確認イベントB-057」が表示されている（表示されないのが期待）").toBe(false);
+    expect.soft(名一覧.includes(名A), `「表示確認イベントA-057」が表示されている（最後のページまで読んだ ${名一覧.length}件のうち）`).toBe(true);
+    expect.soft(名一覧.includes(名B), `「表示確認イベントB-057」が表示されている（表示されないのが期待。最後のページまで読んだ ${名一覧.length}件のうち）`).toBe(false);
   });
 });
 
@@ -283,10 +283,16 @@ caseTest("IT-M14-10-032", async ({ page, notes, step, expected }) => {
   let 応答 = 0; let 枚数: string[] = [];
   await step(1, async () => { await 編集を開く(page, id); });
   await step(2, async () => { 保存できた(await 設定して登録(page, { チェック: { IncludeBasicFlg: true } })); });
-  await step(3, async () => { 応答 = await ランキングを開く(page, id); 枚数 = await ランキングの枚数(page, 名); });
+  await step(3, async () => {
+    応答 = await ランキングを開く(page, id); 枚数 = await ランキングの枚数(page, 名);
+    // 基本土地は「土地採用枚数ランキング」のタブ側に出る。そのタブを開いて確かめる（開き直しでスペルのタブが既定）
+    await page.locator("label.deckSearch-cardAmount__tab--land").filter({ visible: true }).first().click({ timeout: 20_000 });
+    await expect(page.locator("#js-card-ranking-land"), "土地採用枚数ランキングのタブが開く").toBeVisible({ timeout: 10_000 });
+  });
   await expected(async () => {
     expect.soft(応答, "採用枚数ランキング画面の応答").toBe(200);
     expect.soft(枚数.length, "採用枚数ランキングに「基本土地テスト-032」が含まれる件数").toBeGreaterThanOrEqual(1);
+    await expect.soft(page.locator("#js-card-ranking-land").locator(`img[alt="${名}"]`).first(), "土地採用枚数ランキングに表示された「基本土地テスト-032」").toBeVisible();
   });
 });
 

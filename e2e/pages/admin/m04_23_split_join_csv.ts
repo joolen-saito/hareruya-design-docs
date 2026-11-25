@@ -152,6 +152,28 @@ export class SplitJoinCsvModal {
       .map((o) => ({ 名前: (o.textContent ?? "").trim(), 選べる: !(o as HTMLOptionElement).disabled, 選択: (o as HTMLOptionElement).selected })));
   }
 
+  /** 承認通知先（メンバー選択）の選択肢の状態（名前・選べるか・選択済みか・画面が持つ所属の名前。並びは画面のまま） */
+  async memberChoicesDetail(): Promise<(MemberOption & { 所属: string })[]> {
+    return this.メンバー.locator("option").evaluateAll((os) => os
+      .filter((o) => (o as HTMLOptionElement).value !== "")
+      .map((o) => ({
+        名前: (o.textContent ?? "").trim(), 選べる: !(o as HTMLOptionElement).disabled, 選択: (o as HTMLOptionElement).selected,
+        所属: o.getAttribute("data-department") ?? "（所属の属性なし）",
+      })));
+  }
+
+  /**
+   * 承認通知先（メンバー選択）の候補の一覧を開き直す。所属を変えたあとの一覧の状態（選べない候補は薄く表示される）を画像に写すため、
+   * 開いたままの古い一覧（開いた時点の表示のまま残る）を閉じて、いまの状態で開く
+   */
+  async memberListReopen(): Promise<void> {
+    if ((await this.page.locator(".select2-container--open").count()) > 0) await this.page.keyboard.press("Escape");
+    const box = this.メンバー.locator("xpath=following-sibling::span[contains(@class,'select2')]").last();
+    await expect(box, "承認通知先（メンバー選択）の欄").toBeVisible();
+    await box.locator(".select2-selection").click();
+    await expect(this.page.locator(".select2-container--open .select2-dropdown").first(), "承認通知先（メンバー選択）の候補の一覧").toBeVisible(); // 開いている印は欄と一覧の両方に付くので、一覧の1つに絞る
+  }
+
   /** 承認通知先（メンバー選択）で、名前の候補を1つずつ選ぶ（select2 の欄を開いて候補を押す） */
   async chooseMembers(names: string[]): Promise<void> {
     // 承認通知先の所属を選ぶと、画面のスクリプトが select2 を作り直す。古い欄が残ることがあるので、いちばん後ろ（いま使われている）欄を使う（2026-11-14 083・084 で候補を押す操作が戻らなかった）
@@ -160,6 +182,15 @@ export class SplitJoinCsvModal {
     for (const name of names) {
       await box.locator(".select2-selection").click();
       const option = this.page.locator(".select2-container--open .select2-results__option").filter({ hasText: exactText(name) });
+      // 2人目以降は、選んだ名前の札が並んだ欄を押しても候補が開かないことがあるので、開いていなければ検索欄に名前を入れて絞り込む
+      if ((await option.count()) === 0) {
+        const search = box.locator(".select2-search__field");
+        if (await search.count()) {
+          await search.first().click();
+          await search.first().fill(name);
+          await this.page.waitForTimeout(500);
+        }
+      }
       await expect(option, `承認通知先（メンバー選択）の候補「${name}」は1件`).toHaveCount(1);
       // 所属を選んだあとは、画面のスクリプトが select2 を作り直し、候補を押す操作が戻らないことがある（2026-11-14 083・084。押す操作が戻らず420秒の時間切れ）。
       // 押せないときは、検索の入力欄に名前を入れて Enter で選ぶ（キーボードで選ぶ利用者の操作）。そうしたことは注記に残す

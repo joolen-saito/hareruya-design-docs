@@ -57,13 +57,13 @@ caseTest("IT-M05-11-129", async ({ page, browser, notes, step, expected }) => {
   await expected(async () => { expect.soft(pt, "会員の保持ポイント（1000から削除した履歴の合計80を引いた920）").toBe(920); });
 });
 
-caseTest("IT-M05-11-139", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-139", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   const old = rc("M0511-139-ITM-OLD"), cur = rc("M0511-139-ITM-CUR");
   let 数量 = "", curCount = -1;
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("139"))); });
-  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => {
     await h.status.waitFor({ state: "attached", timeout: 30_000 });
     数量 = await 明細行(h.page, old).locator('input[name$="[quantity]"]').first().inputValue();
@@ -75,13 +75,13 @@ caseTest("IT-M05-11-139", async ({ page, browser, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M05-11-144", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-144", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   const c = rc("M0511-144-ITM");
   let 前 = { 数量: "", 価格: "" }, 後 = { 数量: "", 価格: "" };
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("144"))); });
-  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => {
     await h.status.waitFor({ state: "attached", timeout: 30_000 });
     const row = 明細行(h.page, c);
@@ -100,12 +100,12 @@ caseTest("IT-M05-11-144", async ({ page, browser, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M05-11-145", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-145", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   const c = rc("M0511-145-ITM");
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("145"))); });
-  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); });
+  await step(2, async () => { 履歴リンクの注記(); h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => { await h.status.waitFor({ state: "attached", timeout: 30_000 }); await expect(明細行(h.page, c)).toHaveCount(1); });
   await expected(async () => {
     const btn = 明細行(h.page, c).locator("button.btn-stockout");

@@ -47,15 +47,11 @@ async function 登録を押す(e: EntryEditPage): Promise<number> {
 const 申込の状態 = (id: string) => ({ 申込状況: 申込の申込状況(id), 参加者: 申込の参加者のプレイヤーID(id), 申込履歴: 申込の申込履歴ID(id) });
 type 状態 = ReturnType<typeof 申込の状態>;
 
-/** 「申込状況、参加者および申込履歴が更新前から変更されないこと」の確かめ（[実際, 期待, 何を確かめたか]） */
-function 変わらない(前: 状態, 後: 状態, 控えた履歴: string[]): [unknown, unknown, string][] {
-  return [
-    [前.申込状況, "申込済み", "更新前の申込状況は申込済み（事前準備）"],
-    [前.申込履歴, 控えた履歴, "更新前の申込履歴は控えた2件（事前準備）"],
-    [後.申込状況, 前.申込状況, "申込状況が更新前から変わらない"],
-    [後.参加者, 前.参加者, "参加者が更新前から変わらない"],
-    [後.申込履歴, 前.申込履歴, "申込履歴が更新前から変わらない（増えない）"],
-  ];
+/** 更新前・更新後に DB の照会（申込の申込状況・申込の参加者のプレイヤーID・申込の申込履歴ID）で読んだ値を、画面の上に出して撮る（帯に照会と値が出る） */
+async function 状態を撮る(page: Page, id: string, 前: 状態, 後: 状態, 場面: string): Promise<void> {
+  const 表 = (s: 状態) => [s.申込状況 ?? "（読めない）", s.参加者.join("・") || "なし", s.申込履歴.join("・") || "なし"];
+  await DBで読み取った値を撮る(page, `申込ID ${id} の申込状況・参加者のプレイヤーID・申込履歴ID（イベント申込の照会）`,
+    [["読んだ時点", "申込状況", "参加者のプレイヤーID", "申込履歴ID"], ["更新前（ログインする前）", ...表(前)], ["更新後（登録を押したあと）", ...表(後)]], 場面);
 }
 
 // ---- 005 未登録の申込 ----
@@ -318,7 +314,7 @@ caseTest("IT-M13-10-025", async ({ page, notes, step, expected }) => {
 
 // ---- 026・028・030・032・033 不正な更新では何も変わらない ----
 
-type 不正 = { 申込: string; 履歴: [string, string]; 書き換え: (e: EntryEditPage, notes: CaseCtx["notes"]) => Promise<void> };
+type 不正 = { 申込: string; 履歴: [string, string]; 読み直す?: boolean; 書き換え: (e: EntryEditPage, notes: CaseCtx["notes"]) => Promise<void> };
 
 /** 026・028: 開く → 書き換える → キャンセル済みを選ぶ → 登録 → DB */
 function 書き換えてキャンセル(v: 不正) {
@@ -332,8 +328,20 @@ function 書き換えてキャンセル(v: 不正) {
     await step(2, async () => { await v.書き換え(e, notes); });
     await step(3, async () => { await e.申込状況を選ぶ("キャンセル済み"); });
     await step(4, async () => { 支払の注記(); await 登録を押す(e); });
-    await step(5, async () => { 後 = 申込の状態(id); });
-    await expected(async () => { for (const [a, b, m] of 変わらない(前, 後, v.履歴.map((l) => notes.get(l)))) expect.soft(a, m).toEqual(b); });
+    await step(5, async () => {
+      // 送った後の画面を読み直して撮る（送った直後の画面は、選んだ申込状況がそのまま残って写るため）
+      if (v.読み直す) e = await 開く(page, id);
+      後 = 申込の状態(id);
+      await 状態を撮る(page, id, 前, 後, scene.stepLabel(5, "更新前・更新後のDBの申込状況・参加者・申込履歴"));
+    });
+    await expected(async () => {
+      const 控え = v.履歴.map((l) => notes.get(l));
+      expect.soft(前.申込状況, "更新前の申込状況は申込済み（事前準備）").toEqual("申込済み");
+      expect.soft(前.申込履歴, "更新前の申込履歴は控えた2件（事前準備）").toEqual(控え);
+      expect.soft(後.申込状況, "申込状況が更新前から変わらない").toEqual(前.申込状況);
+      expect.soft(後.参加者, "参加者が更新前から変わらない").toEqual(前.参加者);
+      expect.soft(後.申込履歴, "申込履歴が更新前から変わらない（増えない）").toEqual(前.申込履歴);
+    });
   };
 }
 
@@ -348,8 +356,15 @@ function 書き換えだけ(v: 不正) {
     await step(1, async () => { e = await 開く(page, id); });
     await step(2, async () => { await v.書き換え(e, notes); });
     await step(3, async () => { 支払の注記(); await 登録を押す(e); });
-    await step(4, async () => { 後 = 申込の状態(id); });
-    await expected(async () => { for (const [a, b, m] of 変わらない(前, 後, v.履歴.map((l) => notes.get(l)))) expect.soft(a, m).toEqual(b); });
+    await step(4, async () => { 後 = 申込の状態(id); await 状態を撮る(page, id, 前, 後, scene.stepLabel(4, "更新前・更新後のDBの申込状況・参加者・申込履歴")); });
+    await expected(async () => {
+      const 控え = v.履歴.map((l) => notes.get(l));
+      expect.soft(前.申込状況, "更新前の申込状況は申込済み（事前準備）").toEqual("申込済み");
+      expect.soft(前.申込履歴, "更新前の申込履歴は控えた2件（事前準備）").toEqual(控え);
+      expect.soft(後.申込状況, "申込状況が更新前から変わらない").toEqual(前.申込状況);
+      expect.soft(後.参加者, "参加者が更新前から変わらない").toEqual(前.参加者);
+      expect.soft(後.申込履歴, "申込履歴が更新前から変わらない（増えない）").toEqual(前.申込履歴);
+    });
   };
 }
 
@@ -365,8 +380,15 @@ function キャンセルして書き換え(v: 不正) {
     await step(2, async () => { await e.申込状況を選ぶ("キャンセル済み"); });
     await step(3, async () => { await v.書き換え(e, notes); });
     await step(4, async () => { 支払の注記(); await 登録を押す(e); });
-    await step(5, async () => { 後 = 申込の状態(id); });
-    await expected(async () => { for (const [a, b, m] of 変わらない(前, 後, v.履歴.map((l) => notes.get(l)))) expect.soft(a, m).toEqual(b); });
+    await step(5, async () => { 後 = 申込の状態(id); await 状態を撮る(page, id, 前, 後, scene.stepLabel(5, "更新前・更新後のDBの申込状況・参加者・申込履歴")); });
+    await expected(async () => {
+      const 控え = v.履歴.map((l) => notes.get(l));
+      expect.soft(前.申込状況, "更新前の申込状況は申込済み（事前準備）").toEqual("申込済み");
+      expect.soft(前.申込履歴, "更新前の申込履歴は控えた2件（事前準備）").toEqual(控え);
+      expect.soft(後.申込状況, "申込状況が更新前から変わらない").toEqual(前.申込状況);
+      expect.soft(後.参加者, "参加者が更新前から変わらない").toEqual(前.参加者);
+      expect.soft(後.申込履歴, "申込履歴が更新前から変わらない（増えない）").toEqual(前.申込履歴);
+    });
   };
 }
 
@@ -379,7 +401,7 @@ caseTest("IT-M13-10-026", 書き換えてキャンセル({
 }));
 
 caseTest("IT-M13-10-028", 書き換えてキャンセル({
-  申込: "〔編集中イベント申込ID-M1310-028〕", 履歴: ["〔申込履歴ID-M1310-028A〕", "〔申込履歴ID-M1310-028B〕"],
+  申込: "〔編集中イベント申込ID-M1310-028〕", 読み直す: true, 履歴: ["〔申込履歴ID-M1310-028A〕", "〔申込履歴ID-M1310-028B〕"],
   書き換え: async (e, notes) => { await e.プレイヤーIDを書き換える(notes.get("〔重複プレイヤーID-M1310-028〕")); },
 }));
 

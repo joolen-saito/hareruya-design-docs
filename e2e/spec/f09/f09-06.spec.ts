@@ -247,10 +247,10 @@ caseTest("IT-F09-06-057", async (ctx) => {
     await v.開く(デッキID(ctx, "057B"));
     note(`手順1から ${Math.round((Date.now() - t0) / 1000)} 秒以内に開いた（600秒以内）`);
   });
-  let B = "";
-  await ctx.step(3, async () => { B = 画像のファイル名((await v.画像の状態([N("057", "術B"), N("057", "術BEN")])).取得元); });
+  let B = "", B取得元 = "";
+  await ctx.step(3, async () => { B取得元 = (await v.画像の状態([N("057", "術B"), N("057", "術BEN")])).取得元; B = 画像のファイル名(B取得元); });
   await ctx.expected(async () => {
-    expect.soft(B, `デッキBのカード『${N("057", "術B")}』の画像のファイル名`).toBe("f0906-057-b");
+    expect.soft(B, `デッキBのカード『${N("057", "術B")}』の画像のファイル名（取得元 ${B取得元}）`).toBe("f0906-057-b");
     expect.soft(B, "デッキAの画像は使われない").not.toBe("f0906-057-a");
   });
 });
@@ -260,7 +260,10 @@ caseTest("IT-F09-06-065", async (ctx) => {
   const id = () => デッキID(ctx, "065");
   await ctx.step(1, async () => {
     await v.開く(id());
-    note(`日本語表示のときの画像のファイル名: ${画像のファイル名((await v.画像の状態(画像の名("065"))).取得元)}`);
+    const 画像 = await v.画像の状態(画像の名("065"));
+    note(`日本語表示のときの画像のファイル名: ${画像のファイル名(画像.取得元)}`);
+    // 手順1で控える W の取得元を帯にも出す（手順3のあとの画像と並べて、変わらないことが画像だけで分かるように）
+    expect.soft(画像のファイル名(画像.取得元), `日本語表示のカード『${N("065", "術")}』の画像の取得元（${画像.取得元}）`).toBe("f0906-065-w");
   });
   await ctx.step(2, async () => {
     await v.言語を切り替える();
@@ -391,11 +394,20 @@ function 情報欄から検索(ケース: string, 見出し: string, 名: string
   };
 }
 const 入力欄 = (ctx: CaseCtx) => new DeckSearchModal(ctx.page).入力欄の状態();
+/** 画面上部の「詳細検索」でデッキ詳細検索を開き、入力欄が上から下まで写る形にする（欄の値を画像で読めるように） */
+async function 詳細検索を開く(ctx: CaseCtx): Promise<DeckSearchModal> {
+  const m = new DeckSearchModal(ctx.page);
+  await m.開く();
+  await m.全体が写るように広げる();
+  return m;
+}
 
 caseTest("IT-F09-06-032", 情報欄から検索("032", "大会名", "大会", async (ctx) => {
   expect.soft((await 入力欄(ctx)).大会名, "大会名の検索条件").toBe(N("032", "大会"));
 }));
 caseTest("IT-F09-06-033", 情報欄から検索("033", "アーキタイプ", "アーキ", async (ctx) => {
+  const m = await 詳細検索を開く(ctx);
+  await expect.soft(m.フォーム.locator(".js-archetype-text"), "アーキタイプの検索条件で選ばれているアーキタイプ（詳細検索の表示）").toContainText(N("033", "アーキ"));
   expect.soft((await 検索条件の選択(ctx.page)).アーキタイプ, "アーキタイプの検索条件で選ばれているアーキタイプ").toEqual([N("033", "アーキ")]);
 }));
 caseTest("IT-F09-06-034", 情報欄から検索("034", "プレイヤー", "選手", async (ctx) => {
@@ -475,7 +487,8 @@ caseTest("IT-F09-06-041", async (ctx) => {
   let s: Awaited<ReturnType<DeckSearchModal["入力欄の状態"]>> | null = null;
   let 選択: Awaited<ReturnType<typeof 検索条件の選択>> | null = null;
   await ctx.step(3, async () => {
-    note("検索条件の入力欄は、画面上部の「詳細検索」で開くデッキ詳細検索の欄にある。欄の値を読んだ");
+    note("検索条件の入力欄は、画面上部の「詳細検索」で開くデッキ詳細検索の欄にある。詳細検索を開いて欄の値を読んだ");
+    await 詳細検索を開く(ctx);
     s = await 入力欄(ctx);
     選択 = await 検索条件の選択(ctx.page);
   });

@@ -12,8 +12,7 @@
  *   （ほかのデータを消さない。M15-09 と同じ扱い）。
  * - カードの画像URLはシード表の値（img/m1504/…）のまま入れる。カードセットはシード表に無いので入れない（必須の列でない）。
  * - S-M15-04-RJ-DECK-006 の並び順・メタゲーム分析日数・ランキング表示は、シード表の投入方法の値（9741・14・ON）。
- *
- * 作らないシード（ケースを実装しない）: S-M15-04-QM-META-004（ケース 004 が3601秒以上の待ちを含み、1件の実行の制限時間を超える）。
+ * - S-M15-04-QM-META-004: ケース 004 は3601秒以上の待ちがあるので、キャッシュが空の新しいフォーマットを毎回作る（待ちは test.setTimeout を延ばして行う）。
  */
 import { Browser, Page } from "@playwright/test";
 import { reportSeedIssue } from "../lib/seeds";
@@ -24,12 +23,13 @@ import { ensureM05Admin } from "../pages/admin/m05_admin_member";
 import { フォーマットを用意する } from "../pages/admin/m15_05_deck_edit";
 import { アーキタイプを登録する, 代表カードを全ページ読む } from "../pages/admin/m15_09_archetype_edit";
 import { カードを取り込む, デッキを登録する } from "../pages/admin/m15_04_bulk_edit";
+import { メタ試験のデータを作る, 残りの注記 as メタの注記 } from "../pages/admin/m15_meta_seed";
 
 export const M1504_QM: Account = { loginId: "m1504qm-adm", password: "Passw0rd-M1504QM" };
 export const M1504_RJ: Account = { loginId: "m1504rj-adm", password: "Passw0rd-M1504RJ" };
 
 /** 連携試験（QM）の名前: 「QM1504-002-選手」→「QM1504-002-印-選手」 */
-export const QM名 = (n: "002" | "003" | "005", 後: string) => `${rc(`QM1504-${n}`)}-${後}`;
+export const QM名 = (n: "002" | "003" | "004" | "005", 後: string) => `${rc(`QM1504-${n}`)}-${後}`;
 /** 連鎖試験（RJ）の名前: 「RJ1504-001-型甲」→「RJ1504-001-印-型甲」 */
 export const RJ名 = (後: string) => `${rc("RJ1504-001")}-${後}`;
 /** 代表カードの試験（CB）の名前: 「M1504-CB007-型甲」→「M1504-CB007-印-型甲」 */
@@ -120,3 +120,24 @@ defineCbSeed("S-M15-04-CBONIMG-007", "007", "9507", true);
 defineCbSeed("S-M15-04-CBONNOIMG-008", "008", "9508", false);
 defineCbSeed("S-M15-04-CBOFFIMG-009", "009", "9509", true);
 defineCbSeed("S-M15-04-CBOFFNOIMG-010", "010", "9510", false);
+
+// ---- 004: メタゲーム上位に出すデッキ（甲2件・乙1件）。3601秒以上の待ちのあと、一括編集でアーキタイプを変えると数が変わることを見る ----
+defineSeed("S-M15-04-QM-META-004", { needs: ["S-M15-04-QM-ADM"] }, async ({ browser, notes }) => {
+  const seedId = "S-M15-04-QM-META-004";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const N = (後: string) => QM名("004", 後);
+  await 管理画面(browser, M1504_QM, async (page) => {
+    const r = await メタ試験のデータを作る(page, issue, {
+      フォーマット日: N("フォーマット"), フォーマット英: N("Format"), 並び順: "9744",
+      型: [{ 日: N("型甲"), 英: N("TypeA") }, { 日: N("型乙"), 英: N("TypeB") }],
+      大会日: N("大会"), 大会英: N("Event"),
+      デッキ: [
+        { 型: N("型甲"), 選手: N("選手甲1"), 順位: "1", 成績: N("成績甲1") },
+        { 型: N("型甲"), 選手: N("選手甲2"), 順位: "2", 成績: N("成績甲2") },
+        { 型: N("型乙"), 選手: N("選手乙1"), 順位: "3", 成績: N("成績乙1") },
+      ],
+    });
+    notes.set("〔デッキID-M1504-004〕", r.デッキID[1]);
+  });
+  issue(メタの注記);
+});

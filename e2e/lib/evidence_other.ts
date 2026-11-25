@@ -12,7 +12,7 @@
  */
 import { Page, test } from "@playwright/test";
 import { EVIDENCE_PREFIX } from "./evidence";
-import { finishShot, prepareShot, Prepared, takeMarksOfPage } from "./annotate";
+import { DEBUG_SELECTORS, finishShot, prepareShot, Prepared, SHOT_CSS, takeMarksOfPage } from "./annotate";
 
 export { scene } from "./evidence";
 
@@ -41,7 +41,14 @@ export async function 別のブラウザの画面を撮る(p: Page, 場面: stri
       return;
     }
     const full = MODE === "full" && height <= MAX_HEIGHT;
-    await p.screenshot({ path: file, fullPage: full, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
+    // 開いていない詳細検索のパネルが、全体を撮ると半透明で写る（lib/annotate.ts の SHOT_CSS の説明）ので、撮る間だけ止める
+    // デバッグのツールバー・「DEBUG」の札は試験の対象でないので、撮る間だけ隠す（お客様提出の画像に写さない）
+    const css = await p.addStyleTag({ content: `${SHOT_CSS}\n${DEBUG_SELECTORS.join(",")}{display:none !important}` }).catch(() => undefined);
+    try {
+      await p.screenshot({ path: file, fullPage: full, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
+    } finally {
+      await css?.evaluate((n) => (n as Element).remove()).catch(() => undefined);
+    }
     await info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
     await info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
   } catch (e) {
@@ -100,7 +107,7 @@ export async function 別のブラウザの画面を印つきで撮る(p: Page, 
  * 別のウィンドウ（戻しリストPDFのポップアップなど、アドレスが about:blank のもの）が開いた時点の画面を撮る（足した部品）。
  * 別のブラウザの画面を撮る は about:blank を撮らないので、こちらで撮る。撮れても撮れなくても合否は変えない。
  */
-export async function 別のウィンドウの画面を撮る(p: Page, 場面: string): Promise<void> {
+export async function 別のウィンドウの画面を撮る(p: Page, 場面: string, 本文を待たない = false): Promise<void> {
   if (MODE === "off") return;
   const info = test.info();
   const name = `${EVIDENCE_PREFIX}${場面}`;
@@ -111,7 +118,8 @@ export async function 別のウィンドウの画面を撮る(p: Page, 場面: s
   seq += 1;
   const file = info.outputPath(`evidence-other-${String(seq).padStart(3, "0")}.${FORMAT}`);
   try {
-    await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 3_000 }).catch(() => undefined);
+    // 本文を待たない: 開いた直後の空白（about:blank）の画面を、取得の失敗で閉じられる前にそのまま撮る
+    if (!本文を待たない) await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 3_000 }).catch(() => undefined);
     await p.screenshot({ path: file, fullPage: false, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 10_000, caret: "initial" });
     await info.attach(name, { path: file, contentType: FORMAT === "jpeg" ? "image/jpeg" : "image/png" });
     await info.attach(`${name}:URL`, { body: p.url(), contentType: "text/plain" });
@@ -221,9 +229,10 @@ const CSV枠 = "#e2e-csv-note";
  * 撮ったあとに外さないので、続く期待結果の確かめ（CSVの枠のセル・CSVの枠の列・CSVの枠の題で確かめる）の赤枠は、この枠の中の要素に付く。
  * 期待結果の画像を撮ったあと caseTest が外す（ページを移れば消える）。アプリの画面ではないことを枠の見出しに明記する。画面の他の要素・値は変えない。
  * 画像を撮らない設定（E2E_EVIDENCE=off）でも、確かめがこの枠の要素を読むので載せる。
+ * 余白: セルの内側の余白（CSS の padding）。行の間・列の間を広げて、赤枠の番号が隣の行・列の値に掛からないようにするときに指定する
  */
-export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの表[], 最大行数 = 40): Promise<void> {
-  const ok = await p.evaluate(({ 表, 最大行数, sel }) => {
+export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの表[], 最大行数 = 40, 余白 = "2px 8px"): Promise<void> {
+  const ok = await p.evaluate(({ 表, 最大行数, sel, 余白 }) => {
     document.querySelector(sel)?.remove();
     const box = document.createElement("div");
     box.id = sel.slice(1);
@@ -250,7 +259,7 @@ export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの�
         if (i > 0) tr.setAttribute("data-csv-row", String(i - 1));
         r.forEach((c, ci) => {
           const td = document.createElement(i === 0 ? "th" : "td");
-          td.setAttribute("style", "border:1px solid #888;padding:2px 8px;text-align:left;" + (i === 0 ? "background:#eee;" : ""));
+          td.setAttribute("style", `border:1px solid #888;padding:${余白};text-align:left;` + (i === 0 ? "background:#eee;" : ""));
           td.setAttribute("data-csv-col", i === 0 ? "" : (head[ci] ?? String(ci)));
           if (i === 0) td.setAttribute("data-csv-head", String(ci));
           td.textContent = c;
@@ -264,7 +273,7 @@ export async function CSVの内容を画面の枠に出す(p: Page, 表: CSVの�
     document.body.insertBefore(box, document.body.firstChild);
     window.scrollTo(0, 0);
     return true;
-  }, { 表, 最大行数, sel: CSV枠 }).catch(() => false);
+  }, { 表, 最大行数, sel: CSV枠, 余白 }).catch(() => false);
   if (!ok) throw new Error("CSVの内容を載せる画面が無い（画面が閉じている）");
 }
 
@@ -349,9 +358,9 @@ export async function DBで読み取った値を撮る(p: Page, 照会: string, 
  * アプリの画面ではない（試験がページから読み取った値）ことを枠の見出しに明記する。画面の他の要素・値は変えない。
  * 撮れても撮れなくても合否は変えない。
  */
-export async function ページから読み取った値を撮る(p: Page, 見出し: string, 行: string[][], 場面: string): Promise<void> {
+export async function ページから読み取った値を撮る(p: Page, 見出し: string, 行: string[][], 場面: string, 挿入先?: string): Promise<void> {
   if (MODE === "off" || p.isClosed()) return;
-  const ok = await p.evaluate(({ 見出し, 行 }) => {
+  const ok = await p.evaluate(({ 見出し, 行, 挿入先 }) => {
     const box = document.createElement("div");
     box.id = "e2e-page-note";
     box.setAttribute("style", "all:initial;display:block;margin:8px;padding:8px 12px;border:3px solid #c00;background:#fff;color:#000;font:13px/1.5 sans-serif;overflow:auto;position:relative;z-index:2147483647;");
@@ -372,10 +381,12 @@ export async function ページから読み取った値を撮る(p: Page, 見出
       t.appendChild(tr);
     });
     box.appendChild(t);
-    document.body.insertBefore(box, document.body.firstChild);
-    window.scrollTo(0, 0);
+    // 挿入先（CSSセレクタ）が指定され見つかれば、その直前に置いて枠ごと見える位置へ動かす。無ければ従来どおり画面の先頭
+    const at = 挿入先 ? document.querySelector(挿入先) : null;
+    if (at && at.parentNode) { at.parentNode.insertBefore(box, at); box.scrollIntoView({ block: "start" }); }
+    else { document.body.insertBefore(box, document.body.firstChild); window.scrollTo(0, 0); }
     return true;
-  }, { 見出し, 行 }).catch(() => false);
+  }, { 見出し, 行, 挿入先 }).catch(() => false);
   if (!ok) return;
   try {
     await 別のブラウザの画面を撮る(p, 場面);
@@ -392,4 +403,21 @@ export function CSVの枠の行のセル(p: Page, 表の番号: number, 全行: 
   const ci = (全行[0] ?? []).indexOf(検索列);
   const i = 全行.slice(1).findIndex((r) => ci >= 0 && r[ci] === 検索値);
   return CSVの枠のセル(p, 表の番号, i, 列名);
+}
+
+/**
+ * 新しいタブの画面が描かれるのを待つ（足した部品）。画像に写る前に撮ると外のサイトの画面が真っ白になるため、
+ * 読み込みの完了と、画面に文字が出るのを少し待つ。外のサイトが自動のブラウザには描画しないときは、待ち切れても何も変えず戻る（合否に関わらない）。
+ */
+export async function 新しいタブの描画を待つ(p: Page): Promise<void> {
+  if (p.isClosed()) return;
+  await p.waitForLoadState("load", { timeout: 20_000 }).catch(() => undefined);
+  await p.waitForFunction(() => (document.body?.innerText ?? "").trim().length > 0, undefined, { timeout: 15_000 }).catch(() => undefined);
+  await p.waitForTimeout(500).catch(() => undefined);
+}
+
+/** 新しいタブの画面に文字が描かれているか（描画を待ったあとに呼ぶ。真っ白なら false） */
+export async function 新しいタブが描かれた(p: Page): Promise<boolean> {
+  if (p.isClosed()) return false;
+  return p.evaluate(() => (document.body?.innerText ?? "").trim().length > 0).catch(() => false);
 }

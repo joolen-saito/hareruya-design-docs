@@ -30,7 +30,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
-import { findTenantId } from "../pages/admin/tenant_k";
+import { findTenantId } from "../pages/admin/tenant";
 import { 読み替えの文, 店舗で表す, 試験支店, 店名を読む, 支店URLを読む } from "../lib/store_pick";
 import { 店舗の画像と値をケースの間だけ設定する } from "../pages/admin/store_setting_restore";
 import { カート商品の定義, カート用商品を作る } from "../pages/admin/f02_03_cart_setup";

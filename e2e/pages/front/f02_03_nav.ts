@@ -1,6 +1,7 @@
 /**
  * F02-03 支店のグローバルナビ（PC版）。支店ECTOP（/ja/<支店URL>/）のヘッダ・フッタ・店舗情報の操作と読み取り。
  */
+import { 新しいタブの描画を待つ } from "../../lib/evidence_other";
 import { Locator, Page, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 
@@ -139,6 +140,7 @@ export class BranchNavPage {
     try {
       const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: T }), l.click({ timeout: T })]);
       await tab.waitForLoadState("domcontentloaded", { timeout: 60_000 }).catch(() => undefined);
+      await 新しいタブの描画を待つ(tab); // 画像に写る前に外のサイトの画面が描かれるのを待つ
       const url = tab.url();
       return /^https?:/.test(url) ? url : (要求[0] ?? url);
     } finally { ctx.off("request", on); }

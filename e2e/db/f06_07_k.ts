@@ -102,13 +102,15 @@ function 住所を書く(受注ID: string, 表: "dtb_order" | "dtb_shipping", a:
   if (電話.length > 3) throw new Error(`電話番号は3つまでに区切って書く: ${a.電話番号}`);
   while (電話.length < 3) 電話.push("");
   o.set("name01", a.名前, "text"); o.set("name02", "", "text");
-  o.sets.push(`country_id = coalesce((select m.id from mtb_country m where m.name = ${o.p(国)}::text limit 1), country_id)`);
+  // 国は名前でなく国のマスタの ID（ISO 3166 の番号。日本 392・アメリカ合衆国 840）で指す。名前が合わずに元の国のまま残ることを防ぐ
+  const 国ID = 国 === "日本" ? 392 : 840;
+  o.set("country_id", 国ID, "int");
   if (国 === "日本") {
     o.set("postal_code", a.郵便番号, "text"); o.set("abroad_postal_code", null, "text");
     o.sets.push(`pref_id = coalesce((select m.id from mtb_pref m where m.name = ${o.p(a.都道府県 ?? "")}::text limit 1), pref_id)`);
   } else {
     o.set("postal_code", null, "text"); o.set("abroad_postal_code", a.郵便番号, "text");
-    o.sets.push(`pref_id = coalesce((select m.id from mtb_pref m where m.name = '海外' limit 1), pref_id)`);
+    o.sets.push(`pref_id = coalesce((select m.id from mtb_pref m where m.id = 48 limit 1), pref_id)`);
   }
   o.set("addr01", a.住所1, "text"); o.set("addr02", a.住所2 ?? "", "text"); o.set("addr03", a.住所3 ?? "", "text");
   o.set("tel01", 電話[0], "text"); o.set("tel02", 電話[1], "text"); o.set("tel03", 電話[2], "text");
@@ -118,6 +120,16 @@ function 住所を書く(受注ID: string, 表: "dtb_order" | "dtb_shipping", a:
     sql: `update ${表} set ${o.sets.join(", ")} where ${表 === "dtb_order" ? "id" : "order_id"} = ${id}::int`,
     params: o.params, ...確かめ(受注ID), 最大行数: 5,
   });
+  // 書いたあとに読み直して、国が指定どおりになったことを確かめる（合わなければ準備の失敗として止める）
+  const 読み = 表 === "dtb_order"
+    ? query(`select country_id::text as c, postal_code as p, abroad_postal_code as ap from dtb_order where id = $1::int`, [受注ID])
+    : query(`select country_id::text as c, postal_code as p, abroad_postal_code as ap from dtb_shipping where order_id = $1::int`, [受注ID]);
+  if (読み.length === 0) throw new Error(`準備の失敗: 受注ID ${受注ID} の${表 === "dtb_order" ? "送り主" : "お届け先"}の住所を読み直せない`);
+  for (const r of 読み) {
+    if (String(r.c) !== String(国ID)) throw new Error(`準備の失敗: 受注ID ${受注ID} の${表 === "dtb_order" ? "送り主" : "お届け先"}の国が「${国}」になっていない（国のマスタID ${r.c}。期待 ${国ID}）`);
+    const 読んだ郵便 = 国 === "日本" ? r.p : r.ap;
+    if (String(読んだ郵便 ?? "") !== a.郵便番号) throw new Error(`準備の失敗: 受注ID ${受注ID} の郵便番号が書いたとおりでない（読み直し ${読んだ郵便 ?? "空"}。期待 ${a.郵便番号}）`);
+  }
 }
 
 /** 印つきの注文を、指定の値に整える（書き換えた内容の短い説明の一覧を返す） */
@@ -238,6 +250,13 @@ export function 店舗の先頭(n: number): { id: string; 店名: string }[] {
   const r = query(`select id, shop_name from dtb_base_info order by id limit ${Math.floor(n)}`);
   if (r.length < n) throw new Error(`店舗が ${n} 件に足りない（${r.length} 件）`);
   return r.map((x) => ({ id: String(x.id), 店名: String(x.shop_name) }));
+}
+
+/** 注文の店舗（店舗ID・店名）。本店（店舗ID 1）かどうかを確かめるために読む */
+export function 注文の店舗(注文番号: string): { 店舗ID: string; 店名: string } {
+  const r = query(`select o.base_info_id::text as "i", b.shop_name as "n" from dtb_order o join dtb_base_info b on b.id = o.base_info_id where o.order_number = $1 and upper(o.email) like $2 order by o.id desc limit 1`, [注文番号, `%${印}%`]);
+  if (r.length === 0) throw new Error(`注文番号「${注文番号}」の店舗を読めない`);
+  return { 店舗ID: String(r[0].i), 店名: String(r[0].n) };
 }
 
 /** 受注ID の注文が未登録か（注文IDの存在を確かめる） */

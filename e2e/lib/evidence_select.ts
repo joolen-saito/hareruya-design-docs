@@ -10,15 +10,17 @@
  */
 import type { Locator } from "@playwright/test";
 
-export async function 選択肢を広げたままにする(sel: Locator, 行数 = 20): Promise<() => Promise<void>> {
-  const before = await sel.evaluate((el, n) => {
+export async function 選択肢を広げたままにする(sel: Locator, 行数 = 20, 高さを確保 = false): Promise<() => Promise<void>> {
+  const before = await sel.evaluate((el, [n, 高さ]) => {
     const s = el as HTMLSelectElement;
     const old = { size: s.getAttribute("size"), style: s.getAttribute("style") };
     s.setAttribute("size", String(Math.min(n, s.options.length)));
     s.style.height = "auto"; s.style.overflowY = "auto"; s.style.position = "relative"; s.style.zIndex = "10";
+    // 高さを確保: 画面の決めた高さで選択肢が途中までしか写らないとき、選択肢の数ぶんの高さを強制して全部を1枚に写す
+    if (高さ) { const k = Math.min(n as number, s.options.length); s.style.setProperty("height", "auto", "important"); s.style.setProperty("min-height", `${k * 28}px`, "important"); s.style.setProperty("overflow", "visible", "important"); }
     s.scrollIntoView({ block: "center" });
     return old;
-  }, 行数).catch(() => undefined);
+  }, [行数, 高さを確保] as [number, boolean]).catch(() => undefined);
   return async () => {
     if (!before) return;
     await sel.evaluate((el, old) => {

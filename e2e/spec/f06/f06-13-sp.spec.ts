@@ -5,8 +5,13 @@
  * 開発者ツールの操作は、ネットワーク条件のユーザーエージェント変更は CDP の指定で、画面の入力要素の書き換え・削除は画面のスクリプトで行う。
  * 買取専用メールアドレス・保存先は共有の設定。書き換えず、今の環境の設定のまま申請する（シードの注記）。
  */
-import { Page, test } from "@playwright/test";
-import { BASE_URL } from "../../config/env";
+import { Browser, BrowserContext, Page, test } from "@playwright/test";
+import { BASE_URL, SETUP_ADMIN } from "../../config/env";
+import { hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
+import { mailEnvelope, mailHeaderAddresses, mailIds, mailsTo } from "../../lib/mail";
+import { AddSystemPage } from "../../pages/admin/m10_16_add_system";
+import { openEditFromResult, searchCustomer } from "../../pages/admin/f06_customer";
+import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
 import { caseTest, expect } from "../../lib/case";
 import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
@@ -81,7 +86,11 @@ caseTest("IT-F06-13-006", async ({ page, step, expected }) => {
   await step(2, async () => { await p.撮影画面へ(); });
   await step(3, async () => { 見出し = await p.撮影項目の見出し; });
   await expected(async () => {
-    await 要素を撮る(p.撮影項目の領域, scene.expectedLabel("撮影項目の全体（顔写真・オモテ面・斜め。ウラ面は無い）"));
+    // 領域全体は縦に長く、スマホ版では下が白紙で撮れていた。1項目ずつ撮り、各項目の見出しと「ウラ面・別ページ」が無いことを画面に出して確かめる
+    for (const 名 of ["現在の顔写真", "オモテ面", "斜め"]) await 要素を撮る(p.撮影項目(名), scene.expectedLabel(`撮影項目「${名}」`));
+    for (const 名 of ["現在の顔写真", "オモテ面", "斜め"]) await expect.soft(p.撮影項目の見出しの要素(名), `撮影項目「${名}」の見出しが表示される`).toBeVisible();
+    await p.撮影項目の見出しの要素("斜め").scrollIntoViewIfNeeded();
+    await expect.soft(p.撮影項目の見出しの要素("ウラ面"), "撮影項目「ウラ面・別ページ」の見出し（無い）").toHaveCount(0);
     expect.soft(見出し.length, `撮影項目の数（${見出し.join("、")}）`).toBe(マイナンバー撮影枠.length);
     expect.soft(見出し.some((t) => t.includes("現在の顔写真")), "現在の顔写真が表示される").toBe(true);
     expect.soft(見出し.some((t) => t.includes("オモテ面")), "身分証のオモテ面が表示される").toBe(true);
@@ -97,7 +106,9 @@ caseTest("IT-F06-13-007", async ({ page, step, expected }) => {
   await step(2, async () => { await p.撮影画面へ(); });
   await step(3, async () => { 見出し = await p.撮影項目の見出し; });
   await expected(async () => {
-    await 要素を撮る(p.撮影項目の領域, scene.expectedLabel("撮影項目の全体（顔写真・オモテ面・ウラ面・斜め）"));
+    // 領域全体は縦に長く、スマホ版では下が白紙で撮れていた。1項目ずつ撮り、4つの見出しすべてを画面に出して確かめる
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await 要素を撮る(p.撮影項目(名), scene.expectedLabel(`撮影項目「${名}」`));
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await expect.soft(p.撮影項目の見出しの要素(名), `撮影項目「${名}」の見出しが表示される`).toBeVisible();
     expect.soft(見出し.length, `撮影項目の数（${見出し.join("、")}）`).toBe(4);
     for (const k of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) expect.soft(見出し.some((t) => t.includes(k)), `${k}の撮影項目が表示される`).toBe(true);
   });
@@ -110,7 +121,11 @@ caseTest("IT-F06-13-008", async ({ page, step, expected }) => {
   await step(2, async () => { await p.撮影画面へ(); });
   await step(3, async () => { await expect(p.確定ボタン).toBeVisible(); 文 = await p.画面の文; });
   await expected(async () => {
-    await 要素を撮る(p.撮影画面の本体, scene.expectedLabel("撮影画面の全体（「ユーザー名」の項目が無い）"));
+    // 画面の本体は縦に長く、スマホ版では中ほどから下が白紙で撮れていた。撮影項目を1項目ずつ、続けて同意・ボタンの欄を撮り、どこにも「ユーザー名」の項目が無いことを示す
+    await 要素を撮る(p.説明の欄, scene.expectedLabel("画面上部の説明の欄（「ユーザー名」の項目が無い）"));
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await 要素を撮る(p.撮影項目(名), scene.expectedLabel(`撮影項目「${名}」（「ユーザー名」の項目が無い）`));
+    await 要素を撮る(p.同意とボタンの欄, scene.expectedLabel("同意・ボタンの欄（「ユーザー名」の項目が無い）"));
+    for (const 名 of ["現在の顔写真", "オモテ面", "ウラ面", "斜め"]) await expect.soft(p.撮影項目の見出しの要素(名), `撮影項目「${名}」の見出しが表示される（ほかに「ユーザー名」の項目は無い）`).toBeVisible();
     expect.soft(文.includes("ユーザー名"), "撮影画面に「ユーザー名」の項目が表示される").toBe(false); });
 });
 
@@ -175,6 +190,44 @@ caseTest("IT-F06-13-024", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(結果?.身分証種別, "選手情報の身分証種別").toBe("自動車運転免許証");
     expect.soft(結果?.本人確認ステータス, "選手情報の本人確認ステータス").toBe("確認中");
+  });
+});
+
+/** 追加システム設定の「買取専用メールアドレス」の今の値を読む（読むだけ。書き換えない） */
+async function 買取専用メールアドレスを読む(browser: Browser): Promise<string> {
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const a = new AddSystemPage(page);
+    await a.開く();
+    return ((await a.値("買取専用メールアドレス")) ?? "").trim().toLowerCase();
+  });
+}
+
+caseTest("IT-F06-13-025", async ({ page, browser, step, expected }) => {
+  const p = await ログインする(page, "025");
+  const メール = 会員("025").メール.toLowerCase();
+  const 買取 = await 買取専用メールアドレスを読む(browser);
+  note(`買取専用メールアドレスは共有の設定なので書き換えず、追加システム設定の今の値（${買取 || "（空）"}）を読んで比べた（正本の値 buy-f0613@example.test とは限らない）`);
+  const 前 = await mailIds();
+  let 通 = [] as { id: number; subject: string }[];
+  let 内訳 = { recipients: [] as string[], to: [] as string[], cc: [] as string[], bcc: [] as string[] };
+  let 返信先: string[] = [];
+  await step(1, async () => { await 種類を選んで撮影画面を開く(p, 免許); });
+  await step(2, async () => { await 全部撮影する(p); });
+  await step(3, async () => { await p.同意する(); await p.確定を押す(); await expect(p.申請完了の本人確認状況).toBeVisible(); });
+  await step(4, async () => {
+    for (let i = 0; i < 60 && 通.length === 0; i++) { 通 = await mailsTo(メール, 前); if (!通.length) await new Promise((r) => setTimeout(r, 1000)); }
+    await new Promise((r) => setTimeout(r, 5000));
+    通 = await mailsTo(メール, 前);
+    if (通.length) { 内訳 = await mailEnvelope(通[0].id); 返信先 = await mailHeaderAddresses(通[0].id, "Reply-To"); }
+    note(`宛先 ${メール} に届いたメール: ${通.map((m) => `「${m.subject}」`).join(" / ") || "なし"}。宛先 ${内訳.to.join("、")}・Reply-To ${返信先.join("、") || "なし"}・Bcc ${内訳.bcc.join("、") || "なし"}`);
+  });
+  await expected(async () => {
+    expect.soft(通.length, `申請会員（${メール}）へ送信された本人確認申請完了メールの通数`).toBe(1);
+    expect.soft(内訳.to, "メールの宛先（To）").toContain(メール);
+    expect.soft(買取 !== "", "買取専用メールアドレスの設定値が空でない").toBe(true);
+    expect.soft(返信先, "メールの Reply-To").toContain(買取);
+    expect(内訳.bcc, "メールの Bcc").toContain(買取);
   });
 });
 
@@ -299,12 +352,25 @@ caseTest("IT-F06-13-048", async ({ page, step, expected }) => {
   await step(4, async () => {
     const 画面の誤り = (await page.locator(".p-hareruya-identification-photograph__form .ec-errorMessage, .p-hareruya-identification-photograph__form .invalid-feedback, .p-hareruya-identification-photograph__form .c-hareruya-form__error").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
     if (画面の誤り.length) 文.push(...画面の誤り);
+    // ダイアログは画像に写らないので、出た文を画面の上に枠で写す（読み取った文そのもの）
+    await page.evaluate((t) => {
+      const d = document.createElement("div");
+      d.id = "e2e-dialog-text";
+      d.setAttribute("style", "position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#fff;border:2px solid #333;padding:8px;font-size:14px;white-space:pre-wrap;color:#000");
+      d.textContent = `確認ダイアログに出た文:\n${t}`;
+      document.body.appendChild(d);
+    }, 文.join("\n"));
     note(`撮影項目の入力エラーは、画面のスクリプトの確認ダイアログ（未撮影の項目を列挙する）で出る。出た文: ${文.join(" / ")}`);
   });
   await step(5, async () => { 結果 = 変わっていない(会員("048").メール); });
   await expected(async () => {
     const all = 文.join("\n");
     expect.soft(p.撮影画面か, `撮影画面が表示されたまま（実際: ${p.path}）`).toBe(true);
+    const 枠 = page.locator("#e2e-dialog-text");
+    await expect.soft(枠, "確認ダイアログの文に未撮影のオモテ面（表）が出る").toContainText("（表）");
+    await expect.soft(枠, "確認ダイアログの文に未撮影のウラ面・別ページ（裏）が出る").toContainText("（裏）");
+    await expect.soft(枠, "確認ダイアログの文に未撮影の斜め（斜め）が出る").toContainText("（斜め）");
+    await expect.soft(枠, "確認ダイアログの文に撮影済みの本人の顔写真が出ない").not.toContainText("本人の顔写真");
     expect.soft(all.includes("（表）"), "未撮影のオモテ面にエラーが出る").toBe(true);
     expect.soft(all.includes("（裏）"), "未撮影のウラ面・別ページにエラーが出る").toBe(true);
     expect.soft(all.includes("（斜め）"), "未撮影の斜めにエラーが出る").toBe(true);
@@ -404,4 +470,70 @@ caseTest("IT-F06-13-039", async ({ page, step, expected }) => {
     await p.押して移動する(p.買取TOPボタン);
   });
   await expected(async () => { expect.soft(/\/purchase\/?$/.test(p.path), `買取TOPへ遷移（実際: ${p.path}）`).toBe(true); });
+});
+
+// ---- 023・026: 申請した画像が保存先にあり、会員に紐づく（管理画面の会員編集の本人確認の画像は、保存先から読み出して表示する） ----
+async function 管理画面で本人確認の画像を見る(browser: Browser, メール: string): Promise<{ 枠: number; 表示: number; 画像なし: number; 登録データなし: number; 閲覧不可: number }> {
+  const context: BrowserContext = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    page.setDefaultNavigationTimeout(120_000);
+    await loginAdmin(page, SETUP_ADMIN);
+    await searchCustomer(page, メール);
+    await openEditFromResult(page, メール);
+    const ed = new M08CustomerEditPage(page);
+    await ed.オンライン本人確認ボタン.click();
+    const pop = ed.オンライン本人確認ポップアップ;
+    await expect(pop).toBeVisible();
+    await page.waitForTimeout(3_000);
+    const imgs = pop.locator("img.expand-image");
+    const 表示 = await imgs.evaluateAll((els) => els.filter((e) => (e as HTMLImageElement).complete && (e as HTMLImageElement).naturalWidth > 0).length);
+    const t = await pop.innerText();
+    return { 枠: await imgs.count(), 表示, 画像なし: (t.match(/画像なし/g) ?? []).length, 登録データなし: (t.match(/登録データなし/g) ?? []).length, 閲覧不可: (t.match(/閲覧不可/g) ?? []).length };
+  } finally { await context.close(); }
+}
+
+caseTest("IT-F06-13-023", async ({ page, browser, notes, step, expected }) => {
+  test.setTimeout(900_000);
+  const p = await ログインする(page, "023");
+  let 記録: DB.身分証画像[] = [];
+  let 管理画面 = { 枠: 0, 表示: 0, 画像なし: 0, 登録データなし: 0, 閲覧不可: 0 };
+  await step(1, async () => { await 種類を選んで撮影画面を開く(p, 免許); });
+  await step(2, async () => { await 全部撮影する(p); });
+  await step(3, async () => { await p.同意する(); await p.確定を押す(); await expect(p.申請完了の本人確認状況).toBeVisible(); });
+  await step(4, async () => { 記録 = DB.身分証画像の記録(会員("023").メール); });
+  await step(5, async () => { 管理画面 = await 管理画面で本人確認の画像を見る(browser, 会員("023").メール); });
+  note(`各記録の保存先: ${記録.map((r) => `${r.画像種別}=${r.保存先}`).join(" / ")}。オブジェクトストレージの確認は、管理画面の会員編集の本人確認の画像（保存先から読み出して表示する画面）が4枚とも開けることで行った（ストレージの中身を直接は読んでいない）`);
+  await expected(async () => {
+    expect.soft(記録.length, "身分証画像の記録の件数").toBe(4);
+    expect.soft(記録.every((r) => r.保存先 !== ""), "4件の記録がすべて保存先を持つ").toBe(true);
+    const 選手 = notes.get("〔選手情報ID-F0613-023〕");
+    for (const r of 記録) expect.soft(r.選手ID, `試験会員に紐づく（画像種別 ${r.画像種別}）`).toBe(選手);
+    expect.soft(記録.map((r) => r.画像種別ID).sort(), "顔写真・表面・裏面・斜めの4画像が1件ずつ").toEqual(["1", "2", "3", "4"]);
+    expect.soft(管理画面.表示, "保存先から読み出されて表示された画像の数").toBe(4);
+    expect.soft(管理画面.登録データなし + 管理画面.閲覧不可, "「登録データなし」「閲覧不可」の文言の数").toBe(0);
+  });
+});
+
+caseTest("IT-F06-13-026", async ({ page, browser, notes, step, expected }) => {
+  test.setTimeout(900_000);
+  const p = await ログインする(page, "026");
+  let 記録: DB.身分証画像[] = [];
+  let 管理画面 = { 枠: 0, 表示: 0, 画像なし: 0, 登録データなし: 0, 閲覧不可: 0 };
+  await step(1, async () => { await 種類を選んで撮影画面を開く(p, "マイナンバーカード"); });
+  await step(2, async () => { for (const 枠 of マイナンバー撮影枠) await p.撮影する(枠); });
+  await step(3, async () => { await p.同意する(); await p.確定を押す(); await expect(p.申請完了の本人確認状況).toBeVisible(); });
+  await step(4, async () => {
+    記録 = DB.身分証画像の記録(会員("026").メール);
+    管理画面 = await 管理画面で本人確認の画像を見る(browser, 会員("026").メール);
+  });
+  note(`記録の画像種別: ${記録.map((r) => r.画像種別).join("・")}。保存先の確認は、管理画面の会員編集の本人確認の画像（保存先から読み出して表示する画面）で行った。表示された画像 ${管理画面.表示} 枚・「画像なし」 ${管理画面.画像なし} 件・「登録データなし」 ${管理画面.登録データなし} 件`);
+  await expected(async () => {
+    expect.soft(記録.length, "身分証画像の記録の件数（顔写真・オモテ面・斜めの3件）").toBe(3);
+    expect.soft(記録.map((r) => r.画像種別ID).sort(), "顔写真・表面・斜めの3画像が1件ずつ（裏面の記録が無い）").toEqual(["1", "2", "4"]);
+    expect.soft(記録.every((r) => r.保存先 !== ""), "3件の記録がすべて保存先を持つ").toBe(true);
+    expect.soft(管理画面.表示, "保存先から読み出されて表示された画像の数").toBe(3);
+  });
 });

@@ -492,10 +492,13 @@ async function 結果を最後まで読む(page: Page, capture: (label: string) 
       const 目印 = 結果.locator("tbody td[rowspan]:nth-child(1)").filter({ hasText: new RegExp(`^\\s*${目印のID}\\s*$`) });
       if (await 目印.count()) await expect.soft(目印.first(), `${n}ページ目にあるイベントA（イベントID ${目印のID}）`).toBeVisible();
     }
-    await 結果.scrollIntoViewIfNeeded();
-    await capture(`イベント検索の結果の${n}ページ目`);
     const 次 = 結果.locator(".pagination li:not(.disabled) a.event-page", { hasText: "次へ" });
-    if (!(await 次.count()) || n >= 30) break;
+    const 最後 = !(await 次.count());
+    // 画像は、最初のページ・イベントAがあるページ・最後のページだけ撮る（ページ数が多くても最後まで読む）
+    const Aあり = !!目印のID && (await 結果.locator("tbody td[rowspan]:nth-child(1)").allInnerTexts()).some((t) => t.trim() === 目印のID);
+    if (n === 1 || Aあり || 最後) { await 結果.scrollIntoViewIfNeeded(); await capture(`イベント検索の結果の${n}ページ目${最後 ? "（最後のページ）" : ""}`); }
+    if (最後) break;
+    if (n >= 500) throw new Error("環境のエラー: イベント検索の結果が500ページを超えて続き、最後のページまで読み切れなかった");
     n++;
     await 次.click();
     await expect(結果.locator(".pagination li.active a.event-page"), "検索結果の現在のページ").toHaveText(String(n), { timeout: 30_000 });

@@ -87,6 +87,23 @@ export class IdentificationPage {
   get 本人確認状況(): Locator { return this.page.locator(".p-hareruya-identification__card-value").first(); }
   get マイページボタン(): Locator { return this.page.locator(".p-hareruya-identification__actions").getByRole("link", { name: "マイページ" }); }
 
+  /**
+   * 画面のQRコードの画像を、ブラウザの読取機能（BarcodeDetector）で読み、中のURLを返す。
+   * ブラウザに読取機能が無いときは、そのことを示して落とす（読取の部品を足す必要がある）。QRは静的な画像（アドレスの載った画像）。
+   */
+  async QRコードを読む(): Promise<string[]> {
+    const 画像 = this.QRコード.first();
+    await expect(画像, "QRコードの画像").toBeVisible({ timeout: T });
+    const src = await 画像.getAttribute("src");
+    if (!src) throw new Error("QRコードの画像の参照先を読めない");
+    return this.page.evaluate(async (u) => {
+      const BD = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect: (i: ImageBitmap) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
+      if (!BD) throw new Error("このブラウザに QR の読取機能（BarcodeDetector）が無い。読取の部品を足す必要がある");
+      const bmp = await createImageBitmap(await (await fetch(u)).blob());
+      return (await new BD({ formats: ["qr_code"] }).detect(bmp)).map((b) => b.rawValue);
+    }, new URL(src, this.page.url()).toString());
+  }
+
   /** 種類の選択肢の表示名（「選択して下さい」の行は除く） */
   async 種類の選択肢(): Promise<string[]> {
     const all = (await this.種類の選択欄.locator("option").evaluateAll((os) => os.map((o) => [(o as HTMLOptionElement).value, (o.textContent ?? "").trim()]))) as string[][];
@@ -108,8 +125,21 @@ export class IdentificationPage {
   }
   /** 撮影項目（顔写真・オモテ面・ウラ面・斜め）が並ぶ領域全体 */
   get 撮影項目の領域(): Locator { return this.page.locator(".p-hareruya-identification-photograph__sections"); }
+  /** 撮影項目の見出し（h2）。見出しの文字で絞る（1項目ずつ画面に写すため） */
+  撮影項目の見出しの要素(文字?: string): Locator {
+    const h = this.page.locator(".p-hareruya-identification-photograph__section-header h2");
+    return 文字 === undefined ? h : h.filter({ hasText: 文字 });
+  }
+  /** 撮影項目1つ分（見出し・枠）。領域全体は縦に長く、スマホ版では撮ると下が白紙になるため、1項目ずつ撮る */
+  撮影項目(文字: string): Locator {
+    return this.page.locator(".p-hareruya-identification-photograph__section").filter({ has: this.撮影項目の見出しの要素(文字) });
+  }
   /** 撮影画面の本体（説明・撮影項目・同意・ボタンまで） */
   get 撮影画面の本体(): Locator { return this.page.locator(".p-hareruya-identification-photograph"); }
+  /** 撮影画面の上の説明の欄 */
+  get 説明の欄(): Locator { return this.page.locator(".p-hareruya-identification-photograph__info"); }
+  /** 同意のチェックと確定・キャンセルのボタンの欄 */
+  get 同意とボタンの欄(): Locator { return this.page.locator(".p-hareruya-identification-photograph__actions"); }
   get 選んだ種類の入力(): Locator { return this.page.locator('input[name="identification_image[identification]"]'); }
   get 同意チェック(): Locator { return this.page.locator('input[name="identification_image[agree]"]'); }
   get 確定ボタン(): Locator { return this.page.locator(".submit-button-forward"); }

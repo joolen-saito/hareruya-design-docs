@@ -161,7 +161,7 @@ export class OrderEditPage {
     this.note = page.locator("#order_note");
   }
   /** 注文番号から受注情報検索 一覧(検索入力)を経て受注情報編集画面を開く */
-  async openByOrderNo(注文番号: string, 本店: string): Promise<void> {
+  async openByOrderNo(注文番号: string, 本店: string, opts: { 商品検索のカテゴリを合わせる?: boolean } = {}): Promise<void> {
     await this.page.goto(adminUrl("/order"));
     await this.page.waitForLoadState("load");
     const form = this.page.locator("form#search_form");
@@ -184,12 +184,19 @@ export class OrderEditPage {
     await 全ステータスを選ぶ(this.page);
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
-    // 古い開発用データに同じ注文番号の受注があるので、受注IDが最大（最新）の行を開く
-    await expect(this.page.locator('a.action-edit[href*="/order/"]').first(), `注文番号「${注文番号}」の受注`).toBeVisible();
-    const hrefs = await this.page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
-    const newest = Math.max(...hrefs.map((h) => Number(/\/order\/(\d+)\/edit/.exec(h)?.[1] ?? 0)));
-    const link = this.page.locator(`a.action-edit[href$="/order/${newest}/edit"]`).first();
-    await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+    // 引渡し済みの受注は、受注一覧の検索（ステータスを全部選んでも）に出ない（検索フォームが引渡し済みを除いている作り）。
+    // 一覧に1件も出ないときは、控えた注文番号の受注の受注IDで、受注情報編集画面を直接開く（正本の「受注情報編集画面を開く」までの補い）
+    const editLinks = this.page.locator('a.action-edit[href*="/order/"]');
+    const 一覧に出た = await editLinks.first().waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+    if (!一覧に出た) {
+      await this.page.goto(adminUrl(`/order/${受注(注文番号).受注ID}/edit`));
+    } else {
+      // 古い開発用データに同じ注文番号の受注があるので、受注IDが最大（最新）の行を開く
+      const hrefs = await editLinks.evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+      const newest = Math.max(...hrefs.map((h) => Number(/\/order\/(\d+)\/edit/.exec(h)?.[1] ?? 0)));
+      const link = this.page.locator(`a.action-edit[href$="/order/${newest}/edit"]`).first();
+      await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+    }
     await this.page.waitForLoadState("load");
     const opened = /\/order\/(\d+)\/edit/.exec(this.page.url())?.[1];
     const want = 受注(注文番号).受注ID;
@@ -197,7 +204,8 @@ export class OrderEditPage {
     await expect(this.status, "受注情報編集画面の変更後のステータス").toBeVisible();
     // 「商品の追加」の検索は、画面で選ばれているカテゴリの商品に絞られる（空の選択肢が無く、先頭のカテゴリが選ばれている）。
     // 受注の商品が属するカテゴリを選んでから検索する（補い。ケースはカテゴリに触れない）
-    const cat = 受注の商品のカテゴリID(注文番号);
+    // ケースがカテゴリを選ぶとき（087〜089）は合わせない（opts.商品検索のカテゴリを合わせる = false）
+    const cat = opts.商品検索のカテゴリを合わせる === false ? null : 受注の商品のカテゴリID(注文番号);
     if (cat) {
       await this.page.evaluate((id) => {
         const btn = document.getElementById("searchProductModalButton");
@@ -395,6 +403,14 @@ export function 明細行(page: Page, 商品コード: string): Locator {
   return page.locator("#table-form-field tr.item_box").filter({ has: page.locator("span.product-code", { hasText: new RegExp(`^\\s*${esc}\\s*$`) }) });
 }
 
+/** 商品コードの明細の、欠品登録欄の担当者（選ばれている選択肢の表示名。選ばれていなければ空） */
+export async function 欠品担当者の表示(page: Page, 商品コード: string): Promise<{ 表示名: string; 欄: Locator }> {
+  const 欄 = 明細行(page, 商品コード).locator('select[name$="[operator]"]').first();
+  await expect(欄, "欠品登録欄の担当者").toBeAttached();
+  const 表示名 = await 欄.evaluate((s) => { const sel = s as HTMLSelectElement; const o = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null; return o && o.value !== "" ? (o.textContent ?? "").trim() : ""; });
+  return { 表示名, 欄 };
+}
+
 export class OrderItemsEdit {
   constructor(readonly page: Page) {}
   /** 明細の「削除」を押す（削除の確認モーダルが開く） */
@@ -436,6 +452,8 @@ export class OrderItemsEdit {
     if (v.手数料 !== undefined) await this.page.locator("#order_charge").fill(v.手数料, { timeout: 20_000 });
     if (v.値引き !== undefined) await this.page.locator("#order_discount").fill(v.値引き, { timeout: 20_000 });
   }
+  /** 送料の欄（入力欄の要素） */
+  get 送料の欄(): Locator { return this.page.locator("#order_delivery_fee_total"); }
 }
 
 /** 受注情報の日付の「クリア」を押す（押すと画面が再読込される）。ピック中は注文確定日 */

@@ -30,7 +30,7 @@ import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { 申込を登録する, 申込状況を画面で直す, 日程を画面で直す, 大会と日程を登録する } from "../pages/admin/f06_14_setup";
 import { 実行日から } from "../pages/admin/f07_01_setup";
-import { F0703_ADMIN, 開催フォーマット } from "../pages/admin/f07_03_setup";
+import { F0703_ADMIN, 開催フォーマット, 開催店舗を読む } from "../pages/admin/f07_03_setup";
 import { 会員IDをメールから, 会員を作る as 試験会員を作る } from "../pages/admin/f07_04_setup";
 import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
 import "./f07-03";
@@ -115,7 +115,8 @@ async function 作る(ctx: { browser: Browser; notes: Notes; seed: { シードID
       notes.set(`〔プレイヤーID-F0614-${m.符号}〕`, x.選手ID);
     }
   }, SETUP_ADMIN);
-  // 大会と日程（開催店舗を編集できる試験管理者）
+  // 大会と日程（開催店舗を編集できる試験管理者）。開催店舗は店舗ID 1 の画面の店名（環境で違う）
+  await 開催店舗を読む(browser);
   await 管理(browser, async (page) => {
     for (const e of p.大会) {
       const 名 = rc(e.名), 英名 = rc(e.英);

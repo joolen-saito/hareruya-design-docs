@@ -39,17 +39,23 @@ caseTest("IT-M05-11-098", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   const no = notes.get(key("共有CANCELLED")), code = rc("M0511-CANCELLED-ITM");
   let p!: OrderEditPage;
-  const 読む = () => ({ 在庫: 商品の在庫(code).在庫, 週: 週間販売数(code), 点: 会員ポイント(no), 履歴: 受注のポイント履歴(no) });
-  let 前 = 読む(), 後 = 前;
-  await step(1, async () => { p = await 開く(browser, page, no); 前 = 読む(); });
+  // 項目ごとに別の変数へ読む（確かめの帯の「DB で確認」の照会の名前を、項目の値を読んだ照会にするため）
+  let 前在庫 = 0, 前週: ReturnType<typeof 週間販売数> = [] as never, 前点 = 0, 前履歴: ReturnType<typeof 受注のポイント履歴> = [] as never;
+  let 後在庫 = 0, 後週: ReturnType<typeof 週間販売数> = [] as never, 後点 = 0, 後履歴: ReturnType<typeof 受注のポイント履歴> = [] as never;
+  await step(1, async () => {
+    p = await 開く(browser, page, no);
+    前在庫 = 商品の在庫(code).在庫; 前週 = 週間販売数(code); 前点 = 会員ポイント(no); 前履歴 = 受注のポイント履歴(no);
+  });
   await step(2, async () => { await p.ステータスを選ぶ("キャンセル"); });
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
-  await step(4, async () => { 後 = 読む(); });
+  await step(4, async () => {
+    後在庫 = 商品の在庫(code).在庫; 後週 = 週間販売数(code); 後点 = 会員ポイント(no); 後履歴 = 受注のポイント履歴(no);
+  });
   await expected(async () => {
-    expect.soft(後.在庫, `商品の在庫（操作前の${前.在庫}のまま）`).toBe(前.在庫);
-    expect.soft(後.週, "週間販売数の各比較欄（操作前のまま）").toEqual(前.週);
-    expect.soft(後.点, `会員ポイント（操作前の${前.点}のまま）`).toBe(前.点);
-    expect.soft(後.履歴, "ポイント履歴（操作前のまま）").toEqual(前.履歴);
+    expect.soft(後在庫, `商品の在庫（操作前の${前在庫}のまま）`).toBe(前在庫);
+    expect.soft(後週, "週間販売数の各比較欄（操作前のまま）").toEqual(前週);
+    expect.soft(後点, `会員ポイント（操作前の${前点}のまま）`).toBe(前点);
+    expect.soft(後履歴, "ポイント履歴（操作前のまま）").toEqual(前履歴);
   });
 });
 

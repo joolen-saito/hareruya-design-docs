@@ -229,26 +229,28 @@ caseTest("IT-M10-01-054", トークン("欠落試験店舗", "削除", "エラ�
 
 /** 自動ログイン機能の設定が本店のログイン画面に響くか */
 function 連携(id: string, 有効: boolean): CaseBody {
-  return async ({ page, browser, step, expected }) => {
+  return async ({ page, browser, step, expected, 撮る画面を替える }) => {
     await 戻して(browser, async () => {
       await loginAdmin(page, M1001L_ADMIN);
       const p = new ShopBasicPage(page);
       let 数 = -1;
-      await step(1, async () => { await p.open(); });
-      await step(2, async () => { await p.トグルを("自動ログイン", 有効); await p.押して保存を確かめる(`${id} 自動ログイン機能の設定`); });
-      await step(3, async () => {
-        const ctx = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
-        try {
+      let ctx: import("@playwright/test").BrowserContext | undefined;
+      try {
+        await step(1, async () => { await p.open(); });
+        await step(2, async () => { await p.トグルを("自動ログイン", 有効); await p.押して保存を確かめる(`${id} 自動ログイン機能の設定`); });
+        await step(3, async () => {
+          ctx = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
           const f = await ctx.newPage();
+          撮る画面を替える(f); // 手順3と期待結果の確かめは、本店のログイン画面（別のブラウザ）。期待結果の画像を撮るまで閉じない
           await f.goto(`${FRONT}/mypage/login`, { timeout: 60_000 });
           await f.waitForLoadState("load");
           await expect(f.locator("form#login_mypage input[name=login_pass]"), "本店のログイン画面").toBeVisible({ timeout: 30_000 });
           数 = await f.locator('input[name="login_memory"]:visible, input[type=checkbox][name*="memory"]:visible').count();
-        } finally { await ctx.close(); }
-      });
-      await expected(async () => {
-        expect.soft(数 > 0, `ログイン状態の保持の選択欄が表示されている（見えた選択欄の数 ${数}）`).toBe(有効);
-      });
+        });
+        await expected(async () => {
+          expect.soft(数 > 0, `ログイン状態の保持の選択欄が表示されている（見えた選択欄の数 ${数}）`).toBe(有効);
+        });
+      } finally { await ctx?.close(); 撮る画面を替える(page); }
     });
   };
 }

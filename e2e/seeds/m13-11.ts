@@ -4,7 +4,7 @@
  * - 管理者: m1311_admin_a は店舗A・店舗Bに編集権限（権限は「モールオペレーター」で代える。下の S-M13-11-ADM-A）。店舗Cのイベントは店舗Cの管理者 m1311_admin_c で登録する。
  * - 日程: 開催日はシード表のとおり（2099年）。オンライン受付は開始時間より前の日時で足す。
  * - イベント名・検索語には実行の印を付ける（rc）。
- * - 秒の指定・略称の指定が要るシード（007〜009・013）はDBでの準備が要るので作らない。
+ * - 秒の指定が要るシード（007〜009）は、画面で作った印つきの日程だけ DB で秒を整える（2026-11-16 足した）。013 の略称は設定しない（シードの注記）。
  */
 import { SETUP_ADMIN } from "../config/env";
 import { rc, rcFixed, RUN_MARK } from "../lib/run_marker";
@@ -14,6 +14,7 @@ import { EventInput, registerEvent } from "../pages/admin/event";
 import { changeMemberAuthority, ensureMemberFixed as ensureMember, findMemberId } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
+import { 日程の開始日時を設定する } from "../db/m13_11_write";
 
 // 店舗を決まった名前（店舗A-E2E など）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（前の実行の印つきの店舗に所属した管理者とぶつけない）
 export const M1311_ADMIN: Account = { loginId: rcFixed("m1311_admin_a").toLowerCase(), password: "Passw0rd!M1311A" };
@@ -177,4 +178,27 @@ defineSeed("S-M13-11-L-EVENT-024", { needs: ["S-M13-11-L-ADM"] }, async ({ brows
     notes.set("〔日程ID-M1311-024A〕", a);
     notes.set("〔日程ID-M1311-024B〕", b);
   });
+});
+
+// ---- 007〜009・013（2026-11-16 足した）: 秒は画面で指定できないので、画面で作った印つきのイベントの日程だけ DB で秒を整える ----
+/** 007〜009 の検索語（実行の印つき）。シード表の「残っている日付境界大会を削除」は、印つきの名前なので要らない */
+export const 日付境界大会 = (): string => rc("日付境界大会");
+for (const n of ["007", "008", "009"]) {
+  defineSeed(`S-M13-11-DATE-EVENT-${n}`, { needs: ["S-M13-11-ADM-A"] }, async ({ browser, notes, seed }) => {
+    const [[e, ds]] = await 登録(browser, [{
+      名日: 日付境界大会(), 名英: en(`Boundary Control ${n}`),
+      日程: [{ 開始: "2099-06-09 23:59" }, { 開始: "2099-06-10 00:00" }, { 開始: "2099-06-10 23:59" }, { 開始: "2099-06-11 00:00" }],
+    }]);
+    日程の開始日時を設定する(ds[0], "2099-06-09 23:59:59");
+    日程の開始日時を設定する(ds[2], "2099-06-10 23:59:59");
+    notes.set(`〔イベントID-M1311-${n}〕`, e);
+    ["A", "B", "C", "D"].forEach((x, i) => notes.set(`〔日程ID-M1311-${n}${x}〕`, ds[i]));
+    reportSeedIssue(seed.シードID, `イベント名は「${日付境界大会()}」（実行の印つき。シード表の「残っている同名のイベントを削除」は要らない）。開始時間の秒（23:59:59）は画面で指定できないので、画面で登録した日程（A・C）だけ DB で設定した`);
+  });
+}
+defineSeed("S-M13-11-NORESULT-013", { needs: ["S-M13-11-ADM-A"] }, async ({ browser, notes, seed }) => {
+  const [[e, [d]]] = await 登録(browser, [{ 名日: rc("結果外確認大会"), 名英: en("No Result Control"), 日程: [{ 開始: "2099-03-13 10:00" }] }]);
+  notes.set("〔イベントID-M1311-013〕", e);
+  notes.set("〔日程ID-M1311-013〕", d);
+  reportSeedIssue(seed.シードID, "イベント名には実行の印を付けた。略称(日)「結果外」・略称(英)「NRC」は、イベントの登録画面に入力欄が無く、ケースの検索語「存在しない大会名999999」にも関わらないので設定していない（条件付き）。名前に「存在しない大会名999999」を含むイベントは作らない（ほかの方のイベントは消さない）");
 });

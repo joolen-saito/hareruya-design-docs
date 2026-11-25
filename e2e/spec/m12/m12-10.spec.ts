@@ -1,5 +1,5 @@
 /**
- * M12-10 特集タグ編集CSVダウンロード(検索項目)（IT-M12-10-006・008・013・015〜018）。ケースの正本: integration_test/casegen/cases/M12-10_test_cases.tsv
+ * M12-10 特集タグ編集CSVダウンロード(検索項目)（IT-M12-10-001・002・005・006・008・013・015〜018）。ケースの正本: integration_test/casegen/cases/M12-10_test_cases.tsv
  * 画面は、出力条件の入力欄と「特集タグ編集CSVダウンロード」ボタン1つだけで、ボタンを押すとその場でCSVがダウンロードされる。
  * 正本の手順の2段のボタン（「出力条件を指定するための〜」と「表示された〜」）の2段目は画面に無いので、1段目で取得したCSVを使い、注記に残す。
  * 専用フォーマットの名前は、実行ごとの印を付けた値で作っている（rc）。
@@ -166,5 +166,56 @@ caseTest("IT-M12-10-018", async ({ page, notes, step, expected }) => {
     expect.soft(列(rows, "商品ID"), "データ行の商品ID（順に）").toEqual([notes.get("〔商品ID-M1210-CB018Y〕")]);
     expect.soft(列(rows, "採用枚数").map(数値), "各行の採用枚数（数値）").toEqual([3]);
     expect.soft(列(rows, "カード名(英)").some((n) => n.includes("M1210-CB018-CARD-Z")), "代表の商品が無いカード（カードID CB018Z）の行が出力されない").toBe(false);
+  });
+});
+
+caseTest("IT-M12-10-001", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1210_ADMIN);
+  const p = new UsedCardPage(page);
+  await step(1, async () => { await p.open(); });
+  await step(2, async () => { await p.入力する(p.集計日From, "2026/04/01"); await p.入力する(p.集計日To, "2026/04/30"); });
+  await step(3, async () => { await p.フォーマットを選ぶ([rc("試験フォーマットA-001")]); });
+  await step(4, async () => { await 押す(p); });
+  await step(5, async () => { await p.open(); });
+  await expected(async () => {
+    expect.soft(await p.集計日From.count(), "検索フォーム（集計日(From)欄）の数").toBe(1);
+    expect.soft(await page.locator("table").count(), "画面に出ている集計結果の表の数（表示されない）").toBe(0);
+  });
+  note("画面は出力条件の入力欄とボタン1つだけで、ボタンを押した時点でCSVがダウンロードされる。集計結果の一覧を出す画面は無いので、期待の「集計結果が表示されない」は、開き直した画面に集計結果の表が無く、検索フォームだけがあることで確かめた");
+});
+
+caseTest("IT-M12-10-002", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1210_ADMIN);
+  const p = new UsedCardPage(page);
+  let csv: Csv = null;
+  let rows: string[][] = [[]];
+  await step(1, async () => { await p.open(); });
+  await step(2, async () => { await p.入力する(p.集計日From, "2026/04/01"); await p.入力する(p.集計日To, "2026/04/30"); });
+  await step(3, async () => { await p.フォーマットを選ぶ([rc("試験フォーマットA-002")]); });
+  await step(4, async () => { csv = await 押す(p); rows = CSVの行(csv); if (csv) await ダウンロードしたCSVの内容を撮る(page, rows, scene.stepLabel(4, "ダウンロードしたCSVの内容")); });
+  await expected(async () => {
+    expect.soft(csv !== null, "指定した出力条件の集計結果（CSV）が得られた").toBe(true);
+    expect.soft(列(rows, "商品ID"), "集計結果の商品ID（1件）").toEqual([notes.get("〔商品ID-M1210-002〕")]);
+  });
+  note("画面は結果を一覧で表示せず、ボタンを押すとその場で集計結果のCSVがダウンロードされる。「集計結果が表示される」は、ダウンロードしたCSVに集計結果の行があることで確かめた");
+});
+
+caseTest("IT-M12-10-005", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1210_ADMIN);
+  const p = new UsedCardPage(page);
+  let csv: Csv = null;
+  let rows: string[][] = [[]];
+  await step(1, async () => { await p.open(); });
+  await step(2, async () => { await p.入力する(p.集計日From, "2026/04/01"); await p.入力する(p.集計日To, "2026/04/30"); });
+  await step(3, async () => { await p.フォーマットを選ぶ([rc("試験フォーマットA-005")]); });
+  await step(4, async () => { csv = await 押す(p); });
+  await step(5, async () => { await 二段目を探す(p); });
+  await step(6, async () => { rows = CSVの行(csv); if (csv) await ダウンロードしたCSVの内容を撮る(page, rows, scene.stepLabel(6, "ダウンロードしたCSVの内容")); });
+  await expected(async () => {
+    expect.soft(csv !== null, "CSVがダウンロードされた").toBe(true);
+    expect.soft(rows.length - 1, "集計結果のデータ行の数（1行）").toBe(1);
+    expect.soft(rows[1]?.length, "データ行の項目数（商品IDからタグまでの17項目）").toBe(17);
+    expect.soft(rows[0]?.length, "見出し行の項目数（17項目）").toBe(17);
+    expect.soft(列(rows, "商品ID"), "データ行の商品ID").toEqual([notes.get("〔商品ID-M1210-005〕")]);
   });
 });

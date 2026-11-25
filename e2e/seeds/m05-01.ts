@@ -28,7 +28,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { StockSearchPatternPage } from "../pages/admin/m04_01_search_pattern";
-import { ensureStore, M0424StoreInput, 使い回す店舗の入力 } from "../pages/admin/m04_24_reuse_k";
+import { ensureStore, M0424StoreInput, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { OrderSearchPage } from "../pages/admin/m05_01_order_search_k";
 import {
   ensureMemberAligned, storeName, 会員が商品を注文する, 対応状況をそろえる, 注文番号から受注IDを読む, 表示件数マスタを読む, 本店ID, 試験商品を用意する,

@@ -20,8 +20,9 @@ import { withAdminSession } from "../lib/session";
 import { buildCardCsv, downloadCardCsvTemplate, uploadCardCsv } from "../pages/admin/card_csv";
 import {
   カード名英の詳細IDs, プロモの英語名, より新しいセットの数, 画像ID, 既存のレアリティ英名, 既存のレイアウト英名, 既存の画像URL, 言語のコード, 日本語, 英語,
+  プロモーションID,
 } from "../db/m14_07";
-import { 画像を消す, デッドリンクを設定する } from "../db/m14_07_write";
+import { 画像を消す, デッドリンクを設定する, プロモーションを未設定にする } from "../db/m14_07_write";
 import { セットを作る, 総数を満たす } from "./m14-06";
 
 export type 画像 = "実体あり" | "実体なし" | "なし";
@@ -81,6 +82,11 @@ export async function カードを作る(browser: Browser, seedId: string, 行: 
     if (d.length !== 1) throw new Error(`${seedId}: カード「${x.番号}」の詳細が ${d.length} 件（1件のはず）`);
     const id = d[0];
     if ((x.英語 ?? "なし") === "なし") 画像を消す(id, 英語, `${seedId}: 英語画像を持たないカード詳細にするため`);
+    if (x.プロモ === false) {
+      プロモーションを未設定にする(id, `${seedId}: 正本の前提「プロモーション未設定」にするため（CSV取込は空でも Non Promotion を入れる）`);
+      if (プロモーションID(id) !== null) throw new Error(`${seedId}: カード詳細 ${id} のプロモーションを未設定にできていない`);
+      reportSeedIssue(seedId, `カード詳細 ${id} のプロモーションは、カードCSVの取込が Non Promotion を入れるため、DBで未設定（空）にした（E2E が作った行だけ）`);
+    }
     if (x.日本語デッドリンク真) デッドリンクを設定する(id, 日本語, true, `${seedId}: 日本語画像のデッドリンクを真にするため`);
     if (x.英語デッドリンク真) デッドリンクを設定する(id, 英語, true, `${seedId}: 英語画像のデッドリンクを真にするため`);
     ids.push(id);

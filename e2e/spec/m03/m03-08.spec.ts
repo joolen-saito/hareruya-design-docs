@@ -97,7 +97,7 @@ caseTest("IT-M03-08-007", async (ctx) => {
   await ctx.step(1, async () => { await l.開く(商品(ctx, "007")); });
   await ctx.step(2, async () => { 開いている = await l.廃止規格が開いているか(); 見える行 = await l.見えている廃止の行の数(); });
   await ctx.expected(async () => {
-    expect.soft(開いている, "廃止規格一覧が折りたたまれている").toBe(false);
+    expect.soft(開いている === false, "廃止規格一覧が折りたたまれている").toBe(true);
     expect.soft(見える行, "見えている廃止規格一覧の行の数").toBe(0);
   });
 });

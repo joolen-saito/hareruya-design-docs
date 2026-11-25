@@ -1,6 +1,8 @@
 /** F08-01 店頭買取査定申込前ログイン。正本: cases/F08-01_test_cases.tsv（画面だけで準備できる 002・012 を実装） */
 import { test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
+import { BASE_URL } from "../../config/env";
+import { hideDebugToolbar } from "../../lib/session";
 import { 会員の査定申込みの内容 } from "../../db/f08_01";
 import { OtcInputPage } from "../../pages/front/f08_02_input";
 import { OtcApplyPage } from "../../pages/front/f08_05_confirm";
@@ -188,4 +190,38 @@ caseTest("IT-F08-01-011", async ({ page, notes, step, expected }) => {
     expect.soft(後.map((r) => r.内容), "操作後の査定申込みの内容（変わらない）").toEqual(前.map((r) => r.内容));
   });
   note(`${店舗の読み替え}。査定申込は準備で会員の画面操作により1件作ったもの。内容は申込の全項目をまとめて操作の前後で比べた`);
+});
+
+
+// ---- 2026-11-16 追加: 008 存在しない会員・誤ったパスワードでのログイン失敗（1本だけで流す。送信元単位の試行回数の制限に関わる） ----
+caseTest("IT-F08-01-008", async ({ page, browser, step, expected }) => {
+  const m = F0801の会員("008");
+  const 結果: { 場所: string; 誤り: string }[] = [];
+  const 押す = async (p: typeof page, メール: string, パスワード: string): Promise<void> => {
+    const i = new OtcInputPage(p);
+    await i.申込前ログイン画面を開く(支店URL);
+    const form = p.locator("form#login_otc_buy");
+    await form.locator('input[name="login_email"]').fill(メール);
+    await form.locator('input[name="login_pass"]').fill(パスワード);
+    // 送信後の画面（同じログイン画面に戻る）の読み込みが終わるのを待ってから読む（待たないと、移動の最中に読んで中断する）
+    await Promise.all([p.waitForNavigation({ waitUntil: "load", timeout: 60_000 }), form.locator('button[type="submit"]').dispatchEvent("click")]);
+    await p.waitForURL(/\/otcbuy\//, { timeout: 60_000 });
+    await p.locator(".p-hareruya-login__form-error").first().waitFor({ state: "visible", timeout: 15_000 }).catch(() => undefined);
+    結果.push({ 場所: new URL(p.url()).pathname, 誤り: ((await p.locator(".p-hareruya-login__form-error").allInnerTexts()).join(" ")).replace(/\s+/g, " ").trim() });
+  };
+  await step(1, async () => { await 押す(page, "notfound-f0801@example.invalid", "Passw0rd!F0801"); });
+  const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(ctx);
+    await step(2, async () => { await 押す(await ctx.newPage(), m.メール, "WrongPass!F0801"); });
+  } finally { await ctx.close(); }
+  note(`${店舗の読み替え}。会員のメールアドレスは正本の前半に実行の印を付けた値（${m.メール}）。存在しないメールアドレス notfound-f0801@example.invalid は正本の値のまま（会員がいないことはシードの前提）。会員ログイン試行回数の記録は消していない（2回の失敗では上限に届かない）。`
+    + `結果: ${結果.map((r, i) => `${i + 1}回目 ${r.場所}「${r.誤り || "誤りの表示なし"}」`).join(" / ")}`);
+  await expected(async () => {
+    for (const [i, r] of 結果.entries()) {
+      expect.soft(r.場所, `${i + 1}回目のログインのあとの画面（申込前ログイン画面に留まる）`).toMatch(new RegExp(`/otcbuy/${支店URL}/entry$`));
+      expect.soft(r.誤り, `${i + 1}回目の入力項目付近のログイン失敗の理由`).not.toBe("");
+    }
+    expect.soft(結果.length, "2回のログインの結果を読めた").toBe(2);
+  });
 });

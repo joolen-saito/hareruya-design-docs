@@ -435,12 +435,18 @@ async function 順に開く(d: FrontDetail, notes: { get: (l: string) => string 
 caseTest("IT-F03-02-075", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
   let shown: string[] = [];
+  let kept: string[] = [];
   await step(1, async () => { await 順に開く(d, notes, [1, 2, 3]); });
   await step(2, async () => { await 順に開く(d, notes, [2]); });
-  await step(3, async () => { shown = await d.最近チェックした商品(); note(`最近チェックした商品の欄: ${JSON.stringify(shown)}`); });
+  await step(3, async () => {
+    shown = await d.最近チェックした商品();
+    kept = ((await 閲覧履歴のCookie(page.context()))?.value ?? "").split(",").filter(Boolean);
+    // 同じ画面の「最近チェックした商品」は、開く前の履歴から作られる（いまの商品を履歴へ足すのは表示のあと）。保存される並びは閲覧履歴（Cookie）で確かめる
+    note(`保存される並びは閲覧履歴のCookieの商品IDで確かめた（同じ画面の「最近チェックした商品」は開く前の履歴で作られるため）: ${JSON.stringify(kept)}／画面の欄: ${JSON.stringify(shown)}`);
+  });
   await expected(async () => {
-    expect.soft(shown, "最近チェックした商品の欄の並び").toEqual([履歴名(2), 履歴名(3), 履歴名(1)]);
-    expect.soft(shown.filter((s) => s === 履歴名(2)).length, "「履歴商品02」の数").toBe(1);
+    expect.soft(kept, "閲覧履歴に保存された商品IDの並び（履歴商品02・03・01）").toEqual([履歴ID(notes, 2), 履歴ID(notes, 3), 履歴ID(notes, 1)]);
+    expect.soft(kept.filter((s) => s === 履歴ID(notes, 2)).length, "閲覧履歴の「履歴商品02」の数").toBe(1);
   });
 });
 
@@ -467,13 +473,19 @@ caseTest("IT-F03-02-076", async ({ page, notes, step, expected }) => {
 caseTest("IT-F03-02-131", async ({ page, notes, step, expected }) => {
   const d = new FrontDetail(page);
   let shown: string[] = [];
+  let kept: string[] = [];
   await step(1, async () => { await 順に開く(d, notes, Array.from({ length: 18 }, (_, i) => i + 1)); });
   await step(2, async () => { await 順に開く(d, notes, [5]); });
-  await step(3, async () => { shown = await d.最近チェックした商品(); note(`最近チェックした商品の欄: ${JSON.stringify(shown)}`); });
+  await step(3, async () => {
+    shown = await d.最近チェックした商品();
+    kept = ((await 閲覧履歴のCookie(page.context()))?.value ?? "").split(",").filter(Boolean);
+    // 同じ画面の「最近チェックした商品」は、開く前の履歴から作られる（いまの商品を履歴へ足すのは表示のあと）。保存される並びは閲覧履歴（Cookie）で確かめる
+    note(`保存される並びは閲覧履歴のCookieの商品IDで確かめた（同じ画面の「最近チェックした商品」は開く前の履歴で作られるため）: ${JSON.stringify(kept)}／画面の欄: ${JSON.stringify(shown)}`);
+  });
   await expected(async () => {
-    const want = [5, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 4].map(履歴名);
-    expect.soft(shown, "最近チェックした商品の欄の並び（履歴商品05・18〜06・04の15件）").toEqual(want);
-    expect.soft(shown.filter((s) => s === 履歴名(5)).length, "「履歴商品05」の数").toBe(1);
+    const want = [5, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 4].map((n) => 履歴ID(notes, n));
+    expect.soft(kept, "閲覧履歴に保存された商品IDの並び（履歴商品05・18〜06・04の15件）").toEqual(want);
+    expect.soft(kept.filter((s) => s === 履歴ID(notes, 5)).length, "閲覧履歴の「履歴商品05」の数").toBe(1);
   });
 });
 
@@ -631,10 +643,12 @@ caseTest("IT-F03-02-110", ボタンの切替({ 会員: "f0302-member-110", 商�
 // X・LINE のサイトは外部。新しいタブで開いた先のアドレス（転送されたあと）がログインの画面かを確かめる（外部のサイトの中身は確かめない）。
 
 function シェアのケース(先: "X" | "LINE"): CaseBody {
-  return async ({ page, notes, step, expected, capture }) => {
+  return async ({ page, notes, step, expected, capture, 撮る画面を替える }) => {
     const d = new FrontDetail(page);
-    let 開いた先 = "";
     let リンク先 = "";
+    let タブ: Page | undefined;
+    let 描かれた = false;
+    let 画面の文 = "";
     await step(1, async () => {
       const got = await 開く(d, 店.本店, notes.get("〔商品ID-F0302-共有-BASE-CARD〕"));
       expect(got.商品名, "商品詳細画面に「結合試験カード」が表示される").toContain(rc("結合試験カード"));
@@ -644,26 +658,37 @@ function シェアのケース(先: "X" | "LINE"): CaseBody {
       await expect(link, `SNSでシェアする欄の「${先}」ボタン`).toBeVisible();
       リンク先 = (await link.getAttribute("href")) ?? "";
       const [tab] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), link.click()]);
+      タブ = tab;
+      撮る画面を替える(tab); // 新しいタブで確かめる。赤枠・帯はそのタブに付ける
       await tab.waitForLoadState("load", { timeout: 60_000 }).catch(() => undefined);
       // ログインの画面へは画面のスクリプトで移ることがあるので、アドレスが落ち着くまで少し待つ
       for (let i = 0; i < 20 && !/login|signin|flow/i.test(tab.url()); i++) await tab.waitForTimeout(500);
-      開いた先 = tab.url();
+      // 外部のサイトの画面の中身（入力欄・見出し・文言）が描かれるのを待つ。描かれないまま（真っ白）なら、外部サービスの画面が表示されなかったとして未判定にする
+      const 中身 = tab.locator("input:visible, h1:visible, h2:visible, button:visible, a:visible");
+      await 中身.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
+      描かれた = (await 中身.count().catch(() => 0)) > 0;
+      if (描かれた) 画面の文 = (await tab.locator("body").innerText({ timeout: 10_000 }).catch(() => "")).replace(/\s+/g, " ").trim();
       await tab.bringToFront();
       await capture(`新しいタブで開いた${先}の画面`);
-      note(`「${先}」ボタンのリンク先 ${リンク先}／新しいタブで開いた先 ${開いた先}`);
-      await tab.close();
-      await page.bringToFront();
+      note(`新しいタブの画面の中身: ${描かれた ? `描かれた（文字 ${画面の文.length} 字）` : "描かれなかった（真っ白）"}`);
+      note(`「${先}」ボタンのリンク先 ${リンク先}／新しいタブで開いた先 ${tab.url()}`);
     });
+    // 新しいタブは、期待結果の画像を撮るまで閉じない（閉じてから撮ると、ログイン画面が期待結果の画像に無い）。期待結果の確かめは新しいタブそのものに対して行い、帯をそのタブの画像に付ける
     await expected(async () => {
-      const u = new URL(開いた先 || "about:blank");
+      if (!タブ) throw new Error("「シェアのボタンを押して」新しいタブが開いていない");
+      if (!描かれた) throw new Error(`環境のエラー: 外部サービス（${先}）の画面が表示されなかった（新しいタブが真っ白のまま。アドレス ${タブ.url()}）`);
+      const ログインの文 = /ログイン|log ?in|sign ?in|サインイン/i;
+      const ログインの欄 = (await タブ.locator('input[type="password"], input[name="text"], input[autocomplete="username"], input[name="tid"]').count()) > 0;
       if (先 === "X") {
-        expect.soft(u.hostname, "開いた先が X のサイト").toMatch(/(^|\.)(x|twitter)\.com$/);
-        expect.soft(`${u.pathname}${u.search}`, "開いた先が X のログイン画面（アドレスにログインの画面の印）").toMatch(/login|flow\/login/i);
+        await expect.soft(タブ, "開いた先が X のサイト").toHaveURL(/^https?:\/\/([^/]+\.)?(x|twitter)\.com\//i);
+        expect.soft(/login|flow\/login/i.test(タブ.url()) || ログインの欄 || ログインの文.test(画面の文), `開いた先が X のログイン画面（アドレスの印・ログインの入力欄・見出しのいずれか。画面の文: ${画面の文.slice(0, 80)}）`).toBe(true);
       } else {
-        expect.soft(u.hostname, "開いた先が LINE のサイト").toMatch(/(^|\.)line\.me$/);
-        expect.soft(`${u.pathname}${u.search}`, "開いた先が LINE のログイン画面（アドレスにログインの画面の印）").toMatch(/login|oauth2|authorize/i);
+        await expect.soft(タブ, "開いた先が LINE のサイト").toHaveURL(/^https?:\/\/([^/]+\.)?line\.me\//i);
+        expect.soft(/^https?:\/\/[^/]+\/[^?#]*login/i.test(タブ.url()) || ログインの欄 || ログインの文.test(画面の文), `開いた先が LINE のログイン画面（アドレスの経路に /login・ログインの入力欄・見出しのいずれか。画面の文: ${画面の文.slice(0, 80)}）`).toBe(true);
       }
     });
+    await タブ?.close();
+    await page.bringToFront();
   };
 }
 caseTest("IT-F03-02-014", シェアのケース("X"));

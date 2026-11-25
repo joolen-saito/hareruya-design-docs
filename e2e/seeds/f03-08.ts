@@ -38,6 +38,7 @@ import { addClass, openClassList } from "../pages/admin/m03_30_products";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { registerFrontMember } from "../pages/front/member_entry";
+import { お気に入りを足す, メールの会員と選手の数, 印つき商品の番号 } from "../db/favorite_bulk";
 
 // ---- 実行中に控える対応（ケースの文の値 → 実際の値） ----
 
@@ -342,4 +343,65 @@ define({
 define({
   id: "CBLIST-042", members: [{ local: "cbf0308-042", password: "Passw0rd-CBF0308042", given: "CBF0308A042" }],
   products: [{ code: "CBF0308-042-P1" }], favorites: [{ member: 0, product: 0 }],
+});
+
+
+// ---- 2026-11-16 追加: お気に入りの登録上限（014・015・016・017・020）・存在しない会員でのログイン（024） ----
+// 百件前後の商品はグッズ商品CSV登録で1回で作り（販売価格100円）、番号は DB の参照で読む。お気に入りは、画面で1件ずつ押すと時間がかかるので、
+// E2E が作った会員の選手に、E2E が作った商品へのお気に入りの行を DB で足す（db/favorite_bulk.ts。作った会員の行だけ）。
+// 上限の対象の商品（LIMIT-NEW-…）のお気に入りは足さない（ケースが画面で押す）。
+
+type 上限の定め = { n: string; local: string; password: string; given: string; 足す: string[]; 未登録?: string };
+async function まとめて作る(browser: Browser, seedId: string, codes: string[], issue: (m: string) => void): Promise<Map<string, { 商品ID: string; 規格ID: string }>> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const categoryId = await readExistingGoodsChildCategoryId(page);
+    await registerGoodsCsv(page, {
+      what: `${seedId} のグッズ商品CSV登録（${codes.length}件）`, fileName: `${seedId.toLowerCase()}-${Date.now()}.csv`, categoryId,
+      lines: codes.map((c) => ({ code: rc(c), nameJp: rc(c), nameEn: rc(c), values: { "基準価格": "100", "販売価格": "100" } })),
+      onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 600_000,
+    });
+  });
+  const ids = 印つき商品の番号(codes.map(rc));
+  return new Map(codes.map((c) => [c, ids.get(rc(c))!]));
+}
+
+function define上限(d: 上限の定め): void {
+  const seedId = `S-F03-08-CASE-${d.n}`;
+  defineSeed(seedId, async ({ browser, notes }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    const m = await createMember(browser, { local: d.local, password: d.password, given: d.given }, issue);
+    const all = [...d.足す, ...(d.未登録 ? [d.未登録] : [])];
+    const made = await まとめて作る(browser, seedId, all, issue);
+    for (const c of all) products.set(rc(c), { productId: made.get(c)!.商品ID, classId: made.get(c)!.規格ID });
+    お気に入りを足す(seedId, m.mail, d.足す.map((c) => made.get(c)!.商品ID));
+    issue(`商品 ${all.length} 件をグッズ商品CSV登録で作り（販売価格100円・本店公開・日本語）、会員 ${m.mail} の選手に、${d.足す.length} 件のお気に入り（日本語）を DB で足した（シード表のお気に入りIDの固定の番号は使わない）${d.未登録 ? `。${d.未登録} は未登録のまま` : ""}`);
+    const seed = getSeed(seedId);
+    for (const label of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
+      if (label === `〔会員ID-F0308-${d.n}〕`) notes.set(label, m.id);
+      else if (label === `〔選手ID-F0308-${d.n}〕`) { const p = プレイヤーID(m.id); if (!p) throw new Error(`${seedId}: 選手が見つからない`); notes.set(label, p); }
+      else if (label === `〔商品ID-F0308-${d.n}〕`) notes.set(label, all.map((c) => made.get(c)!.商品ID).join(" "));
+      else if (label === `〔商品規格ID-F0308-${d.n}〕`) notes.set(label, all.map((c) => made.get(c)!.規格ID).join(" "));
+      else throw new Error(`${seedId}: 呼び名 ${label} の種類が未対応`);
+    }
+  });
+}
+const 背景 = (n: string, k: number): string[] => Array.from({ length: k }, (_, i) => `LIMIT-FAV-${String(i + 1).padStart(3, "0")}-${n}`);
+define上限({ n: "014", local: "f0308-limit99-014", password: "Passw0rd-F0308-014!F0308L99-014", given: "F0308L99014", 足す: 背景("014", 99), 未登録: "LIMIT-NEW-100-014" });
+define上限({ n: "015", local: "f0308-limit100-015", password: "Passw0rd-F0308-015!F0308L100-015", given: "F0308L100015", 足す: 背景("015", 100), 未登録: "LIMIT-NEW-101-015" });
+define上限({ n: "016", local: "f0308-limit100-016", password: "Passw0rd-F0308-016!F0308L100-016", given: "F0308L100016", 足す: 背景("016", 100), 未登録: "LIMIT-NEW-101-016" });
+define上限({ n: "017", local: "f0308-limit101-017", password: "Passw0rd-F0308-017!F0308L101-017", given: "F0308L101017", 足す: Array.from({ length: 101 }, (_, i) => `LIMIT-LIST-${String(i + 1).padStart(3, "0")}-017`) });
+define上限({ n: "020", local: "f0308-limit99-020", password: "Passw0rd-F0308-020!F0308L99-020", given: "F0308L99020", 足す: 背景("020", 99), 未登録: "LIMIT-NEW-100-020" });
+
+defineSeed("S-F03-08-CASE-024", async ({ browser, notes }) => {
+  const seedId = "S-F03-08-CASE-024";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const n = メールの会員と選手の数("invalid@example.test");
+  if (n.会員 || n.選手) throw new Error(`${seedId}: invalid@example.test の会員 ${n.会員} 件・選手 ${n.選手} 件がある。シード表は「あれば削除する」だが、ほかの方のデータの恐れがあるので消さずに止める`);
+  const made = await まとめて作る(browser, seedId, ["ADD-001-024"], issue);
+  const p = made.get("ADD-001-024")!;
+  products.set(rc("ADD-001-024"), { productId: p.商品ID, classId: p.規格ID });
+  notes.set("〔商品ID-F0308-024〕", p.商品ID);
+  notes.set("〔商品規格ID-F0308-024〕", p.規格ID);
+  issue("invalid@example.test の会員・仮会員・選手が無いことを DB の参照で確かめた（削除はしない）");
 });

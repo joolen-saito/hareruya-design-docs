@@ -211,7 +211,7 @@ caseTest("IT-M06-06-018", async ({ page, notes, step, expected }) => {
     expect.soft(csv[c2], "M0606-018-P2 の買取価格（CSV）").toBe(800);
     expect.soft(csv[c1], "M0606-018-P1 の買取価格（検索結果一覧と同じ）").toBe(一覧[c1]);
     expect.soft(csv[c2], "M0606-018-P2 の買取価格（検索結果一覧と同じ）").toBe(一覧[c2]);
-    expect.soft([2400, 1500]).not.toContain(csv[c1]);
-    expect.soft([3200, 1000]).not.toContain(csv[c2]);
+    expect.soft([2400, 1500], "M0606-018-P1 の買取価格（CSV）は、小計（2,400円）・商品に設定した買取価格（1,500円）ではない").not.toContain(csv[c1]);
+    expect.soft([3200, 1000], "M0606-018-P2 の買取価格（CSV）は、小計（3,200円）・商品に設定した買取価格（1,000円）ではない").not.toContain(csv[c2]);
   });
 });

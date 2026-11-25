@@ -6,6 +6,10 @@
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
+import { Browser } from "@playwright/test";
+import { SETUP_ADMIN } from "../../config/env";
+import { withAdminSession } from "../../lib/session";
+import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import { MainNavPage } from "../../pages/front/f02_01_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { カートの商品名, 会員, 連携バナー, 連携セット, 連携商品, 試験カテゴリ } from "../../seeds/f02-01-k";
@@ -86,9 +90,25 @@ caseTest("IT-F02-01-025", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F02-01-027", async ({ page, step, expected }) => {
+/**
+ * 前提③「本店の送料無料条件（金額）が10,000円」が、ケースの開始時に成り立っているかを管理画面（基本情報）で読む。
+ * 共有の設定なので、別の実行・戻しで変わっていることがある。10,000円でなければ、アプリの動きを見ずに止める（未判定。不合格にしない）
+ */
+async function 送料無料条件が10000円か確かめる(browser: Browser): Promise<void> {
+  const 値 = await withAdminSession(browser, SETUP_ADMIN, async (p) => {
+    p.setDefaultTimeout(60_000);
+    const shop = new ShopBasicPage(p);
+    await shop.open();
+    return shop.値("送料無料条件(金額)");
+  });
+  note(`開始時の本店の送料無料条件（金額）は「${値}」円（管理画面の基本情報で読んだ）`);
+  if (Number(値.replace(/[,，\s]/g, "")) !== 10000) throw new Error(`E2Eの止め: 前提の本店の送料無料条件（金額）10,000円が成り立っていない（いま「${値}」円。共有の設定が別の値に変わっている）。共有の設定を直してから流し直す`);
+}
+
+caseTest("IT-F02-01-027", async ({ page, browser, step, expected }) => {
   const n = new MainNavPage(page);
-  note("送料無料条件（金額）は共有の設定なので書き換えていない。シードがいまの値（10,000円）を確かめている");
+  note("送料無料条件（金額）は共有の設定。シード（S-F02-01-SHOP-CONFIG）がシード表どおり10,000円にした（いまの値が10,000円ならそのまま、違えば元の値を控えて10,000円にし、ケースの終わりに元の値へ戻す。どちらだったかはシードの注記に出る）");
+  await 送料無料条件が10000円か確かめる(browser);
   await ログインしておく(page, "027");
   let 文 = "";
   await step(1, async () => { await n.ECTOPを開く("ja"); });
@@ -98,13 +118,15 @@ caseTest("IT-F02-01-027", async ({ page, step, expected }) => {
     文 = await n.テキスト(n.送料無料までの金額().first());
   });
   await expected(async () => {
+    await 送料無料条件が10000円か確かめる(browser); // 並列の他ケースが共有の設定を戻していないか、確かめた直後にも読み直す（変わっていたらアプリの合否にしない）
     expect.soft(文, "送料無料までの金額の表示（合計3,500円との差額の6,500円）").toContain("6,500");
   });
 });
 
-caseTest("IT-F02-01-028", async ({ page, step, expected }) => {
+caseTest("IT-F02-01-028", async ({ page, browser, step, expected }) => {
   const n = new MainNavPage(page);
-  note("送料無料条件（金額）は共有の設定なので書き換えていない。シードがいまの値（10,000円）を確かめている");
+  note("送料無料条件（金額）は共有の設定。シード（S-F02-01-SHOP-CONFIG）がシード表どおり10,000円にした（いまの値が10,000円ならそのまま、違えば元の値を控えて10,000円にし、ケースの終わりに元の値へ戻す。どちらだったかはシードの注記に出る）");
+  await 送料無料条件が10000円か確かめる(browser);
   await ログインしておく(page, "028");
   let 一覧が出た = false;
   await step(1, async () => { await n.ECTOPを開く("ja"); });
@@ -114,6 +136,7 @@ caseTest("IT-F02-01-028", async ({ page, step, expected }) => {
     一覧が出た = await n.見えている(n.カートの一覧());
   });
   await expected(async () => {
+    await 送料無料条件が10000円か確かめる(browser); // 並列の他ケースが共有の設定を戻していないか、確かめた直後にも読み直す（変わっていたらアプリの合否にしない）
     expect.soft(一覧が出た, "カートの商品一覧が表示されている（送料無料までの欄を判定できる状態）").toBe(true);
     await expect.soft(n.送料無料までの金額(), "送料無料までの金額の欄（表示されない）").toHaveCount(0);
   });
@@ -249,6 +272,10 @@ caseTest("IT-F02-01-060", async ({ page, step, expected }) => {
   });
   await step(5, async () => { await page.waitForTimeout(1000); });
   await expected(async () => {
+    // 商品が検索サービスの索引に載っていない（0件）と、欄が出ない画面かどうか判断できない。前提が成り立たないので、アプリの合否にせず未判定にする
+    if (/お探しの商品は見つかりませんでした/.test(await page.locator("body").innerText().catch(() => ""))) {
+      throw new Error("E2Eの止め: 前提③の「商品が検索サービスへ反映済み」が成り立っていない（検索結果が0件）。商品をユニサーチフィードで反映してから流し直す。アプリの合否は見ていない");
+    }
     const 欄 = page.locator(".p-hareruya-product-list__free-content");
     await expect.soft(欄.filter({ hasText: 連携バナー }), "商品一覧より上の領域（説明の欄）にカードセットの表示用HTMLがある").toHaveCount(1);
     await expect.soft(page.getByText(連携バナー).first(), `表示用HTML「${連携バナー}」が画面に表示されている`).toBeVisible();

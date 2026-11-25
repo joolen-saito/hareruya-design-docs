@@ -21,10 +21,10 @@ import { Notes } from "../lib/notes";
 import { withAdminSession } from "../lib/session";
 import {
   申込者を設定する, 会員を設定する, 査定担当者を設定する, 申込日時と更新日時を設定する, 買取店舗を設定する, 実在庫と履歴を足す, 買取明細を足す,
-  実在庫に紐づく個別入力商品を足す, 商品規格を整える, 受注ID,
+  実在庫に紐づく個別入力商品を足す, 商品規格を整える, 受注ID, 査定IDを一意にする,
 } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
-import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 一件ずつ申込む, 支店URL } from "./m06-01";
@@ -133,7 +133,8 @@ function 買取に書く(査定ID: string, p: 注文の指定): string {
 
 /** 1件ずつ申込んでDBで整える。{ 査定ID, 履歴ID } を返す */
 async function 作る(browser: Browser, p: 注文の指定): Promise<{ 査定ID: string; 履歴ID: string }> {
-  const 査定ID = await 一件ずつ申込む(browser, "A", rc(p.姓), rc(名の元), "カイトリシケン", "イチロウ");
+  // 申込日時を過去へ動かすと、あとの申込に同じ査定IDが振られて買取一覧で別々の買取が同じ査定IDで並ぶので、動かす前に重ならない番号へ付け替える
+  const 査定ID = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc(p.姓), rc(名の元), "カイトリシケン", "イチロウ"));
   return { 査定ID, 履歴ID: 買取に書く(査定ID, p) };
 }
 
@@ -141,7 +142,7 @@ async function 作る(browser: Browser, p: 注文の指定): Promise<{ 査定ID:
 async function 同じ姓で作る(browser: Browser, 姓: string, 件数: number, 指定: (i: number) => Omit<注文の指定, "姓">): Promise<{ 査定ID: string; 履歴ID: string }[]> {
   const 印つきの姓 = rc(姓);
   await 申込を行う(browser, 支店URL("A"), Array.from({ length: 件数 }, () => 申込者の(印つきの姓, rc(名の元), "カイトリシケン", "イチロウ")));
-  const ids = await 査定IDを読む(browser, 印つきの姓, 件数);
+  const ids = (await 査定IDを読む(browser, 印つきの姓, 件数)).map((x) => 査定IDを一意にする(x)); // 申込日時を動かす前に重ならない番号へ
   return ids.map((査定ID, i) => ({ 査定ID, 履歴ID: 買取に書く(査定ID, { 姓, ...指定(i) }) }));
 }
 
@@ -177,14 +178,14 @@ defineSeed("S-M06-05-BASE", { needs: NEEDS }, async ({ browser, notes, seed }) =
   ], issue);
   const 会員1 = await 会員を作る(browser, "m0605-base-a", "会員甲");
   const 会員2 = await 会員を作る(browser, "m0605-base-b", "会員乙");
-  const o1 = await 一件ずつ申込む(browser, "A", rc("M0605-BASE-1"), rc(名の元), "カイトリシケン", "イチロウ");
+  const o1 = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc("M0605-BASE-1"), rc(名の元), "カイトリシケン", "イチロウ"));
   // 商品M6501-A-NM: 実際の買取単価1,000円（数量2・小計2,000円）、買取数2、変更前在庫5・変更後在庫8
   買取に書く(o1, { 姓: "M0605-BASE-1", 店: "東京店", 会員ID: 会員1, 査定担当者: "試験佐藤一郎", 商品: A, 在庫: { 数量: 2, 小計: 2000, 変更前: 5, 変更後: 8 }, 買取明細: [2] });
   // 商品M6501-B-SP: 実際の買取単価3,000円
   const 履歴B = 実在庫と履歴を足す(o1, B, { 数量: 1, 小計: 3000, 変更前: 0, 変更後: 1, 作業者: 既定の作業者 });
   void 履歴B;
   // 比較の履歴（会員65010・査定担当者試験鈴木次郎）
-  const o2 = await 一件ずつ申込む(browser, "A", rc("M0605-BASE-2"), rc(名の元), "カイトリシケン", "イチロウ");
+  const o2 = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc("M0605-BASE-2"), rc(名の元), "カイトリシケン", "イチロウ"));
   買取に書く(o2, { 姓: "M0605-BASE-2", 店: "東京店", 会員ID: 会員2, 査定担当者: "試験鈴木次郎", 商品: C, 申込者: ["鈴木", "次郎"] });
   // 申込者「山田 太郎」は最後に設定する（姓・名から実行の印が消えるため）
   申込者を設定する(o1, "山田", "太郎");

@@ -102,3 +102,6 @@ function defineCaseAdminSeed(seedId: string, n: string): void {
 }
 
 for (const n of ["002", "008", "009", "010", "012", "014"]) defineCaseAdminSeed(`S-M13-14-CASE-${n}`, n);
+// 2026-11-16 追加（保存を伴うケース。spec/m13/m13-14-b.spec.ts）
+for (const n of ["001", "003", "004", "005", "006", "007", "016", "019"]) defineCaseAdminSeed(`S-M13-14-CASE-${n}`, n);
+defineCaseAdminSeed("S-M13-14-DPADM-022", "022");

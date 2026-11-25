@@ -41,7 +41,7 @@ import { Account, withAdminSession } from "../lib/session";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { countProductsByCode, readGoodsRootCategoryId } from "../pages/admin/m04_13_setup";
 import { registerStockChangeCsv } from "../pages/admin/m04_19_stock_change_csv";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member"; // 使い回す店舗に付け替えて使う（店舗は作らない）
 import { InstructionRow } from "../pages/admin/m04_24_move_instruction";
 import {
   approveOutbound, MoveTransferListPage, openStockApprovalListForStore, registerMove, requestOutboundApproval, searchStock,
