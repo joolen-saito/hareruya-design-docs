@@ -14,6 +14,7 @@ import { chooseByLabel } from "./common";
 import { chooseMembers } from "./m04_19_stock_change_csv";
 import { downloadBytes } from "./m04_21_stock_change_csv";
 import { confirmBulkApprove } from "./m04_02_rc_stock";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
 const form = (page: Page) => page.locator("form#upload-form");
 const membersSelect = (page: Page) => form(page).locator("#admin_stock_change_csv_list_approval_notification_target_members");
@@ -272,6 +273,8 @@ export async function 承認一覧の見出し(page: Page): Promise<string[]> {
 export async function 承認対象のリンクから承認する(page: Page, 一覧ID: string, what: string, onIssue: (m: string) => void): Promise<string> {
   const link = page.locator(`a.js-open-single-approval-modal[data-approval-list-id="${一覧ID}"]`);
   await expect(link, `${what}: 行（一覧 ${一覧ID}）の承認対象のリンク（確認の窓を開くもの）`).toHaveCount(1);
+  const 直した = await ensureApprovalSearchFormValid(page);
+  if (直した) onIssue(`${what}: ${直した}`);
   await link.click();
   const modal = page.locator("#stockApprovalListConfirmModal");
   await expect(modal, `${what}: 承認の確認の窓`).toBeVisible();

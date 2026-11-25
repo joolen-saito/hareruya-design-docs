@@ -13,6 +13,7 @@ import { goodsRootCategoryLink } from "./product_masters";
 import { ProductSearchPage } from "./product_search";
 import { StockApprovalListPage, StockEditInput, StockListPage, fillStockEdit } from "./stock_edit";
 import { 試験支店, 試験支店の店舗ID } from "./reuse_store";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
 /**
  * 正本の呼び名と、画面に出す名前（所属名は裁定 E09 で機能IDを付けた名前。M04-09・M04-08 の「試験所属A」と重ならない）。
@@ -332,6 +333,8 @@ async function approveRowsAndWait(page: Page, ids: string[], what: string, onWar
   for (const id of ids) await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  const 直した = await ensureApprovalSearchFormValid(page);
+  if (直した) onWarning(`${what}: ${直した}`);
   // 確認のモーダルは開くときに明細の読み込みの要求を送る。読み込みが終わる前に「OK」で承認を送ると、明細の読み込みの要求が
   // 終わるときにログイン中のセッションを書き戻し、承認の要求が置いた成功メッセージが消える（016・017 のシードで、承認は済んだのに
   // 一覧に成功メッセージが出なかった。どちらも明細の読み込みが承認の要求より後に終わっていた）。人の操作と同じく、明細が読み込まれてから押す

@@ -18,6 +18,7 @@ import { chooseByLabel, expectSaved } from "./common";
 import { searchStockList, stockRow, stockRowValues } from "./m04_13_setup";
 import { StockApprovalListPage, StockEditInput, StockListPage } from "./stock_edit";
 import { 試験支店, 本店の店名DB } from "./reuse_store";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
 /**
  * 正本（M04-08・M04-09）の店舗「試験店舗A」「試験店舗B」。2026-11-13 試験店舗の使い回し（依頼者決定。pages/admin/reuse_store.ts）で
@@ -195,6 +196,8 @@ export async function approveStockIns(page: Page, store: 店, ins: 入庫[], reg
   for (const id of ids) await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  const 直した = await ensureApprovalSearchFormValid(page);
+  if (直した) onIssue(`在庫編集の承認: ${直した}`);
   // 確認のモーダルの明細の読み込みが終わってから押す（M04-13 の局所の部品と同じ理由。読み込みが後に終わると成功メッセージが消える）
   const lineItems = page.waitForResponse((r) => r.request().method() === "POST" && /\/approval_list\/line_items$/.test(new URL(r.url()).pathname), { timeout: 180_000 });
   await bulk.click();

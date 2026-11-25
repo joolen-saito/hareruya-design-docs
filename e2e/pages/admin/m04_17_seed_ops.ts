@@ -11,6 +11,7 @@ import { readGoodsProductId } from "./m03_01_goods_list_seed";
 import { openClassListFromProductEdit } from "./m03_01_product_class";
 import { goodsRootCategoryLink } from "./product_masters";
 import { StockApprovalListPage, StockListPage, registerStockEdit } from "./stock_edit";
+import { ensureApprovalSearchFormValid, showAllRows } from "./approval_list_guard";
 
 type Issue = (message: string) => void;
 
@@ -118,10 +119,7 @@ export type PendingRow = Awaited<ReturnType<StockApprovalListPage["rowValues"]>>
 export async function pendingApprovalRows(page: Page, shop: string): Promise<PendingRow[]> {
   const list = new StockApprovalListPage(page);
   await list.open(shop);
-  const res = await page.goto(adminUrl("/product/stock/approval_list/page/1/count/1000"));
-  expect(res?.status(), "在庫編集承認一覧（1000件表示）の応答").toBe(200);
-  await expect(page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果").toBeVisible();
-  await page.waitForLoadState("load");
+  await showAllRows(page);
   // 表示件数のページで検索欄の店舗が空なら、店舗だけを選んでおく（2026-11-18 ECCUBE_HARERUYA-4094 で一覧の検索欄の店舗が必須になった。空のままだと「一括承認」で入力チェックが掛かり確認のモーダルが開かない）
   await list.ensureShopChosen(shop);
   return (await list.rowValues()).filter((r) => r.status === "未承認");
@@ -139,6 +137,8 @@ export async function approveRows(page: Page, ids: string[], what: string, onIss
   for (const id of ids) await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  const 直した = await ensureApprovalSearchFormValid(page);
+  if (直した) onIssue(`${what}: ${直した}`);
   await bulk.click();
   const modal = page.locator("#stockApprovalListConfirmModal");
   await expect(modal, "承認の確認").toBeVisible();
