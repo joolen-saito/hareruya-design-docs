@@ -15,6 +15,7 @@ import { approveRows } from "./m04_17_seed_ops";
 import { openClassListFromProductEdit } from "./m03_01_product_class";
 import { ProductSearchPage } from "./product_search";
 import { StockListPage } from "./stock_edit";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
 type Issue = (message: string) => void;
 export const exact = (text: string) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
@@ -214,6 +215,7 @@ export async function checkAndOpenBulkApprove(page: Page, target: string, what: 
   await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${rows[0].id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  await ensureApprovalSearchFormValid(page);
   await bulk.click();
   const modal = page.locator("#stockApprovalListConfirmModal");
   await expect(modal, "承認の確認").toBeVisible();
