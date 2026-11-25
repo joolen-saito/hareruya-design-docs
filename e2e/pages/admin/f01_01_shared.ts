@@ -65,6 +65,16 @@ export async function タグIDを読む(page: Page, 名称: string): Promise<str
     return row.ID;
   }
   const rows = all.filter((r) => r.名称日 === 名称 || r.名称英 === 名称);
+  if (rows.length > 1 && 名称 === 固定タグ.TrendingNow) {
+    // 同じ名称のタグが複数あるとき、英語版の本店TOPの「Trending Now」の欄が使うのは、追加システム設定の「英語サイト専用タグID」のタグ
+    // （Service/Block/NewItemsBlockPayloadBuilder.php）。その値が、名称の合うタグのどれかと一致すればそれを使う
+    await page.goto(adminUrl("/setting/shop/additional_system"));
+    await page.waitForLoadState("load");
+    const 設定値 = (await page.locator('[name="add_system[slider_en_only_tag_id]"]').inputValue()).trim();
+    const hit = rows.filter((r) => r.ID === 設定値);
+    if (hit.length === 1) return hit[0].ID;
+    throw new Error(`タグ登録の一覧に、名称が「${名称}」のタグが ${rows.length} 件ある（ID ${rows.map((r) => r.ID).join("・")}）。追加システム設定の英語サイト専用タグID「${設定値}」と合うものが ${hit.length} 件で、1件に決められない`);
+  }
   if (rows.length !== 1) throw new Error(`タグ登録の一覧に、名称が「${名称}」のタグが ${rows.length} 件ある（1件のはず）`);
   return rows[0].ID;
 }

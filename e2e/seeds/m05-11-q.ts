@@ -120,7 +120,7 @@ function QF注文のシード(seedId: string, n: "001" | "002", 控え: string, 
     await 会員を用意する(browser, m);
     const r = await 会員が注文する(browser, m, [{ 商品ID: 商品IDの控え(注文の商品), 数量: 1 }], seed.シードID);
     const shop = await 店舗Aの店名(browser);
-    const no = await withAdminSession(browser, M0511_ADMIN_A, async (page) => (await メールで受注を開く(page, m.メール, shop, seed.シードID)).注文番号);
+    const no = await withAdminSession(browser, M0511_ADMIN_A, async (page) => (await メールで受注を開く(page, m.メール, shop, seed.シードID, { 最新の1件: true })).注文番号);
     if (no !== r.注文番号) 記録(seed.シードID, `注文確定画面の注文番号（${r.注文番号}）と受注一覧の注文番号（${no}）が違う。受注一覧の番号を控えた`);
     notes.set(控え, no);
   });

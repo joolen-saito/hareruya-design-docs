@@ -131,7 +131,7 @@ defineSeed("S-F03-01-ENV", async ({ browser }) => {
 
 defineSeed("S-F03-01-MASTER", async ({ browser }) => {
   // 参照専用マスタ。IDを画面で指定できない（DBで設定する）前提は作らず、既存のマスタを使う。共有のマスタは書き換えない。
-  // 確かめるのは、商品一覧の「おすすめ商品から探す」のタグ（22件）が、管理画面のタグ一覧に同じIDと名称であること。
+  // 確かめるのは、商品一覧の「おすすめ商品から探す」のタグ（22件）のIDが、管理画面のタグ一覧にあること。
   const id = "S-F03-01-MASTER";
   const tags = await 公開側で(browser, async (list) => {
     await list.open(店舗の入口.本店);
@@ -141,10 +141,14 @@ defineSeed("S-F03-01-MASTER", async ({ browser }) => {
   await withAdminSession(browser, SETUP_ADMIN as Account, async (page) => {
     page.setDefaultTimeout(60_000);
     const rows = await allTagRows(page);
-    const missing = tags.filter((t) => !rows.some((r) => r.ID === t.id && r.名称日 === t.name));
-    if (missing.length) throw new Error(`${id}: 「おすすめ商品から探す」のタグのうち、管理画面のタグ一覧に同じIDと名称の行が無いもの: ${missing.map((m) => `${m.name}(ID ${m.id})`).join("、")}`);
+    // 公開側の「おすすめ商品から探す」は固定の表示文のブロック（アプリの product_list_pickup.twig）で、表示文は管理画面のタグ名称と同じとは限らない
+    // （例: タグID 2 は管理画面では別の名称で、公開側の表示は「在庫復活商品」）。そのため、確かめるのはタグのIDが管理画面のタグ一覧にあることだけにする。
+    // タグのリンクでない項目（サプライなど。リンク先にタグIDが無い）は確かめない
+    const タグのリンク = tags.filter((t) => t.id !== "");
+    const missing = タグのリンク.filter((t) => !rows.some((r) => r.ID === t.id));
+    if (missing.length) throw new Error(`${id}: 「おすすめ商品から探す」のタグのうち、管理画面のタグ一覧に同じIDの行が無いもの: ${missing.map((m) => `${m.name}(ID ${m.id})`).join("、")}`);
   });
-  読み替え(id, `おすすめ商品用のタグ（${tags.length}件）は既存のタグ一覧で同じIDと名称があることを確かめた。タグID 1・2・3、カテゴリID 2、フォーマットID 3、カテゴリ階層（スタンダード＞タルキール：龍嵐録＞…）は、IDを画面で指定できずDBで設定する前提のため作らず、この機能で実装したケースは使わない。タグID 1・カテゴリID 2 の表示用HTML（TAG-BANNER・CAT-BANNER）は共有のマスタを書き換えることになるため設定せず、バナーのケースは自分で作ったカテゴリ・タグで代える`);
+  読み替え(id, `おすすめ商品用のタグ（${tags.length}件）は既存のタグ一覧に同じIDがあることを確かめた（公開側の表示文は固定のブロックの文で、管理画面の名称とは限らないので、名称は比べない）。タグID 1・2・3、カテゴリID 2、フォーマットID 3、カテゴリ階層（スタンダード＞タルキール：龍嵐録＞…）は、IDを画面で指定できずDBで設定する前提のため作らず、この機能で実装したケースは使わない。タグID 1・カテゴリID 2 の表示用HTML（TAG-BANNER・CAT-BANNER）は共有のマスタを書き換えることになるため設定せず、バナーのケースは自分で作ったカテゴリ・タグで代える`);
 });
 
 defineSeed("S-F03-01-NOCATEGORY-019", async ({ browser }) => {
