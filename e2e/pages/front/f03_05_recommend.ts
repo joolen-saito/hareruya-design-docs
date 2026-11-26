@@ -30,6 +30,28 @@ const 枠のセレクタ: Record<画面, string> = {
 
 export type 表示された商品 = { 商品ID: string; 名前: string; Foilの装飾: boolean };
 
+/** おすすめ枠の1枚のカードの表示（商品詳細の枠は、代表の1規格だけを出す作り。項目が無いときは空・null） */
+export type カードの表示 = {
+  見つかった: boolean;
+  /** 言語ラベル（カード商品だけ。JP など） */
+  言語: string;
+  名前: string;
+  /** 状態の表示（カード商品だけ。NM・SP など） */
+  状態: string;
+  在庫: string;
+  セール: boolean;
+  /** 価格の表示（出ていないときは null） */
+  価格: string | null;
+  /** 過去1週間の注文数の表示（出ていないときは null） */
+  週間販売: string | null;
+  /** 数量欄の数と、先頭の数量欄の値 */
+  数量欄の数: number;
+  数量: string | null;
+  全文: string;
+};
+
+export type 買い物かごの行 = { 名前: string; 状態: string; 数量: string };
+
 export class FrontRecommend {
   constructor(readonly page: Page, readonly 画面: 画面 = "商品詳細") {}
 
@@ -166,6 +188,69 @@ export class FrontRecommend {
     await this.後送り.click();
     await expect.poll(() => this.先頭に見える商品ID(), { message: "後送りのあと、先頭に見える商品が変わる", timeout: 10_000 }).not.toBe(before);
     return true;
+  }
+
+  /** 枠の中の、商品IDのカード（複製された枠は除く）の表示を読む */
+  async カードの表示(商品ID: string): Promise<カードの表示> {
+    return this.枠.first().evaluate((root, id) => {
+      const cards = Array.from(root.querySelectorAll(".p-hareruya-product-card")).filter((c) => !c.closest(".slick-cloned"));
+      const card = cards.find((c) => new RegExp(`/products/detail/${id}(?:\\D|$)`).test((c.querySelector("a.p-hareruya-product-card__name") as HTMLAnchorElement | null)?.getAttribute("href") ?? ""));
+      const text = (sel: string): string | null => {
+        const e = card?.querySelector(sel);
+        return e ? (e.textContent ?? "").replace(/\s+/g, " ").trim() : null;
+      };
+      const inputs = Array.from(card?.querySelectorAll("input.p-hareruya-product-card__quantity-input") ?? []) as HTMLInputElement[];
+      return {
+        見つかった: !!card,
+        言語: text(".p-hareruya-product-card__language-label") ?? "",
+        名前: text(".p-hareruya-product-card__name-text") ?? "",
+        状態: text(".p-hareruya-product-card__condition") ?? "",
+        在庫: text(".p-hareruya-product-card__stock") ?? "",
+        セール: !!card?.querySelector(".p-hareruya-product-card__sale-label"),
+        価格: text(".p-hareruya-product-card__price"),
+        週間販売: text(".p-hareruya-product-card__sales"),
+        数量欄の数: inputs.length,
+        数量: inputs[0]?.value ?? null,
+        全文: (card?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      };
+    }, 商品ID);
+  }
+
+  /** 枠の中の、商品IDのカードの数量欄（先頭）に数量を入れる。数量欄が無ければ false */
+  async カードの数量を入れる(商品ID: string, 数量: string): Promise<boolean> {
+    const input = this.カードの要素(商品ID).locator("input.p-hareruya-product-card__quantity-input").first();
+    if ((await input.count()) === 0) return false;
+    await input.fill(数量);
+    await input.blur();
+    return true;
+  }
+
+  /** 枠の中の、商品IDのカードの「カートに入れる」を押し、カートへの追加の応答を待つ */
+  async カードのカートに入れる(商品ID: string, what: string): Promise<void> {
+    const button = this.カードの要素(商品ID).locator("button.add-cart").first();
+    if ((await button.count()) === 0) throw new Error(`${what}: おすすめ枠のカード（商品ID ${商品ID}）に「カートに入れる」ボタンが無い`);
+    const [res] = await Promise.all([
+      this.page.waitForResponse((r) => r.url().includes(`/products/add_cart/${商品ID}`) && r.request().method() === "POST", { timeout: 30_000 }),
+      button.dispatchEvent("click"),
+    ]);
+    if (res.status() >= 400) throw new Error(`${what}: カートへの追加の応答が ${res.status()}`);
+    const body = await res.json().catch(() => null) as { done?: boolean; messages?: string[] } | null;
+    if (body && body.done === false) throw new Error(`${what}: カートに入れられない: ${(body.messages ?? []).join(" / ")}`);
+  }
+
+  private カードの要素(商品ID: string): Locator {
+    // 前送りの仕組みが複製した枠（.slick-cloned の中）は除く
+    return this.枠.first().locator(".p-hareruya-product-card:not(.slick-cloned .p-hareruya-product-card)")
+      .filter({ has: this.page.locator(`a.p-hareruya-product-card__name[href*="/products/detail/${商品ID}"]`) });
+  }
+
+  /** 買い物かごの行（名前・状態・数量） */
+  async 買い物かごの行(): Promise<買い物かごの行[]> {
+    return this.page.locator(".p-hareruya-cart-item").evaluateAll((items) => items.map((i) => ({
+      名前: (i.querySelector(".p-hareruya-cart-item__name-text")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      状態: (i.querySelector(".p-hareruya-cart-item__condition")?.textContent ?? "").replace(/\s+/g, " ").trim(),
+      数量: (i.querySelector("input[data-quantity-input]") as HTMLInputElement | null)?.value ?? "",
+    })));
   }
 
   /** 前送りが押せなくなるまで押し、並んだ商品を先頭から読む（最大10回） */

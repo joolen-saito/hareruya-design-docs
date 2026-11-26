@@ -146,3 +146,22 @@ export function 商品にカード詳細を指定する(商品ID: string, カー
     印, 最大行数: 1,
   });
 }
+
+// ---- 商品規格の価格 ----
+
+/**
+ * 印つきの商品の商品規格の基準価格・販売価格を設定する（スマレジ連携の閾値を超える価格は、画面の商品規格登録編集では
+ * 基準価格に入れられない（保存すると外部のスマレジへ送られる）ので、E2E が作った印つきの商品の規格に限りDBで設定する）。
+ * 規格が、その商品の規格で、商品名が実行の印つきであることを確かめる。
+ */
+export function 規格の価格を設定する(商品ID: string, 規格ID: string, 価格: number): void {
+  writeTestData({
+    理由: "印つきの商品の商品規格の基準価格・販売価格を設定する",
+    sql: `update dtb_product_class set price01 = $3::numeric, price02 = $3::numeric, standard_price = $3::bigint where id = $2::int and product_id = $1::int`,
+    params: [商品ID, 規格ID, 価格],
+    対象の確かめ: `select c.id as 規格ID, upper(p.name) as 商品名 from dtb_product_class c join dtb_product p on p.id = c.product_id
+                    where c.id = $2::int and p.id = $1::int and upper(p.name) like $3`,
+    確かめのparams: [商品ID, 規格ID, `%${印}%`],
+    印, 最大行数: 1,
+  });
+}

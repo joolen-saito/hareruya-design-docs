@@ -136,7 +136,7 @@ export type カード商品の定義 = {
 
 export async function カード商品を作る(
   browser: Browser, seedId: string, notes: Notes,
-  card: { 名英: string; 任意の説明?: boolean; 基本土地?: F0504カードの入力["基本土地"]; /** 比較商品（B）を同じカードの2件目の詳細に付けて作る（カード詳細を2件にする）。商品名（正本の値） */ 比較商品?: string }, def: カード商品の定義,
+  card: { 名英: string; 任意の説明?: boolean; 基本土地?: F0504カードの入力["基本土地"]; /** 比較商品（B）を同じカードの2件目の詳細に付けて作る（カード詳細を2件にする）。商品名（正本の値） */ 比較商品?: string; /** すでに画面で登録したカード（カードを登録しない。019 のカード詳細の全項目を入れたカード） */ 登録済み?: { カードID: string; カード詳細ID: string } }, def: カード商品の定義,
   /** 他の機能（F05-06 など）が使うときは false（シード表の呼び名の形が F0504 のものだけを控えるため） */
   呼び名を控える = true,
 ): Promise<F0504の商品> {
@@ -149,7 +149,7 @@ export async function カード商品を作る(
     const c = await readCommon(page, seedId);
     // 1. カード
     const cardName = rc(card.名英);
-    const reg = await F0504カードを登録する(page, {
+    const reg = card.登録済み ? { カードID: card.登録済み.カードID, カード詳細IDs: [card.登録済み.カード詳細ID] } : await F0504カードを登録する(page, {
       カード名英: cardName,
       任意の説明: card.任意の説明 ? { カード名日: cardName, ルールテキスト日: "F0504試験用のカード説明" } : undefined,
       詳細: card.比較商品

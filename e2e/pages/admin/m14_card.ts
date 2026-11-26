@@ -23,6 +23,8 @@ export type カード入力 = {
   /** 点数で見たマナ・コスト */
   点数で見たマナ: string;
   マナ・コスト?: string;
+  /** パワー・タフネス・忠誠度（カードの欄。省略すると入れない） */
+  パワー?: string; タフネス?: string; 忠誠度?: string;
   カラー?: string[]; 固有色?: string[];
   /** 色順（色の並び順のマスタ。選択肢の名前）。省略すると選ばない（M04-33 の色の並び順のケースが使う。2026-11-14） */
   色順?: string;
@@ -36,6 +38,8 @@ export type 詳細入力 = {
   カードセット?: string; レアリティ?: string; レイアウト?: string; イラストレーター?: string; プロモ種別?: string; Foil?: string; フレーム?: string;
   /** カード番号（コレクター番号）。省略すると入れない（M05-09 の並び順のケースが使う。2026-11-14） */
   カード番号?: string;
+  /** 詳細情報の欄（ルールテキスト(日)・フレーバーテキスト(日)・パワー・タフネス）。省略すると入れない */
+  ルールテキスト日?: string; フレーバー日?: string; パワー?: string; タフネス?: string;
   /** 名前を指定せず「この名前以外の選択肢」から選ぶ（先頭から探す。無ければ止める。マスターには足さない） */
   以外?: { レアリティ?: string[]; レイアウト?: string[]; プロモ種別?: string[] };
 };
@@ -74,6 +78,14 @@ async function firstOption(select: Locator, what: string, 除く: string[] = [])
   return first;
 }
 
+/** 選択欄で、表示名が name の選択肢を選ぶ（「英語名 / 日本語名」の形の表示も、どちらかの名前が一致すれば許す） */
+async function 表示名で選ぶ(select: Locator, name: string, what: string): Promise<void> {
+  const options = await select.locator("option").evaluateAll((ns) => ns.map((n) => ({ value: (n as HTMLOptionElement).value, label: (n.textContent ?? "").trim() })));
+  const hit = options.find((o) => o.label === name) ?? options.find((o) => o.label.split(" / ").map((t) => t.trim()).includes(name));
+  if (!hit) throw new Error(`${what}に「${name}」の選択肢が無い`);
+  await select.selectOption(hit.value);
+}
+
 /**
  * カード詳細(登録)画面で、入力を入れて「登録」を押す。登録後のカードID（編集画面のアドレスの番号）を返す。
  * 指定の無い必須欄（レアリティ・レイアウト・プロモ種別）は選択肢の先頭を選ぶ（正本は「選択肢から任意の1つ（全件で同じもの）」）。
@@ -92,6 +104,9 @@ export async function カードを登録する(page: Page, v: カード入力, w
   await t("textEn", v.ルールテキスト英);
   await t("cmc", v.点数で見たマナ);
   await t("manaCost", v.マナ・コスト);
+  await t("power", v.パワー);
+  await t("toughness", v.タフネス);
+  await t("loyalty", v.忠誠度);
   for (const c of v.カラー ?? []) await checkByLabel(page, "admin_card_colors_", c, `${what}: カラー`);
   for (const c of v.固有色 ?? []) await checkByLabel(page, "admin_card_colorIdentities_", c, `${what}: 固有色`);
   if (v.色順) await form.locator("#admin_card_colorSequence").selectOption({ label: v.色順 });
@@ -121,8 +136,13 @@ export async function カードを登録する(page: Page, v: カード入力, w
         if (want) await sel(f).selectOption({ label: want });
         else await sel(f).selectOption((await firstOption(sel(f), `${what}: 詳細情報の${label}`, 除く ?? [])).value);
       }
-      if (d.イラストレーター) await sel("illustrator").selectOption({ label: d.イラストレーター });
+      if (d.イラストレーター) await 表示名で選ぶ(sel("illustrator"), d.イラストレーター, `${what}: 詳細情報のイラストレーター`);
       if (d.カード番号 !== undefined) await det.locator('input[name$="[cardNo]"]').fill(d.カード番号);
+      const 文 = (f: string, 値?: string) => 値 === undefined ? Promise.resolve() : det.locator(`[name$="[${f}]"]:not(select)`).first().fill(値);
+      await 文("textJp", d.ルールテキスト日);
+      await 文("flavorJp", d.フレーバー日);
+      await 文("power", d.パワー);
+      await 文("toughness", d.タフネス);
       await sel("foilFlg").selectOption({ label: d.Foil ?? "なし" });
       await sel("frameFlg").selectOption({ label: d.フレーム ?? "通常" });
     }
@@ -358,7 +378,7 @@ export class CardSearchPage {
 // ---------------------------------------------------------------------------
 
 /** MTGマスターデータ管理で選べる種別の表示名 */
-export type マスター種別 = "カードタイプ" | "サブタイプ" | "特殊タイプ" | "イラストレーター" | "プロモーション" | "レアリティ" | "カードレイアウト" | "特殊サジェスト";
+export type マスター種別 = "カードタイプ" | "サブタイプ" | "特殊タイプ" | "イラストレーター" | "プロモーション" | "レアリティ" | "カードレイアウト" | "特殊サジェスト" | "カードセットブロック";
 
 async function openMaster(page: Page, 種別: マスター種別): Promise<void> {
   await page.goto(adminUrl("/data/mtg_master_data"));
