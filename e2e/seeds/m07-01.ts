@@ -7,6 +7,7 @@
  */
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
+import { 買取を写して合計件数にする } from "../db/m07_01_max";
 import { 売却を設定する, 注文者名の範囲外を削除する } from "./m07-common";
 import { Account } from "../lib/session";
 import { 試験管理者を用意する, 会員を作る, 申込みを行う, 買取状況を設定する, 本人確認を設定する, 注文者名の残りを削除する, 試験会員 } from "./m07-common";
@@ -131,3 +132,13 @@ function 削除用(seedId: string, 姓: string, 回数: number, 控え: [number,
 }
 削除用("S-M07-01-DELETE-PAGE-049", "削除保持", 21, [[1, "〔買取番号-M0701-049A〕"], [11, "〔買取番号-M0701-049B〕"], [21, "〔買取番号-M0701-049C〕"]]);
 削除用("S-M07-01-DELETE-LAST-050", "削除最終", 11, [[1, "〔買取番号-M0701-050A〕"], [11, "〔買取番号-M0701-050B〕"]]);
+
+// ---- 029: 注文者名に「上限試験」を含む12001件（画面で1件作り、DBで写して足す） ----
+export const 上限試験の姓 = (): string => rc("上限試験");
+export const 上限試験の件数 = 12001;
+defineSeed("S-M07-01-MAX-PAGING-029", { needs: ["S-M07-01-ADM"] }, async ({ browser, seed }) => {
+  const m = await 会員を作る(browser, 上限試験の姓(), "max029");
+  const [n] = await 申込みを行う(browser, m, 1);
+  const r = 買取を写して合計件数にする(n, 上限試験の姓(), 上限試験の件数);
+  reportSeedIssue(seed.シードID, `シード作成時の問題（読み替え）: 注文者名の語に実行の印を付けた（「${上限試験の姓()}」）ので、シード表の始めの手順（「上限試験」を含む既存の買取情報の削除）は行わない。買取は、会員登録とネット買取の申込で1件（買取番号 ${n}）画面から作り、同じ内容の買取をDBで足して ${r.後} 件にした（買取番号は画面が振る番号で、正本の 7700001〜7712001 ではない）`);
+});
