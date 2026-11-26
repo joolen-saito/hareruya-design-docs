@@ -4,9 +4,9 @@
  */
 import { test, Page } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
-import { loginAdmin } from "../../lib/session";
+import { loginAdmin, withAdminSession } from "../../lib/session";
 import { CardSearchPage } from "../../pages/admin/m14_card";
-import { FG002語, M1403FG_ADMIN } from "../../seeds/m14-03";
+import { FG002語, FG007語, M1403FG_ADMIN } from "../../seeds/m14-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -42,5 +42,42 @@ caseTest("IT-M14-03-002", async ({ page, notes, step, expected }) => {
   await step(5, async () => { await l.キーワードで検索する(FG002語()); 表示 = await l.表示中のカードID(); });
   await expected(async () => {
     expect.soft(表示, `ID ${id} のカードが検索結果に表示されている`).toContain(id);
+  });
+});
+
+caseTest("IT-M14-03-007", async ({ page, browser, notes, step, expected }) => {
+  await loginAdmin(page, M1403FG_ADMIN);
+  const l = new CardSearchPage(page);
+  const A = notes.get("〔カードID-M1403-007A〕");
+  const B = notes.get("〔カードID-M1403-007B〕");
+  let 表示A: string[] = [];
+  let 受 = async () => {};
+  let 状態 = 0;
+  await step(1, async () => { await l.open(); await l.キーワードで検索する(FG007語()); 表示A = await l.表示中のカードID(); });
+  await step(2, async () => {
+    // ブラウザB（別のブラウザ。同じ管理者でログイン）で、同じ語で検索して A を削除する
+    await withAdminSession(browser, M1403FG_ADMIN, async (pageB) => {
+      pageB.setDefaultTimeout(60_000);
+      const lb = new CardSearchPage(pageB);
+      await lb.open();
+      await lb.キーワードで検索する(FG007語());
+      await lb.三点リーダーを押す(A);
+      await lb.削除を押す(A);
+      await lb.確認ポップアップで実行する();
+      await lb.キーワードで検索する(FG007語());
+      expect(await lb.表示中のカードID(), `ブラウザBで削除したカードID ${A} が、ブラウザBの検索結果から消えている`).not.toContain(A);
+    });
+  });
+  await step(3, async () => { await l.カードを選択する([A]); });
+  await step(4, async () => { 受 = (await 一括削除を押す(page)).受け入れる; });
+  await step(5, async () => {
+    const 応答 = page.waitForResponse((r) => r.request().isNavigationRequest() && r.request().method() !== "GET", { timeout: 60_000 });
+    await 受();
+    状態 = (await 応答).status();
+    note(`一括削除の送信に対する応答のHTTPステータス: ${状態}`);
+  });
+  await expected(async () => {
+    expect.soft(表示A, `ブラウザAの最初の検索結果に、カードID ${A}・${B} の2件が表示されていた`).toEqual(expect.arrayContaining([A, B]));
+    expect.soft(状態, "ブラウザAの一括削除の応答のHTTPステータス").toBe(404);
   });
 });
