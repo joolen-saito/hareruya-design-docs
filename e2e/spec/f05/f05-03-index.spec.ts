@@ -10,6 +10,7 @@ import { Locator, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest } from "../../lib/case";
 import { NetBuyCartPage } from "../../pages/front/f05_04_net_detail";
+import { PurchaseTopPage } from "../../pages/front/f05_01_purchase_top";
 import { ネット買取の検索結果, 一覧の行 } from "../../pages/front/f05_purchase_results";
 import { F0503ページングの商品名, F0503作った, F0503販促バナーの文, f0503商品 } from "../../seeds/f05-03-index";
 import "../../seeds/f05-03"; // ENV・MASTER
@@ -594,5 +595,36 @@ caseTest("IT-F05-03-065", async ({ page, step, expected }) => {
     expect.soft(await r.行.count(), "商品一覧（行）が表示されない").toBe(0);
     expect.soft(((await page.locator("body").textContent()) ?? ""), `商品「F0503-CB065-BASE」が表示されない`).not.toContain(印("F0503-CB065-BASE"));
     expect.soft(((await page.locator("body").textContent()) ?? ""), "説明文「F0503-CB065-DESC-A」が表示されない").not.toContain("F0503-CB065-DESC-A");
+  });
+});
+
+// 038: 買取TOPの新着欄の商品の「同名商品検索」で、同じカードの商品の一覧へ移る
+caseTest("IT-F05-03-038", async ({ page, notes, step, expected }) => {
+  const top = new PurchaseTopPage(page);
+  const r = new ネット買取の検索結果(page);
+  const 新着 = page.locator("#ec-tagged-products-block-852");
+  const 商品ID = f0503商品("TOP-CARD-038").商品ID;
+  let 開いた先 = ""; let 行: 一覧の行[] = []; let 新着に出た = false;
+  note(印の注記);
+  await step(1, async () => {
+    expect(await top.開く(), "ネット買取トップページの応答").toBeLessThan(400);
+    新着に出た = await top.区画の描画を待つ(新着);
+  });
+  await step(2, async () => {
+    const カード = top.商品のカード(新着, 商品ID);
+    await expect(カード, "新着欄の TOP-CARD-038 のカード").toBeVisible({ timeout: 30_000 });
+    await Promise.all([
+      page.waitForURL((u) => u.searchParams.has("cardId"), { waitUntil: "load", timeout: 60_000 }),
+      カード.locator('a[href*="cardId="]').first().click({ noWaitAfter: true }),
+    ]);
+    await r.結果を待つ();
+    開いた先 = page.url();
+    行 = await 読む(r, "同名商品検索で開いた一覧");
+  });
+  await expected(async () => {
+    expect.soft(新着に出た, "買取TOPの新着欄に商品が表示される").toBe(true);
+    expect.soft(new URL(開いた先).searchParams.get("cardId"), "移った先の検索条件のカードID").toBe(notes.get("〔カードレコードID-F0503-038〕"));
+    expect.soft(名(行), "ネット買取商品一覧に TOP-CARD-038-A が出る").toContain(印("TOP-CARD-038-A"));
+    expect.soft(名(行), "ネット買取商品一覧に TOP-CARD-038-B が出る").toContain(印("TOP-CARD-038-B"));
   });
 });
