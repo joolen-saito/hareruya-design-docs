@@ -54,3 +54,17 @@ export function 申込履歴を足す(申込ID: string, 印: string): void {
     最大行数: 1,
   });
 }
+
+/** 実行の印つきの会員のプレイヤーを削除済みにする（画面にはプレイヤーだけを削除する操作が無い。DB への書き込み） */
+export function プレイヤーを削除済みにする(プレイヤーID: string, 印: string): void {
+  const n = writeTestData({
+    理由: `実行の印つきのプレイヤー ${プレイヤーID} を削除済みにする（画面にはプレイヤーだけを削除する操作が無い。会員は削除しない）`,
+    sql: "update dtb_player set deleted_at = now() where id = $1::int",
+    params: [プレイヤーID],
+    対象の確かめ: "select p.id, p.last_name_jp, p.first_name_jp from dtb_player p where p.id = $1::int",
+    確かめのparams: [プレイヤーID],
+    印,
+    最大行数: 1,
+  });
+  if (n !== 1) throw new Error(`プレイヤー ${プレイヤーID} を削除済みにできない（${n} 行）`);
+}

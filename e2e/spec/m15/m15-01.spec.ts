@@ -19,7 +19,7 @@ import { BASE_URL } from "../../config/env";
 import { hideDebugToolbar } from "../../lib/session";
 import { available as DB使える } from "../../lib/db";
 import {
-  M1501_ADMIN_A, M1501_ADMIN_B, マスタ名, ページ試験の語, 青空の語, 店舗の語020, 更新者の語021, 稲穂確認のカード名日, タグ検索の語, 一括後の型, 一括の前後098, 組合せの選手前, 組合せの選手後,
+  M1501_ADMIN_A, M1501_ADMIN_B, 上限件数, 上限試験の語, マスタ名, ページ試験の語, 青空の語, 店舗の語020, 更新者の語021, 稲穂確認のカード名日, タグ検索の語, 一括後の型, 一括の前後098, 組合せの選手前, 組合せの選手後,
 } from "../../seeds/m15-01";
 import { デッキの文字項目, デッキの保存内容を読む, メインボードのカード, 最終更新者の名前, 店舗の表示順 } from "../../db/m15_deck";
 
@@ -1177,3 +1177,26 @@ caseTest("IT-M15-01-100", 組合せの一括編集("100", { プレイヤー: tru
 caseTest("IT-M15-01-101", 組合せの一括編集("101", { アーキタイプ: true }, { 公開状態: "非公開", アーキタイプあり: true, 店頭に載る: false }));
 caseTest("IT-M15-01-102", 組合せの一括編集("102", { 公開: true }, { 公開状態: "公開", アーキタイプあり: false, 店頭に載る: false }));
 caseTest("IT-M15-01-103", 組合せの一括編集("103", { 公開: true, アーキタイプ: true }, { 公開状態: "公開", アーキタイプあり: true, 店頭に載る: true }));
+
+// 039: 12001件の検索結果を12000件表示にして、1ページ目に12000件が表示される
+caseTest("IT-M15-01-039", async ({ page, step, expected }) => {
+  await login(page, M1501_ADMIN_A);
+  const l = new デッキ一覧(page);
+  await l.開く();
+  let 件数 = -1; let 行 = -1; let 選択 = "";
+  await step(1, async () => { await l.日付クリア.click(); });
+  await step(2, async () => { await l.f("deck_name").fill(上限試験の語()); await l.検索する(); });
+  await step(3, async () => {
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 300_000 }), l.件数選択.selectOption({ label: "12000件" })]);
+    await l.結果を待つ();
+    件数 = await l.件数();
+    選択 = (await l.件数選択.locator("option:checked").innerText()).trim();
+    行 = (await l.表示されたID()).length;
+    note(`デッキ名の語は、正本の「上限試験」に実行の印を付けた値（${上限試験の語()}）`);
+  });
+  await expected(async () => {
+    expect.soft(選択, "選んだ表示件数").toBe("12000件");
+    expect.soft(件数, "該当件数").toBe(上限件数);
+    expect.soft(行, "1ページ目に表示されたデッキ情報の数").toBe(12_000);
+  });
+});

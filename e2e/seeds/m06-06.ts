@@ -22,6 +22,8 @@ import { 買取を整える } from "../db/m06_04_prep";
 import { 会員を設定する, 実在庫と履歴を足す, 買取明細を足す, 受注ID, 商品規格を整える, 査定IDを一意にする } from "../db/m06_05";
 import { 在庫数量を設定する } from "../db/m06_06";
 import { 一件ずつ申込む } from "./m06-01";
+import { 規格を削除する } from "../pages/admin/f03_02_seed_ops";
+import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
 import { 本会員を作る } from "./f06-member";
 
 export const M0606_ADMIN: Account = { loginId: "m0606_admin", password: "Passw0rd!M0606" };
@@ -59,6 +61,10 @@ export type 買取の指定 = {
   /** 申込者の姓の元（実行の印を付ける） */
   姓: string;
   履歴: 履歴[];
+  /** 買取日時（省略は 2026-08-01 10:00:00） */
+  買取日時?: string;
+  /** 実在庫履歴の作成日時（省略は 2026-08-02 11:30:00） */
+  履歴の作成日時?: string;
 };
 
 export type 作った買取 = { 査定ID: string; 会員ID: string; コード: string[] };
@@ -81,11 +87,11 @@ export async function 買取を作る(browser: Browser, no: string, p: 買取の
   for (const h of p.履歴) 商品規格を整える(rc(h.コード), { 基準価格: h.基準価格 ?? 3000, 販売価格: h.基準価格 ?? 3000 });
   const 会員ID = await 本会員を作る(browser, { 姓: `M0606${no}試験`, 名: "会員", セイ: "シケン", メイ: "カイイン", 前半: `m0606-${no}`, パスワード: "Passw0rd!M0606K" });
   const 査定ID = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc(p.姓), rc(`M0606-${no}名`), "カイトリシケン", "イチロウ")); // 日時を動かす前に、ほかの買取と重ならない査定IDにする
-  買取を整える(受注ID(査定ID), RUN_MARK, { 状態: "買取成立", 成立日: 買取日時, 合計金額: null, キャンセル日: null });
+  買取を整える(受注ID(査定ID), RUN_MARK, { 状態: "買取成立", 成立日: p.買取日時 ?? 買取日時, 合計金額: null, キャンセル日: null });
   会員を設定する(査定ID, 会員ID);
   for (const h of p.履歴) {
     買取明細を足す(査定ID, rc(h.コード), h.数量, h.単価);
-    実在庫と履歴を足す(査定ID, rc(h.コード), { 数量: h.数量, 小計: h.数量 * h.単価, 変更前: h.変更前, 変更後: h.変更後, 作業者: 管理者名, 作成日時: 履歴の作成日時 });
+    実在庫と履歴を足す(査定ID, rc(h.コード), { 数量: h.数量, 小計: h.数量 * h.単価, 変更前: h.変更前, 変更後: h.変更後, 作業者: 管理者名, 作成日時: p.履歴の作成日時 ?? 履歴の作成日時 });
   }
   return { 査定ID, 会員ID, コード: p.履歴.map((h) => rc(h.コード)) };
 }
@@ -146,4 +152,48 @@ defineSeed("S-M06-06-HIST-018", NEEDS, async ({ browser, notes, seed }) => {
   }, issue);
   notes.setExtra("〔査定ID-M0606-018〕", r.査定ID);
   for (const m of [...共通の注記, "商品に設定する買取価格は、商品1が1500・商品2が1000（サプライ品の登録で設定した）"]) issue(m);
+});
+
+// 010: 買取日時の範囲検索で3件の並び。共有の環境の他の買取が混ざらないよう、範囲の日付は実行ごとに変える（遠い将来の3日間）
+/** 実行ごとの3日間（YYYY-MM-DD の3つ）。2100年から、実行の印で決まる日数だけ進めた日 */
+export function 範囲の日付(): [string, string, string] {
+  const off = parseInt(RUN_MARK.slice(-6), 36) % 20000;
+  const d = (k: number) => new Date(Date.UTC(2100, 0, 1 + off + k)).toISOString().slice(0, 10);
+  return [d(0), d(1), d(2)];
+}
+defineSeed("S-M06-06-HIST-010", NEEDS, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const [d1, d2, d3] = 範囲の日付();
+  const 指定 = [
+    { 記号: "PX", 買取日時: `${d3} 09:00:00`, 作成: `${d3} 09:30:00` },
+    { 記号: "PY", 買取日時: `${d1} 10:00:00`, 作成: `${d2} 12:00:00` },
+    { 記号: "PZ", 買取日時: `${d1} 10:00:00`, 作成: `${d2} 08:00:00` },
+  ];
+  for (const x of 指定) {
+    const r = await 買取を作る(browser, `010${x.記号}`, {
+      姓: `M0606-010${x.記号}姓`, 買取日時: x.買取日時, 履歴の作成日時: x.作成,
+      履歴: [{ コード: `M0606-010-${x.記号}`, 商品名: `M0606-010-${x.記号}-商品`, 数量: 1, 単価: 1200, 変更前: 10, 変更後: 11 }],
+    }, issue);
+    notes.setExtra(`〔査定ID-M0606-010${x.記号}〕`, r.査定ID);
+  }
+  for (const m of [...共通の注記, `買取日時の範囲は、共有の環境の他の買取（ほかのケースの 2026-08-01 の買取など）が混ざらないよう、正本の 2026-08-01〜08-03 の代わりに実行ごとに変える遠い将来の3日間（${d1}〜${d3}）にした。3件の買取日時・作成日時の並びは正本と同じ（日付だけ置き換え）。数量・単価は正本どおり（数量1・単価1200・基準価格3000）`]) issue(m);
+});
+
+// 013: 商品の規格が削除済み。履歴を足したあと、画面で規格を削除する
+defineSeed("S-M06-06-HIST-013", NEEDS, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const r = await 買取を作る(browser, "013", {
+    姓: "M0606-013姓",
+    履歴: [{ コード: "M0606-013-P", 商品名: "M0606-013-商品", 数量: 2, 単価: 1200, 変更前: 10, 変更後: 12 }],
+  }, issue);
+  notes.setExtra("〔査定ID-M0606-013〕", r.査定ID);
+  notes.setExtra("〔会員ID-M0606-013〕", r.会員ID);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const 商品ID = await openProductEditByCode(page, r.コード[0]);
+    const 行 = (await classRowsFromProductEdit(page, 商品ID)).filter((x) => x.商品コード === r.コード[0]);
+    if (行.length !== 1) throw new Error(`${seed.シードID}: 商品コード ${r.コード[0]} の商品規格が ${行.length} 件（1件のはず）`);
+    await 規格を削除する(page, 商品ID, 行[0].商品規格ID, seed.シードID, issue);
+  });
+  for (const m of [...共通の注記, "商品の規格の削除済みは、履歴を足したあとに商品規格登録編集画面の「商品規格を削除」で作った"]) issue(m);
 });

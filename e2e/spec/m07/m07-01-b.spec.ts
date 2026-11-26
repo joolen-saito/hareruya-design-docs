@@ -6,7 +6,7 @@ import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin, adminUrl } from "../../lib/session";
 import { BuyListPage } from "../../pages/admin/m07_buy";
-import { M0701_ADMIN } from "../../seeds/m07-01";
+import { M0701_ADMIN, 上限試験の姓, 上限試験の件数 } from "../../seeds/m07-01";
 import "../../seeds/m07-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -123,5 +123,29 @@ caseTest("IT-M07-01-050", async ({ page, notes, step, expected }) => {
     await expect.soft(l.行の(A), "削除した買取の行").toHaveCount(0);
     expect.soft(現在のページ(page), "表示しているページ（1ページ目へ戻る）").toBe("1");
     expect.soft((await l.行()).length, "検索結果の行数（1ページ目の10件）").toBe(10);
+  });
+});
+
+// 029: 12001件を12000件表示で、1ページ目12000件・残り1件の2ページ目が存在する
+caseTest("IT-M07-01-029", async ({ page, step, expected }) => {
+  await loginAdmin(page, M0701_ADMIN);
+  const l = new BuyListPage(page);
+  let 総件数: number | null = -1; let 行 = -1; let 二ページ目あり = false;
+  await step(1, async () => { await l.open(); });
+  await step(2, async () => {
+    await l.注文者名を入れる(上限試験の姓());
+    await l.検索する();
+    note(`注文者名は、正本の「上限試験」に実行の印を付けた値（${上限試験の姓()}）`);
+  });
+  await step(3, async () => {
+    await l.件数を選ぶ(12000);
+    総件数 = await l.該当件数();
+    行 = (await l.行()).length;
+    二ページ目あり = (await page.locator("ul.pagination").getByText("2", { exact: true }).count()) > 0;
+  });
+  await expected(async () => {
+    expect.soft(総件数, "該当件数").toBe(上限試験の件数);
+    expect.soft(行, "1ページ目に表示された買取の数").toBe(12_000);
+    expect.soft(二ページ目あり, "残り1件を表示する2ページ目のページ送りが表示される").toBe(true);
   });
 });

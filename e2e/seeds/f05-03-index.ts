@@ -33,6 +33,7 @@ import { expectSaved } from "../pages/admin/common";
 import { 商品名を含む商品の数 } from "../pages/admin/f05_02_setup";
 import { 索引用カード, 索引用カードを登録する, 索引用商品, 索引用の商品を作る, 作った索引用商品, 買取価格を入れ直す, リリース日つきのカードセットを作る } from "../pages/admin/f05_index_products";
 import { TagPage } from "../pages/admin/m03_13_tag";
+import { allTagRows } from "../pages/admin/m03_28_seed_ops";
 import { readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
 import { defineSeed } from "./current_seed";
 import { 索引のまとめ, まとめの結果 } from "./f05_index_batch";
@@ -201,6 +202,32 @@ defineIndexSeed("S-F05-03-FILTER-017", async (c) => {
 defineIndexSeed("S-F05-03-SORT-019", async (c) => {
   const cat = await 色のカテゴリ(c, "S-F05-03-SORT-019", "F0503色順カテゴリ-019", [["SORT-COLOR-W-019", "白"], ["SORT-COLOR-U-019", "青"], ["SORT-COLOR-R-019", "赤"]]);
   return { 控え: [["〔カテゴリレコードID-F0503-019〕", cat]], 目印: 目印(カテゴリの一覧(cat), "SORT-COLOR-W-019") };
+});
+
+// ---- 038（買取TOPの新着欄の同名商品検索） ----
+/** 買取TOPの新着欄が参照する決まった番号のタグ（アプリの定数） */
+const 買取TOPの新着タグID = "852";
+defineIndexSeed("S-F05-03-INCOMING-038", async (c) => {
+  const what = "S-F05-03-INCOMING-038";
+  const セットID = await withAdminSession(c.browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    // 買取TOP用新着タグは、アプリが決まった番号（852）で参照する。初期データにあるものを使う（共有のタグは書き換えない・作らない）
+    const rows = await allTagRows(page);
+    if (!rows.some((r) => r.ID === 買取TOPの新着タグID)) {
+      throw new Error(`${what}: 買取TOP用新着タグ（タグID ${買取TOPの新着タグID}）が管理画面のタグ一覧に無い（タグの番号は画面で決められず、DBで足す共有のマスタなので足していない）`);
+    }
+    return リリース日つきのカードセットを作る(page, { 名: rc("F0503発売日カードセット-038"), 英名: `F0503 Release Set ${RUN_MARK}`, 略称: `R38${RUN_MARK}`.slice(0, 12), リリース日: "2099-03-08" }, what, c.issue);
+  });
+  const cards = await カードを作る(c, what, [{ 名: "TOP-CARDNAME-038", 詳細: [{ カードセットID: セットID }] }]);
+  const カード = cards.get("TOP-CARDNAME-038")!;
+  const 共通 = { 買取: 600, カード: { 名: カード.名, 詳細ID: カード.詳細IDs[0] } };
+  await 商品を作る(c, what, [
+    { コード: "TOP-CARD-038", ...共通, タグID: [買取TOPの新着タグID] },
+    { コード: "TOP-CARD-038-A", ...共通 },
+    { コード: "TOP-CARD-038-B", ...共通 },
+  ]);
+  c.issue(`${what}: 買取TOP用新着タグは、初期データにあるタグID ${買取TOPの新着タグID} をそのまま使った（TOP-CARD-038 に付けた）。カードセット「F0503発売日カードセット-038」のリリース日は 2099-03-08`);
+  return { 控え: [["〔カードレコードID-F0503-038〕", カード.カードID]], 目印: 目印(キーワードの一覧("TOP-CARD-038"), "TOP-CARD-038") };
 });
 
 // ---- 018（発売日順） ----

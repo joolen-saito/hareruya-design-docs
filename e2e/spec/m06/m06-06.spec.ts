@@ -15,7 +15,7 @@ import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { 買取明細の件数, 在庫数量, 実在庫履歴の件数 } from "../../db/m06_06";
 import { HistoryPage } from "../../pages/admin/m06_05_history";
-import { M0606_ADMIN } from "../../seeds/m06-06";
+import { M0606_ADMIN, 範囲の日付 } from "../../seeds/m06-06";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -213,5 +213,42 @@ caseTest("IT-M06-06-018", async ({ page, notes, step, expected }) => {
     expect.soft(csv[c2], "M0606-018-P2 の買取価格（検索結果一覧と同じ）").toBe(一覧[c2]);
     expect.soft([2400, 1500], "M0606-018-P1 の買取価格（CSV）は、小計（2,400円）・商品に設定した買取価格（1,500円）ではない").not.toContain(csv[c1]);
     expect.soft([3200, 1000], "M0606-018-P2 の買取価格（CSV）は、小計（3,200円）・商品に設定した買取価格（1,000円）ではない").not.toContain(csv[c2]);
+  });
+});
+
+// 010: 買取日時の範囲だけの検索で、CSVのデータ行が買取日時の新しい順・同じ買取日時は実在庫履歴の作成日時の新しい順
+caseTest("IT-M06-06-010", async ({ page, step, expected }) => {
+  await loginAdmin(page, M0606_ADMIN);
+  const h = new HistoryPage(page);
+  const [d1, , d3] = 範囲の日付();
+  let records: CSV = null;
+  await step(1, async () => { await h.open(); });
+  await step(2, async () => {
+    await h.買取日時を入れる(`${d1} 00:00`, `${d3} 23:59`);
+    await h.検索する();
+    note(`買取日時の範囲は、正本の 2026/08/01〜08/03 の代わりに、実行ごとに変える遠い将来の3日間（${d1}〜${d3}）を入れた（共有の環境の他の買取が混ざらないため）。To は ${d3} の終わり（23:59）まで`);
+  });
+  await step(3, async () => { records = await h.CSVを取る("検索結果全件取得"); });
+  await step(4, async () => { expect(records, "ダウンロードされたCSV").not.toBeNull(); });
+  await expected(async () => {
+    const got = (records ?? []).map((r) => r["商品コード"]);
+    expect.soft(got, "CSVのデータ行の商品コード（上から順に PX・PY・PZ）").toEqual([rc("M0606-010-PX"), rc("M0606-010-PY"), rc("M0606-010-PZ")]);
+  });
+});
+
+// 013: 商品の規格が削除済みでも履歴は残り、CSVに会員IDの行が出る
+caseTest("IT-M06-06-013", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0606_ADMIN);
+  const h = new HistoryPage(page);
+  const id = notes.get("〔査定ID-M0606-013〕");
+  const 会員 = notes.get("〔会員ID-M0606-013〕");
+  let records: CSV = null;
+  await step(1, async () => { await h.open(); });
+  await step(2, async () => { await 査定IDで検索する(h, id); });
+  await step(3, async () => { records = await h.CSVを取る("検索結果全件取得"); });
+  await step(4, async () => { expect(records, "ダウンロードされたCSV").not.toBeNull(); });
+  await expected(async () => {
+    expect.soft((records ?? []).length, "CSVのデータ行の数").toBe(1);
+    expect.soft((records ?? []).map((r) => Object.values(r)[1]), "CSVの会員ID（左から2番目）").toContain(会員);
   });
 });

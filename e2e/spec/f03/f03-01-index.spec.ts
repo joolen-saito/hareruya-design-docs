@@ -12,9 +12,10 @@ import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { FrontProductList, 店舗の入口 } from "../../pages/front/f03_01_product_list";
+import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import { FrontDetailSearch } from "../../pages/front/f03_03_detail_search";
-import "../../seeds/f03-01";
-import { F0301の商品ID } from "../../seeds/f03-01-index";
+import { 会員のパスワード } from "../../seeds/f03-01";
+import { F0301の商品ID, F0301の前の準備 } from "../../seeds/f03-01-index";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 並べる = (ids: string[]) => [...ids].sort();
@@ -303,5 +304,94 @@ caseTest("IT-F03-01-049", async ({ page, notes, step, expected }) => {
     expect.soft(グループ.length, "商品グループは合計4組").toBe(4);
     expect.soft(グループ.filter((g) => g.startsWith(`${p1}:`)).length, "F0301-049-P1 は、同じ組の2規格が1つにまとまり、言語だけ・高額商品コードだけが違う規格が別の組で、合計3組").toBe(3);
     expect.soft(グループ.filter((g) => g.startsWith(`${p2}:`)).length, "商品IDだけが違う F0301-049-P2 は別の1組").toBe(1);
+  });
+});
+
+/** 商品IDのカードの「週間販売数」の文（無ければ ""）と、画像の上のセールの表示 */
+async function 週間販売数の文(list: FrontProductList, 商品ID: string): Promise<string> {
+  const c = list.カード(商品ID);
+  await expect(c, `商品ID ${商品ID} のカード`).toBeVisible({ timeout: 30_000 });
+  const l = c.locator(".p-hareruya-product-card__sales");
+  return (await l.count()) ? ((await l.first().innerText()) ?? "").replace(/\s+/g, " ").trim() : "";
+}
+const 売数 = (文: string) => (/(\d[\d,]*)/.exec(文)?.[1] ?? "").replace(/,/g, "");
+
+caseTest("IT-F03-01-032", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  let 売 = { 文: "", セール: false };
+  let 無 = { 文: "", セール: false };
+  await step(1, async () => {
+    expect(await list.openCategory(店舗の入口.本店, notes.get("〔カテゴリレコードID-F0301-032〕")), "表示属性確認カテゴリの商品一覧の応答").toBeLessThan(400);
+    note("週間販売数は画面で注文日時を指定できないため、シードが集計の値（VIEW-SALE-032=3）を直接書いた（試験開始日時の3日前の注文の行は作っていない）");
+  });
+  await step(2, async () => {
+    const 読む = async (code: string) => ({ 文: await 週間販売数の文(list, notes.get(`〔商品レコードID-F0301-${code}〕`)), セール: (await list.カードを読む()).find((c) => c.商品ID === notes.get(`〔商品レコードID-F0301-${code}〕`))?.セール ?? false });
+    売 = await 読む("032A");
+    無 = await 読む("032B");
+  });
+  await expected(async () => {
+    expect.soft(売.セール, "VIEW-SALE-032 にセール対象の表示（Sale）が出る").toBe(true);
+    expect.soft(売数(売.文), `VIEW-SALE-032 の週間販売数（表示「${売.文}」）`).toBe("3");
+    expect.soft(無.文, "VIEW-NOORDER-032 には週間販売数が表示されない").toBe("");
+  });
+});
+
+function 週間販売数のケース(n: "082" | "083", code: string, 期待: string) {
+  return async ({ page, notes, step, expected }: CaseCtx) => {
+    const list = new FrontProductList(page);
+    let 文 = "";
+    await step(1, async () => {
+      expect(await list.openCategory(店舗の入口.本店, notes.get(`〔カテゴリレコードID-F0301-${n}〕`)), "週間販売数カテゴリの商品一覧の応答").toBeLessThan(400);
+      note("週間販売数は画面で注文日時を指定できないため、シードが集計の値を直接書いた（注文の行は作っていない。集計が期間で足し分ける仕組みそのものは確かめられない）");
+    });
+    await step(2, async () => { 文 = await 週間販売数の文(list, notes.get(`〔商品レコードID-F0301-${n}〕`)); });
+    await expected(async () => {
+      expect.soft(売数(文), `${code} の週間販売数（表示「${文}」）`).toBe(期待);
+    });
+  };
+}
+caseTest("IT-F03-01-082", 週間販売数のケース("082", "F0301-082-A", "3"));
+caseTest("IT-F03-01-083", 週間販売数のケース("083", "F0301-083-A", "3"));
+
+caseTest("IT-F03-01-006", async ({ page, step, expected }) => {
+  const list = new FrontProductList(page);
+  const 前 = F0301の前の準備("S-F03-01-HTML-006");
+  let 帯文 = 0;
+  let 上 = { バナー: null as number | null, 一覧: null as number | null };
+  await step(1, async () => {
+    const st = await list.open(店舗の入口.本店, `/products/search?cardset=${前.カードセットID}`);
+    expect(st, "カードセットを指定した商品一覧の応答").toBeLessThan(400);
+    await list.結果を待つ();
+    note(`カードセットを検索条件に指定する操作は、商品一覧のアドレスにカードセットのIDを付けて開いた（カードセットID ${前.カードセットID}）`);
+  });
+  await step(2, async () => {
+    const b = page.getByText(前.表示, { exact: false });
+    帯文 = await b.count();
+    上 = { バナー: 帯文 ? await list.上端の位置(b.first()) : null, 一覧: await list.上端の位置(list.結果領域) };
+  });
+  await expected(async () => {
+    expect.soft(帯文, "カードセットの表示用HTML（SET-BANNER）が商品一覧の画面に表示されている数").toBeGreaterThan(0);
+    expect.soft(上.バナー !== null && 上.一覧 !== null && 上.バナー < 上.一覧, `SET-BANNER が商品一覧より上にある（バナーの上端 ${上.バナー}・商品一覧の上端 ${上.一覧}）`).toBe(true);
+  });
+});
+
+caseTest("IT-F03-01-023", async ({ page, notes, step, expected }) => {
+  const list = new FrontProductList(page);
+  const 語 = rc("F0301-NORMAL-023");
+  const メール = `${rc("f0301_023")}@example.test`;
+  const ids = { u: notes.get("〔商品レコードID-F0301-023〕"), k: F0301の商品ID("S-F03-01-UNISEARCH-NORMAL-023", "UNKNOWN-001-023") };
+  let 一覧: Awaited<ReturnType<FrontProductList["カードを読む"]>> = [];
+  await step(1, async () => { await new FrontFavorite(page).login(メール, 会員のパスワード); });
+  await step(2, async () => { expect(await list.openKeyword(店舗の入口.本店, 語), "商品名での検索結果の応答").toBeLessThan(400); });
+  await step(3, async () => { 一覧 = await list.カードを読む(); });
+  await expected(async () => {
+    const u = 一覧.find((c) => c.商品ID === ids.u);
+    expect.soft(u !== undefined, "U-001-023 が商品一覧に表示される").toBe(true);
+    expect.soft(u?.行.some((r) => r.価格 === 1200), `販売価格1200円が表示される（表示された価格: ${u?.行.map((r) => r.価格).join("・")}）`).toBe(true);
+    expect.soft(u?.行.some((r) => r.在庫 === 4), `在庫4が表示される（表示された在庫: ${u?.行.map((r) => r.在庫).join("・")}）`).toBe(true);
+    expect.soft(u?.行.some((r) => !/^(NM|ニアミント)/.test(r.状態) && r.状態 !== ""), `NM以外の状態が表示される（表示された状態: ${u?.行.map((r) => r.状態).join("・")}）`).toBe(true);
+    expect.soft(u?.お気に入り済み, "お気に入りの状態（登録済み）").toBe(true);
+    expect.soft(u?.通知ボタン.some((b) => b.依頼済み), "入荷通知の状態（依頼済み）").toBe(true);
+    expect.soft(一覧.some((c) => c.商品ID === ids.k), "ECCUBEで引き当てられない UNKNOWN-001-023 は表示されない").toBe(false);
   });
 });

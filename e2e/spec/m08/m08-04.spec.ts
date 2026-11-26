@@ -17,7 +17,9 @@ import { 配送先編集の値, 住所リンクを押す } from "../../pages/adm
 import { ChangePage, 会員としてログインする } from "../../pages/front/f06_18_change";
 import { MypagePage } from "../../pages/front/f06_05_mypage";
 import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
-import { M0804_ADMIN, M0804_QH_ADMIN, M0804_RH_ADMIN, 振られた買取IDを引く, QH会員のパスワード, QH会員のメール, 更新後メール004, 重複先メール018, 重複前メール018, 長いメール010, 長いメール062 } from "../../seeds/m08-04";
+import { EntryEditPage } from "../../pages/admin/m13_10_entry_edit";
+import { M1310_ADMIN_A } from "../../seeds/m13-10";
+import { 会員の氏名092, M0804_ADMIN, M0804_QH_ADMIN, M0804_RH_ADMIN, 振られた買取IDを引く, QH会員のパスワード, QH会員のメール, 更新後メール004, 重複先メール018, 重複前メール018, 長いメール010, 長いメール062 } from "../../seeds/m08-04";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -1035,3 +1037,36 @@ function 買取101(k: "047" | "048") {
 }
 caseTest("IT-M08-04-047", 買取101("047"));
 caseTest("IT-M08-04-048", 買取101("048"));
+
+// 092: イベント申込のプレイヤー検索に、会員の姓・名の更新が反映される
+caseTest("IT-M08-04-092", async ({ page, notes, step, expected }) => {
+  const 申込ID = notes.get("〔イベント申込ID-M0804-003〕"), 会員ID = notes.get("〔会員ID-M0804-003〕");
+  const 氏 = 会員の氏名092;
+  const 検索結果 = async (e: EntryEditPage, 語: string) => { await e.プレイヤーを検索する(語); return (await e.結果の行の中身()).map((r) => r.名前); };
+  let e!: EntryEditPage; let m!: M08CustomerEditPage;
+  let 前の結果: string[] = []; let 後の結果: string[] = []; let 保存 = "";
+  const 申込を開いて検索を押す = async () => {
+    e = new EntryEditPage(page);
+    await e.申込を開く(申込ID);
+    await e.編集画面の読み込みを待つ();
+    await e.削除ボタン.click();
+    await expect(e.検索ボタン, "1行目の削除ボタンを押したあと、検索ボタンに切り替わった").toBeVisible();
+    await e.検索ボタン.click();
+    await expect(e.ポップアップ, "プレイヤー検索ポップアップ画面").toBeVisible();
+  };
+  await step(1, async () => { await loginAdmin(page, M1310_ADMIN_A); note("管理者は正本の m0804rh3admin の代わりに、M13-10 のイベント管理者（試験店舗Aのイベントを編集できる）でログインした"); });
+  await step(2, async () => { e = new EntryEditPage(page); await e.申込を開く(申込ID); await e.編集画面の読み込みを待つ(); await e.削除ボタン.click(); await expect(e.検索ボタン, "検索ボタンに切り替わった").toBeVisible(); });
+  await step(3, async () => { await e.検索ボタン.click(); await expect(e.ポップアップ, "プレイヤー検索ポップアップ画面").toBeVisible(); 前の結果 = await 検索結果(e, 氏.前姓()); });
+  await step(4, async () => { await e.ポップアップを閉じる(); });
+  await step(5, async () => { m = new M08CustomerEditPage(page); if ((await m.open(会員ID)) !== 200) throw new Error(`会員ID ${会員ID} の会員登録/編集画面を開けない`); });
+  await step(6, async () => { await m.set("name][name01", 氏.後姓()); await m.set("name][name02", 氏.後名); await m.登録する(); });
+  await step(7, async () => { 保存 = (await m.成功メッセージ()) ?? ""; });
+  await step(8, async () => { await 申込を開いて検索を押す(); });
+  await step(9, async () => { 後の結果 = await 検索結果(e, 氏.後姓()); });
+  await expected(async () => {
+    expect.soft(前の結果.some((n) => n.startsWith(`${氏.前姓()} ${氏.前名}`)), `手順3の一覧に、更新前の姓名「${氏.前姓()} ${氏.前名}」が表示される`).toBe(true);
+    expect.soft(保存, "手順7の「保存しました」").toContain("保存しました");
+    expect.soft(後の結果.some((n) => n.startsWith(`${氏.後姓()} ${氏.後名}`)), `手順9の一覧に、更新後の姓名「${氏.後姓()} ${氏.後名}」が会員姓・会員名として表示される`).toBe(true);
+    expect.soft(後の結果.some((n) => n.startsWith(`${氏.前姓()} ${氏.前名}`)), "手順9の一覧に、更新前の姓名が表示されない").toBe(false);
+  });
+});

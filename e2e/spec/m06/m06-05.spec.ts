@@ -9,6 +9,7 @@ import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { 選択肢を広げたままにする } from "../../lib/evidence_select";
 import { HistoryPage } from "../../pages/admin/m06_05_history";
+import { MAX商品コード, 最大件数 } from "../../seeds/m06-05-max";
 import { M0605_ALL, M0605_TOKYO, prepareRestore0, 大阪店の店名, 東京店の店名 } from "../../seeds/m06-05";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -82,5 +83,30 @@ caseTest("IT-M06-05-042", async ({ page, capture, step, expected }) => {
     expect.soft(await h.結果の欄の文(), "検索結果ボックスの見出し").toContain("検索条件に該当するデータがありませんでした。");
     await expect.soft(h.結果の表の行(), "履歴一覧が表示されない").toHaveCount(0);
     await expect.soft(h.ページング(), "ページ送りが表示されない").toHaveCount(0);
+  });
+});
+
+// 029: 12,001件を12,000件表示で、1ページ目12,000件・2ページ目1件に分かれる
+caseTest("IT-M06-05-029", async ({ page, step, expected }) => {
+  await loginAdmin(page, M0605_ALL);
+  const h = new HistoryPage(page);
+  const 履歴の番号 = () => page.locator('#result_list_main table tbody tr[id^="result_list_main__item--"]').evaluateAll((trs) => trs.map((tr) => tr.id));
+  let 総件数 = -1;
+  let ids1: string[] = [];
+  let ids2: string[] = [];
+  await step(1, async () => { await h.open(); await h.商品コードを入れる(MAX商品コード()); await h.検索する(); });
+  await step(2, async () => { await h.表示件数を選ぶ("12000件"); });
+  await step(3, async () => {
+    総件数 = await h.該当件数();
+    ids1 = await 履歴の番号();
+    await h.ページへ移る(2);
+    ids2 = await 履歴の番号();
+    note("12,000件の行は、行の番号だけを読んだ。正本の「重複および欠落なく」は、2つのページの履歴の番号が重ならず、合計が検索結果の件数に等しいことで確かめた");
+  });
+  await expected(async () => {
+    expect.soft(総件数, "検索結果の件数").toBe(最大件数);
+    expect.soft(ids1.length, "1ページ目の件数").toBe(12_000);
+    expect.soft(ids2.length, "2ページ目の件数").toBe(1);
+    expect.soft(new Set([...ids1, ...ids2]).size, "2ページ分の履歴の番号の重複を除いた件数").toBe(最大件数);
   });
 });
