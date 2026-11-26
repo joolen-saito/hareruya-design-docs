@@ -9,6 +9,7 @@ import {
 } from "../pages/admin/m03_01_goods_csv";
 import { ProductSearchPage } from "../pages/admin/product_search";
 import { M0301_ADMIN } from "./m03-01";
+import { rc } from "../lib/run_marker";
 
 type ProductRow = { code: string; name: string; note: string };
 
@@ -56,14 +57,14 @@ async function createTwoGoodsProducts(ctx: SeedCtx, products: readonly [ProductR
 
 defineSeed("S-M03-01-TEXT-010", { needs: ["S-M03-01-ADM"] }, async (ctx) => {
   await createTwoGoodsProducts(ctx, [
-    { code: "M0301S-010A", name: "青空テスト商品-010", note: "〔商品ID-M0301-010A〕" },
-    { code: "M0301S-010B", name: "青空テストのみ-010", note: "〔商品ID-M0301-010B〕" },
+    { code: rc("M0301S-010A"), name: rc("青空テスト商品-010"), note: "〔商品ID-M0301-010A〕" },
+    { code: rc("M0301S-010B"), name: rc("青空テストのみ-010"), note: "〔商品ID-M0301-010B〕" },
   ], "m03-01-010-goods.csv");
 });
 
 defineSeed("S-M03-01-TEXT-012", { needs: ["S-M03-01-ADM"] }, async (ctx) => {
   await createTwoGoodsProducts(ctx, [
-    { code: "M03ALPHABETA-012", name: "コード検索商品甲012", note: "〔商品ID-M0301-012A〕" },
-    { code: "M03ALPHAONLY-012", name: "コード検索商品乙012", note: "〔商品ID-M0301-012B〕" },
+    { code: rc("M03ALPHABETA-012"), name: rc("コード検索商品甲012"), note: "〔商品ID-M0301-012A〕" },
+    { code: rc("M03ALPHAONLY-012"), name: rc("コード検索商品乙012"), note: "〔商品ID-M0301-012B〕" },
   ], "m03-01-012-goods.csv");
 });

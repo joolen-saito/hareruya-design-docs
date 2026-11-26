@@ -15,6 +15,7 @@ import {
 import { readLanguageChoicesFromClassForm } from "../pages/admin/m03_01_product_class";
 import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { ProductSearchPage } from "../pages/admin/product_search";
+import { rc } from "../lib/run_marker";
 import { M0301_ADMIN } from "./m03-01";
 
 type Language = "日本語" | "英語" | "その他言語";
@@ -129,13 +130,13 @@ defineCardGoodsSeed("S-M03-01-TEXT-011", {
 
 /** 015〜018 は同じ形。A=日本語・プロモ・Foil、B=英語・プロモ・ノーマル、C=その他言語・ノーマル・Foil */
 function flagsSeed(n: string): CardGoodsSeed {
-  const name = `区分商品-${n}`;
+  const name = rc(`区分商品-${n}`);
   return {
     idsByNameAllLanguages: name,
     goods: [
-      { code: `M0301S-${n}A`, nameJp: name, nameEn: name, language: "日本語", idNote: `〔商品ID-M0301-${n}A〕` },
-      { code: `M0301S-${n}B`, nameJp: name, nameEn: name, language: "英語", idNote: `〔商品ID-M0301-${n}B〕` },
-      { code: `M0301S-${n}C`, nameJp: name, nameEn: name, language: "その他言語", idNote: `〔商品ID-M0301-${n}C〕` },
+      { code: rc(`M0301S-${n}A`), nameJp: name, nameEn: name, language: "日本語", idNote: `〔商品ID-M0301-${n}A〕` },
+      { code: rc(`M0301S-${n}B`), nameJp: name, nameEn: name, language: "英語", idNote: `〔商品ID-M0301-${n}B〕` },
+      { code: rc(`M0301S-${n}C`), nameJp: name, nameEn: name, language: "その他言語", idNote: `〔商品ID-M0301-${n}C〕` },
     ],
     cards: [
       { nameJp: `区分カード甲${n}`, nameEn: `M0301 Flag ${n}A`, promo: true, foil: "1" },
