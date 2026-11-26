@@ -26,7 +26,9 @@
  * 作らないシード（ケースを実装しない）:
  * - DB への直接の設定がケースの確かめに要るもの: S-M13-08-DISPLAY-006（プレイヤー名の前後の空白。006 は空白を除いて表示するかを見る）、
  *   S-M13-08-FALLBACK-007（会員のカナ姓「アメミヤ-007」）、S-M13-08-DISPLAY-009（プレイヤーのDCI番号）。
- * - 共有の環境のカードのマスタに大量のカードを残すもの: S-M13-08-PAGE40-012・PAGE41-013・CBNOSIDE2P-019（41〜43件のカードを毎回登録する）。
+ * - なし。S-M13-08-PAGE40-012・PAGE41-013・CBNOSIDE2P-019 は、カード41〜43件を毎回登録して残す（依頼者の判断: 名前に実行の印を付ければ残ってよい）。
+ *   カード名は「M1308-012-M001-印」の形（デッキ表示はカード名で引くので、印を付けて他の実行と重ねない）。カードタイプは未選択のまま登録する。
+ *   控える呼び名のうち、範囲の中間（A02〜A39 など）は控えない（基盤が止めるため）。範囲の両端だけ控える。
  */
 import { Browser } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
@@ -43,6 +45,7 @@ import { カードを用意する, 大会デッキを登録する } from "../pag
 import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
+import { カードを登録する } from "../pages/admin/m14_card";
 import { registerFrontMember } from "../pages/front/member_entry";
 
 // 店舗を決まった名前の試験店舗（m13_marked_shop.ts）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（同名の別の店舗に所属した前の管理者とぶつけない）
@@ -163,9 +166,10 @@ async function 側を作る(browser: Browser, notes: Notes, v: 側, issue: (m: s
   });
 }
 
-function defineSideSeed(seedId: string, sides: 側[], 注記?: string): void {
+function defineSideSeed(seedId: string, sides: 側[], 注記?: string, 前準備?: (browser: Browser, notes: Notes, issue: (m: string) => void) => Promise<void>): void {
   defineSeed(seedId, { needs: ["S-M13-08-ADM"] }, async ({ browser, notes, seed }) => {
     const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+    if (前準備) await 前準備(browser, notes, issue);
     for (const s of sides) await 側を作る(browser, notes, s, issue);
     issue("デッキのプレイヤー検索は、検索語を空にせず会員のお名前(姓)で検索し、ID欄がそのプレイヤーIDの行を選んだ（共有の環境では空の検索の結果がページをまたぐ）");
     if (注記) issue(注記);
@@ -219,3 +223,62 @@ export const プレイヤー018 = () => 印("一頁無サイド 太郎 M1308-CB0
 defineSideSeed("S-M13-08-CBNOSIDE1P-018", [
   側("CB018", 印店名.新宿, 大会018(), "2026-12-01", プレイヤー018(), "m1308-cb018", { イベント名英: 印("M1308-CB018-EN"), メイン: "4 稲妻\n20 島", サイド: "" }),
 ]);
+
+// ---- 012・013・019: メインがページ境界のデッキ（カードを41〜43件、実行の印つきで登録して残す） ----
+
+/** 「M1308-012-M001」〜の名前を count 件、実行の印を付けて返す */
+const カード名 = (接頭: string, 種: "M" | "S", 件数: number): string[] =>
+  Array.from({ length: 件数 }, (_, i) => rc(`${接頭}-${種}${String(i + 1).padStart(3, "0")}`));
+const デッキの文 = (名前: string[]): string => 名前.map((n) => `1 ${n}`).join("\n");
+
+/** カード新規登録画面で、日本語名・英語名が同じ名前のカードを登録する（点数で見たマナ・コストは 1、カードタイプは未選択）。カードIDを順に返す */
+async function カードを登録して残す(browser: Browser, 名前: string[], issue: (m: string) => void): Promise<string[]> {
+  const ids: string[] = [];
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    for (const n of 名前) ids.push(await カードを登録する(page, { カード名日: n, カード名英: n, 点数で見たマナ: "1" }, `カード「${n}」`, issue));
+  });
+  return ids;
+}
+
+/** 名前の並びを登録し、範囲の両端だけ呼び名で控える（中間は控えない） */
+async function 両端を控える(browser: Browser, notes: Notes, issue: (m: string) => void, 名前: string[], 呼び名: (n: number) => string, 控える番号: number[]): Promise<void> {
+  const ids = await カードを登録して残す(browser, 名前, issue);
+  for (const n of 控える番号) notes.set(呼び名(n), ids[n - 1]);
+  issue(`カード ${名前.length} 件（${名前[0]} 〜 ${名前[名前.length - 1]}）を、カードのタイプを選ばずに登録した（点数で見たマナ・コスト 1）。共有の環境に残る（名前に実行の印を付けた）`);
+}
+const 二桁 = (n: number) => String(n).padStart(2, "0");
+
+// 012: メイン40枚（各1枚）・サイド1枚
+export const 大会012 = () => 印("M1308-012四十枚大会");
+export const プレイヤー012 = () => 印("四十枚 太郎-012");
+const メイン012 = () => カード名("M1308-012", "M", 40);
+const サイド012 = () => カード名("M1308-012", "S", 1);
+defineSideSeed("S-M13-08-PAGE40-012", [
+  側("012", 印店名.新宿, 大会012(), "2026-11-01", プレイヤー012(), "m1308-012", { メイン: デッキの文(メイン012()), サイド: デッキの文(サイド012()) }),
+], undefined, async (browser, notes, issue) => {
+  await 両端を控える(browser, notes, issue, メイン012(), (n) => `〔カードID-M1308-012A${二桁(n)}〕`, [1, 40]);
+  await 両端を控える(browser, notes, issue, サイド012(), () => "〔カードID-M1308-012B〕", [1]);
+});
+
+// 013: メイン41枚（各1枚）・サイド2枚
+export const 大会013 = () => 印("M1308-013四十一枚大会");
+export const プレイヤー013 = () => 印("四十一枚 花子-013");
+const メイン013 = () => カード名("M1308-013", "M", 41);
+const サイド013 = () => カード名("M1308-013", "S", 2);
+defineSideSeed("S-M13-08-PAGE41-013", [
+  側("013", 印店名.新宿, 大会013(), "2026-11-02", プレイヤー013(), "m1308-013", { メイン: デッキの文(メイン013()), サイド: デッキの文(サイド013()) }),
+], undefined, async (browser, notes, issue) => {
+  await 両端を控える(browser, notes, issue, メイン013(), (n) => `〔カードID-M1308-013A${二桁(n)}〕`, [1, 41]);
+  await 両端を控える(browser, notes, issue, サイド013(), (n) => `〔カードID-M1308-013B${二桁(n)}〕`, [1, 2]);
+});
+
+// 019: メイン41枚（各1枚）・サイド無し
+export const 大会019 = () => 印("M1308-CB019無サイド四十一枚大会");
+export const プレイヤー019 = () => 印("無サイド四十一枚 花子 M1308-CB019");
+const メイン019 = () => カード名("M1308-CB019", "M", 41);
+defineSideSeed("S-M13-08-CBNOSIDE2P-019", [
+  側("CB019", 印店名.新宿, 大会019(), "2026-12-02", プレイヤー019(), "m1308-cb019", { メイン: デッキの文(メイン019()), サイド: "" }),
+], undefined, async (browser, notes, issue) => {
+  await 両端を控える(browser, notes, issue, メイン019(), (n) => `〔カードID-M1308-CB019A${二桁(n)}〕`, [1, 41]);
+});
