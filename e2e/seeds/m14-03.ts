@@ -57,3 +57,20 @@ defineSeed("S-M14-03-FGDECK-002", { needs: ["S-M14-04-MASTER", "S-M14-03-FGENV"]
     issue("デッキ名「M1403-FG002-Deck」の欄は、デッキ登録画面の名前の欄（イベント名）に入れた。デッキ一覧でのデッキIDの確認は、登録後の編集画面のアドレスの番号で代えた");
   });
 });
+
+/** IT-M14-03-007 のカード名(日)・(英)の検索語（実行の印つき）。カード名はこの語に -A・-B を付けたもの */
+export const FG007語 = () => rc("M1403-FG007");
+
+defineSeed("S-M14-03-FGSTALE-007", { needs: ["S-M14-04-MASTER"] }, async ({ browser, notes, seed }) => {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    // カードIDは登録した順に大きくなる。A、Bの順に1件ずつ登録し、途中でほかのカードを登録しない
+    for (const 付 of ["A", "B"]) {
+      const 名 = `${FG007語()}-${付}`;
+      const c = await 画面でカードを作る(page, { 日: 名, 英: 名, マナ: "0", 詳細数: 1 }, seed.シードID);
+      if (カードに紐づく商品の数(c.カードID) !== 0) throw new Error(`${seed.シードID}: カードID ${c.カードID} に商品が紐づいている`);
+      notes.set(`〔カードID-M1403-007${付}〕`, c.カードID);
+    }
+  });
+  reportSeedIssue(seed.シードID, `カード名(日)・(英)は実行の印つき（${FG007語()}-A・${FG007語()}-B。検索語は印つきの ${FG007語()}）`);
+});
