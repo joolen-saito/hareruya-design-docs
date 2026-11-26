@@ -7,7 +7,8 @@
  *   （検索語 T は rc(T) に、カード名の中の T も同じ rc(T) にする。ケース側も同じ置き換えをするので、前の実行のカードと混ざらない）。
  * FILTER・DELETE-READ: 画面で作り、更新日時だけ DB で設定する（印つきのカードに限る。db/m14_01.ts）。
  * LISTFILES・BATCH-006/007・LISTFMT-066/079・DPNOCODE-084・CBLIST-102: カードは画面で作る。カード名リストのファイルは消さない（共有のデータ）。
- * 作らないシード: PAGING（12001件）・CSV-045（共有のマスターへ試験の値を足す）・LISTOW-064/LISTALL-065/CBLIST-101/103（ファイルの書き換え・特別サジェストの追加）。
+ * CSV-045 は seeds/m14-01-045.ts（共有のマスターには足すだけ。カード名・カードセット名は実行の印つき。キーワード能力だけDB）。
+ * 作らないシード: PAGING（12001件）・LISTOW-064/LISTALL-065/CBLIST-101/103（ファイルの書き換え・特別サジェストの追加）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";

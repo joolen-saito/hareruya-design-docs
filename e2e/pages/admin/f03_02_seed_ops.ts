@@ -273,7 +273,7 @@ async function 商品規格を登録を押す(page: Page, what: string, issue: I
   for (const w of await expectSaved(page, `${what}: 商品規格の登録`)) issue(`${what}: 警告「${w}」`);
 }
 
-export type 規格の値 = { 基準価格?: string; 販売価格?: string; 買取価格?: string; 高額商品コード?: string };
+export type 規格の値 = { 基準価格?: string; 販売価格?: string; 買取価格?: string; 高額商品コード?: string; /** セールフラグ（先に切り替えてから価格を入れる） */ セール?: boolean };
 
 /** 商品規格登録編集画面を開き、価格・買取価格・高額商品コードを入れて「商品規格を登録」を押す。入れた値が保存されたことを確かめる */
 export async function 規格を登録する(page: Page, productId: string, classId: string, v: 規格の値, what: string, issue: Issue): Promise<void> {
@@ -281,6 +281,7 @@ export async function 規格を登録する(page: Page, productId: string, class
   await page.waitForLoadState("load");
   const form = page.locator("form#form");
   await expect(form, `${what}: 商品規格登録編集画面`).toBeVisible();
+  if (v.セール !== undefined) await form.locator("#admin_product_class_sale_flg").setChecked(v.セール, { force: true });
   if (v.基準価格 !== undefined) await form.locator("#admin_product_class_standard_price").fill(v.基準価格);
   if (v.販売価格 !== undefined) await form.locator("#admin_product_class_price02").fill(v.販売価格);
   if (v.買取価格 !== undefined) await form.locator("#admin_product_class_buy_price").fill(v.買取価格);
@@ -292,6 +293,7 @@ export async function 規格を登録する(page: Page, productId: string, class
   if (v.基準価格 !== undefined) expect(await num("#admin_product_class_standard_price"), `${what}: 登録後の基準価格`).toBe(v.基準価格);
   if (v.買取価格 !== undefined) expect(await num("#admin_product_class_buy_price"), `${what}: 登録後の買取価格`).toBe(v.買取価格);
   if (v.高額商品コード !== undefined) await expect(form.locator("#admin_product_class_high_price_code"), `${what}: 登録後の高額商品コード`).toHaveValue(v.高額商品コード);
+  if (v.セール !== undefined) expect(await form.locator("#admin_product_class_sale_flg").isChecked(), `${what}: 登録後のセールフラグ`).toBe(v.セール);
 }
 
 /** 商品規格登録編集画面を開き、「商品規格を削除」を押して確認で削除する */

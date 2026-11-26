@@ -18,7 +18,12 @@
  *    F03 の索引の部品（pages/admin/f03_index_seed.ts の 店舗に入庫する。本店とTC大阪支店を編集できる F04 の登録者・承認者）で入庫して承認する。
  *    TC大阪支店（店舗ID 5の既存店舗「トーナメントセンター 大阪」）は参照するだけで、店舗の設定は変えない。
  *
- * 作らないシード（理由は 記録 e2e/review/F03-05_progress_2026-11-11.md）: 購入完了（002）・状態別の規格（017・019・021）。
+ * 作らないシード（理由は 記録 e2e/review/F03-05_progress_2026-11-11.md）: 購入完了（002）。
+ *
+ * 7. 状態別の規格を持つカード商品（017・019・021。2026-11-26 追加）: カード商品はカード詳細（画面で登録）→カード商品CSV登録→商品規格の編集→入庫と承認（seeds/f03-02.ts の部品を使う）で作り、
+ *    注文はほかのシードと同じくDBで足す。カード商品に使う規格は NM・SP・MP（正本の EX は SP、GD は MP に読み替える。アプリの状態のマスタは NM・SP・MP・HP・OT）。
+ *    NM 以外の状態の基準価格は、300円以上だと保存時に外部のスマレジへ送られるので画面では入れられない。019・021 の EX（SP）の価格 500 円だけ、
+ *    画面で作った印つきの商品の規格に限りDBで設定した（db/f03_05_orders.ts）。
  *
  * 決め打ちの識別の値（商品コード・商品名・メール）には実行ごとの印を付ける（rc。依頼者決定 2026-10-28）。
  */
@@ -43,6 +48,9 @@ import { searchStockByCode, stockInRow } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
 import { 会員が注文する } from "../pages/front/m05_front_order";
 import { 店舗に入庫する } from "../pages/admin/f03_index_seed";
+import type { カード商品の定義 } from "./f03-02";
+import { カード商品を作る as 状態別のカード商品を作る } from "./f03-02";
+import { 行が当たる } from "../pages/admin/f03_02_seed_ops";
 import { markedMail, 本会員を作る } from "./f06-member";
 
 // ---- シード表の値を表す型 ----
@@ -442,3 +450,127 @@ define("S-F03-05-CBMYP-034", {
     { ラベル: "034B", 持ち主: "P", 日前: 1, 明細: ["F0305-CB034-BASE", "F0305-CB034-RECA"] },
   ],
 }, "M");
+
+// ---- 状態別の規格を持つカード商品（017・019・021） ----
+// カード商品は seeds/f03-02.ts の作り方（カード詳細の登録→カード商品CSV登録→商品規格の編集→入庫と承認）で作る。
+// 基の商品・追加のグッズは、ほかのシードと同じくグッズ商品CSV登録で作り、注文はDBで足す。
+
+type カードケース = {
+  基: 商品;
+  追加のグッズ?: 商品[];
+  カード: { code: string; 名?: string; NM価格: number; 定義: Omit<カード商品の定義, "name"> };
+  /** 画面では入れられない価格を、印つきの商品の規格にDBで設定する（状態は正本の読み替え後: SP・MP） */
+  価格をDBで設定?: { 状態: string; 価格: number }[];
+  /** 明細は正本の商品コードと数量。カードは NM の規格で足す */
+  注文: { ラベル: string; 日前: number; 明細: [string, number][] }[];
+  注記: string[];
+};
+
+const EX読み替えの注記 = "正本の状態「EX」はアプリの状態のマスタ（NM・SP・MP・HP・OT）に無いので、NM の次の状態 SP に読み替えた。「GD」も無いので、その次の状態 MP に読み替えた";
+const スマレジの注記 = "NM 以外の状態の基準価格が300円以上だと、保存すると外部のスマレジへ送られる。カード商品CSVは基準価格200円で取り込み、NM 以外の状態の規格は300円未満の価格だけを画面で入れた";
+
+function defineCard(seedId: string, c: カードケース): void {
+  defineSeed(seedId, { needs: ["S-F03-05-CONFIG"] }, async ({ browser, notes }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    const base = await 基の受注(browser);
+    const goods = [c.基, ...(c.追加のグッズ ?? [])];
+    await createProducts(browser, seedId, goods, issue);
+    await stockTo(browser, seedId, goods.filter((d) => (d.stock ?? 5) > 0).map((d) => ({ code: rc(d.code), qty: d.stock ?? 5 })), issue);
+    const name = c.カード.名 ?? c.カード.code;
+    const made = await 状態別のカード商品を作る(browser, seedId, { ...c.カード.定義, name });
+    const classOf = (状態: string) => {
+      const hit = made.classes.filter((r) => 行が当たる({ ...r, 公開状態: "" }, "JP", 状態));
+      if (hit.length !== 1) throw new Error(`${seedId}: ${c.カード.code} の日本語・${状態} の商品規格が ${hit.length} 件ある（1件のはず）`);
+      return hit[0];
+    };
+    for (const p of c.価格をDBで設定 ?? []) {
+      const cls = classOf(p.状態);
+      db.規格の価格を設定する(made.productId, cls.商品規格ID, p.価格);
+      issue(`${c.カード.code} の ${p.状態} の規格（商品規格ID ${cls.商品規格ID}）の基準価格・販売価格を、画面ではスマレジ連携の閾値（300円）を超えて入れられないので、DBで ${p.価格} 円に設定した（印つきの商品の規格だけ）`);
+    }
+    const nm = classOf("NM");
+    products.set(rc(c.カード.code), { productId: made.productId, classId: nm.商品規格ID, code: nm.商品コード, name: rc(name), price: c.カード.NM価格 });
+    for (const o of c.注文) {
+      const 明細 = o.明細.map(([code, 数量]) => {
+        const p = productOf(code);
+        return { 商品ID: p.productId, 規格ID: p.classId, 商品コード: p.code, 商品名: p.name, 単価: p.price, 数量 };
+      });
+      orders.set(o.ラベル, db.注文を足す(base.受注ID, { 受注日時: 日時(o.日前), 状態: "入金済み", 明細 }));
+    }
+    for (const m of c.注記) issue(m);
+    issue(`${注記}。注文のカードの明細は NM の規格で足した`);
+    noteLabels(seedId, notes);
+  });
+}
+
+const カード共通の取込 = { 言語: "JP", 公開: "公開", 支店: "公開", 価格: "200", 買取: "0", 地域: "1" } as const;
+
+defineCard("S-F03-05-CASE-017", {
+  基: P("BASE-VIEW-017"),
+  追加のグッズ: [P("VIEW-GOODS-017", { price: 800, stock: 2 })],
+  カード: {
+    code: "VIEW-CARD-017", 名: "《共有表示商品》", NM価格: 1200,
+    定義: {
+      csv: { ...カード共通の取込 },
+      規格: {
+        NM: { 基準価格: "1200", 販売価格: "1200", セール: true, 高額商品コード: "9250" },
+        SP: { 基準価格: "100", 販売価格: "100", セール: true, 高額商品コード: "9250" },
+        MP: { 基準価格: "99", 販売価格: "99", セール: true, 高額商品コード: "9250" },
+      },
+      残す: ["NM", "SP", "MP"],
+      入庫: [{ 状態: "NM", 数: 2 }, { 状態: "SP", 数: 1 }, { 状態: "MP", 数: 1 }],
+    },
+  },
+  注文: [
+    { ラベル: "017A", 日前: 1, 明細: [["BASE-VIEW-017", 1], ["VIEW-CARD-017", 1], ["VIEW-GOODS-017", 1]] },
+    { ラベル: "017B", 日前: 3, 明細: [["VIEW-CARD-017", 3]] },
+  ],
+  注記: [
+    EX読み替えの注記,
+    "高額商品コードは、画面が商品名の末尾に「#」を付けて出すので、入力は「9250」（出力が #9250）にした。セールフラグは3つの規格とも有効にした",
+    "VIEW-CARD-017 の商品名《共有表示商品》には実行の印を付けた",
+    "3日前の入金済み注文（017B）は VIEW-CARD-017 数量3だけの明細にした（シード表は「含む」とだけ定める）",
+    "在庫は正本のとおり（NM 2・EX 1・GD 1）。注文はDBで作るので在庫は減らない",
+  ],
+});
+
+defineCard("S-F03-05-CASE-019", {
+  基: P("BASE-QTY-019", { stock: 1 }),
+  カード: {
+    code: "QTY-REC-019", NM価格: 300,
+    定義: {
+      csv: { ...カード共通の取込 },
+      規格: { NM: { 基準価格: "300", 販売価格: "300" } },
+      残す: ["NM", "SP"],
+      入庫: [{ 状態: "NM", 数: 3 }, { 状態: "SP", 数: 2 }],
+    },
+  },
+  価格をDBで設定: [{ 状態: "SP", 価格: 500 }],
+  注文: [{ ラベル: "019", 日前: 1, 明細: [["BASE-QTY-019", 1], ["QTY-REC-019", 1]] }],
+  注記: [
+    EX読み替えの注記,
+    スマレジの注記,
+    "在庫は購入で減る分を足さず、正本の在庫数（NM 3・EX 2・BASE 1）のまま。注文はDBで作る",
+    "「開始時の状態別選択数量 NM=0・EX=1」は、おすすめ枠のカードの数量欄に初期値を設定する作り方が無い（数量欄は代表の1規格だけ）ので、準備では作っていない",
+  ],
+});
+
+defineCard("S-F03-05-CASE-021", {
+  基: P("BASE-QTY-021", { stock: 1 }),
+  カード: {
+    code: "QTY-REC-021", NM価格: 300,
+    定義: {
+      csv: { ...カード共通の取込 },
+      規格: { NM: { 基準価格: "300", 販売価格: "300" } },
+      残す: ["NM", "SP"],
+      入庫: [{ 状態: "NM", 数: 3 }, { 状態: "SP", 数: 2 }],
+    },
+  },
+  価格をDBで設定: [{ 状態: "SP", 価格: 500 }],
+  注文: [{ ラベル: "021", 日前: 1, 明細: [["BASE-QTY-021", 1], ["QTY-REC-021", 1]] }],
+  注記: [
+    EX読み替えの注記,
+    スマレジの注記,
+    "在庫は購入で減る分を足さず、正本の在庫数（NM 3・EX 2・BASE 1）のまま。注文はDBで作る",
+  ],
+});
