@@ -5,11 +5,12 @@ import { rc } from "../../lib/run_marker";
 import { scene, 別のブラウザの画面を撮る, DBで読み取った値を撮る } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import {
-  カードの詳細, カードの値, カードの分類, カードのリーガリティ, カード名英でカードID, 詳細の画像, 詳細の件数, 画像の件数, カードの件数,
+  カードの詳細, カードの値, カードの分類, カードのリーガリティ, カード名英でカードID, 詳細の画像, 詳細の件数, 画像の件数, カードの件数, 商品サブ規格の表がある,
 } from "../../db/m14_04_card";
 import { CardSearchPage, select2に入れる } from "../../pages/admin/m14_card";
 import { CardEditPage } from "../../pages/admin/m14_04_card_edit";
 import { M1404_ADMIN, 必須 } from "../../seeds/m14-04";
+import { 削除済み商品のカード } from "../../seeds/m14-04-delprod";
 import { M1404_QL_ADMIN, M1404_RJ_ADMIN, RJ名 } from "../../seeds/m14-04-link";
 import { FrontDetail, 店 } from "../../pages/front/f03_02_detail";
 import { ProductSearchPage } from "../../pages/admin/product_search";
@@ -972,5 +973,72 @@ caseTest("IT-M14-04-066", async ({ page, notes, step, expected }) => {
     // 検索結果の文と、結果の行は、画面のその場所そのものを確かめて枠にする（画面全体を読んだ値ではなく）
     await expect.soft(page.getByText(/検索結果：\d+件が該当しました/).first(), "検索結果の件数の文（1件が該当）").toContainText("検索結果：1件が該当しました");
     await expect.soft(page.locator('#form_bulk input[name="ids[]"]'), `商品マスター(検索結果)に表示された商品（商品ID ${商品ID} だけ）`).toHaveValue(商品ID);
+  });
+});
+
+// 051: 固有色の選択肢。シード（固有色のマスターを6件だけにそろえる）は共有のマスターの書き換え・削除になるので行わず、いまの選択肢をそのまま確かめる
+caseTest("IT-M14-04-051", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1404_ADMIN);
+  const e = new CardEditPage(page);
+  let 選択肢: string[] = [];
+  await step(1, async () => { await e.openNew(); });
+  await step(2, async () => {
+    選択肢 = await e.色の選択肢("固有色");
+    note(`固有色の選択肢（${選択肢.length}種）: ${選択肢.join("・")}。シード表の「固有色のマスターを6件だけに揃える（他の値があれば削除）」は共有のマスターの削除なので行っていない`);
+  });
+  await expected(async () => {
+    expect.soft(選択肢.length, "固有色の選択肢の数（6種だけ）").toBe(6);
+    expect.soft([...選択肢].sort(), "固有色の選択肢（白・青・黒・赤・緑・無色）").toEqual(["白", "青", "黒", "赤", "緑", "無色"].sort());
+  });
+});
+
+// 062・069: 削除済みの商品に紐づくカードを削除する。商品サブ規格の行（このアプリには表が無い）は確かめられない
+const サブの注記 = "商品サブ規格の行（PS-…）は、このアプリに商品サブ規格の表が無く、シードで作れない。DBでその行を確かめる手順は、表が無いので行えない";
+function 削除済み商品のカードを消す(n: "062" | "069", 一覧へ: boolean): CaseBody {
+  return async ({ page, step, expected }) => {
+    await loginAdmin(page, M1404_ADMIN);
+    const v = 削除済み商品のカード.get(n);
+    if (!v) throw new Error(`S-M14-04-${n === "062" ? "DELETED-PRODUCT-062" : "CBDELPROD-069"} をまだ作っていない`);
+    const e = new CardEditPage(page);
+    let 件数 = -1; let 表 = false;
+    await step(1, async () => { await e.open(v.カードID); });
+    await step(2, async () => { await e.削除を押す(); });
+    await step(3, async () => { await e.確認で実行する(); });
+    if (一覧へ) await step(4, async () => { note(`削除後の画面: ${new URL(page.url()).pathname}`); });
+    await step(一覧へ ? 5 : 4, async () => { 件数 = カードの件数(v.カードID); 表 = 商品サブ規格の表がある(); note(サブの注記); });
+    await expected(async () => {
+      expect.soft(件数, "カードの数（削除される）").toBe(0);
+      expect.soft(表, "商品サブ規格の行（PS-…）を確かめられる表がある").toBe(true);
+      if (一覧へ) expect.soft(/\/card(\/search(\/\d+)?)?$/.test(new URL(page.url()).pathname.replace(/\/$/, "")), "削除後にカード一覧画面へ遷移する").toBe(true);
+    });
+  };
+}
+caseTest("IT-M14-04-062", 削除済み商品のカードを消す("062", false));
+caseTest("IT-M14-04-069", 削除済み商品のカードを消す("069", true));
+
+caseTest("IT-M14-04-068", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1404_ADMIN);
+  const l = new CardSearchPage(page);
+  const A = notes.get("〔カードID-M1404-068A〕");
+  const 語 = rc("CbSearchM1404-068");
+  const e = new CardEditPage(page);
+  let 件数 = -1; let 表 = false;
+  await step(1, async () => { await l.open(); await l.キーワードで検索する(語); });
+  await step(2, async () => {
+    await l.ページ送りを押す("2");
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行のカード(A).locator("td:nth-child(3) a").first().click({ timeout: 20_000, noWaitAfter: true })]);
+    await expect(e.form, "カード詳細(編集・削除)画面").toBeVisible();
+  });
+  await step(3, async () => { await e.削除を押す(); });
+  await step(4, async () => { await e.確認で実行する(); });
+  await step(5, async () => { note(`削除後の画面: ${new URL(page.url()).pathname}`); });
+  await step(6, async () => { 件数 = カードの件数(A); 表 = 商品サブ規格の表がある(); note(サブの注記); });
+  await expected(async () => {
+    const p = await l.ページ送りの表示();
+    expect.soft(件数, "カードの数（削除される）").toBe(0);
+    expect.soft(表, "商品サブ規格の行（PS-…）を確かめられる表がある").toBe(true);
+    expect.soft(/\/card(\/search(\/\d+)?)?$/.test(new URL(page.url()).pathname.replace(/\/$/, "")), "削除後にカード検索結果へ遷移する").toBe(true);
+    expect.soft(p.現在, "削除後のカード検索結果のページ（2ページ目）").toBe("2");
+    expect.soft(await l.検索結果件数(), "削除後の検索結果の件数（11件）").toBe(11);
   });
 });

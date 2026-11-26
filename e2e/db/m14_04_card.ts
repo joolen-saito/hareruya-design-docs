@@ -98,3 +98,8 @@ export function デッキの明細(デッキID: string | number): { 明細ID: st
 export function カードに紐づく商品の数(カードID: string | number): number {
   return Number(query(`select count(*) as n from dtb_product p join mtb_card_detail d on d.id = p.card_detail_id where d.card_id = $1`, [カードID])[0].n);
 }
+
+/** 商品サブ規格（商品の副規格の行）を持つ表がこのアプリのデータベースにあるか */
+export function 商品サブ規格の表がある(): boolean {
+  return query(`select count(*) as n from pg_tables where schemaname = 'public' and tablename = 'dtb_product_sub_class'`)[0].n !== "0";
+}

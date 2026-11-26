@@ -37,7 +37,7 @@ const MASTER = ["S-M14-04-MASTER"];
 const 商品サブの読み替え = "シード表の「商品サブID は画面で指定できないため DB へ直接設定する」は行っていない。アプリに商品サブの規格行のデータが無く、商品とカードは商品のカード詳細の指定（「カード指定 >」）で紐づく";
 
 /** グッズ商品CSV登録で商品を1件作り、商品登録編集の「カード指定 >」でカード詳細を選んで登録する。商品IDを返す */
-async function 商品を作ってカードを指定する(
+export async function 商品を作ってカードを指定する(
   page: Page, v: { コード: string; 名日: string; 名英: string; カード名日: string; 詳細ID: string; 価格?: string; 買取価格?: string }, what: string, issue: Issue,
 ): Promise<string> {
   const categoryId = await readExistingGoodsChildCategoryId(page);
