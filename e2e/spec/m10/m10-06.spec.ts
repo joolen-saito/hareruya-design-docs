@@ -47,7 +47,7 @@ caseTest("IT-M10-06-005", async ({ page, step, expected }) => {
   await step(6, async () => { await page.waitForLoadState("load"); 行 = await d.送料の行を読む(); });
   await expected(async () => {
     // 47都道府県の送料を実際に読んで比べる（全国一律送料の入力欄が無く手順2で止まるときも、期待結果は空のまま合格にしない）
-    expect.soft(new Set(行.map((r) => r.地域)).size, "再度開いた編集画面の、送料の行がある都道府県の数").toBe(47);
+    expect.soft(new Set(行.map((r) => r.地域).filter((地域) => 地域 !== "日本国外")).size, "再度開いた編集画面の、送料の行がある都道府県の数").toBe(47);
     expect.soft(行.filter((r) => r.送料 !== "1200").map((r) => `${r.地域}=${r.送料}`), "再度開いた編集画面で、送料が1200でない行").toEqual([]);
   });
 });
@@ -61,7 +61,7 @@ caseTest("IT-M10-06-006", async ({ page, step, expected }) => {
   await step(4, async () => { 行 = await d.送料の行を読む(); });
   await expected(async () => {
     // 47都道府県の送料欄を実際に読んで比べる（全国一律送料の入力欄が無く手順2で止まるときも、期待結果は空のまま合格にしない）
-    expect.soft(new Set(行.map((r) => r.地域)).size, "送料の行がある都道府県の数").toBe(47);
+    expect.soft(new Set(行.map((r) => r.地域).filter((地域) => 地域 !== "日本国外")).size, "送料の行がある都道府県の数").toBe(47);
     expect.soft(行.filter((r) => r.送料 !== "1500").map((r) => `${r.地域}=${r.送料}`), "送料欄が1500でない行").toEqual([]);
   });
 });
@@ -166,7 +166,7 @@ async function 誤りのまま設定を押す(d: DeliveryPage): Promise<void> {
 
 // ---- 残りのケース ----
 const 全国一律の注記 = "手順の「全国一律送料に入力して各都道府県に適用ボタンを押す」は、画面にその入力欄・ボタンが無いので、都道府県別送料の「新規登録」の欄を47回使って、47都道府県すべてに同じ送料を入れた";
-const 都道府県数 = 47;
+const 都道府県数 = 47; // 送料表には47都道府県のほかに「日本国外」の行が出るので、数えるときは除く
 type 送料の行 = { 地域: string; サイズ: string; 送料: string };
 type Ctx = { page: Page; step: (n: number, f: () => Promise<void>) => Promise<void>; expected: (f: () => Promise<void>) => Promise<void> };
 
@@ -414,7 +414,7 @@ caseTest("IT-M10-06-017", async ({ page, step, expected }) => {
   await step(7, async () => { await d.編集を開く(配送名.d017()); });
   await step(8, async () => { 行 = await d.送料の行を読む(); });
   await expected(async () => {
-    expect.soft(new Set(行.map((r) => r.地域)).size, "送料の行がある都道府県の数").toBe(都道府県数);
+    expect.soft(new Set(行.map((r) => r.地域).filter((地域) => 地域 !== "日本国外")).size, "送料の行がある都道府県の数").toBe(都道府県数);
     expect.soft(行.filter((r) => r.送料 !== "1300").map((r) => `${r.地域}=${r.送料}`), "送料が1300でない行").toEqual([]);
   });
 });

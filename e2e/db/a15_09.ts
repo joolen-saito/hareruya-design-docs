@@ -19,11 +19,11 @@ export type デッキの詳細 = { 番号: string; 違反: boolean; 閲覧用ト
 /** デッキの詳細（削除されていないもの。無ければ null）。違反＝レギュレーション違反フラグ */
 export function デッキの詳細を読む(デッキID: string): デッキの詳細 | null {
   const r = query(
-    `select id::text as id, regulation_violation_flg::text as v, coalesce(display_token, '') as t, coalesce(deck_name, '') as n,
+    `select id::text as id, regulation_violation_flg::text as v, coalesce(display_token, '') as tok, coalesce(deck_name, '') as n,
             coalesce(player_id::text, '') as p, coalesce(disp_id::text, '') as d
        from dtb_deck where id = $1::int and deleted_at is null`, [デッキID]);
   if (!r.length) return null;
-  return { 番号: String(r[0].id), 違反: 真(r[0].v), 閲覧用トークン: String(r[0].t), 名前: String(r[0].n), プレイヤー: String(r[0].p), 公開区分: String(r[0].d) };
+  return { 番号: String(r[0].id), 違反: 真(r[0].v), 閲覧用トークン: String(r[0].tok), 名前: String(r[0].n), プレイヤー: String(r[0].p), 公開区分: String(r[0].d) };
 }
 
 /** デッキ名のデッキ（削除されていないもの）の番号の一覧（古い順） */

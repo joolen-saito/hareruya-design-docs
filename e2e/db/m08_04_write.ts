@@ -107,8 +107,8 @@ function 商品明細を足す(受注ID: string, 単価: number): void {
   writeTestData({
     理由: "足した受注に商品明細を1件足す（受注管理編集画面は明細・商品・商品規格を伴う受注しか開けない）。商品は参照するだけ",
     // 明細の店舗（base_info_id）は必須の列（m08_01_write.ts と同じ）。足した受注と同じ店舗にする
-    sql: `insert into dtb_order_item (order_id, base_info_id, shipping_id, product_id, product_class_id, product_name, product_code, price, quantity, tax, tax_rate, tax_adjust, order_item_type_id)
-          select o.id, o.base_info_id, (select min(s.id) from dtb_shipping s where s.order_id = o.id), pc.product_id, pc.id, p.name, pc.product_code, $2::numeric, 1, 0, 10, 0, 1
+    sql: `insert into dtb_order_item (order_id, base_info_id, shipping_id, product_id, product_class_id, product_name, product_code, price, quantity, tax, tax_rate, tax_adjust, order_item_type_id, tax_type_id, tax_display_type_id, rounding_type_id)
+          select o.id, o.base_info_id, (select min(s.id) from dtb_shipping s where s.order_id = o.id), pc.product_id, pc.id, p.name, pc.product_code, $2::numeric, 1, 0, 10, 0, 1, 1, 2, 1
             from dtb_order o
             cross join lateral (
               select x.id, x.product_id, x.product_code from dtb_product_class x

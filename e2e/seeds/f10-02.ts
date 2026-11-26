@@ -111,6 +111,8 @@ async function 注文を用意する(browser: Browser, seedId: string, notes: No
       page.setDefaultTimeout(60_000);
       await new DeliveryPage(page).作る({ 配送業者名: 名B, 名称: 名B, 英語名称: "DeliveryF1002-005-B", 支払方法: [支払], 送料: v.送料 });
     });
+    // 2件目のお届け先の配送方法も、1件目と同じに購入グループ・地域別販売制限へ結びつける（結びつけないと「国内発送することができません」で注文が確定しない）
+    配送方法を購入できる状態にする(seedId, 配送方法の番号(名B), 名B, 購入グループ名);
   }
   issue("配送方法設定の画面に購入グループ・地域別販売制限へ結びつける欄が無いので、画面で作った（印つきの）配送方法だけを DB で結びつけた。送料は47都道府県の一律");
   if (v.ポイント) await withAdminSession(browser, SETUP_ADMIN, (page) => ポイントを付与する(page, 会員ID, 1000));

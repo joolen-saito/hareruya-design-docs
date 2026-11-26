@@ -37,6 +37,11 @@ export function ケースを控える(ケース番号: string, v: ケース情�
 export function ケース情報を読む(ケース番号: string): ケース情報 {
   const v = infos.get(ケース番号);
   if (!v) throw new Error(`ケース ${ケース番号} のデータ情報が無い（そのシードを作っていない）`);
+  // 共有の売上分析タグは、シードのあとに並び・名称が変わることがある。使うタグの名称は、確かめる時点でDBから読み直す（IDは変わらない）
+  if (v.タグID.length) {
+    const 今 = new Map(売上分析タグの全件().map((t) => [t.id, t.名称]));
+    return { ...v, タグ名: v.タグID.map((id, i) => 今.get(id) ?? v.タグ名[i]) };
+  }
   return v;
 }
 

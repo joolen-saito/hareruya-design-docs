@@ -51,7 +51,7 @@ async function 値を書き換える(page: Page, 番号: string, 値: string): P
     if (!c) return 0;
     c.value = v;
     return 1;
-  }, [番, 値] as const);
+  }, [番号, 値] as const);
   expect(n, `買取番号 ${番} のチェックボックス`).toBe(1);
 }
 

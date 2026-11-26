@@ -482,7 +482,7 @@ type 商品の支店 = {
   タグID呼び名?: Record<string, string>;
   タイルID呼び名?: string[];
   /** 画面で作れない準備を、試験店舗・この実行の印つきの商品にDBで行う */
-  後処理?: (c: { seedId: string; 支店ID: string }) => void;
+  後処理?: (c: { seedId: string; 支店ID: string; browser: Browser }) => void | Promise<void>;
 };
 
 async function 商品の支店を作る(browser: Browser, seedId: string, notes: Notes, d: 商品の支店): Promise<void> {
@@ -516,7 +516,7 @@ async function 商品の支店を作る(browser: Browser, seedId: string, notes:
     }, seedId, issue);
   });
   if (d.タイルID呼び名) タイルIDを控える(seedId, notes, id, d.タイルID呼び名);
-  d.後処理?.({ seedId, 支店ID: id });
+  await d.後処理?.({ seedId, 支店ID: id, browser });
 }
 
 const 埋め草 = (): タイル入力[] => ([2, 3, 4] as const).map((位置) => ({ 位置, 属性: "その他", タグ: タグ名("その他") }));
@@ -572,7 +572,23 @@ export const 商品の支店の定め: Record<string, 商品の支店> = {
     商品: [{ code: "M0910-062-Z1", name: "M0910-062-Z1", タグ: null }],
     タイル: () => [{ 位置: 1, 属性: "ピックアップ商品", タグ: null }, ...埋め草()],
     画像名: "m0910-new-banner.png", 新しい画像: true, バナーリンクタグ: "A",
-    後処理: (c) => ピックアップにする(c.seedId, c.支店ID, [印("M0910-062-Z1")]),
+    後処理: async (c) => {
+      ピックアップにする(c.seedId, c.支店ID, [印("M0910-062-Z1")]);
+      // 「もっと見る」（ピックアップ指定の商品一覧）は検索サービス（ユニサーチ）の索引から描くので、DBでピックアップ指定を足したあとにフィードを送り、一覧に出るまで待つ
+      const url = `${BASE_URL}/ja/${試験店舗の支店URL(c.seedId)}/products/search?pick_up=1`;
+      const 待つ商品 = 印("M0910-062-Z1");
+      await フィードを送って反映を待つ(c.browser, async (ctx) => {
+        const page = await ctx.newPage();
+        try {
+          await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+          const card = page.locator(".p-hareruya-product-card").filter({ hasText: 待つ商品 });
+          await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+          const k = await card.count();
+          return { ok: k > 0, 様子: `${url} の「${待つ商品}」のカード ${k} 件` };
+        } finally { await page.close(); }
+      }, `${c.seedId}: ピックアップ指定の商品一覧への反映`);
+      reportSeedIssue(c.seedId, `ピックアップ指定をDBで足したあと、ユニサーチフィードを送り、ピックアップ指定の商品一覧（${url}）に「${待つ商品}」が出るまで待った`);
+    },
   },
   "S-M09-10-QI-TILE-048": {
     支店ID呼び名: "〔支店ID-M0910-QI001〕", タグ: ["QIタグ甲-001", "QIタグ乙-001"],

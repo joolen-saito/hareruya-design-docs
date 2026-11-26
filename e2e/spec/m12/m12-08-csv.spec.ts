@@ -333,7 +333,9 @@ caseTest("IT-M12-08-020", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     const rows = CSVの行(csv);
-    await expect.soft(CSVの枠の見出し(page, 0, 1), "CSVの見出し行の売上分析タグの列（M1208-CB020-TAG に当たる）").toHaveText(c.タグ名[0]);
+    // 共有の売上分析タグの並びは変わるので、見出し行の1番目に決め打たず、使うタグの名称（確かめる時点でDBから読んだもの）の列があるかで確かめる
+    expect.soft(rows[0] ?? [], "CSVの見出し行に売上分析タグの列（M1208-CB020-TAG に当たる）がある").toContain(c.タグ名[0]);
+    await expect.soft(CSVの枠の見出し(page, 0, (rows[0] ?? []).indexOf(c.タグ名[0])), "CSVの見出し行の売上分析タグの列（M1208-CB020-TAG に当たる）").toHaveText(c.タグ名[0]);
     await expect.soft(CSVの枠のデータ行(page, 0), "日別行の数（31日の月）").toHaveCount(31);
     await expect.soft(CSVの枠のセル(page, 0, 9, c.タグ名[0]), "10日のタグ1の列の値").toHaveText("1000");
     await expect.soft(CSVの枠の列(page, 0, c.タグ名[0]).filter({ hasNotText: /^\s*0\s*$/ }), "タグ1の列で0でない行（10日の1行だけ）").toHaveCount(1);
