@@ -10,8 +10,8 @@
  * - 025・026・029・030・038・053・056: シードが印つきの商品を作り、検索サービス（ユニサーチ）へフィードを送って商品一覧の検索に出るまで待つ。
  *   「商品名にF1003-025を指定して検索する」は、実行の印を付けた検索語（シードの 一覧の検索語）を、商品一覧画面のヘッダーの商品検索に入れて検索する。
  * 実装しないケース（記録 review/F10-03_progress_2026-11-10.md・2026-11-11）:
- * - 040・041・054・055: 本店TOPの商品リストの配置（共有のレイアウト）と、リストの対象タグ（共有のタグ）を持つ商品を作った商品だけにする前提。
- * - 042・043: 同じカードに紐付くカードの商品（043は基本土地）の作り方がシード表の投入方法に無い（グッズ商品CSV登録だけ）。
+ * 040・041・042・043・054・055: 共有のレイアウト・タグは書き換えず、商品とカードの紐付けだけをシードで作って流す（シードの注記に書いた）。
+ * 040・041・042: アプリの本店TOP画面・商品詳細画面は、項目名 gtm_search_ids を受け渡し領域へ積む作りが見当たらない（積む部品がどの画面からも使われていない）ので、期待結果は落ちる見込み。
  * - 046: 共有のページ＝買い物かご画面のレイアウトへ試験用ブロックを置く。共有のレイアウトは書き換えない。
  */
 import { Page, test } from "@playwright/test";
@@ -22,8 +22,9 @@ import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
 import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import {
   ご利用規約の見出し, ご利用規約を開く, 商品詳細のフォーム, 入口, 入荷待ち商品一覧のリンク, 受け渡し領域の要素, 商品詳細を開く, 数量の加算を押す, 数量を入れてカートに入れる,
-  画面で商品規格を切り替える, 画面で言語を切り替える, 買い物かごの明細, 買い物かごを開く, 項目を持つ要素, 読んだ領域,
+  画面で商品規格を切り替える, 画面で言語を切り替える, 買い物かごの明細, 同名の商品の並び, 買い物かごを開く, 項目を持つ要素, 読んだ領域,
 } from "../../pages/front/f10_03_retargeting";
+import { 本店ECTOPを開く } from "../../pages/front/f10_01_datalayer";
 import { FrontProductList, 店舗の入口 } from "../../pages/front/f03_01_product_list";
 import { F1003_GF_ADMIN, 検索語の値, メールの値, パスワードの値, 商品名, 規格IDの値, 一覧の検索語, 一覧の商品名 } from "../../seeds/f10-03";
 
@@ -678,3 +679,87 @@ caseTest("IT-F10-03-056", async ({ page, notes, step, expected }) => {
 caseTest("IT-F10-03-044", 詳細を開いて読む("〔商品ID-F1003-044〕", "F1003-044-X", 入口.日本語, 指定なし, (d) => [
   c(項目を持つ要素(d, "gtm_search_ids").length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d, "gtm_search_ids")}）`, 0),
 ], true));
+
+// ---------------------------------------------------------------------------
+// 本店TOP画面・商品詳細（同名の商品の並び）の受け渡し領域
+// ---------------------------------------------------------------------------
+const TOPの注記 = "本店TOP画面の商品リストの配置・リストの対象タグは共有の設定なので書き換えていない（商品は本店公開・在庫10で作っただけ）";
+
+caseTest("IT-F10-03-040", async ({ page, notes, step, expected }) => {
+  const X = notes.get("〔商品ID-F1003-040〕");
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { note(TOPの注記); await 本店ECTOPを開く(page); });
+  await step(2, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    const els = 項目を持つ要素(d!, "gtm_search_ids");
+    expect.soft(els.length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d!, "gtm_search_ids")}）`).toBe(1);
+    expect.soft(並びの文(els[0]?.値.gtm_search_ids), "項目名 gtm_search_ids の値（商品IDの並び）").toBe(X);
+  });
+});
+
+caseTest("IT-F10-03-041", async ({ page, step, expected }) => {
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { note(TOPの注記); await 本店ECTOPを開く(page); });
+  await step(2, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    expect.soft(項目を持つ要素(d!, "gtm_search_ids").length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d!, "gtm_search_ids")}）`).toBe(3);
+  });
+});
+
+caseTest("IT-F10-03-042", async ({ page, notes, step, expected }) => {
+  const X = notes.get("〔商品ID-F1003-042X〕");
+  let 並び: string[] = [];
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { 商品ID注記("F1003-042-X", X); await 詳細が開いたことを確かめて開く(page, X); });
+  await step(2, async () => { 並び = await 同名の商品の並び(page); note(`同名の商品の並び（上から・商品ID）: ${並び.join("、") || "なし"}`); });
+  await step(3, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    const els = 項目を持つ要素(d!, "gtm_search_ids");
+    expect.soft(els.length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d!, "gtm_search_ids")}）`).toBe(1);
+    expect.soft(並びの文(els[0]?.値.gtm_search_ids), "項目名 gtm_search_ids の値が、手順2の同名の商品の並びの商品IDと同じ並び").toBe(並び.join("、"));
+  });
+});
+
+caseTest("IT-F10-03-043", async ({ page, notes, step, expected }) => {
+  const X = notes.get("〔商品ID-F1003-043X〕");
+  let d: 読んだ領域 | undefined;
+  await step(1, async () => { 商品ID注記("F1003-043-X", X); await 詳細が開いたことを確かめて開く(page, X); });
+  await step(2, async () => { d = await 表示する(page); });
+  await expected(async () => {
+    expect.soft(項目を持つ要素(d!, "gtm_search_ids").length, `項目名 gtm_search_ids を持つ要素の数（値: ${値の一覧(d!, "gtm_search_ids")}）`).toBe(0);
+  });
+});
+
+/** かごに2つ入れたあと、TOP画面または管理画面を開いても、かごの明細・商品が変わらないこと（054・055） */
+caseTest("IT-F10-03-054", async ({ page, notes, step, expected }) => {
+  const A = notes.get("〔商品ID-F1003-054〕");
+  let 前: { 商品名: string; 数量: string }[] = [];
+  let 後: { 商品名: string; 数量: string }[] = [];
+  await step(1, async () => { note(TOPの注記); 商品ID注記("F1003-054", A); await 詳細でカートに入れる(page, 入口.日本語, A, { 数量: 2 }, "商品A"); });
+  await step(2, async () => { 前 = await かごを開く(page); });
+  await step(3, async () => { await 本店ECTOPを開く(page); });
+  await step(4, async () => { 後 = await かごを開く(page); });
+  await expected(async () => {
+    const 文 = (rows: { 商品名: string; 数量: string }[]) => rows.map((r) => `${r.商品名}×${r.数量}`).join("、");
+    expect.soft(文(後), "手順4の買い物かごの明細（商品名×数量）").toBe(`${商品名("F1003-054")}×2`);
+    expect.soft(文(後), "手順4の明細が手順2の表示から変わっていない").toBe(文(前));
+  });
+});
+
+caseTest("IT-F10-03-055", async ({ page, notes, step, expected }) => {
+  await step(1, async () => { note(TOPの注記); await 本店ECTOPを開く(page); });
+  await step(2, async () => { await loginAdmin(page, F1003_GF_ADMIN); });
+  await step(3, async () => {
+    const id = await 商品名で検索して編集を開く(page, 商品名("F1003-055"));
+    note(`商品マスターを商品名 ${商品名("F1003-055")} で検索し、商品ID ${id}（シードが控えた ${notes.get("〔商品ID-F1003-055〕")}）の商品登録編集画面を開いた`);
+  });
+  await expected(async () => {
+    expect.soft(await 商品の公開状態(page), "商品の公開状態").toBe("公開");
+    const rows = await 商品規格の表(page);
+    note(`商品規格の表: ${rows.map((r) => `${r.言語}・${r.状態}・${r.商品コード}・在庫${r.在庫}・${r.価格}`).join(" / ")}`);
+    const nm = rows.filter((r) => /^(日本語|JP)$/.test(r.言語) && /^(NM|ニアミント)$/.test(r.状態));
+    expect.soft(nm.length, "日本語版の商品規格NMの行の数").toBe(1);
+    expect.soft(nm[0]?.在庫 ?? "", "日本語版の商品規格NMの在庫").toBe("10");
+    expect.soft((nm[0]?.価格 ?? "").replace(/[^0-9]/g, ""), "日本語版の商品規格NMの価格（税抜。桁区切り・通貨の記号を除いた数字）").toBe("500");
+  });
+});

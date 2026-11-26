@@ -174,3 +174,18 @@ export function 商品詳細のフォーム(page: Page, 商品ID: string): Locat
 export function 入荷待ち商品一覧のリンク(page: Page): Locator {
   return page.locator('a.p-hareruya-mypage__menu-link[href$="/mypage/notifylist"]');
 }
+
+/**
+ * 商品詳細画面の「同名の商品」の並び（上から順の商品ID）。検索基盤から読み込まれて並ぶので、並ぶか待つ秒数まで待つ（並ばなければ空）。
+ */
+export async function 同名の商品の並び(page: Page, 待つ秒 = 20): Promise<string[]> {
+  const links = page.locator('#sameNameProducts a[href*="/products/detail/"]');
+  await links.first().waitFor({ state: "attached", timeout: 待つ秒 * 1000 }).catch(() => undefined);
+  const hrefs = await links.evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).getAttribute("href") ?? ""));
+  const ids: string[] = [];
+  for (const h of hrefs) {
+    const m = /\/products\/detail\/(\d+)/.exec(h);
+    if (m && !ids.includes(m[1])) ids.push(m[1]);
+  }
+  return ids;
+}

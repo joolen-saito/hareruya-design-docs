@@ -14,7 +14,7 @@ import { loginAdmin } from "../../lib/session";
 import { EventForm, openEventCreate, openEventEdit } from "../../pages/admin/event";
 import {
   openEventCopy, pressCopy, 小見出し, 店舗のエラー, 成功メッセージ, フォーマットのタグ, フォーマットの選択を外す, 見出しのある入力行の数, チーム戦以外のチーム項目の数,
-  備考の入力欄, 会場を選ぶ, 備考を入れる, フォームの値, フォームの値を読む, 編集画面のイベントID,
+  備考の入力欄, 会場を選ぶ, 備考を入れる, フォームの値, フォームの値を読む, 編集画面のイベントID, 日程に関する表示,
 } from "../../pages/admin/m13_05_copy";
 import { EventListPage } from "../../pages/admin/m13_01_event_list";
 import { registerSchedule } from "../../pages/admin/schedule";
@@ -22,6 +22,8 @@ import { EventSearchPage } from "../../pages/front/f07_02_event_search";
 import { 検索結果のカード, 結果なしの文 } from "../../pages/front/m13_13_event_cards";
 import { カードから大会詳細を開く, 大会詳細, 大会詳細を読む } from "../../pages/front/m13_05_event_detail";
 import { イベント名で探す, 保存されているイベント, 保存イベント } from "../../db/event";
+import { イベントの関連の件数 } from "../../db/m13_05_write";
+import { rc } from "../../lib/run_marker";
 import { QK1302_ADMIN, QK連携店舗 } from "../../seeds/m13-02-qk";
 import { M1305_ADMIN, 名, 複製元の名前, あ255, バナー, 賞品, 備考, フリー入力エリアの値 } from "../../seeds/m13-05";
 import { 印店名 } from "../../pages/admin/m13_marked_shop";
@@ -550,5 +552,91 @@ caseTest("IT-M13-05-039", async ({ page, notes, step, expected }) => {
     expect.soft(詳細.イベント名, "手順7の大会詳細画面のイベント名").toBe(名.QK複製後);
     expect.soft(詳細.ルール適用度, "手順7の大会詳細画面のルール適用度").toBe("初心者歓迎");
     expect.soft(詳細.フォーマット, "手順7の大会詳細画面のフォーマット").toBe("スタンダード");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 旧来の支払方法・会場の選択肢（008・012）
+// ---------------------------------------------------------------------------
+
+caseTest("IT-M13-05-008", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1305_ADMIN);
+  let form!: EventForm;
+  let 支払方法: string[] = [];
+  await step(1, async () => { form = await openEventCopy(page, notes.get("〔イベントID-M1305-008〕")); });
+  await step(2, async () => {
+    支払方法 = await form.支払方法の選択肢();
+    note("複製元のコンビニ決済は、画面で指定できないので、画面で登録した印つきのイベントに DB で紐づけた");
+  });
+  await expected(async () => {
+    expect.soft(支払方法.includes("コンビニ決済"), `支払方法の選択肢にコンビニ決済がある（ある選択肢: ${支払方法.join("、")}）`).toBe(false);
+    expect.soft(支払方法.includes("クレジットカード決済"), "支払方法の選択肢にクレジットカード決済がある").toBe(true);
+  });
+});
+
+caseTest("IT-M13-05-012", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1305_ADMIN);
+  let form!: EventForm;
+  let 選択肢: string[] = [];
+  let 入力欄あり = false;
+  await step(1, async () => { form = await openEventCopy(page, notes.get("〔イベントID-M1305-012〕")); });
+  await step(2, async () => {
+    入力欄あり = (await form.会場.count()) > 0;
+    if (入力欄あり) 選択肢 = await form.options(form.会場);
+    else note("複製新規画面に会場の入力項目が無いので、会場の選択肢を開けなかった。会場A・会場B（DBで作る共有のマスタ）も作っていない");
+  });
+  await expected(async () => {
+    expect.soft(入力欄あり, "会場の入力項目が画面にある").toBe(true);
+    expect.soft(選択肢.includes("会場A"), `会場の選択肢に会場Aがある（ある選択肢: ${選択肢.join("、") || "なし"}）`).toBe(true);
+    expect.soft(選択肢.includes("会場B"), `会場の選択肢に会場Bがある（ある選択肢: ${選択肢.join("、") || "なし"}）`).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 日程・申込などの関連を持つ複製元（010・034）
+// ---------------------------------------------------------------------------
+
+caseTest("IT-M13-05-010", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1305_ADMIN);
+  let 表示!: Awaited<ReturnType<typeof 日程に関する表示>>;
+  await step(1, async () => { await openEventCopy(page, notes.get("〔イベントID-M1305-010〕")); });
+  await step(2, async () => {
+    表示 = await 日程に関する表示(page);
+    note(`複製元の日程（日程ID ${notes.get("〔日程ID-M1305-010〕")}）には、申込・申込の選手をDBで足してある（デッキ登録・チームプレイヤーは作っていない）`);
+  });
+  await expected(async () => {
+    expect.soft(表示.日程一覧の表, "日程一覧の表の数").toBe(0);
+    expect.soft(表示.日程の行, "日程の行の数（各日程の申込人数を含む）").toBe(0);
+    expect.soft(表示.日程追加, "「日程追加」のリンクの数").toBe(0);
+    expect.soft(表示.繰返日程追加, "「繰返日程追加」のリンクの数").toBe(0);
+    expect.soft(表示.チェックした日程削除, "「チェックした日程削除」のボタンの数").toBe(0);
+    expect.soft(表示.申込一覧リンク, "申込一覧へのリンクの数").toBe(0);
+  });
+});
+
+caseTest("IT-M13-05-034", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1305_ADMIN);
+  const 名前 = rc("関連なし複製イベント");
+  let form!: EventForm;
+  let 新ID = "";
+  let 件数!: ReturnType<typeof イベントの関連の件数>;
+  let 複製元の件数!: ReturnType<typeof イベントの関連の件数>;
+  await step(1, async () => { form = await openEventCopy(page, notes.get("〔イベントID-M1305-034〕")); });
+  await step(2, async () => { await form.イベント名日.fill(名前); });
+  await step(3, async () => { await 登録を押す(form); });
+  await step(4, async () => {
+    複製元の件数 = イベントの関連の件数(notes.get("〔イベントID-M1305-034〕"));
+    const 新 = イベント名で探す(名前);
+    新ID = 新.length ? 新[新.length - 1].イベントID : "";
+    件数 = 新ID ? イベントの関連の件数(新ID) : { 日程: -1, 申込: -1, 申込の選手: -1, デッキ登録: -1 };
+    note(`複製元の関連の件数: ${JSON.stringify(複製元の件数)}。複製したイベント（ID ${新ID || "なし"}）の関連の件数: ${JSON.stringify(件数)}。複製元の申込と選手はDBで足した（デッキ登録・チームプレイヤーは作っていない）`);
+  });
+  await expected(async () => {
+    expect.soft(新ID !== "", `イベント名「${名前}」のイベントが登録された`).toBe(true);
+    expect.soft(複製元の件数.申込, "複製元に申込がある（準備）").toBeGreaterThan(0);
+    expect.soft(件数.日程, "複製したイベントに紐づく日程の件数").toBe(0);
+    expect.soft(件数.申込, "複製したイベントに紐づく申込の件数").toBe(0);
+    expect.soft(件数.デッキ登録, "複製したイベントに紐づくデッキ登録の件数").toBe(0);
+    expect.soft(件数.申込の選手, "複製したイベントに紐づくチームプレイヤー（申込の選手）の件数").toBe(0);
   });
 });

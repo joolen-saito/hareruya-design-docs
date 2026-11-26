@@ -20,7 +20,7 @@ import { withAdminSession } from "../lib/session";
 import { buildCardCsv, downloadCardCsvTemplate, uploadCardCsv } from "../pages/admin/card_csv";
 import {
   カード名英の詳細IDs, プロモの英語名, より新しいセットの数, 画像ID, 既存のレアリティ英名, 既存のレイアウト英名, 既存の画像URL, 言語のコード, 日本語, 英語,
-  プロモーションID,
+  プロモーションID, プロモ名の件数,
 } from "../db/m14_07";
 import { 画像を消す, デッドリンクを設定する, プロモーションを未設定にする } from "../db/m14_07_write";
 import { セットを作る, 総数を満たす } from "./m14-06";
@@ -33,6 +33,10 @@ export type カード = {
   foil?: boolean;
   /** 既定は設定済み（Non Promotion）。false で未設定 */
   プロモ?: boolean;
+  /** プロモーション名(英)を指定する（既定は Non Promotion）。共有のマスタにある名前だけ（無ければシードを止める） */
+  プロモ名?: string;
+  /** レアリティの英語名（既定は既存のレアリティの先頭）。基本土地などを指定するときに使う */
+  レアリティ名?: string;
   日本語?: 画像;
   英語?: 画像;
   日本語デッドリンク真?: boolean;
@@ -60,13 +64,14 @@ export async function カードを作る(browser: Browser, seedId: string, 行: 
     if (!u) throw new Error(`${seedId}: 取得できる既存の画像URL（言語ID=${言語}）が無い`);
     return u;
   };
+  for (const x of 行) if (x.プロモ名 && プロモ名の件数(x.プロモ名) === 0) throw new Error(`${seedId}: プロモーション「${x.プロモ名}」が共有のマスタに無い（共有のマスタは書き足さない）`);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const headers = await downloadCardCsvTemplate(page);
     const csv = buildCardCsv(headers, 行.map((x) => {
       const r: Record<string, string> = {
-        name_jp: `M1407カード${x.番号}`, name_en: カード名(x.番号), cmc: "2", rarity: レアリティ, layout: レイアウト,
-        promotion_type: x.プロモ === false ? "" : ノンプロモ, foil: x.foil ? "1" : "0", frame: "Normal", set: x.セット英名 ?? "",
+        name_jp: `M1407カード${x.番号}`, name_en: カード名(x.番号), cmc: "2", rarity: x.レアリティ名 ?? レアリティ, layout: レイアウト,
+        promotion_type: x.プロモ === false ? "" : (x.プロモ名 ?? ノンプロモ), foil: x.foil ? "1" : "0", frame: "Normal", set: x.セット英名 ?? "",
       };
       const 日 = x.日本語 ?? "なし", 英 = x.英語 ?? "なし";
       if (日 !== "なし") r.image_jp = 日 === "実体あり" ? 実体(日本語, x.jpg以外) : `m1407/${x.番号}-jp.jpg`;
@@ -347,3 +352,17 @@ defineSeed("S-M14-07-CBSETNOIMGDEAD-039", async ({ browser, notes, seed }) => {
   notes.set("〔カード詳細ID-M1407-039〕", ids[1]);
   画像注記(seed.シードID);
 });
+
+// ---------------------------------------------------------------------------
+// M14-06 画像ダウンロード（カードセットを選ばずに押す。カードセット未設定のプロモーションカード）
+// ---------------------------------------------------------------------------
+for (const n of ["031", "032"]) {
+  defineSeed(`S-M14-06-PROMO-${n}`, { needs: ["S-M14-07-MASTER"] }, async ({ browser, seed }) => {
+    await カードを作る(browser, seed.シードID, [
+      { 番号: `6001${n}`, プロモ名: "Non Promotion", 日本語: "実体あり", 英語: "実体あり" },
+      { 番号: `6002${n}`, プロモ名: "Judge Rewards", 日本語: "実体あり", 英語: "実体あり" },
+    ]);
+    画像注記(seed.シードID);
+    reportSeedIssue(seed.シードID, "正本の「既存のカードセット・カード詳細・画像を退避して本シードだけにする」は、共有のデータを退避・復元できないため行わず、ZIPの中は本シードのカード詳細のファイルだけを確かめる（ほかのカードセット未設定のプロモーションカードの画像も同じZIPに入り得る）。");
+  });
+}

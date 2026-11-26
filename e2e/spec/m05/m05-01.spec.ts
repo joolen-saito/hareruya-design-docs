@@ -14,12 +14,14 @@ import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { 条件に値を含む検索パターン, 値を含むか, 店舗の選択を含むか, 受注一覧の検索パターン } from "../../db/m05_01_search_pattern";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
-import { M0501_ADMIN, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
+import { M0501_ADMIN, カスタム設定のID, カスタム設定の名前, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
 import { 受注の状態 } from "../../db/m05_01_orders";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { readOrderEditIds } from "../../pages/admin/m04_19_order_shortage";
 import type { Dialog, Download } from "@playwright/test";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { カスタムCSV設定を消す } from "../../pages/admin/m05_01_custom_csv";
 import "../../seeds/m05-01-x"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -361,6 +363,43 @@ function csvDownload(n: string, 項目: "受注一覧CSVダウンロード" | "�
     });
   };
 }
+// カスタムCSVダウンロード（設定は、ケースの前にシードが足した実行の印つきの名前。ケースの最後に消す）
+function customCsvDownload(n: "022" | "023", 種別: 3 | 4, menu: "受注一覧カスタムCSV" | "受注詳細カスタムCSV") {
+  return async ({ page, browser, notes, step, expected }: Ctx) => {
+    const p = await signIn(page);
+    const no = notes.get(`〔注文番号-M0501-${n}〕`);
+    const 名 = カスタム設定の名前(n);
+    let dl: Download | null = null;
+    let ヘッダー: string[] = [];
+    try {
+      await step(1, async () => { await 注文番号を入れる(p, no); });
+      await step(2, async () => { await p.clickSearch(); });
+      await step(3, async () => {
+        note(`カスタムCSVの設定名は、正本の「${n === "022" ? "受注一覧設定A-022" : "受注詳細設定A-023"}」に実行の印を付けた「${名}」。設定はシードが足した（共有の設定なので既存の設定は消していない）`);
+        const item = await p.openToolMenu(menu, 名);
+        dl = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), item.click()]).then(([d]) => d, () => null);
+      });
+      await expected(async () => {
+        const d = dl as Download | null;
+        expect(d !== null, `「${名}」のカスタムCSVがダウンロードされた`).toBe(true);
+        if (!d) return;
+        expect.soft(d.suggestedFilename(), "ダウンロードしたファイルの名前").toMatch(/\.csv$/i);
+        const path = await d.path();
+        expect.soft(path ? statSync(path).size : 0, "ダウンロードしたファイルの大きさ（バイト）").toBeGreaterThan(0);
+        if (path) {
+          ヘッダー = parseCsv(decodeCsvBytes(readFileSync(path)))[0] ?? [];
+          note(`ダウンロードしたCSVの見出し行: ${ヘッダー.join(" / ")}`);
+        }
+      });
+    } finally {
+      const id = カスタム設定のID.get(n);
+      if (id) await withAdminSession(browser, M0501_ADMIN, (pg) => カスタムCSV設定を消す(pg, 種別, id, `IT-M05-01-${n} の後片付け`));
+    }
+  };
+}
+caseTest("IT-M05-01-022", customCsvDownload("022", 3, "受注一覧カスタムCSV"));
+caseTest("IT-M05-01-023", customCsvDownload("023", 4, "受注詳細カスタムCSV"));
+
 caseTest("IT-M05-01-017", csvDownload("017", "受注一覧CSVダウンロード"));
 caseTest("IT-M05-01-018", csvDownload("018", "受注詳細CSVダウンロード"));
 

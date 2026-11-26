@@ -976,4 +976,18 @@ caseTest("IT-M09-04-063", async ({ page, notes, step, expected }) => {
     await expect.soft(pa.行(利用者).locator("a[data-bs-target^='#delete_']"), `ID ${利用者} の行の削除ボタンの数`).toHaveCount(1);
   });
 });
+
+caseTest("IT-M09-04-066", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔ページID-M0904-066〕");
+  const pa = await 削除前(page, step, id);
+  let 行: ReturnType<typeof ページIDで> = null;
+  await step(3, async () => { await pa.モーダルで削除する(id); });
+  await step(4, async () => { 行 = ページIDで(id); });
+  note("このページは、日本語・英語のテンプレートのファイルが無い利用者作成のページ（ページの行だけをDBで足した）");
+  await expected(async () => {
+    expect.soft(new URL(page.url()).pathname, "遷移後の画面のアドレス（ページ管理(一覧)）").toMatch(/\/admin\/content\/page$/);
+    await pwExpect.soft(page.locator(".alert").filter({ hasNotText: "デバッグモード" }).filter({ hasText: "削除しました" }).first(), "「削除しました」の表示").toBeVisible();
+    expect.soft(行, `ID ${id} のページがDBに無い`).toBeNull();
+  });
+});
 void rc;

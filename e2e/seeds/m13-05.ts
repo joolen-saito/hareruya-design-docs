@@ -32,6 +32,9 @@ import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { ensureFormat, 複製元を登録する, 長い名前のイベントを無くす } from "../pages/admin/m13_05_copy";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";
+import { 支払方法を紐づける, 申込と選手を足す } from "../db/m13_05_write";
+import { registerSchedule } from "../pages/admin/schedule";
+import { 本会員を作る } from "./f06-member";
 
 /** S-M13-05-ADM の試験管理者（店舗A・店舗Bを編集できる。店舗Cは編集できない） */
 // 店舗を決まった名前（店舗A-E2E など）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（前の実行の印つきの店舗に所属した管理者とぶつけない）
@@ -161,3 +164,26 @@ defineSeed("S-M13-05-QK-EVENT-039", { needs: ["S-M13-02-QK-ADM"] }, async ({ bro
     await ensureNoEvent(page, 名.QK複製後);
   });
 });
+
+// 008: 支払方法がコンビニ決済の複製元。画面の支払方法の欄はクレジットカード決済しか出さないので、登録のあと、印つきのイベントに DB でコンビニ決済を紐づける
+defineSeed("S-M13-05-LEGACY-PAY-008", { needs: ["S-M13-05-ADM"] }, async ({ browser, notes, seed }) => {
+  await withAdminSession(browser, M1305_SOURCE_ADMIN, async (page) => {
+    notes.set("〔イベントID-M1305-008〕", await 複製元を登録する(page, 複製元("008", { イベント名日: rc("コンビニ決済複製元-008"), イベント名英: "Legacy Payment Event-M1305-008" }), { 会場: "会場A" }, (m) => reportSeedIssue(seed.シードID, m)));
+  });
+  支払方法を紐づける(notes.get("〔イベントID-M1305-008〕"), "コンビニ決済", `${seed.シードID}: 画面で登録した印つきのイベントに、コンビニ決済を紐づける（画面の支払方法の欄は選べない）`);
+  reportSeedIssue(seed.シードID, "支払方法のコンビニ決済は、画面で指定できないので、画面で登録した印つきのイベントに DB で紐づけた（共有のマスタは書き換えない）");
+});
+// 010・034: 複製元の日程と、日程に紐づく申込・申込の選手。日程は画面で登録し、申込と選手は画面で作れない（申込は会員の購入の流れの外）ので DB で足す（印つきのイベントにだけ）
+for (const n of ["010", "034"]) {
+  defineSourceSeed(`S-M13-05-SOURCE-${n}`, `〔イベントID-M1305-${n}〕`, 複製元(n));
+  defineSeed(`S-M13-05-RELATION-${n}`, { needs: ["S-M13-05-ADM", `S-M13-05-SOURCE-${n}`] }, async ({ browser, notes, seed }) => {
+    const イベントID = notes.get(`〔イベントID-M1305-${n}〕`);
+    const 日程ID = await withAdminSession(browser, M1305_SOURCE_ADMIN, (page) => registerSchedule(page, イベントID, { 開始時間: "2030-10-18 10:00", 受付あり: false, デッキ登録あり: false }));
+    notes.set(`〔日程ID-M1305-${n}〕`, 日程ID);
+    const 会員ID = await 本会員を作る(browser, { 姓: "結合", 名: `複製${n}`, セイ: "ケツゴウ", メイ: "フクセイ", 前半: `m1305-rel-${n}`, パスワード: "Passw0rd!M1305mem" });
+    const 申込ID = 申込と選手を足す(日程ID, 会員ID, `${seed.シードID}: 日程に紐づく申込と選手`);
+    reportSeedIssue(seed.シードID, `日程（開始 2030-10-18 10:00。日程ID ${日程ID}）は画面で登録した。申込（申込ID ${申込ID}）と申込の選手1人は、画面で作れないので DB で足した（申込者は、フロントの会員登録で作った印つきの会員 ${会員ID}）。デッキ登録・チームプレイヤーは作っていない（申込の選手が、シード表のチームプレイヤーに当たる）。申込ID・デッキ登録ID・チームプレイヤーID の固定の番号（13201${n} など）は使わず、画面が振った番号を使った`);
+  });
+}
+// 012: 会場の選択肢を見るケースの複製元。会場A・会場B（会場ID 1350511・1350512）は DB で作る共有のマスタで、この画面に会場の入力項目も無いので作らない
+defineSourceSeed("S-M13-05-SOURCE-012", "〔イベントID-M1305-012〕", 複製元("012"));

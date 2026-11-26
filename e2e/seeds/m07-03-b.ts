@@ -19,6 +19,7 @@ import { Browser, expect } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
+import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { resultCustomerId, searchCustomer } from "../pages/admin/f06_customer";
@@ -146,6 +147,8 @@ export type 買取の作り方 = {
   別の商品?: string[];
   /** 同じ会員で先に行う申込み（前回の買取）。その買取番号は呼び名で控える */
   前の買取?: { 品: { コード: string; 数量: string; カード?: boolean }[]; 呼び名: string };
+  /** 複数件のシードで、この買取について控える〔買取番号-…〕の呼び名（省略すると、シード表の呼び名をすべて控える） */
+  呼び名?: string[];
   /** 買取を作ったあとにシード表が定める、ほかの準備（DBで整える部分など） */
   後で?: (browser: Browser, issue: (m: string) => void, 作った: 作った買取) => Promise<void>;
 };
@@ -281,9 +284,15 @@ export async function 保存まで行う(browser: Browser, 番号: string, 内�
 }
 
 /** 買取を1件作るシード（会員 → 商品 → 申込 → 番号を控える → 管理画面の保存）。〔会員番号-…〕〔買取番号-…〕をシード表の呼び名で控える */
-export function defineBuySeed(seedId: string, v: 買取の作り方, needs: string[] = []): void {
-  defineSeed(seedId, { needs: ["S-M07-03-ADM", ...needs] }, async ({ browser, notes, seed }) => {
-    const issue = (m: string) => reportSeedIssue(seedId, m);
+export function defineBuySeed(seedId: string, vs: 買取の作り方 | 買取の作り方[], needs: string[] = []): void {
+  defineSeed(seedId, { needs: ["S-M07-03-ADM", ...needs] }, async ({ browser, notes, seed }) => { await 買取を作る(browser, notes, seed, seedId, vs); });
+}
+
+/** 買取を作る（会員 → 商品 → 申込 → 番号を控える → 管理画面の保存）。買取を複数件作るシード（143 など）は、書いた順に1件ずつ作る */
+export async function 買取を作る(browser: Browser, notes: Notes, seed: { "状態・属性": string; 投入方法: string }, seedId: string, vs: 買取の作り方 | 買取の作り方[]): Promise<void> {
+  {
+   const issue = (m: string) => reportSeedIssue(seedId, m);
+   for (const v of Array.isArray(vs) ? vs : [vs]) {
     const 姓 = "晴屋", 名 = v.名 ?? `買取${v.n}`, セイ = "ハレヤ", メイ = v.メイ ?? "カイトリ";
     const メール = `${rc(v.メール ?? `buyer-m0703-${v.n}`)}@example.test`.toLowerCase();
     const items = v.品 ?? [{ コード: `M0703-${v.n}-FB`, 数量: "1" }];
@@ -343,12 +352,16 @@ export function defineBuySeed(seedId: string, v: 買取の作り方, needs: stri
     if (v.後で) await v.後で(browser, issue, 作った);
     for (const m of v.読み替え ?? []) issue(`シード作成時の問題: ${m}`);
     const text = seed["状態・属性"] + seed.投入方法;
-    for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
+    for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) {
+      if (v.呼び名 && !v.呼び名.includes(l)) continue; // 複数件のシード: この買取の呼び名だけ控える
+      notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
+    }
     // シード表が呼び名を書かず「買取ID=7004003」のように決め打ちの ID で書いたシード（003・005）は、呼び名で控えない。
     // 控えると基盤が「シード表に無い呼び名を控えた」で止める（2026-11-13 開発環境の IT-M07-03-003。022 も〔…022〕を余計に控えて止まるところだった）。
     // ケースは 作った買取一覧（作った買取番号を引く）から番号を引く
     for (const l of new Set(text.match(/〔会員番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
-  });
+   }
+  }
 }
 
 // ---- ケース専用のシード ----

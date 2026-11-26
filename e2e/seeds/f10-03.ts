@@ -49,6 +49,9 @@ import { markedMail, 本会員を作る } from "./f06-member";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { 索引の束, 束の注記 } from "./unisearch_batch";
 import { カード商品を作る } from "./f03-02";
+import { カードを作る, カード名 } from "./m14-07";
+import { カード名英の詳細IDs, レアリティIDの英語名 } from "../db/m14_07";
+import { 商品にカード詳細を指定する } from "../db/f03_05_orders";
 
 const ENV_SEED = "S-F10-03-ENV";
 
@@ -227,6 +230,47 @@ defineSeed("S-F10-03-MARKER-046", async ({ browser, notes, seed }) => {
     ページのURL: "cart", ブロック名: rc("試験用ブロックF1003-046"), ファイル名: "f1003_046_marker_", 項目名: "marker", 値: "F1003-046", what: seed.シードID,
   }, (m) => reportSeedIssue(seed.シードID, m));
 });
+
+// TOP画面（商品リストの配置と対象タグは共有の設定なので用意せず、本店公開・在庫10の商品だけを作る）
+const TOPの注記 = "本店のTOP画面の商品リストの配置・リストの対象タグ（共有のレイアウト・共有のタグ）は書き換えず、用意していない。商品は本店公開・在庫10・日本語版の商品規格NMだけで作った";
+defineSeed("S-F10-03-TOP-ONE-040", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [{ 記号: "X", コード: "F1003-040-X", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-040〕" }], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+defineSeed("S-F10-03-TOP-THREE-041", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [
+    { 記号: "X", コード: "F1003-041-X", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-041X〕" },
+    { 記号: "Y", コード: "F1003-041-Y", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-041Y〕" },
+    { 記号: "Z", コード: "F1003-041-Z", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-041Z〕" },
+  ], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+defineSeed("S-F10-03-NOUPD-TOPCART-054", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [一つ("054")], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+defineSeed("S-F10-03-NOUPD-TOPPROD-055", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [一つ("055")], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+
+// 商品詳細の同名の商品（同じカードに紐付く2商品）。カードは画面（カードCSV）で作り、商品へのカードの指定だけ DB で書く
+async function 同じカードの商品を作る(browser: Browser, notes: Notes, seedId: string, 番号: string, 基本土地: boolean): Promise<void> {
+  await グッズを作る(browser, seedId, notes, [
+    { 記号: "X", コード: `F1003-${番号}-X`, 言語: "JP", 価格: "500", 控え: `〔商品ID-F1003-${番号}X〕` },
+    { 記号: "Y", コード: `F1003-${番号}-Y`, 言語: "JP", 価格: "500", 控え: `〔商品ID-F1003-${番号}Y〕` },
+  ], 10);
+  const 土地 = 基本土地 ? レアリティIDの英語名(基本土地のレアリティID) : undefined;
+  if (基本土地 && !土地) throw new Error(`${seedId}: 基本土地のレアリティ（ID ${基本土地のレアリティID}）の英語名を引けない`);
+  const カード番号 = `9100${番号}9`;
+  await カードを作る(browser, seedId, [{ 番号: カード番号, ...(土地 ? { レアリティ名: 土地 } : {}) }]);
+  const 詳細 = カード名英の詳細IDs(カード名(カード番号));
+  if (詳細.length !== 1) throw new Error(`${seedId}: 作ったカードの詳細が ${詳細.length} 件（1件のはず）`);
+  for (const 記号 of ["X", "Y"]) 商品にカード詳細を指定する(notes.get(`〔商品ID-F1003-${番号}${記号}〕`), 詳細[0]);
+  reportSeedIssue(seedId, `カードは画面（カードCSV登録）で作り、2つの商品へのカードの指定だけを DB で書いた（実行の印つきの商品だけ）。${基本土地 ? "カードのレアリティは基本土地" : "カードのレアリティは既存のレアリティの先頭（基本土地ではない）"}。ユニサーチの索引へは反映していない（同名の商品の並びを検索基盤から取る画面の作りに合わせる準備はしていない）。カード・商品のID（正本の91003042x）は固定せず、画面が振った番号を使った`);
+}
+defineSeed("S-F10-03-DETSAME-CARD-042", { needs: ["S-M14-07-MASTER"] }, async ({ browser, notes, seed }) => { await 同じカードの商品を作る(browser, notes, seed.シードID, "042", false); });
+defineSeed("S-F10-03-DETSAME-LAND-043", { needs: ["S-M14-07-MASTER"] }, async ({ browser, notes, seed }) => { await 同じカードの商品を作る(browser, notes, seed.シードID, "043", true); });
 
 // 商品詳細
 defineGoodsSeed("S-F10-03-DET-ID-011", [一つ("011")]);
@@ -559,3 +603,5 @@ for (const g of 一覧の商品たち) {
     if (g.seedId === "S-F10-03-LIST-MEMBER-029") notes.set("〔会員ID-F1003-029〕", await 会員を作る(browser, g.seedId, "連携F1003-029"));
   });
 }
+
+const 基本土地のレアリティID = 5;

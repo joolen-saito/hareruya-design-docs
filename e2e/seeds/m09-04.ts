@@ -12,6 +12,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { RUN_MARK, rc } from "../lib/run_marker";
 import { writeTestData } from "../db/write_adapter";
+import { テンプレートの無い利用者作成ページを足す } from "../db/m09_04_write";
 import { Account, withAdminSession } from "../lib/session";
 import { ページ管理, ページの値 } from "../pages/admin/m09_04_page";
 import { レイアウトを登録する } from "../pages/admin/m09_layout";
@@ -255,6 +256,14 @@ defineSeed("S-M09-04-LIST-001", { needs: ["S-M09-04-ADM", "S-M09-04-LAYOUT"] }, 
   読み替えたページID.set("001モバイル", モバイル);
   読み替えたページID.set("001PC", PC);
   reportSeedIssue(seedId, `シード表は「ページ情報をこの4件だけに置き換える」（既存のページ情報を置き換える）が、既存のページは書き換えない・消さない方針なので置き換えない。ID 914001・924001・934001は、画面が振ったIDの印つきのページ3件（PC・開発者作成／モバイル用レイアウトのみ・利用者作成／PC・利用者作成）で読み替えた。「ほかのページが無い」ことは作れないので確かめない。モバイルの端末種別は、モバイル欄で選べる端末種別のレイアウトを設定したページとした（画面が振ったID: PC・開発者作成 ${開発者}／モバイル ${モバイル}／PC・利用者作成 ${PC}）`);
+});
+// 066: 日英のテンプレートのファイルが無い利用者作成ページ。画面で登録するとテンプレートも作られ、画面からは消せないので、ページの行だけを DB で足す
+defineSeed("S-M09-04-DPNOTPL-066", { needs: ["S-M09-04-ADM"] }, async ({ notes }) => {
+  const seedId = "S-M09-04-DPNOTPL-066";
+  const v = シードのページ(seedId);
+  const id = テンプレートの無い利用者作成ページを足す(`${seedId}: 日英のテンプレートが無い利用者作成のページを足す（画面で登録するとテンプレートも作られ、画面からは消せない）`, { ページ名: v.ページ名, URL: v.URL, ファイル名: v.ファイル名 });
+  notes.set("〔ページID-M0904-066〕", id);
+  reportSeedIssue(seedId, `画面で登録するとテンプレートも作られ、画面からファイルを消せないので、利用者作成のページの行だけを DB で足した（ID ${id}。実行の印つきのページ名）。日本語・英語のテンプレートのファイルは作っていない。コードは持たない`);
 });
 defineSeed("S-M09-04-ZERO", async () => {
   reportSeedIssue("S-M09-04-ZERO", "ID 0 のページは作らない（共有のデータ。ID 0 を DB へ書かない）。一覧に ID 0 の行が無いことを、画面の行で確かめる");
