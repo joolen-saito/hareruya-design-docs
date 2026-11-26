@@ -18,8 +18,9 @@ import { EntryListPage } from "../../pages/admin/m13_06_entry_list";
 import { EventHistoryPage } from "../../pages/front/f06_14_event_history_k";
 import { ゼロ件案内, 予約の一覧, 予約の一覧を読む, 大会のカード, 日時の文 } from "../../pages/front/m13_10_event_history";
 import { DBで読み取った値を撮る, scene, 別のブラウザの画面を印つきで撮る, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
+import { rc } from "../../lib/run_marker";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
-import { M1310_ADMIN_A, M1310_ADMIN_B, M1310_ADMIN_DPA, QK1310イベント名, QK1310会員, 申込の会員 } from "../../seeds/m13-10";
+import { M1310_ADMIN_A, M1310_ADMIN_B, M1310_ADMIN_DPA, QK1310イベント名, QK1310会員, 申込の会員, 検索会員の値 } from "../../seeds/m13-10";
 import { entryMemberNames } from "../../seeds/members";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -814,5 +815,73 @@ caseTest("IT-M13-10-045", async ({ page, notes, step, expected }) => {
     expect.soft(数順(後.参加者), "参加者が継続の2人となる").toEqual(数順([A, C]));
     expect.soft(後.参加者.includes(外すID), "外したプレイヤーが含まれない").toBe(false);
     expect.soft(後.申込履歴.length, "申込履歴が1件から2件になる").toBe(2);
+  });
+});
+
+// 019: 2行目のプレイヤー検索で、11人が出る検索のページングの2ページ目へ移る
+caseTest("IT-M13-10-019", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  let e!: EntryEditPage; let 開いた = false; let 移った = false; let 現在 = -1; let 行 = 0;
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-019〕")); 開いた = await 行の検索を開く(e, 2); });
+  await step(2, async () => {
+    if (!開いた) { note("2行目の検索ボタンが無く、プレイヤー検索モーダルを開けなかったため、検索語を入れていない"); return; }
+    await e.プレイヤーを検索する(rc("ページ対象"));
+    note("検索語は、正本の「ページ対象」に実行の印を付けた値（検索用の会員の姓の頭に印を付けたため）");
+  });
+  await step(3, async () => {
+    if (!開いた) { note("プレイヤー検索モーダルが開いていないため、ページングを選べなかった"); return; }
+    await e.ページを選ぶ(2);
+    移った = true;
+    現在 = await e.表示中のページ();
+    行 = await e.結果の行.count();
+  });
+  await expected(async () => {
+    expect.soft(開いた, "2行目の検索ボタンを押してプレイヤー検索モーダルが開いた").toBe(true);
+    expect.soft(移った && 現在 === 2, `プレイヤー検索結果の2ページ目（表示中のページ ${現在}）へ遷移した`).toBe(true);
+    expect.soft(行, "2ページ目の結果の行（11人のうち1ページ目の10人を除く1人）").toBe(1);
+  });
+});
+
+// 038: 2行目のプレイヤー検索の結果で、プレイヤー名欄が会員の氏名・MTG Companion登録名の2段
+caseTest("IT-M13-10-038", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  const m = 検索会員の値("038");
+  const 検索プレイヤーID = notes.get("〔検索プレイヤーID-M1310-038〕");
+  let e!: EntryEditPage; let 開いた = false; let 名前の欄: string[] = [];
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-038〕")); });
+  await step(2, async () => { 開いた = await 行の検索を開く(e, 2); });
+  await step(3, async () => {
+    if (!開いた) { note("プレイヤー検索モーダルが開いていないため、検索語を入れていない"); return; }
+    await e.プレイヤーを検索する(m.姓);
+  });
+  await step(4, async () => {
+    if (!開いた) { note("プレイヤー検索モーダルが開いていないため、検索結果の行を確認できない"); return; }
+    const 行 = e.結果の行のID(検索プレイヤーID);
+    名前の欄 = (await 行.locator("td").nth(1).innerText()).split(/\n+/).map((x) => x.replace(/\s+/g, " ").trim()).filter(Boolean);
+    note(`検索結果の行のプレイヤー名欄: ${名前の欄.join(" ／ ")}`);
+  });
+  await expected(async () => {
+    expect.soft(開いた, "2行目の検索ボタンを押してプレイヤー検索モーダルが開いた").toBe(true);
+    expect.soft(名前の欄.length, "プレイヤー名欄の段の数（2段）").toBe(2);
+    expect.soft(名前の欄[0], "プレイヤー名欄の1段目（会員姓 会員名）").toBe(`${m.姓} ${m.名}`);
+    expect.soft(名前の欄[1], "プレイヤー名欄の2段目（英字の名 英字の姓）").toBe(`${m.MTG名} ${m.MTG姓}`);
+  });
+});
+
+// 002: 会員だけが削除済みのプレイヤーAと、プレイヤーだけが削除済みのプレイヤーBが、表示対象から外されない
+caseTest("IT-M13-10-002", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1310_ADMIN_A);
+  const a = notes.get("〔プレイヤーID-M1310-002A〕"), b = notes.get("〔プレイヤーID-M1310-002B〕");
+  let e!: EntryEditPage; let 選ばれた: string[] = []; let 行 = 0;
+  await step(1, async () => { e = await 開く(page, notes.get("〔イベント申込ID-M1310-002〕")); });
+  await step(2, async () => {
+    チーム人数の注記(2);
+    行 = await e.行の数();
+    for (let i = 1; i <= 行; i++) 選ばれた.push(await e.行の選ばれたプレイヤーID(i).inputValue().catch(() => ""));
+    note(`参加プレイヤーの行数 ${行}・各行の選ばれたプレイヤーID: ${選ばれた.join("・") || "なし"}`);
+  });
+  await expected(async () => {
+    expect.soft(選ばれた, "表示されたプレイヤーに、会員だけが削除済みのプレイヤーAが含まれる").toContain(a);
+    expect.soft(選ばれた, "表示されたプレイヤーに、プレイヤーだけが削除済みのプレイヤーBが含まれる").toContain(b);
   });
 });
