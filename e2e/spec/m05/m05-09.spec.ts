@@ -12,6 +12,10 @@ import { 流す前の登録番号, 登録番号 } from "../../db/m05_09";
 import { SlipOrderListPage, SlipStandbyPage, 納品書のページ, 納品書を読む, 窓の様子, 登録番号を設定する } from "../../pages/admin/m05_09_delivery_slips";
 import { M0509_ADMIN, 作ったものの, 会員のメール } from "../../seeds/m05-09";
 
+// シードの作成（会員・商品の登録と入庫・フロントの注文）だけで 400〜600 秒かかる（2 件の受注のシードは 600 秒を超える）。
+// 流す側の既定の 600 秒では事前準備のうちに時間切れになり未判定になるので、このファイルのケースの制限時間を 30 分にする（ケースの中身は変えない）。
+test.describe.configure({ timeout: 1_800_000 });
+
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
 const 注文番号の = (ctx: CaseCtx, 呼び名: string) => ctx.notes.get(呼び名);
