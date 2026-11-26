@@ -22,6 +22,11 @@ import { 会員を用意する, 会員の用意, mailOf } from "./m08-common";
 import { お届け先を足す } from "../pages/admin/f06_18_setup";
 import { 受注を足す, 受注を101件足す, 買取を足す, 買取を101件足す, スマレジIDを設定する, 買取状況を選ぶ, 査定済みに当たる買取状況 } from "../db/m08_04_write";
 import { 会員の値を設定する } from "../db/m08_01_write";
+import { rc } from "../lib/run_marker";
+import { reportSeedIssue } from "../lib/seeds";
+import { M1310_ADMIN_A, イベントと日程を登録する, 会員IDを読む, 検索会員を作る, 申込する } from "./m13-10";
+import { entryMemberNames } from "./members";
+import { 印店名 } from "../pages/admin/m13_marked_shop";
 
 export const M0804_ADMIN: Account = { loginId: "m0804_admin", password: "Passw0rd!M0804" };
 defineSeed("S-M08-04-ADM", async ({ browser }) => { await ensureM08Admin(browser, "M08-04試験管理者", M0804_ADMIN); });
@@ -322,4 +327,21 @@ defineSeed("S-M08-04-BUY-101-READ", async (ctx) => {
   振られた買取ID.set("共有買取101-最古", r.最古);
   振られた買取ID.set("共有買取101-最新", r.最新);
   reportCurrentSeedIssue(`シード表の買取ID 1〜101（固定値）は、DBが振った番号（最古 ${r.最古}・最新 ${r.最新}）で読み替えた`);
+});
+
+// ---- 092: イベント申込のプレイヤー検索に、会員の姓・名の更新が反映される ----
+/** 092 の検索対象会員の姓・名（正本の値に実行の印を付ける） */
+export const 会員の氏名092 = { 前姓: (): string => rc("更新前姓003"), 前名: "更新前名003", 後姓: (): string => rc("更新後姓003"), 後名: "更新後名003" };
+defineSeed("S-M08-04-RH-EVENT-092", { needs: ["S-M13-10-ADM-A"] }, async ({ browser, notes, seed }) => {
+  const account = M1310_ADMIN_A;
+  const [氏名] = await entryMemberNames(browser, 1);
+  const 名日 = rc("M0804-003イベント");
+  const [e, d] = await イベントと日程を登録する(browser, account, { 名日, 名英: "M0804-003 Event", 店舗: 印店名.A, 開始: "2027-01-10 10:00" });
+  notes.set("〔店舗ID-M0804-003〕", notes.get("〔店舗ID-M1310-共有A〕"));
+  const r = await 申込する(browser, account, 名日, d, 氏名);
+  notes.set("〔イベント申込ID-M0804-003〕", r.申込ID);
+  const 氏 = 会員の氏名092;
+  await 検索会員を作る(browser, { 姓: 氏.前姓(), 名: 氏.前名, メール: `${rc("m0804rh-003q")}@example.test` });
+  notes.set("〔会員ID-M0804-003〕", await 会員IDを読む(browser, `${氏.前姓()} ${氏.前名}`));
+  reportSeedIssue(seed.シードID, `シード作成時の問題（読み替え）: 店舗「M08-04 RH店舗」と管理者 m0804rh3admin は、店舗を新しく作らない決まりのため、M13-10 の試験店舗A（店舗ID ${notes.get("〔店舗ID-M1310-共有A〕")}）とそのイベント管理者（M13-10 店舗A管理者。モールオペレーター）で代えた。参加者の会員は会員登録済みの会員「${氏名}」で代えた。検索対象会員の姓・メールアドレスの前半には実行の印を付けた（姓「${氏.前姓()}」）`);
 });

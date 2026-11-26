@@ -91,25 +91,25 @@ defineAdminSeed("S-M13-10-ADM-DPA", { 名前: rcFixed("M13-10追加ケース店�
 export const イベント名 = (n: string) => rc(`M1310-${n}イベント`);
 
 /** イベントと日程（2026-09-10 10:00・公開）を登録する。[イベントID, 日程ID] */
-async function イベントと日程を登録する(browser: Browser, account: Account, v: { 名日: string; 名英: string; 店舗: string; 参加費?: string }): Promise<[string, string]> {
+export async function イベントと日程を登録する(browser: Browser, account: Account, v: { 名日: string; 名英: string; 店舗: string; 参加費?: string; 開始?: string }): Promise<[string, string]> {
   return withAdminSession(browser, account, async (page) => {
     page.setDefaultTimeout(120_000);
     const id = await registerEvent(page, {
       イベント名日: v.名日, イベント名英: v.名英, 店舗: v.店舗, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: v.参加費 ?? "0",
     });
     const d = await registerSchedule(page, id, {
-      開始時間: "2026-09-10 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, 公開状態: "公開",
+      開始時間: v.開始 ?? "2026-09-10 10:00", 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, 公開状態: "公開",
       ...(v.参加費 ? { 参加費: v.参加費 } : {}),
     });
     return [id, d];
   });
 }
 
-async function 会員IDを読む(browser: Browser, 氏名: string): Promise<string> {
+export async function 会員IDを読む(browser: Browser, 氏名: string): Promise<string> {
   return withAdminSession(browser, SETUP_ADMIN, (page) => 会員IDを氏名から(page, 氏名));
 }
 
-async function 申込する(browser: Browser, account: Account, 名日: string, 日程ID: string, 氏名: string): Promise<{ プレイヤーID: string; 申込ID: string }> {
+export async function 申込する(browser: Browser, account: Account, 名日: string, 日程ID: string, 氏名: string): Promise<{ プレイヤーID: string; 申込ID: string }> {
   return withAdminSession(browser, account, async (page) => {
     page.setDefaultTimeout(120_000);
     const r = await プレイヤーIDを読んで申込する(page, 名日, 日程ID, 氏名, true);
@@ -453,7 +453,7 @@ defineSeed("S-M13-10-OTHERDATE-041", { needs: ["S-M13-10-ADM-DPA"] }, async ({ b
 
 type 検索会員 = { 姓: string; 名: string; MTG姓?: string; MTG名?: string; メール: string };
 /** 会員をフロントの会員登録で作る（同じメールが既にあれば作らない） */
-async function 検索会員を作る(browser: Browser, m: 検索会員): Promise<void> {
+export async function 検索会員を作る(browser: Browser, m: 検索会員): Promise<void> {
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);
@@ -464,7 +464,7 @@ async function 検索会員を作る(browser: Browser, m: 検索会員): Promise
 }
 
 /** 検索語で新規申込登録画面のプレイヤー検索を開き、全ページの結果を読んで閉じる（決定は押さない） */
-async function プレイヤー検索の結果を読む(browser: Browser, account: Account, 日程ID: string, 語: string): Promise<{ ID: string; 名前: string }[]> {
+export async function プレイヤー検索の結果を読む(browser: Browser, account: Account, 日程ID: string, 語: string): Promise<{ ID: string; 名前: string }[]> {
   return withAdminSession(browser, account, async (page) => {
     page.setDefaultTimeout(120_000);
     const f = new EntryNewPage(page);
