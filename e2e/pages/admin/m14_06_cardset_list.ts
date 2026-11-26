@@ -40,6 +40,18 @@ export class CardsetListPage {
     return this.行すべて.filter({ hasText: 語 });
   }
 
+  /** 一覧に出ている行の数（選択欄の数。12000件の一覧でも速く数える） */
+  async 表示行数(): Promise<number> { return this.選択欄.count(); }
+  /** 一覧の行のうち、印で始まる略称（「印-連番」）をすべて読む（大量データの重複・欠落を調べる） */
+  async 印つきの略称(印: string): Promise<string[]> {
+    return this.page.locator("tbody tr").evaluateAll((trs, m) => {
+      const out: string[] = [];
+      const re = new RegExp(`${m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d{5}`);
+      for (const tr of trs) { const x = re.exec(tr.textContent ?? ""); if (x) out.push(x[0]); }
+      return out;
+    }, 印);
+  }
+
   // ---- 選択欄（表示件数・並び順）。選ぶと読み込まれる。すでに選ばれている項目は読み込まれない ----
   private async 選ぶ(select: Locator, 表示: string): Promise<boolean> {
     await expect(select, "選択欄").toBeVisible();
@@ -74,6 +86,14 @@ export class CardsetListPage {
     const link = this.ページ番号のリンク(n).first();
     await expect(link, `ページ番号「${n}」のリンク`).toBeVisible();
     await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+  }
+  async 次へを押す(): Promise<void> {
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.次へ().first().click({ noWaitAfter: true })]);
+  }
+  /** 表示件数の欄で選ばれている件数 */
+  async 選択中の表示件数(): Promise<number> {
+    const t = await this.表示件数欄.evaluate((s) => (s as HTMLSelectElement).selectedOptions[0]?.textContent ?? "");
+    return Number(t.replace(/\D/g, ""));
   }
   async 前へを押す(): Promise<void> {
     await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), this.前へ().first().click({ noWaitAfter: true })]);
@@ -149,11 +169,13 @@ export class CardsetListPage {
 
   // ---- 画像ダウンロード ----
   /** ダウンロードのボタンを押し、ZIP が来る（ダウンロードした）か、エラーメッセージつきで一覧へ戻るのを待つ */
-  async 画像ダウンロードを押す(種類: "セット別" | "言語別"): Promise<ダウンロードの結果> {
+  async 画像ダウンロードを押す(種類: "セット別" | "言語別", opts?: { 確認でOK?: boolean; 待ち秒?: number }): Promise<ダウンロードの結果> {
+    // カードセットを選ばずに押すと確認ダイアログが出る。OK を押す指定のときだけ受けて閉じる
+    if (opts?.確認でOK) this.page.once("dialog", (d) => { void d.accept(); });
     const button = this.page.locator(種類 === "セット別" ? "#admin_cardset_download_by_set" : "#admin_cardset_download_by_lang");
-    const dl: Promise<Download | null> = this.page.waitForEvent("download", { timeout: 120_000 }).then((d) => d, () => null);
+    const dl: Promise<Download | null> = this.page.waitForEvent("download", { timeout: (opts?.待ち秒 ?? 120) * 1000 }).then((d) => d, () => null);
     const err = this.page.locator(".alert-danger").filter({ hasNotText: 環境の帯 }).first()
-      .waitFor({ state: "visible", timeout: 120_000 }).then(() => "エラー" as const, () => "なし" as const);
+      .waitFor({ state: "visible", timeout: (opts?.待ち秒 ?? 120) * 1000 }).then(() => "エラー" as const, () => "なし" as const);
     await button.click({ timeout: 20_000, noWaitAfter: true });
     const first = await Promise.race([dl.then((d) => (d ? ("ダウンロード" as const) : ("なし" as const))), err]);
     if (first === "ダウンロード") return { ダウンロードした: true, エラー: [], 警告: [], url: this.page.url(), ダウンロード: (await dl) ?? undefined };

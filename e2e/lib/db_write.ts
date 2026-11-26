@@ -161,3 +161,37 @@ export function insertMarkedRows(what: string, a: { table: string; key: string; 
   const m = /E2E_KEYS (\S+)/.exec(out);
   return m ? m[1].split(",") : [];
 }
+
+/**
+ * 実行の印つきの行を、連番の1文でまとめて足す（12001件のような大量データ用。足した行は deleteSeriesRows で消す）。
+ * - mark は、この実行の印（RUN_MARK）を含む文字列。columns の式の中では :'mark' で参照でき、markColumn の式には必ず :'mark' を含める。
+ * - 式の中では g.n（1 から count までの連番）を使える。count は 1〜20000。
+ * - 足した件数が count と違えば取り消す。
+ */
+export function insertSeriesRows(what: string, a: { table: string; markColumn: string; mark: string; count: number; columns: { name: string; expr: string }[] }): void {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!a.mark.includes(RUN_MARK) || a.mark.length < 8) throw new Error(`${what}: 印に実行の印 ${RUN_MARK} が無い（E2E の行と分からないので足さない）`);
+  if (!(a.count >= 1 && a.count <= 20000)) throw new Error(`${what}: 件数は1〜20000`);
+  const t = ident(a.table), mc = ident(a.markColumn);
+  const colName = (n: string) => (n === '"rank"' ? n : ident(n));
+  const cols = a.columns.map((c) => colName(c.name));
+  const mcol = a.columns.find((c) => c.name === mc);
+  if (!mcol || !mcol.expr.includes(":'mark'")) throw new Error(`${what}: 印の列 ${mc} の式に :'mark' が無い`);
+  const body = `with ins as (insert into ${t} (${cols.join(", ")}) select ${a.columns.map((c) => c.expr).join(", ")} from generate_series(1, :'cnt'::int) as g(n) returning 1)\n` +
+    `select count(*) as n, count(*) = :'cnt'::int as ok from ins \\gset`;
+  runTx(what, body, ["-v", `mark=${a.mark}`, "-v", `cnt=${a.count}`], JSON.stringify({ table: t, markColumn: mc, mark: a.mark, count: a.count }));
+}
+
+/** insertSeriesRows で足した行を、印で始まる行として消す。消した件数が count と違えば取り消す */
+export function deleteSeriesRows(what: string, a: { table: string; markColumn: string; mark: string; count: number }): void {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!a.mark.includes(RUN_MARK) || a.mark.length < 8) throw new Error(`${what}: 印に実行の印 ${RUN_MARK} が無い（E2E の行と分からないので消さない）`);
+  const t = ident(a.table), mc = ident(a.markColumn);
+  const body = `with d as (delete from ${t} where position(:'mark' in ${mc}) = 1 returning 1)\n` +
+    `select count(*) as n, count(*) = :'cnt'::int as ok from d \\gset`;
+  runTx(what, body, ["-v", `mark=${a.mark}`, "-v", `cnt=${a.count}`], JSON.stringify({ table: t, markColumn: mc, mark: a.mark, count: a.count }));
+}

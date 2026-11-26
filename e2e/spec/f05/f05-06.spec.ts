@@ -965,3 +965,29 @@ caseTest("IT-F05-06-083", async ({ page, browser, step, expected }) => {
     expect.soft(一回目 !== 二回目, "1回目と2回目の完了画面の買取番号が異なる").toBe(true);
   });
 });
+
+// ---- 007: 購入上限を超える数量への変更 ----
+
+caseTest("IT-F05-06-007", async ({ page, step, expected }) => {
+  const flow = await 準備する(page, "S-F05-06-MEMBER-007", [["Q-A-007", 2]]);
+  const p = f0506商品("Q-A-007");
+  const 通知: string[] = [];
+  page.on("dialog", (d) => { 通知.push(d.message()); void d.accept(); });
+  await step(1, async () => {
+    await flow.カートを開く();
+    await expect(flow.数量欄(p.商品名), "買取カートの商品の数量").toHaveValue("2");
+  });
+  await step(2, async () => {
+    note("購入上限5の設定は、画面にもアプリにも無い（買取カートの上限は1行あたり20点の固定）ので、設定していない。数量を6に変えて「買取手続きへ」を押した");
+    await flow.数量を入れる(p.商品名, "6");
+    await flow.買取手続きへを押す();
+  });
+  let 数量 = "";
+  await expected(async () => {
+    await flow.カートを開く();
+    数量 = await flow.数量欄(p.商品名).inputValue();
+    note(`画面に出た通知: ${通知.join(" / ") || "なし"}`);
+    expect.soft(数量, "買取カートの商品の数量（変更前の2のまま）").toBe("2");
+    expect.soft(通知.length, "上限超過の通知の数（画面で確認できる）").toBeGreaterThan(0);
+  });
+});

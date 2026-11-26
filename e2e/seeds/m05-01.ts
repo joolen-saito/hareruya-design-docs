@@ -34,6 +34,7 @@ import {
   ensureMemberAligned, storeName, 会員が商品を注文する, 対応状況をそろえる, 注文番号から受注IDを読む, 表示件数マスタを読む, 本店ID, 試験商品を用意する,
 } from "../pages/admin/m05_01_orders";
 import { PaymentPage } from "../pages/admin/m10_04_payment";
+import { カスタムCSV設定を作る } from "../pages/admin/m05_01_custom_csv";
 import { FrontMember } from "../pages/front/member_entry";
 
 export const M0501_ADMIN: Account = { loginId: "m0501_admin", password: "Passw0rd!M0501" };
@@ -139,6 +140,25 @@ orderSeed("S-M05-01-SOURCE-001", [{ 正本の注文番号: ["M0501-SOURCE-001-HQ
   { omit: "店舗Bの受注 M0501-SOURCE-001-BR（支店の画面での購入）とスマレジ由来の受注 M0501-SOURCE-001-SM（スマレジの連携でしか作られない）は作らず、店舗A（本店）の受注1件だけにした。ケースの期待結果（件数の初期値）は受注の件数に依らない" });
 orderSeed("S-M05-01-DISPLAY-008", [one("008", true)]);
 for (const n of ["017", "018", "020", "021", "024", "025"]) orderSeed(`S-M05-01-CSV-${n}`, [one(n)]);
+// 受注用・配送用のカスタムCSV設定（共有の設定）。既存の設定の削除と登録はせず、設定を足すケース（022・023）が、実行の印つきの設定を足して消す
+defineSeed("S-M05-01-CUSTOM", { needs: ["S-M05-01-ADM"] }, async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "受注CSV出力項目設定・配送CSV出力項目設定の共有の設定は、既存の設定を削除せず書き換えていない。設定が要るケース（022・023）は、実行の印つきの名前の設定を足し、ケースの最後に消す");
+});
+// カスタムCSV（022・023）: 共有の設定（出力項目の組み合わせ）は書き換えず、実行の印つきの名前の設定を足し、ケースの最後に消す（既存の設定を消さない）
+export const カスタム設定のID = new Map<string, string>();
+export const カスタム設定の名前 = (n: "022" | "023") => (n === "022" ? rc("受注一覧設定A-022") : rc("受注詳細設定A-023"));
+function カスタムCSVのシード(n: "022" | "023", 種別: 3 | 4, 項目: string[]): void {
+  orderSeed(`S-M05-01-CSV-${n}`, [one(n)], {
+    omit: `カスタムCSVの設定（設定ID 105010${n}・名称）は、共有の設定なので既存の設定を削除せず、実行の印つきの名前の設定を足した。ケースの最後に、足した設定を消す。受注用・配送用の「0件に設定する」は行っていない`,
+    after: async ({ browser, issue }) => {
+      const id = await withAdminSession(browser, M0501_ADMIN, (page) => カスタムCSV設定を作る(page, 種別, カスタム設定の名前(n), 項目, `S-M05-01-CSV-${n}`));
+      カスタム設定のID.set(n, id);
+      issue(`カスタムCSV設定「${カスタム設定の名前(n)}」（出力項目: ${項目.join("・")}）を足した（定義ID ${id}。正本の設定ID 105010${n} は画面が振るので固定しない）`);
+    },
+  });
+}
+カスタムCSVのシード("022", 3, ["注文番号", "購入金額"]);
+カスタムCSVのシード("023", 4, ["注文番号", "配送方法"]);
 for (const n of ["029", "031", "033"]) {
   orderSeed(`S-M05-01-CSV-${n}`, [{ 正本の注文番号: [`M0501-CSV-${n}-A`, `M0501-CSV-${n}`] }],
     { omit: ONLY_ONE(`M0501-CSV-${n}-A`, `M0501-CSV-${n}-B・C`, "受注を選ばずに押したときのエラー") });

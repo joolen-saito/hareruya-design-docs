@@ -31,6 +31,7 @@ import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureM05Admin } from "../pages/admin/m05_admin_member";
+import { 名前の先頭のアーキタイプID } from "../db/m15_08_large";
 import { PageCountConfigPage } from "../pages/admin/m03_01_page_count";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { フォーマットを登録する } from "../pages/admin/m14_09_format_list";
@@ -228,6 +229,42 @@ defineSeed("S-M15-08-SORT-026", { needs: 共通 }, async ({ browser, notes, seed
     notes.set("〔デッキID-M1508-026B〕", await デッキ(page, id, n("A"), "event"));
     notes.set("〔デッキID-M1508-026C〕", await デッキ(page, id, n("C"), "event"));
   });
+});
+
+// 002: 並べ替えのケース（026 と同じ形。026 の名前「並べ替え」と取り違えないよう、名前に「002」を入れる）。
+// 正本の「この3件以外の未削除アーキタイプをすべて論理削除状態にする」はほかの人のデータを消すので行わない
+defineSeed("S-M15-08-SORT-002", { needs: 共通 }, async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  await 管理画面(browser, async (page) => {
+    const n = (x: string) => 名(`並べ替え002${x}`, "並べ替え002");
+    await 消して登録する(page, id, notes, { 名: 語("並べ替え002") }, ["A", "B", "C"].map((x) => (
+      { 呼び名: `〔アーキタイプID-M1508-002${x}〕`, 名日: n(x), 名英: `Sort${x}`, フォーマット: 標準 })));
+    notes.set("〔デッキID-M1508-002A〕", await デッキ(page, id, n("A"), "event"));
+    notes.set("〔デッキID-M1508-002B〕", await デッキ(page, id, n("A"), "event"));
+    notes.set("〔デッキID-M1508-002C〕", await デッキ(page, id, n("C"), "event"));
+  });
+  reportSeedIssue(id, "アーキタイプ名は「並べ替え002」に実行の印を付けた値にした（026 の「並べ替え」と取り違えないため。ケースの検索語も同じ値）。投入方法の「この3件以外の未削除アーキタイプをすべて論理削除状態にする」（DB での準備・ほかの人のデータを消す）は行っていない");
+});
+
+// 016: 12001件を、画面のCSV取り込みで3ファイル（5000・5000・2001行）に分けて取り込む。ケースの最後に、同じ印の12001件を DB で消す（画面から1件ずつは消せない件数）
+defineSeed("S-M15-08-MAXCOUNT-016", { needs: 共通 }, async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const issue = (m: string) => reportSeedIssue(id, m);
+  await 管理画面(browser, async (page) => {
+    const 既存 = 名前の先頭のアーキタイプID(語("最大件数対象"));
+    if (既存.length) throw new Error(`${id}: 実行の印つきの「最大件数対象」のアーキタイプが ${既存.length} 件ある（同じ印で流し直した残り。先に片付ける）`);
+    const 全部 = Array.from({ length: 12001 }, (_, i) => {
+      const k = String(i + 1).padStart(5, "0");
+      return [名(`最大件数対象${k}`, "最大件数対象"), `MaxCountTarget${k}`, "", "", フォーマット英.スタンダード];
+    });
+    for (const [i, [from, to]] of ([[0, 5000], [5000, 10000], [10000, 12001]] as const).entries()) {
+      await アーキタイプCSVを取り込む(page, 全部.slice(from, to), `m1508-max-${i + 1}.csv`, id, issue);
+    }
+    const ids = 名前の先頭のアーキタイプID(語("最大件数対象"));
+    if (ids.length !== 12001) throw new Error(`${id}: 取り込んだあとの「最大件数対象」のアーキタイプが ${ids.length} 件（12001件のはず）`);
+    notes.set("〔アーキタイプID-M1508-016〕", ids.join(","));
+  });
+  issue("正本の「最大件数対象に一致する残存データの削除（DB）」は、名前に実行の印を付けたので不要（前の実行の残りとは名前が違う）。取り込んだ12001件は、ケースの最後に DB で消す（実行の印つきの行だけ）。アーキタイプIDの控えは、取り込み後にDBで読んだ12001件のID（カンマ区切り）");
 });
 
 defineSeed("S-M15-08-LIST-028", { needs: [...共通, "S-M15-08-COLORS"] }, async ({ browser, notes, seed }) => {

@@ -53,3 +53,13 @@ export function 画像ID(詳細ID: string | number, 言語: number): string | nu
 export function より新しいセットの数(カードセットID: string | number): number {
   return Number(query(`select count(*) as n from mtb_cardset where release_date > (select release_date from mtb_cardset where id = $1)`, [カードセットID])[0].n);
 }
+
+/** プロモーション名(英)の件数（共有のマスタを読むだけ） */
+export function プロモ名の件数(名: string): number {
+  return Number(query(`select count(*) as n from mtb_promotion where name_en = $1`, [名])[0].n);
+}
+
+/** レアリティの英語名（レアリティID で引く。共有のマスタを読むだけ） */
+export function レアリティIDの英語名(レアリティID: number): string | null {
+  return query(`select name_en from mtb_rarity where id = $1`, [レアリティID])[0]?.name_en ?? null;
+}
