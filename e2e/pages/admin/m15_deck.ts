@@ -42,7 +42,7 @@ export type デッキ登録内容 = {
 let 基線: { フォーマット: string; アーキタイプ: string } | null = null;
 
 /** 登録画面で、アーキタイプの選択肢があるフォーマットの先頭を探す（任意の値。開発用のマスタをそのまま使う） */
-async function 基線を決める(page: Page): Promise<{ フォーマット: string; アーキタイプ: string }> {
+export async function 基線を決める(page: Page): Promise<{ フォーマット: string; アーキタイプ: string }> {
   if (基線) return 基線;
   await page.goto(adminUrl("/deck/new"));
   await page.waitForLoadState("load");
