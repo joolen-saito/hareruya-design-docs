@@ -25,16 +25,24 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { CategoryPage } from "../pages/admin/category";
 import { Issue, カードセットを登録する, カードの属性, 属性つきカードを登録する, 索引の商品 } from "../pages/admin/f03_index_seed";
-import { Page } from "@playwright/test";
+import { Page, expect } from "@playwright/test";
+import { adminUrl } from "../lib/session";
+import { customerIdByEmail } from "../pages/admin/f03_07_restock";
+import { FrontFavorite } from "../pages/front/f03_08_favorite";
+import { registerFrontMember } from "../pages/front/member_entry";
+import { 公開側の場 } from "../pages/front/f03_01_product_list";
+import { 会員のパスワード } from "./f03-01";
 import { readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
 import { 呼び名を控える, 索引のまとめ, 索引の組 } from "./f03_index_common";
+import { 週間販売数を設定する } from "../db/f01_02_prep";
+import { 印つきのカードセットの表示用HTMLを書く } from "../db/unisearch_marked_rows";
 
 type 公開 = "公開" | "非公開";
 type 定め = {
   seedId: string;
   検索ワード: string;
   /** 正本の商品コード（＝商品名）と、本店・支店の公開、本店・大阪の在庫 */
-  商品: { 商品コード: string; 商品名?: string; 本店: 公開; 支店: 公開; 在庫: [number, number]; カテゴリ?: true; 言語?: "英語"; カード?: Omit<カードの属性, "カード名"> }[];
+  商品: { 商品コード: string; 商品名?: string; 本店: 公開; 支店: 公開; 在庫: [number, number]; カテゴリ?: true; 言語?: "英語"; カード?: Omit<カードの属性, "カード名">; セール?: true; 価格?: string }[];
   前の準備?: 索引の組["前の準備"];
   /** 前の準備の結果で、商品の値（カードセット・既存のカード・高額商品コードなど）を足す。i は正本の商品の並びの番号 */
   加工?: (前: Record<string, string>, item: 索引の商品, i: number) => 索引の商品;
@@ -179,8 +187,63 @@ const 追加の定め: 定め[] = [
   },
 ];
 
+
+/** 週間販売数の確かめ用の組（032・082・083）。週間販売数は画面から作れない集計の値なので、印つきの商品の規格に集計の値を書く */
+const 週間販売数の組 = (seedId: string, 検索ワード: string, 商品: 定め["商品"], カテゴリ名: string, 週間: Record<string, number>, ほか: string): 定め => ({
+  seedId, 検索ワード, 商品,
+  前の準備: (page, issue) => グッズの下にカテゴリを作る(page, カテゴリ名, issue),
+  後の準備: async (_browser, _made, _前, issue) => {
+    for (const [code, n] of Object.entries(週間)) 週間販売数を設定する(rc(code), n);
+    issue(`シード作成時の問題（読み替え）: 週間販売数は、注文日時を画面で指定できず集計（日次の集計バッチ）が作る値なので、注文の行は作らず、印つきの商品の規格の本店・EC-CUBE の1週間販売数に集計の値（${Object.entries(週間).map(([c, n]) => `${c}=${n}`).join("・")}）を直接書いた。${ほか}`);
+  },
+  ほかの呼び名: (前) => ({ [`〔カテゴリレコードID-F0301-${seedId.slice(-3)}〕`]: 前.カテゴリID }),
+});
+
+const 追加の定め2: 定め[] = [
+  週間販売数の組("S-F03-01-VIEW-032", "表示属性確認-F0301-032", [
+    { 商品コード: "VIEW-SALE-032", 本店: 公, 支店: 公, 在庫: [0, 0], カテゴリ: true, セール: true },
+    { 商品コード: "VIEW-NOORDER-032", 本店: 公, 支店: 公, 在庫: [0, 0], カテゴリ: true },
+  ], "表示属性確認カテゴリ-032", { "VIEW-SALE-032": 3 }, "VIEW-NOORDER-032 は過去7日間の販売数0（集計の行なし）。セールは商品規格のセールフラグ"),
+  週間販売数の組("S-F03-01-WEEKSALES-082", "週間販売数確認-F0301-082", [
+    { 商品コード: "F0301-082-A", 本店: 公, 支店: 公, 在庫: [0, 0], カテゴリ: true },
+  ], "週間販売数カテゴリ-082", { "F0301-082-A": 3 }, "2日前の注文（販売数2）と5日前の注文（販売数1）の合算は3になる値を書いた（合算の仕組みそのものは確かめられない）"),
+  週間販売数の組("S-F03-01-WEEKSALES-083", "週間販売数確認-F0301-083", [
+    { 商品コード: "F0301-083-A", 本店: 公, 支店: 公, 在庫: [0, 0], カテゴリ: true },
+  ], "週間販売数カテゴリ-083", { "F0301-083-A": 3 }, "3日前の注文（販売数3）だけを1週間の値として書いた。10日前の注文（販売数5）が加算されないことは、集計の仕組みなので確かめられない"),
+  {
+    seedId: "S-F03-01-HTML-006", 検索ワード: "カードセット確認-F0301-006",
+    商品: [{ 商品コード: "SET-PRODUCT-006", 本店: 公, 支店: 公, 在庫: [0, 0] }],
+    前の準備: async (page, issue) => {
+      const 名 = rc("SET-F0301-006");
+      const id = await カードセットを登録する(page, { 名, 略称: 略称("S006"), リリース日: 今日() }, "S-F03-01-HTML-006");
+      const 表示 = rc("SET-BANNER");
+      const n = 印つきのカードセットの表示用HTMLを書く(id, `<p class="f0301-set-banner">${表示}</p>`, "F03-01-006: この実行で作ったカードセットの表示用HTMLを書く（画面で指定できない）");
+      issue(`シード作成時の問題（読み替え）: カードセット「SET-F0301-006」は、名前を印つきの「${名}」、略称を半角の「${略称("S006")}」、リリース日を今日にして登録した（カードセットID ${id}）。表示用HTML「SET-BANNER」は画面で指定できないため、DBでこのカードセット（${n}行）に「${表示}」を含むHTMLを書いた`);
+      return { カードセットID: id, 表示: 表示 };
+    },
+    加工: (前, it) => ({ ...it, カードセットID: 前.カードセットID }),
+  },
+
+  {
+    seedId: "S-F03-01-UNISEARCH-NORMAL-023", 検索ワード: "F0301-NORMAL-023",
+    商品: [
+      { 商品コード: "U-001-023", 本店: 公, 支店: 公, 在庫: [4, 0], 価格: "1200" },
+      { 商品コード: "UNKNOWN-001-023", 本店: 公, 支店: 公, 在庫: [0, 0] },
+    ],
+    後の準備: async (browser, made, _前, issue) => {
+      const p = made.get(rc("U-001-023"))!;
+      await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+        page.setDefaultTimeout(60_000);
+        await 規格を足す(page, p.商品ID, { 言語: "JP", 状態: "SP", 商品コード: rc("U-001-023-SP"), 基準価格: "200", 買取価格: "100" }, "S-F03-01-UNISEARCH-NORMAL-023: U-001-023 のNM以外の規格", issue);
+      });
+      issue("シード作成時の問題（読み替え）: NM以外の状態の規格は、2番目の状態 SP・価格200円にした（NM以外の状態の価格を300円以上にすると外部のスマレジへ送られるため）。シード表のカード指定（カードの登録と商品への紐づけ）は行わない（この商品の確かめに関わらない）");
+    },
+  },
+];
+
 const 定めの一覧: 定め[] = [
   ...追加の定め,
+  ...追加の定め2,
   {
     seedId: "S-F03-01-FILTER-013", 検索ワード: "絞り込み確認商品-F0301-013",
     商品: [
@@ -232,7 +295,7 @@ function 実際の商品(d: 定め, 前: Record<string, string>): 索引の商�
   return d.商品.map((i) => ({
     商品コード: rc(i.商品コード), 商品名: rc(i.商品名 ?? i.商品コード), 検索ワード: rc(d.検索ワード), 本店: i.本店, 支店: i.支店,
     在庫: { 本店: i.在庫[0], 大阪: i.在庫[1] }, ...(i.カテゴリ ? { カテゴリID: 前.カテゴリID } : {}),
-    ...(i.言語 ? { 言語: i.言語 } : {}), ...(i.カード ? { カード: { ...i.カード, カード名: rc(i.商品コード) } } : {}),
+    ...(i.言語 ? { 言語: i.言語 } : {}), ...(i.セール ? { セール: true } : {}), ...(i.価格 ? { 価格: i.価格 } : {}), ...(i.カード ? { カード: { ...i.カード, カード名: rc(i.商品コード) } } : {}),
   })).map((it, n) => (d.加工 ? d.加工(前, it, n) : it));
 }
 
@@ -260,6 +323,10 @@ function defineF0301IndexSeed(seedId: string): void {
   });
 }
 
+defineF0301IndexSeed("S-F03-01-VIEW-032");
+defineF0301IndexSeed("S-F03-01-WEEKSALES-082");
+defineF0301IndexSeed("S-F03-01-WEEKSALES-083");
+defineF0301IndexSeed("S-F03-01-HTML-006");
 defineF0301IndexSeed("S-F03-01-FILTER-009");
 defineF0301IndexSeed("S-F03-01-FILTER-013");
 defineF0301IndexSeed("S-F03-01-FILTER-015");
@@ -283,3 +350,58 @@ defineF0301IndexSeed("S-F03-01-CBSTORE-101");
 defineF0301IndexSeed("S-F03-01-CBSTORE-102");
 defineF0301IndexSeed("S-F03-01-CBSTORE-103");
 defineF0301IndexSeed("S-F03-01-CBCATEGORY-104");
+
+/** ケースから: その組の前の準備が返した値（カードセットID など） */
+export function F0301の前の準備(seedId: string): Record<string, string> {
+  return F0301索引.前の結果(seedId);
+}
+
+// ---- 023: 索引にあってアプリに無い商品・会員のお気に入りと入荷通知 ----
+defineSeed("S-F03-01-UNISEARCH-NORMAL-023", { needs: ["S-F03-01-ENV"] }, async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const r = await F0301索引.用意する(browser, id);
+  const 語 = rc("F0301-NORMAL-023");
+  const u = r.商品.get(rc("U-001-023"))!;
+  const unknown = r.商品.get(rc("UNKNOWN-001-023"))!;
+  // 会員（フロントの会員登録）
+  const メール = `${rc("f0301_023")}@example.test`;
+  const ctx0 = await 公開側の場(browser);
+  try {
+    const page = await ctx0.newPage();
+    page.setDefaultTimeout(60_000);
+    await registerFrontMember(page, { 姓: "試験", 名: "商品一覧", セイ: "シケン", メイ: "ショウヒンイチラン", メール, パスワード: 会員のパスワード });
+  } finally { await ctx0.close(); }
+  const 会員ID = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); return customerIdByEmail(page, メール); });
+  // 会員でログインし、商品一覧でお気に入りと入荷通知を押す（UNKNOWN の削除より前。索引は送り直さない）
+  const ctx = await 公開側の場(browser);
+  try {
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(60_000);
+    await new FrontFavorite(page).login(メール, 会員のパスワード);
+    const list = new FrontProductList(page);
+    await list.openKeyword(店舗の入口.本店, 語);
+    const card = list.カード(u.商品ID);
+    const 押す = async (btn: import("@playwright/test").Locator, what: string) => {
+      await btn.scrollIntoViewIfNeeded();
+      await btn.click();
+      await expect.poll(async () => /\bis-selected\b/.test((await btn.getAttribute("class")) ?? ""), { message: what, timeout: 20_000 }).toBe(true);
+    };
+    await 押す(list.カードのお気に入り(card), `${id}: お気に入りへ追加を押して登録済みの表示になる`);
+    const 通知 = (await list.カードを読む()).find((c) => c.商品ID === u.商品ID)?.通知ボタン.find((b) => !b.依頼済み && b.規格ID);
+    if (!通知) throw new Error(`${id}: U-001-023 の商品一覧のカードに、入荷通知のボタン（在庫0の規格）が無い`);
+    await 押す(list.カードの通知ボタン(card, 通知.規格ID), `${id}: 入荷時に通知を押して通知待ちの表示になる`);
+  } finally { await ctx.close(); }
+  // 管理画面で UNKNOWN-001-023 を削除する（索引は送り直さない）
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await page.goto(adminUrl(`/product/product/${unknown.商品ID}/edit`));
+    await page.waitForLoadState("load");
+    await page.locator('button[data-bs-target="#deleteModal"], a[data-bs-target="#deleteModal"]').first().click();
+    const modal = page.locator("#deleteModal");
+    await expect(modal, `${id}: 削除の確認`).toBeVisible();
+    await modal.locator("#delete").click();
+    await expect(modal.locator("#deleteDone"), `${id}: 削除の完了`).toBeVisible({ timeout: 60_000 });
+  });
+  呼び名を控える(id, notes, r, [rc("U-001-023"), rc("UNKNOWN-001-023")], { "〔会員レコードID-F0301-023〕": 会員ID });
+  reportSeedIssue(id, `シード作成時の問題（読み替え）: 商品は、商品管理「ユニサーチフィード作成」の「フィードファイルを更新する」で検索サービスへ送り、公開側の検索に出るまで待ってから、UNKNOWN-001-023 を管理画面の商品登録編集画面の「削除」で消した（索引は送り直していない）。会員はフロントの会員登録で作った（メール ${メール}）。お気に入りと入荷通知は会員でログインして商品一覧のボタンで登録した`);
+});

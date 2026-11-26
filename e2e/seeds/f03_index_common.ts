@@ -68,6 +68,13 @@ export class 索引のまとめ {
     return p;
   }
 
+  /** ケースから: その組の前の準備が返した値。シードが済んでいなければ投げる */
+  前の結果(組名: string): Record<string, string> {
+    const r = this.済み?.get(組名);
+    if (!r) throw new Error(`${組名} はまだ作っていない`);
+    return r.前;
+  }
+
   private async 作る(browser: Browser): Promise<Map<string, 組の結果>> {
     const out = new Map<string, 組の結果>();
     for (const g of this.組) {
