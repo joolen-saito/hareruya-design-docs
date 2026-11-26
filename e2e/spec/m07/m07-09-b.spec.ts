@@ -7,14 +7,14 @@
  *   既存の棚・カードで前提が作れないときは、決まった名前の試験用の棚（M-791〜M-793）・試験カード（M0709-E2E-…・EtoE Alpha …）を1度だけ登録して使い回す。
  * - 注文者名・商品コード・商品名は実行の印つき（lib/run_marker）。手順2の注文者名も印つきの値を入れる。
  * 読み替えの中身はシードの報告（エビデンスの注記）に出る。
- * 実装していないケース: 011・037（備考はDBで設定する定めで、画面から作れない）。
+ * 011・037（2026-11-26）: 備考「箱傷…」は画面に入れる欄が無く、戻しリストの備考欄もアプリは空欄で出す。備考を入れずに作り、備考の表示は確かめで落ちる（不合格見込み）。
  */
 import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { BuyListPage, PDFの行, 戻しリストを読む } from "../../pages/admin/m07_buy";
 import { M0709_ADMIN } from "../../seeds/m07-09";
-import { 価格, 仕訳の見出し, 品コード, 注文者名, 略称名 } from "../../seeds/m07-09-card";
+import { 価格, 仕訳の見出し, 割り当てた棚, 品コード, 注文者名, 略称名 } from "../../seeds/m07-09-card";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -243,3 +243,41 @@ caseTest("IT-M07-09-067", CB型("CB067", "3000円以上", "JP/NM", 表記("AAA")
 caseTest("IT-M07-09-068", CB型("CB068", "3000円以上", "JP/NM", 表記("AAA")));
 caseTest("IT-M07-09-069", CB型("CB069", "3000円以上", "JP/NM", 表記("COL")));
 caseTest("IT-M07-09-070", CB同じ("CB070", "3000円以上"));
+
+// ---- 011・037: 行の値・項目の並び ----
+
+caseTest("IT-M07-09-011", async (ctx) => {
+  const p = await 手順1から5(ctx, "011");
+  await ctx.expected(async () => {
+    const r = 行(p, "011", "A");
+    expect.soft(r !== undefined, `${名("011", "A")}の行が表示される`).toBe(true);
+    expect.soft(r?.棚番号 ?? "（行が無い）", `${名("011", "A")}の行の棚番号（シード表の「M0709-011-S」＝使った棚）`).toBe(割り当てた棚("011", "M0709-011-S"));
+    expect.soft(r?.略称 ?? "（行が無い）", `${名("011", "A")}の行の略称（略称タグ「AAA」＝読み替えた「${略称名("AAA")}」）`).toBe(略称名("AAA"));
+    expect.soft(r?.数 ?? "（行が無い）", `${名("011", "A")}の行の数`).toBe("3");
+    expect.soft(r?.備考 ?? "（行が無い）", `${名("011", "A")}の行の備考（箱傷M0709-011）`).toContain("箱傷M0709-011");
+  });
+});
+
+caseTest("IT-M07-09-037", async (ctx) => {
+  const p = await 手順1から5(ctx, "037");
+  let 列の順: string[] = [];
+  if (p.popup) {
+    列の順 = await ポップアップの行(p, "037", "A").first().evaluate((tr) => Array.from(tr.querySelectorAll("td")).map((td) => td.className.replace(/\s+/g, " ").trim()));
+    note(`行の列（左から）のクラス: ${列の順.join(" / ")}`);
+  }
+  await ctx.expected(async () => {
+    const r = 行(p, "037", "A");
+    expect.soft(r !== undefined, `${名("037", "A")}の行が表示される`).toBe(true);
+    const 期待 = ["no_", "shelf_number_", "language_condition_", "expansion_sname_", "color_rarity_", "qty_", "name_", "price_", "remarks_"];
+    expect.soft(列の順.map((c) => c.split(" ")[0]), "行の項目の並び（左から 行番号・棚番号・言語/状態・略称・色/R・数・商品名・価格・備考）").toEqual(期待);
+    expect.soft(r?.棚番号 ?? "（行が無い）", "棚番号（シード表の「M0709-037-S」＝使った棚）").toBe(割り当てた棚("037", "M0709-037-S"));
+    expect.soft(r?.言語状態 ?? "（行が無い）", "言語 / 状態").toContain("JP");
+    expect.soft(r?.言語状態 ?? "（行が無い）", "言語 / 状態").toContain("NM");
+    expect.soft(r?.色レアリティ ?? "（行が無い）", "色 / R").toContain("赤");
+    expect.soft(r?.色レアリティ ?? "（行が無い）", "色 / R").toContain("M");
+    expect.soft(r?.数 ?? "（行が無い）", "数").toBe("3");
+    expect.soft(r?.商品名 ?? "（行が無い）", "商品名").toContain(品コード("037", "A"));
+    expect.soft((r?.価格 ?? "（行が無い）").replace(/[,円\s]/g, ""), "価格").toBe(String(価格(1000)));
+    expect.soft(r?.備考 ?? "（行が無い）", "備考（箱傷M0709-037）").toContain("箱傷M0709-037");
+  });
+});

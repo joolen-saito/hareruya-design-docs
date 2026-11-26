@@ -1,7 +1,8 @@
 /**
  * F05-04 ネット買取商品詳細（DB での準備が要るケース）。正本: cases/F05-04_test_cases.tsv
  * 実装: 017（本店ECの1週間販売数 3 を、画面で作った印つきの商品の規格に DB で足し、ケースの終わりに消す）。
- * 見送り: 044〜046（アプリにネット買取商品詳細へ旧商品コードから入る入口が無い）。2026-11-16 に書いた: 056（販促バナーはカテゴリの埋め込みHTMLで表す）。
+ * 2026-11-16 に書いた: 056（販促バナーはカテゴリの埋め込みHTMLで表す）。
+ * 実装（2026-11-26）: 044〜046（旧商品コードの入口は移行前の実装の転送の入口。アプリに入口が無ければ不合格になる）。
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
@@ -10,6 +11,9 @@ import { バナーのカテゴリ, 販促バナー } from "../../seeds/f05-04-x"
 import { 商品の本店ECの1週間販売数 } from "../../db/f05_04_x";
 import { FrontProductList } from "../../pages/front/f03_01_product_list";
 import "../../seeds/f05-04-x";
+import { BASE_URL } from "../../config/env";
+import { rc } from "../../lib/run_marker";
+import { 旧コードF0504 } from "../../seeds/f05-04-x";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -60,3 +64,38 @@ caseTest("IT-F05-04-056", async ({ page, notes, step, expected }) => {
     }
   });
 });
+// ---- 旧商品コードからの転送 ----
+// 旧商品コードの入口は、移行前の実装の転送の入口（/ja/purchase/forward/旧商品コード）で開く。
+
+async function 旧コードで開く(page: Page, コード: string): Promise<{ 応答: number; 開いた先: string }> {
+  const res = await page.goto(`${BASE_URL}/ja/purchase/forward/${encodeURIComponent(コード)}`, { waitUntil: "load" });
+  const u = new URL(page.url());
+  test.info().annotations.push({ type: "手順の注記", description: `旧商品コード ${コード}（実行の印つき）を移行前の実装の転送の入口（/ja/purchase/forward/旧商品コード）で開いた: 応答 ${res?.status() ?? 0}・開いた先 ${u.pathname}${u.search}` });
+  return { 応答: res?.status() ?? 0, 開いた先: `${u.pathname}${u.search}` };
+}
+
+caseTest("IT-F05-04-044", async ({ page, notes, step, expected }) => {
+  let r = { 応答: 0, 開いた先: "" };
+  await step(1, async () => { r = await 旧コードで開く(page, 旧コードF0504.成功()); });
+  await expected(async () => {
+    const id = notes.get("〔商品ID-F0504-044〕");
+    const u = new URL(page.url());
+    expect.soft(r.応答, "開いた先の画面の応答").toBe(200);
+    expect.soft(u.pathname, "遷移先はネット買取商品詳細（商品IDを指定）").toMatch(new RegExp(`/purchase/detail/${id}$`));
+    expect.soft(u.searchParams.get("lang"), "遷移先の言語の指定（EN）").toBe("EN");
+    await expect.soft(page.locator("h1.p-hareruya-product-detail__title-text"), "ネット買取商品詳細の商品名の見出し").toHaveText(rc("F0504-CARD-001-044"));
+  });
+});
+
+function トップへ(コード: () => string) {
+  return async ({ page, step, expected }: import("../../lib/case").CaseCtx): Promise<void> => {
+    let r = { 応答: 0, 開いた先: "" };
+    await step(1, async () => { r = await 旧コードで開く(page, コード()); });
+    await expected(async () => {
+      expect.soft(r.応答, "開いた先の画面の応答").toBe(200);
+      expect.soft(new URL(page.url()).pathname.replace(/\/+$/, ""), "開いた先はトップページ").toBe("/ja");
+    });
+  };
+}
+caseTest("IT-F05-04-045", トップへ(旧コードF0504.対応なし));
+caseTest("IT-F05-04-046", トップへ(旧コードF0504.転送先なし));

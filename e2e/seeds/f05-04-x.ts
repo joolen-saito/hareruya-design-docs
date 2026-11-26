@@ -5,6 +5,7 @@
  *   「他の規格を含めた本商品の1週間販売数=3」は、規格が1つ（JP-NM）だけなので同じ値になる。
  * 作らないシード（理由は PM への報告）: LEGACY-044〜046（アプリにネット買取商品詳細へ旧商品コードから入る入口が無い）。
  * 2026-11-16 に作った: BANNER-056（販促バナーは、カテゴリの埋め込みHTML（カテゴリ登録/編集画面の「表示用HTML」）に決済・受取・発送・ポイントの4つの帯を入れて表す）。
+ * 2026-11-26: LEGACY-044〜046 を足した（旧商品コードの対応は DB へ実行の印つきで足す。アプリに転送の入口が無ければケースは不合格になる）。
  */
 import { defineSeed } from "./current_seed";
 import { 本店ECの1週間販売数を足す, 本店ECの1週間販売数 } from "../db/f05_04_x";
@@ -12,6 +13,7 @@ import { カード商品を作る, PC幅の管理画面で, f0504カテゴリID,
 import { CategoryPage } from "../pages/admin/category";
 import { reportSeedIssue } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
+import { 旧商品コードの対応を足す } from "../db/f03_02_prep";
 
 defineSeed("S-F05-04-CARD-017", async ({ browser, notes, seed }) => {
   const p = await カード商品を作る(browser, seed.シードID, notes, { 名英: "F0504-CARD-A-017" }, {
@@ -40,4 +42,24 @@ defineSeed("S-F05-04-BANNER-056", { needs: ["S-F05-04-CATEGORY"] }, async ({ bro
   await カード商品を作る(browser, seed.シードID, notes, { 名英: "F0504-056-CARD" }, {
     名: "F0504-056-A", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-056-A" } }, カテゴリID: id,
   });
+});
+
+// ---- 旧商品コードからの転送（旧商品コードの対応は管理画面に登録の手段が無いので DB へ実行の印つきで足す） ----
+
+export const 旧コードF0504 = { 成功: () => rc("OLD-F0504-OK-044"), 対応なし: () => rc("OLD-F0504-NONE-045"), 転送先なし: () => rc("OLD-F0504-MISSING-046") };
+
+defineSeed("S-F05-04-LEGACY-044", async ({ browser, notes, seed }) => {
+  const p = await カード商品を作る(browser, seed.シードID, notes, { 名英: "F0504-CARD-A-044" }, {
+    名: "F0504-CARD-001-044", 言語: ["JP", "EN"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CARD-001-044" } },
+  });
+  if (!p.規格["JP-NM"]) throw new Error(`${seed.シードID}: 言語JP・状態NMの規格が見つからない`);
+  旧商品コードの対応を足す(`${seed.シードID}: 旧商品コードと転送先の商品の対応`, 旧コードF0504.成功(), rc("F0504-CARD-001-044"));
+  reportSeedIssue(seed.シードID, `旧商品コード ${旧コードF0504.成功()}（実行の印つき）を商品コード ${rc("F0504-CARD-001-044")} に対応付けた（DBへ直接足した）`);
+});
+defineSeed("S-F05-04-LEGACY-045", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, `旧商品コード ${旧コードF0504.対応なし()}（実行の印つき）の対応は足さない。印つきなので、対応が無いことは作る前から決まっている（消すものは無い）`);
+});
+defineSeed("S-F05-04-LEGACY-046", async ({ seed }) => {
+  旧商品コードの対応を足す(`${seed.シードID}: 旧商品コードと存在しない新商品コードの対応`, 旧コードF0504.転送先なし(), rc("F0504-MISSING-TARGET-046"));
+  reportSeedIssue(seed.シードID, `旧商品コード ${旧コードF0504.転送先なし()}（実行の印つき）を、どの商品にも無い商品コード ${rc("F0504-MISSING-TARGET-046")} に対応付けた`);
 });

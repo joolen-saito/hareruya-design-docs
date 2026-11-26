@@ -1,14 +1,14 @@
 /**
  * M15-10 アーキタイプ登録CSV。ケースの正本: integration_test/casegen/cases/M15-10_test_cases.tsv
  * 取込ファイルの名前（アーキタイプ名など）は、実行の印を付けた値で作る（ファイル名・フォーマット名(英)・色名は正本のまま）。
- * 実装しないケース（理由は記録 e2e/review/M15-10_progress_*.md）: 007（DBでの準備）、010 011 012 037 039 043 044 046（カード画像が画面から登録できない）。
+ * 実装しないケース（理由は記録 e2e/review/M15-10_progress_*.md）: 010 011 012 037 039 043 044 046（カード画像が画面から登録できない）。
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { CSVの内容を画面の枠に出す, CSVの枠を外す } from "../../lib/evidence_other";
-import { アーキタイプを探す } from "../../db/m15_10_archetype";
+import { アーキタイプを探す, 解説とタグと記事 } from "../../db/m15_10_archetype";
 import { csvの文面, アーキタイプCSV取込 } from "../../pages/admin/m15_10_archetype";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { 印, 既存名, 連携名, M1510_ADMIN, M1510L_ADMIN, PIONEER } from "../../seeds/m15-10";
@@ -124,6 +124,21 @@ caseTest("IT-M15-10-006", async ({ page, notes, step, expected, db }) => {
     expect.soft(r.length, "同じキーのアーキタイプの数（新規追加されない）").toBe(1);
     expect.soft(r[0]?.ID, "更新されたアーキタイプのID〔アーキタイプID-M1510-006〕").toBe(notes.get("〔アーキタイプID-M1510-006〕"));
     expect.soft(r[0]?.公開状態, "公開状態").toBe("公開");
+  });
+});
+caseTest("IT-M15-10-007", async ({ page, notes, step, expected, db }) => {
+  void db;
+  await login(page); 値の注記();
+  const n = 既存名["007"];
+  const id = notes.get("〔アーキタイプID-M1510-007〕");
+  await 取り込む(page, step, "update-blank-007.csv", csvの文面([行(n.日, n.英)]));
+  let r = { 解説日: "", 解説英: "", タグ: [] as string[], 記事の数: -1 };
+  await step(4, async () => { r = 解説とタグと記事(id); });
+  await expected(async () => {
+    expect.soft(r.解説日, "解説（日）（更新前のまま）").toBe("既存解説JP");
+    expect.soft(r.解説英, "解説（英）（更新前のまま）").toBe("Existing description");
+    expect.soft(r.タグ, "タグ（更新前のまま）").toEqual(["TAG-1"]);
+    expect.soft(r.記事の数, "記事「ART-1」の紐付けの数（更新前のまま）").toBe(1);
   });
 });
 caseTest("IT-M15-10-008", async ({ page, notes, step, expected, db }) => {
