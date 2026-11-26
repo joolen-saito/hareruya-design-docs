@@ -13,6 +13,7 @@
  */
 import { expect, Locator, Page } from "@playwright/test";
 import { query } from "../../lib/db";
+import { selectAllStoresIfEmpty } from "../../lib/required_stores";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { chooseMembers } from "./m04_19_stock_change_csv";
@@ -175,7 +176,9 @@ export async function createMoveInstruction(page: Page, 在庫移動振替ID: st
   const search = page.locator("form#form_search_stock_move_transfer");
   await expect(search, `${what}: 在庫移動振替一覧の検索欄`).toBeVisible();
   await search.locator("#admin_search_stock_move_transfer_stock_move_transfer_id").fill(在庫移動振替ID);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), search.locator('button[type="submit"]').click()]);
+  // 2026-11-17 から検索欄の出庫元・入庫先の店舗が必須。空のままだと検索が送られず、画面の移動を待ち続けて制限時間（10分）まで止まる（M04-19 の011・018〜028・036 が未判定だった原因）
+  await selectAllStoresIfEmpty(search, ["admin_search_stock_move_transfer_move_from_base_info", "admin_search_stock_move_transfer_move_to_base_info"], "在庫移動・振替検索一覧");
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAVIGATION_WAIT_MS }), search.locator('button[type="submit"]').click()]);
   await page.waitForLoadState("load");
   const check = page.locator(`input.js-move-transfer-row-check[value="${在庫移動振替ID}"]`);
   await expect(check, `${what}: 在庫移動振替一覧の在庫移動・振替ID ${在庫移動振替ID} の行`).toHaveCount(1);

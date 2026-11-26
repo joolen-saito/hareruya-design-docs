@@ -1,9 +1,13 @@
 /** M03-01: 商品名の空白区切りAND・商品コードのカンマ区切りAND。 */
+import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
+import { rc, RUN_MARK } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { ProductSearchPage } from "../../pages/admin/product_search";
 import { M0301_ADMIN } from "../../seeds/m03-01";
 import "../../seeds/m03-01-010-012";
+
+const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
 caseTest("IT-M03-01-010", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0301_ADMIN);
@@ -13,7 +17,8 @@ caseTest("IT-M03-01-010", async ({ page, notes, step, expected }) => {
     await search.expectNoRetainedSearchConditions();
   });
   await step(2, async () => {
-    await search.field("product_name").fill("青空 商品");
+    await search.field("product_name").fill(`青空 商品 ${RUN_MARK}`)
+    note(`前の実行の残りの商品（印の無い同名の商品）に当たらないよう、商品名に実行の印「${RUN_MARK}」を付けて作った。検索語には正本の「青空 商品」に印を足した（語が3つになるが、両語を含む商品だけが残る確かめは変わらない）`);
   });
   await step(3, async () => {
     await search.form.locator(".admin-product-search-submit").click();
@@ -27,7 +32,7 @@ caseTest("IT-M03-01-010", async ({ page, notes, step, expected }) => {
     await expect.soft(page.locator(`#ex-product-${excludedId}`), "青空だけを含む商品は除外").toHaveCount(0);
     if (await rows.count() === 1) {
       await expect.soft(rows.first().locator("td:nth-child(2)"), "結果行の商品ID").toHaveText(wantedId);
-      await expect.soft(rows.first().locator("td:nth-child(3) a"), "結果行の商品名").toHaveText("青空テスト商品-010");
+      await expect.soft(rows.first().locator("td:nth-child(3) a"), "結果行の商品名").toHaveText(rc("青空テスト商品-010"));
     }
   });
 });
@@ -41,7 +46,8 @@ caseTest("IT-M03-01-012", async ({ page, notes, step, expected }) => {
   });
   await step(2, async () => {
     await search.ensureDetailVisible();
-    await search.field("product_code").fill("M03ALPHA,BETA");
+    await search.field("product_code").fill(`M03ALPHA,BETA,${RUN_MARK}`)
+    note(`前の実行の残りの商品に当たらないよう、商品コードの末尾に実行の印「${RUN_MARK}」を付けて作った。検索語には正本の「M03ALPHA,BETA」に印を足した`);
   });
   await step(3, async () => {
     await search.form.locator(".admin-product-search-submit").click();
@@ -55,7 +61,7 @@ caseTest("IT-M03-01-012", async ({ page, notes, step, expected }) => {
     await expect.soft(page.locator(`#ex-product-${excludedId}`), "M03ALPHAだけを含むコードは除外").toHaveCount(0);
     if (await rows.count() === 1) {
       await expect.soft(rows.first().locator("td:nth-child(2)"), "結果行の商品ID").toHaveText(wantedId);
-      await expect.soft(rows.first().locator("td:nth-child(4)"), "結果行の商品コード").toHaveText("M03ALPHABETA-012");
+      await expect.soft(rows.first().locator("td:nth-child(4)"), "結果行の商品コード").toHaveText(rc("M03ALPHABETA-012"));
     }
   });
 });

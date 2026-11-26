@@ -43,6 +43,7 @@ import { SplitJoinListPage } from "../pages/admin/m04_13_split_join";
 import { approveRows, readSupplyGoodsCategoryId, uploadGoodsLines } from "../pages/admin/m04_17_seed_ops";
 import { approvalRows, fillStockEdit, searchApprovals, searchStockByCode, stockInRow, submitStockEdit } from "../pages/admin/m04_02_rc_stock";
 import { 印つき商品の在庫数を書き換える } from "../db/m04_23_split_join_csv";
+import { ensureNoApprovalAuthority } from "../pages/admin/m04_09_setup";
 import { authoritiesWithoutApproval, readDepartmentNames, stockChangeCsvZoneLabels, tenantIdExists } from "../pages/admin/m04_23_split_join_csv";
 import { StockListPage } from "../pages/admin/stock_edit";
 import { savePublishedClass } from "../pages/admin/f03_07_restock";
@@ -177,7 +178,14 @@ defineSeed("S-M04-23-MASTER", async ({ browser, seed, notes }) => {
     const b = await ensureTenant(page, STORE_B, issue);
     const depts = await readDepartmentNames(page);
     if (depts.length < 3) throw new Error(`所属のマスタの既存の名称が3つ未満（${depts.join("、")}）。在庫部・承認部・他店舗部に読み替えられない（共有のマスタに足すかは判断待ち）`);
-    const noApproval = await authoritiesWithoutApproval(page);
+    let noApproval = await authoritiesWithoutApproval(page);
+    if (noApproval.length === 0) {
+      // 承認権限が外れている権限が1つも無い（2026-11-26 から。以前は M04-09 の試験用の権限があった）。M04-09・M04-02・M04-03 の
+      // シードが共有している試験用の権限を、同じ部品で整える（行があれば承認権限のチェックを外すだけ。無いときだけ、マスターへ同じ1行を足す）
+      await ensureNoApprovalAuthority(page);
+      noApproval = await authoritiesWithoutApproval(page);
+      issue(`権限管理に承認権限のチェックが外れている権限が1つも無かったので、M04-09 のシードと同じ試験用の権限「${PREFERRED_NO_APPROVAL}」の承認権限のチェックを外して使う（行が無いときは M04-09 と同じ部品で権限のマスターに1行足す。ほかの権限は変えない）`);
+    }
     if (noApproval.length === 0) throw new Error("権限管理に「承認権限」のチェックが外れている既存の権限が無い。一般三郎（承認権限なし）を作れない（権限を足すかは判断待ち）");
     const noAuth = noApproval.includes(PREFERRED_NO_APPROVAL) ? PREFERRED_NO_APPROVAL : noApproval[0];
     master = {

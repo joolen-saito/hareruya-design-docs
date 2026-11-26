@@ -3,7 +3,7 @@ import { expect, caseTest } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { ProductSearchPage } from "../../pages/admin/product_search";
 import { M0301_ADMIN } from "../../seeds/m03-01";
-import "../../seeds/m03-01-023";
+import { CODE_023A, NAME_023 } from "../../seeds/m03-01-023";
 import "../../seeds/m03-01-030-033";
 
 caseTest("IT-M03-01-023", async ({ page, notes, step, expected }) => {
@@ -14,7 +14,7 @@ caseTest("IT-M03-01-023", async ({ page, notes, step, expected }) => {
     await search.expectNoRetainedSearchConditions();
   });
   await step(2, async () => {
-    await search.field("product_name").fill("部門商品-023");
+    await search.field("product_name").fill(NAME_023);
   });
   await step(3, async () => {
     await search.ensureDetailVisible();
@@ -42,8 +42,8 @@ caseTest("IT-M03-01-023", async ({ page, notes, step, expected }) => {
     await expect.soft(page.locator(`#ex-product-${idB}`), "共有部門の商品 B は表示されない").toHaveCount(0);
     if (await rows.count() === 1) {
       await expect.soft(rows.first().locator("td:nth-child(2)"), "商品 A の採番 ID").toHaveText(idA);
-      await expect.soft(rows.first().locator("td:nth-child(3) a"), "商品 A の名前").toHaveText("部門商品-023");
-      await expect.soft(rows.first().locator("td:nth-child(4)"), "商品 A のコード").toHaveText("M0301S-023A");
+      await expect.soft(rows.first().locator("td:nth-child(3) a"), "商品 A の名前").toHaveText(NAME_023);
+      await expect.soft(rows.first().locator("td:nth-child(4)"), "商品 A のコード").toHaveText(CODE_023A);
     }
   });
 });

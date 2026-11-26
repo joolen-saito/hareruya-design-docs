@@ -2,7 +2,8 @@
  * M04-24 在庫移動指示検索・作成の画面シード。正本: cases/M04-24_seed_data.tsv
  *
  * 作るシード（画面だけで準備できるケースが使うもの）:
- * - S-M04-24-STORES: 試験店舗6店（本店・大阪店・名古屋店・福岡店・札幌店・仙台店）。あれば内容を確かめて使い、無ければ店舗登録画面で登録する。
+ * - S-M04-24-STORES: 試験店舗6店（本店・大阪店・名古屋店・福岡店・札幌店・仙台店）。店舗は作らず（2026-11-15 の禁止）、使い回す店舗の表の既存の店舗に店舗IDで読み替える
+ *   （本店→1・大阪店→5・名古屋店→6・福岡店→3・札幌店→4・仙台店→9。下の REUSE_ID）。以下の「登録する」旨の説明は、読み替える前の作り方。
  *   手元のDBには同じ店名の閉店の店舗（会社名「株式会社 晴れる屋」）があるので、店名・会社名「株式会社晴れる屋」・開店の行を試験店舗とみなす。
  *   名古屋店〜仙台店は、正本が「そのほかの必須項目に任意の有効な値」とするので、会社名・会社名(カナ)は本店と同じにし、住所・電話番号は店ごとの値にした。
  *   店名(カナ)は正本に無いので、本店「ホンテン」・大阪店「オオサカテン」とした（ケース 028 の期待結果の「…ホンテン」「…オオサカテン」と合う）。
@@ -40,12 +41,13 @@ import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { expectSaved } from "../pages/admin/common";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
 import { MoveInstructionSearchPage } from "../pages/admin/m04_24_move_instruction";
 import {
   approveOutbound, MoveTransferListPage, openStockApprovalListForStore, registerMove, requestOutboundApproval, searchStock, stockOf,
 } from "../pages/admin/m04_24_stock_move";
-import { ensureStore, M0424StoreInput } from "../pages/admin/m04_24_store";
+import { ensureStore, M0424StoreInput, 使い回す店舗の入力 } from "../pages/admin/m04_24_reuse_k";
+import { 店名を読む } from "../lib/store_pick";
 import { goodsRootCategoryLink } from "../pages/admin/product_masters";
 import { ProductSearchPage } from "../pages/admin/product_search";
 import { registerStockEdit } from "../pages/admin/stock_edit";
@@ -57,27 +59,28 @@ const ADMIN_NAME = "M04-24試験管理者";
 
 export type StoreName = "本店" | "大阪店" | "名古屋店" | "福岡店" | "札幌店" | "仙台店";
 
-const COMPANY = "株式会社晴れる屋";
-const COMPANY_KANA = "カブシキガイシャハレルヤ";
-const store = (店名: StoreName, 店名カナ: string, 店名英語: string, key: string, 略称: string,
-  郵便番号: string, 都道府県: string, 住所1: string, 住所2: string, 電話番号: string): M0424StoreInput => ({
-  店名, 店名カナ, 店名英語, 支店URL: `m0424${key}`, 店名略称3文字: 略称, ショップ名略称: 店名,
-  会社名: COMPANY, 会社名カナ: COMPANY_KANA, 郵便番号, 都道府県, 住所1, 住所2, 電話番号,
-});
+/**
+ * 店舗は新しく作らない（依頼者 2026-11-15「店舗は作るのもう禁止。１個だけを使い回す」。lib/store_create_ban.ts）。
+ * 正本の店舗は、使い回す店舗の表（lib/store_create_ban.ts の 元からある店舗）の店舗に店舗IDで読み替える。
+ * 本店→店舗ID 1（本店の区分の店舗）・大阪店→店舗ID 5（大阪の店舗）・名古屋店→6・福岡店→3・札幌店→4・仙台店→9（店名が正本と同じ）。
+ * 店舗の設定は書き換えない（在庫の入庫・移動のデータを足すだけ）。
+ */
+const REUSE_ID: Record<StoreName, string> = { 本店: "1", 大阪店: "5", 名古屋店: "6", 福岡店: "3", 札幌店: "4", 仙台店: "9" };
 
 /** 試験店舗と、控える呼び名（シード表の状態・属性の順） */
-const STORES: { 呼び名: string; input: M0424StoreInput }[] = [
-  { 呼び名: "〔店舗ID-M0424-共有A〕", input: store("本店", "ホンテン", "Honten", "honten", "Q4A", "160-0023", "東京都", "新宿区西新宿1-1-1", "晴ビル1F", "03-1111-1111") },
-  { 呼び名: "〔店舗ID-M0424-共有B〕", input: store("大阪店", "オオサカテン", "Osaka", "osaka", "Q4B", "530-0001", "大阪府", "大阪市北区梅田1-1-1", "晴ビル2F", "06-2222-2222") },
-  { 呼び名: "〔店舗ID-M0424-共有C〕", input: store("名古屋店", "ナゴヤテン", "Nagoya", "nagoya", "Q4C", "460-0008", "愛知県", "名古屋市中区栄1-1-1", "晴ビル3F", "052-333-3333") },
-  { 呼び名: "〔店舗ID-M0424-共有D〕", input: store("福岡店", "フクオカテン", "Fukuoka", "fukuoka", "Q4D", "810-0001", "福岡県", "福岡市中央区天神1-1-1", "晴ビル4F", "092-444-4444") },
-  { 呼び名: "〔店舗ID-M0424-共有E〕", input: store("札幌店", "サッポロテン", "Sapporo", "sapporo", "Q4E", "060-0001", "北海道", "札幌市中央区北一条西1-1-1", "晴ビル5F", "011-555-5555") },
-  { 呼び名: "〔店舗ID-M0424-共有F〕", input: store("仙台店", "センダイテン", "Sendai", "sendai", "Q4F", "980-0001", "宮城県", "仙台市青葉区中央1-1-1", "晴ビル6F", "022-666-6666") },
-];
+const STORES: { 呼び名: string; 正本の店名: StoreName; input: M0424StoreInput }[] = ([
+  ["〔店舗ID-M0424-共有A〕", "本店"], ["〔店舗ID-M0424-共有B〕", "大阪店"], ["〔店舗ID-M0424-共有C〕", "名古屋店"],
+  ["〔店舗ID-M0424-共有D〕", "福岡店"], ["〔店舗ID-M0424-共有E〕", "札幌店"], ["〔店舗ID-M0424-共有F〕", "仙台店"],
+] as [string, StoreName][]).map(([呼び名, 正本の店名]) => ({ 呼び名, 正本の店名, input: 使い回す店舗の入力(REUSE_ID[正本の店名], 正本の店名) }));
+
+/** 正本の店名に読み替えた店舗の、画面に出る店名（店舗の情報の参照から。読めなければ表の店名） */
+export function 画面の店名(店名: StoreName): string {
+  return 店名を読む(REUSE_ID[店名]);
+}
 
 /** 試験店舗の店舗ID（S-M04-24-STORES が控えたもの） */
 export function storeIdOf(notes: Notes, 店名: StoreName): string {
-  const s = STORES.find((x) => x.input.店名 === 店名);
+  const s = STORES.find((x) => x.正本の店名 === 店名);
   if (!s) throw new Error(`試験店舗に「${店名}」は無い`);
   return notes.get(s.呼び名);
 }
@@ -184,7 +187,7 @@ async function countProductsByCode(page: Page, code: string): Promise<number> {
 async function readStock(browser: Browser, storeId: string, 店名: StoreName): Promise<number | null> {
   return withAdminSession(browser, M0424_ADMIN, async (page) => {
     const list = await searchStock(page, STOCK_PRODUCT.商品コード, storeId);
-    const row = list.row(STOCK_PRODUCT.商品コード, 店名, STOCK_LOCATION);
+    const row = list.row(STOCK_PRODUCT.商品コード, 画面の店名(店名), STOCK_LOCATION);
     if ((await row.count()) === 0) return null;
     return stockOf(row);
   });
@@ -213,7 +216,7 @@ async function ensureStock(browser: Browser, notes: Notes, seedId: string, from:
   if (stock >= need) return;
   await withAdminSession(browser, M0424_ADMIN, async (page) => {
     const list = await searchStock(page, STOCK_PRODUCT.商品コード, storeId);
-    await list.openEdit(list.row(STOCK_PRODUCT.商品コード, from, STOCK_LOCATION));
+    await list.openEdit(list.row(STOCK_PRODUCT.商品コード, 画面の店名(from), STOCK_LOCATION));
     await registerStockEdit(page, {
       changeType: "入庫/その他", reason: "M04-24結合テスト", quantity: String(TOP_UP), purchasePrice: "100", approverName: approver.名前,
     }, `${seedId}: ${from} の在庫編集（入庫 ${TOP_UP}）`, issue);
@@ -221,7 +224,7 @@ async function ensureStock(browser: Browser, notes: Notes, seedId: string, from:
   await withAdminSession(browser, approver.account, async (page) => {
     const approvals = await openStockApprovalListForStore(page, storeId);
     const rows = (await approvals.rowValues()).filter((r) => r.status === "未承認" && r.registrant === ADMIN_NAME
-      && r.shop.startsWith(from) && r.changeType.endsWith("入庫/その他") && r.quantity === String(TOP_UP));
+      && r.shop.startsWith(画面の店名(from)) && r.changeType.endsWith("入庫/その他") && r.quantity === String(TOP_UP));
     if (rows.length === 0) throw new Error(`${seedId}: ${from} の在庫編集（入庫 ${TOP_UP}）の未承認の行が在庫編集承認一覧に無い`);
     if (rows.length > 1) issue(`${from} の在庫編集（入庫 ${TOP_UP}）の未承認の行が${rows.length}件あり、一覧の先頭を承認した`);
     await approvals.approve([rows[0].id], `${seedId}: ${from} の在庫編集の承認`, issue);
@@ -256,7 +259,7 @@ async function buildMoveInstruction({ browser, notes, seed }: SeedCtx, spec: Mov
 
   const moveId = await withAdminSession(browser, M0424_ADMIN, async (page) => {
     const list = await searchStock(page, STOCK_PRODUCT.商品コード, fromId);
-    const id = await registerMove(page, list.row(STOCK_PRODUCT.商品コード, spec.出庫元, STOCK_LOCATION),
+    const id = await registerMove(page, list.row(STOCK_PRODUCT.商品コード, 画面の店名(spec.出庫元), STOCK_LOCATION),
       { 入庫先店舗ID: toId, 入庫先在庫区分: STOCK_LOCATION, 移動点数: String(spec.移動点数) }, `${seedId}: 在庫移動の登録`);
     notes.set(spec.移動ID, id);
     await requestOutboundApproval(page, id, approver.名前, `${seedId}: 在庫移動 ${id} の承認申請`);
