@@ -24,8 +24,10 @@ export type カード定義 = {
   特殊タイプ: string[];
   /** 詳細情報（カードセットの紐づけ）を足さずに登録する（代表の商品が無いカード） */
   詳細なし?: boolean;
-  /** 代表の商品。null は商品を作らない */
-  商品: { 商品コード: string; 商品名日: string; 商品名英: string } | null;
+  /** 代表の商品。null は商品を作らない。価格・買取価格の指定が無ければ 1000・100 */
+  商品: { 商品コード: string; 商品名日: string; 商品名英: string; 販売価格?: string; 買取価格?: string; 本店EC在庫?: number } | null;
+  /** 詳細情報の値（指定が無ければ選択肢の先頭）。表示名で選ぶ */
+  詳細の値?: { レアリティ?: string; Foil?: string };
 };
 
 export type 作ったカード = { カードID: string; カード詳細ID?: string; カードセットID: string; 商品ID?: string; 商品規格ID?: string; 商品コード?: string };
@@ -76,8 +78,9 @@ async function registerCardWithTypes(page: Page, d: カード定義, cardsetId: 
     const chosen: string[] = [];
     for (const [field, 項目] of [["rarity", "レアリティ"], ["cardLayout", "レイアウト"], ["promotion", "プロモ種別"], ["foilFlg", "Foil"], ["frameFlg", "フレーム"]] as const) {
       const sel = det.locator(`select[name$="[${field}]"]`);
-      const first = await sel.locator("option").evaluateAll((ns) => ns.map((n) => ({ value: (n as HTMLOptionElement).value, label: (n.textContent ?? "").trim() })).find((o) => o.value !== ""));
-      if (!first) throw new Error(`${what}: ${項目}に選べる値が無い`);
+      const want = field === "rarity" ? d.詳細の値?.レアリティ : field === "foilFlg" ? d.詳細の値?.Foil : undefined;
+      const first = await sel.locator("option").evaluateAll((ns, w) => ns.map((n) => ({ value: (n as HTMLOptionElement).value, label: (n.textContent ?? "").trim() })).find((o) => o.value !== "" && (!w || o.label === w)), want);
+      if (!first) throw new Error(`${what}: ${項目}に選べる値が無い${want ? `（「${want}」）` : ""}`);
       await sel.selectOption(first.value);
       chosen.push(`${項目}「${first.label}」`);
     }
@@ -112,7 +115,7 @@ export async function カードと商品を作る(page: Page, defs: カード定
       what: `${what} のグッズ商品CSV登録`, fileName: `${what.replace(/[^A-Za-z0-9_-]/g, "_")}.csv`, categoryId,
       lines: withProduct.map(({ d }) => ({
         code: rc(d.商品!.商品コード), nameJp: rc(d.商品!.商品名日), nameEn: rc(d.商品!.商品名英),
-        values: { "基準価格": "1000", "販売価格": "1000", "買取価格": "100", "原価単価": "10", "地域別販売制限": "0", "スマレジ連携フラグ": "0" },
+        values: { "基準価格": d.商品!.販売価格 ?? "1000", "販売価格": d.商品!.販売価格 ?? "1000", "買取価格": d.商品!.買取価格 ?? "100", "原価単価": "10", "地域別販売制限": "0", "スマレジ連携フラグ": "0" },
       })),
       onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`),
       uploadWaitMs: 120_000,

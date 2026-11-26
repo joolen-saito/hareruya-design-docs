@@ -4,17 +4,22 @@
  * - 試験管理者: メンバー管理で登録。権限は、分析・集計管理を操作できる「システム管理者」。
  * - 専用フォーマット: 各シードがフォーマット一覧の「新規登録」から登録する。名前は実行ごとの印を付けて作る（同じ名前の前回のフォーマットを選ばないため）。
  * - カード・商品・アーキタイプ・デッキ: M12-09 と同じ流れ（seeds/m12-data.ts）。
- * 作らないシード: ONE-RESULT-001・002・005・011・VALUES-014（在庫の入庫と承認を含む）、NOPERM-007（分析・集計管理を許可しない権限が要る）。
+ * 2026-11-26: ONE-RESULT-011・VALUES-014（本店ECの在庫は入庫して承認する）、NOPERM-007（権限管理の表から、分析・集計管理を許可していない権限を探して使う）を足した。
+ * 作らないシード: ONE-RESULT-001・002・005。
  */
 import { defineSeed } from "../lib/seeds";
 import { Account } from "../lib/session";
-import { DataSpec, cb, defineDataSeed, fixed } from "./m12-data";
+import { CardSpec, DataSpec, cb, defineDataSeed, fixed } from "./m12-data";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { SETUP_ADMIN } from "../config/env";
 import { withAdminSession } from "../lib/session";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { registerFormat } from "../pages/admin/m12_09_used_card";
+import { 本店の店名 } from "../pages/admin/m05_admin_member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
+import { rcFixed } from "../lib/run_marker";
+import { 分析を許可していない権限 } from "../pages/admin/m11_03_authority";
 
 export const M1210_ADMIN: Account = { loginId: "m1210_admin", password: "Passw0rd!M1210" };
 
@@ -71,3 +76,42 @@ defineDataSeed("S-M12-10-USED-008", {
     d8("008D", "イベントデッキ", "非公開", "D", "2026/06/15", [{ n: 7, card: 0 }]),
   ],
 }, ["S-M12-10-ADM"]);
+
+// 011・014: 専用フォーマットに公開のイベントデッキ1件（2026/04/15）。商品は本店ECの在庫・価格・買取価格を入れ、詳細情報のレアリティ・Foilを表示名で選ぶ
+const 一件 = (n: string, a: { 名日: string; 名英: string; card: CardSpec["def"]; 枚数: number }): DataSpec => ({
+  prefix: "M1210", newFormats: [{ key: n, 名日: a.名日, 名英: a.名英, 並び順: `9${n}` }], clear: [],
+  cards: [{ keys: [n], def: a.card }],
+  archetypes: [{ 名日: `M1210-${n}-ARCHJ`, 名英: `M1210-${n}-ARCHE`, format: a.名日 }],
+  decks: [{ key: n, format: a.名日, archetype: `M1210-${n}-ARCHJ`, eventJ: `M1210-${n}-EVENTJ`, eventE: `M1210-${n}-EVENTE`, date: fixed("2026/04/15 00:00"), lines: [{ n: a.枚数, card: 0 }] }],
+});
+defineDataSeed("S-M12-10-ONE-RESULT-011", 一件("011", {
+  名日: "試験フォーマットA-011", 名英: "M1210 Format 011", 枚数: 3,
+  card: {
+    カード名: "M1210CARD011", セット名日: "M12-10セット011", セット名英: "M1210 Set 011", セット略称: "M12011", 特殊タイプ: [], 詳細の値: { レアリティ: "コモン", Foil: "なし" },
+    商品: { 商品コード: "M1210-P-011", 商品名日: "M12-10商品011", 商品名英: "M1210 Product 011", 販売価格: "1000", 買取価格: "500", 本店EC在庫: 10 },
+  },
+}), ["S-M12-10-ADM"]);
+defineDataSeed("S-M12-10-VALUES-014", 一件("014", {
+  名日: "試験フォーマットM1210-014-F", 名英: "M1210 Format 014", 枚数: 9,
+  card: {
+    カード名: "M1210-014-C", セット名日: "M12-10セット014", セット名英: "M1210 Set 014", セット略称: "M1210-014-S", 特殊タイプ: [], 詳細の値: { レアリティ: "レア", Foil: "通常" },
+    商品: { 商品コード: "M1210-014-P", 商品名日: "M1210-014-N商品", 商品名英: "M1210-014-N Product", 販売価格: "1234", 買取価格: "567", 本店EC在庫: 7 },
+  },
+}), ["S-M12-10-ADM"]);
+
+// 007: 分析・集計管理（権限グループ10）を許可していない権限のメンバー。権限は権限管理の表から探す（共有の権限の設定は書き換えない）
+export const M1210_NOPERM: Account = { loginId: "m1210_noperm-007", password: "ZxM1210007q9" };
+defineSeed("S-M12-10-NOPERM-007", async ({ browser, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const shop = await 本店の店名(browser);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const 権限 = await 分析を許可していない権限(page);
+    if (!権限) throw new Error(`${seed.シードID}: 権限管理の表に、分析・集計管理を許可していない権限が無い（共有の権限の設定は書き換えない。判断待ち）`);
+    await ensureMember(page, {
+      名前: rcFixed("M12-10権限なし管理者"), 所属店舗: shop, ログインID: M1210_NOPERM.loginId, メールアドレス: `${M1210_NOPERM.loginId}@example.test`,
+      パスワード: M1210_NOPERM.password, 権限, デフォルト検索表示店舗: shop, 編集可能店舗: [shop],
+    });
+    issue(`管理者ID 121090007 は画面が振るので固定せず、ログインID・パスワードは正本の値で登録した。権限は、権限管理の表で分析・集計管理を許可していない「${権限}」にした`);
+  });
+});

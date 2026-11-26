@@ -7,7 +7,8 @@ import {
   イラストレーターの件数, カードの分類英, カードのリーガリティ英, カードの詳細, カード名でカード, マスターの件数, 詳細IDの詳細,
 } from "../../db/m14_05_card_csv";
 import { CardCsvUploadPage, CSV行, CSV本文, 雛形の見出し, 送信の結果 } from "../../pages/admin/m14_05_csv";
-import { CB名, M1405_ADMIN, 名E } from "../../seeds/m14-05";
+import { 画像のURL } from "../../db/m14_05_orphan";
+import { CB名, M1405_ADMIN, 孤児の画像ID, 新しい画像, 名E } from "../../seeds/m14-05";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -253,7 +254,19 @@ caseTest("IT-M14-05-019", 取込({
   ...変更されない("19"),
 }));
 
-// 020 は投入方法に「DBへ直接設定する」画像の準備があるため実装しない（記録の振り分け表）
+// 020: カード詳細IDの列を持たないCSV。カード詳細IDが未設定の既存画像2件（シードが DB へ足した）が、CSVの画像URLで更新されること
+caseTest("IT-M14-05-020", 取込({
+  file: (h) => {
+    const 見出し = h.filter((x) => x !== "card_detail_id");
+    return { name: "m14-05_no_detail_image-020.csv", buffer: CSV本文(見出し, [更新行("20", { image_jp: 新しい画像("jp"), image_en: 新しい画像("en") })]) };
+  },
+  読む: () => 孤児の画像ID.map((id) => 画像のURL(id)),
+  確かめ: (after) => {
+    expect.soft(孤児の画像ID.length, "カード詳細IDが未設定の既存画像の数（シードが足した）").toBe(2);
+    expect.soft(after[0], "カード詳細ID未設定の日本語の画像の画像URL（CSVの画像URL(日本語)に更新される）").toBe(新しい画像("jp"));
+    expect.soft(after[1], "カード詳細ID未設定の英語の画像の画像URL（CSVの画像URL(英語)に更新される）").toBe(新しい画像("en"));
+  },
+}));
 
 // 正本の「現行の日本語商品ID・現行の英語商品ID」の列。アプリ（CardCsv）もベースも見出しはキー名で照合するので、キー名（old_product_id・old_en_product_id）で足す
 caseTest("IT-M14-05-021", 取込({

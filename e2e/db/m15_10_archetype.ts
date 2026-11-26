@@ -17,6 +17,17 @@ export function アーキタイプを探す(日本語名: string, 英語名?: st
   }));
 }
 
+/** アーキタイプの解説（日・英）・タグ（日本語名）・記事の紐付けの数 */
+export function 解説とタグと記事(id: string): { 解説日: string; 解説英: string; タグ: string[]; 記事の数: number } {
+  const r = query(
+    `select coalesce(a.comment_jp, '') as cj, coalesce(a.comment_en, '') as ce,
+            coalesce((select string_agg(t.name_jp, '|' order by t.name_jp) from dtb_archetype_deck_tag x join mtb_deck_tag t on t.id = x.deck_tag_id where x.archetype_id = a.id), '') as tags,
+            (select count(*) from dtb_article_archetype z where z.archetype_id = a.id) as n
+       from dtb_archetype a where a.id = $1::int`, [id])[0];
+  if (!r) throw new Error(`アーキタイプ ${id} がDBに無い`);
+  return { 解説日: r.cj ?? "", 解説英: r.ce ?? "", タグ: (r.tags ?? "").split("|").filter(Boolean), 記事の数: Number(r.n) };
+}
+
 /** フォーマット（英名）の日本語名。無ければ null */
 export function フォーマットの日本語名(英名: string): string | null {
   return query("select name_jp as n from mtb_format where name_en = $1 and deleted_at is null order by id limit 1", [英名])[0]?.n ?? null;

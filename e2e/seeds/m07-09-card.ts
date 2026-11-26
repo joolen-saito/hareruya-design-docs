@@ -303,6 +303,14 @@ function 確かめる(seedId: string, 要る: 前提の要る順[], 閾値が要
   if (ng.length) throw new Error(`${seedId}: 共有のマスタのいまの並びが、シード表の前提（${ng.join("・")}）と合わないので作らない（共有のマスタは書き換えない）`);
 }
 
+/** ケースの番号ごとの、シード表の棚の名前 → 実際に使った棚の名前（ケースが表示された棚番号を確かめるのに使う） */
+const 割り当てた棚の控え = new Map<string, Map<string, string>>();
+export function 割り当てた棚(n: string, シード表の棚名: string): string {
+  const v = 割り当てた棚の控え.get(n)?.get(シード表の棚名);
+  if (!v) throw new Error(`ケース ${n} の棚「${シード表の棚名}」の割り当てをシードが控えていない`);
+  return v;
+}
+
 const NEEDS = ["S-M07-09-ENV", "S-M07-09-ADM", "S-M07-09-CONFIG", "S-M07-09-MASTER"];
 
 /**
@@ -324,6 +332,7 @@ function defineReturnCardSeed(seedId: string, n: string, 品々: 品[], v: { 入
       if (使う棚.length < 棚名.length) throw new Error(`${seedId}: 棚番号が ${棚名.length} 件要るが、既存の棚・試験用の棚あわせて ${使う棚.length} 件しかない`);
     }
     const 棚 = new Map(棚名.map((s, i) => [s, 使う棚[i]] as [string, string]));
+    割り当てた棚の控え.set(n, 棚);
     issue(`シード作成時の問題: 棚番号はシード表の名称で登録せず、${使う棚 === 試験棚の名前 ? "決まった名前の試験用の棚" : "既存の棚"}を使った（${棚名.map((s) => `${s}→${棚.get(s)}`).join("、")}。シード表の名称の昇順＝棚の並び順の昇順）`);
     const 言語ID = (c: string) => { const r = 前提.言語.get(c); if (!r) throw new Error(`言語のコード ${c} がMTGマスターデータ管理に無い`); return r; };
 
@@ -478,3 +487,6 @@ defineReturnCardSeed("S-M07-09-CBHRARITY-067", "CB067", CB("067", {}, { 札: 赤
 defineReturnCardSeed("S-M07-09-CBHCOLOR-068", "CB068", CB("068", {}, { 札: 青M }, 3500), { 入庫済み: true, 要る: ["色赤<青"] });
 defineReturnCardSeed("S-M07-09-CBHCOLLNO-069", "CB069", CB("069", { 略称: "COL", 組: { 鍵: "番号", 位: 0 } }, { 略称: "COL", 組: { 鍵: "番号", 位: 1 } }, 3500));
 defineReturnCardSeed("S-M07-09-CBHSAME-070", "CB070", CB("070", {}, {}, 3500), { 入庫済み: true });
+// 011・037: 1件のカード商品（本店実在庫の数量3・基準価格1000円）。備考（シード表は「箱傷M0709-NNN」）は、画面に入力する欄が無い（戻しリストの備考欄はアプリが空欄で出す）ので、入れていない
+defineReturnCardSeed("S-M07-09-VALUES-011", "011", [カ("A", 1000, "M0709-011-S", { 数: "3" })]);
+defineReturnCardSeed("S-M07-09-COLUMNS-037", "037", [カ("A", 1000, "M0709-037-S", { 数: "3" })]);

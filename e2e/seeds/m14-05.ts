@@ -8,7 +8,9 @@
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
-import { rc } from "../lib/run_marker";
+import { Notes } from "../lib/notes";
+import { RUN_MARK, rc } from "../lib/run_marker";
+import { 孤児画像を足す } from "../db/m14_05_orphan";
 import { Account, withAdminSession } from "../lib/session";
 import { マスターの件数, 詳細IDのカードID } from "../db/m14_05_card_csv";
 import { buildCardCsv, uploadCardCsv } from "../pages/admin/card_csv";
@@ -67,7 +69,14 @@ type 専用 = {
   既存?: () => 既存行[];
   /** 既存カードのカードIDを控える呼び名と、探すカード名(英) */
   控え?: { 呼び名: string; 名: () => string };
+  /** 取込前のカードを作ったあとに、画面で作れない状態を DB で足す（実行の印つきの行だけ） */
+  後?: (a: { notes: Notes; issue: (m: string) => void }) => void;
 };
+
+/** 020: カード詳細ID未設定の画像（シードが DB へ足した画像ID。日本語・英語の順）と、その画像URL（実行の印つき）。取込後の新しい画像URLは 新しい画像() */
+export const 孤児の画像ID: string[] = [];
+export const 古い画像 = (言語: "jp" | "en") => `m14-05-old-${言語}-020-${RUN_MARK}.jpg`;
+export const 新しい画像 = (言語: "jp" | "en") => `m14-05-new-${言語}-020-${RUN_MARK}.jpg`;
 
 export const 名E = (n: string) => rc(`M1405X-Existing-${n}`);
 const 既存1 = (n: string, extra: 既存行 = {}): 専用 => ({
@@ -93,6 +102,14 @@ export const 専用シード: Record<string, 専用> = {
   "HEADER-017": 既存1("17"),
   "HEADER-018": 既存1("18"),
   "HEADER-019": 既存1("19"),
+  "VALID-020": {
+    ...既存1("20"),
+    後: ({ issue }) => {
+      const 孤児 = 孤児画像を足す("S-M14-05-VALID-020: カード詳細ID未設定の画像2件", [{ 言語ID: 1, url: 古い画像("jp") }, { 言語ID: 2, url: 古い画像("en") }]);
+      孤児の画像ID.splice(0, 孤児の画像ID.length, ...孤児);
+      issue(`カード詳細ID未設定の画像2件（画像ID ${孤児.join("・")}。正本の 145003020・145004020 には固定しない）を DB へ足した（画像URLは実行の印つき）`);
+    },
+  },
   "VALID-021": 既存1("21"),
   "HEADER-022": 既存1("22"),
   "TRANSACTION-024": 新規のみ(),
@@ -172,7 +189,7 @@ for (const [suffix, c] of Object.entries(専用シード)) {
   defineSeed(`S-M14-05-${suffix}`, { needs: ["S-M14-05-MASTERS"] }, async ({ browser, notes, seed }) => {
     const issue = (m: string) => reportSeedIssue(seed.シードID, m);
     await 番号のカードを片付ける(browser, c.詳細IDs, seed.シードID);
-    if (!c.既存) return;
+    if (!c.既存) { c.後?.({ notes, issue }); return; }
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
       const csv = buildCardCsv(await 雛形の見出し(page), c.既存!());

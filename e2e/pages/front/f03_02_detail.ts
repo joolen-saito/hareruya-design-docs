@@ -22,6 +22,21 @@ export class FrontDetail {
     return res;
   }
 
+  /** 旧商品コードを指定して開く（旧システムからの転送の入口 /forward/旧商品コード。アプリの現行の経路表にあるかは、開いた応答で分かる）。応答を返す */
+  async 旧商品コードで開く(入口: string, 旧商品コード: string): Promise<Response | null> {
+    const res = await this.page.goto(`${BASE_URL}${入口}/forward/${encodeURIComponent(旧商品コード)}`, { waitUntil: "domcontentloaded" });
+    await this.page.waitForLoadState("load");
+    return res;
+  }
+
+  /** 商品画像の拡大の画面（拡大画像）と、その画像の宛先 */
+  get 拡大の画面(): Locator { return this.page.locator("#product-image-zoomer"); }
+  get 拡大画像(): Locator { return this.page.locator("#product-image-zoomer img.p-imageZoomer__img"); }
+  /** 商品画像（ギャラリーの商品画像。押すと拡大する） */
+  get 商品画像(): Locator { return this.page.locator('.p-hareruya-product-detail__img-main button[data-js-target="product-img-zoom"]').first(); }
+  /** 商品画像の拡大ボタン */
+  get 商品画像拡大ボタン(): Locator { return this.page.locator("button.p-hareruya-product-card__expand-icon"); }
+
   /**
    * 商品詳細の本体（商品説明まで）の終わりへ画面を送る。ページが縦に長い（8000px 超）と全体は撮れず見えている範囲だけを撮るので、
    * カード専用の欄（カード情報・使われているデッキ・他のバージョン）が並ぶ位置が画像に入るよう、画面を送ってから撮る

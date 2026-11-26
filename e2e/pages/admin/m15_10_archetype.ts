@@ -16,7 +16,7 @@ export function csvの文面(行: string[][], opt: { bom?: boolean; crlf?: boole
   return Buffer.concat([opt.bom ? Buffer.from([0xef, 0xbb, 0xbf]) : Buffer.alloc(0), Buffer.from(text, "utf-8")]);
 }
 
-export type アーキタイプ入力 = { 日: string; 英: string; フォーマット: string; 公開状態?: "公開" | "非公開"; カラー?: string[] };
+export type アーキタイプ入力 = { 日: string; 英: string; フォーマット: string; 公開状態?: "公開" | "非公開"; カラー?: string[]; 解説日?: string; 解説英?: string; タグ?: string[] };
 
 /** アーキタイプ編集画面（新規）で登録し、振られたIDを返す */
 export async function アーキタイプを登録する(page: Page, v: アーキタイプ入力): Promise<string> {
@@ -28,6 +28,13 @@ export async function アーキタイプを登録する(page: Page, v: アーキ
   await chooseByLabel(f("Format"), v.フォーマット);
   await chooseByLabel(f("Disp"), v.公開状態 ?? "非公開");
   for (const c of v.カラー ?? []) await page.locator(".archetype-colors .form-check", { hasText: c }).locator("input[type=checkbox]").check();
+  if (v.解説日 !== undefined) await f("commentJp").fill(v.解説日);
+  if (v.解説英 !== undefined) await f("commentEn").fill(v.解説英);
+  if (v.タグ?.length) {
+    const tags = page.locator('[name="admin_archetype[DeckTags][]"]');
+    await tags.selectOption(v.タグ.map((label) => ({ label })), { force: true });
+    await tags.dispatchEvent("change");
+  }
   await page.locator('button[type="submit"][form="admin_archetype"]').first().click();
   await expectSaved(page, `アーキタイプ「${v.日}」の登録`);
   const m = /\/archetype\/(\d+)\/edit/.exec(page.url());

@@ -87,6 +87,11 @@ export class PageCountConfigPage {
     await this.ensureConfiguredOptions(["10", "50", "12000"], false, issue);
   }
 
+  /** 指定の値を選択できるようにする（足りない値だけ空行へ足す。余剰値は触れない。2026-11-26 M13-01 の大量件数のケース用） */
+  async ensureAtLeastOptions(values: readonly string[], issue: (message: string) => void): Promise<void> {
+    await this.ensureConfiguredOptions(values, false, issue);
+  }
+
   /** 056 の9値を有効にする。777以外の余剰値は正本に削除指示がないため失敗させる。 */
   async ensureExactOptions(values: readonly string[], issue: (message: string) => void): Promise<void> {
     await this.ensureConfiguredOptions(values, true, issue);

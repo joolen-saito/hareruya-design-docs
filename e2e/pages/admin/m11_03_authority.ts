@@ -37,3 +37,20 @@ export async function 管理画面のパスを開く(page: Page, パス: string)
     ログイン画面か: (await page.locator("#login_id").count()) > 0 && (await page.locator("#password").count()) > 0,
   };
 }
+
+/**
+ * 権限管理の表で、分析・集計管理（権限グループ10）のチェックがどれも付いていない権限の名前（無ければ null）。
+ * メンバー登録で選べる権限の名前と同じ。共有の権限の設定は読むだけで書き換えない。
+ */
+export async function 分析を許可していない権限(page: Page): Promise<string | null> {
+  await page.goto(adminUrl("/setting/system/authority"));
+  await page.waitForLoadState("load");
+  return page.locator("#table-authority tbody tr").evaluateAll((rows) => {
+    for (const r of rows) {
+      const name = (r.querySelector("th:first-child")?.textContent ?? "").replace(/\s+/g, " ").trim();
+      const boxes = Array.from(r.querySelectorAll('input.permission-checkbox[data-group-id="10"]')) as HTMLInputElement[];
+      if (name && boxes.length > 0 && boxes.every((b) => !b.checked)) return name;
+    }
+    return null;
+  });
+}

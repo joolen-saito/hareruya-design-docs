@@ -11,10 +11,10 @@
  *
  * 作らないシード（使うケースも実装しない。PMへの報告に書く）:
  * - 外部の検索索引（ユニサーチ）から出る「他のバージョン」の欄が要る: OTHER-VERSIONS・FAVVER-096・097・BULKVER-098・NOTIFYVER-099。
- * - 共有のマスタ（旧商品コード対応表）への書き込みが要る: OLD-CODE・OLD-BROKEN。
- * - 画面の外の集計（週間販売数の集計表）・画像ファイルの配置・選手情報なしの会員が要る: WEEKLY-043・IMAGE-084・IMAGE-085・MEMBER-NOPLAYER-027。
+ * - （2026-11-26 に作るようにした）旧商品コード対応表への実行の印つきの行の追加（OLD-CODE・OLD-BROKEN）と、商品画像の行の追加（IMAGE-084・085。画像ファイルは置かない）。
+ * - 画面の外の集計（週間販売数の集計表）・選手情報なしの会員が要る: WEEKLY-043・MEMBER-NOPLAYER-027。
  * - 外部サービスのログイン（SNS の試験アカウント）が要るケースは実装しない。SNS のシードは、共有の宛先のアドレスを読むだけのケース用に作る（作るものは無い）。
- * - 外部連携（スマレジ）: PRICE-NOJP・PRICE-JPZERO は、代表価格・総在庫が画面のどこにも出ないので作らない。
+ * - （2026-11-26 に作るようにした）PRICE-NOJP・PRICE-JPZERO: 代表価格・総在庫の専用の表示は画面に無い。価格・在庫の表から読む（ケースは不合格になる見込み）。
  *
  * 2026-11-10 の方針（読み替え）で作るようにしたもの:
  * - 状態EXは手元の環境に無い（状態はNM・SP・MP・HP・OT）。「EX」は2番目の状態「SP」に読み替える。NM以外の状態の基準価格が300円以上だとスマレジ連携の対象になるので、
@@ -66,6 +66,7 @@ import { お気に入り件数 } from "../db/f03_08";
 import { イラストレーターを用意する, カードセットを登録する, 作った索引の商品, 索引の商品, 店舗に入庫する, 属性つきカードを登録する } from "../pages/admin/f03_index_seed";
 import { 索引のまとめ, 索引の組 } from "./f03_index_common";
 import { registerFrontMember } from "../pages/front/member_entry";
+import { 商品画像を足す, 旧商品コードの対応を足す } from "../db/f03_02_prep";
 
 const ENV_SEED = "S-F03-02-ENV";
 
@@ -924,3 +925,55 @@ defineBrowserSeed("S-F03-02-CBBROWSER-139");
 defineBrowserSeed("S-F03-02-CBBROWSER-140");
 defineBrowserSeed("S-F03-02-CBBROWSER-141");
 defineBrowserSeed("S-F03-02-CBBROWSER-142");
+
+// ---- 代表価格・総在庫（日本語の良品が無い／価格0円）。EX→SP、SP の価格は200円（NM以外は300円未満） ----
+
+defineCardSeed("S-F03-02-PRICE-NOJP", {
+  name: "英語価格採用カード", csv: { 言語: "EN", 価格: "200", 買取: "0" },
+  規格: { NM: { 基準価格: "1200", 販売価格: "1200" }, SP: { 基準価格: "200", 販売価格: "200" } }, 残す: ["NM", "SP"],
+  入庫: [{ 状態: "NM", 数: 4 }, { 状態: "SP", 数: 1 }],
+  読み替え: [EX読み替え, "日本語の良品規格は作らない。英語の NM は 1,200円・在庫4、SP は 200円（正本はEX 800円）・在庫1"],
+});
+defineCardSeed("S-F03-02-PRICE-JPZERO", {
+  name: "日本語価格ゼロカード", csv: { 言語: "JP", 価格: "200", 買取: "0" },
+  規格: { NM: { 基準価格: "0", 販売価格: "0" } }, 残す: ["NM"],
+  足す: [
+    { 言語: "EN", 状態: "NM", 商品コード: rc("F0302-PRICEZERO-EN-NM"), 基準価格: "1200", 買取価格: "0" },
+    { 言語: "EN", 状態: "SP", 商品コード: rc("F0302-PRICEZERO-EN-SP"), 基準価格: "200", 買取価格: "0" },
+  ],
+  入庫: [{ 言語: "EN", 状態: "NM", 数: 4 }, { 言語: "EN", 状態: "SP", 数: 1 }],
+  読み替え: [EX読み替え, "日本語の良品（NM）の価格は0円。英語の NM は 1,200円・在庫4、SP は 200円（正本はEX 800円）・在庫1（英語の規格は規格の新規登録で足した）"],
+});
+
+// ---- 旧商品コードの転送先（旧商品コードの対応は、管理画面に登録の手段が無いので DB へ実行の印つきで足す） ----
+
+export const 旧コード = { 転送あり: () => rc("OLD-F0302-001"), 対応なし: () => rc("OLD-F0302-999"), 転送先なし: () => rc("OLD-F0302-DEL") };
+
+defineSeed("S-F03-02-OLD-CODE", { needs: [ENV_SEED] }, async ({ browser, notes }) => {
+  const seedId = "S-F03-02-OLD-CODE";
+  const p = await カード商品を作る(browser, seedId, { name: "旧コード転送先カード", csv: { 言語: "JP", 価格: "200", 買取: "0" } });
+  products.set(seedId, [p]);
+  noteLabels(seedId, notes, { products: [p] });
+  const jp = p.classes.filter((c) => 行が当たる({ ...c, 公開状態: "" }, "JP", "NM"))[0] ?? p.classes[0];
+  旧商品コードの対応を足す(`${seedId}: 旧商品コードと転送先の商品の対応`, 旧コード.転送あり(), jp.商品コード);
+  reportSeedIssue(seedId, `旧商品コード ${旧コード.転送あり()}（実行の印つき）を、転送先の商品の商品コード ${jp.商品コード} に対応付けた（DBへ直接足した）。${旧コード.対応なし()} の対応は足さない`);
+});
+defineSeed("S-F03-02-OLD-BROKEN", { needs: [ENV_SEED] }, async () => {
+  const seedId = "S-F03-02-OLD-BROKEN";
+  旧商品コードの対応を足す(`${seedId}: 旧商品コードと存在しない新商品コードの対応`, 旧コード.転送先なし(), rc("NEW-F0302-DEL"));
+  reportSeedIssue(seedId, `旧商品コード ${旧コード.転送先なし()}（実行の印つき）を、どの商品にも無い新商品コード ${rc("NEW-F0302-DEL")} に対応付けた（対応先の商品は作らない＝削除済みと同じ）`);
+});
+
+// ---- 商品画像の拡大（商品画像の登録は DB へ直接足す。画像の実体は置かない） ----
+
+function defineImageSeed(seedId: string, name: string, file: string): void {
+  defineSeed(seedId, { needs: [ENV_SEED] }, async ({ browser, notes }) => {
+    const p = await カード商品を作る(browser, seedId, { name, csv: { 言語: "JP", 価格: "200", 正本の価格: "500", 買取: "0" }, ...NMだけ("500") });
+    products.set(seedId, [p]);
+    noteLabels(seedId, notes, { products: [p] });
+    商品画像を足す(`${seedId}: 商品画像 ${file}`, p.productId, file);
+    reportSeedIssue(seedId, `商品画像 ${file} は、商品画像の行を DB へ直接足した。画像ファイルそのものは置いていない（アプリのコンテナ・画像の置き場に触れない）ので、画面の画像は読み込めない。確かめるのは拡大画像の宛先のファイル名`);
+  });
+}
+defineImageSeed("S-F03-02-IMAGE-084", "画像カード F0302-084-A", "F0302-084-IMG.png");
+defineImageSeed("S-F03-02-IMAGE-085", "拡大ボタンカード F0302-085-A", "F0302-085-IMG.png");
