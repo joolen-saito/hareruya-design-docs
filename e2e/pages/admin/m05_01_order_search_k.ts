@@ -346,9 +346,10 @@ export class OrderSearchPage {
     return this.page.locator(`#${id}`);
   }
 
-  /** 詳細検索条件のチェック項目（対応状況・支払方法）の表示名（並びの順） */
-  async checkLabels(欄: "対応状況" | "支払方法"): Promise<string[]> {
-    const box = this.page.locator(欄 === "対応状況" ? "#admin_search_order_status" : "#admin_search_order_payment");
+  /** 詳細検索条件のチェック項目（対応状況・支払方法・配送方法・顧客グループ）の表示名（並びの順） */
+  async checkLabels(欄: "対応状況" | "支払方法" | "配送方法" | "顧客グループ"): Promise<string[]> {
+    const id = { 対応状況: "status", 支払方法: "payment", 配送方法: "delivery", 顧客グループ: "customer_group" }[欄];
+    const box = this.page.locator(`#admin_search_order_${id}`);
     await expect(box, `詳細検索条件の${欄}の欄`).toBeVisible();
     return (await box.locator("label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   }

@@ -727,6 +727,22 @@ caseTest("IT-M05-01-087", async ({ page, step, expected }) => {
     expect.soft(labels.length, "対応状況の選択肢の数").toBe(11);
   });
 });
+caseTest("IT-M05-01-089", async ({ page, step, expected }) => {
+  const p = await signIn(page);
+  let 支払: string[] = [], 配送: string[] = [], グループ: string[] = [];
+  await step(1, async () => { await p.open(); });
+  await step(2, async () => { await showDetail(p); });
+  await step(3, async () => {
+    支払 = await p.checkLabels("支払方法");
+    配送 = await p.checkLabels("配送方法");
+    グループ = await p.checkLabels("顧客グループ");
+  });
+  await expected(async () => {
+    expect.soft(支払, "支払方法の選択肢に M0501-089-PAY が含まれる").toContain(rc("M0501-089-PAY"));
+    expect.soft(配送, "配送方法の選択肢に M0501-089-DLV が含まれる").toContain(rc("M0501-089-DLV"));
+    expect.soft(グループ, "顧客グループの選択肢に M0501-089-GRP が含まれる").toContain(rc("M0501-089-GRP"));
+  });
+});
 caseTest("IT-M05-01-091", async ({ page, step, expected }) => {
   const p = await signIn(page);
   let labels: string[] = [];
