@@ -368,3 +368,24 @@ caseTest("IT-M14-01-102", async ({ page, step, expected }) => {
     expect.soft(標準.配列?.some((n) => n.includes(`${T}-X`)), "cardNameList_St.json にモダンだけのカードの名前が含まれない").toBe(false);
   });
 });
+
+caseTest("IT-M14-01-065", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1401_ADMIN);
+  note(前置き);
+  const T = rc("M1401-065");
+  const 値 = { A英: `${T}-A`, A日: rc("カード名リスト試験065A"), B: `${T}-B`, S日: rc("特別サジェスト試験065S"), S英: rc("M1401-065-S") };
+  let 全: ファイル = { 状態: 0, 配列: null };
+  await 作成する(page, step);
+  await step(4, async () => {
+    await 反映後に開く(page, "cardNameList.json", 値.A英);
+    全 = await ブラウザで開く(page, "cardNameList.json", 値.A英);
+  });
+  await expected(async () => {
+    expect.soft(全.状態, "cardNameList.json の応答").toBe(200);
+    expect.soft(全.配列 !== null, "cardNameList.json は JSON の配列").toBe(true);
+    for (const [名, v] of [["カード名(英) M1401-065-A", 値.A英], ["カード名(日) カード名リスト試験065A", 値.A日], ["特別サジェストの名称(日)", 値.S日], ["特別サジェストの名称(英)", 値.S英]] as const) {
+      expect.soft(全.配列?.includes(v), `cardNameList.json に${名}「${v}」が含まれる`).toBe(true);
+    }
+    expect.soft((全.配列 ?? []).filter((x) => x === 値.B).length, "cardNameList.json に、日英が同じカード名「M1401-065-B」は1つだけ含まれる").toBe(1);
+  });
+});

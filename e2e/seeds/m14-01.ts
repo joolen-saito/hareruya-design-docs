@@ -319,6 +319,19 @@ for (const n of ["066", "079"]) {
   });
 }
 
+defineSeed("S-M14-01-LISTALL-065", { needs: ["S-M14-01-MASTER"] }, async ({ browser, notes, seed }) => {
+  const T = "M1401-065";
+  await カードの組を作る(browser, seed.シードID, notes, T, [
+    { 日: rc("カード名リスト試験065A"), 英: `${T}-A` },
+    { 日: `${T}-B`, 英: `${T}-B` },
+  ], 呼び名("M1401-065", 2));
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await ensureMaster(page, "特殊サジェスト", rc("特別サジェスト試験065S"), rc("M1401-065-S"), seed.シードID);
+  });
+  reportSeedIssue(seed.シードID, "シード作成時の問題: cardNameList.json を開始時に消す操作は、共有のデータのため行わない。カード名・特別サジェストの名称は実行の印つきにし、作成後のファイルに印つきの名前が入ることで確かめた。");
+});
+
 defineSeed("S-M14-01-DPNOCODE-084", { needs: ["S-M14-01-MASTER"] }, async ({ browser, notes, seed }) => {
   const T = "M1401DP084";
   await カードの組を作る(browser, seed.シードID, notes, T, [{ 英: `${T}-A`, リーガリティ: [{ フォーマット: "試験フォーマット", リーガリティ: "使用可" }] }], 呼び名("M1401-084", 1));
