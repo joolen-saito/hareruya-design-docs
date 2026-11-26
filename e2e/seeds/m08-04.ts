@@ -338,6 +338,7 @@ defineSeed("S-M08-04-RH-EVENT-092", { needs: ["S-M13-10-ADM-A"] }, async ({ brow
   const 名日 = rc("M0804-003イベント");
   const [e, d] = await イベントと日程を登録する(browser, account, { 名日, 名英: "M0804-003 Event", 店舗: 印店名.A, 開始: "2027-01-10 10:00" });
   notes.set("〔店舗ID-M0804-003〕", notes.get("〔店舗ID-M1310-共有A〕"));
+  notes.set("〔イベントID-M0804-003〕", e);
   const r = await 申込する(browser, account, 名日, d, 氏名);
   notes.set("〔イベント申込ID-M0804-003〕", r.申込ID);
   const 氏 = 会員の氏名092;

@@ -154,6 +154,37 @@ async function カードを用意する(page: Page, seedId: string, c: カード
   return id;
 }
 
+/**
+ * この実行で使う、印つきのフォーマット・アーキタイプ・カードを、実行ごとに1度だけ作る（同じ実行の中では使い回す）。
+ * 共有の S-F06-16-REF は seeds/f06-16.ts（main 側）が定める印なしのフォーマット・アーキタイプ・カードで、こちらの「Standard-印」などは作らない。
+ * このファイルの名前（形式()・札()・アーキタイプ名()）は印つきなので、会員・大会・マイデッキより前に、ここで作る。
+ * 共有のマスタ（実在の Standard・Island など）は書き換えない。
+ */
+let 印つきの参照: Promise<void> | undefined;
+/** 印つきのフォーマット・カードの番号（呼び名→番号）。呼び出しごとに、そのシードの控えへ入れ直す（REF が控えた印なしの番号を、この実行で使う印つきの番号に置き換える） */
+const 印つきの番号 = new Map<string, string>();
+async function 印つきの参照を用意する(browser: Browser, seedId: string, notes: Notes): Promise<void> {
+  await 印つきの参照を作る(browser, seedId);
+  for (const [呼び名, id] of 印つきの番号) notes.set(呼び名, id);
+}
+function 印つきの参照を作る(browser: Browser, seedId: string): Promise<void> {
+  印つきの参照 ??= 管理画面(browser, async (page) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    for (const k of Object.keys(形式の設定) as 形式キー[]) {
+      const f = 形式の設定[k];
+      印つきの番号.set(f.呼び名, await フォーマットを用意する(page, {
+        名: 形式(k), コード: f.コード, 並び順: f.並び順, ランキング表示: f.ランキング表示, メタ分布簡易化: f.メタ分布簡易化, 統率を使う: f.統率を使う,
+        イベントに表示: true, デッキビルダー: true,
+      }, issue));
+      await アーキタイプを登録する(page, { 名: アーキタイプ名(k), フォーマット: 形式(k) }, issue);
+    }
+    for (const c of 共有カード) 印つきの番号.set(c.呼び名, await カードを用意する(page, seedId, { 英: 札(c.名), 日: 札(c.名), 使用可: c.使用可 }));
+    const msg = await カード名リストを作成する(page);
+    if (!/成功|完了|作成/.test(msg)) issue(`カード名リスト作成の結果の表示: ${msg}`);
+  });
+  return 印つきの参照;
+}
+
 // ---------------------------------------------------------------------------
 // 会員・大会（ケース専用）
 // ---------------------------------------------------------------------------
@@ -269,6 +300,7 @@ type ケース = {
 /** 会員1人・大会1つのケース専用のシード（n はケース番号。呼び名の末尾） */
 function defineCaseSeed(seedId: string, n: string, c: ケース = {}): void {
   defineSeed(seedId, { needs: 共通 }, async ({ browser, notes }) => {
+    await 印つきの参照を用意する(browser, seedId, notes);
     const m = c.会員 === null ? undefined : await 会員を作る(browser, notes, seedId, n, c.会員 ?? 標準会員(n), { 会員ID: `〔会員ID-F0616-${n}〕`, 選手ID: `〔選手ID-F0616-${n}〕` });
     const e = c.大会 === null ? undefined : await 大会を作る(browser, notes, seedId, n, n, c.大会 ?? { 名: `F06-16結合大会-${n}`, 形式: 三つ });
     if (c.あと) await c.あと({ browser, notes, seedId, 会員: m, 大会: e });
@@ -397,6 +429,7 @@ defineCaseSeed("S-F06-16-CASE-049", "049", { 大会: 二つの大会("049") });
 // ---- マイデッキの一覧（作成日・更新日をDBで設定） ----
 defineSeed("S-F06-16-CASE-015", { needs: 共通 }, async ({ browser, notes }) => {
   const seedId = "S-F06-16-CASE-015";
+  await 印つきの参照を用意する(browser, seedId, notes);
   const a = await 会員を作る(browser, notes, seedId, "015A", { ...標準会員("015"), 識別: "015A" }, { 会員ID: "〔会員ID-F0616-015A〕", 選手ID: "〔選手ID-F0616-015A〕" });
   await 大会を作る(browser, notes, seedId, "015", "015", { 名: "F06-16結合大会-015", 形式: 二つ });
   const b = await 会員を作る(browser, notes, seedId, "015B", { 前半: "f0616-015-other", 姓: "他", 名: "次郎", セイ: "ホカ", メイ: "ジロウ", 英姓: "OTHER", 英名: "JIRO", 識別: "015B" }, { 会員ID: "〔会員ID-F0616-015B〕", 選手ID: "〔選手ID-F0616-015B〕" });
