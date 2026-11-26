@@ -45,10 +45,25 @@ export class HistoryListPage {
     await this.押して遷移する(l);
   }
   get 表示件数の選択欄(): Locator { return this.page.locator("#js-shopping-history-disp-number"); }
-  async 表示件数を選ぶ(表示: string): Promise<void> {
+  async 表示件数を選ぶ(件数: number): Promise<void> {
+    await this.選んで移る(this.表示件数の選択欄, 件数);
+  }
+  /** 画面下部の表示件数の選択欄（下部のページングの並びの中。画面に無ければ 0 件） */
+  get 下部の表示件数の選択欄(): Locator { return this.page.locator(".p-hareruya-history-list__pagination-wrap--bottom select"); }
+  async 表示件数を下部で選ぶ(件数: number): Promise<void> {
+    if ((await this.下部の表示件数の選択欄.count()) === 0) throw new Error("画面下部に表示件数の選択欄が無く、下部では表示件数を選べない");
+    await this.選んで移る(this.下部の表示件数の選択欄.first(), 件数);
+  }
+  /** 選択肢の文の先頭が件数の数字のものを選ぶ（「50」「50件」のどちらの表記でも） */
+  private async 選んで移る(欄: Locator, 件数: number): Promise<void> {
+    const 値 = await 欄.evaluate((n, k) => {
+      const hit = Array.from((n as HTMLSelectElement).options).find((o) => new RegExp(`^\\s*${k}(\\D|$)`).test(o.text));
+      return hit ? hit.value : null;
+    }, 件数);
+    if (値 === null) throw new Error(`表示件数の選択肢に ${件数} が無い`);
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }),
-      this.表示件数の選択欄.selectOption({ label: 表示 }, { timeout: T }),
+      欄.selectOption({ value: 値 }, { timeout: T }),
     ]);
     await this.page.waitForLoadState("load");
   }

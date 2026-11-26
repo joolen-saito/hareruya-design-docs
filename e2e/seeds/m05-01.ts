@@ -27,6 +27,8 @@ import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
+import { DeliveryPage } from "../pages/admin/m10_06_delivery";
+import { M08CustomerGroupPage } from "../pages/admin/m08_customer_group";
 import { StockSearchPatternPage } from "../pages/admin/m04_01_search_pattern";
 import { ensureStore, M0424StoreInput, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { OrderSearchPage } from "../pages/admin/m05_01_order_search_k";
@@ -239,6 +241,26 @@ const PAY_ORDER = "支払方法の表示順の値（9100〜・13500〜）は支�
 orderSeed("S-M05-01-PAYOPT-091", [one("091")], {
   note: PAY_ORDER,
   after: ({ browser }) => 支払方法を登録する(browser, [1, 2, 3, 4].map((i) => rc(`M0501-091-PAY${i}`)), [rc("M0501-091-PAY4")]),
+});
+// 支払方法・配送方法・顧客グループ（各設定画面で登録する。名前には実行ごとの印を付ける）
+orderSeed("S-M05-01-MASTEROPT-089", [one("089")], {
+  note: "支払方法・配送方法・顧客グループの名前には実行ごとの印を付けた。配送方法は、設定画面で必須の名称・英語名称・支払方法・送料（全都道府県0円）も入れて登録した（シード表は配送業者名だけを書いている）。顧客グループのポイント還元率は0",
+  after: async ({ browser }) => {
+    const pay = rc("M0501-089-PAY");
+    const dlv = rc("M0501-089-DLV");
+    const grp = rc("M0501-089-GRP");
+    await 支払方法を登録する(browser, [pay], []);
+    await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      await new DeliveryPage(page).作る({ 配送業者名: dlv, 名称: dlv, 英語名称: "Mfive delivery 089", 支払方法: [pay], 送料: "0" });
+      const g = new M08CustomerGroupPage(page);
+      await g.open();
+      await g.入れる({ 名称: grp, 還元率: "0" });
+      const r = await g.登録する();
+      if (!r.sent) throw new Error(`顧客グループ「${grp}」の登録が送られなかった`);
+      await expectSuccess(page, `顧客グループ「${grp}」の登録`);
+    });
+  },
 });
 orderSeed("S-M05-01-PAYOPT-135", [one("135")], {
   note: PAY_ORDER,

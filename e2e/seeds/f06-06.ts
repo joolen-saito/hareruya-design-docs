@@ -8,7 +8,7 @@
  *   お知らせなしでカートへ戻され（購入フローの警告）、注文へ進めなかった（2026-11-13 の IT-F06-06-005・006。2026-11-12 の 023 はカートへの追加が 404）。
  *   正本の外の補い: シード表は配送方法「ゆうパック」・支払方法「銀行振込」を選ぶと定めるが、手元の環境の共通の注文の部品（M05 のフロント注文）は銀行振込以外で
  *   外部の決済画面へ移らない支払方法（代金引換など）を選ぶ。購入履歴一覧に出る項目（注文番号・件数・並び）はこの違いに依らない。
- * - 注文が51件のシード（PAGE-51）と、商品・在庫を作る再購入のシード（REPURCHASE・OTHER-CUSTOMER）は、このセッションでは実装しない。
+ * - 注文が51件のシード（PAGE-51-007・008）は PAGE-11 と同じ作り方で51件作る（時間がかかる）。商品・在庫を作る再購入のシード（REPURCHASE・OTHER-CUSTOMER）は、このセッションでは実装しない。
  */
 import { Browser } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
@@ -45,7 +45,7 @@ async function 会員を作る(browser: Browser, メール: string, パスワー
 let 注文の商品: Promise<string> | null = null;
 function 注文の商品ID(browser: Browser, seedId: string): Promise<string> {
   if (!注文の商品) {
-    注文の商品 = 商品を作って入庫する(browser, seedId, [{ 商品コード: rc("F0606-HIST-ITEM"), 商品名: rc("F06-06購入履歴試験商品"), 価格: "1000", 入庫数: 60, 入庫方法: "在庫編集" }],
+    注文の商品 = 商品を作って入庫する(browser, seedId, [{ 商品コード: rc("F0606-HIST-ITEM"), 商品名: rc("F06-06購入履歴試験商品"), 価格: "1000", 入庫数: 200, 入庫方法: "在庫編集" }],
       (m) => reportSeedIssue(seedId, m)).then((made) => made[0].productId);
     注文の商品.catch(() => { 注文の商品 = null; });
   }
@@ -98,6 +98,13 @@ const abc = ["A", "B", "C"];
 履歴のシード("S-F06-06-SORT-023", "023", "sort-f0606-023", "Pw-F0606-023!", 3, (i) => ({ 番号: `〔注文番号-F0606-023${abc[i]}〕`, ID: `〔注文ID-F0606-023${abc[i]}〕` }));
 for (const n of ["004", "005", "006"]) {
   履歴のシード(`S-F06-06-PAGE-11-${n}`, n, `page11-f0606-${n}`, `Pw-F0606-${n}!`, 11, (i) => {
+    const k = String(i + 1).padStart(2, "0");
+    return { 番号: `〔注文番号-F0606-${n}-${k}〕`, ID: `〔注文ID-F0606-${n}-${k}〕` };
+  });
+}
+// 注文51件の会員（PAGE-11 と同じ作り方で51件。1件ずつ購入して入金済みにする）
+for (const n of ["007", "008"]) {
+  履歴のシード(`S-F06-06-PAGE-51-${n}`, n, `page51-f0606-${n}`, `Pw-F0606-${n}!`, 51, (i) => {
     const k = String(i + 1).padStart(2, "0");
     return { 番号: `〔注文番号-F0606-${n}-${k}〕`, ID: `〔注文ID-F0606-${n}-${k}〕` };
   });
