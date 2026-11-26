@@ -12,7 +12,7 @@ import { CSVの全行, CSVの内容を画面の枠に出す, CSVの枠のセル,
 import { CSVを読む } from "../../pages/admin/m07_buy";
 import { HistoryPage, 金額の数, 履歴の行 } from "../../pages/admin/m07_10_history";
 import { 買取の中身を読む } from "../../db/m07_10";
-import { 会員の呼び名, M0711_ADMIN, 買取番号の呼び名, 品コード, 品名, 担当名 } from "../../seeds/m07-11";
+import { 前方一致の会員, 会員の呼び名, M0711_ADMIN, 買取番号の呼び名, 品コード, 品名, 担当名 } from "../../seeds/m07-11";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 番号 = (s: string): number => Number(s.replace(/\D/g, ""));
@@ -225,5 +225,30 @@ caseTest("IT-M07-11-014", async (ctx) => {
     expect.soft(行 !== undefined, `商品コード ${コード} の行がCSVにある`).toBe(true);
     await expect.soft(枠のセル(h, csv, コード, "買取価格"), "買取価格（実際の買取単価）").toHaveText(金額一致(1500));
     await expect.soft(枠のセル(h, csv, コード, "買取価格"), "買取価格が商品設定の買取価格 1800 になっている").not.toHaveText(金額一致(1800));
+  });
+});
+
+caseTest("IT-M07-11-011", async (ctx) => {
+  const { page, step, expected } = ctx;
+  const h = new HistoryPage(page);
+  const g = () => 前方一致の会員();
+  let csv: CSVの行[] = [];
+  await step(1, async () => { await loginAdmin(page, M0711_ADMIN); });
+  await step(2, async () => { await h.開く(); });
+  await step(3, async () => {
+    await h.会員IDを入れる(g().短い);
+    await h.検索する();
+    note(`会員IDは、正本の 20711011（前方一致する別の会員 207110110 がある）の代わりに、会員IDの数字が別の会員IDの頭になっている既存の2人（短い ${g().短い}・長い ${g().長い}）の短いほうを入れた`);
+  });
+  await step(4, async () => { expect((await h.行()).length, "検索結果画面に行が表示される").toBeGreaterThan(0); });
+  await step(5, async () => { csv = await CSVを取る(h); });
+  await step(6, async () => {
+    note(`CSVの行の商品コード: ${csv.map((r) => r["商品コード"]).filter((c) => c.includes("M0711-011")).join("・") || "（M0711-011 の行なし）"}`);
+  });
+  await expected(async () => {
+    const コード = csv.map((r) => r["商品コード"]);
+    expect.soft(コード.includes(品コード("011", "PA1")), `短い会員ID ${g().短い} の買取の商品コード ${品コード("011", "PA1")} の行が出力される`).toBe(true);
+    expect.soft(コード.includes(品コード("011", "PA2")), `短い会員ID ${g().短い} の買取の商品コード ${品コード("011", "PA2")} の行が出力される`).toBe(true);
+    expect.soft(コード.includes(品コード("011", "PB")), `長い会員ID ${g().長い} の買取の商品コード ${品コード("011", "PB")} の行は出力されない（会員IDの前方一致で取り違えない）`).toBe(false);
   });
 });

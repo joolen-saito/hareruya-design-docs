@@ -27,3 +27,23 @@ export function 実在庫履歴の前後を設定する(買取番号: string, �
   });
   if (w !== 1) throw new Error(`実在庫履歴の数量: 書き込んだ行が ${w} 行（1行のはず）`);
 }
+
+/** 会員IDの数字が、別の会員IDの頭の数字になっている2人（短い会員ID・長い会員ID）。削除されていない会員から選ぶ（共有の会員。読むだけ） */
+export function 前方一致する会員の組(): { 短い: string; 長い: string } {
+  const r = query(`select a.id as 短い, b.id as 長い from dtb_customer a join dtb_customer b on b.id::text like a.id::text || '%' and b.id <> a.id
+                    where a.del_flg = 0 and b.del_flg = 0 and length(a.id::text) >= 3 order by length(a.id::text) desc, a.id desc limit 1`);
+  if (!r[0]) throw new Error("会員IDが別の会員IDの頭の数字になっている会員の組が、削除されていない会員の中に無い");
+  return { 短い: String(r[0].短い), 長い: String(r[0].長い) };
+}
+
+/** 印つきの買取の申込者（会員）を、既存の会員にする（画面では会員IDを選べない。買取の行だけを書き、会員の行は書かない） */
+export function 申込者の会員を設定する(買取番号: string, 印: string, 会員ID: string): void {
+  if (!/^\d+$/.test(買取番号) || !/^\d+$/.test(会員ID)) throw new Error("番号が数字でない");
+  const w = writeTestData({
+    理由: `買取 ${買取番号} の申込者を会員ID ${会員ID} の会員にする（会員IDの前方一致を確かめるため。既存の会員の行は書かない）`,
+    sql: "update dtb_buy_order set customer_id = $2::int where id = $1::int",
+    params: [String(Number(買取番号)), String(Number(会員ID))],
+    対象の確かめ: "select b.id, b.email from dtb_buy_order b where b.id = $1::int", 確かめのparams: [String(Number(買取番号))], 印, 最大行数: 1,
+  });
+  if (w !== 1) throw new Error(`買取の申込者: 書き込んだ行が ${w} 行（1行のはず）`);
+}
