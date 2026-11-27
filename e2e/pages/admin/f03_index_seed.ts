@@ -314,11 +314,14 @@ export async function 店舗に入庫する(browser: Browser, items: { 商品コ
       try {
         await list.approve([rows[0].id], `${what}: 在庫編集の承認`, issue);
       } catch (e) {
-        if (!String(e).includes("成功メッセージ")) throw e;
+        // 共有の開発環境では、承認は通っているのに転送先に保存の結果が出ないことがある（f04_setup と同じ扱い。2026-11-28 B02-07 017 で「保存の結果が表示されない」で止まった）
+        if (!String(e).includes("成功メッセージ") && !String(e).includes("保存の結果が表示されない")) throw e;
         await ap.goto(adminUrl(`/product/stock/approval_list?id=${src}`), { timeout: 60_000 });
         const remain = (await list.rowValues()).filter((r) => r.id === rows[0].id && r.status === "未承認");
         if (remain.length) throw e;
-        issue(`${what}: 承認の成功の表示は出なかったが、承認一覧の該当の行は未承認でなくなった`);
+        // 一覧が読めずに行が見えないだけ、を承認とみなさないよう、DB でもこの在庫編集が未承認で残っていないことを確かめる（読むだけ）
+        if (未承認の在庫編集ID(baseline, items.map((i) => i.商品コード)).includes(src)) throw e;
+        issue(`${what}: 承認の成功の表示は出なかったが、承認一覧の該当の行は未承認でなくなった（DB でも未承認で残っていないことを確かめた）`);
       }
     }
   });
