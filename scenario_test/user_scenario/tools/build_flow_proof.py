@@ -409,6 +409,13 @@ def attach_tests(rows, errors):
 
     def section_tests(f, h, e):
         return set().union(set(), *[step_t[(f, k)] for k in keys.get(f, []) if h <= k < e])
+    # 人の判定（judgements.tsv）のシナリオIDの欄にテストのIDを書いた条件の文は、そのテストだけを付ける
+    # （2026-11-27 提出用の資料の codex R1：9-3 の文に、その工程を通る UPR-10 の全部のテストが付いていた）
+    jtests = {}
+    for j in tsv("judgements.tsv"):
+        ids = re.findall(r"U[A-Z]{2}-\d+/[A-Z]+\d+", j.get("シナリオID", ""))
+        if ids and j["段"] == "条件の文":
+            jtests[(j["業務フロー"], j["行"])] = sorted(ids)
     for r in rows:
         stage, flow = r[0], r[1]
         if r[5] != "通る" or stage == "業務一覧":
@@ -431,8 +438,15 @@ def attach_tests(rows, errors):
             else:  # 図に工程が無いパターン（通販 tobe 17 の13）：表のシナリオのテスト
                 pool = set().union(set(), *[scen_t[s] for s in SID.findall(r[6])])
             got = pick(pool, r[6])
+        elif stage == "条件の文" and (flow, r[2]) in jtests:
+            got = pick(jtests[(flow, r[2])], r[6])
         elif stage in ("分かれ道", "条件の文"):
-            got = [x for x in r[7].split("・") if x] or pick(step_t[(flow, step_at(flow, int(r[2][1:])))], r[6])
+            here = step_t[(flow, step_at(flow, int(r[2][1:])))]
+            vals_t = [x for x in r[7].split("・") if x]
+            # 値のテストのうち、この工程を通る道筋のテストに絞る（同じ値を別の業務の流れで通すテストを付けない。
+            # 2026-11-27 提出用の資料の codex R3：別部署からの発送依頼の分かれ道に、支店→本店の移動のテストが付いていた）。重なりが無ければそのまま
+            narrowed = [x for x in vals_t if x in here]
+            got = narrowed or vals_t or pick(here, r[6])
         elif stage == "画面マトリクス":
             pool = set()
             for part in [q for q in SROWS.get(r[2], {}).get("業務フローの流れ", "").split("・") if q]:

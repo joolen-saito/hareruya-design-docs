@@ -1,0 +1,574 @@
+"""お客様にお渡しする「業務フローとシナリオテストの対応表」の Excel を作る。
+
+2026-11-27 依頼者「お客さんにシナリオテストパターンが業務フローに沿って抜け漏れなく作成できていることを示す資料を作りたい」
+「全部おすすめどおりで」（Excel 1冊・弊社の判断で外した34行は「ご確認いただきたい対象外」として別に出す・業務フローの無い
+シナリオは「設計書から作ったシナリオ」として別のシートに載せる）。手順書の根拠に業務フローも使うものがあると分かり（codex R2）、
+「対応表に結び付かないシナリオ」と名前を改め、元にした業務フローも載せた。
+2026-11-28 依頼者「続けて」（おすすめどおり）：お客様の資料の誤りと判断した「画面マトリクスの〇の誤りと判断したもの」も
+「ご確認いただきたい対象外」に載せる（ご確認のシートには区分の列を足す）。
+
+中身は証明用の対応表（build_flow_proof.py）と同じ行を、お客様向けの言葉に直したもの。手で作らず、同じ元データから作る。
+  - 業務フローは R番号でなくシート・＃・作業概要で指す（R番号は ＃ に読み替える）
+  - 対象外の理由：区分ごとの決まった説明（システムを操作しない作業・見出しの行）か、提出用/お客様向けの文.tsv の書き直し
+  - 通るの行の確かめ方：根拠の文からファイルの場所・値のIDを外したもの（人の判定の行は お客様向けの文.tsv）
+  - テストは、そのシナリオの手順書（L4）に書いてあるものだけ
+
+止まる条件（check・xlsx とも、終了コード1）
+  - 証明用の対応表の道具が止まる（抜け・結び付いていない要素がある）
+  - 対象外の行に、お客様向けの理由が無い（区分が知らない・書き直しが無い）
+  - 出す文に社内向けの言葉（依頼者・ファイルの場所・値のID・R番号など）が残る
+  - 通すシナリオに手順書（L4）が無い、テストがその手順書に書かれていない
+  - お客様向けの文.tsv に、どの行にも使われない書き直しがある（元の文が変わった）
+
+使い方（scenario_test/user_scenario で）
+  python3 -I tools/build_customer_report.py check
+  uv run --with openpyxl python -I tools/build_customer_report.py xlsx "提出用/業務フローとシナリオテストの対応表.xlsx"
+"""
+import csv
+import re
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_flow_proof as bfp  # noqa: E402
+import flow_from_xlsx as fx  # noqa: E402
+from build_coverage_matrix import US, scenario_index  # noqa: E402
+
+SID = re.compile(r"U[A-Z]{2}-\d{2}")
+TEXTS = US / "提出用" / "お客様向けの文.tsv"
+DOCS = US.parents[1] / "excel_to_html" / "output"
+FILE_NAME = {k: v.name for k, v in fx.XLSX.items()}
+STAGES = ["業務一覧", "パターン", "工程", "分かれ道", "条件の文", "画面マトリクス"]
+CHECK = "弊社の判断で対象外にしたもの"
+MISMARK = "画面マトリクスの〇の誤りと判断したもの"
+CHECK_CATS = (CHECK, MISMARK)  # 「ご確認いただきたい対象外」に載せる区分
+# 対象外の区分 → お客様向けの区分名と、区分の説明（集計のシートに出す）
+CAT = {
+    "システムを触らない": ("システムを操作しない作業", "今回のシステム（ECサイト・管理画面）を操作しない作業。現物の作業・紙・電話・メールや、ラベル印字アプリ・Excel など別のツールでの作業。シナリオテストでは確かめない"),
+    "見出し（作業ではない）": ("見出しの行", "パターンや区切りの名前の行で、作業ではない。パターンは「パターン」の行で照らし合わせている"),
+    "分かれ道でない（説明・注記）": ("説明・注記の文", "作業の説明や注記の文で、業務の流れが分かれる条件ではない。その作業そのものは「工程」の行で照らし合わせている"),
+    "依頼者の決定で外した値": (CHECK, "弊社の判断で対象外にしたもの。多くは入力方法・入口・探し方の違いなど、業務の流れが分かれない違い。ほかに、買取端末側の扱いとしたもの、"
+                         "期待する結果を決められないもの、買取の在庫を入れる画面を絞ったもの、システムの画面でできる順で確かめるものがある。"
+                         "「ご確認いただきたい対象外」のシートに同じ行を載せた"),
+    "刷新後に使わない運用": ("刷新後は行わない現行の運用", "業務フローに書かれた現行の運用のうち、刷新後は行わないもの"),
+    "フェーズ2見送り": ("フェーズ2で対応する機能", "基本設計仕様書でフェーズ2に見送ると定めた機能"),
+    "廃止と決まった画面": ("打ち合わせで不要・廃止と決まった画面", "打ち合わせで不要・廃止と決まり、基本設計仕様書に注記のある画面"),
+    "業務フローに流れが無い業務": ("業務フローに手順がまだ無い業務", "画面マトリクスに業務はあるが、業務フローの図に流れが無く、手順と期待する結果を決められない業務。手順が決まった時点でシナリオを足す"),
+    "その移動では使えない画面": ("その業務では使わない画面", "画面マトリクスに〇があるが、その業務の移動は画面の前提（移動中を通るなど）に当たらず、使わない画面"),
+    "画面マトリクスの書き誤り": (MISMARK, "画面マトリクスに〇があるが、業務フローの手順にその画面が出てこないもの。画面マトリクスの誤りと判断したため、"
+                           "「ご確認いただきたい対象外」のシートに同じ行を載せた"),
+}
+DEFAULT_REASON = {"システムを触らない": CAT["システムを触らない"][1], "見出し（作業ではない）": CAT["見出し（作業ではない）"][1]}
+INTERNAL_WORDS = ["codex", ".tsv", ".py", ".md", "scenario_list", "step_map", "factors", "matrix_", "網羅マトリクス", "判断待ち",
+                  "新実装", "〇表", "照合結果", "README", "@R", "人の判定", "決着", "照合の決まり"]
+INTERNAL_RE = [re.compile(r"依頼者(?=の決定|決定|「|『|が決|の判断|の指示|（?\s?20\d\d)"),  # 社内の決定。「買取依頼者情報」「依頼者に報告する」は業務の言葉なので残す
+               re.compile(r"(?<![A-Za-z0-9])R\d{2,4}(?![0-9])"),  # 業務フローの R番号
+               re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,2}\d{1,2}-[A-Z]?\d(?![0-9-])")]  # 業務条件の値のID（B1-2・D30-2・M1-G2）
+HEAD = ["業務フローのファイル", "シート", "要素の種類", "＃・判断・画面", "内容", "判定", "通すシナリオ", "テスト", "シナリオでの確かめ方",
+        "対象外の区分", "対象外の理由", "ご確認"]
+
+
+def internal_words(s):
+    s = s or ""
+    hits = [w for w in INTERNAL_WORDS if w in s]
+    hits += [m.group(0) for rx in INTERNAL_RE for m in rx.finditer(s)]
+    return hits
+
+
+def read_texts():
+    with open(TEXTS, encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t"))
+    return {(r["種類"], r["区分"], r["元の文"]): r["お客様向けの文"] for r in rows}
+
+
+def step_numbers():
+    """業務フローの md → R番号 → (＃, 作業概要)"""
+    out = defaultdict(dict)
+    with open(US / "業務フローとの照合" / "03_工程.tsv", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh, delimiter="\t"):
+            out[r["業務フロー"]][int(r["R"][1:])] = (r["#"].strip(), r["作業概要"].strip())
+    return out
+
+
+def step_label(steps, flow, rno):
+    no, name = steps.get(flow, {}).get(rno, ("", ""))
+    if not (no or name):
+        return None
+    return f"＃{no} {name}".strip() if no and not no.startswith("（") else name
+
+
+def scenario_titles():
+    titles, folder = {}, {}
+    for f in sorted(US.glob("*/scenario_list.md")) + sorted(US.glob("通しシナリオ/*/scenario_list.md")):
+        name = str(f.parent.relative_to(US))
+        name = "通しシナリオ" if name.startswith("通しシナリオ") else name
+        for sid, title in re.findall(r"^\| (U[A-Z]{2}-\d{2}) \| ([^|]+?) \|", f.read_text(encoding="utf-8"), flags=re.M):
+            titles.setdefault(sid, title.strip())
+            folder.setdefault(sid, name)
+    return titles, folder
+
+
+def l4_files():
+    out = {}
+    for p in list(US.glob("*/U??-[0-9][0-9]_*.md")) + list(US.glob("通しシナリオ/*/U??-[0-9][0-9]_*.md")):
+        out.setdefault(p.name[:6], p)
+    return out
+
+
+def doc_titles():
+    out = {}
+    for p in DOCS.glob("0[0-9][0-9][0-9]_*.html"):
+        m = re.match(r"(\d{4})_基本設計仕様書\((.+?)\)\s*(_詳細設計)?\.html$", p.name)
+        if m and not m.group(3):
+            out[m.group(1)] = f"{m.group(1)} 基本設計仕様書（{m.group(2)}）"
+    return out
+
+
+def l4_sources(text, docs):
+    m = re.search(r"^## 根拠[^\n]*\n(.*?)(?=^## |\Z)", text, flags=re.S | re.M)
+    body = m.group(1) if m else ""
+    ids = sorted({d for d in re.findall(r"(?<!\d)(0[2-6]\d{2})(?!\d)", body) if d in docs})
+    funcs = sorted(set(re.findall(r"機能設計書 ?([A-Z]\d{2}-\d{2})", body)))
+    flows = []
+    for n in re.findall(r"業務フロー ?(\d{2})(?!\d)", body):
+        try:
+            name = f"業務フロー「{fx.md_source(n)[1]}」"
+        except StopIteration:
+            continue
+        if name not in flows:
+            flows.append(name)
+    return [docs[d] for d in ids] + [f"機能設計書 {f}" for f in funcs] + flows
+
+
+def where_of(r):
+    flow = r[2]
+    if flow == "業務一覧":
+        return FILE_NAME["02"], fx.md_source("02")[1]
+    if flow == "業務フロー画面マトリクス":
+        return FILE_NAME["在庫"], fx.md_source("01")[1]
+    kind, sheet = fx.md_source(flow[:2])
+    return FILE_NAME[kind], sheet
+
+
+def flow_sheet_names(nums):
+    return "・".join(f"「{fx.md_source(n)[1]}」" for n in nums)
+
+
+def clean(s):
+    """シナリオの文の引用から、組み合わせ表の場所・社内の決定の注記を外し、業務フローの番号をシート名に直す"""
+    s = re.sub(r"`?matrix_(U[A-Z]{2}-\d{2})/?`?", r"\1 の組み合わせ表", s)
+    s = re.sub(r"。依頼者の決定で[^）」。]*", "", s)
+
+    def sheet(m):
+        try:
+            return f"業務フロー「{fx.md_source(m.group(1))[1]}」"
+        except StopIteration:
+            return m.group(0)
+    return re.sub(r"業務フロー ?(\d{2})(?=[ 　の\d（「])", sheet, s)
+
+
+def quotes(s):
+    """「シナリオID「…」」の引用だけを取り出す（入れ子の「」も数える）。引用のあとの社内の注記は出さない"""
+    out = []
+    for m in re.finditer(r"(U[A-Z]{2}-\d{2})「", s):
+        depth, i = 0, m.end() - 1
+        while i < len(s):
+            depth += {"「": 1, "」": -1}.get(s[i], 0)
+            if depth == 0:
+                break
+            i += 1
+        if depth == 0 and (not out or m.start() >= out[-1][1]):
+            out.append((m.start(), i + 1))
+    return "／".join(s[a:b] for a, b in out)
+
+
+def excerpt(inner):
+    """抜き書きの前後を整える：頭の閉じかぎ・助詞で始まるものは頭に …、途中で切れたかっこは切れ目の前で止めて …"""
+    inner = inner.lstrip("」）").strip()
+    while inner.count("）") > inner.count("（") and "）" in inner:   # かっこの途中から始まる抜き書きは、閉じかっこまでを落とす
+        inner = "…" + inner[inner.index("）") + 1:].lstrip("・、。")
+    if re.match(r"^[をがにはとでのへもや、。・）」]", inner):
+        inner = "…" + inner.lstrip("、。・")
+    if inner.startswith("「") and inner.count("「") == inner.count("」"):
+        inner = "…" + inner
+    for o, c in (("（", "）"), ("「", "」")):
+        if inner.count(o) > inner.count(c):
+            inner = inner[:inner.rfind(o)].rstrip("、。・") + "…"
+    if re.search(r"[・、にをがでとへのは]$", inner):
+        inner = inner.rstrip("・、") + "…"
+    return inner
+
+
+SCEN_TEXT = {}
+
+
+def balanced(s, o="（", c="）"):
+    depth = 0
+    for ch in s:
+        depth += 1 if ch == o else -1 if ch == c else 0
+        if depth < 0:
+            return False
+    return depth == 0
+
+
+def sentence(sid, raw, limit=160):
+    """抜き書き（先頭80文字で切ってある・語の途中から始まることがある）を、シナリオの文の中で前後の句点・セルの区切りまで広げる。
+    見つからない・長すぎる・社内向けの言葉が入るときは None（抜き書きのまま使う）。2026-11-27 提出用の資料の codex R3"""
+    if not SCEN_TEXT:
+        SCEN_TEXT.update({k: v[1] for k, v in scenario_index().items()})
+    text = SCEN_TEXT.get(sid, "")
+    for q in (raw, raw.lstrip("」）").strip()):
+        pos = text.find(q) if q else -1
+        if pos >= 0:
+            break
+    else:
+        return None
+    start = max(text.rfind(c, 0, pos) for c in "。\n|") + 1
+    end = pos + len(q)
+    # かっこの中の句点で切らない：終わりは後ろへ、頭は前へ、文全体のかっこの数が合うまで広げる
+    while True:
+        ends = [i for i in (text.find(c, end) for c in "。\n|") if i >= 0]
+        end = min(ends) if ends else len(text)
+        if end < len(text) and text[end] == "。":
+            end += 1
+        if end >= len(text) or text[end - 1] != "。" or text[start:end].count("（") <= text[start:end].count("）") or end - start > limit:
+            break
+    while start > 0 and text[start - 1] == "。" and text[start:end].count("）") > text[start:end].count("（") and end - start <= limit:
+        start = max(text.rfind(c, 0, start - 1) for c in "。\n|") + 1
+    s = re.sub(r"^[\s\-*>#]+|\*\*", "", text[start:end]).strip()
+    if not s or len(s) > limit or internal_words(clean(s)) or "`" in s or not balanced(s) or not balanced(s, "「", "」"):
+        return None
+    return s
+
+
+def step_quotes(s):
+    """工程の対応表の引用（シナリオID「…」を ／ でつないだもの）。抜き書きの中のかぎの数が合わないことがあるので、区切りで分ける"""
+    out = []
+    for seg in re.split(r"／(?=U[A-Z]{2}-\d{2}「)", s):
+        m = re.match(r"(U[A-Z]{2}-\d{2})「(.*)」\s*$", seg, flags=re.S)
+        if not m:
+            return ""
+        inner = sentence(m.group(1), m.group(2)) or excerpt(m.group(2))
+        if re.fullmatch(r"[\d\-・（）〜～、 ]+", inner.strip("…")):   # シナリオ一覧の業務フローの欄（工程の番号の並び）
+            out.append(f"{m.group(1)}（シナリオの業務フローの欄：{inner.strip()}）")
+            continue
+        if not inner.strip("…"):
+            return ""
+        out.append(f"{m.group(1)}「{inner}」")
+    return "／".join(out)
+
+
+def selected_tests():
+    """通しシナリオは、組み合わせ表の行のうち selected.tsv（実施するテスト）だけを流す"""
+    out = {}
+    for f in US.glob("通しシナリオ/*/matrix_*/selected.tsv"):
+        with open(f, encoding="utf-8") as fh:
+            out[f.parent.name[len("matrix_"):]] = {x["テストID"] for x in csv.DictReader(fh, delimiter="\t")}
+    return out
+
+
+def basis_text(r, texts, errors):
+    stage, b = r[1], r[9] or ""
+    key = ("確かめ方", stage, b)
+    if key in texts:
+        USED.add(key)
+        return texts[key]
+    if stage == "業務一覧":
+        b = b.replace("シナリオのフォルダ ", "シナリオ：")
+        b = re.sub(r"業務フロー ((?:\d{2}・)*\d{2}) の", lambda m: f"業務フロー{flow_sheet_names(m.group(1).split('・'))}の", b)
+        return b.replace("この表のそれぞれの段で1つずつ照合", "この表で1つずつ照らし合わせた")
+    if stage == "パターン":
+        if "パターン一覧に無い図の流れ" in b:
+            return "業務フローのパターンの一覧には無い、図の流れ。通すシナリオの手順で、この流れをたどる"
+        return "このパターンの流れを、通すシナリオの手順でたどる"
+    if stage == "工程":
+        m = re.match(r"工程の対応表（[^）]*）の引用：(.*)", b, flags=re.S)
+        if m and step_quotes(m.group(1)):
+            return clean(step_quotes(m.group(1)))
+    if stage in ("分かれ道", "条件の文") and b.startswith("業務条件の値 "):
+        core = b[len("業務条件の値 "):].split(" が、")[0]
+        vals = [p[p.index("「") + 1:p.rindex("」")] for p in core.split("／") if "「" in p and "」" in p]
+        # 値の文の中で別の値のIDを指す一文（「250円ちょうどはB7-5」など）は外す
+        vals = [re.sub(r"。[^。（）「」]*?(?<![A-Za-z0-9])[A-Z]{1,2}\d{1,2}-[A-Z]?\d(?![0-9-])[^。（）「」]*(?=）)", "", v) for v in vals]
+        if vals:
+            where = "この分かれ道を通る" if stage == "分かれ道" else "この文のある流れを通る"
+            return "業務条件" + "".join(f"「{v}」" for v in vals) + f"を、{where}テストで確かめる"
+    if stage == "画面マトリクス" and quotes(b):
+        return clean(quotes(b))
+    errors.append(f"{stage} {r[2]} {r[4]}：確かめ方の書き直しが無い（元の文：{b[:80]}）")
+    return b
+
+
+USED = set()
+
+
+def build():
+    rows, errors = bfp.build()
+    if errors:
+        return [], [], errors + [f"証明用の対応表の道具（build_flow_proof.py）が止まった（{len(errors)}件）"]
+    texts = read_texts()
+    steps = step_numbers()
+    titles, folder = scenario_titles()
+    l4 = l4_files()
+    l4_text = {}
+    selected = selected_tests()
+    out = []
+    order = {s: i for i, s in enumerate(STAGES)}
+    for r in rows:
+        stage, flow, verdict = r[1], r[2], r[6]
+        file_name, sheet = where_of(r)
+        no, content = r[4] or "", r[5] or ""
+        if stage == "パターン":
+            content = content.split("（図の流れ：")[0]
+        if stage == "条件の文":
+            m = re.fullmatch(r"工程 R(\d+)", no)
+            lab = step_label(steps, flow, int(m.group(1))) if m else None
+            if not lab:
+                errors.append(f"条件の文 {flow} {no}：工程の＃に読み替えられない")
+            no = lab or no
+
+        def dest(m):
+            lab = step_label(steps, flow, int(m.group(1)))
+            lane = m.group(2)
+            if lab:
+                return f"（{lab.split(' ')[0]}・{lane}）" if lane else f"（{lab.split(' ')[0]}）"
+            return f"（{lane}）" if lane else ""
+        if stage == "分かれ道":
+            content = re.sub(r"@R(\d+)(?:（([^）]*)）)?", dest, content)
+        scen, tests, basis, cat, why, check = "", "", "", "", "", ""
+        if verdict == "通る":
+            judged = "テストする"
+            ids = SID.findall(r[7] or "")
+            scen = "\n".join(f"{s} {titles.get(s, '')}".strip() for s in ids)
+            for s in ids:
+                if s not in titles:
+                    errors.append(f"{stage} {flow} {no}：シナリオ {s} が一覧に無い")
+                if stage != "業務一覧" and s not in l4:
+                    errors.append(f"{stage} {flow} {no}：シナリオ {s} に手順書（L4）が無い")
+            tlist = [t for t in (r[8] or "").split("・") if t]
+            tlist = [t for t in tlist if t.split("/")[0] not in selected or "/" not in t or t.split("/")[1] in selected[t.split("/")[0]]]
+            if not tlist and stage != "業務一覧":
+                errors.append(f"{stage} {flow} {no}：実施するテストが1つも無い")
+            for t in tlist:
+                s, _, tid = t.partition("/")
+                if not tid:
+                    continue
+                if s not in l4_text and s in l4:
+                    l4_text[s] = l4[s].read_text(encoding="utf-8")
+                if not re.search(rf"(?<![A-Za-z0-9]){re.escape(tid)}(?![0-9])", l4_text.get(s, "")):
+                    errors.append(f"{stage} {flow} {no}：テスト {t} が手順書（L4）に書かれていない")
+            tests = "・".join(tlist)
+            basis = basis_text(r, texts, errors)
+        else:
+            judged = "対象外"
+            if r[10] not in CAT:
+                errors.append(f"{stage} {flow} {no}：知らない対象外の区分「{r[10]}」")
+                cat = r[10]
+            else:
+                cat = CAT[r[10]][0]
+            key = ("対象外の理由", r[10], r[11])
+            if key in texts:
+                USED.add(key)
+                why = texts[key]
+            elif r[10] in DEFAULT_REASON:
+                why = DEFAULT_REASON[r[10]]
+            else:
+                errors.append(f"{stage} {flow} {no}：対象外の理由の書き直しが無い（区分 {r[10]}・元の文：{(r[11] or '')[:60]}）")
+                why = r[11]
+            check = "ご確認ください" if cat in CHECK_CATS else ""
+        row = [file_name, sheet, stage, no, content, judged, scen, tests, basis, cat, why, check]
+        for h, v in zip(HEAD, row):
+            if h == "内容":
+                if "@R" in v:
+                    errors.append(f"{stage} {flow} {no}：内容に R番号が残る")
+                continue
+            hit = internal_words(v)
+            if hit:
+                errors.append(f"{stage} {flow} {no}：「{h}」に社内向けの言葉 {hit}（{v[:70]}）")
+        grp = 0 if stage == "業務一覧" else (2 if stage == "画面マトリクス" else 1)
+        out.append(((grp, flow if grp == 1 else "", order[stage], r[0]), row, [s for s in SID.findall(r[7] or "")] if verdict == "通る" and stage != "業務一覧" else []))
+    for k in texts:
+        if k not in USED:
+            errors.append(f"お客様向けの文.tsv の「{k[2][:50]}」が、どの行にも使われない（元の文が変わった）")
+    out.sort(key=lambda x: x[0])
+    linked = Counter(s for _, _, ss in out for s in set(ss))
+    scen_rows = []
+    docs = doc_titles()
+    for sid in sorted(titles, key=lambda s: (folder[s], s)):
+        p = l4.get(sid)
+        if not p:
+            errors.append(f"シナリオ {sid} に手順書（L4）が無い")
+        rel = str(p.relative_to(US)) if p else ""
+        src = l4_sources(p.read_text(encoding="utf-8"), docs) if p else []
+        scen_rows.append([sid, titles[sid], folder[sid], linked.get(sid, 0), rel, "\n".join(src)])
+    return [x[1] for x in out], scen_rows, errors
+
+
+def report(rows, scen_rows, errors):
+    c = Counter((r[2], r[5]) for r in rows)
+    for s in STAGES:
+        print(f"{s}: テストする{c[(s, 'テストする')]}・対象外{c[(s, '対象外')]}")
+    print(f"行 {len(rows)}・ご確認 {sum(1 for r in rows if r[11])}・シナリオ {len(scen_rows)}（業務フローに結び付かない {sum(1 for r in scen_rows if not r[3])}）")
+    for e in errors[:60]:
+        print("NG", e)
+    print("OK" if not errors else f"NG {len(errors)}件")
+
+
+def cmd_xlsx(path, rows, scen_rows):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    head = PatternFill("solid", fgColor="DDEBF7")
+    wrap = Alignment(wrap_text=True, vertical="top")
+    wb = Workbook()
+
+    def table(ws, header, body, widths, freeze="A2"):
+        ws.append(header)
+        for cell in ws[ws.max_row]:
+            cell.fill = head
+            cell.font = Font(bold=True)
+        top = ws.max_row
+        for r in body:
+            ws.append(r)
+        for i, w in enumerate(widths, 1):
+            ws.column_dimensions[get_column_letter(i)].width = w
+        for r in ws.iter_rows(min_row=top):
+            for cell in r:
+                cell.alignment = wrap
+        if freeze:
+            ws.freeze_panes = freeze
+            ws.auto_filter.ref = f"A{top}:{get_column_letter(len(header))}{ws.max_row}"
+
+    total = len(rows)
+    tested = sum(1 for r in rows if r[5] == "テストする")
+    excluded = total - tested
+    checks = sum(1 for r in rows if r[11])
+    n_judged = sum(1 for r in rows if r[11] and r[9] == CHECK)
+    n_mismark = sum(1 for r in rows if r[11] and r[9] == MISMARK)
+    no_flow = [r for r in scen_rows if not r[3]]
+    ws = wb.active
+    ws.title = "説明"
+    lines = [
+        ["業務フローとシナリオテストの対応表"],
+        [],
+        ["この資料について", "業務フローの Excel にある要素を1つずつ取り出し、それぞれをシナリオテストのどのシナリオ・テストで確かめるかを示した資料です。"
+         "シナリオテストが業務フローに沿って抜け漏れなく作られていることを、要素ごとに確かめられるようにしています。"],
+        ["元にした資料", f"業務フロー：{FILE_NAME['在庫']}、{FILE_NAME['02']}\nシナリオの手順と期待する結果：基本設計仕様書（設計書に定めの無いところは、"
+         "業務フローや画面の案内で補ったものがあります。どこを何で補ったかは、各手順書の根拠の節にあります）"],
+        ["照らし合わせた要素", "業務一覧：業務一覧の業務（BO業務）の行\nパターン：各シートの業務フローパターンの表と図の流れ\n工程：各シートの作業の行（＃ の付いた作業と、図にあって ＃ の無い作業）\n"
+         "分かれ道：判断の図形から出る矢印1本ずつ\n条件の文：「〜の場合」など、流れが分かれる条件を書いた文\n画面マトリクス：業務フロー画面マトリクスの〇（業務×画面）"],
+        ["照らし合わせ方", "業務フローの Excel から要素を全部取り出し、1つずつシナリオとテストに結び付けました。シナリオで確かめないものは、理由を付けて「対象外」にしています。"
+         "取り出しと結び付けは道具で行い、結び付いていない要素が1つでも残ると、この資料を作れないようにしています。"],
+        ["(tobe) のあるシート", "(tobe) のあるシートは (tobe) を元にしました。ただし、(tobe) の無い方のシートに新しい業務フローである旨の注記がある「店頭買取」「在庫管理」は、"
+         "注記に合わせて (tobe) の無い方を元にしました。元にしないシートからは、元にしたシートに無いパターンだけを載せています。"
+         "ただし「商品登録・編集」の 4-6（部門更新）は、現状の業務で使う部門更新CSV登録を確かめるため、元にしないシートですが載せています。"],
+        ["結果", f"要素 {total} 件のうち、テストする {tested} 件・対象外 {excluded} 件・抜け 0 件です。内訳は「集計」のシートにあります。"],
+        ["シナリオとテスト", "シナリオは、業務の始まりから終わりまでを、利用者の操作でたどるものです。テストは、シナリオの中の条件の組み合わせ1通り（T01 など）と、"
+         "例外の確かめ（E1 など）です。シナリオごとに、操作の手順と手順ごとの期待する結果を書いた手順書があります（「シナリオ一覧」の「手順書」）。"
+         "この表のテストは、どれもその手順書に書かれています。組み合わせ表の無いシナリオは、テストの欄にシナリオIDだけを載せています（手順書の手順1通りがテストです）。"
+         "業務一覧の行は、業務ごとのシナリオのまとまりに結び付けたもので、テストの欄は空です（その業務の要素は、ほかの行で1つずつテストに結び付けています）。"],
+        ["ご確認いただきたい対象外", f"対象外のうち次の {checks} 件を「ご確認いただきたい対象外」のシートに載せましたので、ご確認ください。\n"
+         f"・弊社の判断で対象外にしたもの（{n_judged} 件）：多くは入力方法・入口・探し方の違いなど、業務の流れが分かれない違いです。"
+         "ほかに、買取端末側の扱いとしたもの、期待する結果を決められないもの、買取の在庫を入れる画面を絞ったもの、システムの画面でできる順で確かめるものがあります。\n"
+         f"・画面マトリクスの〇の誤りと判断したもの（{n_mismark} 件）：画面マトリクスに〇がありますが、業務フローの手順にその画面が出てこないため、"
+         "画面マトリクスの誤りと判断したものです。"],
+        ["対応表に結び付かないシナリオ", f"シナリオ {len(scen_rows)} 本のうち {len(no_flow)} 本は、業務フローの図が無い業務（会員管理・外部連携・ポイントなど）や、"
+         "毎日・毎月の処理・例外の処理など、この表の業務フローの要素に結び付かないシナリオです。主に基本設計仕様書から作りました。"
+         "手順書の根拠に業務フローも使ったものは、その業務フローも載せています（「対応表に結び付かないシナリオ」のシート）。"],
+        [],
+        ["シート", "中身"],
+        ["集計", "業務フローのシートごと・要素の種類ごとの件数と、対象外の区分ごとの件数"],
+        ["対応表", "業務フローの要素1つずつの判定（テストする・対象外）、通すシナリオ・テスト、シナリオでの確かめ方、対象外の理由"],
+        ["ご確認いただきたい対象外", "弊社の判断で対象外にした要素と、画面マトリクスの〇の誤りと判断した要素"],
+        ["シナリオ一覧", "全部のシナリオと、結び付く業務フローの要素の数、手順書"],
+        ["対応表に結び付かないシナリオ", "業務フローの要素に結び付かないシナリオと、元にした基本設計仕様書（と業務フロー）"],
+        [],
+        ["対応表の列", "中身"],
+        ["業務フローのファイル・シート", "要素のある業務フローの Excel のファイルとシート"],
+        ["要素の種類", "業務一覧・パターン・工程・分かれ道・条件の文・画面マトリクス"],
+        ["＃・判断・画面", "工程は ＃、分かれ道は判断の名前、条件の文はその文のある工程の ＃ と作業概要、画面マトリクスは画面の名前"],
+        ["内容", "業務フローに書かれている文（工程は「作業概要｜作業内容」、分かれ道は「判断 → 行き先（＃・担当）」）。条件の文は業務フローの文をそのまま載せ、"
+         "その文のある工程は「＃・判断・画面」の列にあります"],
+        ["判定", "テストする：その要素をシナリオのテストで確かめる。対象外：シナリオで確かめない（理由は「対象外の理由」）"],
+        ["通すシナリオ・テスト", "その要素を確かめるシナリオと、テスト（シナリオID/T01 など）"],
+        ["シナリオでの確かめ方", "シナリオのどの操作・どの条件で、その要素を確かめるか。工程・画面マトリクスの行は、シナリオの文から、その作業に当たるところを"
+         "抜き書きしたもの（シナリオID「…」。前後を省いたところは …）"],
+    ]
+    for ln in lines:
+        ws.append(ln)
+    ws["A1"].font = Font(bold=True, size=14)
+    for r in ws.iter_rows():
+        for cell in r:
+            cell.alignment = wrap
+    for rr in (13, 20):
+        for cell in ws[rr]:
+            cell.fill = head
+            cell.font = Font(bold=True)
+    ws.column_dimensions["A"].width = 28
+    ws.column_dimensions["B"].width = 110
+
+    ws = wb.create_sheet("集計")
+    by_sheet = defaultdict(Counter)
+    for r in rows:
+        by_sheet[(r[0], r[1])][r[5]] += 1
+    body = [[f, s, c["テストする"] + c["対象外"], c["テストする"], c["対象外"], 0] for (f, s), c in by_sheet.items()]
+    body.append(["合計", "", total, tested, excluded, 0])
+    table(ws, ["業務フローのファイル", "シート", "要素の数", "テストする", "対象外", "抜け"], body, [36, 26, 10, 10, 10, 8], freeze=None)
+    ws.append([])
+    by_stage = defaultdict(Counter)
+    for r in rows:
+        by_stage[r[2]][r[5]] += 1
+    body = [[s, "", by_stage[s]["テストする"] + by_stage[s]["対象外"], by_stage[s]["テストする"], by_stage[s]["対象外"], 0] for s in STAGES]
+    table(ws, ["要素の種類", "", "要素の数", "テストする", "対象外", "抜け"], body, [36, 26, 10, 10, 10, 8], freeze=None)
+    ws.append([])
+    cats = Counter(r[9] for r in rows if r[5] == "対象外")
+    expl = {v[0]: v[1] for v in CAT.values()}
+    body = [[c, expl.get(c, ""), n, "", "", ""] for c, n in cats.most_common()]
+    ws.append(["対象外の区分", "説明", "数"])
+    for cell in ws[ws.max_row]:
+        cell.fill = head
+        cell.font = Font(bold=True)
+    for b in body:
+        ws.append(b[:3])
+    for r in ws.iter_rows():
+        for cell in r:
+            cell.alignment = wrap
+    ws.column_dimensions["B"].width = 60
+
+    ws = wb.create_sheet("対応表")
+    table(ws, HEAD, rows, [26, 20, 10, 22, 50, 10, 40, 34, 60, 22, 60, 12], freeze="F2")
+
+    ws = wb.create_sheet("ご確認いただきたい対象外")
+    body = [[r[0], r[1], r[2], r[3], r[4], r[9], r[10]] for r in rows if r[11]]
+    table(ws, ["業務フローのファイル", "シート", "要素の種類", "＃・判断・画面", "内容", "対象外の区分", "対象外にした理由"], body,
+          [26, 20, 10, 24, 50, 22, 80])
+
+    ws = wb.create_sheet("シナリオ一覧")
+    body = [[r[0], r[1], r[2], r[3] if r[3] else "なし（「対応表に結び付かないシナリオ」のシート）", r[4]] for r in scen_rows]
+    table(ws, ["シナリオID", "シナリオ", "まとまり", "結び付く業務フローの要素の数", "手順書"], body, [10, 60, 22, 16, 60])
+
+    ws = wb.create_sheet("対応表に結び付かないシナリオ")
+    body = [[r[0], r[1], r[2], r[5], r[4]] for r in no_flow]
+    table(ws, ["シナリオID", "シナリオ", "まとまり", "元にした資料（基本設計仕様書・業務フロー）", "手順書"], body, [10, 60, 18, 44, 60])
+    wb.save(path)
+    print(f"{path} を作った（対応表 {total}行・ご確認 {checks}行・シナリオ {len(scen_rows)}本）")
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ("check", "xlsx"):
+        sys.exit(__doc__)
+    rows, scen_rows, errors = build()
+    report(rows, scen_rows, errors)
+    if sys.argv[1] == "xlsx":
+        if len(sys.argv) < 3:
+            sys.exit(__doc__)
+        if errors:
+            print("止まる条件に当たったので Excel は書かない")
+        else:
+            cmd_xlsx(sys.argv[2], rows, scen_rows)
+    sys.exit(1 if errors else 0)
+
+
+if __name__ == "__main__":
+    main()

@@ -238,7 +238,8 @@ def side_tests(spec, idx, rid, errors):
         hit = [m["No."] for m in mrows if all(len(c) == 2 and match(m.get(c[0]), c[1]) for c in conds)]
         if not hit:
             errors.append(f"{rid}：前後のテスト {sid} の条件に当たるテストが無い")
-        out[sid] = [f"{sid}/{h}" for h in hit]
+        # 同じシナリオを ／ で2回書いたときは足し合わせる（「かつ」は ・ でつなぐ。2026-11-27 上書きして先の条件が消えていた）
+        out.setdefault(sid, []).extend(f"{sid}/{h}" for h in hit if f"{sid}/{h}" not in out.get(sid, []))
     return out
 
 
