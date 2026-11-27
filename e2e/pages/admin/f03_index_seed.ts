@@ -306,6 +306,11 @@ export async function 店舗に入庫する(browser: Browser, items: { 商品コ
       await ap.waitForLoadState("load");
       const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant && Number(r.id) > baseline);
       if (rows.length !== 1) throw new Error(`${what}: 在庫編集ID ${src} で絞り込んだ在庫編集承認一覧に、未承認の行が ${rows.length} 件（1件のはず）`);
+      // 「?id=」で開いた一覧は検索欄の店舗が空のまま。2026-11-18 ECCUBE_HARERUYA-4094 で店舗が必須になり、空のままだと「一括承認」で入力チェックが掛かり
+      // 確認のモーダルが開かない（2026-11-28 B02-07 で止まった）。行の店舗（本店か大阪。名前の長い方から合わせる）を選ぶだけにする（検索はしない）
+      const rowShop = [本店, 大阪の店名].filter((n) => rows[0].shop.includes(n)).sort((a, b) => b.length - a.length)[0];
+      if (!rowShop) throw new Error(`${what}: 在庫編集ID ${src} の行の店舗「${rows[0].shop}」が本店（${本店}）・大阪（${大阪の店名}）のどちらでもない`);
+      if (await list.ensureShopChosen(rowShop)) issue(`${what}: 在庫編集承認一覧の検索欄の店舗が空だったので「${rowShop}」を選んでから承認した`);
       try {
         await list.approve([rows[0].id], `${what}: 在庫編集の承認`, issue);
       } catch (e) {
