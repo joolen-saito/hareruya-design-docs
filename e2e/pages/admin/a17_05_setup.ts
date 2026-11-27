@@ -157,11 +157,13 @@ export async function 商品のカテゴリを付け替える(page: Page, 商品
   const form = page.locator("form#form1");
   await expect(form, `${what}: 商品登録編集`).toBeVisible();
   const boxes = form.locator('input[type="checkbox"][name="admin_product[Category][]"]');
-  for (const box of await boxes.all()) {
-    const v = (await box.getAttribute("value")) ?? "";
-    const want = ids.includes(v);
-    if ((await box.isChecked()) !== want) await box.setChecked(want, { force: true });
-  }
+  // 開発環境のカテゴリは約4,300件ある。1件ずつ値とチェックを読むと25分かかり、その間に管理画面のセッションが切れて「商品を登録」が保存されない
+  // （11/27 の M05-21 012・M03-41 004）。チェックの状態は1回でまとめて読み、変えるものだけを操作する
+  const toggle = await boxes.evaluateAll((ns, want) => ns
+    .map((n, i) => ({ i, v: (n as HTMLInputElement).value, c: (n as HTMLInputElement).checked }))
+    .filter((x) => want.includes(x.v) !== x.c)
+    .map((x) => ({ i: x.i, want: want.includes(x.v) })), ids);
+  for (const t of toggle) await boxes.nth(t.i).setChecked(t.want, { force: true });
   const checked = await boxes.evaluateAll((ns) => ns.filter((n) => (n as HTMLInputElement).checked).map((n) => (n as HTMLInputElement).value));
   expect([...checked].sort(), `${what}: 商品カテゴリのチェック`).toEqual([...ids].sort());
   const discount = form.locator('select[name="admin_product[Discount]"]');
