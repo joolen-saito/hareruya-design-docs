@@ -113,8 +113,10 @@ function 控える(seedId: string, notes: Notes, n: string): void {
 for (const d of 定めの一覧) {
   const n = d.seedId.endsWith("FGNAME-023") ? "FG023" : d.seedId.slice(-3);
   defineSeed(d.seedId, { needs: ["S-B02-07-SEARCH-ENV"] }, async ({ browser, seed, notes }) => {
-    await B0207索引.用意する(browser, seed.シードID);
+    const r = await B0207索引.用意する(browser, seed.シードID);
     控える(seed.シードID, notes, n);
+    // 011: シード表はタグの番号も控えると定める（〔タグID-B0207-011A〕・〔タグID-B0207-011B〕。前の準備で画面が振った番号）
+    if (n === "011") { notes.set("〔タグID-B0207-011A〕", r.前.タグA); notes.set("〔タグID-B0207-011B〕", r.前.タグB); }
     reportSeedIssue(seed.シードID, "シード作成時の問題（読み替え）: 「試験用索引で商品コードを検索して反映完了を確認する」は、商品管理「ユニサーチフィード作成」の「フィードファイルを更新する」で検索サービスへ送り、公開側の検索に出るまで待つことにした（B02-07 の索引用の組をまとめて1回送る）。商品コード・商品名・タグ名・カードセット名・カード名には実行の印を付けた");
   });
 }
