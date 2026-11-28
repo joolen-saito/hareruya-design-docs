@@ -3,7 +3,9 @@
  * - 商品詳細の価格: 価格・在庫の表の行の価格の欄（「¥」と販売価格。ec-cube-enterprise src/Eccube/Resource/template/default/Product/detail.twig:318-320）。
  * - 商品一覧のこの商品: キーワード検索の結果のうち、商品IDが一致するカードの、先頭の見えている状態の行の価格と「Sale」ラベル
  *   （Block/product.twig:51-52・110。Sale は先頭の規格のセールフラグ）。
- * - ネット買取商品一覧のこの商品: ネット買取の画面のヘッダの検索の結果のうち、商品IDが一致する行の買取価格。
+ * - ネット買取商品一覧のこの商品: ネット買取のサイト（買取トップ /ja/purchase）のヘッダのキーワード検索の結果（ネット買取商品一覧）のうち、商品IDが一致する行の買取価格。
+ *   開発環境の「買取商品検索」の画面（ネット買取商品一覧）は、ページのレイアウトが未設定でヘッダが出ない（2026-11-28 に確かめた。DB のページの更新日時は 11/18 21:36）。
+ *   そのため検索は買取トップのヘッダから行い、移った先のネット買取商品一覧の行を読む。
  */
 import { Browser, BrowserContext, Page } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
@@ -59,12 +61,11 @@ export async function 一覧でこの商品を読む(page: Page, 語: string, �
 }
 
 export type 買取一覧のこの商品 = { 件数: number; 買取価格: number | null; 出た商品: string };
-/** ネット買取商品一覧の画面のヘッダの検索で語を検索し、商品IDが一致する行の買取価格を読む */
+/** 買取トップ（/ja/purchase）のヘッダのキーワード検索で語を検索し、移った先のネット買取商品一覧で商品IDが一致する行の買取価格を読む */
 export async function ネット買取一覧でこの商品を読む(page: Page, 語: string, 商品ID: string): Promise<買取一覧のこの商品> {
   const r = new ネット買取の検索結果(page);
-  const st = await r.開く("/ja/purchase/search");
-  if (st >= 400) throw new Error(`ネット買取商品一覧の応答 ${st}`);
-  await r.結果を待つ();
+  const st = await r.開く("/ja/purchase");
+  if (st >= 400) throw new Error(`買取トップの応答 ${st}`);
   await r.ヘッダで検索する(語);
   await r.結果を待つ();
   const rows = await r.行を読む();

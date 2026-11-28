@@ -122,7 +122,7 @@ caseTest("IT-M03-31-076", 一覧で見る("076", { 価格: 800, セール: true 
 caseTest("IT-M03-31-075", async ({ page, browser, step, expected }) => {
   const d = m0331QC("075");
   const b = await 公開側のブラウザ(browser);
-  supplement("「ネット買取のサイトのキーワード検索」は、ネット買取商品一覧（/ja/purchase/search）の画面のヘッダの検索欄で、印つきの商品名を検索した（F05-03 と同じ）");
+  supplement("「ネット買取のサイトのキーワード検索」は、買取トップ（/ja/purchase）のヘッダの検索欄に印つきの商品名を入れて検索し、移った先のネット買取商品一覧を読んだ（開発環境のネット買取商品一覧の画面は、ページのレイアウトが未設定でヘッダが出ないため。2026-11-28 に確かめた）");
   let 前 = { 件数: -1, 買取価格: null as number | null, 出た商品: "" };
   let 後 = { 件数: -1, 買取価格: null as number | null, 出た商品: "" };
   const 読む = async (when: string, n: number) => {
