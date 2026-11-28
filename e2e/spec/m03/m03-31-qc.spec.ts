@@ -1,5 +1,5 @@
 /**
- * M03-31 セール用価格変更CSV登録の群QC（取込が公開側へ届くこと）。正本: cases/M03-31_test_cases.tsv の 071・072・073・075・076
+ * M03-31 セール用価格変更CSV登録の群QC（取込が公開側へ届くこと）。正本: cases/M03-31_test_cases.tsv の 071〜076
  *
  * - ブラウザA＝管理画面（ケースの page。操作者 m0330qc-admin）、ブラウザB＝公開側（ケースの中で開く新しいブラウザ。日本語・PC・ログアウト）。
  * - シード（seeds/m03-31-qc.ts・seeds/m03-30-qc.ts）が、商品（実行の印つきの商品コード・商品名）と取込ファイル（印つきのファイル名・タブ区切り）を作る。
@@ -12,7 +12,7 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { PriceCsvUploadPage, 画面上部のメッセージ } from "../../pages/admin/m03_30_price_csv";
-import { フィードファイルを更新する, ネット買取一覧でこの商品を読む, 一覧でこの商品を読む, 一覧のこの商品, 公開側のブラウザ, 商品詳細の価格, 詳細の価格 } from "../../pages/front/m03_qc_front";
+import { フィードファイルを更新する, ネット買取一覧でこの商品を読む, ネット買取詳細の買取価格, 一覧でこの商品を読む, 一覧のこの商品, 公開側のブラウザ, 商品詳細の価格, 買取詳細の価格, 詳細の価格 } from "../../pages/front/m03_qc_front";
 import { QC操作者 } from "../../seeds/m03-30-qc";
 import { m0331QC } from "../../seeds/m03-31-qc";
 
@@ -117,6 +117,31 @@ function 一覧で見る(ケース: string, 前の期待: { 価格: number; セ�
 }
 caseTest("IT-M03-31-072", 一覧で見る("072", { 価格: 1000, セール: false }, { 価格: 800, セール: true }));
 caseTest("IT-M03-31-076", 一覧で見る("076", { 価格: 800, セール: true }, { 価格: 1000, セール: false }));
+
+// ---- 074: ネット買取商品詳細の価格 ----
+caseTest("IT-M03-31-074", async ({ page, browser, step, expected }) => {
+  const d = m0331QC("074");
+  const b = await 公開側のブラウザ(browser);
+  let 前: 買取詳細の価格 = { 応答: 0, 行: [], 買取価格: null };
+  let 後: 買取詳細の価格 = { 応答: 0, 行: [], 買取価格: null };
+  try {
+    await step(1, async () => {
+      前 = await ネット買取詳細の買取価格(b.page, d.商品ID);
+      note(`手順1: ブラウザBのネット買取商品詳細（/ja/purchase/detail/${d.商品ID}）の応答 ${前.応答}・価格の表の行「${前.行.join(" / ") || "なし"}」`);
+      await 別のブラウザの画面を撮る(b.page, scene.stepLabel(1, "ブラウザB（公開側）のネット買取商品詳細"));
+    });
+    await 管理画面で取り込む(page, step, d.ファイル, d.ファイル名);
+    await step(6, async () => {
+      後 = await ネット買取詳細の買取価格(b.page, d.商品ID);
+      note(`手順6: ブラウザBのネット買取商品詳細（開き直し）の応答 ${後.応答}・価格の表の行「${後.行.join(" / ") || "なし"}」`);
+      await 別のブラウザの画面を撮る(b.page, scene.stepLabel(6, "ブラウザB（公開側）のネット買取商品詳細・開き直し"));
+    });
+    await expected(async () => {
+      expect.soft(前.買取価格, "手順1のネット買取商品詳細画面の価格が600円").toBe(600);
+      expect.soft(後.買取価格, "手順6のネット買取商品詳細画面の価格が800円").toBe(800);
+    });
+  } finally { await b.context.close(); }
+});
 
 // ---- 075: ネット買取商品一覧の買取価格 ----
 caseTest("IT-M03-31-075", async ({ page, browser, step, expected }) => {

@@ -1,8 +1,10 @@
 /**
- * 群QC（M03-31・M03-33 の価格の取込が公開側へ届くこと）のケースが公開側で読むもの。セレクタは各画面の部品（f03_01・f03_02・f05_purchase_results）にあり、ここは読み方だけ。
+ * 群QC（M03-30〜M03-33 の価格の取込が公開側へ届くこと）のケースが公開側で読むもの。セレクタは各画面の部品（f03_01・f03_02・f05_04_net_detail・f05_purchase_results）にあり、ここは読み方だけ。
  * - 商品詳細の価格: 価格・在庫の表の行の価格の欄（「¥」と販売価格。ec-cube-enterprise src/Eccube/Resource/template/default/Product/detail.twig:318-320）。
  * - 商品一覧のこの商品: キーワード検索の結果のうち、商品IDが一致するカードの、先頭の見えている状態の行の価格と「Sale」ラベル
  *   （Block/product.twig:51-52・110。Sale は先頭の規格のセールフラグ）。
+ * - ネット買取商品詳細の買取価格: /ja/purchase/detail/<商品ID> の見えている価格の表（言語ごとの表のうち選ばれた言語の表）の行の価格の欄
+ *   （「¥」と買取価格。ec-cube-enterprise src/Eccube/Resource/template/default/Purchase/detail.twig:146-188）。
  * - ネット買取商品一覧のこの商品: ネット買取のサイト（買取トップ /ja/purchase）のヘッダのキーワード検索の結果（ネット買取商品一覧）のうち、商品IDが一致する行の買取価格。
  *   開発環境の「買取商品検索」の画面（ネット買取商品一覧）は、ページのレイアウトが未設定でヘッダが出ない（2026-11-28 に確かめた。DB のページの更新日時は 11/18 21:36）。
  *   そのため検索は買取トップのヘッダから行い、移った先のネット買取商品一覧の行を読む。
@@ -13,6 +15,7 @@ import { hideDebugToolbar } from "../../lib/session";
 import { フィードの文言, フィードを更新する } from "../admin/unisearch_feed";
 import { FrontProductList } from "./f03_01_product_list";
 import { FrontDetail } from "./f03_02_detail";
+import { NetBuyDetailPage } from "./f05_04_net_detail";
 import { ネット買取の検索結果 } from "./f05_purchase_results";
 
 const 数 = (t: string): number | null => { const m = /([\d,]+)/.exec(t); return m ? Number(m[1].replace(/,/g, "")) : null; };
@@ -43,6 +46,17 @@ export async function 商品詳細の価格(page: Page, 商品ID: string): Promi
   await 落ち着くのを待つ(page);
   const rows = 応答 < 400 ? await d.行の文() : [];
   return { 応答, 行: rows.map((r) => `${r.状態}／${r.価格}／${r.在庫}`), 価格: rows.length === 1 ? 数(rows[0].価格) : null };
+}
+
+export type 買取詳細の価格 = { 応答: number; 行: string[]; 買取価格: number | null };
+/** ネット買取商品詳細（/ja/purchase/detail/<商品ID>）を開き、見えている価格の表の行の買取価格を読む（行が1行のときだけ価格を返す） */
+export async function ネット買取詳細の買取価格(page: Page, 商品ID: string): Promise<買取詳細の価格> {
+  const d = new NetBuyDetailPage(page);
+  const 応答 = await d.開く(商品ID);
+  await 落ち着くのを待つ(page);
+  if (応答 >= 400) return { 応答, 行: [], 買取価格: null };
+  const 価格の欄 = await d.見えている価格の表.locator("tbody tr .p-hareruya-product-detail__col-price").allInnerTexts();
+  return { 応答, 行: await d.見えている価格の行(), 買取価格: 価格の欄.length === 1 ? 数(価格の欄[0]) : null };
 }
 
 export type 一覧のこの商品 = { 件数: number; 価格: number | null; セール: boolean | null; 出た商品: string };
