@@ -91,7 +91,8 @@ function アラートを見る(seedId: string, 合う: (t: string) => boolean, �
     await expected(async () => { expect.soft(全部の文(m).filter(合う).length, 説明).toBeGreaterThan(0); });
   };
 }
-const 反映されない旨 = (t: string) => /販売価格/.test(t) && /反映され(てい)?ない|反映されません/.test(t);
+// 「反映されていません」も当てる（11/29。アプリの文「…CSVに設定された販売価格は反映されていません。」が前の形では当たらなかった）
+const 反映されない旨 = (t: string) => /販売価格/.test(t) && /反映され(てい)?(ない|ません)/.test(t);
 const 通常商品の旨 = (t: string) => /通常商品/.test(t) && /販売価格/.test(t) && /変更(でき|され)/.test(t);
 caseTest("IT-M03-31-004", アラートを見る("S-M03-31-DATA-004", 反映されない旨, "CSVの販売価格が反映されていない旨のアラートの数"));
 caseTest("IT-M03-31-006", アラートを見る("S-M03-31-DATA-006", 通常商品の旨, "通常商品の販売価格を変更できない旨のアラートの数"));
