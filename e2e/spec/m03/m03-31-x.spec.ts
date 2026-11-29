@@ -52,7 +52,8 @@ const 値 = (セールフラグ: boolean, 基準価格: string, 販売価格: st
 const 全部の文 = (m: メッセージ) => [...m.成功, ...m.エラー, ...m.警告, ...m.ダイアログ];
 
 // ---- 001〜003・005・054・078（取り込んで、規格のセールフラグ・価格を確かめる） ----
-function 規格を見る(seedId: string, 期待: ReturnType<typeof 値>, 説明: string) {
+/** 期待に書いた項目だけを比べる（正本の期待結果が書かない項目は確かめず、取込のあとの値を注記に残す。005 の買取価格・2026-11-29） */
+function 規格を見る(seedId: string, 期待: Partial<ReturnType<typeof 値>>, 説明: string) {
   return async ({ page, step, expected }: CaseCtx): Promise<void> => {
     const s = 作ったものの(seedId);
     const k = s.商品[0].規格[0];
@@ -62,13 +63,18 @@ function 規格を見る(seedId: string, 期待: ReturnType<typeof 値>, 説明:
     await step(2, async () => { await upload.choose(s.ファイル); note(`取込ファイル: ${s.ファイル名}`); });
     await step(3, async () => { await 取り込む(page, upload, s.ファイル); });
     await step(4, async () => { got = 見る(規格(k.商品規格ID)); note(`取込のあとの規格（商品規格ID ${k.商品規格ID}）: ${JSON.stringify(got)}`); });
-    await expected(async () => { expect.soft(got, 説明).toEqual(期待); });
+    await expected(async () => {
+      const 見ない = (Object.keys(got) as (keyof typeof got)[]).filter((k) => !(k in 期待));
+      if (見ない.length) note(`正本の期待結果が書かない ${見ない.join("・")} は確かめない（取込のあとの値: ${見ない.map((k) => `${k} ${got[k]}`).join("・")}）`);
+      const 比べる = Object.fromEntries(Object.keys(期待).map((k) => [k, got[k as keyof typeof got]]));
+      expect.soft(比べる, 説明).toEqual(期待);
+    });
   };
 }
 caseTest("IT-M03-31-001", 規格を見る("S-M03-31-DATA-001", 値(true, "2000", "1234", "777"), "セールフラグ有効・販売価格1234・買取価格777・基準価格2000のまま"));
 caseTest("IT-M03-31-002", 規格を見る("S-M03-31-DATA-002", 値(true, "2000", "1333", "666"), "セールフラグ有効のまま・販売価格1333・買取価格666・基準価格2000のまま"));
 caseTest("IT-M03-31-003", 規格を見る("S-M03-31-DATA-003", 値(false, "2000", "2000", "700"), "セールフラグ無効・販売価格が基準価格2000で上書き（CSVの9999は反映されない）・買取価格700"));
-caseTest("IT-M03-31-005", 規格を見る("S-M03-31-DATA-005", 値(false, "2000", "2000", "500"), "セールフラグ無効のまま・基準価格と販売価格が2000のまま"));
+caseTest("IT-M03-31-005", 規格を見る("S-M03-31-DATA-005", { セールフラグ: false, 基準価格: "2000", 販売価格: "2000" }, "セールフラグ無効のまま・基準価格と販売価格が2000のまま"));
 caseTest("IT-M03-31-054", 規格を見る("S-M03-31-DATA-054", 値(true, "2000", "1500", "500"), "ゼロ幅空白を除いた商品IDの規格へCSVの値（販売価格1500・買取価格500・セールフラグ有効）が反映される"));
 caseTest("IT-M03-31-078", 規格を見る("S-M03-31-DPDATA-078", 値(true, "2000", "1000", "1000"), "エラーにならず、セールフラグ有効・販売価格1000・買取価格1000"));
 caseTest("IT-M03-31-070", 規格を見る("S-M03-31-DATA-070", 値(false, "2000", "2000", "500"), "販売価格2000・買取価格500・セールフラグ0のまま"));

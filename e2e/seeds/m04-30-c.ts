@@ -5,7 +5,7 @@
  * - MTGマスターデータ管理で色順・カードタイプを登録し、カード新規登録でカードを作り、商品登録編集の「カード指定」で商品に紐づける
  *   （依頼者決定 2026-11-14「マスタは作ってよい」。カード名は実行の印つき、マスタの名称は正本の値）。
  * - 最上位カテゴリをカテゴリ登録CSVで作り（同名があれば使い回す）、商品CSVの商品カテゴリ(ID)に指定する。
- * - 商品規格登録編集で言語に「英語」を選ぶ。
+ * - 言語「英語」は、グッズ商品CSVの言語(ID)に英語のIDを入れて取り込む（商品規格登録編集の言語の欄は、登録済みの規格では無効で選べない。2026-11-29）。
  * 正本の外で補ったもの（エビデンスの注記に出る）:
  * - 店舗A は試験支店（店舗ID 1574）で読み替える（店舗は作らない 2026-11-13）。
  * - カードタイプ・色順の並び順は、画面が「既存の最大＋1」を入れる。正本の値（0・1・2 など）そのものではないが、並びの大小は同じ。
@@ -18,11 +18,10 @@ import { getSeed } from "../lib/catalog";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
-import { adminUrl } from "../lib/session";
-import { expect, Page } from "@playwright/test";
+import { Page } from "@playwright/test";
 import { CategoryPage, createTopByCsv } from "../pages/admin/category";
-import { chooseByLabel, expectSaved } from "../pages/admin/common";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
+import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
 import { ensureMaster, カード詳細IDs, カードを登録する } from "../pages/admin/m14_card";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { goodsCategoryIdForCsv } from "../pages/admin/m04_19_masters";
@@ -61,17 +60,6 @@ function mention(seedId: string, fragments: string[]): void {
   if (missing.length) throw new Error(`${seedId}: 作り方の値がシード表に無い: ${missing.join(" / ")}`);
 }
 
-/** 商品規格登録編集で、言語を選んで登録する（スマレジ連携フラグは「連携しない」のまま） */
-async function 言語を選ぶ(page: Page, a: { 商品ID: string; 規格ID: string }, 言語: string, what: string, issue: (m: string) => void): Promise<void> {
-  await page.goto(adminUrl(`/product/product/class/${a.商品ID}/edit/${a.規格ID}`));
-  await page.waitForLoadState("load");
-  const form = page.locator("form#form");
-  await expect(form, `${what}: 商品規格登録編集画面`).toBeVisible();
-  await chooseByLabel(form.locator("#admin_product_class_Language"), 言語);
-  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.getByRole("button", { name: "商品規格を登録", exact: true }).click({ noWaitAfter: true })]);
-  for (const w of await expectSaved(page, `${what}: 言語「${言語}」の登録`)) issue(`${what}: 警告「${w}」`);
-}
-
 async function 最上位カテゴリを用意する(page: Page, 名称: string, what: string, issue: (m: string) => void): Promise<string> {
   const cat = new CategoryPage(page);
   await cat.openTop();
@@ -103,6 +91,7 @@ async function build(ctx: SeedCtx, items: 商品[], master: マスタ): Promise<
   const カテゴリID = new Map<string, string>();
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const 既定 = await goodsCategoryIdForCsv(page, issue);
+    const 英語ID = items.some((p) => p.言語 === "英語") ? (await readLanguageIds(page)).英語 : "";
     for (const p of items) {
       if (p.カテゴリ && !カテゴリID.has(p.カテゴリ)) カテゴリID.set(p.カテゴリ, await 最上位カテゴリを用意する(page, p.カテゴリ, seedId, issue));
     }
@@ -111,9 +100,10 @@ async function build(ctx: SeedCtx, items: 商品[], master: マスタ): Promise<
       await registerGoodsCsv(page, {
         what: `${seedId} のグッズ商品CSV登録（${p.code}）`, fileName: `${seedId.toLowerCase()}-${p.key.toLowerCase()}-goods.csv`,
         categoryId: 既定, // 商品CSVの商品カテゴリ(ID)はグッズ配下の既存カテゴリだけ受け付ける（新しい最上位カテゴリは「値が異常です」で保存できない）。カテゴリは取込のあと商品登録編集で付け替える
-        lines: [{ code: rc(p.code), nameJp: rc(p.code), nameEn: rc(p.code), values: { "基準価格": price, "販売価格": price, "買取価格": "0", "原価単価": "0" } }],
+        lines: [{ code: rc(p.code), nameJp: rc(p.code), nameEn: rc(p.code), values: { "基準価格": price, "販売価格": price, "買取価格": "0", "原価単価": "0", ...(p.言語 === "英語" ? { "言語(ID)": 英語ID } : {}) } }],
         onWarning: issue, uploadWaitMs: 600_000,
       });
+      if (p.言語 === "英語") issue(`${p.code}: 言語「英語」は、グッズ商品CSVの言語(ID)に英語のID ${英語ID} を入れて取り込んだ（商品規格登録編集の言語の欄は、登録済みの規格では無効で選べない）`);
     }
   });
   const ids = new Map(items.map((p) => [p.key, db30.規格(rc(p.code))]));
@@ -146,12 +136,11 @@ async function build(ctx: SeedCtx, items: 商品[], master: マスタ): Promise<
       }
     });
   }
-  // 3. 商品規格登録編集で基準価格・スマレジ商品コード・公開（連携フラグは「連携しない」のまま）。言語の指定があれば選ぶ
+  // 3. 商品規格登録編集で基準価格・スマレジ商品コード・公開（連携フラグは「連携しない」のまま）。言語「英語」は 1. の取込で入れた
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     for (const p of items) {
       const x = ids.get(p.key)!;
       await 規格にスマレジ商品コードを入れて公開する(page, { ...x, 基準価格: p.基準価格, スマレジ商品コード: p.スマレジ商品コード }, `${seedId}: ${p.code} の商品規格`, issue);
-      if (p.言語 === "英語") await 言語を選ぶ(page, x, "英語", `${seedId}: ${p.code} の商品規格`, issue);
     }
   });
   // 4. 在庫数1（店舗A のスマレジ）は、在庫編集で入庫して承認する
