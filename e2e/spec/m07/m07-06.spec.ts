@@ -107,24 +107,7 @@ caseTest("IT-M07-06-001", async (ctx) => {
   note(`略称タグ「TAGA」は略称タグの一覧の先頭の既存の略称タグ「${p.略称タグ}」で代えた。販売価格は金額として比べた（CSVは「1500」でも「1500.00」でも同じ）。言語「日本語」の言語IDはマスタを読んだ値（${p.言語ID.JP}）`);
 });
 
-caseTest("IT-M07-06-002", async (ctx) => {
-  const csv = await 標準手順(ctx, { 買取番号: "〔買取番号-M0706-002〕" }, ["〔買取番号-M0706-002〕"]);
-  const p = 読んだ前提();
-  await ctx.expected(async () => {
-    const a = 行(csv, 品コード("002", "A")), b = 行(csv, 品コード("002", "B"));
-    expect.soft(a.length, "商品コードM0706-002-Aの行の数").toBe(1);
-    expect.soft(a[0]?.["商品名"], "A: 商品名").toBe(品名("002", "A"));
-    expect.soft(a[0]?.["略称タグ"], "A: 略称タグ（1番目の既存の略称タグで読み替え）").toBe(p.略称タグ);
-    expect.soft(a[0]?.["レアリティ"], "A: レアリティ").toBe("M");
-    expect.soft(a[0]?.["状態"], "A: 状態").toBe("NM");
-    expect.soft(b.length, "商品コードM0706-002-Bの行の数").toBe(1);
-    expect.soft(b[0]?.["商品名"], "B: 商品名").toBe(品名("002", "B"));
-    expect.soft(b[0]?.["略称タグ"], "B: 略称タグ（2番目の既存の略称タグで読み替え）").toBe(p.略称タグ2);
-    expect.soft(b[0]?.["レアリティ"], "B: レアリティ").toBe("C");
-    expect(b[0]?.["状態"], "B: 状態").toBe("SP");
-  });
-  note(`略称タグ「TAGA」「TAGB」は新しく作らず、略称タグの一覧の1番目「${p.略称タグ}」・2番目「${p.略称タグ2}」の既存の略称タグで読み替えた`);
-});
+// IT-M07-06-002 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
 
 /** 買取番号が固定のケース（シード表が呼び名で控えると定めない）の、手順1〜5（開く・検索・チェック・ダウンロード・CSVを開く） */
 async function 番号指定の手順(ctx: CaseCtx, 番号: string): Promise<CSV> {
@@ -141,64 +124,11 @@ async function 番号指定の手順(ctx: CaseCtx, 番号: string): Promise<CSV>
   return csv!;
 }
 
-caseTest("IT-M07-06-005", async (ctx) => {
-  const { 番号 } = 作った買取の("005");
-  const csv = await 番号指定の手順(ctx, 番号);
-  const p = 読んだ前提();
-  await ctx.expected(async () => {
-    const r = csv.行.filter((x) => x["商品名"] === 個別カード名("005"));
-    expect.soft(r.length, `商品名「${個別カード名("005")}」の行の数`).toBe(1);
-    expect.soft(r[0]?.["商品コード"], "商品コード（空）").toBe("");
-    expect.soft(r[0]?.["販売価格"], "販売価格（空）").toBe("");
-    expect.soft(r[0]?.["略称タグ"], "略称タグ（空）").toBe("");
-    expect.soft(r[0]?.["レアリティ"], "レアリティ（空）").toBe("");
-    expect.soft(r[0]?.["状態"], "状態（空）").toBe("");
-    expect(r[0]?.["言語ID"], "言語ID（日本語）").toBe(p.言語ID.JP);
-  });
-  note(`買取番号706005001は指定できないので、画面が振った買取番号（${番号}）で行った。言語IDは正本の「1」でなく、共有のマスタを読んだ日本語の言語ID（${p.言語ID.JP}）で比べた。申込みで作られる通常買取明細1件は残っているので、CSVにはその行も出る（個別入力商品の行だけを確かめた）`);
-});
+// IT-M07-06-005 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
 
-caseTest("IT-M07-06-006", async (ctx) => {
-  const csv = await 標準手順(ctx, { 買取番号: "〔買取番号-M0706-006〕" }, ["〔買取番号-M0706-006〕"]);
-  const p = 読んだ前提();
-  await ctx.expected(async () => {
-    const r = csv.行.filter((x) => x["商品名"] === 品名("006", "A"));
-    expect.soft(r.length, `商品名「${品名("006", "A")}」の行の数`).toBe(1);
-    expect.soft(r[0]?.["商品コード"], "商品コード（空）").toBe("");
-    expect.soft(r[0]?.["販売価格"], "販売価格（空）").toBe("");
-    expect.soft(r[0]?.["略称タグ"], "略称タグ（空）").toBe("");
-    expect.soft(r[0]?.["レアリティ"], "レアリティ（空）").toBe("");
-    expect.soft(r[0]?.["状態"], "状態（空）").toBe("");
-    expect(r[0]?.["言語ID"], "言語ID（日本語）").toBe(p.言語ID.JP);
-  });
-  note(`言語IDは正本の「1」でなく、共有のマスタを読んだ日本語の言語ID（${p.言語ID.JP}）で比べた`);
-});
+// IT-M07-06-006 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
 
-caseTest("IT-M07-06-011", async (ctx) => {
-  const { page, notes, step, expected } = ctx;
-  await loginAdmin(page, M0706_ADMIN);
-  const 番号 = notes.get("〔買取番号-M0706-011〕");
-  const code = 品コード("011", "A");
-  const 本店 = await 本店の店名(ctx.browser);
-  const l = new BuyListPage(page);
-  type 記録 = { 買取状況: string; 更新日時: string; 個数: string[]; 在庫: number | null };
-  const 読む記録 = (): 記録 => ({ ...買取の記録(番号), 在庫: 在庫(code, 本店, "EC-CUBE")?.在庫 ?? null });
-  let 前!: 記録, 後!: 記録;
-  await step(1, async () => { 前 = 読む記録(); note(`出力の前の記録: ${JSON.stringify(前)}`); });
-  await step(2, async () => { await l.open(); });
-  await step(3, async () => { await l.買取番号を入れる(String(Number(番号))); await l.検索する(); });
-  await step(4, async () => { await l.対象にする(番号); });
-  let file: import("@playwright/test").Download | null = null;
-  await step(5, async () => { file = (await l.ダウンロードを押す("買取商品一覧CSV")).file; expect(file, "CSVのダウンロード").not.toBeNull(); });
-  await step(6, async () => { 後 = 読む記録(); note(`出力の後の記録: ${JSON.stringify(後)}`); });
-  await expected(async () => {
-    expect.soft(後.買取状況, "買取状況（注文のまま）").toBe("注文");
-    expect.soft(後.更新日時, "更新日時（2026/09/01 10:00:00のまま）").toBe("2026/09/01 10:00:00");
-    expect.soft(後.個数, "買取明細の個数（4のまま）").toEqual(["4"]);
-    expect.soft(後.在庫, "商品規格の在庫数（20のまま。本店・EC-CUBE の在庫）").toBe(20);
-    expect.soft(後, "出力の前後で変わらない").toEqual(前);
-  });
-});
+// IT-M07-06-011 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
 
 caseTest("IT-M07-06-003", async (ctx) => {
   let 表示: 詳細の行[] = [];

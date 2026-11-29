@@ -98,7 +98,7 @@ async function 身分証画像を画面で登録する(browser: import("@playwri
   } finally { await context.close(); }
 }
 
-async function 会員を作る(ctx: SeedCtx, o: 会員の作り方): Promise<{ 会員ID: string; メール: string; パスワード: string }> {
+export async function 会員を作る(ctx: SeedCtx, o: 会員の作り方): Promise<{ 会員ID: string; メール: string; パスワード: string }> {
   const { browser, seed, notes } = ctx;
   const メール = mailOf(o.前半);
   const パスワード = o.パスワード ?? M08PW;
@@ -203,19 +203,4 @@ export function M0810_NOVIEW(): Account {
   if (!noviewAccounts[0]) throw new Error("S-M08-10-ADM-NOVIEW がまだ作られていない（管理者のログイン情報が無い）");
   return noviewAccounts[0];
 }
-defineSeed("S-M08-10-ADM-NOVIEW", async ({ browser }) => {
-  const 権限名 = `本人確認画像閲覧不可権限M0810-${RUN_MARK}`;
-  const account: Account = { loginId: `m0810_deny-${RUN_MARK}`.toLowerCase(), password: "Passw0rd!M0810D" };
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    page.setDefaultTimeout(120_000);
-    await ensureAuthorityMasterRow(page, 権限名);
-    権限に拒否URLを足す(権限名, ["身分証閲覧不可権限"]);
-    await ensureMember(page, {
-      名前: `M08-10閲覧不可管理者-${RUN_MARK}`, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
-      パスワード: account.password, 権限: 権限名, デフォルト検索表示店舗: 試験支店.店名, 編集可能店舗: [試験支店.店名],
-    });
-  });
-  await withAdminSession(browser, account, async () => undefined);
-  noviewAccounts[0] = account;
-  reportCurrentSeedIssue(`本人確認画像を閲覧できない権限は、権限のマスターへ実行の印つきの権限「${権限名}」を足し、拒否の設定「身分証閲覧不可権限」だけを DB で足して作った（既存の権限には触れない）。会員管理は許可のまま。ログインIDは実行の印を付けた「${account.loginId}」`);
-});
+// S-M08-10-ADM-NOVIEW は seeds/m08-10-c.ts にある（M1103のアカウント で読む）（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）

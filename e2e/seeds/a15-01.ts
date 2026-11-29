@@ -13,7 +13,7 @@
  */
 import { Browser } from "@playwright/test";
 import { BASE_URL } from "../config/env";
-import { 会員を読む, メールの会員の数, 仮会員にする, 削除済みにする } from "../db/a15_01";
+import { 会員を読む, メールの会員の数, 仮会員にする, 削除済みにする, 選手を削除済みにする } from "../db/a15_01";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { hideDebugToolbar } from "../lib/session";
 import { registerFrontMember } from "../pages/front/member_entry";
@@ -34,8 +34,8 @@ export type 会員の定め = {
   呼び名: string;
   /** 呼び名の機能の部分（既定 A1501。A15-02 は A1502） */
   機能?: string;
-  /** 会員IDを控える呼び名の頭（既定「会員ID」。A15-05 のシード表は「顧客ID」と書く） */
-  会員IDの名?: string;
+  /** 会員IDを控える呼び名の頭（既定「会員ID」。A15-05 のシード表は「顧客ID」と書く）。false なら会員IDを控えない（シード表が会員の番号を控えると書かないシード。例 A15-14 016） */
+  会員IDの名?: string | false;
   /** デッキユーザーIDも控えるか（既定 true。シード表が控えると書かないシードでは false） */
   デッキユーザーIDを控える?: boolean;
   /**
@@ -58,7 +58,7 @@ export async function 会員を作る({ browser, seed, notes }: SeedCtx, d: 会�
   if (!d.選手 && m.選手ID) throw new Error(`${seed.シードID}: 会員 ${メール} に選手ができた（シード表は選手が無い会員）`);
   const k = d.機能 ?? "A1501";
   if (d.呼び名を控えない) return m.会員ID;
-  notes.set(`〔${d.会員IDの名 ?? "会員ID"}-${k}-${d.呼び名}〕`, m.会員ID);
+  if (d.会員IDの名 !== false) notes.set(`〔${d.会員IDの名 ?? "会員ID"}-${k}-${d.呼び名}〕`, m.会員ID);
   if (d.選手 && d.選手の呼び名 !== false) {
     const n = d.選手の呼び名 ?? d.呼び名;
     notes.set(`〔プレイヤーID-${k}-${n}〕`, m.選手ID);
@@ -111,9 +111,15 @@ defineSeed("S-A15-01-STATUS-005", async (ctx) => {
 });
 
 defineSeed("S-A15-01-CREDENTIALS-006", async (ctx) => {
-  await 会員を作る(ctx, { メール: "login.a1501-006@example.test", パスワード: "LoginA1501-006!", 名: "A1501006", 選手: false, 呼び名: "006" });
+  await 会員を作る(ctx, { メール: "login.a1501-006@example.test", パスワード: "LoginA1501-006!", 名: "A1501006", 選手: true, 呼び名: "006", 選手の呼び名: false });
+  // 画面の登録では、MTG Companion登録名を入れなくても選手が作られる。シード表は「プレイヤーは未登録」をDBで取り除くと定めるので、E2E の会員の選手にだけ削除の印を立てる
+  const メール = A1501のメール("login.a1501-006@example.test");
+  const m = 会員を読む(メール);
+  if (!m || !m.選手ID) throw new Error(`${ctx.seed.シードID}: 会員 ${メール} の選手が読めない`);
+  選手を削除済みにする(ctx.seed.シードID, m.選手ID, メール);
+  if (会員を読む(メール)?.選手ID) throw new Error(`${ctx.seed.シードID}: 会員 ${メール} の選手を取り除けていない`);
   会員が無い(ctx.seed.シードID, "absent.a1501-006@example.test");
-  reportSeedIssue(ctx.seed.シードID, `${印の注記}。この会員は MTG Companion登録名を入れずに登録し、選手を作らなかった（シード表の「対応するプレイヤーは未登録」）`);
+  reportSeedIssue(ctx.seed.シードID, `${印の注記}。この会員は MTG Companion登録名を入れずに登録したが、画面の登録では選手ができた。シード表の「対応するプレイヤーは未登録」のとおり、この E2E の会員の選手の行にだけ DB で削除の印を立てて取り除いた（行は消さない。lib/db_write.ts）`);
 });
 
 defineSeed("S-A15-01-AUTHZ-009", async (ctx) => {

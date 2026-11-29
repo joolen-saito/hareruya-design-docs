@@ -1236,29 +1236,4 @@ caseTest("IT-M07-03-153", async (ctx) => {
 
 
 // 023: 買取情報編集の「買取商品一覧CSV出力」の項目構成と値
-caseTest("IT-M07-03-023", async (ctx) => {
-  const { e: _e } = await 始める(ctx, "〔買取番号-M0703-023〕");
-  let file: import("@playwright/test").Download | null = null;
-  let csv: Awaited<ReturnType<typeof CSVを読む>> | null = null;
-  await ctx.step(2, async () => { file = await 編集画面からCSVを出す(ctx.page); });
-  await ctx.step(3, async () => {
-    expect(file, "CSVのダウンロード").not.toBeNull();
-    csv = await CSVを読む(file!);
-    note(`ダウンロードしたCSV（ファイル名 ${file!.suggestedFilename()}）の見出し: ${csv.見出し.join("、")}。行数 ${csv.行.length}`);
-  });
-  await ctx.expected(async () => {
-    const p = 読んだ前提();
-    const r = (csv?.行 ?? []).filter((x) => x["商品コード"] === 商品023.コード);
-    expect.soft(csv?.見出し, "見出し行の9項目（買取商品一覧CSV出力項目の識別ID順）").toEqual(["商品コード", "在庫増減数", "商品名", "販売価格", "買取価格", "言語ID", "略称タグ", "レアリティ", "状態"]);
-    expect.soft(r.length, `商品コード ${商品023.コード} の行の数`).toBe(1);
-    expect.soft(Number(r[0]?.["在庫増減数"]), "在庫増減数（買取個数）").toBe(2);
-    expect.soft(r[0]?.["商品名"], "商品名").toBe(商品023.商品名);
-    expect.soft(Number(r[0]?.["販売価格"]), "販売価格").toBe(1500);
-    expect.soft(Number(r[0]?.["買取価格"]), "買取価格").toBe(700);
-    expect.soft(r[0]?.["言語ID"], "言語ID（日本語）").toBe(p.言語ID.JP);
-    expect.soft(r[0]?.["略称タグ"], "略称タグ").toBe(p.略称タグ);
-    expect.soft(r[0]?.["レアリティ"], "レアリティ").toBe(作ったレアリティ || "R");
-    expect(r[0]?.["状態"], "状態").toBe("NM");
-  });
-  note("略称タグ「CSV23」は共有のマスタの追加になるので新しく作らず、略称タグの一覧の先頭の既存の略称タグで代えた（M07-06 と同じ）。言語IDは共有のマスタを読んだ値。売却は「する」で保存した買取の明細");
-});
+// IT-M07-03-023 は spec/m07/m07-03-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）

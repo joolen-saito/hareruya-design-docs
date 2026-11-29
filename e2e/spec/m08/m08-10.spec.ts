@@ -107,47 +107,9 @@ caseTest("IT-M08-10-005", async ({ page, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M08-10-006", async ({ page, notes, step, expected }) => {
-  await loginAdmin(page, M0810_NOVIEW());
-  const id = notes.get("〔会員ID-M0810-共有B〕");
-  note画像();
-  note("閲覧できない権限の管理者は、権限のマスターへ足した実行の印つきの権限（拒否の設定は本人確認画像の閲覧だけ）で作った");
-  let e!: M0810IdentificationPage;
-  const 文字 = new Map<string, string>();
-  const 画像数 = new Map<string, number>();
-  await step(1, async () => { e = await 編集画面を開く(page, id); });
-  await step(2, async () => { await e.モーダルを開く(); });
-  await step(3, async () => {
-    for (const h of Object.values(枠の見出し)) { 文字.set(h, await e.枠の文字(h)); 画像数.set(h, await e.枠の画像(h).count()); }
-    note(`各枠の表示: ${[...文字].map(([h, t]) => `${h}=「${t}」`).join(" / ")}`);
-  });
-  await expected(async () => {
-    for (const h of Object.values(枠の見出し)) {
-      expect.soft(画像数.get(h), `${h}の枠の画像の数`).toBe(0);
-      expect.soft(文字.get(h), `${h}の枠の表示（閲覧不可）`).toBe("閲覧不可");
-    }
-  });
-});
+// IT-M08-10-006 は spec/m08/m08-10-c.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
 
-caseTest("IT-M08-10-007", async ({ page, notes, step, expected }) => {
-  await loginAdmin(page, M0810_VIEW);
-  const id = notes.get("〔会員ID-M0810-共有C〕");
-  note("身分証画像は、スマートフォン版のフロントの本人確認の申請で撮影して登録し、本人の顔写真の画像情報だけを DB で消した（正本の画像のキーは登録時に振られたものに読み替え）");
-  let e!: M0810IdentificationPage;
-  let 文字 = "";
-  let 画像数 = -1;
-  await step(1, async () => { e = await 編集画面を開く(page, id); });
-  await step(2, async () => { await e.モーダルを開く(); });
-  await step(3, async () => {
-    画像数 = await e.枠の画像(枠の見出し.顔).count();
-    文字 = await e.枠の文字(枠の見出し.顔);
-    note(`本人の顔写真の枠: 画像の数 ${画像数}・文字「${文字}」`);
-  });
-  await expected(async () => {
-    expect.soft(画像数, "本人の顔写真の枠の画像の数").toBe(0);
-    expect.soft(文字, "本人の顔写真の枠の表示（未登録状態）").toBe("登録データなし");
-  });
-});
+// IT-M08-10-007 は spec/m08/m08-10-b.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
 
 caseTest("IT-M08-10-008", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0810_VIEW);
@@ -174,20 +136,7 @@ caseTest("IT-M08-10-008", async ({ page, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M08-10-009", async ({ page, notes, step, expected }) => {
-  await loginAdmin(page, M0810_VIEW);
-  const id = notes.get("〔会員ID-M0810-共有C〕");
-  note("身分証画像は、スマートフォン版のフロントの本人確認の申請で撮影して登録し、本人の顔写真の画像情報だけを DB で消した（正本の画像のキーは登録時に振られたものに読み替え）");
-  let e!: M0810IdentificationPage;
-  await step(1, async () => { e = await 編集画面を開く(page, id); });
-  await step(2, async () => { await e.モーダルを開く(); });
-  await step(3, async () => { await e.枠の中を押す(枠の見出し.顔); });
-  await expected(async () => {
-    await expect(e.オンライン本人確認ポップアップ, "オンライン本人確認モーダル（開いたまま）").toBeVisible();
-    await expect(e.拡大表示, "本人の顔写真の拡大表示が開かない").toBeHidden();
-    expect(await e.拡大表示の画像.getAttribute("src"), "拡大表示の画像の参照先（空のまま）").toBeNull();
-  });
-});
+// IT-M08-10-009 は spec/m08/m08-10-b.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
 
 caseTest("IT-M08-10-011", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0810_VIEW);
