@@ -391,7 +391,35 @@ def rows_screen(idx, smap, errors):
     return out
 
 
+def row_key(r):
+    """行を指す鍵（段・業務フロー・行・番号・内容。改行と空白は落とす）。r は No の無い行"""
+    return (r[0], r[1], r[2], re.sub(r"\s", "", f"{r[3]}｜{r[4]}"))
+
+
+def drop_tests(r, got, rt, used, errors):
+    for sid, how, t in rt.get(row_key(r), []):
+        k = row_key(r) + (sid, how, t)
+        if how == "シナリオごと外す":
+            if sid not in SID.findall(r[6]):
+                continue
+            rest = [x for x in re.split(r"(?=U[A-Z]{2}-\d+)", r[6]) if x and not x.startswith(sid)]
+            r[6] = "".join(rest).strip("・、 ")
+            got = [x for x in got if x.split("/")[0] != sid]
+            used.add(k)
+        elif t in got:
+            got = [x for x in got if x != t]
+            used.add(k)
+            if not any(x.split("/")[0] == sid for x in got):
+                errors.append(f"row_tests.tsv：{r[0]} {r[1]} {r[2]} {r[3]}：{t} を外すと {sid} のテストが無くなる（シナリオごと外すか、通るテストを付ける）")
+    return got
+
+
 def attach_tests(rows, errors):
+    RT, used_rt = defaultdict(list), set()
+    for x in (tsv("row_tests.tsv") if (DEST / "row_tests.tsv").exists() else []):
+        if len(x["理由"]) < 10 or x["操作"] not in ("外す", "シナリオごと外す"):
+            errors.append(f"row_tests.tsv：操作か理由が正しくない {x}")
+        RT[(x["段"], x["業務フロー"], x["行"], x["番号と内容"])].append((x["シナリオ"], x["操作"], x["テスト"]))
     LACK.clear()
     """通すテストの列を埋める（2026-11-26 依頼者「シナリオが業務フローに基づいて抜け漏れなくテストできることがゴール」）。
     工程：その工程を引く通るの道筋のテストのうち、その工程を通すシナリオのもの。パターン：図の流れ（対のシートの流れを含む）の工程のテスト。
@@ -495,6 +523,8 @@ def attach_tests(rows, errors):
             got = pick(pool, r[6])
         else:
             continue
+        # 点検で、手順書（L4）ではその行を通らないと分かったテスト・シナリオを外す（row_tests.tsv。2026-11-30 依頼者「おすすめで」）
+        got = drop_tests(r, got, RT, used_rt, errors)
         r[7] = "・".join(got)
         if not got:
             errors.append(f"{stage} {flow} {r[2]} {r[3]}：通るのに、通すテストが付かない（通すシナリオ {r[6]} のテストが、この行を引く通るの道筋に無い）")
@@ -505,6 +535,10 @@ def attach_tests(rows, errors):
             LACK[id(r)] = f"{stage} {flow} {r[2]} {r[3]}：通すシナリオ {lack} に、この行のテストが付かない（この行を引く通るの道筋に無い）"
         elif not any(runs(tt) for tt in got):
             errors.append(f"{stage} {flow} {r[2]} {r[3]}：付いたテスト {got} が、どれも実施しないテスト（selected.tsv に無い）")
+    for k, v in RT.items():
+        for x in v:
+            if k + x not in used_rt and (x[1] == "シナリオごと外す" or x[2] not in tpm.UNSELECTED):
+                errors.append(f"row_tests.tsv：使われない行 {k[0]} {k[1]} {k[2]} {k[3][:30]} {x}（その行にもう付いていない）")
 
 
 def build(rerun=True, only_screens=False):

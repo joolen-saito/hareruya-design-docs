@@ -16,7 +16,13 @@ build_flow_proof.py・build_route_table.py・build_customer_report.py・パタ�
      （組み合わせ表の行のテストで）
   7. 例外：引用・期待値・例外の条件の3つとも同じ例外（別のシナリオに同じ確かめがある）は、その中の1つ。ほかの例外は全部
      （期待値が同じでも条件が違う例外は別の確かめとして全部残す。例：UEV-03 の定員・期間外・エントリーフラグ）
+  8. 道筋の指定：routes/*.tsv の「前後のテスト」で「／」で分けて指定した組ごと（提出用に出す業務フローだけ。16-3-A の銀行振込と郵便振替など。
+     行×シナリオに1本残すだけでは、その行を通らない1本が残る。2026-11-30 の点検で686行目に見つかった）
+候補にしないもの：網羅マトリクス/流せないテスト.tsv（手順書に「実施不可（流せない）」とはっきり書いたもの。2026-11-30 依頼者「おすすめで」。
+  一部だけ流せないもの・「できなければ実施不可」のものは入れない）。流せないテストにしか当たらない条件は、一覧に出す（足さない）。
+  業務条件の値がそのテストにしか無いものは、外すと値が抜けになるので「記録だけ」として実施の表に残す（結果は実施不可と記録する）
 ほかに必ず残すもの
+  - 網羅マトリクス/必ず残すテスト.tsv（点検で、外すと困ると分かったもの。承認の側が外れて却下の側だけが残った など）
   - 組み合わせ表の無いシナリオ（1本で1件）
   - 手順書（L4）の「マトリクスの行」（代表の行。手順書の手順はこの行で書いてある）
   - 通しシナリオの selected.tsv の行（2026-11-12 依頼者決定。UTH-04/T13・UTH-02/T11 は 2026-11-30 依頼者決定で足した）
@@ -50,6 +56,8 @@ from build_pattern_matrix import strict_index  # noqa: E402
 
 INTER = US / "網羅マトリクス" / "効き合う因子.tsv"
 SUMMARY = US / "網羅マトリクス" / "ケースの絞り込み.tsv"
+UNRUN = US / "網羅マトリクス" / "流せないテスト.tsv"
+PINS = US / "網羅マトリクス" / "必ず残すテスト.tsv"
 TOOSHI = "通しシナリオ/"
 STAGES = ("パターン", "工程", "分かれ道", "条件の文")
 SID = re.compile(r"U[A-Z]{2}-\d+")
@@ -103,7 +111,8 @@ def universe():
         rows, errs = bfp.build(rerun=False)
     if errs:
         sys.exit(f"証明用の対応表の道具が止まる（全部のテストで）：{errs[0]}（ほか {len(errs) - 1} 件）")
-    cand = {x for x in tests if x not in tpm.UNSELECTED} | {s for s in idx if s not in by_sid}   # 通しシナリオの実施しないテストは候補にしない
+    unrun = {r["テストID"].strip() for r in read(UNRUN) if r["扱い"] == "実施しない"}
+    cand = {x for x in tests if x not in tpm.UNSELECTED and x not in unrun} | {s for s in idx if s not in by_sid}   # 通しシナリオの実施しないテストは候補にしない
     is_t = lambda x: tests.get(x, {}).get("matrix", "").startswith(TOOSHI)
     kind = {x: tests[x]["kind"] if x in tests else "1本" for x in cand}
     cons, problems, notes = {}, [], []
@@ -113,7 +122,7 @@ def universe():
         if c:
             cons[key] = (label, c)
         else:
-            notes.append(f"もともと実施するテストが無い：{label}")
+            notes.append(f"実施できるテストが無い（流せないテスト・通しシナリオの実施しないテストだけ）：{label}")
 
     for s in sorted(idx):
         add(("シナリオ", s), f"シナリオ {s} の1件", by_sid.get(s) or [s])
@@ -134,6 +143,14 @@ def universe():
             per[x.split("/")[0]].append(x)
         for s, xs in per.items():
             add(("道筋", rid, s), f"道筋 {rid}（{s}）", xs)
+    flows = {r[2] for r in rows if r[6] == "通る" and r[1] in STAGES}
+    for rt in brt.load_routes():
+        if rt["判定"] != "通る" or rt["業務フロー"] not in flows:
+            continue
+        for ent in [e.strip() for e in (rt.get("前後のテスト") or "").split("／") if e.strip()]:
+            for s, ts in brt.side_tests(ent, idx, rt["道筋"], []).items():
+                if not str(idx[s][0]).startswith(TOOSHI):
+                    add(("道筋の指定", rt["道筋"], ent), f"道筋 {rt['道筋']} の指定「{ent[:40]}」", ts)
     for biz in BIZ:
         fac, marks, why, _ = tpm.build_marks(biz, sidx, tests, by_sid, mdirs)
         inv, inv_s = defaultdict(set), defaultdict(set)
@@ -211,6 +228,11 @@ def must_set(u, tsel):
             must[x] = "組み合わせ表の無いシナリオ（1本で1件）"
         elif k == "例外" and not u["tests"][x]["matrix"].startswith(TOOSHI) and x not in u["dup_of"]:
             must[x] = "例外（ほかのシナリオに同じ確かめが無い）"
+    for r in read(PINS):
+        x = r["テストID"].strip()
+        if x not in u["cand"]:
+            sys.exit(f"必ず残すテスト.tsv の {x} が無い")
+        must[x] = "必ず残すテスト：" + r["理由"]
     for x, why in tsel.items():
         if x in u["cand"]:
             must[x] = "通しシナリオの実施するテスト（依頼者決定。日付の無いものは 2026-11-12）" + (f"：{why}" if why else "")
@@ -333,6 +355,19 @@ def note_lines():
         ids = [r["テストID"].strip() for r in read(f)] if f.exists() else []
         want[l4[sid]] = (f"{NOTE}このシナリオで実施するのは `{Path(rel).name}/selected.tsv` の{len(ids)}本（{'・'.join(ids)}）。"
                          "組み合わせ表のほかの行と、載っていない例外は実施しない。") if ids else None
+    # UXB-01〜15 の手順書は UXB-16 の組み合わせ表の行を載せている。実施する行だけを流す
+    tests, by_sid, _ = tpm.load_tests()
+    for sid, p in l4.items():
+        if not sid.startswith("UXB-") or sid in by_sid:
+            continue
+        ids = list(dict.fromkeys(m.group(1) for ln in p.read_text(encoding="utf-8").split("\n")
+                                 if (m := re.match(r"\|\s*([TE]\d+)\s*\|", ln)) and f"UXB-16/{m.group(1)}" in tests))
+        run = [i for i in ids if f"UXB-16/{i}" not in tpm.UNSELECTED]
+        if len(run) < len(ids):
+            want[p] = (f"{NOTE}この手順書に載る UXB-16 の組み合わせ表の行のうち、実施するのは `matrix_UXB-16/selected.tsv` に載る{len(run)}本"
+                       f"（{'・'.join(run)}）。ほかの行は実施しない。")
+        elif ids:
+            want[p] = None
     return want
 
 
@@ -359,6 +394,11 @@ def cmd_check():
     tpm.FULL_SET = False
     tpm.load_tests()
     sel = {x for x in u["cand"] if x not in tpm.UNSELECTED}
+    for x in sorted({r["テストID"].strip() for r in read(UNRUN) if r["扱い"] == "実施しない"} & set(u["tests"])):
+        if x not in tpm.UNSELECTED:
+            errors.append(f"流せないテストを実施することになっている：{x}")
+    for x in u["notes"]:
+        print("注意", x)
     for n, (label, c) in u["cons"].items():
         if not (c & sel):
             errors.append(f"実施するテストが無い：{label}")
