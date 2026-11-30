@@ -53,12 +53,23 @@ DECIDER = {
     "依頼者の決定で外した値": "依頼者（{date}の決定）・2026-11-24「外したままで良い」",
     "見出し（作業ではない）": "照合の決まり（見出しの行はパターンの段で照合する）",
     "分かれ道でない（説明・注記）": "こちらの判定（codex 3巡で確かめた 2026-11-20）",
-    "元にしないシート（(tobe) の組）": "依頼者 2026-11-26「(tobe) があるシートを優先」（店頭買取・在庫管理は3行目の注記に合わせる）",
+    "元にしないシート（(tobe) の組）": "依頼者 2026-11-26「(tobe) があるシートを優先」・2026-11-30「いずれかのみ」（tobe_sheets.py）",
+    "設計書に記載が無い": "依頼者 2026-11-30「設計書に記載がない場合は対象外にして」",
 }
+# 人の判定（judgements.tsv・branch_map.tsv の理由、step_scope.tsv の理由）に「【区分：〇〇】」と書くと、その区分にする（2026-11-30）。
+# 値や工程の扱いから決まる区分より先に見る
+TAG = re.compile(r"【区分：([^】]+)】")
+
+
+def tagged(text):
+    m = TAG.search(text or "")
+    return m.group(1) if m and m.group(1) in DECIDER else None
+
 OTHER_SHEET = "元にしないシート"  # 03 の理由（step_scope.tsv）がこれで始まる範囲外の工程は、(tobe) の組で元にしないシートの工程
 # 画面マトリクスだけの区分（決めた人は screen_map.tsv の行に書く）。2026-11-24 依頼者「良い」で抜け55件の扱いを決めたときに3つ足した
 SCREEN_CATS = set(DECIDER) | {"廃止と決まった画面", "その移動では使えない画面", "業務フローに流れが無い業務", "画面マトリクスの書き誤り"}
 DROPPED = Counter()  # (業務フロー, 段) → 載せない行の数（(tobe) の組の元にしないシート）
+LACK = {}  # 行 → 通すシナリオにこの行のテストが付かないときの止まる理由（元にするシートの行だけ止める）
 PAT_FLOW = {}  # (業務フロー, パターンの番号, パターン名) → 02 の「図の流れ」（パターンの行に通すテストを付けるのに使う）
 
 
@@ -126,6 +137,8 @@ def val_text(vals, ftext):
 # ---- 対象外の区分
 def cat_cond(r, step_why=""):
     m, how = r["メモ"], r["工程の扱い"]
+    if tagged(m):
+        return tagged(m)
     if how == "見出し":
         return "見出し（作業ではない）"
     if how == "範囲外":
@@ -146,6 +159,8 @@ def cat_cond(r, step_why=""):
 
 
 def cat_step(r):
+    if tagged(r.get("理由")) or tagged(r.get("メモ")):
+        return tagged(r.get("理由")) or tagged(r.get("メモ"))
     if r["扱い"] == "範囲外" and (r.get("理由") or "").startswith(OTHER_SHEET):
         return "元にしないシート（(tobe) の組）"
     return {"見出し": "見出し（作業ではない）", "システムの外": "システムを触らない", "範囲外": "刷新後に使わない運用",
@@ -154,6 +169,8 @@ def cat_step(r):
 
 def cat_branch(r):
     m = r["メモ"]
+    if tagged(m):
+        return tagged(m)
     if "フェーズ2" in m:
         return "フェーズ2見送り"
     if "asis" in m:
@@ -257,8 +274,14 @@ def rows_pattern(errors):
     for r in tsv("02_パターン.tsv"):
         PAT_FLOW[(r["業務フロー"], r["番号"], r["パターン"])] = r["図の流れ"]
         cat = cat_pattern(r) if r["判定"] == "対象外" else None
+        # 通すシナリオは、シナリオ一覧のパターンの表で名乗り、工程の対応表でその流れの工程も通るもの（判定と同じ決め方）。
+        # 流れの工程を1つ通るだけで表に名前の無いシナリオは載せない（2026-11-30 依頼者「直して良い」。G列の確かめで言い過ぎと分かった）。
+        # パターン一覧に無い図の流れ（表が無い）は、流れの工程を通るシナリオを載せる。
         # 図に工程が描かれていないパターン（通販 tobe 17 の13）は、表のシナリオと人の判定で通す
-        scen = r["流れの工程を通るシナリオ"] or (r["表のシナリオ"] if r["判定"] == "通る" and "人の判定" in r["メモ"] else "")
+        if r["番号"] == "（一覧に無い）":
+            scen = r["流れの工程を通るシナリオ"]
+        else:
+            scen = r["工程も通るシナリオ"] or (r["表のシナリオ"] if r["判定"] == "通る" and "人の判定" in r["メモ"] else "")
         out.append(["パターン", r["業務フロー"], "", r["番号"], f"{r['パターン']}（図の流れ：{r['図の流れ'] or '図に工程が無い'}）", r["判定"],
                     scen, "",
                     f"パターンの表（各業務の scenario_list.md「業務フローパターンの網羅」）のシナリオ：{r['表のシナリオ']}。{r['メモ']}" if r["判定"] == "通る" else "",
@@ -306,7 +329,10 @@ def rows_cond(vt, ftext, errors):
             memo += "／" + memo_of.get((m.group(1) or r["業務フロー"][:2], m.group(2)), "")
         vals = parse_vals(r["引用する業務条件の値"])
         scen = r["流れの中で値を通るシナリオ"]
-        why = f"業務条件の値 {val_text(vals, ftext)} が、この文のある流れを通るシナリオで〇（〇表）" if vals and scen else r["メモ"]
+        vtxt = val_text(vals, ftext)
+        # 値が全部対象外で、人の判定で通した文は値の文が空になる。そのときは人の判定の理由を根拠にする（2026-11-30：空の根拠の文が
+        # 9-3 カテゴリ変更の確かめ方に当たり、ほかの行にも同じ文が出ていた）
+        why = f"業務条件の値 {vtxt} が、この文のある流れを通るシナリオで〇（〇表）" if vals and scen and vtxt.strip() else r["メモ"]
         out.append(["条件の文", r["業務フロー"], r["R"], f"工程 {r['工程']}", r["文"], r["判定"], scen, "・".join(tests_for(vals, scen, vt)),
                     why if r["判定"] == "通る" else "", cat or "", r["メモ"] if r["判定"] == "対象外" else "",
                     decider_for(cat, memo, errors, f"条件の文 {r['業務フロー']} {r['R']}") if cat else ""])
@@ -366,6 +392,7 @@ def rows_screen(idx, smap, errors):
 
 
 def attach_tests(rows, errors):
+    LACK.clear()
     """通すテストの列を埋める（2026-11-26 依頼者「シナリオが業務フローに基づいて抜け漏れなくテストできることがゴール」）。
     工程：その工程を引く通るの道筋のテストのうち、その工程を通すシナリオのもの。パターン：図の流れ（対のシートの流れを含む）の工程のテスト。
     分かれ道・条件の文：業務条件の値のテスト（無ければ、その行を含む工程のテスト）。画面マトリクス：その業務の流れの工程のテストのうち、その〇のシナリオのもの。
@@ -414,6 +441,9 @@ def attach_tests(rows, errors):
     jtests = {}
     for j in tsv("judgements.tsv"):
         ids = re.findall(r"U[A-Z]{2}-\d+/[A-Z]+\d+", j.get("シナリオID", ""))
+        # 組み合わせ表の無いシナリオは、シナリオIDそのものがテスト（2026-11-30：通販 11-1 R454 を UTS-06 で通す）
+        ids += [x for x in re.split(r"[・、\s]+", j.get("シナリオID", "")) if re.fullmatch(r"U[A-Z]{2}-\d+", x)
+                and j["判定"] == "通る" and not any(US.glob(f"*/matrix_{x}")) and not any(US.glob(f"通しシナリオ/*/matrix_{x}"))]
         if ids and j["段"] == "条件の文":
             jtests[(j["業務フロー"], j["行"])] = sorted(ids)
     for r in rows:
@@ -429,12 +459,17 @@ def attach_tests(rows, errors):
             target = pair.group(1) if pair else flow
             pool = set()
             if m:
-                name = re.sub(r"[\s　]+", "", re.split(r"（", fl[len(m.group(0)):])[0])
-                secs = [(h, e, n) for h, s, n, e in vf.sections_of(target[:2]) if s == m.group(1)]
-                if len(secs) > 1:
-                    secs = [c for c in secs if re.sub(r"[\s　]+", "", c[2]).startswith(name) or name.startswith(re.sub(r"[\s　]+", "", c[2]))] or secs
-                for h, e, _ in secs:
-                    pool |= section_tests(target, h, e)
+                # 枝番の流れ（在庫管理 1 → 図の 1-①〜1-⑧）は、枝番の区間を全部見る（2026-11-30 まで 1-① の区間だけを見ていた）
+                for part in [p.strip() for p in re.sub(r"（枝番の流れ）$", "", fl).split("／") if p.strip()]:
+                    pm = re.match(r"(\S+)\s", part)
+                    if not pm:
+                        continue
+                    name = re.sub(r"[\s　]+", "", re.split(r"（", part[len(pm.group(0)):])[0])
+                    secs = [(h, e, n) for h, s, n, e in vf.sections_of(target[:2]) if s == pm.group(1)]
+                    if len(secs) > 1:
+                        secs = [c for c in secs if re.sub(r"[\s　]+", "", c[2]).startswith(name) or name.startswith(re.sub(r"[\s　]+", "", c[2]))] or secs
+                    for h, e, _ in secs:
+                        pool |= section_tests(target, h, e)
             else:  # 図に工程が無いパターン（通販 tobe 17 の13）：表のシナリオのテスト
                 pool = set().union(set(), *[scen_t[s] for s in SID.findall(r[6])])
             got = pick(pool, r[6])
@@ -446,6 +481,11 @@ def attach_tests(rows, errors):
             # 値のテストのうち、この工程を通る道筋のテストに絞る（同じ値を別の業務の流れで通すテストを付けない。
             # 2026-11-27 提出用の資料の codex R3：別部署からの発送依頼の分かれ道に、支店→本店の移動のテストが付いていた）。重なりが無ければそのまま
             narrowed = [x for x in vals_t if x in here]
+            # この工程を引く道筋に載るシナリオなのに、絞ると値のテストが1つも残らない（通しシナリオが同じ値を別の組み合わせで通すなど）ときは、
+            # そのシナリオの値のテストを残す（2026-11-30 業務パターンとシナリオの対応表と揃える。道筋に載らないシナリオは止まる条件で見る）
+            if narrowed:
+                on_here = {tt.split("/")[0] for tt in here} - {x.split("/")[0] for x in narrowed}
+                narrowed += [x for x in vals_t if x.split("/")[0] in on_here]
             got = narrowed or vals_t or pick(here, r[6])
         elif stage == "画面マトリクス":
             pool = set()
@@ -460,6 +500,11 @@ def attach_tests(rows, errors):
         r[7] = "・".join(got)
         if not got:
             errors.append(f"{stage} {flow} {r[2]} {r[3]}：通るのに、通すテストが付かない（通すシナリオ {r[6]} のテストが、この行を引く通るの道筋に無い）")
+        # 通すシナリオのどれにも、この行のテストが付くこと。付かないシナリオは業務パターンとシナリオの対応表（道筋）に無い
+        # （2026-11-30 依頼者「提出用の…シナリオIDと業務パターンとシナリオの対応表.xlsxが対応できれば」。31組が道筋に無かった）
+        lack = sorted(set(SID.findall(r[6])) - {tt.split("/")[0] for tt in got})
+        if got and lack and stage != "画面マトリクス":   # 元にしないシートの行は外したあとに見ない（build の (tobe) の組のところ）
+            LACK[id(r)] = f"{stage} {flow} {r[2]} {r[3]}：通すシナリオ {lack} に、この行のテストが付かない（この行を引く通るの道筋に無い）"
         elif not any(runs(tt) for tt in got):
             errors.append(f"{stage} {flow} {r[2]} {r[3]}：付いたテスト {got} が、どれも通しシナリオの実施しない行（selected.tsv に無い）")
 
@@ -505,6 +550,7 @@ def build(rerun=True, only_screens=False):
             kept.append(r)
         else:
             DROPPED[(r[1], r[0])] += 1
+    errors += [LACK[id(r)] for r in kept if id(r) in LACK]
     return [[i + 1] + r for i, r in enumerate(kept)], errors
 
 

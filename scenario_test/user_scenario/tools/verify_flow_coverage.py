@@ -13,6 +13,8 @@
                  branch_map.tsv（人）の対応があり、その値・工程を通るシナリオがあるか
 
 判定：通る／対象外（扱いと理由がある）／要確認（機械では決められない。人が見る）／抜け
+除く組：業務フローとの照合/exclude_pairs.tsv の（分かれ道・条件の文, シナリオ）は、値の〇があっても通すシナリオから外す
+  （2026-11-30 依頼者「直して良い」。G列の確かめで、値は持つがその行き先・その場合をたどらないと分かった組）。使われない行があると止まる
 出力：業務フローとの照合/01〜04_*.tsv と 照合結果.md
 
 使い方
@@ -248,6 +250,17 @@ def main():
         for r in read(bm_path):
             bmap[(r["業務フロー"], r["判断の行"], xnorm(r["行き先"]), r.get("行き先のレーン", ""))] = r
 
+    excl = defaultdict(set)  # (段, 業務フロー, 行, 行き先) → 外すシナリオ
+    if (DEST / "exclude_pairs.tsv").exists():
+        for r in read(DEST / "exclude_pairs.tsv"):
+            excl[(r["段"], r["業務フロー"], r["行"], xnorm(r["行き先"]))].add(r["シナリオID"].strip())
+    used_ex = set()
+
+    def excluded_out(key, sids):
+        ex = excl.get(key, set()) & set(sids)
+        used_ex.update((key, x) for x in ex)
+        return [x for x in sids if x not in ex]
+
     r0, r1, r2, r3 = [], [], [], []
     for no in F.FLOW_MD:
         fl = F.read_flow(no)
@@ -447,6 +460,7 @@ def main():
                         vals.append((man["業務"], v, f["扱い"] if f else "（factors に無い）"))
                 vals = sorted(set(vals))
                 sids, inflow = judge_values(vals, walkers)
+                inflow = excluded_out(("分かれ道", name, f"R{d['row']}", xnorm(tkey)), inflow)
                 if man and man.get("判定") in ("対象外", "判断待ち"):
                     verdict, note = man["判定"], man.get("理由", "")
                 elif man and man.get("判定") == "通る" and not man.get("値ID"):
@@ -484,6 +498,7 @@ def main():
                 f = next((f for f in facs if f["業務"] == man["業務"] and f["値ID"] == v), None)
                 vals.append((man["業務"], v, f["扱い"] if f else "（factors に無い）"))
             sids, inflow = judge_values(vals, walkers)
+            inflow = excluded_out(("分かれ道", name, man["判断の行"], xnorm(man["行き先"])), inflow)
             if not d:
                 verdict, note = "要確認", "branch_map の判断の行に判断の図形が無い"
             elif man.get("判定") == "対象外":
@@ -568,6 +583,10 @@ def main():
                     verdict, note = jm["判定"], f"{note}／人の判定：{jm['理由']}"
                     if jm.get("シナリオID"):
                         inflow = sorted(set(inflow) | set(SID.findall(jm["シナリオID"])))
+            kept = excluded_out(("条件の文", name, f"R{row}", ""), inflow)
+            if kept != inflow and verdict == "通る" and not kept:
+                verdict, note = "抜け", f"{note}／除く組の表で通すシナリオが全部外れた"
+            inflow = kept
             r4.append([name, f"R{row}", f"R{st_r}" if st_r else "", how, text[:160], "・".join(f"{b}/{v}:{h}" for b, v, h in hits),
                        "・".join(inflow), verdict, note])
 
@@ -595,7 +614,10 @@ def main():
     }
     for k, v in summary.items():
         print(f"{k}: {v}")
-    sys.exit(1 if any(v.get("抜け") for v in summary.values()) or summary["書き起こし"].get("不一致") else 0)
+    unused = sorted((k, x) for k, xs in excl.items() for x in xs if (k, x) not in used_ex)
+    for k, x in unused:
+        print(f"除く組の表の使われない行：{k} {x}（その行き先・文にそのシナリオが無い）")
+    sys.exit(1 if any(v.get("抜け") for v in summary.values()) or summary["書き起こし"].get("不一致") or unused else 0)
 
 
 if __name__ == "__main__":
