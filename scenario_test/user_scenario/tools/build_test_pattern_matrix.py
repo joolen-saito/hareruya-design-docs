@@ -60,6 +60,8 @@ def matrix_dirs():
 
 
 UNSELECTED = set()  # selected.tsv で実施しないとしたテスト
+# True のときは通しシナリオの selected.tsv（2026-11-12 依頼者決定）だけを効かせる（select_tests.py が選び直すとき。2026-11-30 案M）
+FULL_SET = False
 
 
 def load_tests():
@@ -67,6 +69,7 @@ def load_tests():
     tests = {}
     by_sid = defaultdict(list)
     mdirs = matrix_dirs()
+    UNSELECTED.clear()
     for rel, sid in mdirs.items():
         d = US / rel
         rows = list(csv.DictReader((d / "matrix.tsv").open(encoding="utf-8"), delimiter="\t"))
@@ -88,9 +91,10 @@ def load_tests():
                               text="\t".join(e.values()) if e else m.group(0), base=btid)
             by_sid[sid].append(tid)
         # 実施するテストを絞った組み合わせ表（selected.tsv の「テストID」列。T01・E3 など）。
-        # 載っていないテストは「実施しない」（行の水準は例外の引き継ぎにだけ使う）
+        # 載っていないテストは「実施しない」（行の水準は例外の引き継ぎにだけ使う）。
+        # 通しシナリオは 2026-11-12 依頼者決定、ほかの組み合わせ表は 2026-11-30 依頼者「案Mで進めて」（select_tests.py が作る）
         sel = d / "selected.tsv"
-        if sel.exists():
+        if sel.exists() and (not FULL_SET or rel.startswith("通しシナリオ/")):
             keep = {r["テストID"].strip() for r in read(sel)}
             for tid in by_sid[sid]:
                 if tests[tid]["matrix"] == rel and tid.split("/")[1] not in keep:

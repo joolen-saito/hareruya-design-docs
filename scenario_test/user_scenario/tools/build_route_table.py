@@ -67,6 +67,7 @@ import tobe_sheets as tobe  # noqa: E402
 import verify_flow_coverage as vf  # noqa: E402
 from build_coverage_matrix import US, scenario_index  # noqa: E402
 from build_flow_proof import value_tests  # noqa: E402
+import build_test_pattern_matrix as tpm  # noqa: E402  value_tests() が UNSELECTED（実施しないテスト）を埋める
 
 DEST = US / "業務フローとの照合"
 SID = re.compile(r"U[A-Z]{2}-\d+")
@@ -626,6 +627,8 @@ def build(only=None):
             for s in [x for gset in groups for x in sorted(gset)] + sorted(extras):
                 # 前後のテストでこのシナリオを名指ししたときは、名指ししたテストだけ（分かれ目の値では区別できないテストを外せる）
                 ts = sorted(set(r["side"][s])) if s in r["side"] else sorted({t for t in r["tests"] if t.split("/")[0] == s})
+                # 実施しないテスト（selected.tsv に無い）は道筋に付けない（2026-11-30 案M）。通しシナリオは 11/12 の決定のまま触らず、今までどおり載せる
+                ts = [t for t in ts if t not in tpm.UNSELECTED or str(idx[s][0]).startswith("通しシナリオ/")]
                 if not ts:
                     errors.append(f"{r['rid']}：通すシナリオ {s} のテストが無い（分かれ目の値にも、前後のテストにも当たらない）")
                     continue

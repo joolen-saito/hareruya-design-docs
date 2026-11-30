@@ -424,15 +424,13 @@ def attach_tests(rows, errors):
     def pick(tests, scen):
         ss = set(SID.findall(scen))
         return sorted(tt for tt in tests if tt.split("/")[0] in ss)
-    # 通しシナリオは、組み合わせ表の行のうち selected.tsv（実施するテスト。2026-11-12 依頼者決定）だけを流す
-    selected = {}
-    for f in US.glob("通しシナリオ/*/matrix_*/selected.tsv"):
-        with open(f, encoding="utf-8") as fh:
-            selected[f.parent.name[len("matrix_"):]] = {x["テストID"] for x in csv.DictReader(fh, delimiter="\t")}
+    # 組み合わせ表の行・例外のうち selected.tsv（実施するテスト）に載るものだけを流す
+    # （通しシナリオは 2026-11-12 依頼者決定、ほかは 2026-11-30 依頼者「案Mで進めて」。build_test_pattern_matrix.UNSELECTED）
+    import build_test_pattern_matrix as tpm
+    tpm.load_tests()
 
     def runs(tt):
-        s, _, tid = tt.partition("/")
-        return s not in selected or not tid or tid in selected[s]
+        return tt not in tpm.UNSELECTED
 
     def section_tests(f, h, e):
         return set().union(set(), *[step_t[(f, k)] for k in keys.get(f, []) if h <= k < e])
@@ -506,7 +504,7 @@ def attach_tests(rows, errors):
         if got and lack and stage != "画面マトリクス":   # 元にしないシートの行は外したあとに見ない（build の (tobe) の組のところ）
             LACK[id(r)] = f"{stage} {flow} {r[2]} {r[3]}：通すシナリオ {lack} に、この行のテストが付かない（この行を引く通るの道筋に無い）"
         elif not any(runs(tt) for tt in got):
-            errors.append(f"{stage} {flow} {r[2]} {r[3]}：付いたテスト {got} が、どれも通しシナリオの実施しない行（selected.tsv に無い）")
+            errors.append(f"{stage} {flow} {r[2]} {r[3]}：付いたテスト {got} が、どれも実施しないテスト（selected.tsv に無い）")
 
 
 def build(rerun=True, only_screens=False):
@@ -586,7 +584,7 @@ def cmd_xlsx(path, rows, errors, draft=False):
         ["対象外", "業務フローにあってシナリオで通していないもの。区分ごとに依頼者が決めた（2026-11-24）。理由は「対象外の理由」の列"],
         ["通すテスト", "その要素を確かめるテスト。組み合わせ表の行（<シナリオID>/T01）と例外（/E1・/EX1）。IDだけは組み合わせ表の無いシナリオ。"
          "分かれ道・条件の文は業務条件の値のテスト（〇表 網羅マトリクス/パターン×テスト.xlsx と同じ）、工程・パターン・画面マトリクスは、その要素を引く道筋（業務パターンとシナリオの対応表）のテストのうち、通すシナリオのもの（2026-11-26）。"
-         "「通る」の行には必ず1つ以上付き、通しシナリオは実施するテスト（selected.tsv）が1つ以上入る。外れると作る道具が止まる"],
+         "「通る」の行には必ず1つ以上付き、組み合わせ表は実施するテスト（selected.tsv）が1つ以上入る。外れると作る道具が止まる"],
         ["根拠のファイル", "scenario_test/user_scenario/業務フローとの照合/（照合結果.md・01〜05_*.tsv・branch_map.tsv・judgements.tsv・business_list_map.tsv・screen_rows.tsv・screen_map.tsv）、網羅マトリクス/<業務>/"],
         ["(tobe) のあるシート（2026-11-26）",
          "(tobe) のあるシートは (tobe) を優先し、(tobe) が無ければ付いていないシートを元にする。ただし、(tobe) の無い方のシートの3行目に、そちらが新しいと注記のある2組"
