@@ -15,6 +15,7 @@ import { expect, caseTest } from "../../lib/case";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { loginAdmin } from "../../lib/session";
 import { MoveTransferList, 店A } from "../../pages/admin/m04_09_move";
+import "../../seeds/m04-10";
 import "../../seeds/m04-10-b";
 import { コード } from "../../seeds/m04-10-b";
 import { M0409_OP } from "../../seeds/m04-09";
