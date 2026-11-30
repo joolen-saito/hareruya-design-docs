@@ -87,6 +87,12 @@ async function build(ctx: SeedCtx, items: 商品[], master: マスタ): Promise<
       for (const t of master.カードタイプ) if (await ensureMaster(page, "カードタイプ", t.日, t.英, `${seedId}: カードタイプ`, t.コード)) issue(`カードタイプ「${t.日}」を登録した（並び順は画面が既存の最大＋1を入れた）`);
     });
   }
+  // シード表が「名称=〔色ID-…〕」「名称=〔カードタイプID-…〕」と控えると定める番号を、DB で名称から引いて控える
+  for (const m of (getSeed(seedId)["状態・属性"] + getSeed(seedId).投入方法).matchAll(/([^、。（）=]+)=(〔(色|カードタイプ)ID-[^〕]+〕)/g)) {
+    const [, 名称, 呼び名, 種類] = m;
+    if (![...master.色順, ...master.カードタイプ.map((t) => t.日)].includes(名称)) throw new Error(`${seedId}: シード表の ${呼び名} の名称「${名称}」が、作るマスタに無い`);
+    notes.set(呼び名, dbc.マスタのID(種類 as "色" | "カードタイプ", 名称));
+  }
   // 1. グッズ商品CSV登録（商品ごとにカテゴリが違うので1件ずつ）
   const カテゴリID = new Map<string, string>();
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
@@ -94,6 +100,14 @@ async function build(ctx: SeedCtx, items: 商品[], master: マスタ): Promise<
     const 英語ID = items.some((p) => p.言語 === "英語") ? (await readLanguageIds(page)).英語 : "";
     for (const p of items) {
       if (p.カテゴリ && !カテゴリID.has(p.カテゴリ)) カテゴリID.set(p.カテゴリ, await 最上位カテゴリを用意する(page, p.カテゴリ, seedId, issue));
+    }
+    // シード表が「「名称」の行のID欄に表示された値を控える（〔カテゴリID-…〕）」と定める番号を控える
+    for (const [名称, id] of カテゴリID) {
+      const t = getSeed(seedId)["状態・属性"] + getSeed(seedId).投入方法;
+      const k = t.indexOf(`「${名称}」の行のID欄に表示された値を控える（〔カテゴリID-`);
+      if (k < 0) continue;
+      const 呼び名 = t.slice(k).match(/〔カテゴリID-[^〕]+〕/)![0];
+      notes.set(呼び名, id);
     }
     for (const p of items) {
       const price = String(p.基準価格);
