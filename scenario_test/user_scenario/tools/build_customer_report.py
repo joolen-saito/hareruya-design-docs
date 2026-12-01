@@ -21,6 +21,10 @@
 「外部連携の対応表」のシートを足す（連携の内容1つずつと、通すシナリオ。作り方と止まる条件は external_links.py）。外部連携の対応表に出る
 シナリオは「対応表に結び付かないシナリオ」に出さない。
 
+2026-12-01 依頼者「１よい」（シナリオ一覧を一連の業務の単位に組み直す）：「シナリオ一覧」は業務シナリオ（build_business_scenarios.py）にし、対応表・
+外部連携の対応表の「通すシナリオ」は、テスト → 業務シナリオで機械的に結び直す（relink_business.py）。今までのシナリオは「手順」と呼び、
+「シナリオの手順」のシートに、どのシナリオで使うかを出す。
+
 中身は証明用の対応表（build_flow_proof.py）と同じ行を、お客様向けの言葉に直したもの。手で作らず、同じ元データから作る。
   - 業務フローは R番号でなくシート・＃・作業概要で指す（R番号は ＃ に読み替える）
   - 対象外の理由：区分ごとの決まった説明（システムを操作しない作業・見出しの行）か、提出用/お客様向けの文.tsv の書き直し
@@ -48,6 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_flow_proof as bfp  # noqa: E402
 import external_links as xl  # noqa: E402
 import flow_from_xlsx as fx  # noqa: E402
+import relink_business as rb  # noqa: E402
 from build_coverage_matrix import US, scenario_index  # noqa: E402
 
 SID = re.compile(r"U[A-Z]{2}-\d{2}")
@@ -64,6 +69,7 @@ TESTED_CHECK = "業務フローと違う手順で確かめるもの"  # テス�
 EXT_SHEET = "外部連携の対応表"
 EXT_HEAD = ["連携先", "連携の内容", "元にした資料", "判定", "通すシナリオ", "対象外の理由"]
 EXT_ROWS = []  # build() が入れる
+LINK = []  # build() が入れる（業務シナリオへの結び直し）
 CONFIRM_NOTE = {}  # テストする行のご確認：行の先頭5列 → お客様向けの説明
 CONFIRM_Q = {}  # ご確認の行：行の先頭5列 → ご確認いただきたいこと（問い）
 # 対象外の区分 → お客様向けの区分名と、区分の説明（説明は、決まった理由を使う区分の対象外の理由に出す。説明のシートにも出す）
@@ -458,6 +464,24 @@ def build():
             hit = internal_words(r[i])
             if hit:
                 errors.append(f"外部連携の対応表「{r[1][:30]}」：「{h}」に社内向けの言葉 {hit}")
+    link = rb.Relink(titles)
+    LINK[:] = [link]
+    errors += [f"業務シナリオ：{e}" for e in link.errors]
+    for _, row, _ in out:
+        if row[5] != "テストする":
+            continue
+        row[6], lost = link.of_tests(row[7].split("・"))
+        errors += [f"{row[2]} {row[1]} {row[3]}：テスト {t} が業務シナリオにも入れないものにも無い" for t in lost]
+    for r in EXT_ROWS:
+        if r[3] == "テストする":
+            r[4] = link.of_scenarios(SID.findall(r[4] or ""))
+            if not r[4]:
+                errors.append(f"外部連携の対応表「{r[1][:30]}」が業務シナリオに結び付かない")
+    for r in link.list_rows():
+        for v in r[2:]:
+            hit = internal_words(v or "")
+            if hit:
+                errors.append(f"シナリオ一覧 {r[1]}：社内向けの言葉 {hit}（{(v or '')[:60]}）")
     return [x[1] for x in out], scen_rows, errors
 
 
@@ -480,7 +504,7 @@ def report(rows, scen_rows, errors):
     c = Counter((r[2], r[5]) for r in rows)
     for s in SHOWN:
         print(f"{s}: テストする{c[(s, 'テストする')]}・対象外{c[(s, '対象外')]}")
-    print(f"行 {len(rows)}・ご確認 {sum(1 for r in rows if r[11])}・シナリオ {len(scen_rows)}（業務フローに結び付かない {sum(1 for r in scen_rows if not r[3])}）・外部連携 {len(EXT_ROWS)}行")
+    print(f"行 {len(rows)}・ご確認 {sum(1 for r in rows if r[11])}・シナリオ {len(LINK[0].rows)}・手順 {len(scen_rows)}（業務フローに結び付かない {sum(1 for r in scen_rows if not r[3])}）・外部連携 {len(EXT_ROWS)}行")
     for e in errors[:60]:
         print("NG", e)
     print("OK" if not errors else f"NG {len(errors)}件")
@@ -515,8 +539,10 @@ def cmd_xlsx(path, rows, scen_rows):
     tested = sum(1 for r in rows if r[5] == "テストする")
     excluded = total - tested
     checks = sum(1 for r in rows if r[11])
-    ext_ids = {s for r in EXT_ROWS for s in SID.findall(r[4] or "")}
-    no_flow = [r for r in scen_rows if not r[3] and r[0] not in ext_ids]
+    link = LINK[0]
+    no_flow = link.unlinked({r[0]: r[5] for r in scen_rows})
+    procs = link.proc_rows(scen_rows)
+    outs = sum(1 for r in procs if r[2] == rb.OUT)
     ws = wb.active
     ws.title = "説明"
     lines = [
@@ -538,9 +564,11 @@ def cmd_xlsx(path, rows, scen_rows):
          "・通販受注管理：(tobe) の無い方（3行目の注記「※すでにあるtobeで問題ないので変更なし」。(tobe) の方はパターンが2つだけです）\n"
          "「商品登録・編集 (tobe)」の図の asis（現状）の区間にある 4-6 部門更新は、現状の業務で使う部門更新CSV登録を確かめるため、テストしています。"],
         ["結果", f"要素 {total} 件のうち、テストする {tested} 件・対象外 {excluded} 件・抜け 0 件です。"],
-        ["シナリオとテスト", "シナリオは、業務の始まりから終わりまでを、利用者の操作でたどるものです。テストは、シナリオの中の条件の組み合わせ1通り（T01 など）と、"
-         "例外の確かめ（E1 など）です。"
-         "組み合わせ表の無いシナリオは、テストの欄にシナリオIDだけを載せています（シナリオの手順と、そのシナリオの条件違い・例外の確かめを含みます）。"],
+        ["シナリオ", f"シナリオ（{len(link.rows)} 本）は、一連の業務の単位です。1本が、業務の始まり（登録・注文・申込など）から、途中の作業、外部との連携を経て、"
+         "結果をお客様か次の担当が確かめるところまでを通ります。"],
+        ["手順とテスト", f"シナリオは、1つ以上の手順（{len(procs)} 本。UPM-01 など）でできています。テストは、手順の中の条件の組み合わせ1通り（UPM-01/T01 など）と、例外の確かめ（UPM-01/E1 など）です。"
+         "組み合わせ表の無い手順は、テストの欄に手順のIDだけを載せています（手順と、条件違い・例外の確かめを含みます）。手順とシナリオの対応は「シナリオの手順」のシートにあります。"
+         + (f"手順のうち {outs} 本は、障害のあとの回復・同時に動く処理の競り合い・1つの画面だけの確かめなどで、業務の流れに入りません（「{rb.OUT}」）。" if outs else "")],
         [CHECK_SHEET, f"弊社の判断で扱いを決めた {len(confirm_items(rows))} 件（業務フローの要素 {checks} 行）を「{CHECK_SHEET}」のシートに載せました。"
          "1行が1つの論点です。「弊社の扱い」に、シナリオテストで確かめないことか、業務フローと違う手順で確かめることと、その理由を書いています。"
          "「ご確認いただきたいこと」に、お答えいただきたいことを書いています。弊社の扱いのままでよい行は、お知らせいただかなくて結構です。"
@@ -550,7 +578,7 @@ def cmd_xlsx(path, rows, scen_rows):
          "業務フローに出てこない連携は、基本設計仕様書から取り出しています。"
          "連携先のシステム・機器の側の画面の見え方は、原則として合否に入れず、ECサイト・管理画面が送る・受ける値と、その結果で合否を付けます"
          "（アクセス解析は、GA4 へ値を渡すところまで）。"],
-        ["対応表に結び付かないシナリオ", f"シナリオ {len(scen_rows)} 本のうち {len(no_flow)} 本は、業務フローの図が無い業務（会員管理・分析など）や、"
+        ["対応表に結び付かないシナリオ", f"シナリオ {len(link.rows)} 本のうち {len(no_flow)} 本は、業務フローの図が無い業務（会員管理・分析など）や、"
          "毎日・毎月の処理・例外の処理など、業務フローの要素にも外部連携にも結び付かないシナリオです。主に基本設計仕様書から作りました。"
          "シナリオの根拠に業務フローも使ったものは、その業務フローも載せています（「対応表に結び付かないシナリオ」のシート）。"],
         [],
@@ -558,7 +586,8 @@ def cmd_xlsx(path, rows, scen_rows):
         ["対応表", "業務フローの要素1つずつの判定（テストする・対象外）、通すシナリオ・テスト、シナリオでの確かめ方、対象外の理由"],
         [CHECK_SHEET, "弊社の判断で対象外にした要素と、業務フローと違う手順で確かめる要素"],
         [EXT_SHEET, "外部のシステム・サービス・機器との連携の内容と、通すシナリオ、対象外の理由"],
-        ["シナリオ一覧", "全部のシナリオ"],
+        ["シナリオ一覧", "全部のシナリオ（一連の業務の単位）と、始まりの作業・途中の作業・連携・フロントや次の担当での確認・終わりの状態"],
+        ["シナリオの手順", "手順と、その手順を使うシナリオ"],
         ["対応表に結び付かないシナリオ", "業務フローの要素にも外部連携にも結び付かないシナリオと、元にした基本設計仕様書（と業務フロー）"],
         [],
         ["対応表の列", "中身"],
@@ -568,9 +597,9 @@ def cmd_xlsx(path, rows, scen_rows):
         ["内容", "業務フローに書かれている文（工程は「作業概要｜作業内容」、分かれ道は「判断 → 行き先（＃・担当）」）。条件の文は業務フローの文をそのまま載せ、"
          "その文のある工程は「＃・判断」の列にあります"],
         ["判定", "テストする：その要素をシナリオのテストで確かめる。対象外：シナリオで確かめない（理由は「対象外の理由」）"],
-        ["通すシナリオ・テスト", "その要素を確かめるシナリオと、テスト（シナリオID/T01 など）"],
-        ["シナリオでの確かめ方", "シナリオのどの操作・どの条件で、その要素を確かめるか。工程の行は、シナリオの文から、その作業に当たるところを"
-         "抜き書きしたもの（シナリオID「…」。前後を省いたところは …）"],
+        ["通すシナリオ・テスト", "その要素を確かめるシナリオと、テスト（手順のID/T01 など）"],
+        ["シナリオでの確かめ方", "シナリオのどの操作・どの条件で、その要素を確かめるか。工程の行は、手順の文から、その作業に当たるところを"
+         "抜き書きしたもの（手順のID「…」。前後を省いたところは …）"],
     ]
     # 対象外の区分の説明（集計のシートを外したので説明のシートに出す。2026-11-30 依頼者「おすすめで」）。使っている区分だけ、行の多い順
     expl = {v[0]: v[1] for v in CAT.values()}
@@ -605,14 +634,16 @@ def cmd_xlsx(path, rows, scen_rows):
     table(ws, EXT_HEAD, EXT_ROWS, [24, 56, 44, 10, 70, 50], freeze="C2")
 
     ws = wb.create_sheet("シナリオ一覧")
-    # 結び付く業務フローの要素の数の列は出さない（2026-12-01 依頼者「不要です」）
-    table(ws, ["シナリオID", "シナリオ", "まとまり"], [r[:3] for r in scen_rows], [10, 60, 22])
+    # 結び付く業務フローの要素の数の列は出さない（2026-12-01 依頼者「不要です」）。1行＝一連の業務（2026-12-01 依頼者「１よい」）
+    table(ws, ["領域", "シナリオID", "シナリオ（始まり → 終わり）", "業務フローのパターン", "始まりの作業", "途中の作業", "連携", "フロント・次の担当での確認", "終わりの状態"],
+          link.list_rows(), [14, 11, 46, 34, 38, 40, 36, 46, 36], freeze="D2")
+    ws = wb.create_sheet("シナリオの手順")
+    table(ws, ["手順のID", "手順", "シナリオID"], procs, [10, 80, 26])
 
     ws = wb.create_sheet("対応表に結び付かないシナリオ")
-    body = [[r[0], r[1], r[2], r[5]] for r in no_flow]
-    table(ws, ["シナリオID", "シナリオ", "まとまり", "元にした資料（基本設計仕様書・業務フロー）"], body, [10, 60, 18, 44])
+    table(ws, ["シナリオID", "シナリオ", "領域", "元にした資料（基本設計仕様書・業務フロー）"], no_flow, [11, 70, 18, 48])
     wb.save(path)
-    print(f"{path} を作った（対応表 {total}行・ご確認 {checks}行・シナリオ {len(scen_rows)}本）")
+    print(f"{path} を作った（対応表 {total}行・ご確認 {checks}行・シナリオ {len(link.rows)}本・手順 {len(procs)}本）")
 
 
 def main():

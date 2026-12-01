@@ -21,6 +21,9 @@ build_flow_proof.py・build_route_table.py・build_customer_report.py・パタ�
 候補にしないもの：網羅マトリクス/流せないテスト.tsv（手順書に「実施不可（流せない）」とはっきり書いたもの。2026-11-30 依頼者「おすすめで」。
   一部だけ流せないもの・「できなければ実施不可」のものは入れない）。流せないテストにしか当たらない条件は、一覧に出す（足さない）。
   業務条件の値がそのテストにしか無いものは、外すと値が抜けになるので「記録だけ」として実施の表に残す（結果は実施不可と記録する）
+結合テストに任せるもの：業務シナリオ/結合テストに任せるテスト.tsv（2026-12-01 依頼者「２よい」。確認だけのテストで、結合テストに同じ確かめの
+  ケースがあるもの。実施不可の印のあるケースも結合テスト側で実施する予定なので任せてよい。2026-12-01 依頼者）。候補にしない。4〜7 の条件は、
+  任せるテストが満たしていれば満たしたとする。1・2・3・8（シナリオ・提出用・道筋）は、シナリオテストの実施するテストで満たす
 ほかに必ず残すもの
   - 網羅マトリクス/必ず残すテスト.tsv（点検で、外すと困ると分かったもの。承認の側が外れて却下の側だけが残った など）
   - 組み合わせ表の無いシナリオ（1本で1件）
@@ -58,6 +61,38 @@ INTER = US / "網羅マトリクス" / "効き合う因子.tsv"
 SUMMARY = US / "網羅マトリクス" / "ケースの絞り込み.tsv"
 UNRUN = US / "網羅マトリクス" / "流せないテスト.tsv"
 PINS = US / "網羅マトリクス" / "必ず残すテスト.tsv"
+LEAVE = US / "業務シナリオ" / "結合テストに任せるテスト.tsv"
+IT_CASES = US.parents[1] / "integration_test" / "casegen" / "cases"
+SOFT = ("水準", "組", "例外の組")  # 結合テストに任せるテストが満たしていればよい条件。業務条件の値（〇表）は、シナリオのテストに残す
+
+
+def leave_rows():
+    return read(LEAVE) if LEAVE.exists() else []
+
+
+def leave_errors(tests):
+    """結合テストに任せるテスト.tsv の誤り（テストが無い・結合テストのケースが無い・同じ行が2つ）"""
+    errors, seen, cache = [], set(), {}
+    for r in leave_rows():
+        x = r["テスト"].strip()
+        if x in seen:
+            errors.append(f"結合テストに任せるテスト.tsv に {x} が2つある")
+        seen.add(x)
+        if x.split("/")[0] in {t.split("/")[0] for t in tests} and x not in tests:
+            errors.append(f"結合テストに任せるテスト.tsv の {x} が組み合わせ表に無い")
+        if not r["結合テストのケース"].strip() or not r["同じ確かめ"].strip():
+            errors.append(f"結合テストに任せるテスト.tsv の {x} に、ケースか同じ確かめが無い")
+        for c in r["結合テストのケース"].split("・"):
+            m = re.match(r"IT-([A-Z]\d{2}-\d{2})-\d+$", c.strip())
+            f = IT_CASES / f"{m.group(1)}_test_cases.tsv" if m else None
+            if f is None or not f.exists():
+                errors.append(f"結合テストに任せるテスト.tsv の {x}：{c} の機能のケースが無い")
+                continue
+            if f not in cache:
+                cache[f] = {q["テストID"] for q in read(f)}
+            if c.strip() not in cache[f]:
+                errors.append(f"結合テストに任せるテスト.tsv の {x}：結合テストのケース {c} が無い")
+    return errors
 TOOSHI = "通しシナリオ/"
 STAGES = ("パターン", "工程", "分かれ道", "条件の文")
 SID = re.compile(r"U[A-Z]{2}-\d+")
@@ -112,12 +147,15 @@ def universe():
     if errs:
         sys.exit(f"証明用の対応表の道具が止まる（全部のテストで）：{errs[0]}（ほか {len(errs) - 1} 件）")
     unrun = {r["テストID"].strip() for r in read(UNRUN) if r["扱い"] == "実施しない"}
-    cand = {x for x in tests if x not in tpm.UNSELECTED and x not in unrun} | {s for s in idx if s not in by_sid}   # 通しシナリオの実施しないテストは候補にしない
+    leave = {r["テスト"].strip() for r in leave_rows()}
+    cand = {x for x in tests if x not in tpm.UNSELECTED and x not in unrun and x not in leave} | {s for s in idx if s not in by_sid}   # 通しシナリオの実施しないテストは候補にしない
     is_t = lambda x: tests.get(x, {}).get("matrix", "").startswith(TOOSHI)
     kind = {x: tests[x]["kind"] if x in tests else "1本" for x in cand}
     cons, problems, notes = {}, [], []
 
     def add(key, label, c):
+        if key[0] in SOFT and set(c) & leave:
+            return
         c = frozenset(x for x in c if x in cand)
         if c:
             cons[key] = (label, c)
@@ -216,7 +254,7 @@ def universe():
             for x in xs:
                 dup_of[x] = sorted(xs)
     return dict(tests=tests, by_sid=by_sid, mdirs=mdirs, idx=idx, cand=cand, kind=kind, cons=cons,
-                problems=problems, notes=notes, prefer=prefer, dup_of=dup_of, inter=inter)
+                problems=problems + leave_errors(tests), notes=notes, prefer=prefer, dup_of=dup_of, inter=inter, leave=leave)
 
 
 def must_set(u, tsel):
@@ -283,6 +321,10 @@ def write_summary(u, sel, why_of):
             else:
                 why = "水準・効き合う因子の組・業務フローの要素・業務条件の値は、ほかの実施するテストで通る"
             w.writerow([x.split("/")[0], x, u["kind"][x], "実施する" if x in sel else "実施しない", why])
+        for r in sorted(leave_rows(), key=lambda r: tpm.sort_key(r["テスト"].strip())):
+            x = r["テスト"].strip()
+            if x in u["tests"]:
+                w.writerow([x.split("/")[0], x, u["tests"][x]["kind"], "実施しない", f"結合テストに任せる（{r['結合テストのケース']}）：{r['同じ確かめ']}"])
 
 
 def cmd_list():
@@ -371,15 +413,36 @@ def note_lines():
     return want
 
 
+LEAVE_NOTE = "> 結合テストに任せるテスト（2026-12-01 依頼者決定。ここでは実施しない）："
+
+
+def leave_lines():
+    """手順書（L4）のファイル → 書くべき「結合テストに任せるテスト」の行"""
+    import build_customer_report as bcr
+    l4, by = bcr.l4_files(), {}
+    for r in leave_rows():
+        sid, name = r["テスト"].strip().split("/", 1)
+        by.setdefault(sid, []).append(f"{name}（{r['結合テストのケース']}）")
+    return {p: f"{LEAVE_NOTE}{'、'.join(by[s])}" if s in by else None for s, p in l4.items()}
+
+
+def note_lines_cache(cache=[]):
+    if not cache:
+        cache.append(set(note_lines()))
+    return cache[0]
+
+
 def cmd_note():
-    n = 0
-    for p, line in note_lines().items():
+    n, extra = 0, leave_lines()
+    for p, line in {**{p: None for p in extra}, **note_lines()}.items():
         text = p.read_text(encoding="utf-8")
-        new = re.sub(r"^" + re.escape(NOTE) + r".*\n\n", "", text, flags=re.M)
-        if line:
+        keep = NOTE in text and p not in note_lines_cache()
+        new = text if keep else re.sub(r"^" + re.escape(NOTE) + r".*\n\n", "", text, flags=re.M)
+        new = re.sub(r"^" + re.escape(LEAVE_NOTE) + r".*\n\n", "", new, flags=re.M)
+        for ln in [x for x in (line, extra.get(p)) if x]:
             if len(re.findall(r"^## 前提", new, flags=re.M)) != 1:
                 sys.exit(f"{p.relative_to(US)}：「## 前提」の見出しが1つでない")
-            new = re.sub(r"^## 前提", lambda m: line + "\n\n" + m.group(0), new, count=1, flags=re.M)
+            new = re.sub(r"^## 前提", lambda m: ln + "\n\n" + m.group(0), new, count=1, flags=re.M)
         if new != text:
             p.write_text(new, encoding="utf-8")
             n += 1
@@ -397,6 +460,9 @@ def cmd_check():
     for x in sorted({r["テストID"].strip() for r in read(UNRUN) if r["扱い"] == "実施しない"} & set(u["tests"])):
         if x not in tpm.UNSELECTED:
             errors.append(f"流せないテストを実施することになっている：{x}")
+    for x in sorted(u["leave"] & set(u["tests"])):
+        if x not in tpm.UNSELECTED:
+            errors.append(f"結合テストに任せるテストを実施することになっている：{x}")
     for x in u["notes"]:
         print("注意", x)
     for n, (label, c) in u["cons"].items():
@@ -405,6 +471,10 @@ def cmd_check():
     for x, why in must_set(u, tsel).items():
         if x not in sel:
             errors.append(f"必ず残すテストが実施しないになっている：{x}（{why[:40]}）")
+    for p, line in leave_lines().items():
+        have = [x for x in p.read_text(encoding="utf-8").split("\n") if x.startswith(LEAVE_NOTE)]
+        if have != ([line] if line else []):
+            errors.append(f"手順書の「結合テストに任せるテスト」の行が表と合わない：{p.relative_to(US)}")
     for p, line in note_lines().items():
         have = [x for x in p.read_text(encoding="utf-8").split("\n") if x.startswith(NOTE)]
         if have != ([line] if line else []):
