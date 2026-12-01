@@ -160,7 +160,7 @@ def run_tests():
 
 def build(area=None):
     errors, ar, tests = [], area_of(), run_tests()
-    rt = routes(area)
+    rt, all_rt = routes(area), routes()   # 業務パターンは、ほかの領域の業務フローの道筋も指してよい（2026-12-01 対応表の行と合わせる）
     rows, used, cover, count, left, ids = [], {}, defaultdict(list), {}, [], set()
     for a in AREAS:
         if area and a != area:
@@ -198,8 +198,8 @@ def build(area=None):
                     errors.append(f"{i}：④の手順に確かめる人が出てこない")
             if not r["業務パターン"].startswith("業務フローに無い"):
                 for x in r["業務パターン"].split("・"):
-                    if x not in rt or rt[x][3] != "通る":
-                        errors.append(f"{i}：道筋 {x} が無い（または判定が「通る」でない・ほかの領域）")
+                    if x not in all_rt or all_rt[x][3] != "通る":
+                        errors.append(f"{i}：道筋 {x} が無い（または判定が「通る」でない）")
                     else:
                         cover[x].append(i)
             n = 0
@@ -280,6 +280,10 @@ def xlsx(path, rows, rt, cover, count, used, left):
     from openpyxl.utils import get_column_letter
     head, wrap = PatternFill("solid", fgColor="DDEBF7"), Alignment(wrap_text=True, vertical="top")
     wb, ti, ar = Workbook(), titles(), area_of()
+    import route_link   # パターンは提出用の対応表の行から（シナリオ一覧と同じ。2026-12-01）
+    li, bad = route_link.load()
+    if bad:
+        sys.exit("道筋・提出用の対応表・シナリオが合わないので Excel を書かない（route_link.py check）")
 
     def table(ws, header, body, widths, freeze):
         ws.append(header)
@@ -296,9 +300,7 @@ def xlsx(path, rows, rt, cover, count, used, left):
         ws.auto_filter.ref = f"A1:{get_column_letter(len(header))}{ws.max_row}"
 
     def pattern(r):
-        if r["業務パターン"].startswith("業務フローに無い"):
-            return r["業務パターン"]
-        return "\n".join(dict.fromkeys(f"{rt[x][0]} {rt[x][1]}" for x in r["業務パターン"].split("・")))
+        return li.patterns(r["ID"]) or r["業務パターン"]
 
     ws = wb.active
     ws.title = "業務シナリオ一覧"
@@ -307,9 +309,9 @@ def xlsx(path, rows, rt, cover, count, used, left):
           [14, 13, 44, 34, 38, 38, 38, 46, 36, 9], "D2")
     name = {r["ID"]: r["業務シナリオ"] for r in rows}
     ws = wb.create_sheet("業務パターンとの対応")
-    table(ws, ["業務フローのシート", "パターン", "分かれ目", "業務シナリオID", "業務シナリオ"],
-          [[v[0], v[1], v[2], "・".join(cover.get(x, [])) or None, "\n".join(name[i] for i in cover.get(x, [])) or None]
-           for x, v in rt.items() if v[3] == "通る"], [22, 44, 56, 16, 70], "C2")
+    table(ws, ["業務フローのシート", "パターン", "道筋", "分かれ目", "業務シナリオID", "業務シナリオ"],
+          [[rt[x][0], " ".join(li.pat[x]), x, rt[x][2], "・".join(li.scen(x)), "\n".join(name[i] for i in li.scen(x))]
+           for x in li.routes], [22, 44, 11, 56, 16, 70], "D2")
     ws = wb.create_sheet("まとめ方")
     by = defaultdict(lambda: defaultdict(list))
     for x, i in used.items():

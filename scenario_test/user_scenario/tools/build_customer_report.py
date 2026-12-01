@@ -53,6 +53,7 @@ import build_flow_proof as bfp  # noqa: E402
 import external_links as xl  # noqa: E402
 import flow_from_xlsx as fx  # noqa: E402
 import relink_business as rb  # noqa: E402
+import route_link  # noqa: E402
 import scenario_conditions as sc  # noqa: E402
 from build_coverage_matrix import US, scenario_index  # noqa: E402
 
@@ -71,6 +72,8 @@ EXT_SHEET = "外部連携の対応表"
 EXT_HEAD = ["連携先", "連携の内容", "元にした資料", "判定", "通すシナリオ", "対象外の理由"]
 EXT_ROWS = []  # build() が入れる
 LINK = []  # build() が入れる（業務シナリオへの結び直し）
+ROUTES = []  # build() が入れる（道筋との突き合わせ。route_link.Link）
+ROW_KEYS = []  # build() が入れる：対応表の行と同じ順の、証明用の対応表の段・業務フロー・番号・行・内容（route_link.py が道筋と突き合わせる）
 CONFIRM_NOTE = {}  # テストする行のご確認：行の先頭5列 → お客様向けの説明
 CONFIRM_Q = {}  # ご確認の行：行の先頭5列 → ご確認いただきたいこと（問い）
 # 対象外の区分 → お客様向けの区分名と、区分の説明（説明は、決まった理由を使う区分の対象外の理由に出す。説明のシートにも出す）
@@ -456,7 +459,7 @@ def build():
             if hit:
                 errors.append(f"{stage} {flow} {no}：「{h}」に社内向けの言葉 {hit}（{v[:70]}）")
         grp = 0 if stage == "業務一覧" else (2 if stage == "画面マトリクス" else 1)
-        raw_key[id(row)] = (stage, flow, r[4] or "", r[3] or "")
+        raw_key[id(row)] = (stage, flow, r[4] or "", r[3] or "", r[5] or "")
         out.append(((grp, flow if grp == 1 else "", order[stage], r[0]), row, [s for s in SID.findall(r[7] or "")] if verdict == "通る" and stage != "業務一覧" else []))
     for k in texts:
         if k not in USED:
@@ -503,6 +506,12 @@ def build():
             hit = internal_words(v or "")
             if hit:
                 errors.append(f"シナリオ一覧 {r[1]}：社内向けの言葉 {hit}（{(v or '')[:60]}）")
+    ROW_KEYS[:] = [raw_key[id(x[1])] for x in out]
+    if not errors:   # 道筋（業務パターンとシナリオの対応表）・シナリオ一覧と合うこと（2026-12-01）。シナリオ一覧のパターンは対応表の行から作る
+        rl = route_link.Link([x[1] for x in out], ROW_KEYS, link)
+        ROUTES[:] = [rl]
+        errors += rl.check()
+        link.pat = {} if rl.errors else {r["ID"]: rl.patterns(r["ID"]) for r in link.rows}
     return [x[1] for x in out], scen_rows, errors
 
 
@@ -627,7 +636,8 @@ def cmd_xlsx(path, rows, scen_rows):
         ["対応表", "業務フローの要素1つずつの判定（テストする・対象外）、通すシナリオ・テスト、シナリオでの確かめ方、対象外の理由"],
         [CHECK_SHEET, "弊社の判断で対象外にした要素と、業務フローと違う手順で確かめる要素"],
         [EXT_SHEET, "外部のシステム・サービス・機器との連携の内容と、通すシナリオ、対象外の理由"],
-        ["シナリオ一覧", "全部のシナリオ（一連の業務の単位）と、始まりの作業・途中の作業・連携・フロントや次の担当での確認・終わりの状態"],
+        ["シナリオ一覧", "全部のシナリオ（一連の業務の単位）と、始まりの作業・途中の作業・連携・フロントや次の担当での確認・終わりの状態。"
+         "「業務フローのパターン」は、対応表でそのシナリオが出る行のパターンです。パターンの流れを通さず、途中の工程だけを確かめるものは「（＃ だけ）」（対応表の工程・条件の文の行の ＃）を添えました（空の行は、業務フローの要素に結び付かないシナリオ）"],
         ["シナリオの条件", "シナリオごとに、変える条件とその値・例外・条件違いと、それを試すテスト。1行が、条件の値1つ・例外1つ・条件違い1つです"],
         ["シナリオの手順", "手順と、その手順を使うシナリオ"],
         ["対応表に結び付かないシナリオ", "業務フローの要素にも外部連携にも結び付かないシナリオと、元にした基本設計仕様書（と業務フロー）"],

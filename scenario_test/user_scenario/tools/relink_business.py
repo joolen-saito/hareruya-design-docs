@@ -32,6 +32,7 @@ class Relink:
             if r["業務シナリオ"] not in self.by_sid[r["手順"]]:
                 self.by_sid[r["手順"]].append(r["業務シナリオ"])
         self.linked = set()
+        self.pat = {}
         self.fix = [dict(r, used=False) for r in (bbs.rd(FIX) if FIX.exists() else [])]
 
     def label(self, ids, sids=()):
@@ -94,9 +95,8 @@ class Relink:
         return self.label(ids, [s for s in sids if self.by_sid.get(s) == ["入れないもの"]])
 
     def pattern(self, r):
-        if r["業務パターン"].startswith("業務フローに無い"):
-            return None
-        return "\n".join(dict.fromkeys(f"{self.rt[x][0]} {self.rt[x][1]}" for x in r["業務パターン"].split("・")))
+        """対応表でそのシナリオが出る行のパターン（route_link.py が入れる。2026-12-01 業務シナリオの「業務パターン」から作るのをやめた）"""
+        return self.pat.get(r["ID"])
 
     def list_rows(self):
         return [[r["領域"], r["ID"], r["業務シナリオ"], self.pattern(r), r["始まりの作業"], none(r["途中の作業"]), none(r["連携"]), r["フロント・次の担当での確認"], r["終わりの状態"]] for r in self.rows]

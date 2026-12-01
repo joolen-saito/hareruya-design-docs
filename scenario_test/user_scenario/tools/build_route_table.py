@@ -8,8 +8,8 @@
 
 2026-11-30 依頼者「提出用の…シナリオID（シナリオ）と業務パターンとシナリオの対応表.xlsxが対応できれば」「合意を得るのは提出用のファイル」：
 提出用の対応表に合わせる。パターンは業務フローの Excel のパターンの表の＃と名前（図と違えば図を添える）、シートは業務フローの Excel のシート名、
-通すシナリオのうち提出用でその道筋の行に出ないものは「提出用に出ないシナリオ」の列に出す。提出用の行に出るシナリオがその行を引く道筋に載ることは
-build_flow_proof.py が確かめる。
+2026-12-01 依頼者「関連付けできていますか」「おすすめの進め方で直して」：シナリオを一連の業務の単位に組み直したので、提出用と同じシナリオ（BOR-01 など）の列を出し、
+今までの通すシナリオ（UOR-01 など）は手順の列にした。提出用・シナリオ一覧と合うことは route_link.py が確かめる（合わなければ Excel を作らない）。
 
 人が書くもの：業務フローとの照合/routes/<業務フロー>.tsv（業務フローのシートごと。1行＝道筋1本。業務パターンの文、分かれ目、業務条件の値、通すシナリオ、Excel の行（通る順）、図の読み替え）
 機械が足すもの：通すテスト（道筋の業務条件の値を全部持つテスト）、図の画面・データ（引いた工程の帯にある図形）、システムを触らない工程
@@ -366,6 +366,7 @@ def build(only=None):
             d["arrows"].append(dict(tgt=int(a["行き先の工程"][1:]) if a["行き先の工程"] else None,
                                     vals=set(re.findall(r"/([A-Z]+\d*-[A-Z]?\d+):", a["業務条件の値"])),
                                     need=set(VALID.findall(a["業務条件の値"])), scen=sids(a["流れの中で値を通るシナリオ"]),
+                                    dest=a["行き先"],
                                     label=f"{a['判断の行']}「{a['判断']}」→{a['行き先の工程'] or a['行き先']}"))
         for k in fixes:
             errors.append(f"{flow}：arrow_fix.tsv の {k} が 04 の矢印に無い")
@@ -618,7 +619,8 @@ def build(only=None):
                 if any(o is not r and t in o["tests"] and o["tests"][t] > have for o in info):
                     del r["tests"][t]
         for r in info:
-            ROUTE_INFO[r["rid"]] = dict(flow=flow, rows=r["rows"], verdict=r["verdict"], pno=r["pno"], tests=[])
+            ROUTE_INFO[r["rid"]] = dict(flow=flow, rows=r["rows"], verdict=r["verdict"], pno=r["pno"], tests=[], sec=r["sec"],
+                                        fork=r["rt"]["分かれ目"], scen=r["rt"]["通すシナリオ"], skip=set(re.findall(r"(?:^|／)R(\d+)：", r["rt"].get("飛ばす工程") or "")), arrows={(did, a["dest"]) for did, ta in r["taken"].items() for a in ta})
             if r["verdict"] != "通る":
                 r["test_text"] = ""
                 continue
@@ -761,26 +763,6 @@ def table_pattern(flow, fig):
     return by_no[0] if len(by_no) == 1 else None
 
 
-def submitted_rows():
-    """提出用の対応表に出す行（build_customer_report.py と同じ元：証明用の対応表の、パターン・工程・分かれ道・条件の文の「通る」の行）。
-    業務フロー → [(段, 行の番号 または (パターンの＃, 名前), シナリオの集合)]"""
-    import contextlib
-    import io
-    import build_flow_proof as bfp
-    with contextlib.redirect_stdout(io.StringIO()):
-        rows, errs = bfp.build(rerun=False)
-    if errs:
-        sys.exit("証明用の対応表の道具が止まるので、提出用の行と比べられない")
-    out = defaultdict(list)
-    for r in rows:
-        stage, flow, ref, no, content, verdict, scen = r[1], r[2], r[3], r[4], r[5], r[6], r[7]
-        if verdict != "通る" or stage not in ("パターン", "工程", "分かれ道", "条件の文"):
-            continue
-        key = (no, content.split("（図の流れ：")[0].strip()) if stage == "パターン" else int(ref[1:])
-        out[flow].append((stage, key, sids(scen)))
-    return out
-
-
 def scenario_name(folder, sid):
     p = US / folder / "scenario_list.md"
     for ln in p.read_text(encoding="utf-8").splitlines():
@@ -799,32 +781,36 @@ def report(out, extra, errors):
     print("OK" if not errors else f"NG {len(errors)} 件")
 
 
-def cmd_xlsx(path, out, extra, sub):
+def cmd_xlsx(path, out, extra, li):
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     wb = Workbook()
     ws = wb.active
     ws.title = "見方"
     bizs = list(dict.fromkeys(r[1] for r in out))   # 業務フローのシートの順（05→18）
+    free = {r[0] for r in li.link.unlinked({})}
+    no_route = [[r["ID"], r["業務シナリオ"], r["領域"], "対応表に結び付かないシナリオ" if r["ID"] in free else "外部連携の対応表"] for r in li.link.rows if r["ID"] not in li.row_pat]
     n = defaultdict(int)
     for r in out:
         n[r[5]] += 1
     lines = [
         ("業務パターンとシナリオの対応表（" + "・".join(bizs) + "）", True),
         ("", False),
-        ("業務フローの Excel の図を、起点から終点までの道筋ごとに文章にした（1行＝道筋1本。業務ごとにシートを分けた）。道筋ごとに、通すシナリオと、その分かれ目を確かめるテストを並べた。", False),
+        ("業務フローの Excel の図を、起点から終点までの道筋ごとに文章にした（1行＝道筋1本。業務ごとにシートを分けた）。道筋ごとに、通すシナリオ（提出用の対応表と同じID）と、手順・その分かれ目を確かめるテストを並べた。", False),
         ("・業務パターン：Excel の工程の文から作った。Excel に無いことを補ったところは、その旨を文の中に書いた", False),
         ("・業務フローの＃・作業概要：道筋が通る工程を、業務フローの Excel の「＃」「作業概要」の列の言葉で通る順に並べた（システムを触らない工程も入る）。"
          "業務フローの Excel の同じ＃の行と見比べられる。「※飛ばす工程」は、パターンの中で通らない工程とその理由。Excel の行の番号（R23 など）は routes/*.tsv に残す", False),
         ("・パターン（業務フローの番号・名前）：業務フローの Excel のパターンの表の＃と名前（提出用の対応表と同じ）。図に描かれた番号・名前が違うとき"
          "（在庫管理の 1-①〜⑧・10-①②、表で 7 の欠品対応が図では 8、表の一覧に無い 14〜17 など）は「（図：…）」に図の番号・名前を添えた", False),
         ("・分かれ目：その道筋に進む条件（Excel の判断の図形と、条件の文）", False),
-        ("・通すシナリオ：その道筋を最初から最後まで通すシナリオを、通る順に「→」でつないだ（業務フローの範囲を分けて持つシナリオが続く）。「、」のあとは同じ道筋を別の目で確かめるシナリオ", False),
-        ("・提出用に出ないシナリオ：通すシナリオのうち、提出用の対応表（提出用/業務フローとシナリオテストの対応表.xlsx）で、この道筋の行（パターン・工程・分かれ道・条件の文）に出ないもの。"
-         "前後の業務へつなぐシナリオと、同じ道筋を別の目で確かめるシナリオで、かっこの中は提出用でそのシナリオが出るシート。"
-         "逆に、提出用の行に出るシナリオは、どれもその行を引く道筋の通すシナリオにあり、その道筋のテストが付く（2026-11-30。道具で確かめる）", False),
-        ("・通すテスト：通すシナリオの順に、シナリオごとのテスト番号を並べた（マトリクスの無いシナリオはシナリオIDだけ）。分かれ目のシナリオは、道筋の業務条件の値を全部持つテスト"
-         "（値がもっと細かい道筋があるテストは、そちらにだけ出す）。前後のシナリオ（注文〜ピック・夜間削除など）は、マトリクスの列の値で選んだテスト（routes/*.tsv の「前後のテスト」）", False),
+        ("・シナリオ（提出用の対応表と同じ）：その道筋を通すシナリオ。ID・名前は提出用（提出用/業務フローとシナリオテストの対応表.xlsx）の「通すシナリオ」「シナリオ一覧」と同じ。"
+         "提出用の行のシナリオは、その行を引く道筋のどれかにあり、この列のシナリオは、提出用のその道筋の行のどれかに出る（2026-12-01。道具 tools/route_link.py で両向きに確かめ、合わなければどちらの Excel も作らない）", False),
+        ("・途中の工程だけを通るシナリオ：左のシナリオのうち、パターンの流れを通さず、途中の工程（＃）だけを確かめるもの（提出用のパターンの行には出ず、その＃の行に出る）", False),
+        ("・手順（通る順）：その道筋を最初から最後まで通す手順（提出用の「シナリオの手順」の UOR-01 など）を、通る順に「→」でつないだ。「、」のあとは同じ道筋を別の目で確かめる手順", False),
+        ("・テスト（実施するもの）：手順の順に、手順ごとのテスト番号を並べた（組み合わせ表の無い手順は手順のIDだけ）。実施しないテスト（selected.tsv に無いもの）は載せない。分かれ目の手順は、道筋の業務条件の値を全部持つテスト"
+         "（値がもっと細かい道筋があるテストは、そちらにだけ出す）。前後の手順（注文〜ピック・夜間削除など）は、組み合わせ表の列の値で選んだテスト（routes/*.tsv の「前後のテスト」）", False),
+        ("・ほかのシナリオのテスト：左のテストのうち、ほかのシナリオに入るもの（前の業務・後の業務・同じ手順を使うほかの業務）。そのシナリオは、提出用では別の行に出る", False),
+        ("・どの道筋とも違う組み合わせのテスト：提出用のこの道筋の行（工程・分かれ道・条件の文）に出るテストのうち、どの道筋のテストにも無いもの。同じ分かれ目・条件の文を、道筋と違う条件の組み合わせや例外で確かめる", False),
         ("・Excel とシナリオの違い：Excel の流れと、新しいシステム・シナリオ・テストの違い（状態の名前、テストでの印刷のしかた、支払方法ごとの違い など）。根拠の文書を書いた", False),
         ("・システムを触らない工程：道筋の中で、システムの外の作業（ピッキング・商品戻し・メールなど）", False),
         ("・対象外の区分・理由・決めた人：通していない道筋だけに書く。対象外の道筋が無い業務のシートには、この3列を出さない", False),
@@ -838,9 +824,9 @@ def cmd_xlsx(path, out, extra, sub):
         ("抜けが無いことの確かめ方（道具 tools/build_route_table.py。1つでも外れると表を作らない）", True),
         ("・Excel の工程（見出し以外）・判断の矢印・条件の文が、どれか1本の道筋に入っている", False),
         ("・道筋はパターンの最初の工程から始まり、最後の工程（か、先へ出る矢印の無い工程）で終わる。判断では行き先をちょうど1つ選ぶ。途中で飛ばした工程は、判断の別の側の工程か、道筋の値に当たらない条件（※支店のみ など）の工程か、理由を書いたもの（routes/*.tsv の「飛ばす工程」）だけ", False),
-        ("・道筋のシナリオが、業務フローとの照合（03〜05_*.tsv）でその工程・矢印・条件の文を通すと分かっているシナリオと合い、「→」の順が工程の順と合う。道筋のどのシナリオにもテストが付く", False),
-        ("・道具が見るのは道筋が引く工程の行と、値・シナリオ・テストの結び付き。業務パターンの文が Excel の文と合っているかは、業務ごとに codex のレビューで見た", False),
-        ("・「→」でつないだテストは、シナリオごとに別々に流す（前のシナリオのテストの注文を、次のシナリオのテストが引き継ぐとは限らない）", False),
+        ("・道筋の手順が、業務フローとの照合（03〜05_*.tsv）でその工程・矢印・条件の文を通すと分かっている手順と合い、「→」の順が工程の順と合う。道筋のどの手順にもテストが付く", False),
+        ("・道具が見るのは道筋が引く工程の行と、値・手順・テストの結び付き。業務パターンの文が Excel の文と合っているかは、業務ごとに codex のレビューで見た", False),
+        ("・「→」でつないだテストは、手順ごとに別々に流す（前の手順のテストの注文を、次の手順のテストが引き継ぐとは限らない）", False),
         ("・要素ごとの裏付け（図の画面・データごとの対応を含む）は「業務フローとシナリオの対応表.xlsx」。道筋ごとの業務条件の値の番号は routes/*.tsv に残す", False),
         ("・業務フローの Excel の＃（工程）ごと・画面マトリクスごとに通すシナリオを見るときは「業務フローの＃とシナリオの紐づけ.xlsx」", False),
         ("", False),
@@ -848,7 +834,9 @@ def cmd_xlsx(path, out, extra, sub):
         *[(f"・{b}：道筋 {sum(1 for r in out if r[1] == b)} 本（"
            + "・".join(f"{k} {v}" for k, v in sorted({k: sum(1 for r in out if r[1] == b and r[5] == k) for k in ('通る', '対象外')}.items(), reverse=True) if v)
            + "）", False) for b in bizs],
-        (f"どの道筋にも出ないシナリオ {len(extra)} 本（別シート。その業務のフォルダのシナリオで、業務フローの流れに無い場面を足したもの。提出用では「対応表に結び付かないシナリオ」）", False),
+        (f"シナリオ {len(li.link.rows)} 本：道筋に出る {len(li.row_pat)} 本（別シート「シナリオと道筋」）・道筋に出ない {len(no_route)} 本（別シート「道筋に出ないシナリオ」。"
+         "業務フローの要素に結び付かないシナリオで、提出用では「外部連携の対応表」か「対応表に結び付かないシナリオ」に出る）", True),
+        (f"どの道筋にも出ない手順 {len(extra)} 本（別シート。その業務のフォルダの手順で、業務フローの流れに無い場面を足したもの）", False),
     ]
     for i, (t, b) in enumerate(lines, 1):
         c = ws.cell(row=i, column=1, value=t)
@@ -880,26 +868,18 @@ def cmd_xlsx(path, out, extra, sub):
     #   対象外の3列はそのシートに対象外の道筋が無いとき
     #   業務フローのシートは、そのシートの道筋が1つの業務フローのシートだけのとき（シート名で分かる）
     drop = {"業務", "図の画面・データ", "業務条件の値"}
-    optional = {"対象外の区分", "対象外の理由", "決めた人", "提出用に出ないシナリオ"}
-    HEAD2 = HEAD[:8] + ["提出用に出ないシナリオ"] + HEAD[8:]
-    widths = dict(zip(HEAD2, [9, 14, 24, 70, 24, 8, 26, 30, 26, 40, 30, 22, 12, 36, 14, 30, 20, 14]))
+    optional = {"対象外の区分", "対象外の理由", "決めた人", "途中の工程だけを通るシナリオ", "ほかのシナリオのテスト", "どの道筋とも違う組み合わせのテスト"}
+    # 通すシナリオ・通すテストの列は、提出用の対応表と同じシナリオ（業務シナリオ。BOR-01 など）の列と、手順（UOR-01 など）・テストの列に分けた（2026-12-01）
+    HEAD2 = HEAD[:6] + ["シナリオ（提出用の対応表と同じ）", "途中の工程だけを通るシナリオ", "手順（通る順）", "テスト（実施するもの）", "ほかのシナリオのテスト", "どの道筋とも違う組み合わせのテスト"] + HEAD[8:]
+    widths = dict(zip(HEAD2, [9, 14, 24, 70, 24, 8, 44, 20, 24, 30, 26, 34, 40, 30, 22, 12, 36, 14, 30, 20, 14]))
     nz = lambda s: re.sub(r"[\s　]+", "", s or "")
-    where = defaultdict(set)   # シナリオ → 提出用でそのシナリオが出るシート
-    for flow, ents in sub.items():
-        for _, _, ss in ents:
-            for s in ss:
-                where[s].add(fx.md_source(flow[:2])[1])
     out2 = []
     for r in out:
-        ri = ROUTE_INFO[r[0]]
-        tp = table_pattern(ri["flow"], r[2])
-        rows = set(ri["rows"])
-        shown = set().union(set(), *[ss for stage, key, ss in sub.get(ri["flow"], [])
-                                     if (stage == "パターン" and key == tp) or (stage != "パターン" and key in rows)])
-        hidden = [s for s in dict.fromkeys(SID.findall(r[6])) if s not in shown] if r[5] == "通る" else []
-        note = "\n".join(f"{s}（提出用では " + ("・".join(sorted(where[s])) if where[s] else "「対応表に結び付かないシナリオ」") + "）" for s in hidden)
+        k, ok = r[0], r[5] == "通る"
+        tp = table_pattern(ROUTE_INFO[k]["flow"], r[2])
         pat = f"{tp[0]} {tp[1]}" + ("" if nz(f"{tp[0]} {tp[1]}") == nz(r[2]) else f"\n（図：{r[2]}）")
-        out2.append(r[:2] + [pat] + r[3:8] + [note] + r[8:])
+        out2.append(r[:2] + [pat] + r[3:6] + (["\n".join(li.name(i) for i in li.scen(k)), li.parts(k), r[6], li.test_text(k), li.other_scen(k), li.other_tests(k)]
+                                             if ok else [""] * 6) + r[8:])
     out = out2
     #   業務フローの＃・作業概要は、業務フローの Excel と見比べる列なので、パターンのすぐ右に置く
     mid = [h for h in HEAD2[2:-1] if h != "業務フローの＃・作業概要"]
@@ -913,11 +893,13 @@ def cmd_xlsx(path, out, extra, sub):
         sheets = {r[HEAD2.index("業務フローのシート")] for r in rows}
         title = next(iter(sheets)) if len(sheets) == 1 else b   # 提出用の対応表と同じ、業務フローの Excel のシート名
         table(title[:31], [HEAD2[i] for i in keep], [[r[i] for i in keep] for r in rows], [widths[HEAD2[i]] for i in keep])
-    # どの道筋にも出ないシナリオ：業務フローの工程を通るシナリオは道筋に載る（載らないと止まる）ので、通す工程の列が空なら出さない（空の列を出さない決まり）
-    if any(x[3] for x in extra):
-        table("どの道筋にも出ないシナリオ", ["シナリオ", "業務", "シナリオの名前", "業務フローとの照合でこのシナリオが通す工程（業務フローのシート・＃・作業概要）"], extra, [10, 16, 60, 60])
-    else:
-        table("どの道筋にも出ないシナリオ", ["シナリオ", "業務", "シナリオの名前"], [x[:3] for x in extra], [10, 16, 60])
+    table("道筋に出ないシナリオ", ["シナリオID", "シナリオ", "領域", "提出用で出るところ"], no_route, [11, 80, 18, 44])
+    table("シナリオと道筋", ["シナリオID", "シナリオ", "領域", "道筋"],
+          [[r["ID"], r["業務シナリオ"], r["領域"], "・".join(k for k in li.routes if r["ID"] in li.decl[k])] for r in li.link.rows if r["ID"] in li.row_pat], [11, 80, 18, 60])
+    # どの道筋にも出ない手順：業務フローの工程を通る手順は道筋に載る（載らないと止まる）ので、通す工程の列が空なら出さない（空の列を出さない決まり）
+    walked = any(x[3] for x in extra)
+    table("どの道筋にも出ない手順", ["手順のID", "業務", "手順", "シナリオID"] + (["業務フローとの照合でこの手順が通す工程（業務フローのシート・＃・作業概要）"] if walked else []),
+          [x[:3] + [" / ".join(i if i in li.link.order else "業務の流れに入らない確かめ" for i in li.link.by_sid.get(x[0], []))] + (x[3:] if walked else []) for x in extra], [10, 16, 60, 18, 60][:5 if walked else 4])
     wb.save(path)
 
 
@@ -929,7 +911,11 @@ def main():
     if cmd == "xlsx":
         if errors:
             sys.exit("止まる条件に当たったので Excel を書かない")
-        cmd_xlsx(sys.argv[2], out, extra, submitted_rows())
+        import route_link
+        li, bad = route_link.load()
+        if bad:
+            sys.exit("提出用の対応表・シナリオ一覧と合わないので Excel を書かない（route_link.py check）\n" + "\n".join(bad[:20]))
+        cmd_xlsx(sys.argv[2], out, extra, li)
         print(f"{sys.argv[2]} を作った（{len(out)}行）")
     sys.exit(1 if errors else 0)
 

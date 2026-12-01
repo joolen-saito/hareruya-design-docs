@@ -32,6 +32,7 @@ SORT = bbs.US / "提出用" / "シナリオの条件_仕分け.tsv"
 CANT = "実施できない（試験の環境でこの条件を作れない）"
 IT = "結合テストで確かめる"
 BASE, EXC, VAR = "基本の流れ", "例外", "条件違い"
+NOT_FAIL = {"UZK-07/E4", "UTS-16/E1"}   # 例外の表に足したが、止まる・失敗する確かめではないもの（条件違いで出す。2026-12-01）
 OUT = "業務の流れに入らない確かめ"
 # 通しシナリオの値のうち、通しでは流さない値を確かめる手順（2026-11-12 依頼者の選択。値は業務ごとの手順のテストで確かめる）
 ELSE = {"UTH-01": "UPM-01・UTS-01", "UTH-02": "UNK-01・UNK-02・UNK-03・UNK-04", "UTH-03": "UKA-01", "UTH-04": "UEV-01・UEV-02・UEV-06・UDK-01", "UTH-05": "UTS-01"}
@@ -207,7 +208,7 @@ class Conditions:
                 if tests:
                     if t in run:
                         self.seen.add(t)
-                    self.add(self.bs_of(sid, [t]) if t in run else self.placed(sid, [t]), sid, 2, EXC, r[k], tests, n)
+                    self.add(self.bs_of(sid, [t]) if t in run else self.placed(sid, [t]), sid, 2, VAR if t in NOT_FAIL else EXC, r[k], tests, n)
 
     def extra(self, sid, table_ids):
         cells = l3_cells(sid)
