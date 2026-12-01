@@ -11,6 +11,8 @@
       「L3で変わるところ」の行は行の頭のID（V1・R2・EX2。「表外 R5」は R5）。IDの無い行は V1 から順に振り、「行」で名前を書く。
       組み合わせ表のある手順書でも、「L3で変わるところ」にある組み合わせ表に無い行（表外の確かめ）は、ケースにするか仕分ける
     扱い：
+      手順書    このテストの手順の元にする手順書（対象にID。書かないときは差分のファイル名の手順書。業務横断の UXB-16 のように、表の行ごとに
+                  UXB-01〜15 の手順書を流すもの）
       条件      このケースの条件（操作の列に書く。どのケースにも1つ要る）
       行        IDの無い行に付けた名前（対象に「L3で変わるところ」の行の1列目の文）
       別のケース この行は別のケースで確かめる（対象にそのケースID。ケースは作らない）
@@ -49,7 +51,7 @@ import build_business_scenarios as bbs  # noqa: E402
 US = Path(__file__).resolve().parents[1]
 DIR = US / "業務シナリオ" / "テストケース"
 DIFF_HEAD = ["テスト", "扱い", "対象", "操作する人と操作", "期待値"]
-KINDS = {"条件", "行", "別のケース", "ケースでない", "先に流す", "置き換える", "足す", "除く", "終わり", "語"}
+KINDS = {"手順書", "条件", "行", "別のケース", "ケースでない", "先に流す", "置き換える", "足す", "除く", "終わり", "語"}
 HEAD = ["業務シナリオ", "ケースID", "条件", "手順", "操作する人と操作", "期待値", "根拠"]
 NG = [re.compile(x) for x in (
     r"\{\{", r"L3", r"L4(?!を流すとき)", r"マトリクス", r"代表の(行|流れ|1本|手順|具体例)", r"判断待ち", r"の行だけ", r"組み合わせ表", r"scenario_list", r"\.md", r"\.tsv", r"src/",
@@ -129,9 +131,13 @@ class Doc:
                     ex = next(i for i, h in enumerate(head) if h.startswith("期待値"))
                     for r in rows:
                         k = re.match(r"(P?\d+[a-z]?(?:-\d+)?'?)", r[0])
-                        if not k:
+                        if not k and r[0] not in ("—", "-", ""):
                             raise SystemExit(f"{sid}：手順の番号が読めない：{r[0]}")
-                        steps.append([k.group(1), "手順", clean(r[ex - 1]), clean(r[ex])])
+                        key = k.group(1) if k else (re.sub(r"次\d*$", "", steps[-1][0]) if steps else "0") + "次"
+                        if not k and key in {x[0] for x in steps}:
+                            key += str(sum(1 for x in steps if x[0].startswith(key)) + 1)
+                        ans = clean(r[ex])
+                        steps.append([key, "手順", clean(r[ex - 1]), "" if ans in ("—", "-") else ans])
             elif name.startswith("終わったあと"):
                 for head, rows in tables(lines):
                     end += [[f"終{len(end) + i + 1}", "終わり", clean(r[0]), clean(r[1])] for i, r in enumerate(rows)]
@@ -282,9 +288,12 @@ def rng(s, order, err):
     return out
 
 
-def build_case(doc, name, errors):
+def build_case(sid, name, errors, docs={}):
     """→ {条件, 先, rows=[[手順, 操作, 期待値, 根拠]]}"""
-    sid, d = doc.sid, diffs(doc.sid) or []
+    d = diffs(sid) or []
+    base = [r["対象"] for r in d if r["扱い"] == "手順書" and name in re.split(r"[・、]", r["テスト"])]
+    src = base[-1] if base else sid
+    doc = docs.setdefault(src, None) or docs.__setitem__(src, Doc(src)) or docs[src]
     err = lambda m: errors.append(f"{sid}/{name}：{m}")
     mine = []
     for r in d:
@@ -305,7 +314,9 @@ def build_case(doc, name, errors):
             own.add((r["対象"] or "").rpartition(">")[2])
         k, t, a, b = r["扱い"], r["対象"] or "", (r["操作する人と操作"] or "").replace("\\n", "\n"), (r["期待値"] or "").replace("\\n", "\n")
         order = [x[0] for x in rows]
-        if k == "条件":
+        if k == "手順書":
+            continue
+        elif k == "条件":
             cond = a
         elif k == "先に流す":
             first.append((t, a))
@@ -384,8 +395,8 @@ def build_case(doc, name, errors):
     for x in out:
         for c in (1, 2):
             # 手順書が名前の後ろに付けたシナリオIDは落とす（前提の頭の「後ろに … を付ける」と重なるため）
-            x[c] = re.sub(rf"((?:シナリオ試験|Scenario Test )[^「」\n]*?) {sid}(?: {name})?(?=[」、。（）\s・]|$)", r"\1", polish(x[c]))
-            x[c] = re.sub(rf"「([^」\n]*?) {sid}(?: {name})?」", r"「\1」", x[c])
+            x[c] = re.sub(rf"((?:シナリオ試験|Scenario Test )[^「」\n]*?) (?:{sid}|{src})(?: {name})?(?=[」、。（）\s・]|$)", r"\1", polish(x[c]))
+            x[c] = re.sub(rf"「([^」\n]*?) (?:{sid}|{src})(?: {name})?」", r"「\1」", x[c])
     if not any(x[2] for x in out):
         err("期待値のある手順が無い")
     for x in out:
@@ -418,6 +429,7 @@ def build(area, only=()):
         for x in t:
             sid = x.split("/")[0]
             plan.append((r["ID"], sid, x.split("/")[1] if "/" in x else None))
+    # 手順書のテストを領域で分けたとき（UXB-16）、領域の違うテストは作らない
     out_rows = bbs.DIR / f"{area}_入れないもの.tsv"
     for r in bbs.rd(out_rows) if out_rows.exists() else []:
         x = r["テスト"]
@@ -432,7 +444,6 @@ def build(area, only=()):
         if diffs(sid) is None:
             errors.append(f"差分/{sid}.tsv が無い")
             continue
-        doc = docs.setdefault(sid, Doc(sid))
         elsewhere = {}
         rows_named = {}
         for d in diffs(sid):
@@ -455,13 +466,15 @@ def build(area, only=()):
                 if n != "全部" and n not in names:
                     errors.append(f"差分/{sid}.tsv：実施しないケース {n} の差分がある")
         for n, txt in want:
+            if ar.get(f"{sid}/{n}", ar.get(sid, area)) != area:
+                continue
             # 手順書のテストを2本以上の業務シナリオに分けたとき、組み合わせ表に無い行は、その手順書が最初に出る業務シナリオに入れる
             if one and n != one and not (txt and first_bs[sid] == (bid, one)):
                 continue
             if n in elsewhere:
                 where[f"{sid}/{n}"] = elsewhere[n]
                 continue
-            c = build_case(doc, n, errors)
+            c = build_case(sid, n, errors)
             c["bs"] = bid
             if c["id"] in made:
                 errors.append(f"{c['id']} が2つある")
@@ -476,7 +489,7 @@ def build(area, only=()):
                 errors.append(f"条件が同じケース：{'・'.join(v)}")
     for sid in dict.fromkeys(s for _, s, _ in plan):
         if diffs(sid) is not None and (not only or sid in only):
-            miss = [n for n, _ in wanted(sid, tests) if f"{sid}/{n}" not in made and f"{sid}/{n}" not in where]
+            miss = [n for n, _ in wanted(sid, tests) if ar.get(f"{sid}/{n}", ar.get(sid, area)) == area and f"{sid}/{n}" not in made and f"{sid}/{n}" not in where]
             if miss:
                 errors.append(f"{sid}：ケースが無い {'・'.join(miss)}")
     if not only:
@@ -497,7 +510,7 @@ def build(area, only=()):
         if t in ids:
             return True
         s, _, n = t.partition("/")
-        if not only and ar.get(s) == area:
+        if not only and ar.get(t, ar.get(s)) == area:
             return False
         return bool(bbs.l4(s)) and n in {x for x, _ in wanted(s, tests)}
     for c in cases:
@@ -568,13 +581,16 @@ def main():
     if cmd == "show":
         doc = Doc(arg)
         print("要るケース：", wanted(arg, bbs.run_tests()))
+        ar = {k: v for k, v in bbs.area_of().items() if k.startswith(arg + "/")}
+        if ar:
+            print("ほかの領域で作るテスト：", ar)
         for k, kind, a, b, _ in doc.rows:
             print(f"[{k}]（{kind}） {a}" + (f"\n      → {b}" if b else "") + (f"\n      根拠：{doc.basis_of(k, '')}".replace("\n", " ") if doc.basis_of(k, "") else ""))
         return
     if cmd == "case":
         sid, name = arg.split("/")
         err = []
-        c = build_case(Doc(sid), name, err)
+        c = build_case(sid, name, err)
         print(c["id"], c["cond"])
         for r in c["rows"]:
             print(f"[{r[0]}] {r[1]}\n   → {r[2]}\n   根拠：{r[3]}")

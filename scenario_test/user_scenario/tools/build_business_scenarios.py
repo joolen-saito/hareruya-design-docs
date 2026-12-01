@@ -4,7 +4,8 @@
 本来の業務フローパターンです」→ 商品管理で試作 →「１よい」（通販・店頭受取・買取・在庫・イベントほかへ広げる）。
 
 元：
-  業務シナリオ/領域.tsv（シナリオID → 領域。今のシナリオ270本を、どの領域でまとめるか）
+  業務シナリオ/領域.tsv（シナリオID → 領域。今のシナリオを、どの領域でまとめるか。業務横断の組み合わせ表 UXB-16 のように、入口と出口で業務が
+    違うものは、テストID（UXB-16/T09 など）ごとに領域を書ける。書かないテストはシナリオIDの領域）
   業務シナリオ/<領域>.tsv（1行＝業務シナリオ1本）
     業務パターン＝道筋のID（業務フローとの照合/routes）の「・」区切りか、「業務フローに無い（設計書）」
     手順＝①始まりの作業 ②途中の作業 ③連携 ④フロント・次の担当での確認 の、手順書と手順の番号（例：①UPM-01#1,2 ②UPM-01#3,5）。
@@ -204,9 +205,9 @@ def build(area=None):
             n = 0
             for t in (r["まとめたテスト"] or "").replace("なし", "").split():
                 sid = t.split("/")[0]
-                if ar.get(sid) != a:
+                if ar.get(t, ar.get(sid)) != a:
                     errors.append(f"{i}：{t} は領域「{a}」のシナリオでない")
-                hit = [x for x in tests[sid] if "/" not in t or x == t]
+                hit = [x for x in tests[sid] if ("/" not in t or x == t) and ar.get(x, ar.get(sid)) == a]
                 if not hit:
                     errors.append(f"{i}：{t} は実施するテストでない")
                 for x in hit:
@@ -224,7 +225,7 @@ def build(area=None):
         for r in rd(p) if p.exists() else []:
             t = r["テスト"]
             sid = t.split("/")[0]
-            if ar.get(sid) != a:
+            if ar.get(t, ar.get(sid)) != a:
                 errors.append(f"入れないもの：{t} は領域「{a}」のシナリオでない")
             if r["区分"] not in KINDS or not (r["理由"] or "").strip():
                 errors.append(f"入れないもの：{t} の区分（{KINDS}）か理由が無い")
@@ -255,10 +256,11 @@ def build(area=None):
     for x, v in rt.items():
         if v[3] == "通る" and x not in cover:
             errors.append(f"道筋 {x}（{v[1][:30]}｜{v[2][:30]}）がどの業務シナリオにも無い")
-    for s, a in ar.items():
-        if area and a != area:
-            continue
+    for s in [s for s in ar if "/" not in s]:
         for x in tests[s]:
+            a = ar.get(x, ar[s])
+            if area and a != area:
+                continue
             if x not in used:
                 errors.append(f"実施するテスト {x}（{a}）がどこにも入っていない")
     return rows, rt, cover, count, used, left, errors
