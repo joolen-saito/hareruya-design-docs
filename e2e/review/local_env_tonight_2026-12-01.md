@@ -21,3 +21,23 @@
 - 前の手元の環境のボリュームが残っているか。
 - B16-09 の画像の配信の基点が、アプリのどの設定で決まるか。
 - 開発環境と手元の環境の違い（初期データ・検索サービス・画像の配信）で、ケースの前提がそろうか。
+
+## テストの準備（2026-12-01 昼に済み。まだ流していない）
+- 7件とも書けた。置き場所は e2e/.runs/af/work_local7/e2e/（git の外）。本体の e2e/ には置かない。夜に、専用の作業ツリー（hareruya-design-docs-local）の e2e/ へ写す（patches/ と tools/ は写さない）。型の検査は無エラー。
+- 共有の開発環境で流れない守り：ファイルの先頭・ケースの先頭・シードの先頭の3か所で、E2E_ENV が local でなければ飛ばす／止める（コードを読んで確かめた）。
+- M03-40 039 は、既存のシード（S-M03-40-CONFIG）の区切り文字の前提がカンマ固定のため、patches/m03-40-config-separator.diff を作業ツリーだけに当て、M0340_CSV_EXPORT_SEPARATOR=";" を付けて流す。
+
+## 流す前に変える設定（アプリ側。終わったら戻す）
+- どれも packages/dev/eccube.yaml の parameters に足し、`cache:clear` で反映する。ec-cube-enterprise の本体のフォルダは書き換えない（compose の override で、別に作ったファイルを /var/ec-cube/app/config/eccube/packages/dev/eccube.yaml に重ねる）。
+- 1回目（設定の変更なし）：A15-06 004・009・020。
+- 2回目（B16-09 019・049・050）：`eccube_sitemap_products_per_page: 3`、`env(CLOUD_FRONT_BASE_URL): ''`、`env(CDN_BASE_URL): 'https://replace-dev.hareruyamtg.com:8443/cdn-b1609'`。
+  - 画像の配信の基点は cdn_base_url（eccube.yaml の 333 行付近）で決まり、CLOUD_FRONT_BASE_URL が空のときだけ CDN_BASE_URL を使う。既定では CloudFront の URL が入っているので、CDN_BASE_URL だけ変えても効かない（コードで確かめた）。
+- 3回目（M03-40 039）：`eccube_csv_export_separator: ';'`。2回目と別の回にする。
+
+## 商品を登録する回（B16-09）の前に必ず確かめること
+- アプリの .env にはスマレジ・検索サービスの接続先と鍵が書かれている（値は見ていない）。手元で商品を登録すると、外の環境（スマレジの試験環境・検索サービス）へ送られるおそれがある。**送り先が手元（localstack・mailcatcher など）か、送信のジョブが動いていないことを確かめるまで、B16-09 は流さない。** 確かめられなければ、A15-06 と M03-40 だけを流す。
+- S3_ENDPOINT・AWS_S3_BUCKET の値が手元の localstack を指しているかも、同じように確かめる（値そのものは表示しない）。
+
+## 落ちる見込み（書き手がアプリのコードから見たもの。流して確かめる）
+- A15-06 020：マスタ検索の対象に category が無く 404（期待は200）。A15-06 004：応答に「デッキビルダー対象の区分」が無い。
+- B16-09 049・050：商品CSV登録で、規格の公開状態が入らず、サイトマップに載らない可能性。
