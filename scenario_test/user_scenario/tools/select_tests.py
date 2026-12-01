@@ -70,6 +70,26 @@ def leave_rows():
     return read(LEAVE) if LEAVE.exists() else []
 
 
+def outer(x):
+    """組み合わせ表のある手順書の、「L3で変わるところ」にある表に無い行（表外の確かめ。行の1列目の文で書く）"""
+    import build_business_scenarios as bbs
+    sid, name = x.split("/", 1)
+    return bool(bbs.l4(sid)) and name in {n for n, _ in bbs.l3_rows(sid)}
+
+
+def list_ids(cache={}):
+    """結合テストのケースの番号：cases/ の番号 → 一覧（結合試験項目表）の番号。結合テストに任せるテスト.tsv は cases/ の番号で書き、
+    人が読むところ（手順書の行・Excel）は項目表の番号で出す（2026-12-01。2つの番号は別のケースを指すことがある）"""
+    if not cache:
+        for r in read(IT_CASES.parent / "all_test_cases_id_map.tsv"):
+            cache[r["cases/のテストID"]] = r["一覧のテストID"]
+    return cache
+
+
+def shown(ids):
+    return "・".join(list_ids().get(c.strip(), c.strip()) for c in ids.split("・"))
+
+
 def leave_errors(tests):
     """結合テストに任せるテスト.tsv の誤り（テストが無い・結合テストのケースが無い・同じ行が2つ）"""
     errors, seen, cache = [], set(), {}
@@ -78,7 +98,7 @@ def leave_errors(tests):
         if x in seen:
             errors.append(f"結合テストに任せるテスト.tsv に {x} が2つある")
         seen.add(x)
-        if x.split("/")[0] in {t.split("/")[0] for t in tests} and x not in tests:
+        if x.split("/")[0] in {t.split("/")[0] for t in tests} and x not in tests and not outer(x):
             errors.append(f"結合テストに任せるテスト.tsv の {x} が組み合わせ表に無い")
         if not r["結合テストのケース"].strip() or not r["同じ確かめ"].strip():
             errors.append(f"結合テストに任せるテスト.tsv の {x} に、ケースか同じ確かめが無い")
@@ -92,6 +112,8 @@ def leave_errors(tests):
                 cache[f] = {q["テストID"] for q in read(f)}
             if c.strip() not in cache[f]:
                 errors.append(f"結合テストに任せるテスト.tsv の {x}：結合テストのケース {c} が無い")
+            elif c.strip() not in list_ids():
+                errors.append(f"結合テストに任せるテスト.tsv の {x}：結合テストのケース {c} が一覧（項目表）に無い（外したケース）")
     return errors
 TOOSHI = "通しシナリオ/"
 STAGES = ("パターン", "工程", "分かれ道", "条件の文")
@@ -324,7 +346,7 @@ def write_summary(u, sel, why_of):
         for r in sorted(leave_rows(), key=lambda r: tpm.sort_key(r["テスト"].strip())):
             x = r["テスト"].strip()
             if x in u["tests"]:
-                w.writerow([x.split("/")[0], x, u["tests"][x]["kind"], "実施しない", f"結合テストに任せる（{r['結合テストのケース']}）：{r['同じ確かめ']}"])
+                w.writerow([x.split("/")[0], x, u["tests"][x]["kind"], "実施しない", f"結合テストに任せる（{shown(r['結合テストのケース'])}）：{r['同じ確かめ']}"])
 
 
 def cmd_list():
@@ -422,7 +444,7 @@ def leave_lines():
     l4, by = bcr.l4_files(), {}
     for r in leave_rows():
         sid, name = r["テスト"].strip().split("/", 1)
-        by.setdefault(sid, []).append(f"{name}（{r['結合テストのケース']}）")
+        by.setdefault(sid, []).append(f"{name}（{shown(r['結合テストのケース'])}）")
     return {p: f"{LEAVE_NOTE}{'、'.join(by[s])}" if s in by else None for s, p in l4.items()}
 
 

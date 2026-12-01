@@ -320,7 +320,8 @@ def xlsx(path, rows, rt, cover, count, used, left):
     lv = leave_rows()
     if lv:
         ws = wb.create_sheet("結合テストに任せるテスト")
-        table(ws, ["今のシナリオID", "今のシナリオ", "テスト", "確かめること", "結合テストのケース"], [[s, ti.get(s, ""), n, w, c.replace("・", "\n")] for s, n, c, w in sorted(lv)], [14, 60, 12, 80, 22], "D2")
+        import select_tests as st
+        table(ws, ["今のシナリオID", "今のシナリオ", "テスト", "確かめること", "結合テストのケース（結合試験項目表の番号）"], [[s, ti.get(s, ""), n, w, st.shown(c).replace("・", "\n")] for s, n, c, w in sorted(lv)], [14, 60, 12, 80, 22], "D2")
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     wb.save(path)
     print(f"{path} を作った")
