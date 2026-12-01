@@ -54,6 +54,7 @@ import external_links as xl  # noqa: E402
 import flow_from_xlsx as fx  # noqa: E402
 import relink_business as rb  # noqa: E402
 import route_link  # noqa: E402
+import condition_matrix as cm  # noqa: E402
 import scenario_conditions as sc  # noqa: E402
 from build_coverage_matrix import US, scenario_index  # noqa: E402
 
@@ -72,6 +73,7 @@ EXT_SHEET = "外部連携の対応表"
 EXT_HEAD = ["連携先", "連携の内容", "元にした資料", "判定", "通すシナリオ", "対象外の理由"]
 EXT_ROWS = []  # build() が入れる
 LINK = []  # build() が入れる（業務シナリオへの結び直し）
+MATRIX = []  # build() が入れる（「条件×テスト」のシート。condition_matrix.Matrix）
 ROUTES = []  # build() が入れる（道筋との突き合わせ。route_link.Link）
 ROW_KEYS = []  # build() が入れる：対応表の行と同じ順の、証明用の対応表の段・業務フロー・番号・行・内容（route_link.py が道筋と突き合わせる）
 CONFIRM_NOTE = {}  # テストする行のご確認：行の先頭5列 → お客様向けの説明
@@ -511,6 +513,9 @@ def build():
         rl = route_link.Link([x[1] for x in out], ROW_KEYS, link)
         ROUTES[:] = [rl]
         errors += rl.check()
+        mx = cm.Matrix(link)
+        MATRIX[:] = [mx]
+        errors += mx.check([x[1] for x in out], ROW_KEYS, internal_words)
         link.pat = {} if rl.errors else {r["ID"]: rl.patterns(r["ID"]) for r in link.rows}
     return [x[1] for x in out], scen_rows, errors
 
@@ -539,6 +544,7 @@ def conditions(rows, errors):
     COND[:] = c.build()
     errors += c.errors
     have = {t for r in COND for t in r[4].split("・")}
+    errors += MATRIX[0].check_conditions(have)
     for r in rows:
         for x in (r[7] or "").split("・"):
             if x and x not in have:
@@ -584,7 +590,7 @@ def cmd_xlsx(path, rows, scen_rows):
     tested = sum(1 for r in rows if r[5] == "テストする")
     excluded = total - tested
     checks = sum(1 for r in rows if r[11])
-    link = LINK[0]
+    link, mx = LINK[0], MATRIX[0]
     no_flow = link.unlinked({r[0]: r[5] for r in scen_rows})
     procs = link.proc_rows(scen_rows)
     outs = sum(1 for r in procs if r[2] == rb.OUT)
@@ -619,6 +625,13 @@ def cmd_xlsx(path, rows, scen_rows):
          f"「テスト」が「{sc.IT}」の行は、同じ確かめを結合テストで行うため、シナリオテストでは行いません（{sum(1 for r in COND if r[4] == sc.IT)} 行）。"
          f"「{sc.CANT.split('（')[0]}」の行は、試験の環境でその条件を作れないため、行えません（{sum(1 for r in COND if r[4] == sc.CANT)} 行）。"
          "1つのテストは、条件の値を1つずつ選んだ組み合わせなので、同じテストのIDが複数の行に出ます。"],
+        ["条件×テスト", f"業務ごとに、業務条件の値（{mx.values} 件）を、どのテスト（{len(mx.tests)} 件）で通すかを〇で示しました（{len(mx.sheets)} 枚）。〇が1つも無い値は0件です。"
+         "対応表の「シナリオでの確かめ方」に「業務条件「…」」とある行は、同じ言葉の列に、その行のテストの〇があります（例外のテストを除く）。"
+         "例外のテスト（E1 など）は、その例外で変わる値だけに〇を付けました。変わる値の無い例外は、行を載せていません（「シナリオの条件」のシートにあります）。"
+         "シナリオID・テストのIDは、対応表・シナリオ一覧・シナリオの条件と同じです。1つのテストが、2つ以上の業務のシートに出ることがあります。"
+         f"業務フローの業務の条件（{len(mx.sheets) - len(cm.NO_FLOW)} 業務）と、店舗のレジでの販売（スマレジ連携）の条件の表なので、会員・分析・記事サイトなどのテストは出ません。"
+         "それらの条件は「シナリオの条件」のシートにあります。"
+         "「シナリオの条件」は手順ごとの条件の言葉、「条件×テスト」は業務ごとの条件の言葉なので、同じ条件でも書き方が違うことがあります（テストのIDで引けます）。"],
         [CHECK_SHEET, f"弊社の判断で扱いを決めた {len(confirm_items(rows))} 件（業務フローの要素 {checks} 行）を「{CHECK_SHEET}」のシートに載せました。"
          "1行が1つの論点です。「弊社の扱い」に、シナリオテストで確かめないことか、業務フローと違う手順で確かめることと、その理由を書いています。"
          "「ご確認いただきたいこと」に、お答えいただきたいことを書いています。弊社の扱いのままでよい行は、お知らせいただかなくて結構です。"
@@ -640,6 +653,8 @@ def cmd_xlsx(path, rows, scen_rows):
          "「業務フローのパターン」は、対応表でそのシナリオが出る行のパターンです。パターンの流れを通さず、途中の工程だけを確かめるものは「（＃ だけ）」（対応表の工程・条件の文の行の ＃）を添えました（空の行は、業務フローの要素に結び付かないシナリオ）"],
         ["シナリオの条件", "シナリオごとに、変える条件とその値・例外・条件違いと、それを試すテスト。1行が、条件の値1つ・例外1つ・条件違い1つです"],
         ["シナリオの手順", "手順と、その手順を使うシナリオ"],
+        [f"条件×テスト（業務の名前） {len(mx.sheets)}枚", "業務条件の値（列）を、どのテスト（行）で通すかを〇で示した表です。列は、上から 分類（数量・金額・決済・キャンセルなど）→ 業務条件 → 値。"
+         "いちばん下の「〇の数」が、その値を通すテストの数です"],
         ["対応表に結び付かないシナリオ", "業務フローの要素にも外部連携にも結び付かないシナリオと、元にした基本設計仕様書（と業務フロー）"],
         [],
         ["対応表の列", "中身"],
@@ -696,8 +711,9 @@ def cmd_xlsx(path, rows, scen_rows):
 
     ws = wb.create_sheet("対応表に結び付かないシナリオ")
     table(ws, ["シナリオID", "シナリオ", "領域", "元にした資料（基本設計仕様書・業務フロー）"], no_flow, [11, 70, 18, 48])
+    mx.write(wb, scenario_titles()[0], rb.OUT)
     wb.save(path)
-    print(f"{path} を作った（対応表 {total}行・ご確認 {checks}行・シナリオ {len(link.rows)}本・手順 {len(procs)}本）")
+    print(f"{path} を作った（条件×テスト {len(mx.sheets)}枚・{len(mx.tests)}テスト・{mx.values}値。対応表 {total}行・ご確認 {checks}行・シナリオ {len(link.rows)}本・手順 {len(procs)}本）")
 
 
 def main():

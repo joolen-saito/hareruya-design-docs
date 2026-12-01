@@ -128,7 +128,7 @@ def main():
         sys.exit(1 if cmd_check(sys.argv[2:] or list(BIZ)) else 0)
     elif cmd == "xlsx":
         sys.exit("パターン×シナリオ.xlsx は 2026-11-30 に出すのをやめた（パターン×テスト.xlsx の〇をシナリオごとにまとめたものと同じ）。"
-                 "tools/build_test_pattern_matrix.py xlsx を使う")
+                 "〇表は、提出用の「条件×テスト」のシート（tools/build_customer_report.py xlsx）で見る")
 
 
 if __name__ == "__main__":

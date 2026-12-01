@@ -3,7 +3,7 @@
 2026-11-30 依頼者「ケース数が多すぎる。シナリオテストの網羅性を担保しつつ、ケース数を圧縮してほしい」（1,764件）→「案Mで進めて」。
 案M＝各水準を1回ずつ通す最小の組（案A2）に、効き合う因子どうしの2因子の組を全部足したもの。
 組み合わせ表の行・例外・テストIDは消さず、番号も変えない。selected.tsv に載らないテストは実施しない（build_test_pattern_matrix.UNSELECTED。
-build_flow_proof.py・build_route_table.py・build_customer_report.py・パターン×テスト.xlsx は実施するテストだけを付ける）。
+build_flow_proof.py・build_route_table.py・build_customer_report.py（「条件×テスト」のシートを含む）は実施するテストだけを付ける）。
 
 実施するテストが1つ以上入ること（1つでも欠けると check が止まる）
   1. シナリオ：どのシナリオにも1件
