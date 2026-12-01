@@ -56,7 +56,7 @@ HEAD = ["業務シナリオ", "ケースID", "条件", "手順", "操作する�
 NG = [re.compile(x) for x in (
     r"\{\{", r"L3", r"L4(?!を流すとき)", r"マトリクス", r"代表の(行|流れ|1本|手順|具体例)", r"判断待ち", r"の行だけ", r"組み合わせ表", r"scenario_list", r"\.md", r"\.tsv", r"src/",
     r"messages\.", r"\.twig", r"[UB][A-Z]{2}-\d{2}(/[A-Z0-9]+)? ?の(手順|準備|前提|終点|T\d)", r"[UB][A-Z]{2}-\d{2}/[A-Z0-9]+ ?(と同じ|のとおり)",
-    r"[UB][A-Z]{2}-\d{2} ?(と同じ|のとおり)", r"例外[EXZ]\d", r"codex", r"依頼者", r"決着", r"（[TEX]\d{1,2}）", r"[TEX]\d{2}(の行|では|で通す)", r"元の行", r"この行は", r"行ごと", r"全行",
+    r"[UB][A-Z]{2}-\d{2} ?(と同じ|のとおり)", r"例外[EXZ]\d", r"codex", r"依頼者", r"決着", r"裁定R", r"（[TEX]\d{1,2}）", r"[TEX]\d{2}(の行|では|で通す)", r"元の行", r"この行は", r"行ごと", r"全行",
 )]
 REF = re.compile(r"(?<!の)(?:準備の?|手順)(P?\d+[a-z]?(?:-\d+)?)(?:[〜・、](P?\d+[a-z]?(?:-\d+)?))?(?!以降)")
 CELL = re.compile(r"(?<!\\)\|")
@@ -77,6 +77,11 @@ def polish(s):
     s = re.sub(r"（\d{4}-\d\d-\d\d ?(依頼者)?(決定|の決定|の決まり|「[^」]*」)[^）]*）", "", s)
     s = re.sub(r"[。、]?\d{4}-\d\d-\d\d ?(の)?codex[^。）]*", "", s)
     s = re.sub(r"。(?:判断待ち\d+の決着[^。）]*)", "。", s)
+    s = re.sub(r"（(?:通販の)?裁定R\d+）", "", s)
+    s = re.sub(r"[・／。、](?:通販の)?裁定R\d+(?=[。）・／、]|$)", "", s)
+    s = re.sub(r"(?:^|(?<=（))(?:通販の)?裁定R\d+(?:で|・|。)", "", s)
+    s = re.sub(r"(?:通販の)?裁定R\d+：", "", s)
+    s = re.sub(r"（法令の表示の確かめは[^（）]*）", "", s)
     s = re.sub(r"[。、]?(試験の)?名前は、?流すとき、?後ろに「[^」]*」を付ける", "", s)
     s = re.sub(r"[。、]?(試験の)?名前の後ろに ?[UB][A-Z]{2}-\d{2} ?を付ける", "", s)
     return s.strip()
@@ -222,6 +227,8 @@ class Doc:
 
     def basis_of(self, key, case):
         got = [src for keys, src, _ in self.base_basis if src and key in keys]
+        # 根拠の欄にも、社内の番号（裁定R2 など）は出さない
+        got = [x for x in (re.sub(r"[・／]?(?:通販の)?裁定R\d+(?=[・／]|$)", "", g).strip("・／") for g in got) if x]
         return "\n".join(dict.fromkeys(got))
 
 

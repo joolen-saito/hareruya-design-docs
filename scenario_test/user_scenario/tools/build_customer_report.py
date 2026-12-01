@@ -312,7 +312,8 @@ def unselected_tests():
 
 def basis_text(r, texts, errors):
     stage, b = r[1], r[9] or ""
-    for key in (("確かめ方（行）", stage, f"{r[2]} {r[3]}"), ("確かめ方", stage, b)):   # 行ごとの書き直し（元の文が同じ行が2つあるとき）が先
+    arrow = f"{r[2]} {r[3]} {(r[5] or '').split(' → ')[-1]}"   # 分かれ道は、同じ判断から出る矢印ごと
+    for key in (("確かめ方（行）", stage, arrow), ("確かめ方（行）", stage, f"{r[2]} {r[3]}"), ("確かめ方", stage, b)):   # 行ごとの書き直し（元の文が同じ行が2つあるとき）が先
         if key not in texts:
             continue
         USED.add(key)
