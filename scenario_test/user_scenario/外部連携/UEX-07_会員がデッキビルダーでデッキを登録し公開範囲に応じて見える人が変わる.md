@@ -43,6 +43,7 @@
 | 6 | 会員1：デッキ情報参照を、デッキID Dで、認証ヘッダに会員1のアクセストークンを付けて呼び出す（0515 A15-12。見る人＝所有者本人） | 結果は正常（200）。処理結果コード200・メッセージ「Get deck success」。デッキ名は下書きの「シナリオ試験デッキ UEX-07 T01 下書き」（一時保存された下書きがあれば、それを参照対象にする）。公開範囲は1（公開）。フォーマット・採用カード（メイン8枚・サイド2枚）・所有プレイヤーのデッキ利用者IDが入る |
 | 7 | 管理者：管理画面のメニュー「デッキ管理」の「デッキ一覧」で、デッキ名「シナリオ試験デッキ UEX-07」を入れ、イベント開催日の絞り（From）をクリアして「検索する」を押す | 該当件数0件。会員がデッキビルダーで作ったデッキ（デッキ種別 ユーザー）は、管理画面のデッキ一覧の検索結果に出ない（設計書 0212 デッキ一覧(検索入力)「ユーザ作成のデッキは検索結果に表示しない」） |
 | 8 | 会員1：デッキ情報削除を、デッキID Dで、会員1のアクセストークンを付けて呼び出す（0515 A15-11。試験で作ったデッキの片付け）。続けて手順6と同じ参照を呼び出す | 削除：正常（200）。メッセージ「Deck delete success」。参照：HTTP 404・メッセージ「Deck is not found」（削除済みのデッキはデッキIDに該当するデッキとして扱わない。一時保存の下書きも消える） |
+| 9 | 会員1：ログアウトを、会員1のアクセストークンを付けて呼び出す（0515 A15-02。片付けのあと、最後に行う。リクエストの本文は無い） | 結果は正常（200）。処理結果コード200・メッセージ「Logout success」。会員・デッキの情報は変わらない（会員・注文・ポイントなどの業務データは更新しない） |
 
 ## 終わったあとに確かめること
 
@@ -98,6 +99,7 @@
 
 | 手順 | 設計書・シート・新実装 | 引用 |
 |---|---|---|
+| 9 | 0515「ログアウト」（A15-02） | 「有効なトークンを持つ会員だけがログアウトできる。」「会員・注文・ポイントなどの業務データは更新しない。」／表示メッセージ「Logout success」（ログアウトできたとき） |
 | P2・EX7 | 0515「ログイン」（A15-01）／`functions/pf-api/a15-01_api_deck_builder_deck_login.md`／新実装 `src/Eccube/Controller/App/DeckBuilder/LoginController.php`・`src/Eccube/Service/App/DeckBuilder/LoginAction.php`・`src/Eccube/Resource/locale/messages.en.yaml` と `messages.ja.yaml` のデッキビルダーAPIの文言 | 「会員が無いときとパスワードが一致しないときで同じメッセージを返し、いずれであるかを区別しない」・メッセージ「Authentication success」「Required fields have not been filled in. Or the input format is incorrect」「ID or password does not match」・入力検証の失敗はHTTP 400、会員が無い・パスワード不一致はHTTP 401／新実装：英語の文言は設計書と同じ。日本語の文言「認証に成功しました」「IDまたはパスワードが一致しません」もある（環境の言語で出る言語が決まる） |
 | 2・3 | 0515「カード検索」「マスタ検索」「アーキタイプ検索」（A15-08・A15-06・A15-07）／`functions/pf-api/a15-06_api_deck_builder_deck_master.md`・`a15-07_api_deck_builder_deck_archetype_search.md`・`a15-08_api_deck_builder_deck_card_search.md`／新実装 `src/Eccube/Controller/App/DeckBuilder/CardController.php`・`MasterController.php`・`ArchetypeController.php` | 「フォーマット デッキビルダー対象の区分が立つものだけ」・「認証を行わない」・アーキタイプ検索：パスで指定したフォーマットに紐づくアーキタイプを返す |
 | 4・5・EX5・EX6 | 0515「デッキ情報登録」（A15-09）・「デッキ情報更新」（A15-10）／`functions/pf-api/a15-09_api_deck_builder_deck_register.md`・`a15-10_api_deck_builder_deck_update.md`／新実装 `src/Eccube/Controller/App/DeckBuilder/DeckController.php` | A15-09：「採用カードの整合性は、採用カード1件ごとに判定する。採用枚数が無いとき、または1未満か2147483647を超えるときは、整合性を満たさない。カードの識別子に一致するカードが無いときは、整合性を満たさない」「違反があっても登録は拒否せず、応答は違反が無いときと同じとする」「限定公開トークンが未設定のときは、発番したデッキIDから閲覧用トークンを作って保存する。公開範囲が限定公開のときだけ、閲覧用トークンを応答に含める」・成功時「処理結果コード 200、処理結果メッセージ「Deck register success」、発番したデッキID」・失敗時は認証401・整合性400・例外500。A15-10：「即時保存の指定が真のときは…確定保存し、当該デッキの一時保存を削除する。偽または指定が無いときは…下書きとして一時保存する」・メッセージ「Deck update success」／新実装の英語の文言「Deck register success」「Deck update succeeded」 |
