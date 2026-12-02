@@ -1,5 +1,5 @@
 /**
- * M05-18 出荷指示リスト生成 の 001・003・004・012〜015・020〜022（2026-12-02）。正本: cases/M05-18_test_cases.tsv
+ * M05-18 出荷指示リスト生成 の 001・003・004・012〜015・018・020〜023（2026-12-02）。正本: cases/M05-18_test_cases.tsv
  * 依頼者（2026-12-02）「実施結果が実施不可…を再度確認して開発環境でe2eテストを実施して」。シードは seeds/m05-18.ts（読み替えはそちらの冒頭）。
  *
  * 出荷指示リストの生成は、注文番号の範囲に入る受注を、だれの受注でも集めて「出荷指示」に変える。共有の開発環境なので、
@@ -12,6 +12,7 @@ import { 範囲内のほかの受注の件数 } from "../../db/m05_20";
 import { 受注の出荷指示リスト, 受注の対応状況と出荷指示日 } from "../../db/m05_18";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
+import { 受注を注文番号で検索する, 検索結果の行を読む } from "../../pages/admin/m05_20_standby";
 import "../../seeds/m05-18";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -164,5 +165,58 @@ caseTest("IT-M05-18-015", async (ctx: CaseCtx) => {
   await ctx.step(3, async () => { r = await 生成する(ctx.page, "519900", "519900", [], "015"); });
   await ctx.expected(async () => {
     expect.soft(new URL(r.URL).pathname.endsWith("/standby/search"), `対象の受注が無いとき、出荷指示リスト検索画面へ遷移（${r.URL}）`).toBe(true);
+  });
+});
+
+/** 出荷指示リスト検索画面で注文番号を入れて検索し、一覧の行の文（区分を含む）を返す */
+async function 出荷指示リストを注文番号で検索する(page: import("@playwright/test").Page, 注文番号: string): Promise<string[]> {
+  await page.goto(adminUrl("/standby/search"));
+  await page.waitForLoadState("load");
+  await page.locator('[name="admin_shipping_standby[order_id]"]').fill(注文番号);
+  await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator('button[type="submit"][form="search_form"]').click({ noWaitAfter: true })]);
+  return (await page.locator('tr[id^="result_list_main__item--"]').allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
+}
+
+caseTest("IT-M05-18-018", async (ctx: CaseCtx) => {
+  let r!: Awaited<ReturnType<typeof 生成する>>;
+  let 行A: string[] = [], 行B: string[] = [];
+  await ctx.step(1, async () => { await 生成画面を開く(ctx.page); supplement("管理者 m0518l_admin は作らず、E2E の試験管理者で操作した"); });
+  await ctx.step(2, async () => { r = await 生成する(ctx.page, 番号(ctx, "018A"), 番号(ctx, "018B"), [受注(ctx, "018A"), 受注(ctx, "018B")], "018"); });
+  await ctx.step(3, async () => {
+    expect.soft(r.メッセージ.some((m) => m.includes("保存しました")), `画面上部に「保存しました」（${r.メッセージ.join(" / ")}）`).toBe(true);
+    expect.soft(new URL(r.URL).pathname.endsWith("/standby/search"), "出荷指示リスト検索画面へ遷移").toBe(true);
+  });
+  await ctx.step(4, async () => { 行A = await 出荷指示リストを注文番号で検索する(ctx.page, 番号(ctx, "018A")); note(`注文番号 ${番号(ctx, "018A")} の検索結果: ${行A.join(" | ")}`); });
+  await ctx.step(5, async () => { 行B = await 出荷指示リストを注文番号で検索する(ctx.page, 番号(ctx, "018B")); note(`注文番号 ${番号(ctx, "018B")} の検索結果: ${行B.join(" | ")}`); });
+  await ctx.expected(async () => {
+    expect.soft(行A.some((t) => t.includes("通常")), "注文番号 A の検索結果に区分「通常」の行").toBe(true);
+    expect.soft(行B.some((t) => t.includes("予約")), "注文番号 B の検索結果に区分「予約」の行").toBe(true);
+  });
+});
+
+caseTest("IT-M05-18-023", async (ctx: CaseCtx) => {
+  const no = () => ctx.notes.get("〔注文番号-M0518-RE001〕");
+  let 前!: Awaited<ReturnType<typeof 検索結果の行を読む>>, 後!: Awaited<ReturnType<typeof 検索結果の行を読む>>;
+  let r!: Awaited<ReturnType<typeof 生成する>>;
+  const 今日 = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10).replace(/-/g, "/");
+  await ctx.step(1, async () => { await loginAdmin(ctx.page, SETUP_ADMIN); supplement("管理者 m0518re_admin は作らず、E2E の試験管理者で操作した"); });
+  await ctx.step(2, async () => { await 受注を注文番号で検索する(ctx.page, no()); });
+  await ctx.step(3, async () => { 前 = await 検索結果の行を読む(ctx.page, no()); note(`生成の前: ${JSON.stringify(前)}`); });
+  await ctx.step(4, async () => {
+    await ctx.page.goto(adminUrl("/standby/search")); await ctx.page.waitForLoadState("load");
+    if (!(await ctx.page.locator("#generateList").isVisible())) await ctx.page.locator('a[href="#generateList"]').click();
+    r = await 生成する(ctx.page, no(), no(), [ctx.notes.get("〔受注ID-M0518-RE001〕")], "023");
+  });
+  await ctx.step(5, async () => {
+    expect.soft(r.メッセージ.some((m) => m.includes("保存しました")), `画面上部に「保存しました」（${r.メッセージ.join(" / ")}）`).toBe(true);
+    expect.soft(new URL(r.URL).pathname.endsWith("/standby/search"), "出荷指示リスト検索画面へ遷移").toBe(true);
+  });
+  await ctx.step(6, async () => { await 受注を注文番号で検索する(ctx.page, no()); });
+  await ctx.step(7, async () => { 後 = await 検索結果の行を読む(ctx.page, no()); note(`生成の後: ${JSON.stringify(後)}（今日 ${今日}）`); });
+  await ctx.expected(async () => {
+    expect.soft(前.対応状況, "生成の前の対応状況").toBe("注文受領");
+    expect.soft(前.出荷指示日, "生成の前の出荷指示日（空）").toBe("");
+    expect.soft(後.対応状況, "生成の後の対応状況").toBe("出荷指示");
+    expect.soft(後.出荷指示日.replace(/-/g, "/").startsWith(今日), `生成の後の出荷指示日（${後.出荷指示日}）が手順4を実行した日 ${今日}`).toBe(true);
   });
 });

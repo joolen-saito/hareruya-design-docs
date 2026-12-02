@@ -95,3 +95,40 @@ defineSeed("S-M05-18-NO-TARGET-015", async ({ seed }) => {
   if (n) throw new Error(`${seed.シードID}: 注文番号 519900 の受注が ${n} 件ある（0件のはず。ほかの方の受注かもしれないので消さない）`);
   reportSeedIssue(seed.シードID, "注文番号 519900 の受注が0件であることを DB で数えて確かめた（消すものは無かった）");
 });
+
+// ---- 018・023（2026-12-02 足した） ----
+/** 商品名ごとに商品を1件ずつ作り（在庫3）、試験会員が並べた順に1件ずつ注文する（先頭商品名＝その商品名） */
+async function 名前の違う受注を作る(browser: Browser, seedId: string, 番号: string, 商品名: string[], issue: (m: string) => void): Promise<{ メール: string; 受注: 受注[] }> {
+  const made = await 商品を作って入庫する(browser, seedId, 商品名.map((n, i) => ({ 商品コード: rc(`M0518-${番号}-P${i + 1}`), 商品名: rc(n), 価格: "1000", 入庫数: 3 })), issue);
+  await 本会員を作る(browser, { 姓: "出荷指示", 名: `試験${番号}`, セイ: "シュッカシジ", メイ: "シケン", 前半: `m0518-${番号}`, パスワード: PW });
+  const メール = markedMail(`m0518-${番号}`);
+  const 受注: 受注[] = [];
+  for (const [i, p] of made.entries()) {
+    const 注文番号 = await 会員が商品を注文する(browser, { メール, パスワード: PW }, [{ 商品ID: p.productId, 数量: 1 }], `${seedId}: ${i + 1}件目の注文`);
+    受注.push({ 受注ID: 受注IDの(注文番号, メール), 注文番号 });
+  }
+  issue(`商品 ${made.map((p) => `${p.商品名}（${p.商品コード}）`).join("・")} を作り、試験会員 ${メール} がフロントで1件ずつ注文した（受注ID ${受注.map((x) => x.受注ID).join("・")}・注文番号 ${受注.map((x) => x.注文番号).join("・")}）。受注サブ情報は新しいアプリに表が無く作っていない`);
+  return { メール, 受注 };
+}
+
+for (const id of ["S-M05-18-L-ADM", "S-M05-18-RE-ADM"]) {
+  defineSeed(id, async ({ seed }) => { reportSeedIssue(seed.シードID, "シード表の管理者は作らず、E2E の試験管理者で操作する（メンバーを増やさない。判断待ち28番）"); });
+}
+for (const id of ["S-M05-18-L-TYPE", "S-M05-18-RE-TYPE"]) {
+  defineSeed(id, async ({ seed }) => {
+    const t = 注文タイプ();
+    if (!["通常", "予約", "大量"].every((n) => t.some((x) => x.名前 === n))) throw new Error(`${seed.シードID}: 注文タイプのマスタに 通常・予約・大量 がそろっていない`);
+    reportSeedIssue(seed.シードID, "注文タイプ 通常・予約・大量 が開発環境のマスタにあることを DB で確かめた（書き換えない）");
+  });
+}
+defineSeed("S-M05-18-L-ORD-018", async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const r = await 名前の違う受注を作る(browser, seed.シードID, "018", ["通常商品", "予約商品"], issue);
+  ["A", "B"].forEach((c, i) => { notes.set(`〔受注ID-M0518-018${c}〕`, r.受注[i].受注ID); notes.set(`〔注文番号-M0518-018${c}〕`, r.受注[i].注文番号); });
+});
+defineSeed("S-M05-18-RE-ORD-023", async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const r = await 名前の違う受注を作る(browser, seed.シードID, "023", ["通常商品RE001"], issue);
+  notes.set("〔注文番号-M0518-RE001〕", r.受注[0].注文番号);
+  notes.setExtra("〔受注ID-M0518-RE001〕", r.受注[0].受注ID);
+});
