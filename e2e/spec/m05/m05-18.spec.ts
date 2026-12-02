@@ -3,13 +3,14 @@
  * 依頼者（2026-12-02）「実施結果が実施不可…を再度確認して開発環境でe2eテストを実施して」。シードは seeds/m05-18.ts（読み替えはそちらの冒頭）。
  *
  * 出荷指示リストの生成は、注文番号の範囲に入る受注を、だれの受注でも集めて「出荷指示」に変える。共有の開発環境なので、
- * 「リスト生成」を押す直前に、範囲に入る受注がこのケースの試験会員の受注だけであることを DB で確かめ、ほかの受注があれば押さずに止める（未判定）。
+ * 「リスト生成」を押す直前に、範囲に入る受注のうち生成の対象になる（購入処理中・キャンセル以外・出荷指示日なし・除外しない配送方法）のが
+ * このケースの試験会員の受注だけであることを DB で確かめ、ほかに対象の受注があれば押さずに止める（未判定）。対象にならない受注は生成で変わらない。
  * 注文番号・注文日の片側だけを指定する 005〜008 は、ほかの方の受注も集めるので書いていない。注文タイプのマスタを退避する 016・025 も書いていない。
  */
 import { Page, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
 import { 範囲内のほかの受注の件数 } from "../../db/m05_20";
-import { 受注の出荷指示リスト, 受注の対応状況と出荷指示日 } from "../../db/m05_18";
+import { 受注の出荷指示リスト, 受注の対応状況と出荷指示日, 範囲内のほかの対象の受注の件数 } from "../../db/m05_18";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { 受注を注文番号で検索する, 検索結果の行を読む } from "../../pages/admin/m05_20_standby";
@@ -21,8 +22,9 @@ const supplement = (m: string) => { test.info().annotations.push({ type: "正本
 /** 出荷指示リスト検索画面の生成欄で注文番号（from・to）を入れて「リスト生成」を押す。押したあとの画面の URL・見出し・メッセージを返す */
 async function 生成する(page: Page, from: string, to: string, 自分の受注ID: string[], what: string): Promise<{ URL: string; 見出し: string; メッセージ: string[] }> {
   const ほか = 範囲内のほかの受注の件数(from, to, 自分の受注ID);
-  if (ほか > 0) throw new Error(`${what}: 注文番号 ${from}〜${to} に、このケースの受注以外の受注が ${ほか} 件ある。押すとほかの方の受注も出荷指示に変わるので押さずに止める`);
-  note(`注文番号 ${from}〜${to} に入る受注は、このケースの受注（${自分の受注ID.join("・") || "無し"}）だけであることを DB で確かめてから押した`);
+  const ほかの対象 = 範囲内のほかの対象の受注の件数(from, to, 自分の受注ID);
+  if (ほかの対象 > 0) throw new Error(`${what}: 注文番号 ${from}〜${to} に、このケースの受注以外で出荷指示リストの生成の対象になる受注が ${ほかの対象} 件ある。押すとほかの方の受注も出荷指示に変わるので押さずに止める`);
+  note(`注文番号 ${from}〜${to} に入る受注のうち、生成の対象になるのはこのケースの受注（${自分の受注ID.join("・") || "無し"}）だけであることを DB で確かめてから押した（範囲のほかの受注 ${ほか} 件は、購入処理中・キャンセル・出荷指示済み・除外の配送方法のどれかで、生成の対象にならない）`);
   await page.locator('[name="admin_generate_shipping_standby[order_id_from]"]').fill(from);
   await page.locator('[name="admin_generate_shipping_standby[order_id_to]"]').fill(to);
   await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 240_000 }), page.locator('#generate_form button[type="submit"]').click({ noWaitAfter: true })]);
@@ -30,6 +32,31 @@ async function 生成する(page: Page, from: string, to: string, 自分の受�
   const 見出し = ((await page.locator(".c-pageTitle__title, h2.c-pageTitle__title, .c-pageTitle").first().innerText().catch(() => "")) ?? "").replace(/\s+/g, " ").trim();
   note(`押したあと: ${page.url()}・見出し「${見出し}」・メッセージ「${メッセージ.join(" / ") || "無し"}」`);
   return { URL: page.url(), 見出し, メッセージ };
+}
+
+/** 出荷指示リスト検索画面の生成欄を開く（生成のあとは出荷指示リスト検索画面に戻るので、続けて生成するときに使う） */
+async function 生成欄を開く(page: Page): Promise<void> {
+  if (!new URL(page.url()).pathname.endsWith("/standby/search")) { await page.goto(adminUrl("/standby/search")); await page.waitForLoadState("load"); }
+  if (!(await page.locator("#generateList").isVisible())) await page.locator('a[href="#generateList"]').click();
+  await expect(page.locator("#generateList"), "出荷指示リスト生成欄").toBeVisible();
+}
+
+/**
+ * このケースの受注（注文番号の順）の範囲で生成する。範囲に、ほかの方の受注で生成の対象になるものが入っていたら、
+ * 範囲での生成はやめ、このケースの受注ごとに注文番号（from）と（to）に同じ番号を入れて1件ずつ生成する（読み替え。2026-12-02）。
+ * 共有の開発環境では、ほかの方の試験がこのケースの注文のあいだにも注文し、範囲が自分の受注だけになることがほとんど無いため。
+ */
+async function 範囲か1件ずつ生成する(page: Page, 自分: { 受注ID: string; 注文番号: string }[], what: string): Promise<Awaited<ReturnType<typeof 生成する>>> {
+  const from = 自分[0].注文番号, to = 自分[自分.length - 1].注文番号, ids = 自分.map((x) => x.受注ID);
+  const ほかの対象 = 範囲内のほかの対象の受注の件数(from, to, ids);
+  if (ほかの対象 === 0) return 生成する(page, from, to, ids, what);
+  supplement(`注文番号 ${from}〜${to} の範囲に、ほかの方の受注で生成の対象になるものが ${ほかの対象} 件入った（共有の開発環境では、ほかの方の試験がこのケースの注文のあいだにも注文する）。押すとほかの方の受注も出荷指示に変わるので、範囲での生成をやめ、このケースの受注ごとに注文番号（from）と（to）に同じ番号を入れて1件ずつ生成した（読み替え）`);
+  let r!: Awaited<ReturnType<typeof 生成する>>;
+  for (const [i, x] of 自分.entries()) {
+    if (i > 0) await 生成欄を開く(page);
+    r = await 生成する(page, x.注文番号, x.注文番号, [x.受注ID], `${what}（注文番号 ${x.注文番号}）`);
+  }
+  return r;
 }
 
 /** 出荷指示リスト生成画面（出荷指示リスト検索画面の生成欄）を開く */
@@ -64,7 +91,7 @@ function 範囲のケース(n: string, 文字: string[], 紐づく: string[]): (
     const ids = 文字.map((c) => 受注(ctx, `${n}${c}`));
     await ctx.step(1, async () => { await 生成画面を開く(ctx.page); });
     await ctx.step(2, async () => { note(`注文番号（from）${番号(ctx, `${n}${文字[0]}`)}・（to）${番号(ctx, `${n}${文字[文字.length - 1]}`)}`); });
-    await ctx.step(3, async () => { await 生成する(ctx.page, 番号(ctx, `${n}${文字[0]}`), 番号(ctx, `${n}${文字[文字.length - 1]}`), ids, n); });
+    await ctx.step(3, async () => { await 範囲か1件ずつ生成する(ctx.page, 文字.map((c, i) => ({ 受注ID: ids[i], 注文番号: 番号(ctx, `${n}${c}`) })), n); });
     await ctx.step(4, async () => { note(文字.map((c, i) => `${c}（受注 ${ids[i]}）: 出荷指示リスト ${受注の出荷指示リスト(ids[i]).length} 件`).join("・")); });
     await ctx.expected(async () => {
       文字.forEach((c, i) => expect.soft(受注の出荷指示リスト(ids[i]).length, `注文番号 ${番号(ctx, `${n}${c}`)}（${c}）が出荷指示リストに${紐づく.includes(c) ? "紐づく" : "紐づかない"}`).toBe(紐づく.includes(c) ? 1 : 0));
@@ -125,7 +152,7 @@ caseTest("IT-M05-18-020", async (ctx: CaseCtx) => {
   await ctx.step(1, async () => { await 生成画面を開く(ctx.page); });
   await ctx.step(2, async () => { note(`注文番号（from）${番号(ctx, "020A")}・（to）${番号(ctx, "020B")}`); });
   await ctx.step(3, async () => { 前 = 時刻(); note(`リスト生成ボタンを押す直前の時刻 ${前.toISOString()}`); });
-  await ctx.step(4, async () => { await 生成する(ctx.page, 番号(ctx, "020A"), 番号(ctx, "020B"), [受注(ctx, "020A"), 受注(ctx, "020B")], "020"); 後 = 時刻(); });
+  await ctx.step(4, async () => { await 範囲か1件ずつ生成する(ctx.page, [{ 受注ID: 受注(ctx, "020A"), 注文番号: 番号(ctx, "020A") }, { 受注ID: 受注(ctx, "020B"), 注文番号: 番号(ctx, "020B") }], "020"); 後 = 時刻(); });
   await ctx.step(5, async () => { note(["020A", "020B"].map((l) => `${l}: ${JSON.stringify(受注の対応状況と出荷指示日(受注(ctx, l)))}`).join("・")); });
   await ctx.expected(async () => {
     expect.soft(["020A", "020B"].map((l) => 受注の対応状況と出荷指示日(受注(ctx, l)).対応状況), "2件の対応状況").toEqual(["出荷指示", "出荷指示"]);
@@ -136,7 +163,7 @@ caseTest("IT-M05-18-020", async (ctx: CaseCtx) => {
 caseTest("IT-M05-18-021", async (ctx: CaseCtx) => {
   await ctx.step(1, async () => { await 生成画面を開く(ctx.page); });
   await ctx.step(2, async () => { note(`注文番号（from）${番号(ctx, "021A")}・（to）${番号(ctx, "021B")}`); });
-  await ctx.step(3, async () => { await 生成する(ctx.page, 番号(ctx, "021A"), 番号(ctx, "021B"), [受注(ctx, "021A"), 受注(ctx, "021B")], "021"); });
+  await ctx.step(3, async () => { await 範囲か1件ずつ生成する(ctx.page, [{ 受注ID: 受注(ctx, "021A"), 注文番号: 番号(ctx, "021A") }, { 受注ID: 受注(ctx, "021B"), 注文番号: 番号(ctx, "021B") }], "021"); });
   await ctx.step(4, async () => { note(`発送日が設定済みの B（受注 ${受注(ctx, "021B")}）: ${JSON.stringify(受注の対応状況と出荷指示日(受注(ctx, "021B")))}`); });
   await ctx.expected(async () => {
     const s = 受注の対応状況と出荷指示日(受注(ctx, "021B"));
@@ -150,7 +177,7 @@ caseTest("IT-M05-18-022", async (ctx: CaseCtx) => {
   await ctx.step(1, async () => { await 生成画面を開く(ctx.page); });
   await ctx.step(2, async () => { note(`注文番号（from）${番号(ctx, "022A")}・（to）${番号(ctx, "022B")}`); });
   await ctx.step(3, async () => { 前 = 時刻(); note(`リスト生成ボタンを押す直前の時刻 ${前.toISOString()}`); });
-  await ctx.step(4, async () => { await 生成する(ctx.page, 番号(ctx, "022A"), 番号(ctx, "022B"), [受注(ctx, "022A"), 受注(ctx, "022B")], "022"); 後 = 時刻(); });
+  await ctx.step(4, async () => { await 範囲か1件ずつ生成する(ctx.page, [{ 受注ID: 受注(ctx, "022A"), 注文番号: 番号(ctx, "022A") }, { 受注ID: 受注(ctx, "022B"), 注文番号: 番号(ctx, "022B") }], "022"); 後 = 時刻(); });
   await ctx.step(5, async () => { note(`発送日が未設定の A（受注 ${受注(ctx, "022A")}）: ${JSON.stringify(受注の対応状況と出荷指示日(受注(ctx, "022A")))}`); });
   await ctx.expected(async () => {
     expect.soft(受注の対応状況と出荷指示日(受注(ctx, "022A")).対応状況, "発送日が未設定の受注の対応状況").toBe("出荷指示");
@@ -181,7 +208,7 @@ caseTest("IT-M05-18-018", async (ctx: CaseCtx) => {
   let r!: Awaited<ReturnType<typeof 生成する>>;
   let 行A: string[] = [], 行B: string[] = [];
   await ctx.step(1, async () => { await 生成画面を開く(ctx.page); supplement("管理者 m0518l_admin は作らず、E2E の試験管理者で操作した"); });
-  await ctx.step(2, async () => { r = await 生成する(ctx.page, 番号(ctx, "018A"), 番号(ctx, "018B"), [受注(ctx, "018A"), 受注(ctx, "018B")], "018"); });
+  await ctx.step(2, async () => { r = await 範囲か1件ずつ生成する(ctx.page, [{ 受注ID: 受注(ctx, "018A"), 注文番号: 番号(ctx, "018A") }, { 受注ID: 受注(ctx, "018B"), 注文番号: 番号(ctx, "018B") }], "018"); });
   await ctx.step(3, async () => {
     expect.soft(r.メッセージ.some((m) => m.includes("保存しました")), `画面上部に「保存しました」（${r.メッセージ.join(" / ")}）`).toBe(true);
     expect.soft(new URL(r.URL).pathname.endsWith("/standby/search"), "出荷指示リスト検索画面へ遷移").toBe(true);

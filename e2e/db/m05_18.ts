@@ -43,3 +43,22 @@ export function 管理者の番号(ログインID: string): string {
   if (r.length !== 1) throw new Error(`ログインID ${ログインID} の管理者が ${r.length} 件`);
   return String(r[0].id);
 }
+
+/**
+ * 注文番号が from〜to にある、指定の受注以外の受注のうち、出荷指示リストの生成が集める条件に当たるものの数（読むだけ）。
+ * 新しいアプリの条件（OrderRepository::getOrdersForStandby）: 対応状況が購入処理中・キャンセル以外・出荷指示日（commit_date）が無い・
+ * 配送先の配送方法が「出荷指示リストから除外」でない。削除済みの受注も数える（数え過ぎて止まる側に倒す）。
+ */
+export function 範囲内のほかの対象の受注の件数(from: string, to: string, 自分の受注ID: string[]): number {
+  return count(
+    `select distinct o.id from dtb_order o
+       join mtb_order_status st on st.id = o.order_status_id
+       join dtb_shipping s on s.order_id = o.id
+       join dtb_delivery d on d.id = s.delivery_id
+      where o.order_number ~ '^[0-9]{1,15}$'
+        and (case when o.order_number ~ '^[0-9]{1,15}$' then o.order_number::bigint end) between $1::bigint and $2::bigint
+        and not (o.id = any(string_to_array($3, ',')::int[]))
+        and st.name not in ('購入処理中', 'キャンセル')
+        and o.commit_date is null
+        and coalesce(d.is_shipping_standby_list_exclusion, false) = false`, [from, to, 自分の受注ID.join(",") || "0"]);
+}

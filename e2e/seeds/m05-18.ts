@@ -98,17 +98,17 @@ defineSeed("S-M05-18-NO-TARGET-015", async ({ seed }) => {
 
 // ---- 018・023（2026-12-02 足した） ----
 /** 商品名ごとに商品を1件ずつ作り（在庫3）、試験会員が並べた順に1件ずつ注文する（先頭商品名＝その商品名） */
-async function 名前の違う受注を作る(browser: Browser, seedId: string, 番号: string, 商品名: string[], issue: (m: string) => void): Promise<{ メール: string; 受注: 受注[] }> {
+async function 名前の違う受注を作る(browser: Browser, seedId: string, 番号: string, 商品名: string[], issue: (m: string) => void): Promise<{ メール: string; 会員ID: string; 受注: 受注[] }> {
   const made = await 商品を作って入庫する(browser, seedId, 商品名.map((n, i) => ({ 商品コード: rc(`M0518-${番号}-P${i + 1}`), 商品名: rc(n), 価格: "1000", 入庫数: 3 })), issue);
-  await 本会員を作る(browser, { 姓: "出荷指示", 名: `試験${番号}`, セイ: "シュッカシジ", メイ: "シケン", 前半: `m0518-${番号}`, パスワード: PW });
+  const 会員ID = await 本会員を作る(browser, { 姓: "出荷指示", 名: `試験${番号}`, セイ: "シュッカシジ", メイ: "シケン", 前半: `m0518-${番号}`, パスワード: PW });
   const メール = markedMail(`m0518-${番号}`);
   const 受注: 受注[] = [];
   for (const [i, p] of made.entries()) {
     const 注文番号 = await 会員が商品を注文する(browser, { メール, パスワード: PW }, [{ 商品ID: p.productId, 数量: 1 }], `${seedId}: ${i + 1}件目の注文`);
     受注.push({ 受注ID: 受注IDの(注文番号, メール), 注文番号 });
   }
-  issue(`商品 ${made.map((p) => `${p.商品名}（${p.商品コード}）`).join("・")} を作り、試験会員 ${メール} がフロントで1件ずつ注文した（受注ID ${受注.map((x) => x.受注ID).join("・")}・注文番号 ${受注.map((x) => x.注文番号).join("・")}）。受注サブ情報は新しいアプリに表が無く作っていない`);
-  return { メール, 受注 };
+  issue(`商品 ${made.map((p) => `${p.商品名}（${p.商品コード}）`).join("・")} を作り、試験会員 ${メール}（会員ID ${会員ID}）がフロントで1件ずつ注文した（受注ID ${受注.map((x) => x.受注ID).join("・")}・注文番号 ${受注.map((x) => x.注文番号).join("・")}）。受注サブ情報は新しいアプリに表が無く作っていない`);
+  return { メール, 会員ID, 受注 };
 }
 
 for (const id of ["S-M05-18-L-ADM", "S-M05-18-RE-ADM"]) {
@@ -129,6 +129,7 @@ defineSeed("S-M05-18-L-ORD-018", async ({ browser, notes, seed }) => {
 defineSeed("S-M05-18-RE-ORD-023", async ({ browser, notes, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   const r = await 名前の違う受注を作る(browser, seed.シードID, "023", ["通常商品RE001"], issue);
+  notes.set("〔会員ID-M0518-RE001〕", r.会員ID);
   notes.set("〔注文番号-M0518-RE001〕", r.受注[0].注文番号);
   notes.setExtra("〔受注ID-M0518-RE001〕", r.受注[0].受注ID);
 });
