@@ -1,12 +1,12 @@
 /**
- * A15-06 マスタ検索（デッキビルダーの API の GET /api/master/{name}）の 004・020 を、開発環境で流す（2026-12-02 依頼者「Dockerを使わずに開発環境で実施して」）。
+ * A15-06 マスタ検索（デッキビルダーの API の GET /api/master/{name}）の 004・019・020 を、開発環境で流す（2026-12-02 依頼者「Dockerを使わずに開発環境で実施して」。019 は同じ日の「e2eを続けて」で足した）。
  * 正本: cases/A15-06_test_cases.tsv。a15-06.spec.ts と同じく、「ブラウザの開発者ツールで要求を送り、Network で応答を見る」の代わりに、
  * ブラウザで API のアドレスを開いて要求を送り、画面に出た応答本体（JSON）と HTTP ステータスを読む。
  *
  * 読み替え（ほかのフォーマットの「デッキビルダーで利用」を外さない。seeds/a15-06-c.ts）:
  * - 004 の「results にはデッキビルダー対象のフォーマット A・B だけが含まれる」は、「A・B が含まれ、対象外の C は含まれず、
  *   results のフォーマットの番号が、DB でデッキビルダー対象（削除されていない）の番号とちょうど同じ」で確かめる。
- * - 020 の親カテゴリは E2E の最上位カテゴリの下にあるので、results の中を入れ子までたどって探す。
+ * - 019・020 の親カテゴリは E2E の最上位カテゴリの下にあるので、results の中を入れ子までたどって探す（最上位のカテゴリを新しく作るのは判断待ち 2026-11-14）。
  * 009（デッキビルダー対象が0件）は、開発環境では前提を作れないので書かない。
  */
 import { Page, test } from "@playwright/test";
@@ -86,27 +86,35 @@ caseTest("IT-A15-06-004", async (ctx: CaseCtx) => {
   });
 });
 
-// ── 020 マスタ名にカテゴリを指定したとき、親子つきで返る ──
-caseTest("IT-A15-06-020", async (ctx: CaseCtx) => {
-  let r!: 応答;
-  await ctx.step(1, async () => { supplement(開発者ツールの代わり); });
-  await ctx.step(2, async () => { r = await マスタを検索する(ctx.page, "category"); });
-  await ctx.step(3, async () => {
-    note(`HTTP ${r.ステータス}・code ${JSON.stringify(r.json?.code)}・results ${結果の配列(r).length} 件`);
-    supplement("開発環境では、ほかのフォーマットの「デッキビルダーで利用」を外していない。親カテゴリは E2E の最上位カテゴリの下に作ったので、results の中を入れ子までたどって探した（読み替え）");
-  });
-  await ctx.expected(async () => {
-    const 親ID = ctx.notes.get("〔親カテゴリID-A1506-020〕");
-    const 子ID = ctx.notes.get("〔子カテゴリID-A1506-020〕");
-    expect.soft(r.ステータス, "HTTP ステータス").toBe(200);
-    expect.soft(r.json?.code, "code（整数 200）").toBe(200);
-    const 親 = 入れ子から探す(結果の配列(r), 親ID);
-    expect.soft(親, `カテゴリID ${親ID} の要素が results にある`).toBeDefined();
-    if (!親) return;
-    expect.soft(文字(親.name ?? 親.categoryName ?? 親.category_name ?? 親.name_jp), "親の要素のカテゴリ名").toBe(rc("親カテゴリA1506-CB020"));
-    const 子の配列 = Object.values(親).find((v): v is 要素[] => Array.isArray(v) && v.some((c) => typeof c === "object" && c !== null && カテゴリの番号(c as 要素) === 子ID));
-    expect.soft(子の配列, `親の要素の中に、カテゴリID ${子ID} を含む子要素の配列がある`).toBeDefined();
-    const 子 = 子の配列?.find((c) => カテゴリの番号(c) === 子ID);
-    expect.soft(文字(子?.name ?? 子?.categoryName ?? 子?.category_name ?? 子?.name_jp), "子の要素のカテゴリ名").toBe(rc("子カテゴリA1506-CB020"));
-  });
-});
+/** 019・020 に共通の処理（マスタ名にカテゴリを指定したとき、親子つきで返る）。番号はケースの番号（019・020） */
+function カテゴリのケース(番号: string, フォーマットの読み替え: string): (ctx: CaseCtx) => Promise<void> {
+  return async (ctx) => {
+    let r!: 応答;
+    await ctx.step(1, async () => { supplement(開発者ツールの代わり); });
+    await ctx.step(2, async () => { r = await マスタを検索する(ctx.page, "category"); });
+    await ctx.step(3, async () => {
+      note(`HTTP ${r.ステータス}・code ${JSON.stringify(r.json?.code)}・results ${結果の配列(r).length} 件`);
+      supplement(`${フォーマットの読み替え}親カテゴリは E2E の最上位カテゴリの下に作ったので、results の中を入れ子までたどって探した（読み替え）`);
+    });
+    await ctx.expected(async () => {
+      const 親ID = ctx.notes.get(`〔親カテゴリID-A1506-${番号}〕`);
+      const 子ID = ctx.notes.get(`〔子カテゴリID-A1506-${番号}〕`);
+      expect.soft(r.ステータス, "HTTP ステータス").toBe(200);
+      expect.soft(r.json?.code, "code（整数 200）").toBe(200);
+      const 親 = 入れ子から探す(結果の配列(r), 親ID);
+      expect.soft(親, `カテゴリID ${親ID} の要素が results にある`).toBeDefined();
+      if (!親) return;
+      expect.soft(文字(親.name ?? 親.categoryName ?? 親.category_name ?? 親.name_jp), "親の要素のカテゴリ名").toBe(rc(`親カテゴリA1506-CB${番号}`));
+      const 子の配列 = Object.values(親).find((v): v is 要素[] => Array.isArray(v) && v.some((c) => typeof c === "object" && c !== null && カテゴリの番号(c as 要素) === 子ID));
+      expect.soft(子の配列, `親の要素の中に、カテゴリID ${子ID} を含む子要素の配列がある`).toBeDefined();
+      const 子 = 子の配列?.find((c) => カテゴリの番号(c) === 子ID);
+      expect.soft(文字(子?.name ?? 子?.categoryName ?? 子?.category_name ?? 子?.name_jp), "子の要素のカテゴリ名").toBe(rc(`子カテゴリA1506-CB${番号}`));
+    });
+  };
+}
+
+// ── 019 デッキビルダー対象のフォーマットがある状態で、カテゴリを指定すると親子つきで返る ──
+caseTest("IT-A15-06-019", カテゴリのケース("019", ""));
+
+// ── 020 デッキビルダー対象のフォーマットが無い状態で、カテゴリを指定すると親子つきで返る ──
+caseTest("IT-A15-06-020", カテゴリのケース("020", "開発環境では、ほかのフォーマットの「デッキビルダーで利用」を外していない（デッキビルダー対象を0件にしていない）。"));
