@@ -1,4 +1,4 @@
-"""テストケースのファイルを作る（1ケース＝1テスト、業務シナリオの領域ごとに1ファイル、1行＝1手順）。
+"""テストケースのファイルを作る（1ケース＝1テスト、業務シナリオの領域ごとに1ファイル、1行＝1手順の TSV。Excel は build_item_sheet.py）。
 
 2026-12-01 依頼者「３は良い」。手順書（L4）の手順はそのまま使い、テストごとに変わる所だけを差分に書いて、1件ずつ開く。
 手順書の文を写し直さないので、変わらない手順は手順書と必ず同じになる。
@@ -37,7 +37,7 @@
   python3 -I tools/build_cases.py show UPR-04            手順書の行の名前（前1・P1・1・メ1・終1）と、要るケースを出す（差分を書くとき）
   python3 -I tools/build_cases.py case UPR-04/T03        1件のケースを出す
   python3 -I tools/build_cases.py check 商品管理 [UPR-04 …]
-  uv run --with openpyxl python -I tools/build_cases.py write 商品管理   業務シナリオ/テストケース/<領域>.tsv と .xlsx を作る
+  python3 -I tools/build_cases.py write 商品管理   業務シナリオ/テストケース/<領域>.tsv（1行＝1手順）を作る。Excel は build_item_sheet.py
 """
 import csv
 import re
@@ -531,10 +531,6 @@ def build(area, only=()):
 
 
 def write(area, cases, bs):
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.utils import get_column_letter
-    title = {r["ID"]: r["業務シナリオ"] for r in bs}
     DIR.mkdir(parents=True, exist_ok=True)
     with open(DIR / f"{area}.tsv", "w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh, delimiter="\t", lineterminator="\n")
@@ -542,42 +538,9 @@ def write(area, cases, bs):
         for c in cases:
             for no, a, b, s in c["rows"]:
                 w.writerow([c["bs"], c["id"], c["cond"], no, a, b, s])
-    wb = Workbook()
-    fill, wrap = PatternFill("solid", fgColor="DDEBF7"), Alignment(wrap_text=True, vertical="top")
-    top = Border(top=Side(style="medium", color="5B9BD5"))
-
-    def table(ws, header, body, widths, freeze, marks=()):
-        ws.append(header)
-        for c in ws[1]:
-            c.fill, c.font = fill, Font(bold=True)
-        for r in body:
-            ws.append([x if x != "" else None for x in r])
-        for i, x in enumerate(widths, 1):
-            ws.column_dimensions[get_column_letter(i)].width = x
-        for r in ws.iter_rows():
-            for c in r:
-                c.alignment = wrap
-        for i in marks:
-            for c in ws[i]:
-                c.border = top
-        ws.freeze_panes = freeze
-        ws.auto_filter.ref = f"A1:{get_column_letter(len(header))}{ws.max_row}"
-
-    ws = wb.active
-    ws.title = "ケース一覧"
-    table(ws, ["業務シナリオID", "業務シナリオ（始まり → 終わり）", "ケースID", "条件", "先に流すケース", "手順の数", "実施者", "実施日", "結果", "備考"],
-          [[c["bs"], title.get(c["bs"], c["bs"]), c["id"], c["cond"], "\n".join(t for t, _ in c["first"]), len(c["rows"]) - 1, "", "", "", ""] for c in cases],
-          [14, 52, 13, 64, 14, 9, 12, 12, 10, 30], "D2")
-    ws = wb.create_sheet("テストケース")
-    body, marks = [], []
-    for c in cases:
-        marks.append(len(body) + 2)
-        for no, a, b, s in c["rows"]:
-            body.append([c["bs"], c["id"], c["cond"] if no == "前提" else "", no, a, b, s, "", ""])
-    table(ws, ["業務シナリオID", "ケースID", "条件", "手順", "操作する人と操作", "期待値", "根拠（設計書・業務フロー）", "結果", "備考"], body,
-          [14, 13, 34, 12, 70, 70, 36, 10, 26], "E2", marks)
-    wb.save(DIR / f"{area}.xlsx")
-    print(f"業務シナリオ/テストケース/{area}.tsv・{area}.xlsx を作った（ケース {len(cases)}・行 {len(body)}）")
+    # Excel は1冊の「シナリオテスト項目表.xlsx」（tools/build_item_sheet.py。1行＝1ケース）にまとめた（2026-12-02 依頼者「1冊にまとめる」）。
+    # ここでは、1行＝1手順の TSV だけを作る（差分の直しを行で見比べるため）
+    print(f"業務シナリオ/テストケース/{area}.tsv を作った（ケース {len(cases)}・行 {sum(len(c['rows']) for c in cases)}）")
 
 
 def main():
