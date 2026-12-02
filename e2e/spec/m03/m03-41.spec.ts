@@ -6,10 +6,7 @@ import {
   カテゴリの保存内容, 名称か英名が一致するカテゴリ, 名称のカテゴリ, 親の下の名称のカテゴリ,
 } from "../../db/m03_41_category";
 import { CategoryCsvUploadPage, describeUpload, UploadResult } from "../../pages/admin/m03_41_category_csv";
-import { caseCsvFile, deleteFlagFileUnverifiable, M03_41_印つきの名前, M0341_ADMIN, M0341_VALUES } from "../../seeds/m03-41";
-
-/** 正本の固定名を、シードが実行の印を付けた名前に読み替えたことを注記に残す */
-const 印の読み替え = (正本: string, 実際: string) => note(`カテゴリ名「${正本}」は、実行の印を付けた「${実際}」でファイルに書いた（共有の開発環境では前の実行・ほかの方の同じ名前のカテゴリを消さないため）`);
+import { caseCsvFile, deleteFlagFileUnverifiable, M0341_ADMIN, M0341_VALUES } from "../../seeds/m03-41";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const show = (r: カテゴリの保存内容 | null) => (r ? JSON.stringify(r) : "行なし（削除済み）");
@@ -76,9 +73,8 @@ function readByNames(names: string[]): Record<string, カテゴリの保存内�
  * ファイルをアップロードし、DBで名前を確かめて、どの名前のカテゴリも追加されていないことを確かめる
  * （手順: 1 画面を開く／2 ファイルをアップロード／3 DBで確認する）。各ファイルのアップロードが効いたこと（送信・応答302・取込のエラー）も確かめる。
  */
-function notAdded(files: string[], names: string[], 読み替え: [正本: string, 実際: string][] = []): CaseBody {
+function notAdded(files: string[], names: string[]): CaseBody {
   return async ({ page, step, expected }) => {
-    for (const [正本, 実際] of 読み替え) 印の読み替え(正本, 実際);
     const csv = await signIn(page);
     let found: Record<string, カテゴリの保存内容[]> = {};
     let uploads: Record<string, UploadResult> = {};
@@ -239,9 +235,9 @@ caseTest("IT-M03-41-016", checkAfterUpload("〔カテゴリID-M0341-016B〕", ["
   値: [{ 項目: "親カテゴリID", 値: "〔カテゴリID-M0341-016A〕", 文: "親カテゴリIDが 016A のまま更新されない" }],
 }));
 
-caseTest("IT-M03-41-017", notAdded(["parent_id_text-017.csv"], [M03_41_印つきの名前.親ID文字カテゴリ()], [["親ID文字カテゴリ", M03_41_印つきの名前.親ID文字カテゴリ()]]));
+caseTest("IT-M03-41-017", notAdded(["parent_id_text-017.csv"], ["親ID文字カテゴリ"]));
 
-caseTest("IT-M03-41-018", notAdded(["parent_id_missing-018.csv"], [M03_41_印つきの名前.親ID不存在カテゴリ()], [["親ID不存在カテゴリ", M03_41_印つきの名前.親ID不存在カテゴリ()]]));
+caseTest("IT-M03-41-018", notAdded(["parent_id_missing-018.csv"], ["親ID不存在カテゴリ"]));
 
 caseTest("IT-M03-41-019", async ({ page, notes, step, expected }) => {
   const csv = await signIn(page);
@@ -250,15 +246,13 @@ caseTest("IT-M03-41-019", async ({ page, notes, step, expected }) => {
   note(`開始時のDBのカテゴリID ${e}（019E）: ${show(parent)}`);
   let rows: カテゴリの保存内容[] = [];
   let r: UploadResult | undefined;
-  const n = M03_41_印つきの名前.第6階層カテゴリ();
-  印の読み替え("第6階層カテゴリ", n);
   await step(1, () => csv.open());
   await step(2, async () => { r = await uploadCase(csv, "depth_over-019.csv"); });
-  await step(3, async () => { rows = readByNames([n])[n]; });
+  await step(3, async () => { rows = readByNames(["第6階層カテゴリ"])["第6階層カテゴリ"]; });
   await expected(async () => {
     expectUploadRejected("depth_over-019.csv", r);
     expect.soft(parent?.階層, "親に指定した 019E の階層（シード）").toBe("5");
-    expect(rows.map((r) => show(r)), `「${n}」は追加されない`).toEqual([]);
+    expect(rows.map((r) => show(r)), "「第6階層カテゴリ」は追加されない").toEqual([]);
   });
 });
 
@@ -280,17 +274,14 @@ caseTest("IT-M03-41-023", async ({ page, step, expected }) => {
   const csv = await signIn(page);
   const v = M0341_VALUES;
   let rows: カテゴリの保存内容[] = [];
-  // 前の実行が残した同じ名前のカテゴリは消さない（共有の開発環境）。取込の前のカテゴリを控え、取込で増えた行だけを確かめる
-  const before = new Set(名称か英名が一致するカテゴリ(v.名称128).map((r) => r.カテゴリID));
-  if (before.size) note(`取込の前から、カテゴリ名(日)が「あ」128文字のカテゴリが ${before.size} 件ある（前の実行の残り。カテゴリID ${[...before].join("、")}）。消さずに、取込で増えた行を確かめる`);
   await step(1, () => csv.open());
   await step(2, async () => { await uploadCase(csv, "text_max-023.csv"); });
   await step(3, async () => {
     note("正本の名前「文字列上限カテゴリ」はシード表に無いので、カテゴリ名(日)が「あ」128文字の行で確かめた（裁定案7）");
-    rows = readByNames([v.名称128])[v.名称128].filter((r) => !before.has(r.カテゴリID));
+    rows = readByNames([v.名称128])[v.名称128];
   });
   await expected(async () => {
-    expect(rows.length, "取込で増えた、カテゴリ名(日)が「あ」128文字のカテゴリの件数").toBe(1);
+    expect(rows.length, "カテゴリ名(日)が「あ」128文字のカテゴリの件数").toBe(1);
     expect.soft(rows[0].名称, "カテゴリ名(日)128文字が欠落なく保存される").toBe(v.名称128);
     expect.soft(rows[0].英名, "カテゴリ名(英)128文字が欠落なく保存される").toBe(v.英名128);
     expect.soft(rows[0].検索パラメータ, "検索パラメータ128文字が欠落なく保存される").toBe(v.検索128);
@@ -306,13 +297,11 @@ caseTest("IT-M03-41-025", async ({ page, step, expected }) => {
   const csv = await signIn(page);
   const v = M0341_VALUES;
   let rows: カテゴリの保存内容[] = [];
-  const n = M03_41_印つきの名前.画像パス上限カテゴリ();
-  印の読み替え("画像パス上限カテゴリ", n);
   await step(1, () => csv.open());
   await step(2, async () => { await uploadCase(csv, "image_path_max-025.csv"); });
-  await step(3, async () => { rows = readByNames([n])[n]; });
+  await step(3, async () => { rows = readByNames(["画像パス上限カテゴリ"])["画像パス上限カテゴリ"]; });
   await expected(async () => {
-    expect(rows.length, `「${n}」の件数`).toBe(1);
+    expect(rows.length, "「画像パス上限カテゴリ」の件数").toBe(1);
     expect.soft(rows[0].バナー画像パス, "最新セット用バナー画像パス255文字が欠落なく保存される").toBe(v.バナー255);
     expect.soft(rows[0].アイコン画像パス, "カテゴリアイコン画像パス255文字が欠落なく保存される").toBe(v.アイコン255);
   });
@@ -431,7 +420,7 @@ caseTest("IT-M03-41-036", async ({ page, step, expected }) => {
 
 caseTest("IT-M03-41-037", notAdded(["no_header-037.csv"], ["見出しなしカテゴリ-037"]));
 
-caseTest("IT-M03-41-038", notAdded(["required_header_missing-038.csv"], [M03_41_印つきの名前.必須見出し欠落カテゴリ()], [["必須見出し欠落カテゴリ", M03_41_印つきの名前.必須見出し欠落カテゴリ()]]));
+caseTest("IT-M03-41-038", notAdded(["required_header_missing-038.csv"], ["必須見出し欠落カテゴリ"]));
 
 caseTest("IT-M03-41-040", async ({ page, step, expected }) => {
   const csv = await signIn(page);

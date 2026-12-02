@@ -1,10 +1,11 @@
 /** M03-21 棚番登録/編集。正本: cases/M03-21_test_cases.tsv */
 import { Page, test } from "@playwright/test";
 import { すべての棚番号, 名称の棚番号, 棚番号, 保存された棚番号 } from "../../db/m03_21_shelf_number";
+import { 棚番号の載るページ } from "../../db/m03_21_shelf_page";
 import { expect, CaseBody, CaseCtx, caseTest } from "../../lib/case";
 import { csvRecords, parseCsv } from "../../lib/csv";
 import { Notes } from "../../lib/notes";
-import { loginAdmin } from "../../lib/session";
+import { adminUrl, loginAdmin } from "../../lib/session";
 import {
   pathOf, PendingDelete, ShelfCsvUploadPage, shelfCsvUploadPath, shelfDeletePath, shelfEditPath, shelfEditUrl, ShelfInput,
   ShelfNumberPage, shelfNewPath, SubmitResult, topMessages,
@@ -12,6 +13,7 @@ import {
 import { M0321_ADMIN, M0321_新規の名称, m0321CsvPath } from "../../seeds/m03-21";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
 
 /**
  * 試験管理者でログインする（事前準備①）。list が true のケースは、正本の事前準備②（S-M03-21-LIST-STATE）の
@@ -454,13 +456,17 @@ caseTest("IT-M03-21-025", async ({ page, notes, step, expected }) => {
  * 削除ボタンを押し（手順2）、確認ダイアログで確定またはキャンセルする（手順3）。手順1は棚番号登録/編集画面を開く。
  * 確定したときは削除の要求の応答を、キャンセルしたときは、キャンセルの前後で画面が移ったかを注記に残す。
  */
-async function deleteByDialog(ctx: CaseCtx, idLabel: string, accept: boolean): Promise<{ shelf: ShelfNumberPage; before: string }> {
+async function deleteByDialog(ctx: CaseCtx, idLabel: string, accept: boolean, 行のページへ = false): Promise<{ shelf: ShelfNumberPage; before: string }> {
   const { page, notes, step } = ctx;
   const shelf = await signIn(page, true);
   const id = notes.get(idLabel);
   let before = "";
   let pending!: PendingDelete;
-  await step(1, async () => { await shelf.openNew(); before = page.url(); });
+  await step(1, async () => {
+    await shelf.openNew();
+    if (行のページへ) await 行のあるページを開く(page, shelf, id);
+    before = page.url();
+  });
   await step(2, async () => { pending = await shelf.pressDeleteButton(shelf.rowById(id)); note(`確認ダイアログの文: ${pending.message}`); });
   await step(3, async () => {
     if (accept) {
@@ -477,10 +483,30 @@ async function deleteByDialog(ctx: CaseCtx, idLabel: string, accept: boolean): P
   return { shelf, before };
 }
 
+/**
+ * 削除する行が棚番号一覧の1ページ目（10件）に無いとき、その行のあるページを開く（正本の外の補い）。
+ * 一覧は並び順の昇順で、開発環境はほかの方の棚番号が多く、並び順100の行は1ページ目に出ない（2026-11-19 の下調べ: 前に約350件）。
+ * ほかの棚番号は消さない（決まり）ので、10件表示のまま、DB で数えた見当のページを順に開いて、行が出たページで手順2へ進む。
+ */
+async function 行のあるページを開く(page: Page, shelf: ShelfNumberPage, id: string): Promise<void> {
+  if (await shelf.rowById(id).count() === 1) return;
+  const 見当 = 棚番号の載るページ(id, 10);
+  expect(見当, `ID ${id} の棚番号が DB にある`).not.toBeNull();
+  for (let n = 見当!.最初; n <= 見当!.最後; n++) {
+    await page.goto(adminUrl(`/product/shelf_number/page/${n}`));
+    await shelf.ready();
+    if (await shelf.rowById(id).count() === 1) {
+      supplement(`手順1: 削除する ID ${id} の行が棚番号一覧の1ページ目（10件表示）に無かった（並び順がこの行より小さい棚番号が ${見当!.前の行} 件・同じ並び順が ${見当!.同じ並び順} 件。ほかの方の棚番号）。10件表示のまま ${n} ページ目を開き、その行で手順2へ進んだ（ほかの棚番号は消さない。2026-11-19 の下調べのおすすめ）`);
+      return;
+    }
+  }
+  throw new Error(`ID ${id} の行が、見当の ${見当!.最初}〜${見当!.最後} ページ目に無い`);
+}
+
 caseTest("IT-M03-21-026", async (ctx) => {
   const id = ctx.notes.get("〔棚番号ID-M0321-026〕");
   note(`商品規格ID ${ctx.notes.get("〔商品規格ID-M0321-026〕")} が、この棚番号を使っている（シード）`);
-  await deleteByDialog(ctx, "〔棚番号ID-M0321-026〕", true);
+  await deleteByDialog(ctx, "〔棚番号ID-M0321-026〕", true, true);
   let left: 保存された棚番号 | null = null;
   await ctx.step(4, async () => { left = 棚番号(id); });
   await ctx.expected(async () => {

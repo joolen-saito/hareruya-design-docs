@@ -17,6 +17,8 @@
 
 2026-11-26 依頼者「店頭買取、店頭買取（tobe）が重複している。（tobe）があるシートを優先して、(tobe)シートがなければ、ついていないシートを
 元にシナリオを書く」：(tobe) つきの4組は、元にするシートだけを出す（OTHER。店頭買取・在庫管理は3行目の注記に合わせて (tobe) の無い方）。
+2026-11-30 依頼者「（tobe）が書かれているシートはtobeがついていないシートのいずれかのみに」：元にしないシートは1行も出さない
+（店頭買取・在庫管理・通販受注管理は (tobe) の無い方、商品登録・編集は (tobe)。tobe_sheets.py）。
 証明用の対応表は両方のシートを全部載せたまま。
 
 使い方（scenario_test/user_scenario で）:
@@ -63,8 +65,7 @@ def sheet_note(no, kept, st, titles):
     """シートの1行目に足す：(tobe) の組のどちらを元にしたか"""
     pair = {b: o for o, (b, _, _) in OTHER.items()}
     if no in pair:
-        why = f"3行目の注記「{BASE_NOTE[no]}」" if no in BASE_NOTE else "(tobe) のシートを優先"
-        return f"（「{fx.md_source(pair[no])[1]}」との組。このシートを元にする。{why}）"
+        return f"（「{fx.md_source(pair[no])[1]}」との組。このシートだけを元にする。{BASE_NOTE[no]}）"
     if no in OTHER:
         base, _, exc = OTHER[no]
         heads = [titles[x] for x in sorted(kept) if st[x]["#"] not in ("", "（番号なし）") and "-" not in st[x]["#"]]  # パターンの先頭の行（見出しでないものもある：在庫管理 (tobe) の 14）

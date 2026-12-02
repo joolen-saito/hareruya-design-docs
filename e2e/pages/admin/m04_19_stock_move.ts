@@ -13,7 +13,6 @@
  */
 import { expect, Locator, Page } from "@playwright/test";
 import { query } from "../../lib/db";
-import { selectAllStoresIfEmpty } from "../../lib/required_stores";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { chooseMembers } from "./m04_19_stock_change_csv";
@@ -170,14 +169,17 @@ export async function approveOutbound(page: Page, 在庫移動振替ID: string, 
 }
 
 /** 在庫移動振替一覧で在庫移動・振替IDを検索し、その行にチェックを付けて「在庫移動指示作成」を押す */
-export async function createMoveInstruction(page: Page, 在庫移動振替ID: string, what: string, onWarning: (w: string) => void): Promise<void> {
+export async function createMoveInstruction(page: Page, 在庫移動振替ID: string, 店舗: { 出庫元店舗: string; 入庫先店舗: string },
+  what: string, onWarning: (w: string) => void): Promise<void> {
   await page.goto(adminUrl("/product/stock/move_transfer"));
   await page.waitForLoadState("load");
   const search = page.locator("form#form_search_stock_move_transfer");
   await expect(search, `${what}: 在庫移動振替一覧の検索欄`).toBeVisible();
+  // 2026-11-17 の ECCUBE_HARERUYA-4094 から、出庫元店舗・入庫先店舗が必須（空のままではブラウザの入力チェックで送られず、画面の移動を待ち続けて止まる。11/27 に 008・036 が1時間止まった）。
+  // 在庫移動の出庫元・入庫先の店舗を選んでから検索する（在庫移動指示一覧の検索と同じ）
+  await chooseStore(search.locator("#admin_search_stock_move_transfer_move_from_base_info"), 店舗.出庫元店舗, `${what}（在庫移動振替一覧の出庫元店舗）`, onWarning);
+  await chooseStore(search.locator("#admin_search_stock_move_transfer_move_to_base_info"), 店舗.入庫先店舗, `${what}（在庫移動振替一覧の入庫先店舗）`, onWarning);
   await search.locator("#admin_search_stock_move_transfer_stock_move_transfer_id").fill(在庫移動振替ID);
-  // 2026-11-17 から検索欄の出庫元・入庫先の店舗が必須。空のままだと検索が送られず、画面の移動を待ち続けて制限時間（10分）まで止まる（M04-19 の011・018〜028・036 が未判定だった原因）
-  await selectAllStoresIfEmpty(search, ["admin_search_stock_move_transfer_move_from_base_info", "admin_search_stock_move_transfer_move_to_base_info"], "在庫移動・振替検索一覧");
   await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: NAVIGATION_WAIT_MS }), search.locator('button[type="submit"]').click()]);
   await page.waitForLoadState("load");
   const check = page.locator(`input.js-move-transfer-row-check[value="${在庫移動振替ID}"]`);

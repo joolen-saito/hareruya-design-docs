@@ -306,14 +306,22 @@ export async function 店舗に入庫する(browser: Browser, items: { 商品コ
       await ap.waitForLoadState("load");
       const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant && Number(r.id) > baseline);
       if (rows.length !== 1) throw new Error(`${what}: 在庫編集ID ${src} で絞り込んだ在庫編集承認一覧に、未承認の行が ${rows.length} 件（1件のはず）`);
+      // 「?id=」で開いた一覧は検索欄の店舗が空のまま。2026-11-18 ECCUBE_HARERUYA-4094 で店舗が必須になり、空のままだと「一括承認」で入力チェックが掛かり
+      // 確認のモーダルが開かない（2026-11-28 B02-07 で止まった）。行の店舗（本店か大阪。名前の長い方から合わせる）を選ぶだけにする（検索はしない）
+      const rowShop = [本店, 大阪の店名].filter((n) => rows[0].shop.includes(n)).sort((a, b) => b.length - a.length)[0];
+      if (!rowShop) throw new Error(`${what}: 在庫編集ID ${src} の行の店舗「${rows[0].shop}」が本店（${本店}）・大阪（${大阪の店名}）のどちらでもない`);
+      if (await list.ensureShopChosen(rowShop)) issue(`${what}: 在庫編集承認一覧の検索欄の店舗が空だったので「${rowShop}」を選んでから承認した`);
       try {
         await list.approve([rows[0].id], `${what}: 在庫編集の承認`, issue);
       } catch (e) {
-        if (!String(e).includes("成功メッセージ")) throw e;
+        // 共有の開発環境では、承認は通っているのに転送先に保存の結果が出ないことがある（f04_setup と同じ扱い。2026-11-28 B02-07 017 で「保存の結果が表示されない」で止まった）
+        if (!String(e).includes("成功メッセージ") && !String(e).includes("保存の結果が表示されない")) throw e;
         await ap.goto(adminUrl(`/product/stock/approval_list?id=${src}`), { timeout: 60_000 });
         const remain = (await list.rowValues()).filter((r) => r.id === rows[0].id && r.status === "未承認");
         if (remain.length) throw e;
-        issue(`${what}: 承認の成功の表示は出なかったが、承認一覧の該当の行は未承認でなくなった`);
+        // 一覧が読めずに行が見えないだけ、を承認とみなさないよう、DB でもこの在庫編集が未承認で残っていないことを確かめる（読むだけ）
+        if (未承認の在庫編集ID(baseline, items.map((i) => i.商品コード)).includes(src)) throw e;
+        issue(`${what}: 承認の成功の表示は出なかったが、承認一覧の該当の行は未承認でなくなった（DB でも未承認で残っていないことを確かめた）`);
       }
     }
   });

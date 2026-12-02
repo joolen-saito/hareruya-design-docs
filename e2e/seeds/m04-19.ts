@@ -292,7 +292,7 @@ async function moveShortage(browser: Browser, seedId: string, 語: string, item:
   const shown = await withAdminSession(browser, M0419_ADMIN, (page) => approveOutbound(page, moveId, `${seedId} の在庫移動`, issue));
   if (shown !== moveId) throw new Error(`${seedId}: 出庫承認の画面に表示された在庫移動・振替ID ${shown} が、登録した在庫移動 ${moveId} と違う`);
   await withAdminSession(browser, REGISTRANT, async (page) => {
-    await createMoveInstruction(page, moveId, `${seedId} の在庫移動`, issue);
+    await createMoveInstruction(page, moveId, { 出庫元店舗: shop, 入庫先店舗: BRANCH.店名 }, `${seedId} の在庫移動`, issue);
     await registerTrackingNo(page, moveId, item.送状No, { 出庫元店舗: shop, 入庫先店舗: BRANCH.店名 }, `${seedId} の在庫移動`, issue);
   });
   return shown;

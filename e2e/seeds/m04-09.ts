@@ -93,6 +93,7 @@ export async function ensureEnv(browser: Browser, seedId: string): Promise<{ A: 
     await ensureDepartment(page, 所属A);
     await ensureDepartment(page, 所属B);
     await ensureNoApprovalAuthority(page);
+    issue(`権限「${M0409_NO_APPROVAL_AUTHORITY}」は、保存済みの設定が「承認権限だけ拒否」であることを DB で確かめて使った（開発環境では権限管理の登録を押していない。画面は在庫管理の全権に合わせて承認権限にもチェックを付けて見せる）`);
     return { A, B };
   });
   return storeIds;

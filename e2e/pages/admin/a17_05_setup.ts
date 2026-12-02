@@ -22,7 +22,6 @@ import { searchStockByCode } from "./m04_02_rc_stock";
 import { ensureMember } from "./member";
 import { ProductSearchPage } from "./product_search";
 import { fillStockEdit, loggedInMemberName, StockApprovalListPage } from "./stock_edit";
-import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
 export type Issue = (m: string) => void;
 
@@ -158,14 +157,13 @@ export async function 商品のカテゴリを付け替える(page: Page, 商品
   const form = page.locator("form#form1");
   await expect(form, `${what}: 商品登録編集`).toBeVisible();
   const boxes = form.locator('input[type="checkbox"][name="admin_product[Category][]"]');
-  // チェックボックスを1つずつ読むと、開発環境のカテゴリ（約3,000件）で20分を超える（2026-11-30 M12-04 002・022 が時間切れ）。
-  // 付け外しを画面の中で1度にまとめて行う（中身は同じ。seeds/m03-03.ts と同じやり方）。
-  await boxes.evaluateAll((ns, want) => {
-    for (const n of ns as HTMLInputElement[]) {
-      const on = want.includes(n.value);
-      if (n.checked !== on) { n.checked = on; n.dispatchEvent(new Event("change", { bubbles: true })); }
-    }
-  }, ids);
+  // 開発環境のカテゴリは約4,300件ある。1件ずつ値とチェックを読むと25分かかり、その間に管理画面のセッションが切れて「商品を登録」が保存されない
+  // （11/27 の M05-21 012・M03-41 004）。チェックの状態は1回でまとめて読み、変えるものだけを操作する
+  const toggle = await boxes.evaluateAll((ns, want) => ns
+    .map((n, i) => ({ i, v: (n as HTMLInputElement).value, c: (n as HTMLInputElement).checked }))
+    .filter((x) => want.includes(x.v) !== x.c)
+    .map((x) => ({ i: x.i, want: want.includes(x.v) })), ids);
+  for (const t of toggle) await boxes.nth(t.i).setChecked(t.want, { force: true });
   const checked = await boxes.evaluateAll((ns) => ns.filter((n) => (n as HTMLInputElement).checked).map((n) => (n as HTMLInputElement).value));
   expect([...checked].sort(), `${what}: 商品カテゴリのチェック`).toEqual([...ids].sort());
   const discount = form.locator('select[name="admin_product[Discount]"]');
@@ -274,8 +272,6 @@ async function 承認する(page: Page, id: string, what: string, issue: Issue):
   await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
-  const 直した = await ensureApprovalSearchFormValid(page);
-  if (直した) issue(`${what}: ${直した}`);
   const lineItems = page.waitForResponse((r) => r.request().method() === "POST" && /\/approval_list\/line_items$/.test(new URL(r.url()).pathname), { timeout: 180_000 });
   await bulk.click();
   const modal = page.locator("#stockApprovalListConfirmModal");

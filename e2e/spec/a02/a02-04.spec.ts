@@ -70,7 +70,12 @@ caseTest("IT-A02-04-001", async ({ page, step, expected }) => {
     a = await 開く(page, "AER000022JN-001", false); 認証を見る(a);
   });
   await step(2, async () => { note(NETWORK); note(`拡張子なし: HTTPステータス ${a.状態}・種類 ${a.種類}`); });
-  await step(3, async () => { b = await 開く(page, "AER000022JN-001", true); 認証を見る(b); });
+  await step(3, async () => {
+    // 1本目の応答でアプリが付けた Cookie（ログイン状態ではない）を2本目が送らないよう、消してから開く（11/25 の判定: 2本目が送ったのはその Cookie だけ）
+    await page.context().clearCookies();
+    expect((await page.context().cookies()).length, "2本目の要求の前のブラウザに Cookie が無い（ログインしていない）").toBe(0);
+    b = await 開く(page, "AER000022JN-001", true); 認証を見る(b);
+  });
   await step(4, async () => { note(NETWORK); note(`.json: HTTPステータス ${b.状態}・種類 ${b.種類}`); });
   await expected(async () => {
     expect.soft(送った認証, "送った要求に認証情報（Cookie・認可の見出し）が無い").toEqual([]);

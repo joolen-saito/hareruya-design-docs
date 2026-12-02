@@ -9,7 +9,7 @@ import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { BranchNavPage } from "../../pages/front/f02_03_nav";
 import { FrontProductList } from "../../pages/front/f03_01_product_list";
-import { B0207bの商品ID } from "../../seeds/b02-07-b";
+import { B0207bの017のカテゴリID, B0207bの商品ID } from "../../seeds/b02-07-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -50,7 +50,7 @@ caseTest("IT-B02-07-014", async (ctx) => {
 });
 
 caseTest("IT-B02-07-017", async (ctx) => {
-  const 語 = ctx.notes.get("〔カテゴリID-B0207-017〕");
+  const 語 = B0207bの017のカテゴリID();
   test.info().annotations.push({ type: "正本の外の補い", description: `キーワードは、シード表の固定のカテゴリID 207901700 の代わりに、画面で登録して振られたカテゴリID ${語}` });
   const { shown, idA, idB } = await 検索する(ctx, "S-B02-07-KW-017", 語, "B0207-017-A", "B0207-017-B");
   await ctx.expected(async () => {

@@ -14,6 +14,7 @@ IPA「高信頼化ソフトウェアのための開発手法ガイドブック�
                                                         <シナリオID>/T01 なら、その1本だけ。引用はそのテスト（行）かシナリオ自身の本文から
   組み合わせ表のフォルダに selected.tsv（列：テストID・理由）があれば、載っているテストだけを実施するテストとして数える（通しシナリオを絞るため。2026-11-12 依頼者決定）。
   ほかに、factors.tsv の「シナリオのマトリクス」の値（出典が matrix の fl_table.tsv、引用が水準の文）は、道具が自動で対応を付ける。
+  網羅マトリクス/〇を付けないもの.tsv   水準・シナリオ全体で付けた〇のうち、その行では通らないもの（テストID・値ID・理由。使われない行があれば止まる）
   マトリクスは「通販/matrix」「店頭買取/matrix_UKA-01」のように user_scenario からの相対パスで書く。
 
 ゲート
@@ -24,7 +25,7 @@ IPA「高信頼化ソフトウェアのための開発手法ガイドブック�
 使い方
   python3 tools/build_test_pattern_matrix.py tests [シナリオID]     テストの一覧（行の中身）を出す
   python3 tools/build_test_pattern_matrix.py check [業務 ...]
-  uv run --with openpyxl python -I tools/build_test_pattern_matrix.py xlsx <出力.xlsx> [業務 ...]
+  Excel は、提出用/業務フローとシナリオテストの対応表.xlsx の「条件×テスト（…）」のシート（condition_matrix.py。2026-12-01 パターン×テスト.xlsx を統合した）
 """
 import csv
 import re
@@ -34,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_coverage_matrix import BIZ, OUT, US, norm, read, scenario_index  # noqa: E402
-from build_pattern_matrix import ORDER, cid, columns, own_ids, shown_cols, strict_index, titles  # noqa: E402
+from build_pattern_matrix import cid, own_ids, strict_index  # noqa: E402
 
 
 # 1本のテストに複数の〇があってよい分類（選択肢ではない条件）
@@ -60,6 +61,8 @@ def matrix_dirs():
 
 
 UNSELECTED = set()  # selected.tsv で実施しないとしたテスト
+# True のときは通しシナリオの selected.tsv（2026-11-12 依頼者決定）だけを効かせる（select_tests.py が選び直すとき。2026-11-30 案M）
+FULL_SET = False
 
 
 def load_tests():
@@ -67,6 +70,7 @@ def load_tests():
     tests = {}
     by_sid = defaultdict(list)
     mdirs = matrix_dirs()
+    UNSELECTED.clear()
     for rel, sid in mdirs.items():
         d = US / rel
         rows = list(csv.DictReader((d / "matrix.tsv").open(encoding="utf-8"), delimiter="\t"))
@@ -88,9 +92,10 @@ def load_tests():
                               text="\t".join(e.values()) if e else m.group(0), base=btid)
             by_sid[sid].append(tid)
         # 実施するテストを絞った組み合わせ表（selected.tsv の「テストID」列。T01・E3 など）。
-        # 載っていないテストは「実施しない」（行の水準は例外の引き継ぎにだけ使う）
+        # 載っていないテストは「実施しない」（行の水準は例外の引き継ぎにだけ使う）。
+        # 通しシナリオは 2026-11-12 依頼者決定、ほかの組み合わせ表は 2026-11-30 依頼者「案Mで進めて」（select_tests.py が作る）
         sel = d / "selected.tsv"
-        if sel.exists():
+        if sel.exists() and (not FULL_SET or rel.startswith("通しシナリオ/")):
             keep = {r["テストID"].strip() for r in read(sel)}
             for tid in by_sid[sid]:
                 if tests[tid]["matrix"] == rel and tid.split("/")[1] not in keep:
@@ -202,6 +207,14 @@ def build_marks(biz, idx, tests, by_sid, mdirs):
             for vid in marks[t["base"]]:
                 if why.get((t["base"], vid), "").startswith("水準") or why.get((t["base"], vid)) == "共通":
                     marks[tid].add(vid)
+    # 水準・シナリオ全体で付けた〇のうち、その行では通らないもの（2026-12-02 codex の読み合わせ）
+    for r in read(OUT / "〇を付けないもの.tsv"):
+        if r["業務"] != biz:
+            continue
+        if r["値ID"] not in marks.get(r["テストID"], ()):
+            errors.append(f"〇を付けないもの.tsv：使われない行 {biz} {r['テストID']} {r['値ID']}（〇がもう付いていない）")
+        else:
+            marks[r["テストID"]].discard(r["値ID"])
     for tid in list(marks):  # 実施しないテストの〇は数えない
         if tid in UNSELECTED:
             del marks[tid]
@@ -265,133 +278,6 @@ def cmd_check(bizs):
     return errors
 
 
-def cmd_xlsx(path, bizs):
-    idx = strict_index(scenario_index())
-    names = titles()
-    tests, by_sid, mdirs = load_tests()
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.utils import get_column_letter
-
-    green = PatternFill("solid", fgColor="B6D7A8")
-    red = PatternFill("solid", fgColor="F4CCCC")
-    headfill = PatternFill("solid", fgColor="DDE5F0")
-    thin = Side(style="thin", color="BBBBBB")
-    box = Border(left=thin, right=thin, top=thin, bottom=thin)
-    center = Alignment(horizontal="center", vertical="center", wrap_text=True)
-    left = Alignment(vertical="center", wrap_text=True)
-    bold = Font(bold=True)
-
-    wb = Workbook()
-    guide = wb.active
-    guide.title = "見方"
-    for line in [
-        ["業務パターン×テスト（〇表）"],
-        [],
-        ["行", "1回ずつ流すテスト1本。<シナリオID>/T01 は組み合わせ表の行、/E1 は例外を差し込んだテスト、シナリオIDだけのものは組み合わせ表の無いシナリオ1本。〇が1つも無いテストは出さない（テストの一覧は各シナリオの matrix_<シナリオID>/matrix.tsv）"],
-        ["列", "業務条件の値。上から 分類（数量・金額・決済・キャンセル・返品など）→ 業務条件 → 値"],
-        ["〇", "そのテストがその値で流れる。1本のテストでは、1つの業務条件に〇は1つだけ（道具が確かめる）。ただし選択肢でない条件（法令の表示＝毎回全部確かめる項目、ほか pattern_cols.tsv で「1本に複数」を可にした条件）は複数付く"],
-        ["空欄", "そのテストでは通らない"],
-        ["〇の数（最下行）", "0 の列は赤＝どのテストでも通していない抜け"],
-        ["業務フローの流れ", "業務フローの Excel のパターン（起点から終点までの流れ）と、それをどのテストで通すかは、業務フローとの照合/業務パターンとシナリオの対応表.xlsx の「通すテスト」で見る（この表にはパターンの列を出さない）"],
-        ["対象外の値", "対象外にした値（列）はこの表に出さない。理由は 網羅マトリクス/<業務>/factors.tsv の扱い・備考に残す"],
-        ["フォルダの列", "そのテストがあるフォルダ。その業務のシナリオが上に、ほかのフォルダのテスト（通しシナリオなど）が下に並ぶ。どれも実施するテスト（1回流せば、どのシートの〇も確かめたことになる）"],
-        ["根拠", "網羅マトリクス/<業務>/level_map.tsv（組み合わせ表の水準）・exc_map.tsv（例外）・test_map.tsv（シナリオで決まっている値）"],
-        ["考え方", "IPA「高信頼化ソフトウェアのための開発手法ガイドブック」6.3.1 表6-9〜6-11（組み合わせ表の1行が1本のテスト）・6.3.2（例外は1つずつ差し込んで別のテスト）"],
-    ]:
-        guide.append(line)
-    guide["A1"].font = Font(bold=True, size=14)
-    guide.column_dimensions["A"].width = 18
-    guide.column_dimensions["B"].width = 110
-    total_gaps = 0
-    for biz in bizs:
-        fac, marks, why, errors = build_marks(biz, idx, tests, by_sid, mdirs)
-        if errors:
-            print("\n".join(errors[:50]))
-            sys.exit(f"{biz}: ゲートで止まった（{len(errors)} 件）")
-        cls = {r["条件ID"].strip(): r["分類"].strip() for r in read(OUT / biz / "pattern_cols.tsv")}
-        facs = read(OUT / biz / "factors.tsv")
-        cols = shown_cols(facs, cls)
-        shown = {f["値ID"] for f in cols}
-        mine, others = scope_tests(biz, tests, by_sid, marks)
-        # 〇が1つも無い行は出さない（2026-11-25 依頼者「ノイズになる列と行は削除」）
-        dropped = [t for t in mine + others if not (marks.get(t, set()) & shown)]
-        mine = [t for t in mine if marks.get(t, set()) & shown]
-        others = [t for t in others if marks.get(t, set()) & shown]
-        ws = wb.create_sheet(biz)
-        H = 3  # 見出しの行数：分類・業務条件・値（値ID・シナリオID・〇の数の列は出さない：2026-11-25）
-        ws.cell(1, 1, "分類").font = bold
-        ws.cell(2, 1, "業務条件").font = bold
-        for c_, v in enumerate(["テストID", "フォルダ", "シナリオ"], 1):
-            ws.cell(3, c_, v).font = bold
-        C0 = 4
-        for j, f in enumerate(cols):
-            c = C0 + j
-            ws.cell(1, c, cls.get(cid(f), "その他"))
-            ws.cell(2, c, f["業務条件"])
-            ws.cell(3, c, f["値"])
-        keys = {1: [cls.get(cid(f), "その他") for f in cols], 2: [(cls.get(cid(f), "その他"), cid(f)) for f in cols]}
-        for row in (1, 2):
-            k = keys[row]
-            start = 0
-            for j in range(1, len(cols) + 1):
-                if j == len(cols) or k[j] != k[start]:
-                    if j - 1 > start:
-                        ws.merge_cells(start_row=row, start_column=C0 + start, end_row=row, end_column=C0 + j - 1)
-                    start = j
-        r = H + 1
-        counts = defaultdict(int)
-        for tid in sorted(mine, key=sort_key) + others:
-            sid = tid.split("/")[0]
-            ws.cell(r, 1, tid)
-            ws.cell(r, 2, idx[sid][0] if sid in idx else "")
-            ws.cell(r, 3, names.get(sid, ""))
-            for j, f in enumerate(cols):
-                cell = ws.cell(r, C0 + j)
-                if f["値ID"] in marks.get(tid, ()):
-                    cell.value = "〇"
-                    cell.fill = green
-                    counts[j] += 1
-                cell.alignment = center
-                cell.border = box
-            for k in (1, 2, 3):
-                ws.cell(r, k).border = box  # 色は付けない（灰色は削除の意味に取られる）
-            ws.cell(r, 2).alignment = left
-            ws.cell(r, 3).alignment = left
-            r += 1
-        ws.cell(r, 1, "〇の数").font = bold
-        ws.cell(r, 3, "0 の列（赤）は抜け").font = bold
-        gaps = 0
-        for j, f in enumerate(cols):
-            cell = ws.cell(r, C0 + j, counts[j])
-            cell.alignment = center
-            cell.border = box
-            cell.font = bold
-            if counts[j] == 0:
-                cell.fill = red
-                ws.cell(3, C0 + j).fill = red
-                gaps += 1
-        total_gaps += gaps
-        for row in range(1, H + 1):
-            for j in range(len(cols)):
-                cell = ws.cell(row, C0 + j)
-                if cell.fill != red:
-                    cell.fill = headfill
-                cell.alignment = center
-                cell.border = box
-                cell.font = Font(bold=row <= 2, size=9 if row >= 3 else 10)
-        ws.row_dimensions[3].height = 90
-        for k, w in zip("ABC", (14, 22, 34)):
-            ws.column_dimensions[k].width = w
-        for j in range(len(cols)):
-            ws.column_dimensions[get_column_letter(C0 + j)].width = 9
-        ws.freeze_panes = ws.cell(H + 1, C0)
-        print(f"{biz}: テスト {len(mine)}本（他フォルダ {len(others)}本）・列 {len(cols)}・抜け {gaps}"
-              + (f"・〇の無い行を出さない {len(dropped)}本（{' '.join(dropped[:40])}{' …' if len(dropped) > 40 else ''}）" if dropped else ""))
-    wb.save(path)
-    print(f"{path} を作った（抜け {total_gaps} 列）")
-
-
 def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
     if cmd == "tests":
@@ -399,7 +285,7 @@ def main():
     elif cmd == "check":
         sys.exit(1 if cmd_check(sys.argv[2:] or list(BIZ)) else 0)
     elif cmd == "xlsx":
-        cmd_xlsx(sys.argv[2], sys.argv[3:] or list(BIZ))
+        sys.exit("〇表の Excel は、提出用の「条件×テスト」のシートに統合した（2026-12-01 依頼者）。tools/build_customer_report.py xlsx を使う")
 
 
 if __name__ == "__main__":

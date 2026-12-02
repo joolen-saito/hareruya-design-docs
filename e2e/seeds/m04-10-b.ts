@@ -87,12 +87,12 @@ defineSeed("S-M04-10-BASE-004", { needs: ["S-M04-10-REF", "S-M04-10-TRANSFER"] }
 defineSeed("S-M04-10-FILTER-010", { needs: ["S-M04-10-REF"] }, async (ctx) => {
   const [a, b, c] = ["010A", "010B", "010C"].map((n) => コード.比較(n));
   const [ta, tb, tc] = ["010A-TO", "010B-TO", "010C-TO"].map((n) => コード.比較(n));
-  await run(ctx, "在庫振替を3件（試験支店で2件・本店で1件）登録し、承認して入庫済みにした（出庫元店舗・入庫先店舗は同じ店舗）", [
+  await run(ctx, "在庫振替を3件（試験支店で2件・本店で1件。本店の1件は、本店を編集できる M04-09入庫担当者 が登録）登録し、承認して入庫済みにした（出庫元店舗・入庫先店舗は同じ店舗）", [
     ...goods([{ code: a }, { code: ta }, { code: b }, { code: tb }], 店A),
     ...goods([{ code: c }, { code: tc }], 店B),
     { op: "transfer", label: "〔在庫移動振替ID-M0410-010A〕", extra: true, store: 店A, zone: EC, lines: [{ code: a, dest: ta, qty: 1 }], until: "done", mention: ["在庫移動振替ID 410101010と410102", "移動タイプ=在庫振替"] },
     { op: "transfer", label: "〔在庫移動振替ID-M0410-010B〕", extra: true, store: 店A, zone: EC, lines: [{ code: b, dest: tb, qty: 1 }], until: "done", mention: ["在庫移動振替ID 410101010と410102", "移動タイプ=在庫振替"] },
-    { op: "transfer", label: "〔在庫移動振替ID-M0410-010C〕", extra: true, store: 店B, zone: EC, lines: [{ code: c, dest: tc, qty: 1 }], until: "done", mention: ["410103010", "移動タイプ=在庫振替"] },
+    { op: "transfer", label: "〔在庫移動振替ID-M0410-010C〕", extra: true, store: 店B, zone: EC, by: "入庫担当者", lines: [{ code: c, dest: tc, qty: 1 }], until: "done", mention: ["410103010", "移動タイプ=在庫振替"] },
     {
       op: "do", run: ({ notes }) => {
         notes.set("〔店舗ID-M0410-010A〕", 試験支店の店舗ID());

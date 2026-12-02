@@ -18,7 +18,7 @@
  */
 import { SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
-import { rc } from "../lib/run_marker";
+import { RUN_MARK, rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -100,7 +100,10 @@ async function build(ctx: SeedCtx, items: 商品[]): Promise<void> {
   for (const p of items) {
     const x = ids.get(p.key)!;
     const what = `${seedId}: ${p.code}`;
-    db30.スマレジの値を整える(what, x.規格ID, { スマレジ商品ID: p.スマレジ商品IDあり === false ? null : rc(p.code), 連携: p.連携 ?? true });
+    // スマレジ商品IDの列は32文字まで。印を付けると超える商品コードは、正本の値の後ろを詰めて印を残す
+    const スマレジID = rc(p.code).length <= 32 ? rc(p.code) : `${p.code.slice(0, 32 - RUN_MARK.length - 1)}-${RUN_MARK}`;
+    if (スマレジID !== rc(p.code)) issue(`${p.code}: スマレジ商品IDは列が32文字までで、印を付けた値が入らないので「${スマレジID}」にした（正本の値の後ろを詰めた）`);
+    db30.スマレジの値を整える(what, x.規格ID, { スマレジ商品ID: p.スマレジ商品IDあり === false ? null : スマレジID, 連携: p.連携 ?? true });
     const 在庫A = db30.スマレジの在庫ID(x.規格ID, 店舗A);
     if (!在庫A) throw new Error(`${what}: 店舗A（試験支店）のスマレジの在庫の行が無い（取り込みで作られるはず）`);
     if (typeof p.店舗A === "number" && p.店舗A < 0) db30.在庫数を整える(`${what} の在庫数`, 在庫A, p.店舗A);
