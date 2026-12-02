@@ -16,6 +16,7 @@
  *   申請者が在庫編集で入庫/その他・10・仕入単価100を登録して、承認者が在庫編集承認一覧で承認する。在庫検索一覧で在庫が10になったことを確かめる。
  *   商品コードは正本の固定の値で、正本に清掃の手順が無い。前の実行の商品が残っていれば作らずに止める（流し直すかは依頼者が決める）。
  */
+import { rc } from "../lib/run_marker";
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
@@ -24,8 +25,9 @@ import { openClassListFromProductEdit } from "../pages/admin/m03_01_product_clas
 import { readGoodsProductId } from "../pages/admin/m03_01_goods_list_seed";
 import { expectNoProductCodes, readSupplyGoodsCategoryId, uploadGoodsLines } from "../pages/admin/m04_17_seed_ops";
 import {
-  approveOne, chooseHistoryShopAndZone, fillStockEdit, publishImportedClass, searchApprovals, searchStockByCode, stockInRow, submitStockEdit,
+  approvalRows, chooseHistoryShopAndZone, fillStockEdit, publishImportedClass, searchApprovals, searchStockByCode, stockInRow, submitStockEdit,
 } from "../pages/admin/m04_02_rc_stock";
+import { approveRows } from "../pages/admin/m04_17_seed_ops";
 import { numberOf, StockHistoryPage } from "../pages/admin/m04_17_stock_history";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStore, M0424StoreInput } from "../pages/admin/m04_24_store";
@@ -120,6 +122,14 @@ export function defineRcStock(seedId: string, orgSeedId: string, org: RcOrg, sto
       await openClassListFromProductEdit(page, productId);
       await publishImportedClass(page, product.商品コード, `${seedId} の商品規格の登録`, issue);
     });
+    // 申請者は決まった名前で、前の実行が承認しないまま残した在庫編集の申請がある（2026-11-28 073 で3件）。入庫の前の未承認の行を控え、
+    // 入庫のあとに増えた1行だけを承認する（前の実行の申請には触らない）
+    const 未承認の在庫編集 = async (page: Page) => (await approvalRows(page)).filter((r) => r.承認対象 === "在庫編集" && r.承認状態 === "未承認");
+    const 前からある = new Set(await withAdminSession(browser, org.承認者.account, async (page) => {
+      await searchApprovals(page, { 店舗: shop, 登録者: org.申請者.名前 });
+      return (await 未承認の在庫編集(page)).map((r) => r.id);
+    }));
+    if (前からある.size) issue(`申請者の未承認の在庫編集が、前の実行の残りとして ${前からある.size} 件あった（番号 ${[...前からある].join("・")}）。触らずに、この実行の入庫の申請だけを承認した`);
     await withAdminSession(browser, org.申請者.account, async (page) => {
       const list = await searchStockByCode(page, { 商品コード: product.商品コード, 店舗: shop, 在庫区分: "EC-CUBE" });
       const row = list.row(product.商品コード, shop, "EC-CUBE");
@@ -130,7 +140,9 @@ export function defineRcStock(seedId: string, orgSeedId: string, org: RcOrg, sto
     });
     await withAdminSession(browser, org.承認者.account, async (page) => {
       await searchApprovals(page, { 店舗: shop, 登録者: org.申請者.名前 });
-      await approveOne(page, "在庫編集", `${seedId} の在庫編集の承認`, issue);
+      const 新しい = (await 未承認の在庫編集(page)).filter((r) => !前からある.has(r.id));
+      if (新しい.length !== 1) throw new Error(`${seedId} の在庫編集の承認: 入庫のあとに増えた未承認の在庫編集が ${新しい.length} 件（1件のはず）: ${JSON.stringify(新しい)}`);
+      await approveRows(page, [新しい[0].id], `${seedId} の在庫編集の承認`, issue);
       const list = await searchStockByCode(page, { 商品コード: product.商品コード, 店舗: shop, 在庫区分: "EC-CUBE" });
       expect(await stockInRow(list.row(product.商品コード, shop, "EC-CUBE")), `${seedId}: 承認のあとの ${shop}・EC-CUBE の在庫は10`).toBe(10);
     });
@@ -173,6 +185,6 @@ export const MAIN_STORE: RcStore = { 本店: true };
 
 defineRcOrg("S-M04-02-RC-ORG-073", RC073, RC073_BRANCH);
 defineRcOrg("S-M04-02-RC-ORG-074", RC074, MAIN_STORE);
-defineRcStock("S-M04-02-RC-STOCK-073", "S-M04-02-RC-ORG-073", RC073, RC073_BRANCH, { 商品コード: "RC0402001CODE", 商品名: "RC0402-001-NAME" });
-defineRcStock("S-M04-02-RC-STOCK-074", "S-M04-02-RC-ORG-074", RC074, MAIN_STORE, { 商品コード: "RC0402002CODE", 商品名: "RC0402-002-NAME" });
+defineRcStock("S-M04-02-RC-STOCK-073", "S-M04-02-RC-ORG-073", RC073, RC073_BRANCH, { 商品コード: rc("RC0402001CODE"), 商品名: "RC0402-001-NAME" });
+defineRcStock("S-M04-02-RC-STOCK-074", "S-M04-02-RC-ORG-074", RC074, MAIN_STORE, { 商品コード: rc("RC0402002CODE"), 商品名: "RC0402-002-NAME" });
 

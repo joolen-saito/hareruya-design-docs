@@ -37,6 +37,8 @@ const 行の名 = (rows: 一覧の行[], 正本: string) => rows.find((x) => x.�
 
 /** ページ送りの項目を押して、そのページへ移るのを待つ */
 async function ページを押す(r: ネット買取の検索結果, item: Locator, 先: string): Promise<void> {
+  // ページ送りに押す番号が無いとき（アドレスの pageSize が効かず1ページに収まるとき等）、180秒待たずに「画面に無い」として止める（2026-11-27 の 045・047・053）
+  await expect(item, `ページ送りの「${先}」が画面にある`).toHaveCount(1, { timeout: 30_000 });
   await item.scrollIntoViewIfNeeded();
   await Promise.all([
     r.page.waitForURL((u) => (u.searchParams.get("pageno") ?? "1") === 先, { timeout: 120_000}),
@@ -531,7 +533,9 @@ caseTest("IT-F05-03-053", async ({ page, step, expected }) => {
     for (let i = 0; i < 10; i++) {
       const nums = 番号の表記(await r.ページ送りの表記("上部")).filter((x) => /^\d+$/.test(x)).map(Number);
       if (nums.includes(9)) { await ページを押す(r, r.ページ送りの項目("上部", "9"), "9"); break; }
-      const 次 = Math.max(...nums.filter((n) => n !== 17));
+      const 候補 = nums.filter((n) => n !== 17);
+      expect(候補.length, "上部のページ送りに「17」以外の番号がある（1件ずつのページ送りになっている）").toBeGreaterThan(0);
+      const 次 = Math.max(...候補);
       await ページを押す(r, r.ページ送りの項目("上部", String(次)), String(次));
     }
     expect(await r.現在のページ(), "9ページ目へ移った").toBe("9");

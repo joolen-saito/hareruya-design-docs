@@ -9,13 +9,14 @@
  *   BASE-006 だけは、ケースが「有効・無効の両方が含まれる」ことを確かめるので、無効の項目「送料」を CSV公開状態の代わりにする。
  * - 定義の名称・商品コード・商品名は実行の印つき（rc）。流し直しても前の実行の分とぶつからない。
  * - 在庫移動・振替CSV・在庫分割結合CSV には出力項目が1件も無く、試験の項目を共有のマスタへ足さない方針なので、定義の出力項目は0件のまま作る（040・041。036・037 は実装しない）。
- * - 受注・配送の検索対象（受注ID 10139201 など）は、受注を作る手段が無く（受注CSVは明細ごとに1行）作らない。受注検索CSV・配送検索CSVの定義だけ作る（027・028・031 は実装しない）。
+ * - 受注・配送の検索対象（受注ID 10139201 など）は、2026-11-30 からフロントの購入で受注を1件作り、振られた番号に読み替える（027・028・031）。
  * - 東京本店・在庫場所EC-CUBEの在庫明細（034・035）: グッズ商品CSV登録で作った印つきの商品の、本店・在庫場所EC-CUBEの在庫の行（在庫0）で代える。
  * - CSV文字コード・区切り文字（APP-CONFIG）: 共有の設定なので書き換えない。ケースがダウンロードしたCSVの実際で確かめる。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
-import { 商品IDを読む, 出力項目の有効状態を書く, 出力項目の有効状態を読む } from "../db/m10_13";
+import { 商品IDを読む, 出力項目の有効状態を書く, 出力項目の有効状態を読む, 受注の配送ID, 試験の出力項目を足す, 試験の出力項目を消す, 表示名の出力項目の数 } from "../db/m10_13";
+import { 受注を作る } from "./m05-01";
 import { registerRestore } from "../lib/shared_restore";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
@@ -142,7 +143,7 @@ defineSeed("S-M10-13-RESAVE-038", { needs: NEEDS }, async ({ seed }) => {
 });
 
 // ---- 商品検索CSV・商品（共有）----
-defineSeed("S-M10-13-EXPORT", { needs: NEEDS }, async ({ browser, notes, seed }) => {
+defineSeed("S-M10-13-EXPORT", { needs: [...NEEDS, "S-M05-01-ADM"] }, async ({ browser, notes, seed }) => {
   notes.set("〔カスタム定義ID-M1013-共有A〕", await 定義を作る(browser, "1", 商品検索CSV名(), ["商品コード", "商品名(日)"], `${seed.シードID} の商品検索CSV`));
   notes.set("〔カスタム定義ID-M1013-共有B〕", await 定義を作る(browser, "3", rc("受注検索CSV"), ["注文番号"], `${seed.シードID} の受注検索CSV`));
   notes.set("〔カスタム定義ID-M1013-共有C〕", await 定義を作る(browser, "4", rc("配送検索CSV"), ["配送ID"], `${seed.シードID} の配送検索CSV`));
@@ -153,7 +154,15 @@ defineSeed("S-M10-13-EXPORT", { needs: NEEDS }, async ({ browser, notes, seed })
   notes.set("〔商品ID-M1013-共有A〕", 商品IDを読む(商品コードP("001")));
   notes.set("〔商品ID-M1013-共有B〕", 商品IDを読む(商品コードP("002")));
   reportSeedIssue(seed.シードID, "出力項目は、商品検索CSVは「商品コード」「商品名(日)」、受注検索CSVは「注文番号」、配送検索CSVは「配送ID」にした。商品の規格の部門・公開ステータスの個別の設定はしていない（取り込みの結果のまま）");
-  reportSeedIssue(seed.シードID, "受注ID 10139201・10139202 の受注と配送ID 10139301・10139302 の配送は作っていない（受注を作る手段が無く、受注CSVは明細ごとに1行出るため）。受注・配送を出力するケースは実装していない");
+  // 受注（2026-11-30 依頼者「画面で作れない状態だけDBで」）: 受注ID・受注番号・配送IDを決め打ちにする代わりに、フロントの購入で受注を1件作り、振られた番号を控える（DBには書かない）
+  const o = await 受注を作る(browser, seed.シードID, "注文受領", (m) => reportSeedIssue(seed.シードID, m));
+  const 配送 = 受注の配送ID(o.受注ID);
+  if (配送.length !== 1) throw new Error(`${seed.シードID}: 作った受注 ${o.注文番号} の配送が ${配送.length} 件（1件のはず）`);
+  notes.setExtra("〔受注ID-M1013-共有〕", o.受注ID);
+  notes.setExtra("〔注文番号-M1013-共有〕", o.注文番号);
+  notes.setExtra("〔配送ID-M1013-共有〕", 配送[0]);
+  reportSeedIssue(seed.シードID, `読み替え: 受注ID 10139201・受注番号 CSV-O-001 の受注と配送ID 10139301・配送番号 CSV-S-001 の配送は、DBで決め打ちの番号を入れる代わりに、フロントの購入（M05-01 の試験会員・実行の印つきの試験商品）で受注を1件作り、振られた番号（注文番号 ${o.注文番号}・受注ID ${o.受注ID}・配送ID ${配送[0]}）に読み替えた。` +
+    "CSV-O-002・CSV-S-002（検索に掛からない側）は作っていない（注文番号で検索した結果が自分の受注だけであることは、ケースが確かめる）");
 });
 
 defineSeed("S-M10-13-MULTI-039", { needs: NEEDS }, async ({ browser, seed }) => {
@@ -207,5 +216,24 @@ function 在庫系の定義(seedId: string, csvTypeId: string, base: string): vo
     reportSeedIssue(seed.シードID, "この種別には出力項目が1件も無く、試験の項目を共有のマスタに足さないので、定義の出力項目は0件のまま作った。前の実行の印つきの同じ名前の定義があれば画面から消した");
   });
 }
+/** 036・037 の試験の出力項目の表示名（実行の印つき） */
+export const 試験の出力項目名 = (n: "036" | "037") => rc(n === "036" ? "移動項目-M1013-036" : "分割項目-M1013-037");
+/** 036・037: 在庫移動・振替CSV／在庫分割結合CSV に、実行の印つきの表示名の出力項目を1件足す（2026-11-30）。ケースの終わりに関連ごと消して確かめる */
+function 試験の出力項目のシード(seedId: string, csvTypeId: "11" | "12", n: "036" | "037"): void {
+  defineSeed(seedId, { needs: NEEDS }, async ({ seed }) => {
+    const 名 = 試験の出力項目名(n);
+    if (表示名の出力項目の数(名) !== 0) throw new Error(`${seedId}: 出力項目「${名}」が既にある`);
+    registerRestore(`${seedId}: CSV種別ID ${csvTypeId} の試験の出力項目「${名}」`, { 足す出力項目: 名, 元の数: 0 },
+      async () => { 試験の出力項目を消す(`${seedId}（元へ戻す）`, 名); },
+      async () => 表示名の出力項目の数(名) === 0, { 足した印つきの行: true });
+    const id = 試験の出力項目を足す(seedId, csvTypeId, 名);
+    reportSeedIssue(seed.シードID, `読み替え: 出力項目（ID ${n === "036" ? "10133601" : "10133701"}・表示名「${n === "036" ? "移動項目-M1013-036" : "分割項目-M1013-037"}」）は、IDを決め打ちにせず、` +
+      `表示名に実行の印を付けた「${名}」（ID ${id}・並び順10・有効）としてDBで1件足した（この種別には出力項目が1件も無く、画面に足す手段が無い）。ケースの終わりに、この出力項目と定義の出力項目の関連を消して、元の0件へ戻す（lib/shared_restore.ts）。` +
+      "共有のマスタに行を足すので一人で流す回で流す。定義の名称は実行の印つきなので、同じ名前の定義を消す操作は要らない");
+  });
+}
+試験の出力項目のシード("S-M10-13-INVMOVE-036", "11", "036");
+試験の出力項目のシード("S-M10-13-INVSPLIT-037", "12", "037");
+
 在庫系の定義("S-M10-13-INVMOVE-040", "11", "在庫移動・振替CSV選択確認-M1013-040");
 在庫系の定義("S-M10-13-INVSPLIT-041", "12", "在庫分割結合CSV選択確認-M1013-041");

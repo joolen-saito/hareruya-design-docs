@@ -107,7 +107,13 @@ async function タイルの支店を作る(browser: Browser, seedId: string, n: 
       if (rows.length !== 1) throw new Error(`${seedId}: ${code} の取込直後の商品規格が1件でない`);
       if (d.カード) await 既存のカードを指定する(page, productId, { Foil: d.カード === "Foil", 商品名: rc(d.name) }, `${seedId}: ${code}`, issue);
       if (d.画像) {
-        const saved = await saveProductWithImages(page, productId, [{ name: d.画像.name, buffer: d.画像.buffer }], `${seedId}: ${code} の商品画像`, issue);
+        let saved = await saveProductWithImages(page, productId, [{ name: d.画像.name, buffer: d.画像.buffer }], `${seedId}: ${code} の商品画像`, issue);
+        if (saved.length === 0 && d.画像.name.endsWith(".webp")) {
+          // 商品画像のアップロードは拡張子 webp を受け付けない（2026-11-27 開発環境で応答 415）。中身は PNG なので、拡張子だけ png にして上げ直す
+          const 代 = d.画像.name.replace(/\.webp$/, ".png");
+          saved = await saveProductWithImages(page, productId, [{ name: 代, buffer: d.画像.buffer }], `${seedId}: ${code} の商品画像（拡張子 png）`, issue);
+          if (saved.length > 0) issue(`${code}: 商品画像のアップロードは拡張子 webp を受け付けない（応答 415）ので、正本の画像「${d.画像.name}」の代わりに同じ中身の「${代}」を上げた（ケースは画像の拡大を確かめ、ファイル名は確かめない）`);
+        }
         if (saved.length === 0) {
           if (d.画像.必須) throw new Error(`${seedId}: ${code} に商品画像「${d.画像.name}」を追加できない`);
           issue(`${code} に商品画像「${d.画像.name}」を追加できなかったので、代替画像のまま進めた`);

@@ -182,6 +182,40 @@ export class CardsetListPage {
     await this.page.waitForLoadState("load");
     return { ダウンロードした: false, エラー: await this.メッセージ("danger"), 警告: await this.メッセージ("warning"), url: this.page.url() };
   }
+
+  /** 選択欄（全選択を含む）のチェックをすべて外し、チェックの付いた選択欄の数を返す（0のはず） */
+  async 選択をすべて外す(): Promise<number> {
+    if (await this.全選択.count()) await this.全選択.setChecked(false, { timeout: 20_000 });
+    for (const c of await this.page.locator('input[name="cardsetIds[]"]:checked').all()) await c.uncheck();
+    return this.page.locator('input[name="cardsetIds[]"]:checked').count();
+  }
+
+  /**
+   * ダウンロードのボタンを押し、確認ダイアログが出るのを待つ（カードセットを選ばずに押す型。M14-07 の005・006・027・032・034）。
+   * ダイアログの文と、ダイアログで OK を押して結果（ZIP かエラー）を待つ関数を返す。
+   * カードセット未選択のダウンロードは、共有のDBのカードセット未設定のカードをすべて扱うので、待ちは長め（既定15分）。
+   */
+  async 押して確認を待つ(種類: "セット別" | "言語別", 待ち = 900_000): Promise<{ 文: string; OKを押す: () => Promise<ダウンロードの結果> }> {
+    const button = this.page.locator(種類 === "セット別" ? "#admin_cardset_download_by_set" : "#admin_cardset_download_by_lang");
+    const wait = this.page.waitForEvent("dialog", { timeout: 20_000 });
+    const click = button.click({ timeout: 20_000, noWaitAfter: true }).catch(() => undefined);
+    const dialog = await wait;
+    const 文 = dialog.message();
+    return {
+      文,
+      OKを押す: async () => {
+        const dl: Promise<Download | null> = this.page.waitForEvent("download", { timeout: 待ち }).then((d) => d, () => null);
+        const err = this.page.locator(".alert-danger").filter({ hasNotText: 環境の帯 }).first()
+          .waitFor({ state: "visible", timeout: 待ち }).then(() => "エラー" as const, () => "なし" as const);
+        await dialog.accept();
+        await click;
+        const first = await Promise.race([dl.then((d) => (d ? ("ダウンロード" as const) : ("なし" as const))), err]);
+        if (first === "ダウンロード") return { ダウンロードした: true, エラー: [], 警告: [], url: this.page.url(), ダウンロード: (await dl) ?? undefined };
+        await this.page.waitForLoadState("load");
+        return { ダウンロードした: false, エラー: await this.メッセージ("danger"), 警告: await this.メッセージ("warning"), url: this.page.url() };
+      },
+    };
+  }
 }
 
 /** カードセット詳細(編集)画面。シード用に、リリース日・特殊セット・シンボル画像を設定する */

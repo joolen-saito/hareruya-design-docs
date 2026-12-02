@@ -262,6 +262,8 @@ export async function 索引用の商品を作る(browser: Browser, what: string
         規格ID = await 規格を足す(page, 商品ID, { 言語, 状態: "SP", 商品コード: `${d.コード}-SP`, 基準価格: String(d.価格 ?? Math.max(1000, d.買取)), 買取価格: String(d.買取) }, `${w}: スライトリープレイドの規格`, issue);
         await 規格を削除する(page, 商品ID, rows[0].商品規格ID, `${w}: 取り込みが作ったニアミントの規格`, issue);
         issue(`${w}: 状態をNM以外にするため、スライトリープレイドの規格（商品コード ${d.コード}-SP）を足し、ニアミントの規格を削除した`);
+        // 規格を削除すると商品規格一覧へ戻る。行は商品登録編集画面から開き直して読む（部品は商品登録編集画面から始まる）
+        await page.goto(adminUrl(`/product/product/${商品ID}/edit`), { waitUntil: "load", timeout: 120_000 });
         rows = await classRowsFromProductEdit(page, 商品ID);
       }
       const row = rows.find((r) => r.商品規格ID === 規格ID);

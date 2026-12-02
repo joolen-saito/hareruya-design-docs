@@ -20,7 +20,7 @@ import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
-import { CategoryPage, purgeCategories } from "../pages/admin/category";
+import { CategoryPage } from "../pages/admin/category";
 import { NMか, 商品規格の一覧を読む, 商品規格の属性を読む } from "../pages/admin/f03_01_product_attrs";
 import { customerIdByEmail } from "../pages/admin/f03_07_restock";
 import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
@@ -74,7 +74,12 @@ async function 左メニューを読む(list: FrontProductList): Promise<{ id: s
   // 閉じた階層の中のカテゴリも含める（ケースはカテゴリIDのアドレスで開く。左メニューから押すケースは別に見えるものだけを使う）
   const all = await list.左メニューのカテゴリ(false);
   const seen = new Set<string>();
-  左メニュー = all.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+  const 重ならない = all.filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+  // 試験で作ったカテゴリ（テストセット・F0xxx・FN-・確認カテゴリ）は商品が少ない・空のことが多い。
+  // 先頭から数十件だけ探す既存のカテゴリの探し方が試験用で埋まらないよう、製品のカテゴリを先に並べる（相対順は保つ）
+  // 末尾が実行の印（-MW…・-E2E）のものも試験で作ったもの（例「タルキール：龍嵐録-019-MWN2TCCU」。2026-11-19 の 025 の画面）
+  const 試験用 = (n: string) => /テストセット|^F\d{4}|^FN-|確認カテゴリ|E2E|試験|^セットF\d|-[0-9A-Z]{7,9}$/.test(n.trim());
+  左メニュー = [...重ならない.filter((c) => !試験用(c.name)), ...重ならない.filter((c) => 試験用(c.name))];
   if (左メニュー.length === 0) throw new Error("本店の商品一覧の左メニューにカテゴリのリンクが無い");
   return 左メニュー;
 }
@@ -96,7 +101,7 @@ async function カテゴリを読む(list: FrontProductList, 店: string, id: st
 async function カテゴリを探す<T>(list: FrontProductList, seedId: string, 説明: string,
   判定: (r: 読んだカテゴリ) => T | null | undefined, opt: { 店?: string; 上限?: number; 使い回す?: boolean } = {}): Promise<{ r: 読んだカテゴリ; v: T }> {
   const 店 = opt.店 ?? 店舗の入口.本店;
-  const cats = (await 左メニューを読む(list)).slice(0, opt.上限 ?? 40);
+  const cats = (await 左メニューを読む(list)).slice(0, opt.上限 ?? 60);
   for (const c of cats) {
     const r = await カテゴリを読む(list, 店, c.id, opt.使い回す ?? true);
     const v = 判定(r);
@@ -152,16 +157,24 @@ defineSeed("S-F03-01-MASTER", async ({ browser }) => {
 });
 
 defineSeed("S-F03-01-NOCATEGORY-019", async ({ browser }) => {
-  // カテゴリ登録画面の「CSVダウンロード」で出力したCSVに、カテゴリIDが999の行が無いことを確かめる。あれば画面から削除する
+  // カテゴリ登録画面の「CSVダウンロード」で出力したCSVに、カテゴリIDが999の行が無いことを確かめる。
+  // 共有の開発環境では消さない（依頼者 2026-11-30「消さなくていい」。999 は他の方のカテゴリの可能性がある）。
+  // 999 があれば、CSVに無い番号（いちばん大きい番号＋1000）を「登録されていないカテゴリID」として使う（読み替え）
+  const id = "S-F03-01-NOCATEGORY-019";
   await withAdminSession(browser, SETUP_ADMIN as Account, async (page) => {
     page.setDefaultTimeout(60_000);
-    const 消した = await purgeCategories(page, (r) => r["カテゴリID"] === "999", "S-F03-01-NOCATEGORY-019", (w) => reportSeedIssue("S-F03-01-NOCATEGORY-019", w));
-    void 消した;
-    // 削除したあとにCSVを出力し直して、行が無いことを確かめる
     const cat = new CategoryPage(page);
     await cat.openTop();
-    const 残り = (await cat.downloadCsv()).filter((r) => r["カテゴリID"] === "999");
-    expect(残り.length, "カテゴリID 999 の行が残っている").toBe(0);
+    const rows = await cat.downloadCsv();
+    const ids = new Set(rows.map((r) => r["カテゴリID"]));
+    let 使う = "999";
+    if (ids.has("999")) {
+      const max = Math.max(999, ...rows.map((r) => Number(r["カテゴリID"])).filter((n) => Number.isFinite(n)));
+      使う = String(max + 1000);
+      読み替え(id, `カテゴリID 999 のカテゴリがあった（共有の開発環境では消さない）。CSVに無いカテゴリID ${使う} を「登録されていないカテゴリID 999」に読み替える`);
+    }
+    expect(ids.has(使う), `カテゴリID ${使う} の行がCSVに無い`).toBe(false);
+    found.set(id, { カテゴリID: 使う });
   });
 });
 
@@ -259,22 +272,27 @@ defineSeed("S-F03-01-SORT-028", async ({ browser, notes }) => {
   // 左メニューに見えているカテゴリのうち、管理画面のカテゴリ編集で検索パラメータが空（初期の並び順の指定が無い）ものを使う
   const visible = await 公開側で(browser, async (list) => { await list.open(店舗の入口.本店); return list.左メニューのカテゴリ(); });
   let chosen: { id: string; name: string; href: string } | null = null;
+  const candidates: { id: string; name: string; href: string }[] = [];
   await withAdminSession(browser, SETUP_ADMIN as Account, async (page) => {
     page.setDefaultTimeout(60_000);
     const cat = new CategoryPage(page);
-    for (const c of visible.slice(0, 15)) {
+    for (const c of visible.slice(0, 30)) {
       await cat.openEdit(c.id);
-      if ((await cat.searchParameters.inputValue()).trim() === "") { chosen = c; break; }
+      if ((await cat.searchParameters.inputValue()).trim() === "") candidates.push(c);
+      if (candidates.length >= 6) break;
     }
   });
-  if (!chosen) throw new Error(`${id}: 左メニューに見えているカテゴリに、検索パラメータが空のものが無い`);
-  const c = chosen as { id: string; name: string; href: string };
+  if (candidates.length === 0) throw new Error(`${id}: 左メニューに見えているカテゴリに、検索パラメータが空のものが無い`);
+  // 並び順の指定が無いカテゴリのうち、商品一覧に商品が出るもの（空のカテゴリは使えない）を先頭から選ぶ
   const keyword = await 公開側で(browser, async (list) => {
-    const r = await カテゴリを読む(list, 店舗の入口.本店, c.id);
-    const name = r.cards.find((x) => x.商品名)?.商品名;
-    if (!name) throw new Error(`${id}: カテゴリ「${c.name}」の商品一覧に商品が出ない`);
-    return name;
+    for (const x of candidates) {
+      const r = await カテゴリを読む(list, 店舗の入口.本店, x.id);
+      const name = r.cards.find((y) => y.商品名)?.商品名;
+      if (name) { chosen = x; return name; }
+    }
+    throw new Error(`${id}: 検索パラメータが空のカテゴリ ${candidates.length} 件の商品一覧に、どれも商品が出ない`);
   });
+  const c = chosen as unknown as { id: string; name: string; href: string };
   notes.set("〔カテゴリレコードID-F0301-028〕", c.id);
   found.set(id, { カテゴリID: c.id, カテゴリ名: c.name, リンク: c.href, 検索語: keyword });
   読み替え(id, `検索語「F0301-SORT-028」とカテゴリ「SORT-CATEGORY」に各3件の商品を作って索引へ反映する前提は画面で作れないため、左メニューに見えている既存のカテゴリ「${c.name}」（カテゴリID ${c.id}。管理画面のカテゴリ編集で検索パラメータが空＝並び順の指定なし）と、そのカテゴリの商品名「${keyword}」を検索語として代えた`);
@@ -438,13 +456,18 @@ defineSeed("S-F03-01-MIXSTOCK-081", async ({ browser, notes }) => {
 defineSeed("S-F03-01-FILTER-053", async ({ browser, notes }) => {
   const id = "S-F03-01-FILTER-053";
   const got = await 公開側で(browser, async (list) => {
-    const { r } = await カテゴリを探す(list, id, "レアリティ・カラーの絞り込みがあるカテゴリ", (x) => (x.cards.length > 0 ? true : null));
-    await list.openCategory(店舗の入口.本店, r.id);
-    await list.絞り込みを押す(list.絞り込みボタン("rarity", "レア"));
-    await list.絞り込みを押す(list.絞り込みボタン("colors", "赤"));
-    const first = (await list.カードを読む())[0];
-    if (!first) throw new Error(`${id}: カテゴリ ${r.id} でレア・赤に絞り込んだ結果に商品が無い`);
-    return { r, first };
+    // 商品のあるカテゴリを先頭から順に開き、レア・赤に絞り込んで商品が残る最初のカテゴリを使う（残らないカテゴリは飛ばす）
+    const cats = (await 左メニューを読む(list)).slice(0, 60);
+    for (const c of cats) {
+      const r = await カテゴリを読む(list, 店舗の入口.本店, c.id);
+      if (r.cards.length === 0) continue;
+      await list.openCategory(店舗の入口.本店, r.id);
+      await list.絞り込みを押す(list.絞り込みボタン("rarity", "レア"));
+      await list.絞り込みを押す(list.絞り込みボタン("colors", "赤"));
+      const first = (await list.カードを読む())[0];
+      if (first) return { r, first };
+    }
+    throw new Error(`${id}: 既存のカテゴリ（左メニューの先頭から${cats.length}件）に、レア・赤に絞り込んで商品が残るカテゴリが見つからない`);
   });
   notes.set("〔カテゴリレコードID-F0301-053〕", got.r.id);
   notes.set("〔商品レコードID-F0301-053〕", got.first.商品ID);

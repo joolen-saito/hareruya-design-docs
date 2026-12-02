@@ -222,10 +222,13 @@ export async function タグの商品IDを読む(page: Page, タグID: string, �
   const totalText = (await page.getByText(/^検索結果：\d+件が該当しました$/).first().textContent().catch(() => "")) ?? "";
   const total = Number(/(\d+)件/.exec(totalText)?.[1] ?? "0");
   if (total === 0) return [];
-  const max = await page.locator("#page_count_pulldown option").evaluateAll((os) => Math.max(...os.map((o) => Number(/page_count=(\d+)/.exec((o as HTMLOptionElement).value)?.[1] ?? "0"))));
+  // 表示件数は、検索結果の全件が入る最小の選択肢にする（全件が入らなければいちばん多いもの）。いちばん多い 12000 件で開くと重く、読み込みが60秒を超えた（2026-11-24 の F05-01-024）
+  const counts = await page.locator("#page_count_pulldown option").evaluateAll((os) => os.map((o) => Number(/page_count=(\d+)/.exec((o as HTMLOptionElement).value)?.[1] ?? "0")).filter((x) => x > 0));
+  const fit = counts.filter((x) => x >= total).sort((a, b) => a - b)[0];
+  const max = fit ?? (counts.length > 0 ? Math.max(...counts) : 0);
   const ids: string[] = [];
   for (let n = 1; ids.length < total && n <= 1000; n++) {
-    await page.goto(adminUrl(`/product/page/${n}${max > 0 ? `?page_count=${max}` : ""}`));
+    await page.goto(adminUrl(`/product/page/${n}${max > 0 ? `?page_count=${max}` : ""}`), { timeout: 180_000 });
     await page.waitForLoadState("load");
     const got = await page.locator('tr[id^="ex-product-"]').evaluateAll((trs) => trs.map((tr) => tr.id.replace("ex-product-", "")));
     if (got.length === 0) break;

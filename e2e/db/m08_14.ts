@@ -32,3 +32,10 @@ export function 全会員の送信履歴の件数(): number {
 export function 本登録用シークレット(会員ID: string): string {
   return String(query(`select secret_key as v from dtb_customer where id = $1::int`, [会員ID])[0]?.v ?? "");
 }
+
+/** 店舗基本情報（店舗ID 1）の店名・送信元・返信受付・送信エラー受付のメールアドレス（共有の設定。読むだけ。003〜005 の読み替えの期待値） */
+export function 店舗のメール設定(): { 店名: string; 送信元: string; 返信受付: string; 送信エラー受付: string } {
+  const r = query(`select shop_name as n, email01 as e1, email03 as e3, email04 as e4 from dtb_base_info where id = 1`)[0];
+  const l = (v: string | null | undefined) => String(v ?? "").trim().toLowerCase();
+  return { 店名: String(r?.n ?? ""), 送信元: l(r?.e1), 返信受付: l(r?.e3), 送信エラー受付: l(r?.e4) };
+}

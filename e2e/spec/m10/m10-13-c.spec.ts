@@ -1,17 +1,20 @@
 /** M10-13 カスタムCSV出力設定の続き（006〜015・018・025・026・029・030・034・035・038〜041）。正本: integration_test/casegen/cases/M10-13_test_cases.tsv
- * 実装しない: 004（既存の定義を全部削除する）・027・028・031（受注・配送の検索対象を作れない）・036・037（在庫移動・振替/在庫分割結合の出力項目が無い）。理由は報告に残す。
+ * 実装しない: 004（既存の定義を全部削除する）。理由は報告に残す。036・037 は 2026-11-30 に実装（シードが印つきの出力項目をDBで足し、終わりに消す。一人で流す）。
+ * 027・028・031 は 2026-11-30 に実装（受注はシードがフロントの購入で作る）。
  * 流し終えた m10-13.spec.ts・m10-13-b.spec.ts は触らないので、新しいファイルに書く。 */
+import { test as 準備の時間 } from "@playwright/test";
 import { test, expect as pwExpect } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { scene, 選択肢を広げて撮る } from "../../lib/evidence_other";
 import { loginAdmin, adminUrl } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
-import { CustomCsvPage, ProductCustomCsvPage, 在庫カスタムCSV出力, 在庫カスタムCSV出力を押して選択肢を読む } from "../../pages/admin/m10_13_custom_csv";
+import { CustomCsvPage, ProductCustomCsvPage, 在庫カスタムCSV出力, 在庫カスタムCSV出力を押して選択肢を読む, 受注のカスタムCSVをダウンロードする } from "../../pages/admin/m10_13_custom_csv";
+import { OrderCsvPage } from "../../pages/admin/m05_05_custom_csv";
 import { openStockList, resultCount, searchByCode } from "../../pages/admin/m04_16_recommend_csv";
 import { 出力項目の属性, 定義の出力項目, 定義を読む } from "../../db/m10_13";
 import { M1013_ADMIN } from "../../seeds/m10-13";
-import { M1013L_ADMIN, 既存商品名, 商品コードP, 商品コード039, 商品検索CSV名, 在庫商品コード, 無効の項目 } from "../../seeds/m10-13-c";
+import { M1013L_ADMIN, 既存商品名, 商品コードP, 商品コード039, 商品検索CSV名, 在庫商品コード, 無効の項目, 試験の出力項目名 } from "../../seeds/m10-13-c";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 注記_項目 = "出力項目は、正本の「CSV公開状態」「CSV商品コード」（画面に無い）の代わりに、画面にある「公開ステータス名称」「商品コード」にしたシードの上で行った";
@@ -277,6 +280,66 @@ caseTest("IT-M10-13-030", async ({ page, step, expected }) => {
   });
 });
 
+// ---- 027・028・031: 受注検索の保持条件で出すカスタムCSV（2026-11-30。受注はシードがフロントの購入で作り、振られた番号を控える） ----
+const 受注の注記 = "受注番号「CSV-O-001」・配送番号「CSV-S-001」は、シードがフロントの購入で作った受注の注文番号・配送IDに読み替えた（配送検索CSVの「CSV配送番号」は「配送ID」）";
+/** CSVのデータ行（見出しの行を除く） */
+const データ行 = (b: Buffer) => parseCsv(decodeCsvBytes(b)).slice(1).filter((r) => r.some((c) => c.trim() !== ""));
+async function 受注で検索する(page: import("@playwright/test").Page, 注文番号: string, 開く = true): Promise<number> {
+  const o = new OrderCsvPage(page);
+  if (開く) await o.openSearch();
+  const n = await o.注文番号で検索する(注文番号);
+  if (n === 0) throw new Error(`受注情報検索で注文番号 ${注文番号} の受注が見つからない`);
+  return n;
+}
+
+caseTest("IT-M10-13-027", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1013_ADMIN);
+  const no = notes.get("〔注文番号-M1013-共有〕");
+  let 行: string[][] = [];
+  await step(1, async () => { await new OrderCsvPage(page).openSearch(); });
+  await step(2, async () => { await 受注で検索する(page, no, false); note(受注の注記); });
+  let b: Buffer = Buffer.alloc(0);
+  await step(3, async () => { b = (await 受注のカスタムCSVをダウンロードする(page, "受注", rc("受注検索CSV"))).バイト; });
+  await step(4, async () => { 行 = データ行(b); note(`ダウンロードしたCSVのデータ行: ${行.map((r) => r.join(",")).join(" / ") || "（無し）"}`); });
+  await expected(async () => {
+    expect.soft(行.length, "CSVのデータ行の数").toBe(1);
+    expect.soft(行.map((r) => r[0]), `データ行の受注番号（${no}）`).toEqual([no]);
+  });
+});
+
+caseTest("IT-M10-13-028", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1013_ADMIN);
+  const no = notes.get("〔注文番号-M1013-共有〕");
+  const 配送ID = notes.get("〔配送ID-M1013-共有〕");
+  let 行: string[][] = [];
+  await step(1, async () => { await new OrderCsvPage(page).openSearch(); });
+  await step(2, async () => { await 受注で検索する(page, no, false); note(受注の注記); });
+  let b: Buffer = Buffer.alloc(0);
+  await step(3, async () => { b = (await 受注のカスタムCSVをダウンロードする(page, "配送", rc("配送検索CSV"))).バイト; });
+  await step(4, async () => { 行 = データ行(b); note(`ダウンロードしたCSVのデータ行: ${行.map((r) => r.join(",")).join(" / ") || "（無し）"}`); });
+  await expected(async () => {
+    expect.soft(行.length, "CSVのデータ行の数").toBe(1);
+    expect.soft(行.map((r) => r[0]), `データ行の配送番号（配送ID ${配送ID}）`).toEqual([配送ID]);
+  });
+});
+
+caseTest("IT-M10-13-031", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1013_ADMIN);
+  const no = notes.get("〔注文番号-M1013-共有〕");
+  const list = new ProductCustomCsvPage(page);
+  const 名: Record<"商品" | "受注" | "配送", string> = { 商品: "", 受注: "", 配送: "" };
+  await step(1, async () => { await list.open(); await list.商品コードで検索する(商品コードP("001")); note("商品コード「CSV-P-001」は実行の印つきの商品コード。" + 受注の注記); });
+  await step(2, async () => { 名.商品 = (await list.ダウンロードする(商品検索CSV名())).ファイル名; note(`商品検索CSVのファイル名: ${名.商品}`); });
+  await step(3, async () => { await 受注で検索する(page, no); });
+  await step(4, async () => { 名.受注 = (await 受注のカスタムCSVをダウンロードする(page, "受注", rc("受注検索CSV"))).ファイル名; note(`受注検索CSVのファイル名: ${名.受注}`); });
+  await step(5, async () => { 名.配送 = (await 受注のカスタムCSVをダウンロードする(page, "配送", rc("配送検索CSV"))).ファイル名; note(`配送検索CSVのファイル名: ${名.配送}`); });
+  await expected(async () => {
+    expect.soft(名.商品, "商品検索CSVのファイル名").toMatch(/^product_\d{14}\.csv$/);
+    expect.soft(名.受注, "受注検索CSVのファイル名").toMatch(/^order_\d{14}\.csv$/);
+    expect.soft(名.配送, "配送検索CSVのファイル名").toMatch(/^shipping_\d{14}\.csv$/);
+  });
+});
+
 // ---- 034・035: 在庫検索一覧のカスタムCSV出力の選択肢 ----
 const 在庫で検索する = async (page: import("@playwright/test").Page, code: string) => {
   await openStockList(page);
@@ -372,7 +435,40 @@ function 選択肢のケース(種別: string, base: string): (ctx: import("../.
     await expected(async () => { expect.soft(選択肢, "追加されたCSV選択の選択肢（2つだけ）").toEqual([新規, rc(base)]); });
   };
 }
+/** 036・037: 在庫移動・振替CSV／在庫分割結合CSV の定義を、シードが足した試験の出力項目1件で新規作成し、DBの定義と関連を確かめる */
+function 在庫系の出力項目のケース(種別: string, 名前の元: string, n: "036" | "037"): (ctx: import("../../lib/case").CaseCtx) => Promise<void> {
+  return async ({ page, step, expected }) => {
+    await loginAdmin(page, M1013_ADMIN);
+    const p = new CustomCsvPage(page);
+    const 名 = rc(名前の元); const 項目 = 試験の出力項目名(n);
+    let d = { 件数: -1, 名称: null as string | null, 種別: null as string | null, 更新者: null as string | null };
+    let 関連: string[] = [];
+    await step(1, async () => { await p.open(); await p.定義を選ぶ(新規); });
+    await step(2, async () => { await p.種別を選ぶ(種別); });
+    await step(3, async () => { await p.名前.fill(名); note("定義の名称・出力項目の表示名は実行の印つきにした（出力項目はシードがDBで足したもの）"); });
+    await step(4, async () => { await p.項目を出力へ移す(項目); });
+    await step(5, async () => { await p.設定する(`${種別}のカスタム定義の登録`); });
+    await step(6, async () => { d = 定義を読む({ 名称: 名 }); 関連 = 定義の出力項目({ 名称: 名 }); });
+    await expected(async () => {
+      expect.soft(d.件数, "追加されたカスタム出力定義の数（名称で引く）").toBe(1);
+      expect.soft(d.名称, "名称").toBe(名);
+      expect.soft(d.種別, "種別").toBe(種別);
+      expect.soft(d.更新者, "更新者").toBe("M10-13試験管理者");
+      expect.soft(関連, "出力項目の関連").toEqual([項目]);
+    });
+  };
+}
+caseTest("IT-M10-13-036", 在庫系の出力項目のケース("在庫移動・振替CSV", "在庫移動・振替CSV設定-M1013-036", "036"));
+caseTest("IT-M10-13-037", 在庫系の出力項目のケース("在庫分割結合CSV", "在庫分割結合CSV設定-M1013-037", "037"));
+
 caseTest("IT-M10-13-040", 選択肢のケース("在庫移動・振替CSV", "在庫移動・振替CSV選択確認-M1013-040"));
 caseTest("IT-M10-13-041", 選択肢のケース("在庫分割結合CSV", "在庫分割結合CSV選択確認-M1013-041"));
 
 void adminUrl;
+
+// 出力のシード（CSV項目設定・商品のCSV登録・在庫の入庫と承認）が10分前後かかり、10分の制限で止まっていた（2026-11-30 の 027・028・031）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M10-13-027", "IT-M10-13-028", "IT-M10-13-031"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});

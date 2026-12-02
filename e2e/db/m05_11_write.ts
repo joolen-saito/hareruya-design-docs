@@ -147,7 +147,8 @@ export function ゲスト購入にする(受注ID: string): void {
 export function ポイント付帯情報を空にする(受注ID: string): void {
   writeTestData({
     理由: "ポイント発生・使用・還元率と送り状No.・ポイント連携エラーを未設定にする（画面では数値の入力が必須で空に戻せないため）",
-    sql: `update dtb_order set gained_points = null, spended_points = null, point_percentage = null, invoice_number = null, point_error_message = null where id = $1::int`,
+    // 開発環境の受注テーブルは、ポイント発生などの列が空を許さない（手元のスキーマ表と違う）。空を許す列は空に、許さない列は0（文字の列は空文字）にする。画面はどちらも「0」「空」と表示する
+    sql: `update dtb_order set gained_points = case when (select is_nullable from information_schema.columns where table_schema = current_schema() and table_name = 'dtb_order' and column_name = 'gained_points') = 'YES' then null else 0 end, spended_points = case when (select is_nullable from information_schema.columns where table_schema = current_schema() and table_name = 'dtb_order' and column_name = 'spended_points') = 'YES' then null else 0 end, point_percentage = case when (select is_nullable from information_schema.columns where table_schema = current_schema() and table_name = 'dtb_order' and column_name = 'point_percentage') = 'YES' then null else 0 end, invoice_number = case when (select is_nullable from information_schema.columns where table_schema = current_schema() and table_name = 'dtb_order' and column_name = 'invoice_number') = 'YES' then null else '' end, point_error_message = case when (select is_nullable from information_schema.columns where table_schema = current_schema() and table_name = 'dtb_order' and column_name = 'point_error_message') = 'YES' then null else '' end where id = $1::int`,
     params: [受注ID], ...受注の確かめ(受注ID), 最大行数: 1,
   });
 }

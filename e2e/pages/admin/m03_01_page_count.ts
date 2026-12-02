@@ -97,6 +97,22 @@ export class PageCountConfigPage {
     await this.ensureConfiguredOptions(values, true, issue);
   }
 
+  /**
+   * 複数人が使う環境用: 表示件数マスタを書き換えず、画面で読んで確かめるだけ（2026-11-29 追加。既存の ensure* は変えない）。
+   * 指定の値が全部あり（exact なら指定の値だけ）、777 が無ければ通る。足りない・余る・777 があれば、書き換えずに止める。
+   */
+  async 書き換えずに確かめる(values: readonly string[], exact: boolean): Promise<void> {
+    await this.open();
+    const names = (await this.rows()).map((row) => row.name).filter(Boolean);
+    const 足りない = values.filter((v) => names.filter((n) => n === v).length !== 1);
+    const 余る = exact ? names.filter((n) => !values.includes(n)) : [];
+    const 消す行 = names.filter((n) => n === "777");
+    if (足りない.length > 0 || 余る.length > 0 || 消す行.length > 0) {
+      throw new Error(`表示件数マスタが前提と違う（足りない: ${足りない.join("、") || "なし"}／前提に無い: ${余る.join("、") || "なし"}／777: ${消す行.length} 行）。` +
+        "表示件数マスタは全員が使う設定なので、この環境では書き換えずに止めた");
+    }
+  }
+
   /** 設定ファイル由来の既定値は画面で変更できないため、新規セッションの選択状態で10を確認する。 */
   async expectDefaultTen(): Promise<void> {
     await this.page.goto(adminUrl("/setting/system/login_history"));

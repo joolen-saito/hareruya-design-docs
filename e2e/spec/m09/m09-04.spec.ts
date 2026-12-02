@@ -4,6 +4,7 @@
  * まだ実装しない: 004 044 045 047 065 066 069 071 072（理由は review/M09-04_progress_2026-11-11.md）。
  * 実装した: 002 005 006 007 008 009 010 013 014 015 016 017 018 019 020 021 023 024 025 026 029 036 040 041 042 043 046 048 049 050 051 056 058 059 060 061 062 064 067 068 070。
  * 実装しない（シードがDBでの準備・ファイル配置を要する）: 001 003 004 011 012 022 035 037 038 039 044 045 047 052 053 057 063 065 066 069 071 072。
+ * 2026-12-01: 044・045 を実装（開発者作成のページを DB で整える）。069・071 は実装しない（開発者作成のページのテンプレートの実体をテーマのフォルダへ置き、その中身を確かめる。開発環境ではファイルを置けず、見られない）。
  * 決め打ちの識別の値（ページ名・URL・ファイル名）には実行の印を付ける（seeds/m09-04.ts の 識別）。255文字の境界値は印を付けない。
  * 公開側のアドレスは、正本の「https://www.hareruyamtg.com/ja/…」の本番の名前を、手元の環境の名前に置き換えて開く（環境の違い）。
  */
@@ -789,6 +790,41 @@ caseTest("IT-M09-04-003", async ({ page, notes, step, expected }) => {
   });
 });
 
+caseTest("IT-M09-04-004", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔ページID-M0904-004〕");
+  const 語 = 識別("url_only_gamma-004");
+  const pa = await ログインして(page);
+  let 読み込んだ行 = 0; let ids: string[] = []; let 表示URL欄 = "";
+  await step(1, async () => { await pa.一覧を開く(); 読み込んだ行 = await 全行数(page); });
+  await step(2, async () => { await pa.検索する(語); ids = await 並びのID(pa); if (ids.includes(id)) 表示URL欄 = (await pa.行(id).locator("td").nth(2).innerText()).trim(); });
+  note("シード表はルーティング名と表示URLを別の値にする（試験用画面URL定義へ直接設定）が、画面URLの定義はアプリの設定でE2Eから書き換えられない。画面で登録するページはURLの入力値がルーティング名にも表示URLにもなるので、シードのページで表示URLの欄の絞り込みを確かめ、表示URLの欄だけに語があることは、表示URLとほかの欄が違う既存のページで確かめた（IT-M09-04-003 と同じ読み替え）");
+  await expected(async () => {
+    expect.soft(読み込んだ行, "検索の前に読み込まれていた行の数（0件でない）").toBeGreaterThan(0);
+    expect.soft(ids, "検索語に一致して表示されたページのID").toEqual([id]);
+    expect.soft(表示URL欄, "そのページの表示URL欄").toContain(`/user_data/${語}`);
+    // 表示URLの欄だけに語がある既存のページ（ページ名・ルーティング名・ファイル名には語が無い）を探し、その語で検索する
+    await pa.検索ボックス.fill("", { timeout: 30_000 });
+    const 表 = await pa.page.locator("table.table tr[id^='ex-page-']").evaluateAll((rs) => rs.map((r) => {
+      const c = Array.from(r.querySelectorAll("td")).slice(0, 4).map((t) => (t.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase());
+      return { id: r.id.replace("ex-page-", ""), 名: c[0] ?? "", ルート: c[1] ?? "", url: c[2] ?? "", file: c[3] ?? "" };
+    }));
+    let 対象: { id: string; 語: string } | undefined;
+    for (const r of 表) {
+      const seg = r.url.split("/").find((x) => x.length >= 6 && /^[a-z0-9_-]+$/.test(x) && !r.名.includes(x) && !r.ルート.includes(x) && !r.file.includes(x));
+      if (seg) { 対象 = { id: r.id, 語: seg }; break; }
+    }
+    expect.soft(対象 !== undefined, "表示URLの欄だけに語があるページ（アプリに元からあるもの）がある").toBe(true);
+    if (対象) {
+      const 期待のID = 表.filter((r) => [r.名, r.ルート, r.url, r.file].some((x) => x.includes(対象!.語))).map((r) => r.id).sort();
+      await pa.検索する(対象.語);
+      const 見えたID = (await 並びのID(pa)).sort();
+      expect.soft(見えたID, `表示URLの語「${対象.語}」で検索して表示されたページのID`).toEqual(期待のID);
+      expect.soft(期待のID.includes(対象.id), "表示URLの欄だけに語があるページが表示された").toBe(true);
+      await pwExpect.soft(pa.行(対象.id), `表示URLに「${対象.語}」を含むページ（ID ${対象.id}）の行が表示されている`).toBeVisible();
+    }
+  });
+});
+
 caseTest("IT-M09-04-011", async ({ page, notes, step, expected }) => {
   const id = 読み替えたページIDを引く("011");
   const pa = await ログインして(page);
@@ -990,4 +1026,37 @@ caseTest("IT-M09-04-066", async ({ page, notes, step, expected }) => {
     expect.soft(行, `ID ${id} のページがDBに無い`).toBeNull();
   });
 });
+// ---------- 044・045 開発者作成ページの保存（2026-12-01 実装） ----------
+const 開発者ページの注記 = "開発者作成のページは、画面で作った印つきのページを DB で開発者作成にし、URL を使われていない画面のルート名、twigファイルを TOPページと同じファイル名に読み替えたもの（シード S-M09-04-DEV-044/045）。コードは変えていない";
+
+caseTest("IT-M09-04-044", async ({ page, step, expected }) => {
+  const id = 読み替えたページIDを引く("044");
+  const pa = await ログインして(page);
+  let r: Awaited<ReturnType<ページ管理["登録して結果を読む"]>> | null = null;
+  await step(1, async () => { await pa.編集を開く(id, "ja"); await pa.設定欄("ページ設定").waitFor({ state: "visible", timeout: 30_000 }); });
+  await step(2, async () => { r = await pa.登録して結果を読む(); note(`登録の結果: ${JSON.stringify(r)}`); });
+  note(開発者ページの注記);
+  await expected(async () => {
+    const 文 = r!.入力エラー.join(" / ");
+    expect.soft(r!.成功, "登録が完了しない（完了の表示が出ない）").toBe(false);
+    expect.soft(文, "コードを編集できない旨のエラーが画面に表示される").toMatch(/コード.*(編集|変更|更新).*(でき|不可)|(編集|変更|更新).*(でき|不可).*コード/);
+  });
+});
+
+caseTest("IT-M09-04-045", async ({ page, step, expected }) => {
+  const id = 読み替えたページIDを引く("045");
+  const 前 = ページIDで(id);
+  if (!前) throw new Error(`ID ${id} のページがDBに無い`);
+  const pa = await ログインして(page);
+  let 後: ReturnType<typeof ページIDで> = null;
+  await step(1, async () => { await pa.編集を開く(id, "ja"); await pa.設定欄("ページ設定").waitFor({ state: "visible", timeout: 30_000 }); });
+  await step(2, async () => { await page.locator("#main_edit_name").fill("標準ページ更新試験"); });
+  await step(3, async () => { const r = await pa.登録して結果を読む(); note(`登録の結果: ${JSON.stringify(r)}`); });
+  await step(4, async () => { 後 = ページIDで(id); });
+  note(`${開発者ページの注記}。更新前のページ名はシードの印つきの「${前.ページ名}」`);
+  await expected(async () => {
+    expect.soft(後?.ページ名 ?? "（ページが無い）", `ID ${id} のページ名が更新前の値から更新されない`).toBe(前.ページ名);
+  });
+});
+
 void rc;

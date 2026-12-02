@@ -144,9 +144,17 @@ export function buildCardCsv(headers: string[], rows: CardCsvRecord[]): Buffer {
   return Buffer.from(`${lines.join("\n")}\n`, "utf8");
 }
 
-export async function uploadCardCsv(page: Page, csv: Buffer, fileName: string, what: string, onWarning: (w: string) => void): Promise<void> {
+/**
+ * uploadWaitMs を渡したときだけ、アップロードの応答（画面の遷移）をその長さまで待つ（何千行もの取り込みは2分を超えることがある。
+ * 2026-11-29 IT-M14-01-036 の12001件で、ボタンを押す操作が2分で切れた）。渡さなければ前と同じ。
+ */
+export async function uploadCardCsv(page: Page, csv: Buffer, fileName: string, what: string, onWarning: (w: string) => void, uploadWaitMs?: number): Promise<void> {
   await page.goto(adminUrl("/card/csv_upload"));
   await page.locator("#upload-form input[type=file]").setInputFiles({ name: fileName, mimeType: "text/csv", buffer: csv });
-  await page.locator("#upload-button").click();
+  if (uploadWaitMs) {
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: uploadWaitMs }), page.locator("#upload-button").click({ noWaitAfter: true })]);
+  } else {
+    await page.locator("#upload-button").click();
+  }
   for (const warning of await expectSaved(page, what)) onWarning(warning);
 }

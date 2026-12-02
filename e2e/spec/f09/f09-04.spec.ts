@@ -272,8 +272,18 @@ function 月前(n: number): string {
 caseTest("IT-F09-04-036", async ({ page, notes, step, expected }) => {
   let r!: UsageRankingPage;
   await step(1, async () => { r = await 開く(page, notes.get("〔フォーマットID-F0904-036〕")); });
-  await step(2, async () => { await r.デッキ検索ページを押す(); });
+  let 見える = false;
+  await step(2, async () => {
+    // 「デッキ検索ページ」は画面のHTMLにはあるが、表示されていないことがある（2026-11-24〜28 に、押そうとして6回とも時間切れ）。
+    // 表示されていなければ押せないので押さず、期待結果の確かめで不合格にする
+    await expect(r.デッキ検索ページ, "画面上部の「デッキ検索ページ」（HTMLにある）").toHaveCount(1);
+    見える = await r.デッキ検索ページ.isVisible();
+    if (見える) await r.デッキ検索ページを押す();
+    else note("画面上部の「デッキ検索ページ」は、画面のHTMLにはあるが表示されていない（押せない）ので、押していない");
+  });
   await expected(async () => {
+    expect.soft(見える, "画面上部の「デッキ検索ページ」が表示されていて押せる").toBe(true);
+    if (!見える) return;
     expect.soft(new URL(page.url()).pathname, "開いた画面（デッキ検索TOP）").toBe("/ja/deck/");
     note("デッキ検索TOPの検索条件の入力欄は、画面上部の「詳細検索」で開くモーダル（デッキ詳細検索）にある。モーダルを開いて見た");
     note("「当日の6か月前」は、日本時間の実行日から月を6つ戻した日（月末を越える日は翌月へ繰り越す）として比べた");

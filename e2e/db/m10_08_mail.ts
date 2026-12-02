@@ -10,6 +10,8 @@ import { RUN_MARK } from "../lib/run_marker";
 export type 足すテンプレート = {
   id: number; 名称: string; 件名: string; 雛形: string; 自動送信: boolean;
   本文上部?: string; 本文下部?: string; 更新者ID?: string | null; 更新日時?: string;
+  /** 最終更新者の氏名の控え（アプリは保存のたびに最終更新者の氏名をテンプレートへ写し、メンバーが削除されたあとも表示する）。無ければ空 */
+  更新者名?: string;
 };
 export type 保存テンプレート = { 名称: string; 件名: string; 本文上部: string; 本文下部: string; 更新者ID: string; 更新日時: string; 自動送信: boolean };
 
@@ -46,7 +48,7 @@ export function テンプレートを足す(理由: string, 店舗: string, 行:
     rows: 行.map((r) => ({
       id: r.id, base_info_id: 店舗, creator_id: r.更新者ID ?? null, mail_key: `e2e.mail.${RUN_MARK}.${r.id}`, name: r.名称, file_name: r.雛形, mail_subject: r.件名,
       create_date: r.更新日時 ?? "2026-08-01 09:10:11+09", update_date: r.更新日時 ?? "2026-08-01 09:10:11+09", deletable: "false",
-      header: r.本文上部 ?? "", footer: r.本文下部 ?? "", is_auto_send: r.自動送信 ? "true" : "false", creator_name: null,
+      header: r.本文上部 ?? "", footer: r.本文下部 ?? "", is_auto_send: r.自動送信 ? "true" : "false", creator_name: r.更新者名 ?? null,
     })),
   });
 }

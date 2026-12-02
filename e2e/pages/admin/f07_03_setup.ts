@@ -85,6 +85,8 @@ export type 大会の入力 = {
   定員?: string; 参加費?: string; 支払方法?: string[]; フリー入力エリア?: EventInput["フリー入力エリア"]; バナーなし?: boolean;
   /** 書かなければ「任意の値」（初心者歓迎があればそれ） */
   ルール適用度?: string; 賞品日?: string;
+  /** バナーURL(日)に入れる画像のURL（書かなければ登録画面の初期値のまま。F07-03 の007） */
+  バナーURL日?: string;
   日程: ScheduleInput;
 };
 
@@ -102,6 +104,7 @@ export async function 大会と日程を登録する(page: Page, v: 大会の入
     ...(v.フリー入力エリア ? { フリー入力エリア: v.フリー入力エリア } : {}),
     ...(v.バナーなし ? { バナーURL日: "", バナーURL英: "" } : {}),
     ...(v.賞品日 !== undefined ? { 賞品日: v.賞品日 } : {}),
+    ...(v.バナーURL日 ? { バナーURL日: v.バナーURL日 } : {}),
   });
   const 日程ID = await registerSchedule(page, イベントID, v.日程);
   if (!v.日程.オンライン受付 && (await page.locator('[name="admin_event_detail[entryFlg]"]').isChecked())) {

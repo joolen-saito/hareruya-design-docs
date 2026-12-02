@@ -201,7 +201,7 @@ export async function デッキ編集の応答(page: Page, id: string): Promise<
  * 代表カード検索の画面で語を完全一致で検索し、ページを送りながら画像IDの行を探して「決定」を押す。見つけた行のカード名の表示を返す。
  * 押さない（選ぶ = false）ときは、行の表示だけを返す（シードの確かめ用）。
  */
-export async function 代表カードを画像IDで選ぶ(e: デッキ編集画面, 語: string, 画像ID: string, 選ぶ_ = true): Promise<string> {
+export async function 代表カードを画像IDで選ぶ(e: デッキ編集画面, 語: string, 画像ID: string, 選ぶ_ = true, 読み替え?: (m: string) => void): Promise<string> {
   const page = e.page;
   const m = e.代表カード検索画面;
   await e.代表カード選択ボタン.click();
@@ -216,31 +216,53 @@ export async function 代表カードを画像IDで選ぶ(e: デッキ編集画�
     return body;
   };
   let body = await 検索(() => m.locator("#btn_search_card_image").click());
+  const 決める = async (b: Locator): Promise<string> => {
+    const 名 = ((await b.locator("xpath=ancestor::tr[1]/td[2]").innerText()) ?? "").trim();
+    if (選ぶ_) {
+      await b.click();
+      await expect(m, "「決定」を押すと代表カード検索の画面が閉じる").toBeHidden();
+    }
+    return 名;
+  };
+  // 記載の画像IDが無いときの読み替え用: カード名（「日 / 英」の英、または全体）が語と同じ行の画像ID
+  const 同名の行: { id: string; ページ: number }[] = [];
   for (let i = 0; i < 200; i++) {
     const b = m.locator(`button.select-card-image[data-id="${画像ID}"]`);
-    if (await b.count()) {
-      const 名 = ((await b.locator("xpath=ancestor::tr[1]/td[2]").innerText()) ?? "").trim();
-      if (選ぶ_) {
-        await b.click();
-        await expect(m, "「決定」を押すと代表カード検索の画面が閉じる").toBeHidden();
-      }
-      return 名;
+    if (await b.count()) return 決める(b);
+    for (const r of await m.locator("button.select-card-image").all()) {
+      const 名 = ((await r.locator("xpath=ancestor::tr[1]/td[2]").innerText()) ?? "").trim();
+      const 英 = 名.split(" / ").pop()?.trim();
+      const id = await r.getAttribute("data-id");
+      if (id && (名 === 語 || 英 === 語)) 同名の行.push({ id, ページ: body.page });
     }
     if (body.page >= body.totalPages) break;
     body = await 検索(() => m.locator("a.card-image-page").filter({ hasText: /^\s*次へ\s*$/ }).click());
   }
-  throw new Error(`代表カード検索で「${語}」（完全一致）の結果に画像ID ${画像ID} の行が無い`);
+  // この環境に記載の画像IDが無く、同じカード名の画像が1件だけで、いま開いているページにあれば、その画像を記載の画像として読み替える
+  if (読み替え && 同名の行.length === 1 && 同名の行[0].ページ === body.page) {
+    const 名 = await 決める(m.locator(`button.select-card-image[data-id="${同名の行[0].id}"]`));
+    読み替え(`カード画像ID ${画像ID}（記載）はこの環境の代表カード検索に無い。「${語}」（完全一致）の画像が1件だけ（ID ${同名の行[0].id}「${名}」）なので、それを記載の画像として読み替えた（E2E は DB を書き換えない）`);
+    return 名;
+  }
+  throw new Error(`代表カード検索で「${語}」（完全一致）の結果に画像ID ${画像ID} の行が無い（同じカード名の画像: ${同名の行.length}件）`);
 }
 
 /** シード用: デッキ新規登録画面で入力し、代表カードを画像IDで選んで「新規登録」を押す。振られたデッキIDを返す */
 export async function 代表カードつきでデッキを登録する(page: Page, v: デッキ内容, 代表カード: { 語: string; 画像ID: string }, issue: Issue): Promise<string> {
   await page.goto(adminUrl("/deck/new"));
   const e = new デッキ編集画面(page);
-  await e.読み込みを待つ();
+  try {
+    await e.読み込みを待つ();
+  } catch {
+    // 開発環境で、デッキ新規登録画面の応答が中身の無いまま終わり、白い画面になることがある（2026-11-28〜29 の M15-02-022 で3回。同じシードが1回は通った）。1回だけ開き直す
+    issue("デッキ新規登録画面が白いまま（入力欄が出ない）だったので、1回だけ開き直した");
+    await page.goto(adminUrl("/deck/new"));
+    await e.読み込みを待つ();
+  }
   const { デッキ名, デッキ種別, フォーマット, アーキタイプ, 公開状態, ...後 } = v;
   // アーキタイプを選ぶと、画面がアーキタイプの代表カードを読みに行く。先に選んでから代表カードを選ぶ（部品が応答を待つ）
   await e.入力する({ デッキ名, デッキ種別, フォーマット, アーキタイプ, 公開状態 }, issue);
-  await 代表カードを画像IDで選ぶ(e, 代表カード.語, 代表カード.画像ID);
+  await 代表カードを画像IDで選ぶ(e, 代表カード.語, 代表カード.画像ID, true, issue);
   await e.入力する(後, issue);
   await e.送信する(e.新規登録ボタン);
   for (const w of await expectSaved(page, `デッキ「${v.デッキ名 ?? ""}」の登録`)) issue(`デッキ「${v.デッキ名 ?? ""}」の登録時の警告「${w}」`);

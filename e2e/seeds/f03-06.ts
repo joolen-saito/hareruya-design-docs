@@ -19,7 +19,7 @@
  * - 画像ファイルは正本が中身を定めないので、画像名ごとに色の違う小さな画像を実行時に作って追加した。
  * - カードの詳細情報のカードセットは、このシード専用に1件登録（あれば再利用）して選んだ。
  */
-import { Browser, expect } from "@playwright/test";
+import { Browser, expect, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
@@ -219,6 +219,9 @@ defineSeed("S-F03-06-BASE-006", { needs: [ENV_SEED] }, async ({ browser, notes }
 ]);
 });
 defineSeed("S-F03-06-LIMIT-007", { needs: [ENV_SEED] }, async ({ browser, notes }) => {
+  // 16商品を画面で1件ずつ作るので、開発環境では1件に約45秒かかり、600秒の制限時間では12〜13件目で切れていた（11/19〜11/28 に9回）。
+  // 1商品あたり90秒を見込んで制限時間を延ばす（11/17 は約1,700秒で期待結果まで進んだ）
+  try { test.info().setTimeout(Math.max(test.info().timeout, 16 * 90_000 + 600_000)); } catch { /* テストの外では変えない */ }
   await create(browser, "S-F03-06-LIMIT-007", notes, Array.from({ length: 16 }, (_, i) => ({
   name: `履歴商品${String(i + 1).padStart(2, "0")}`, code: `F0306-007-${String(i + 1).padStart(2, "0")}`, price: 100, buy: 50, region: 1 as const,
 })));
@@ -284,5 +287,7 @@ defineSeed("S-F03-06-ELIGIBILITY-010", { needs: [ENV_SEED] }, async ({ browser, 
 
 // 014: PC版で、商品画像つきの商品の画像を押すと拡大画像が出る
 defineSeed("S-F03-06-BASE-014", { needs: [ENV_SEED] }, async ({ browser, notes }) => {
-  await create(browser, "S-F03-06-BASE-014", notes, [{ name: "UI-SALE-014", price: 500, buy: 100, region: 0, card: true, images: ["THUMB-FIRST-014"], imageRequired: true }]);
+  const made = await create(browser, "S-F03-06-BASE-014", notes, [{ name: "UI-SALE-014", price: 500, buy: 100, region: 0, card: true, images: ["THUMB-FIRST-014"], imageRequired: true }]);
+  // シード表は固定の商品ID（930601401）で書いてあり、呼び名が無い。閲覧履歴の Cookie に入れる画面が振った商品IDを、シード表に無い控えとして持つ（ケース 014 が読む）
+  notes.setExtra("〔商品ID-F0306-014〕", made[0].productId);
 });

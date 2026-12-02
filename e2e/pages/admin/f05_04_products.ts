@@ -399,6 +399,16 @@ export async function 商品規格を登録する(
       await 販売.fill(v.買取価格);
       issue(`${what}: 商品規格ID ${classId} の販売価格が ${今の販売} 円で買取価格 ${v.買取価格} 円より低く保存できないので、買取価格と同じ ${v.買取価格} 円にした（アプリは販売価格が買取価格以上であることを求める）`);
     }
+    // セール中でない規格は基準価格が販売価格として保存されるので、アプリの検査は基準価格と買取価格を比べる（販売価格の欄を直しても「販売価格は買取価格「…」以上」で保存できない。2026-11-27 M07-07 の002・F05-06 の010）
+    const セール中 = await form.locator("#admin_product_class_sale_flg").isChecked().catch(() => false);
+    const 基準 = form.locator("#admin_product_class_standard_price");
+    if (!セール中 && (await 基準.count()) === 1) {
+      const 今の基準 = Number((await 基準.inputValue()).replace(/[^\d.]/g, "") || "0");
+      if (今の基準 < Number(v.買取価格)) {
+        await 基準.fill(v.買取価格);
+        issue(`${what}: 商品規格ID ${classId} の基準価格が ${今の基準} 円で買取価格 ${v.買取価格} 円より低く保存できない（セール中でない規格は基準価格が販売価格になる）ので、基準価格も買取価格と同じ ${v.買取価格} 円にした`);
+      }
+    }
   }
   if (v.代表画像?.length) {
     const select = form.locator("#admin_product_class_ProductClassImages");

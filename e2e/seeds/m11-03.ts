@@ -6,7 +6,8 @@
  *   お名前は「結合」「太郎」、パスワードは正本どおり。会員IDは管理画面の会員一覧で控える（〔会員ID-M1103-036〕）。
  *
  * 権限グループ・拒否設定のシード（NAV・VIEW-ONLY・PREFIX・CASE・DPNAV。依頼者決定 2026-11-14「権限のマスタは、試験用の権限グループなどを足すだけなら作ってよい」）:
- *   権限のマスターへの行（マスタデータ管理画面）と、メンバー（メンバー登録画面）は画面で作る。権限の名前・ログインID・メンバーの名前に実行の印を付ける。
+ *   権限のマスターへの行（マスタデータ管理画面）と、メンバー（メンバー登録画面）は画面で作る。権限の名前・ログインID・メンバーの名前に、
+ *   実行をまたいで使い回す決まった印（-E2E）を付け、あれば使い回す（2026-12-01。以前は実行の印で流すたびに足し、権限が溜まった）。
  *   権限の拒否設定は「記載の拒否URLだけ」にするので、権限管理の画面ではなく DB で足す（シード表の「画面で指定できないためDBへ直接設定する」のとおり。
  *   lib/db_write.ts の insertOwnRows。E2E が作った権限だけ。既存の権限・拒否URL・権限URLのマスタには触れない）。
  *   正本の権限グループID（26085 など）は画面が振る番号に読み替える。
@@ -17,11 +18,11 @@
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
-import { RUN_MARK } from "../lib/run_marker";
+import { rcFixed } from "../lib/run_marker";
 import { Account, withAdminSession } from "../lib/session";
 import { SETUP_ADMIN } from "../config/env";
 import { ensureAuthorityMasterRow } from "../pages/admin/m04_22_move_transfer_csv";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed } from "../pages/admin/member";
 import { 試験支店 } from "../pages/admin/reuse_store";
 import { 権限に拒否URLを足す } from "../db/m11_03";
 import { markedMail, 本会員を作る } from "./f06-member";
@@ -51,19 +52,27 @@ export function M1103のアカウント(seedId: string): Account {
   return a;
 }
 
+/**
+ * 試験権限と、その権限のメンバーの名前・ログインID。実行をまたいで使い回す決まった印（-E2E）を付ける（2026-12-01 依頼者の承認）。
+ * 以前は実行の印を付けて流すたびに権限を足しており、権限が溜まって権限管理の画面のチェック欄が送信の上限（10,000）を超え、保存が壊れた。
+ * いまは権限のマスターに同じ名前の行があれば使い、拒否URLは指定と同じなら何もしない（違えば止める）。メンバーもログインIDで探して使う。
+ */
+function 試験権限の名前(d: 試験権限の定め): { 権限名: string; 名前: string; account: Account } {
+  return { 権限名: rcFixed(d.権限名), 名前: rcFixed(d.名前), account: { loginId: rcFixed(d.ログインID).toLowerCase(), password: d.パスワード } };
+}
+
 export function 試験権限を定める(seedId: string, d: 試験権限の定め): void {
   defineSeed(seedId, async ({ browser, notes, seed }) => {
-    const 権限名 = `${d.権限名}-${RUN_MARK}`;
-    const account: Account = { loginId: `${d.ログインID}-${RUN_MARK}`.toLowerCase(), password: d.パスワード };
+    const { 権限名, 名前, account } = 試験権限の名前(d);
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(120_000);
       const id = await ensureAuthorityMasterRow(page, 権限名);
-      reportSeedIssue(seedId, `権限「${d.権限名}」は、実行の印を付けた「${権限名}」で権限のマスターに足した（正本の権限グループID は画面が振った番号 ${id} に読み替え）。拒否URLは ${d.拒否URL.join("、")} だけを DB で足した（E2E が作った権限だけ。既存の権限・拒否URLには触れない）`);
+      reportSeedIssue(seedId, `権限「${d.権限名}」は、実行をまたいで使い回す印を付けた「${権限名}」を権限のマスターで使った（無ければ足す。正本の権限グループID は画面が振った番号 ${id} に読み替え）。拒否URLは ${d.拒否URL.join("、")} だけを DB で足した（E2E が作った権限だけ。済んでいれば足さない。既存の権限・拒否URLには触れない）`);
       if (d.拒否URL.length > 0) 権限に拒否URLを足す(権限名, d.拒否URL);
-      const メンバーID = await ensureMember(page, {
-        名前: `${d.名前}-${RUN_MARK}`, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
+      const メンバーID = await ensureMemberFixed(page, {
+        名前, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
         パスワード: account.password, 権限: 権限名, デフォルト検索表示店舗: 試験支店.店名, 編集可能店舗: [試験支店.店名],
-      });
+      }, (m) => reportSeedIssue(seedId, m));
       const s = getSeed(seed.シードID);
       if (Notes.labelsIn(s["状態・属性"] + s.投入方法).includes(d.控え)) notes.set(d.控え, メンバーID);
     });
@@ -113,18 +122,17 @@ async function 身分証画像つきの会員を作る(browser: import("@playwri
 
 /** 権限グループ・メンバー（拒否設定が空なら権限グループは画面で作るだけ） */
 async function 身分証用の管理者を作る(browser: import("@playwright/test").Browser, seedId: string, d: 試験権限の定め, 番号: string): Promise<void> {
-  const 権限名 = `${d.権限名}-${RUN_MARK}`;
-  const account: Account = { loginId: `${d.ログインID}-${RUN_MARK}`.toLowerCase(), password: d.パスワード };
+  const { 権限名, 名前, account } = 試験権限の名前(d);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(120_000);
     const id = await ensureAuthorityMasterRow(page, 権限名);
-    reportSeedIssue(seedId, `権限「${d.権限名}」は、実行の印を付けた「${権限名}」で権限のマスターに足した（権限グループID は画面が振った番号 ${id}）。` +
-      (d.拒否URL.length > 0 ? `拒否設定は ${d.拒否URL.join("、")} だけを DB で足した（E2E が作った権限だけ）` : "拒否設定は持たない（会員詳細画面と身分証画像を許可）"));
+    reportSeedIssue(seedId, `権限「${d.権限名}」は、実行をまたいで使い回す印を付けた「${権限名}」を権限のマスターで使った（無ければ足す。権限グループID は画面が振った番号 ${id}）。` +
+      (d.拒否URL.length > 0 ? `拒否設定は ${d.拒否URL.join("、")} だけを DB で足した（E2E が作った権限だけ。済んでいれば足さない）` : "拒否設定は持たない（会員詳細画面と身分証画像を許可）"));
     if (d.拒否URL.length > 0) 権限に拒否URLを足す(権限名, d.拒否URL);
-    await ensureMember(page, {
-      名前: `${d.名前}-${RUN_MARK}`, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
+    await ensureMemberFixed(page, {
+      名前, 所属店舗: 試験支店.店名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`,
       パスワード: account.password, 権限: 権限名, デフォルト検索表示店舗: 試験支店.店名, 編集可能店舗: [試験支店.店名],
-    });
+    }, (m) => reportSeedIssue(seedId, m));
   });
   await withAdminSession(browser, account, async () => undefined);
   accounts.set(`${seedId}#${番号}`, account);

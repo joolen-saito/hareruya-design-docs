@@ -1,12 +1,14 @@
 /**
  * M12-09 特集タグ編集CSVダウンロード(検索項目)のうち、集計結果のCSVを確かめるケース（008〜027）。正本: integration_test/casegen/cases/M12-09_test_cases.tsv
  * 画面の作り（ボタンが1つでその場にCSVが出る）と、正本の2段のボタンの食い違いは m12-09.spec.ts の冒頭を参照。
+ * 出力条件のフォーマット「試験フォーマットA/B/C」は、シードがケースごとに実行の印を付けて作った専用のフォーマット
+ * （seeds/m12-09.ts の M1209の形式）に読み替えて選ぶ（依頼者指示 2026-11-30。共有のフォーマットのデッキを消さないため）。
  */
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { UsedCardPage } from "../../pages/admin/m12_09_used_card";
-import { M1209_ADMIN } from "../../seeds/m12-09";
+import { M1209_ADMIN, M1209の形式 } from "../../seeds/m12-09";
 import { 集計対象の記録 } from "../../db/m12_deck";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -24,6 +26,14 @@ const 数値 = (v: string) => Number(v.replace(/,/g, ""));
 type 条件 = { from: string; to?: string; formats: string[]; 基本土地?: boolean };
 
 const 日付を入れる = async (p: UsedCardPage, c: 条件) => { await p.入力する(p.集計日From, c.from); if (c.to) await p.入力する(p.集計日To, c.to); };
+/** 正本の「試験フォーマットA」などを、ケース no 専用の印つきのフォーマットに読み替える */
+const 読み替える = (no: string, formats: string[]): string[] => formats.map((f) => {
+  const m = /^試験フォーマット([ABC])$/.exec(f);
+  if (!m) throw new Error(`読み替えられないフォーマット名「${f}」`);
+  const v = M1209の形式(m[1] as "A" | "B" | "C", no);
+  note(`フォーマット「${f}」は、このケース専用に実行の印を付けて作ったフォーマット「${v}」に読み替えて選んだ（共有の「${f}」のデッキを消さないため）`);
+  return v;
+});
 const 形式を入れる = async (p: UsedCardPage, c: 条件) => {
   await p.フォーマットを選ぶ(c.formats);
   if (c.基本土地 !== undefined) await p.基本土地.setChecked(c.基本土地, { timeout: 20_000 });
@@ -45,7 +55,7 @@ const CSVの行 = (csv: Csv): string[][] => csv?.rows ?? [[]];
 caseTest("IT-M12-09-008", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/04/01", to: "2026/04/30", formats: ["試験フォーマットA"] };
+  const c: 条件 = { from: "2026/04/01", to: "2026/04/30", formats: 読み替える("008", ["試験フォーマットA"]) };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -63,7 +73,7 @@ caseTest("IT-M12-09-008", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-009", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/04/01", to: "2026/04/30", formats: ["試験フォーマットA"] };
+  const c: 条件 = { from: "2026/04/01", to: "2026/04/30", formats: 読み替える("009", ["試験フォーマットA"]) };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -81,7 +91,7 @@ caseTest("IT-M12-09-009", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-012", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットC"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("012", ["試験フォーマットC"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -98,7 +108,7 @@ caseTest("IT-M12-09-012", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-016", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/10", to: "2026/06/20", formats: ["試験フォーマットA"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/10", to: "2026/06/20", formats: 読み替える("016", ["試験フォーマットA"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -119,7 +129,7 @@ caseTest("IT-M12-09-016", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-018", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/04/01", formats: ["試験フォーマットA"], 基本土地: false };
+  const c: 条件 = { from: "2026/04/01", formats: 読み替える("018", ["試験フォーマットA"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -139,7 +149,7 @@ caseTest("IT-M12-09-018", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-019", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットA"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("019", ["試験フォーマットA"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -157,7 +167,7 @@ caseTest("IT-M12-09-019", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-020", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットB", "試験フォーマットC"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("020", ["試験フォーマットB", "試験フォーマットC"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -174,7 +184,7 @@ caseTest("IT-M12-09-020", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-021", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットC"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("021", ["試験フォーマットC"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -191,7 +201,7 @@ caseTest("IT-M12-09-021", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-022", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットA"], 基本土地: true };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("022", ["試験フォーマットA"]), 基本土地: true };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -209,7 +219,7 @@ caseTest("IT-M12-09-022", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-023", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", formats: ["試験フォーマットB", "試験フォーマットC"], 基本土地: true };
+  const c: 条件 = { from: "2026/06/01", formats: 読み替える("023", ["試験フォーマットB", "試験フォーマットC"]), 基本土地: true };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -227,7 +237,7 @@ caseTest("IT-M12-09-023", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-024", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", formats: ["試験フォーマットA"], 基本土地: true };
+  const c: 条件 = { from: "2026/06/01", formats: 読み替える("024", ["試験フォーマットA"]), 基本土地: true };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -245,7 +255,7 @@ caseTest("IT-M12-09-024", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-025", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットC"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("025", ["試験フォーマットC"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -264,7 +274,7 @@ caseTest("IT-M12-09-025", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-026", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットB"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("026", ["試験フォーマットB"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -283,7 +293,7 @@ caseTest("IT-M12-09-026", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-027", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: ["試験フォーマットC"], 基本土地: false };
+  const c: 条件 = { from: "2026/06/01", to: "2026/06/30", formats: 読み替える("027", ["試験フォーマットC"]), 基本土地: false };
   let csv: Csv = null;
   let rows: string[][] = [[]];
   await step(1, async () => { await p.open(); });
@@ -302,7 +312,7 @@ caseTest("IT-M12-09-027", async ({ page, notes, step, expected }) => {
 caseTest("IT-M12-09-011", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1209_ADMIN);
   const p = new UsedCardPage(page);
-  const c: 条件 = { from: "2026/04/01", to: "2026/04/30", formats: ["試験フォーマットA"] };
+  const c: 条件 = { from: "2026/04/01", to: "2026/04/30", formats: 読み替える("011", ["試験フォーマットA"]) };
   const 記録 = () => 集計対象の記録([notes.get("〔デッキID-M1209-011〕")], [notes.get("〔カードID-M1209-011〕")], [notes.get("〔商品ID-M1209-011〕")]);
   let 前 = "", 後 = "";
   let csv: Csv = null;

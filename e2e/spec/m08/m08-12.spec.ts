@@ -35,7 +35,10 @@ caseTest("IT-M08-12-007", async ({ page, step, expected }) => {
   await loginAdmin(page, M0812_ADMIN);
   const g = new M08CustomerGroupPage(page);
   await step(1, async () => { await g.open(); });
-  await step(2, async () => { await g.入れる({ 名称: "新規遷移確認グループ", 還元率: "10" }); });
+  await step(2, async () => {
+    note(`名称は、正本の「新規遷移確認グループ」に実行の印を付けて ${名称("新規遷移確認グループ")} と入れた（共有の環境で、前の実行の残り・ほかの方の顧客グループと重ならないように）`);
+    await g.入れる({ 名称: 名称("新規遷移確認グループ"), 還元率: "10" });
+  });
   let sent = false;
   await step(3, async () => { sent = (await g.登録する()).sent; });
   await expected(async () => {
@@ -99,17 +102,20 @@ function 登録トークン不正(db: boolean) {
     const g = new M08CustomerGroupPage(page);
     let status: number | null = null;
     await step(1, async () => { await g.open(); });
-    await step(2, async () => { await g.入れる({ 名称: "トークン不正追加", 還元率: "10" }); });
+    await step(2, async () => {
+      note(`名称は、正本の「トークン不正追加」に実行の印を付けて ${名称("トークン不正追加")} と入れた（共有の環境で、前の実行の残り・ほかの方の顧客グループと重ならないように）`);
+      await g.入れる({ 名称: 名称("トークン不正追加"), 還元率: "10" });
+    });
     await step(3, async () => { await page.locator('[name="admin_customer_group[_token]"]').evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }); });
     await step(4, async () => { status = (await g.登録する()).status; });
     let n = -1;
-    await step(5, async () => { note("開発者ツールのネットワーク情報の代わりに、登録要求の応答（HTTPステータス）を記録して確かめた"); if (db) n = 名称の顧客グループの件数("トークン不正追加"); });
+    await step(5, async () => { note("開発者ツールのネットワーク情報の代わりに、登録要求の応答（HTTPステータス）を記録して確かめた"); if (db) n = 名称の顧客グループの件数(名称("トークン不正追加")); });
     await expected(async () => {
       if (!db) expect.soft(status, "登録要求のHTTP応答ステータス").toBe(403);
       else {
         // 要求が送られなければ「追加されない」は何もしなくても成り立つので、登録の要求が送られたことを確かめる
         expect.soft(status, "登録の要求が送られた（応答がある）").not.toBeNull();
-        expect.soft(n, "名称が「トークン不正追加」の顧客グループの件数（追加されない）").toBe(0);
+        expect.soft(n, `名称が「トークン不正追加」（実行の印つき ${名称("トークン不正追加")}）の顧客グループの件数（追加されない）`).toBe(0);
       }
     });
   };

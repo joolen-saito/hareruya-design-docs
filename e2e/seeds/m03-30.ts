@@ -37,7 +37,7 @@ import { readLanguageChoicesFromClassForm } from "../pages/admin/m03_01_product_
 import { classRowsFromProductEdit } from "../pages/admin/m03_23_seed_products";
 import { PriceCsvUploadPage } from "../pages/admin/m03_30_price_csv";
 import {
-  assignFirstCard, classStatusLabel, displayedClassId, displayedProductIdOnClassEdit, expectNoProductWithId,
+  assignFirstCardAnyName, classStatusLabel, displayedClassId, displayedProductIdOnClassEdit, expectNoProductWithId,
   openClassEdit, registerGoodsProduct,
 } from "../pages/admin/m03_30_products";
 import { ProductSearchPage } from "../pages/admin/product_search";
@@ -168,7 +168,7 @@ defineSeed("S-M03-30-DATA-055", async ({ browser, seed, notes }) => {
   const got = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await registerGoodsProduct(page, { what: id, code, nameJp: name, nameEn: name, values: goodsValues("200", "100"), onIssue: issue });
     const productId = await openProductEditByName(page, name, id);
-    await assignFirstCard(page, { productId, productNameJp: name, productNameEn: name }, id, issue);
+    await assignFirstCardAnyName(page, { productId, productNameJp: name, productNameEn: name }, id, issue);
     return readOnlyClass(page, productId, code, id);
   });
   notes.set("〔商品ID-M0330-055〕", got.productId);

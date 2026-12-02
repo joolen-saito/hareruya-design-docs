@@ -11,6 +11,7 @@
  *   （手順はイベント名と検索種別だけを指定し、開催日の条件には触れない。開催日がそれより後のケースは初期値のまま）。店舗は初期値のまま。
  * - デッキ表示は、イベント申込一覧の「デッキ表示」ボタンで別の画面（別のウィンドウ）に開く。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { Page, test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
@@ -311,3 +312,10 @@ caseTest("IT-M13-08-019", 表示大会(() => 大会019(), "2026-12-02",
     expect.soft(ps[0] ? メイン行数(ps[0]) : -1, "1ページ目のメインのカードの行数（40枚）").toBe(40);
     expect.soft(ps[1] ? メイン行数(ps[1]) : -1, "2ページ目のメインのカードの行数（1枚）").toBe(1);
   }));
+
+// シード（イベント・申込・デッキの登録）が開発環境で8分を超え、手順1の途中で10分の制限に掛かっていた（2026-11-30 の 002）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M13-08-002"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});

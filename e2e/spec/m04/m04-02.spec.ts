@@ -9,6 +9,7 @@
  * 「本店」は手元の環境の店舗ID 1（親店舗）。店名は環境で違う（手元は「Hareruya」）ので、在庫検索一覧の検索欄「店舗」の選択肢から読む。
  * 「承認者で管理画面にログインし直す」は、管理画面のログアウトを開いてから承認者でログインする。
  */
+import { rc } from "../../lib/run_marker";
 import { Page, test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
@@ -31,7 +32,8 @@ async function relogin(page: Page, account: { loginId: string; password: string 
 
 // ---- 073: 在庫編集の廃棄（承認待ち）が在庫履歴検索一覧に出る ----
 
-const CODE073 = "RC0402001CODE";
+// 商品コードは実行の印を付けた値（固定だと前の実行の商品が残って流し直せなかった。2026-11-27 073・074）。正本の値は「RC0402001CODE」
+const CODE073 = rc("RC0402001CODE");
 const BRANCH073 = RC073_BRANCH_NAME;
 
 /** 在庫履歴検索一覧で、検索条件をクリアしてから、キーワード（商品名・カード名・商品コード）・店舗・在庫区分で検索した一覧の行 */
@@ -89,7 +91,7 @@ caseTest("IT-M04-02-073", async ({ page, step, expected }) => {
 
 // ---- 074: 在庫編集の入庫の承認が商品規格一覧の在庫数に出る ----
 
-const CODE074 = "RC0402002CODE";
+const CODE074 = rc("RC0402002CODE");
 const NAME074 = "RC0402-002-NAME";
 
 caseTest("IT-M04-02-074", async ({ page, step, expected }) => {

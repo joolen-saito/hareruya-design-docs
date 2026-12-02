@@ -420,6 +420,7 @@ export const 連携商品 = () => rc("連携商品001");
 export const 連携バナー = "LINK-BANNER-001F0201n060";
 defineSeed("S-F02-01-L-ENV", async () => { /* 本店の日本語版PC画面は基盤の既定。ユニサーチ試験環境への接続は行わない（060は検索結果を確かめない） */ });
 let 連携セットID = "";
+export const 連携セットの番号 = (): string => 連携セットID;
 defineSeed("S-F02-01-L-CARDSET-060", async ({ browser, seed }) => {
   const d = new Date(Date.now() - 86_400_000);
   const 前日 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -441,6 +442,6 @@ defineSeed("S-F02-01-L-CARDSET-060", async ({ browser, seed }) => {
   issue(`シード作成時の問題（読み替え）: DBで、この実行で作ったカードセット「${連携セット()}」（ID ${id}）の表示用HTML（フリーエリア(日)）を「${連携バナー}」に設定した（${n}行。画面で指定できないため）`);
 });
 defineSeed("S-F02-01-L-PRODUCT-060", { needs: ["S-F02-01-L-CARDSET-060"] }, async (c) => {
-  await グッズを作る(c, [{ 商品コード: rc("LINK-001"), 商品名: 連携商品(), カードセットID: 連携セットID }]);
-  reportSeedIssue(c.seed.シードID, "シード作成時の問題（読み替え）: 商品は画面で作ったが、商品管理のユニサーチフィード作成（外部の試験用索引への反映）は行っていない");
+  // 検索サービスの索引に載せる商品は、ケース 060 の前に束（seeds/f02-01-x.ts の 連携の商品を用意する）で作って送って待つ（フィードは重いので1回だけ）
+  reportSeedIssue(c.seed.シードID, "シード作成時の問題（読み替え）: 商品は、ケースの手順1の前に、連携試験セット001にカードの詳細情報を持つカードを指定して画面で作り、商品管理のユニサーチフィード作成で1回だけ送って、公開側の検索に出るまで待つ（本店の在庫10を入れて承認する）");
 });

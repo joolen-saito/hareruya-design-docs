@@ -174,7 +174,10 @@ export async function ensureMemberWithDept(page: Page, v: MemberWithDept): Promi
     デフォルト検索表示店舗ID: v.デフォルト検索表示店舗ID, 編集可能店舗ID: [...v.編集可能店舗ID].sort().join("・"), 稼働: "稼働",
   };
   const diff = Object.keys(want).filter((k) => got[k] !== want[k]).map((k) => `${k}: 「${got[k]}」（求めるのは「${want[k]}」）`);
-  if (diff.length && v.店舗は付け替える && diff.every((d) => /^(所属店舗ID|デフォルト検索表示店舗ID|編集可能店舗ID):/.test(d))) {
+  // 権限も付け替える対象に含める（M04-09・M06-03・M04-23 が同じ試験用メンバー「一般三郎」に、それぞれ承認なしの権限を求める。先に使ったケースの権限が残って「内容が違う」で止まっていた）。
+  // 付け替えるのは E2E が使い回す試験用のメンバーだけ（店舗は付け替える: true を渡したシードのみ）
+  if (diff.length && v.店舗は付け替える && diff.every((d) => /^(所属店舗ID|デフォルト検索表示店舗ID|編集可能店舗ID|権限):/.test(d))) {
+    if (diff.some((d) => d.startsWith("権限:"))) await chooseByLabel(mf(page, "Authority"), v.権限);
     await mf(page, "baseInfo").selectOption(v.所属店舗ID);
     await page.locator('[name="admin_member[editableBaseInfos][]"]').selectOption(v.編集可能店舗ID);
     await mf(page, "defaultSearchBaseInfo").selectOption(v.デフォルト検索表示店舗ID);

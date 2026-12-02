@@ -1,7 +1,7 @@
 /**
  * M10-08 自動送信メールテンプレート編集。正本: cases/M10-08_test_cases.tsv
  * 共有のテンプレートは書き換えない。検証用の自動送信メールのテンプレートを、E2E が作る行としてDBへ足し（seeds/m10-08.ts）、基盤がケースの終わりに必ず消す。
- * 実装: 001・002・004〜008・010〜012・015〜022・024〜032。実装しない: 009（削除済みの管理者を作れない）・013・014（本文の固定部分は雛形のファイルで決まり、シードで作れない）。
+ * 実装: 001・002・004〜012・015〜022・024〜032（009 は 2026-11-30。最終更新者の管理者を、テンプレートを足したあとメンバー管理で削除する）。013 は既存の自動送信メールの本文の雛形を使うテンプレートで流す。実装しない: 014（固定本文の差込み項目は雛形のファイルで決まり、シードで作れない）。
  * 手順の注記（アプリの作りに合わせた読み替え）:
  * - 画面は店舗で切り替えられない共有の画面。テンプレ選択の選択肢は自動送信メールだけ（自動送信ではない「D通常テンプレート」は選べない）。
  * - 新規作成の画面は無く、テンプレート未選択では「登録」ボタンが出ない。024 は設定ボタンが無いので手順3を行えず（不合格）、件数が増えないことだけ確かめる。025 は設定ボタンを押そうとし、026 はフォームを直接送る。
@@ -12,7 +12,7 @@ import { expect, caseTest } from "../../lib/case";
 import { 今との差, テンプレートの総数, テンプレートを読む, 管理者の番号 } from "../../db/m10_08_mail";
 import { loginAdmin } from "../../lib/session";
 import { AutoMailPage, 並べる, 日時の数字 } from "../../pages/admin/m10_08_automail";
-import { M1008_ADMIN, M1008_太郎 } from "../../seeds/m10-08";
+import { M1008_ADMIN, M1008_太郎, M1008_花子 } from "../../seeds/m10-08";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 /** 設定ボタンを押し、送信が送られて応答の画面へ移ったことを確かめる（送られずに「更新されない」「戻る」では確かめにならない） */
@@ -107,6 +107,17 @@ caseTest("IT-M10-08-008", async ({ page, step, expected }) => {
   await expected(async () => { expect.soft(更新者, `最終更新者が「${M1008_太郎}」（正本の「試験 太郎」）`).toBe(M1008_太郎); });
 });
 
+caseTest("IT-M10-08-009", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1008_ADMIN);
+  const p = new AutoMailPage(page);
+  let 更新者 = "";
+  await p.開く();
+  await step(1, async () => { await p.選ぶ("E削除担当者テンプレート"); });
+  await step(2, async () => { 更新者 = await p.行の値("最終更新者"); note(`最終更新者の表示: 「${更新者}」`); });
+  // 正本の「退任 花子」は、名前が開発環境で重なるため決まった印を付けた名前で作り、削除済みにしている（seeds/m10-08.ts）
+  await expected(async () => { expect.soft(更新者, `削除済み管理者の名称「${M1008_花子()}」（正本の「退任 花子」）が最終更新者として表示される`).toBe(M1008_花子()); });
+});
+
 caseTest("IT-M10-08-010", async ({ page, step, expected }) => {
   await loginAdmin(page, M1008_ADMIN);
   const p = new AutoMailPage(page);
@@ -144,6 +155,23 @@ caseTest("IT-M10-08-012", async ({ page, step, expected }) => {
 });
 
 // ---- 更新 ----
+caseTest("IT-M10-08-013", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1008_ADMIN);
+  const p = new AutoMailPage(page);
+  let c: Awaited<ReturnType<AutoMailPage["本文の構成を読む"]>> | undefined;
+  await p.開く();
+  await step(1, async () => { await p.選ぶ("H本文構成テンプレート"); });
+  await step(2, async () => { c = await p.本文の構成を読む(); note(`本文の構成: ${JSON.stringify(c)}`); });
+  await expected(async () => {
+    expect.soft(c!.固定本文がある, "本文の固定部分が表示される").toBe(true);
+    expect.soft(c!.編集できない, "本文の固定部分は編集できない（読み取り専用）").toBe(true);
+    expect.soft(c!.上部の入力欄, "本文上部の入力欄が表示され、入力できる").toBe(true);
+    expect.soft(c!.下部の入力欄, "本文下部の入力欄が表示され、入力できる").toBe(true);
+    expect.soft(c!.上部が前, "本文上部の入力欄が、本文の固定部分の前（差込位置）にある").toBe(true);
+    expect.soft(c!.下部が後ろ, "本文下部の入力欄が、本文の固定部分の後ろ（差込位置）にある").toBe(true);
+  });
+});
+
 caseTest("IT-M10-08-015", async ({ page, step, expected }) => {
   await loginAdmin(page, M1008_ADMIN);
   const p = new AutoMailPage(page);

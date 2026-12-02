@@ -1,4 +1,5 @@
 /** F03-07 入荷時通知。正本: cases/F03-07_test_cases.tsv */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { expect, CaseBody, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
@@ -9,6 +10,7 @@ import { hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/sessio
 import { SETUP_ADMIN, BASE_URL } from "../../config/env";
 import { 規格への依頼件数, 本登録の鍵 } from "../../db/f03_07";
 import { deleteClassOnEdit, openClassEdit, openClassList } from "../../pages/admin/m03_30_products";
+import { 規格を足す } from "../../pages/admin/f03_02_seed_ops";
 import { EntryPage } from "../../pages/front/f06_01_entry";
 import { openRequestSearch, searchProductRequests, 依頼一覧の行 } from "../../pages/admin/f03_07_restock";
 import { FRONT, FrontRestock, 押した結果 } from "../../pages/front/f03_07_restock_notify";
@@ -708,6 +710,10 @@ caseTest("IT-F03-07-018", async ({ page, browser, step, expected }) => {
   await step(1, async () => { await front.openDetail(productId); });
   await step(2, async () => {
     await withAdminSession(browser, SETUP_ADMIN, async (admin) => {
+      // アプリは、商品に有効な商品規格が1つだけのとき「商品規格を削除」を出さない（2つ以上で出る）。シード表の商品は規格が1つなので、
+      // 削除の前に同じ商品へ別の状態の規格を1つ足す（削除する規格・商品の公開側の表示は変えない。2026-11-27 の 018 は削除のリンクが出ず止まった）
+      await 規格を足す(admin, productId, { 言語: "JP", 状態: "SP", 商品コード: rc("DELETE-AFTER-OPEN-018-SUB"), 基準価格: "100", 買取価格: "0" }, "DELETE-AFTER-OPEN-018 の補助の規格", (m) => note(m));
+      note("商品に有効な商品規格が1つだけだと管理画面に「商品規格を削除」が出ないため、削除の前に同じ商品へ別の状態（スライトリープレイド）の規格を1つ足した");
       await openClassList(admin, productId);
       await openClassEdit(admin, productId, classId);
       await deleteClassOnEdit(admin, "DELETE-AFTER-OPEN-018", (m) => note(m));
@@ -1126,4 +1132,11 @@ caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected, capture
     expect.soft(結果.支店.入荷待ち.通知ボタン, "支店のマイページ＞入荷待ち商品の通知待ちのボタンの数（表示されない）").toBe(0);
   });
   note("会員B相当の依頼は、2人目の会員を画面で登録し、その会員が画面で依頼して代えた（シード）");
+});
+
+// 入荷通知の上限のシード（埋め草の商品19件と依頼）が10分の制限を超えていた（2026-11-30 の 014・017・019）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-F03-07-014", "IT-F03-07-017", "IT-F03-07-019"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

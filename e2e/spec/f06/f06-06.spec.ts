@@ -95,6 +95,22 @@ function 五十件を選ぶ(番号: string, 場所: "上" | "下") {
 caseTest("IT-F06-06-007", 五十件を選ぶ("007", "上"));
 caseTest("IT-F06-06-008", 五十件を選ぶ("008", "下"));
 
+// 009: 注文12001件の会員で表示件数12000件を選ぶ（2026-12-01。注文は1件目を画面で作り、残りを DB の連番で写した。seeds/f06-06.ts）
+caseTest("IT-F06-06-009", async ({ page, step, expected }) => {
+  supplement(注文の補い);
+  test.info().setTimeout(Math.max(test.info().timeout, 1_800_000));
+  const l = new LoginPage(page);
+  const h = new HistoryListPage(page);
+  await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf("page12001-f0606-009"), "Pw-F0606-009!"); });
+  await step(2, async () => { await h.開く(); });
+  await step(3, async () => { page.setDefaultTimeout(300_000); await h.表示件数を選ぶ(12000); });
+  let 行数 = 0;
+  await step(4, async () => { 行数 = await h.注文の枠.count(); });
+  await expected(async () => {
+    expect(行数, "購入履歴一覧の1ページ目に表示された注文の数（上限値の12000件）").toBe(12000);
+  });
+});
+
 caseTest("IT-F06-06-018", async ({ page, step, expected }) => {
   const l = new LoginPage(page);
   const h = new HistoryListPage(page);

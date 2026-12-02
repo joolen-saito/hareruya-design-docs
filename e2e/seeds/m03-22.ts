@@ -187,7 +187,8 @@ const used = (n: string) => async (o: SeedOps) => {
   // 同じ値と重ならないよう、実行ごとの印を付けて作る（lib/run_marker.ts の rc。ケースは購入グループを控えたIDで扱い、名称・商品コードの値そのものを確かめない）
   const groupName = rc(`使用中購入グループ-${n}`);
   const code = rc(`USED-GROUP-001-${n}`);
-  const productName = `使用確認商品-${n}`;
+  // 商品名にも実行の印を付ける（名称で検索して1件に絞るので、前の実行の残りの同名商品（6件残っていた）と混ざらないように）
+  const productName = rc(`使用確認商品-${n}`);
   // 何かを作る前に、グッズ商品CSVが「サプライ・グッズ」のカテゴリIDを受け付けるかを画面で確かめる（受け付けなければ止める）
   const categoryId = await goodsCsvCategoryId(o.page, o.warn);
   // 商品コードは正本が決めた固定の値で、清掃の手順が正本に無い。前の実行の商品が残っていれば、作り直さずに止める（判断を返す）

@@ -19,6 +19,8 @@ export const 新バナー画像 = (): Buffer => readFileSync(join(FIXTURES, "m09
 export const 画像ファイル = (名前: string, 中身: Buffer) => ({ name: 名前, mimeType: "image/png", buffer: 中身 });
 
 export type タイル入力 = { 位置: 1 | 2 | 3 | 4; 属性: string; タグ: string | null };
+/** タイルの行の3つの選択欄の値（選択肢の値そのもの。タグ未選択は空） */
+export type タイルの選択値 = { 位置: string; 属性: string; タグ: string };
 /** タグは、未選択（---）なら空 */
 export type タイル表示 = { 位置: string; 位置の番号: number; 属性: string; タグ: string; 位置を選べる: boolean; 属性を選べる: boolean; タグを選べる: boolean };
 
@@ -116,6 +118,25 @@ export class 支店トップページ管理 {
     }
     return out;
   }
+
+  /** 4行のタイルの、位置・属性・タグの選択欄の値（選択肢の値。タグ未選択は空）。元に戻すために控える */
+  async タイルの選択値(): Promise<タイルの選択値[]> {
+    const out: タイルの選択値[] = [];
+    for (let i = 1; i <= await this.タイルの行.count(); i++) {
+      out.push({ 位置: await this.タイル位置(i).inputValue(), 属性: await this.タイル属性(i).inputValue(), タグ: await this.タイルタグ(i).inputValue() });
+    }
+    return out;
+  }
+
+  /** 行（1〜4）の位置・属性・タグを、選択肢の値で入れる（控えた値に戻すとき）。属性を先に選ぶ（属性でタグの欄の使える・使えないが変わる） */
+  async タイルを選択値で入れる(行: number, v: タイルの選択値): Promise<void> {
+    await this.タイル位置(行).selectOption(v.位置, { timeout: 20_000 });
+    await this.タイル属性(行).selectOption(v.属性, { timeout: 20_000 });
+    if (await this.タイルタグ(行).isEnabled()) await this.タイルタグ(行).selectOption(v.タグ, { timeout: 20_000 });
+  }
+
+  /** バナーリンクタグの選択欄の値（未選択は空） */
+  async バナーリンクタグの選択値(): Promise<string> { return this.バナーリンクタグ.inputValue(); }
 
   /** バナー画像選択でファイルを選ぶ（選ぶと画面のスクリプトがバナー画像欄に表示する） */
   async バナー画像を選ぶ(file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {

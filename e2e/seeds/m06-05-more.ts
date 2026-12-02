@@ -10,7 +10,7 @@
  *   実行の印つきの買取にだけ、DBで設定する／足す（db/m06_05.ts・db/m06_04_prep.ts。db/write_adapter.ts の writeTestData（lib/db_write.ts の窓口を通す） を通す）。
  * - 会員ID（6501・65010・605047501 など）は画面で指定できないので、本会員を画面で登録し、その会員を買取に紐づける。会員IDは画面が振った値になる。
  * - 買取店舗は、買取店舗A（M06-01 の試験店舗）で申込み、正本が東京店・大阪店とするものだけ、DBで買取店舗を、東京店を表す店舗（店舗ID 4973）・大阪店を表す店舗（店舗ID 5006）にした（東京店は 4973、大阪店は 5006 で表した。店舗は作らず、書き換えない）。
- * - 作らないシード: DELETED（削除済みの商品・規格・作業者は、外部キー制約などで作れない）・MAX-PAGING（12001件の大量データ）。
+ * - 作らないシード: MAX-PAGING（12001件の大量データ）。DELETED は 2026-11-28 に足した（画面で商品・作業者を消す。消せなければケースの期待結果で落ちる。ファイルの末尾）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
@@ -30,6 +30,10 @@ import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 一件ずつ申込む, 支店URL } from "./m06-01";
 import { 本会員を作る } from "./f06-member";
 import { 東京店のID, 大阪店のID, 東京店の店名, 大阪店の店名 } from "./m06-05";
+import { 商品IDをコードから } from "../db/m07";
+import { 商品を削除する } from "../pages/admin/a02_setup";
+import { MemberListPage } from "../pages/admin/m11_01_member_list";
+import { findMemberId } from "../pages/admin/member";
 
 const NEEDS = ["S-M06-01-SHOPS", "S-M06-05-SHOPS"];
 const L_A = "〔店舗ID-M0601-共有A〕";
@@ -384,3 +388,47 @@ for (const [id, 商品, 前, 呼び名の元, 注] of [
     注記する(issue, 注);
   });
 }
+
+// ---- DELETED（038・039。2026-11-28 に足した）: 削除済みの商品・商品規格・作業者に紐づく履歴
+// 作業者「削除済み作業者」（名前に実行の印）を画面で登録し、商品「削除済み履歴商品」（商品コード DEL-M0605-NM に実行の印）をグッズ商品CSV登録で作り、
+// 買取（申込）・実在庫・実在庫履歴（作業者＝削除済み作業者）を作ったあと、商品は商品登録編集の「削除」で、作業者はメンバー管理一覧の「削除」で消す。
+// アプリが消すのを拒む（履歴から参照されている。以前の記録「外部キー制約で作れない」）ときは、シードの注記に残し、
+// ケースが期待結果で「削除済み」も確かめる（満たさなければ不合格）。
+export const 削除済み作業者 = rc("削除済み作業者");
+export const 削除済みの商品コード = rc("DEL-M0605-NM");
+/** 査定番号650571は画面で決められない。シード表に呼び名が無いので、画面が振った査定番号を、このプロセスの中だけで持ち回す */
+export const 削除済みの控え = new Map<string, string>();
+/** 削除の結果（商品・作業者） */
+export const 削除の結果0605 = { 商品: { 削除済み: false, 表示: "" }, 作業者: { 削除済み: false, 表示: "" } };
+defineSeed("S-M06-05-DELETED", { needs: NEEDS }, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const ログインID = `m0605del${RUN_MARK.toLowerCase()}`;
+  await メンバーを用意する(browser, notes, 削除済み作業者, ログインID);
+  await 商品を作る(browser, [{ コード: 削除済みの商品コード, 名前: rc("削除済み履歴商品"), 基準価格: 1000 }], issue);
+  const r = await 作る(browser, { 姓: "M0605-DELETED", 商品: 削除済みの商品コード, 在庫: { 作業者: 削除済み作業者 } });
+  削除済みの控え.set("査定番号", r.査定ID);
+  const 商品ID = 商品IDをコードから(削除済みの商品コード) ?? "";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    try {
+      await 商品を削除する(page, 商品ID, `${seed.シードID}: 商品 ${削除済みの商品コード}`);
+      削除の結果0605.商品 = { 削除済み: true, 表示: "" };
+    } catch (e) {
+      削除の結果0605.商品 = { 削除済み: false, 表示: String(e).slice(0, 300) };
+    }
+    const 作業者ID = await findMemberId(page, 削除済み作業者);
+    if (作業者ID) {
+      const L = new MemberListPage(page);
+      await L.開く();
+      await L.確認を開く(作業者ID, "削除");
+      await L.実行する(作業者ID, "削除");
+      const 帯 = await L.帯();
+      const 残る = (await findMemberId(page, 削除済み作業者)) !== null;
+      削除の結果0605.作業者 = { 削除済み: !残る, 表示: [...帯.誤り, ...帯.警告].join(" / ") };
+    }
+  });
+  注記する(issue,
+    `査定番号650571は画面が振った ${r.査定ID} に読み替えた。作業者・商品名・商品コードは実行の印つき`,
+    `商品の削除: ${削除の結果0605.商品.削除済み ? "消せた" : `消せなかった（${削除の結果0605.商品.表示}）`}。作業者の削除: ${削除の結果0605.作業者.削除済み ? "消せた" : `消せなかった（${削除の結果0605.作業者.表示 || "画面の表示なし"}）`}。`
+    + "消せなかったものは、ケースの期待結果の「削除済み」の確かめで落ちる");
+});

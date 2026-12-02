@@ -130,9 +130,12 @@ export class SplitJoinCsvModal {
   }
 
   async chooseZone(name: "EC-CUBE" | "スマレジ"): Promise<void> {
-    const radio = this.在庫区分.and(this.page.getByLabel(name, { exact: true }));
-    await expect(radio, `在庫区分「${name}」の選択肢は1つ`).toHaveCount(1);
-    await radio.check();
+    // getByLabel は画面全体の要素のラベルを計算する。承認通知先（メンバー選択）の選択肢が数千件ある画面では応答しなくなる
+    // （IT-M04-23-074 2026-11-27〜28 の5回とも、この確かめで10分の上限まで止まった）。在庫区分の入力欄のラベルだけを読んで選ぶ
+    const names = (await this.zoneChoices()).map((c) => c.名前);
+    const hits = names.flatMap((n, i) => (n === name ? [i] : []));
+    expect(hits.length, `在庫区分「${name}」の選択肢は1つ（選択肢: ${names.join("・")}）`).toBe(1);
+    await this.在庫区分.nth(hits[0]).check();
   }
 
   /** 承認通知先（所属選択）の選択肢の表示名（「指定なし」を除く。並びは画面のまま） */
@@ -345,17 +348,25 @@ export async function readDepartmentNames(page: Page): Promise<string[]> {
   return names;
 }
 
-/** 権限管理の表で、「承認権限」のチェックが外れている権限の名前（画面の並び順） */
+/** 権限管理の表で、「承認権限」のチェックが外れていて、在庫の画面はすべて許可している権限の名前（画面の並び順） */
 export async function authoritiesWithoutApproval(page: Page): Promise<string[]> {
   const res = await page.goto(adminUrl("/setting/system/authority"));
   expect(res?.status(), "権限管理の応答").toBe(200);
   await expect(page.locator("#table-authority"), "権限管理の表").toBeVisible();
   await page.waitForLoadState("load");
-  return page.locator("#table-authority tbody tr").evaluateAll((trs) => trs.flatMap((tr) => {
-    const box = tr.querySelector('input.permission-checkbox[data-url="/approval_authority"]') as HTMLInputElement | null;
-    const name = (tr.querySelector("th")?.textContent ?? "").trim();
-    return box && !box.checked && name ? [name] : [];
-  }));
+  // 画面の表は読み込み後の仕組みで承認権限を「チェック済み・操作不可」に見せることがあるので、保存されている状態を、サーバーが返した表そのものから読む
+  const html = await (await page.request.get(adminUrl("/setting/system/authority"))).text();
+  const names: string[] = [];
+  for (const m of html.matchAll(/<tr>\s*<th>([^<]*)<\/th>([\s\S]*?)<\/tr>/g)) {
+    const tag = /<input\b[^>]*data-url="\/approval_authority"[^>]*>/.exec(m[2]);
+    const name = m[1].trim();
+    // 在庫の画面（在庫検索一覧・分割/結合 など）を拒否している権限は、承認権限なしの作業者に使えない（開くと 403）。
+    // 権限管理の保存で、表の後ろの権限がすべて拒否になることがある（2026-11-28 開発環境）。そういう権限を選ばない
+    const 在庫 = [...m[2].matchAll(/<input\b[^>]*data-url="\/product\/stock[^"]*"[^>]*>/g)].map((t) => t[0]);
+    const 在庫を開ける = 在庫.length > 0 && 在庫.every((t) => /\schecked(\s|=|>|\/)/.test(t));
+    if (tag && name && !/\schecked(\s|=|>|\/)/.test(tag[0]) && 在庫を開ける) names.push(name);
+  }
+  return names;
 }
 
 /** 在庫変更CSV登録画面を開き、在庫区分の選択肢の表示名を読む */

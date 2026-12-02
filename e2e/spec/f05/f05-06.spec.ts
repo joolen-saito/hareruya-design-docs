@@ -22,6 +22,10 @@ import { M0701ListPage } from "../../pages/admin/m07_01_list";
 import { PurchaseFlowPage, 記入の値, 通常申込入力値 } from "../../pages/front/f05_06_purchase";
 import { F0506_L_ADMIN, F0506_PD_ADMIN, f0506会員, f0506商品 } from "../../seeds/f05-06";
 
+// シード（カード商品・会員・カートの準備）だけで約10分かかり、既定の 600 秒では手順2のうちに時間切れになった（007。2026-11-29）。
+// このファイルのケースの制限時間を 20 分にする（ケースの中身は変えない）
+test.describe.configure({ timeout: 1_200_000 });
+
 type Step = CaseCtx["step"];
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const digits = (s: string) => s.replace(/[^\d]/g, "");
@@ -983,7 +987,7 @@ caseTest("IT-F05-06-007", async ({ page, step, expected }) => {
     await expect(flow.数量欄(p.商品名), "買取カートの商品の数量").toHaveValue("2");
   });
   await step(2, async () => {
-    note("購入上限5の設定は、画面にもアプリにも無い（買取カートの上限は1行あたり20点の固定）ので、設定していない。数量を6に変えて「買取手続きへ」を押した");
+    note("購入上限5はシードが商品規格の「購入上限」で設定した。数量を6に変えて「買取手続きへ」を押した");
     await flow.数量を入れる(p.商品名, "6");
     await flow.買取手続きへを押す();
   });

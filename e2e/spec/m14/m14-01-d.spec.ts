@@ -14,6 +14,7 @@ import { BASE_URL } from "../../config/env";
 import { カードの記録 as 記録, type カードの記録 } from "../../db/m14_01";
 import { CardSearchPage, select2に入れる, 検索欄, 展開式を選ぶ } from "../../pages/admin/m14_card";
 import { M1401_ADMIN, PAGINGの件数 } from "../../seeds/m14-01";
+import "../../seeds/m14-01-paging";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ID群 = (notes: { get(l: string): string }, prefix: string, 文字: string) => [...文字].map((c) => notes.get(`〔カードID-${prefix}${c}〕`));
@@ -436,7 +437,7 @@ function OLDが消える(n: "101" | "103") {
 caseTest("IT-M14-01-038", async ({ page, step, expected }) => {
   await loginAdmin(page, M1401_ADMIN);
   const l = new CardSearchPage(page);
-  note(`シードは12001件でなく、カード名に「${rc("M1401PAGE")}」を含むカード ${PAGINGの件数} 件（50件表示の保持を見るのに足りる件数）で作った（読み替え）`);
+  note(`シードは カード名に「${rc("M1401PAGE")}」を含むカード ${PAGINGの件数} 件（036 と共通）`);
   let 件数 = 0;
   await l.open();
   await step(1, async () => { await l.キーワードで検索する(rc("M1401PAGE")); 件数 = (await l.検索結果件数()) ?? 0; note(`検索した件数: ${件数}`); });

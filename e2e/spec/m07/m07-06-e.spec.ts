@@ -4,8 +4,8 @@
  *
  * 画面で作れない状態（状態SP・状態未設定・個別入力商品・更新日時・在庫数）は、シードが、実行の印つきの買取・商品規格にだけDBで書いて作った。
  * 買取番号は画面が振った番号を控えて使う（シード表の固定の買取番号は画面で決められない）。
- * 実装していないケース（010）: 同じ商品に、商品コードありの規格（状態NM・SP）と商品コードなしの規格（状態NM）を並べ、商品IDの大小も指定する作りで、
- * 規格の重複（同じ商品・言語・状態の規格を2件）を画面で作れないため、書かなかった（記録 review/M07_unwritten_2026-11-24_dev.md）。
+ * 010（2026-12-01 に足した）: 同じ商品に、商品コードありの規格（状態NM・SP）と商品コードなしの規格（状態NM）を並べる作りは画面で作れないので、
+ * シードが、実行の印つきの商品・買取にだけDBで規格と明細を写して足した（seeds/m07-06-e.ts・db/m07_06_010.ts）。
  * 決め打ちの商品コード・商品名・注文者名は実行ごとの印つきの値（lib/run_marker.ts）。
  */
 import { Page, test } from "@playwright/test";
@@ -14,7 +14,7 @@ import { loginAdmin } from "../../lib/session";
 import { CSVの内容を画面の枠に出す, CSVの枠のセル } from "../../lib/evidence_other";
 import { BuyListPage, CSVを読む } from "../../pages/admin/m07_buy";
 import { M0706_ADMIN } from "../../seeds/m07-06";
-import { 個別カード名005, 控え005, 品コードE, 品名E, 読んだ前提E } from "../../seeds/m07-06-e";
+import { 個別カード名005, 個別カード名010, 控え005, 控え010, 品コードE, 品名E, 読んだ前提E } from "../../seeds/m07-06-e";
 import { 買取の状態を読む } from "../../db/m07_w";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -131,4 +131,28 @@ caseTest("IT-M07-06-011", async (ctx) => {
     expect.soft(後.在庫数, "出力後のDBの商品規格の在庫数（変わらない）").toBe(20);
   });
   note("更新日時・在庫数は画面で指定できないので、シードが、画面の操作がすべて済んだあと、実行の印つきの買取・商品規格にDBで設定した。買取状況は番号（1＝注文）で確かめた");
+});
+
+caseTest("IT-M07-06-010", async (ctx) => {
+  const csv = await 手順1から5(ctx, "", () => 控え010.get("買取番号") ?? "");
+  const A = 品コードE("010", "A"), B = 品コードE("010", "B");
+  const 期待: [string, string, string][] = [
+    [A, "NM", 品名E("010", "A")],
+    [A, "SP", 品名E("010", "A")],
+    ["", "NM", 品名E("010", "A")],
+    [B, "NM", 品名E("010", "B")],
+    ["", "", 個別カード名010()],
+  ];
+  await ctx.expected(async () => {
+    const 実際 = csv.行.map((r) => [r["商品コード"] ?? "", r["状態"] ?? "", r["商品名"] ?? ""]);
+    expect.soft(実際, "CSVの行の並び（商品コード・状態・商品名）").toEqual(期待);
+    for (let i = 0; i < 期待.length; i++) {
+      await expect.soft(CSVの枠のセル(ctx.page, 0, i, "商品コード"), `${i + 1}行目の商品コード`).toHaveText(期待[i][0]);
+      await expect.soft(CSVの枠のセル(ctx.page, 0, i, "状態"), `${i + 1}行目の状態`).toHaveText(期待[i][1]);
+      await expect.soft(CSVの枠のセル(ctx.page, 0, i, "商品名"), `${i + 1}行目の商品名`).toHaveText(期待[i][2]);
+    }
+  });
+  note("買取番号706010001・商品ID 706010101／706010102 は画面で決められないので、画面が振った番号を使った（商品Aを先に作り、商品IDをA＜Bにした）。"
+    + "状態SPの規格・明細と商品コードなしの規格、個別入力商品は画面で作れないので、シードが実行の印つきの商品・買取にDBで足した。"
+    + "買取明細は商品規格を持たず、Aの状態NMの明細1件が商品コードあり・なしの両方の規格の行として出る（シードの報告参照）");
 });

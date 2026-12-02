@@ -17,8 +17,8 @@ export function 規格の販売価格を書く(what: string, 商品コード: st
 
 /** 規格のカード状態を書く（取り込みで作られる規格はニアミント。画面の規格の状態を変える操作が無い）。状態は NM・SP・MP・HP・OT */
 export function 規格のカード状態を書く(what: string, 商品コード: string, 状態: string): void {
-  const s = query("select id::text as id, name from mtb_card_condition where code = $1", [状態]);
+  const s = query("select id::text as id, name_jp from mtb_card_condition where code = $1", [状態]);
   if (s.length !== 1) throw new Error(`${what}: カード状態 ${状態} が ${s.length} 件（1件のはず）`);
-  updateOwnRows(what, { table: "dtb_product_class", key: "id", ids: [規格の番号(商品コード)], set: { card_condition_id: String(s[0].id), card_condition_name: String(s[0].name ?? 状態) }, owner: 規格の持ち主(商品コード) });
+  updateOwnRows(what, { table: "dtb_product_class", key: "id", ids: [規格の番号(商品コード)], set: { card_condition_id: String(s[0].id), card_condition_name: String(s[0].name_jp ?? 状態) }, owner: 規格の持ち主(商品コード) });
 }
 void rc;

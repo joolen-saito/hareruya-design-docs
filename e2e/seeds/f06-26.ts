@@ -10,6 +10,8 @@
  *   商品コード・商品名と会員のメールアドレスの前半には実行の印を付ける（依頼者決定 2026-10-28）。
  *
  * 作らないシード: MAIL（≪共有の設定≫のメール試験サーバー）・NOTIFY-014・DPNOTIFY-017・CBNOFAV-018・CBNOSALE-019（セール通知のバッチを実行コンソールで起動するケース用）、
+ * （2026-12-01）FGRESTRICT-021 を作る: 支店（使い回す店舗 5006）の店頭用アカウントIPアドレスをケースの間だけ接続元IPにする（全項目を控えて画面で戻す）。
+ *   シード表の「所属店舗をDBへ直接設定する」は、アプリの会員に所属店舗の列が無い（会員・プレイヤーの表に店舗の列が無い）ので行わない（報告に残す）。
  * FGIP・FGSHOPS・FGRESTRICT-020/021・FGORDER-022・FGBUTTON-023・FGTICKET-024・FGREFLECT-025（本店・支店の店頭用アカウントIPアドレスと本店の公開・開店を書き換える。021 は所属店舗を DB で設定）。
  */
 import { SETUP_ADMIN } from "../config/env";
@@ -30,7 +32,7 @@ import { SHARED_ENV } from "../config/env";
 import { registerRestore } from "../lib/shared_restore";
 import { 本会員を作る } from "./f06-member";
 import { findTenantId } from "../pages/admin/tenant";
-import { 店名を読む } from "../lib/store_pick";
+import { 店名を読む, 支店URLを読む } from "../lib/store_pick";
 import { グッズ商品を登録する } from "../pages/admin/f02_02_setup";
 import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 import {
@@ -222,3 +224,41 @@ export async function 本店の店頭用IPを画面で入れる(page: import("@p
     }));
   await 店頭用アカウントIPアドレスを入れて登録する(page, 本店ID, 値);
 }
+
+// ---- 021 支店の店内アカウント（2026-12-01） ----
+const 支店ID = "5006";
+/** 支店の店頭用アカウントIPアドレスをケースの間だけ値にする（全項目を控えて、ケースの終わりに画面で戻して確かめる） */
+async function 支店の店頭用IPをケースの間だけ(browser: Browser, 店舗: string, 値: string, issue: (m: string) => void): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const now = await 店頭用アカウントIPアドレスを読む(page, 店舗);
+    if (now === 値) { issue(`支店（店舗ID ${店舗}）の店頭用アカウントIPアドレスはすでに「${値}」だったので書き換えなかった`); return; }
+    const 控え = await 店舗登録を全部読む(page, 店舗);
+    registerRestore(`支店（店舗ID ${店舗}）の店舗登録（全項目。店頭用アカウントIPアドレスを書き換える前）`, 控え,
+      async () => { await withAdminSession(browser, SETUP_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 店舗登録を控えへ戻す(p, 店舗, 控え, `支店（店舗ID ${店舗}）の店舗登録を元の値へ戻す`); }); },
+      async () => withAdminSession(browser, SETUP_ADMIN, async (p) => {
+        p.setDefaultTimeout(60_000);
+        const 今 = await 店舗登録を全部読む(p, 店舗);
+        return Object.keys(控え).every((k) => 今[k] === 控え[k]) && Object.keys(今).every((k) => k in 控え);
+      }));
+    await 店頭用アカウントIPアドレスを入れて登録する(page, 店舗, 値);
+    issue(`支店（店舗ID ${店舗}）の店頭用アカウントIPアドレスを「${now}」から「${値}」だけにした（全項目を控え、ケースの終わりに画面で戻して確かめる）`);
+  });
+}
+/** 021 の支店（シード表の「FG0626支店」の読み替え）の支店URL */
+export function 支店URL_021(): string { return 支店URLを読む(支店ID); }
+
+defineSeed("S-F06-26-FGRESTRICT-021", { needs: ["S-F06-26-GROUPS", "S-F06-26-FGIP", "S-F06-26-FGSHOPS"] }, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  if (notes.get("〔店舗ID-F0626-FG共有〕") !== 支店ID) throw new Error(`${seed.シードID}: 支店（〔店舗ID-F0626-FG共有〕）が使い回す店舗 ${支店ID} でない`);
+  const id = await 本会員を作る(browser, { 姓: "F06-26", 名: "支店店内021", セイ: "シケン", メイ: "シテンテンナイ", 前半: "fgf0626-021", パスワード: "Passw0rd-FGF0626021" });
+  notes.set("〔会員ID-F0626-021〕", id);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await 会員の顧客グループを選ぶ(page, id, notes.get("〔顧客グループID-F0626-共有B〕"));
+  });
+  issue(`会員 ${mailOf("fgf0626-021")}（会員ID ${id}）を本会員にし、顧客グループを「支店店内アカウント」にした`);
+  issue("シード表の「所属店舗をDBへ直接設定する（所属店舗ID=〔店舗ID-F0626-FG共有〕）」は行っていない。アプリの会員（会員・プレイヤーの表）に所属店舗の列が無く、店頭用アカウントのログインの許可は、開いた店舗（支店）の店頭用アカウントIPアドレスで決まる作りのため");
+  await 支店の店頭用IPをケースの間だけ(browser, 支店ID, notes.get("〔接続元IP-F0626-共有〕"), issue);
+  issue(`支店「FG0626支店」は、使い回す店舗「${店名を読む(支店ID)}」（店舗ID ${支店ID}・支店URL ${支店URL_021()}）で表した（店舗は作らない。依頼者 2026-11-15）`);
+});

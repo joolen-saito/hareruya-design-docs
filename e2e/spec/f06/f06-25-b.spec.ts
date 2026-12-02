@@ -2,6 +2,7 @@
  * F06-25 店頭モニターのうち、数字札（ピック完了の受注の番号）を使う見送りケース（2026-11-16 に足した）。正本: cases/F06-25_test_cases.tsv
  * 前提は seeds/f06-25.ts（末尾）。既存の 008〜013・017 と同じく、本店の役＝E2E の店舗 221・大阪の役＝E2E の店舗 5006 の店頭モニターで確かめる（正本の外の補い）。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { WaitingPage } from "../../pages/front/f06_25_waiting";
@@ -79,3 +80,10 @@ caseTest("IT-F06-25-016", 本店のモニター("016", (list) => [
 caseTest("IT-F06-25-019", 本店のモニター("019", (list) => [
   { 値: list, 項目: "表示された番号札（番号 1・4・5・A の4件）", 期待: ["1", "4", "5", "A"] },
 ]));
+
+// 受注と店舗のシードが10分の制限を超えていた（2026-11-30 の 001・002・015・016・019）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-F06-25-001", "IT-F06-25-002", "IT-F06-25-015", "IT-F06-25-016", "IT-F06-25-019"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});

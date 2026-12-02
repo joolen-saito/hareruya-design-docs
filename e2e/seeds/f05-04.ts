@@ -188,7 +188,7 @@ export async function カード商品を作る(
       const sources = await saveProductWithImages(page, productId, files, `${seedId}: 商品の画像`, issue);
       if (sources.length < files.length) {
         const m = `${seedId}: 商品画像を ${files.length} 件追加するはずが ${sources.length} 件しか追加できなかった`;
-        if (def.画像が要る) throw new Error(`${m}。いまのアプリは商品登録編集画面の画像アップロードを削除している（origin/develop 294a414712、2026-10-26）が、シード表・設計書（0204 商品登録編集 画面項目 7）はこの画面で追加する定め。画像の表示を確かめるケースなので、画像なしでは成り立たない（前提不足）`);
+        if (def.画像が要る) throw new Error(`${m}。画像の表示を確かめるケースなので、画像なしでは成り立たない（シードの画面操作が終わらなかった。画像のアップロードの記録を見る）`);
         issue(`${m}。代表画像は選ばずに続けた`);
       } else {
         imageNames.forEach(([k], i) => imageFileOf.set(k, sources[i]));

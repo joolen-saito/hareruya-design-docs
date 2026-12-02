@@ -19,7 +19,7 @@
 import { expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
-import { rcFixed } from "../lib/run_marker";
+import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { CategoryCsvRow, uploadCategoryRows } from "../pages/admin/category";
@@ -499,14 +499,17 @@ defineCategorySeed("S-M03-45-DELETE-025", async (o) => {
 /**
  * 026: 「削除試験親-026」＞「商品関連カテゴリ-026」と、そのカテゴリだけに関連する商品（商品コード REL-345-026）。
  * 商品はグッズ商品CSV登録で作り（商品カテゴリはサプライ・グッズ）、商品登録編集画面でカテゴリを「商品関連カテゴリ-026」だけにする。
- * 正本に商品の片付けの手順が無いので、前の実行の商品が残っていれば作らずに止める（作り直してよいかは依頼者が決める）。
+ * 正本に商品の片付けの手順が無く、前の実行の商品（商品コード REL-345-026）が残ると作り直せない（2026-11-28 まで毎回止まっていた）。
+ * 2026-11-29: 商品コードに実行の印を付けて毎回新しい商品を作る（前の実行の商品は消さない・使わない）。ケースはカテゴリの削除操作が選べないことだけを確かめ、商品コードの値には依らない。
+ * 同じ印の商品が残っていれば作らずに止める。
  */
-const CODE_026 = "REL-345-026";
+const CODE_026 = rc("REL-345-026");
 defineCategorySeed("S-M03-45-DELETE-026", async (o) => {
   const left = await productIdsByCode(o.page, CODE_026);
   if (left.length) {
-    throw new Error(`S-M03-45-DELETE-026: 商品コード ${CODE_026} の商品（商品ID ${left.join("、")}）が前の実行で残っている。正本に片付けの手順が無いので、作り直してよいかの判断が要る`);
+    throw new Error(`S-M03-45-DELETE-026: 商品コード ${CODE_026} の商品（商品ID ${left.join("、")}）が同じ実行の中で残っている`);
   }
+  o.warn(`正本の商品コード REL-345-026 は、前の実行の商品と重ならないよう実行の印を付けた「${CODE_026}」で作った（前の実行の商品は消していない）`);
   const [a, b] = await rootAndChildren(o, "削除試験親-026", ["商品関連カテゴリ-026"]);
   o.note("026A", a); o.note("026B", b);
   await o.ranks([
@@ -592,10 +595,11 @@ defineCategorySeed("S-M03-45-CREATE-035", async (o) => {
     await o.clearEn(null, d);
   };
   await setRanks();
-  await o.csvOutputs(["カテゴリ名(日)", "カテゴリ名(英)"]);
-  const removed = await o.purge((r) => r["カテゴリ名(日)"] === "新規子カテゴリ" || r["カテゴリ名(英)"] === "NewChildCategory");
-  await keepSorts(o, removed, [[null, a, "40"], [a, b, "39"], [null, c, "50"], [null, d, "30"]], setRanks);
+  // 正本は「新規子カテゴリ」「NewChildCategory」のカテゴリを全件から探して消すが、共有の開発環境ではほかの方のカテゴリを消さない
+  // （依頼者方針 2026-11-30）。ケースが実行の印を付けた名前（M03_45_035の名前）で登録するので、消さなくても取り違えない
 });
+/** 035 で登録するカテゴリ名（正本の「新規子カテゴリ」「NewChildCategory」に実行の印を付けたもの） */
+export const M03_45_035の名前 = { 日: () => rc("新規子カテゴリ"), 英: () => rc("NewChildCategory") };
 
 defineCategorySeed("S-M03-45-DP-REPEAT-041", async (o) => {
   const [a, b] = await rootAndChildren(o, "重ね親-M0345-041", ["重ね既存子-M0345-041"]);

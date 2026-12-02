@@ -32,7 +32,7 @@
  *   本登録のメールで本会員になった会員は、管理画面の会員ステータスの変更（本会員を選んで登録）はしない（すでに本会員のため）。
  */
 import { Browser, Page } from "@playwright/test";
-import { SETUP_ADMIN } from "../config/env";
+import { SETUP_ADMIN, SHARED_ENV } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
 import { FIXED_MARK, rc, RUN_MARK } from "../lib/run_marker";
@@ -288,6 +288,7 @@ defineStockSeed("S-F09-08-STOCK-021");
 defineStockSeed("S-F09-08-STOCK-022");
 defineStockSeed("S-F09-08-STOCK-023");
 defineStockSeed("S-F09-08-STOCK-024");
+defineStockSeed("S-F09-08-STOCK-028"); // 削除済みの商品は 商品を削除済みにする（DB。E2E が作った商品だけ）
 defineStockSeed("S-F09-08-STOCK-029");
 defineStockSeed("S-F09-08-STOCK-030");
 defineStockSeed("S-F09-08-STOCK-031");
@@ -457,6 +458,8 @@ defineSeed("S-F09-08-NODECK-002", async ({ browser }) => {
   const id = "9080002";
   await 管理画面(browser, SETUP_ADMIN, async (page) => {
     if ((await デッキIDで検索する(page, id)).includes(id)) {
+      // 複数人が使う環境では、固定のデッキID のデッキはほかの方のものの恐れがあるので消さずに止める（2026-11-29）
+      if (SHARED_ENV) throw new Error(`${seedId}: デッキID ${id} のデッキがある。ほかの方のデッキの恐れがあるので、この環境では消さずに止める`);
       reportSeedIssue(seedId, `デッキID ${id} のデッキがあったので、シード表どおりデッキの編集画面の「削除」で消した`);
       await デッキを削除する(page, id);
     }
@@ -471,7 +474,7 @@ defineDeckSeed("S-F09-08-DECK-008", { 番号: "008", 表示: "限定公開", リ
 defineDeckSeed("S-F09-08-DECK-009", { 番号: "009", 表示: "限定公開", リスト非公開: false, カード: 一枚("009"), 会員: [所有者("009")], 限定公開の値: "F0908-009-TKN" });
 defineDeckSeed("S-F09-08-DPDECK-070", {
   番号: "070", 表示: "非公開", リスト非公開: false, カード: 一枚("070"),
-  会員: [所有者("070", "A"), { 名: "無プレイヤー", メール: "f0908-070-b@example.test", 会員: "〔会員ID-F0908-070B〕", プレイヤー: "", プレイヤーなし: true }],
+  会員: [{ ...所有者("070", "A"), プレイヤー: "〔プレイヤーID-F0908-070〕" }, { 名: "無プレイヤー", メール: "f0908-070-b@example.test", 会員: "〔会員ID-F0908-070B〕", プレイヤー: "", プレイヤーなし: true }],
 });
 defineSeed("S-F09-08-NOPLAYER-068", async ({ browser, notes }) => {
   const seedId = "S-F09-08-NOPLAYER-068";

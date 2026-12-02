@@ -107,6 +107,7 @@ async function 画面で作る(browser: Browser, seedId: string, account: Accoun
     { 名前: defs.map((d) => 印の名前(d.名前)) },
     async () => { 作ったテンプレートを消す(`${seedId} の後始末`, ids); },
     async () => !ids.some(テンプレートがある),
+    { 足した印つきの行: true },
   );
   await withAdminSession(browser, account, async (page) => {
     page.setDefaultTimeout(60_000);
@@ -128,7 +129,7 @@ function 自動送信を足す(seedId: string, id: number, 名前: string): void
   const 使用 = 使われている番号([id]);
   if (使用.length) throw new Error(`${seedId}: メールテンプレートの番号 ${id} が既に使われているので足さない（既存の行は上書きしない）`);
   const 既存 = 自動送信の既存();
-  registerRestore(`M10-09 の自動送信テンプレート ${id}（${seedId}）`, { 足す番号: [id] }, async () => { 足した行を消す(`${seedId} の後始末`, [id]); }, async () => !足した行がある(id));
+  registerRestore(`M10-09 の自動送信テンプレート ${id}（${seedId}）`, { 足す番号: [id] }, async () => { 足した行を消す(`${seedId} の後始末`, [id]); }, async () => !足した行がある(id), { 足した印つきの行: true });
   テンプレートを足す(seedId, 既存.店舗, [{ id, 名称: 印の名前(名前), 件名: "自動送信更新前件名", 本文上部: "自動送信更新前本文", 雛形: 既存.雛形, 自動送信: true }]);
   const m = 作った.get(seedId) ?? new Map<string, string>();
   m.set(名前, String(id));

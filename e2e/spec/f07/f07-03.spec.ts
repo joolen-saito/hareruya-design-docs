@@ -2,7 +2,8 @@
  * F07-03 大会詳細（フロント）。正本: cases/F07-03_test_cases.tsv
  *
  * 書いていないケースと理由（画面で代えられない DB の準備・中身の決まらない試験画像）:
- * 003・017・046（受付開始・受付終了を DB へ直接設定）、007（バナー画像名を DB へ直接設定・試験画像の中身が決まらない）、
+ * 003・017・046（受付開始・受付終了を DB へ直接設定）、
+ * （007 は 2026-11-28 に足した。バナー画像名の項目がアプリに無く設定できないので、名前の表示の確かめは落ちる見込み）
  * 010・011（ファイル管理へ上げる試験画像の中身が決まらない）、037（作成・更新日時を DB へ直接設定・ブラウザ+DB確認）、
  * 042（ルール適用度を固定の番号とアイコン画像で DB へ直接設定）。
  *
@@ -15,7 +16,7 @@ import { BASE_URL } from "../../config/env";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { EventDetailPage, クエリの値, 検索条件の札 } from "../../pages/front/f07_03_event_detail";
 import { 開催店舗, 開催店舗を読む } from "../../pages/admin/f07_03_setup";
-import { 会員一覧, 大会名一覧 } from "../../seeds/f07-03";
+import { 会員一覧, 大会名一覧, バナーURL一覧, バナーの画像名_007 } from "../../seeds/f07-03";
 import "../../seeds/f07-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -114,6 +115,23 @@ caseTest("IT-F07-03-006", async ({ page, notes, step, expected }) => {
 });
 
 // ---- バナー（008） ----
+
+caseTest("IT-F07-03-007", async ({ page, notes, step, expected, capture }) => {
+  const d = new EventDetailPage(page);
+  const id = 詳細ID(notes, "007");
+  notes.get("〔イベントID-F0703-007〕");
+  const url = バナーURL一覧.get("007") ?? "";
+  await step(1, async () => { await 詳細を開く(d, id); });
+  await step(2, async () => { await page.evaluate(() => window.scrollTo(0, 0)); });
+  await expected(async () => {
+    note(`試験画像は実行の印つきの名前でファイル管理へ上げた画像（${url}）。バナー画像名「${バナーの画像名_007}」は、イベントに画像の名前の項目が無く設定できなかった（シードの注記）`);
+    await expect.soft(d.バナー画像, "画面最上部のバナー画像").toBeVisible();
+    expect.soft(await d.バナー画像.first().getAttribute("src").catch(() => null), "バナー画像のアドレス（登録したバナー画像）").toBe(url);
+    const 名前 = [await d.バナー画像.first().getAttribute("alt").catch(() => null), await d.バナーの領域.first().innerText().catch(() => "")].filter(Boolean).join(" ");
+    expect.soft(名前, `画面最上部のバナーに表示された画像名（${バナーの画像名_007}）`).toContain(バナーの画像名_007);
+    await capture("画面最上部のバナー");
+  });
+});
 
 caseTest("IT-F07-03-008", async ({ page, notes, step, expected }) => {
   const d = new EventDetailPage(page);

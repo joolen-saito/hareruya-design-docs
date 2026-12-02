@@ -173,7 +173,8 @@ async function マスターを開く(page: Page, 種別: string): Promise<void> 
     page.locator('form[method="get"] button[type="submit"]').click({ noWaitAfter: true }),
   ]);
   await page.waitForLoadState("load");
-  await expect(page.locator("form#edit_form table.mtg-master-table"), `${種別}の一覧`).toBeVisible();
+  // 一覧の表示は、開発環境が遅い時間帯に10秒を超える（デッキタグの一覧が10秒で時間切れになっていた）。待ちを60秒にする
+  await expect(page.locator("form#edit_form table.mtg-master-table"), `${種別}の一覧`).toBeVisible({ timeout: 60_000 });
 }
 
 /** マスターの既存の行（入力行を除く）。行は画面の行の番号（マスターのID） */

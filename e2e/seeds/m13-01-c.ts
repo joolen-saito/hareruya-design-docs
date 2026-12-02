@@ -24,7 +24,7 @@ defineSeed("S-M13-01-OPTFMT-037", { needs: ["S-M13-01-ADM"] }, async ({ browser,
       const l = new FormatListPage(page); await l.open();
       if ((await l.行のフォーマットID()).includes(足した)) await フォーマットを一覧から削除する(page, 足した, `${id}: ケースの終わりにフォーマットを消す`);
     }),
-    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => { const l = new FormatListPage(page); await l.open(); return !足した || !(await l.行のフォーマットID()).includes(足した); }));
+    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => { const l = new FormatListPage(page); await l.open(); return !足した || !(await l.行のフォーマットID()).includes(足した); }), { 足した印つきの行: true });
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const f = 足したフォーマット();
     足した = await フォーマットを登録する(page, { 名日: f.日, 名英: f.英, 並び順: "9000", メタゲーム分析日数: "14" }, id, (m) => reportSeedIssue(id, m));

@@ -353,6 +353,12 @@ defineM0323Seed("S-M03-23-MASTERS", [], async (o) => {
  */
 async function cardset(o: SeedOps, nameJp: string, nameEn: string, code: string): Promise<string> {
   const before = dbAvailable ? 名称のカードセット(nameJp).map((c) => c.カードセットID) : await 同名のカードセットのID(o.page, nameJp);
+  // 同じ日本語名のカードセットが既にあれば（ほかの機能の試験が作った「[IT TEST] History Set Alpha」など）、英語名・略称が違っても、それを使う
+  // （シード表はカードセットの英語名・略称・リリース日を任意の有効な値と定める。照合して英語名が違うと止まって、全件が未判定になった）
+  if (before.length === 1) {
+    o.warn(`カードセット「${nameJp}」は、既にある同名のカードセット（カードセットID ${before[0]}）を使った。英語名・略称はシード表が任意の値と定めるので、既にある値のまま（照合しない）`);
+    return before[0];
+  }
   const id = await ensureCardset(o.page, nameJp, nameEn, code, o.warn);
   if (before.length === 0) {
     o.warn(`カードセット「${nameJp}」は、カードセット管理(一覧)の「新規登録」と同じ登録画面をアドレスで開いて登録した（カードセットID ${id}）`);

@@ -8,7 +8,7 @@ import { test } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin, adminUrl } from "../../lib/session";
 import { BuyListPage, 買取番号の表示 } from "../../pages/admin/m07_buy";
-import { M0701_ADMIN } from "../../seeds/m07-01";
+import { M0701_ADMIN, M0701_注文者名 } from "../../seeds/m07-01";
 import "../../seeds/m07-01";
 import { 買取情報の件数 } from "../../db/m07";
 
@@ -218,7 +218,7 @@ caseTest("IT-M07-01-052", async ({ page, step, expected }) => {
   await loginAdmin(page, M0701_ADMIN);
   const l = new BuyListPage(page);
   await step(1, async () => { await l.open(); });
-  await step(2, async () => { await l.注文者名を入れる("表示試験"); await l.検索する(); });
+  await step(2, async () => { await l.注文者名を入れる(M0701_注文者名.表示試験052()); note(`注文者名「表示試験」は、実行の印とケースの番号を付けた「${M0701_注文者名.表示試験052()}」で検索した（共有の開発環境では前の実行・ほかのケースの「表示試験」の買取を消さない）`); await l.検索する(); });
   await step(3, async () => { await l.ダウンロードを開く(); });
   const 項目 = ["古物台帳入力用CSV", "入金CSV", "買取商品一覧CSV", "買取商品（キャンセル）CSV", "戻しリストCSV", "戻しリストPDF"];
   const 一回目: boolean[] = [];
@@ -293,7 +293,7 @@ caseTest("IT-M07-01-040", async ({ page, step, expected }) => {
   await loginAdmin(page, M0701_ADMIN);
   const l = new BuyListPage(page);
   await step(1, async () => { await l.open(); });
-  await step(2, async () => { await l.注文者名を入れる("表示試験"); await l.検索する(); });
+  await step(2, async () => { await l.注文者名を入れる(M0701_注文者名.表示試験040()); note(`注文者名「表示試験」は、実行の印とケースの番号を付けた「${M0701_注文者名.表示試験040()}」で検索した（共有の開発環境では前の実行・ほかのケースの「表示試験」の買取を消さない）`); await l.検索する(); });
   const 結果: { 名: string; ダイアログ: string[]; ファイル: boolean; ポップアップ: boolean }[] = [];
   await step(3, async () => {
     for (const 名 of ["古物台帳入力用CSV", "入金CSV", "買取商品一覧CSV", "買取商品（キャンセル）CSV", "戻しリストCSV", "戻しリストPDF"] as const) {

@@ -12,7 +12,8 @@ import { withAdminSession } from "../../lib/session";
 import { ShopBasicPage } from "../../pages/admin/m10_01_shop";
 import { MainNavPage } from "../../pages/front/f02_01_nav";
 import { LoginPage } from "../../pages/front/f06_03_login";
-import { カートの商品名, 会員, 連携バナー, 連携セット, 連携商品, 試験カテゴリ } from "../../seeds/f02-01-k";
+import { カートの商品名, 会員, 連携バナー, 連携セット, 連携セットの番号, 連携商品, 試験カテゴリ } from "../../seeds/f02-01-k";
+import { 連携の商品を用意する } from "../../seeds/f02-01-x";
 import "../../seeds/f02-01"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -257,9 +258,11 @@ caseTest("IT-F02-01-042", async ({ page, step, expected }) => {
 // 060 カードセットの表示用HTML
 // ---------------------------------------------------------------------------
 
-caseTest("IT-F02-01-060", async ({ page, step, expected }) => {
+caseTest("IT-F02-01-060", async ({ page, browser, step, expected }) => {
+  test.setTimeout(2_400_000);
+  await 連携の商品を用意する(browser, 連携セットの番号());
   const n = new MainNavPage(page);
-  note("カードセット・商品の名称には実行の印を付けた（「連携試験セット001」「連携商品001」の後ろに印）。商品は画面で作ったが外部の検索索引へは反映していない（ケースは商品一覧より上の領域だけを確かめる）。カードセットの表示用HTMLは、画面で指定できないため DB で設定した（シードの注記）");
+  note("カードセット・商品の名称には実行の印を付けた（「連携試験セット001」「連携商品001」の後ろに印）。商品は画面で作り、ユニサーチフィードで1回だけ送って、検索に出るまで待った。カードセットの表示用HTMLは、画面で指定できないため DB で設定した（シードの注記）");
   await step(1, async () => { await n.ECTOPを開く("ja"); });
   await step(2, async () => {
     await n.カードセット選択メニュー().click();

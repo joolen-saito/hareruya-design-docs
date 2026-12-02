@@ -38,6 +38,11 @@ export class DiscountListPage {
     return Object.fromEntries(見出し.map((h, i) => [h, 値[i] ?? ""]));
   }
 
+  /** データ行の名称の列（表示の順） */
+  async 名称の並び(): Promise<string[]> {
+    return this.表.locator("tbody tr").evaluateAll((trs) => trs.map((tr) => (tr.querySelector("td")?.textContent ?? "").replace(/\s+/g, " ").trim()));
+  }
+
   /** 本文の中の入力欄・ボタン（保存・絞り込みなどの操作部）・ページ送りの数 */
   async 操作部品(): Promise<{ 入力欄: number; ボタン: number; ページ送り: number; フォーム: number }> {
     const b = this.本文;

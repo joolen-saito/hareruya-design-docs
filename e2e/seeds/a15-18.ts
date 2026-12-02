@@ -165,10 +165,10 @@ defineSeed("S-A15-18-AUTH-MISSING-013", async ({ seed }) => {
 /** ケースで使う会員のメールアドレス（実行の印つき）とパスワード */
 export const 会員の定め: Record<string, { メール: string; パスワード: string }> = {};
 
-function 会員のシード(id: string, 呼び名: string, メール: string, パスワード: string, 名: string, needs: string[] = []) {
+function 会員のシード(id: string, 呼び名: string, メール: string, パスワード: string, 名: string, needs: string[] = [], 選手IDを控える = true) {
   会員の定め[呼び名] = { メール: A1501のメール(メール), パスワード };
   defineSeed(id, { needs }, async (ctx) => {
-    await 会員を作る(ctx, { メール, パスワード, 名, 選手: true, 呼び名, 機能: "A1518", 会員IDの名: "顧客ID", デッキユーザーIDを控える: false });
+    await 会員を作る(ctx, { メール, パスワード, 名, 選手: true, 呼び名, 機能: "A1518", 会員IDの名: "顧客ID", デッキユーザーIDを控える: false, ...(選手IDを控える ? {} : { 選手の呼び名: false as const }) });
     reportSeedIssue(ctx.seed.シードID, `${印の注記}。アクセストークンは、シード表の「テスト環境の認証機能で発行する」の代わりに、ログインの API から受け取る（署名鍵は使わない）`);
   });
 }
@@ -178,7 +178,8 @@ function 会員のシード(id: string, 呼び名: string, メール: string, �
 会員のシード("S-A15-18-AUTH-A-019", "019", "a1518-019@example.test", "ItA1518-Pass-019!", "A1518019");
 会員のシード("S-A15-18-AUTH-A-020", "020", "a1518-020@example.test", "ItA1518-Pass-020!", "A1518020");
 // 015: プレイヤーが存在しない顧客（選手の削除はケースの中。トークン受け取りのあと。lib/db_write.ts・E2E の試験会員の選手だけ）
-会員のシード("S-A15-18-TOKEN-NOPLAYER-015", "015", "a1518-015@example.test", "ItA1518-Pass-015!", "A1518015");
+// シード表は顧客IDだけを控えると定める（選手IDはケースが DB で読む）
+会員のシード("S-A15-18-TOKEN-NOPLAYER-015", "015", "a1518-015@example.test", "ItA1518-Pass-015!", "A1518015", [], false);
 
 /** 会員（呼び名）でログインしてアクセストークンを受け取る（コンテキストはこの関数の中で閉じる） */
 async function 会員のトークン(ctx: SeedCtx, 会員: string): Promise<string> {

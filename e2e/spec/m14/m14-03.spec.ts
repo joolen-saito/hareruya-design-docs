@@ -1,12 +1,13 @@
 /**
- * M14-03 カード検索（一括削除）。正本: cases/M14-03_test_cases.tsv のうち IT-M14-03-002
+ * M14-03 カード検索（一括削除）。正本: cases/M14-03_test_cases.tsv（002・003・004・007）
  * 補い: カード名・検索語は実行の印つきの値で読んだ（seeds/m14-03.ts）。
  */
 import { test, Page } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { loginAdmin, withAdminSession } from "../../lib/session";
 import { CardSearchPage } from "../../pages/admin/m14_card";
-import { FG002語, FG007語, M1403FG_ADMIN } from "../../seeds/m14-03";
+import { FG002語, FG003語, FG004語, FG007語, M1403FG_ADMIN } from "../../seeds/m14-03";
+import { カードがあるか, 商品の公開ステータス } from "../../db/m14_03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -42,6 +43,51 @@ caseTest("IT-M14-03-002", async ({ page, notes, step, expected }) => {
   await step(5, async () => { await l.キーワードで検索する(FG002語()); 表示 = await l.表示中のカードID(); });
   await expected(async () => {
     expect.soft(表示, `ID ${id} のカードが検索結果に表示されている`).toContain(id);
+  });
+});
+
+caseTest("IT-M14-03-003", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1403FG_ADMIN);
+  const l = new CardSearchPage(page);
+  const id = notes.get("〔カードID-M1403-003〕");
+  let 受 = async () => {};
+  let 表示: string[] = [];
+  await step(1, async () => { note(`検索語は実行の印つきの ${FG003語()}`); await l.open(); await l.キーワードで検索する(FG003語()); });
+  await step(2, async () => { await l.カードを選択する([id]); });
+  await step(3, async () => { 受 = (await 一括削除を押す(page)).受け入れる; });
+  await step(4, async () => {
+    await 受();
+    const 通知 = ((await page.locator(".alert").allInnerTexts()).join(" / ")).replace(/\s+/g, " ");
+    if (通知) note(`削除の後の画面の通知: ${通知}`);
+    note("商品とカード詳細の紐づきは、商品登録編集のカード指定で付けた（このアプリに商品サブIDの行は無い。seeds/m14-03.ts）");
+  });
+  await step(5, async () => { await l.キーワードで検索する(FG003語()); 表示 = await l.表示中のカードID(); });
+  await expected(async () => {
+    expect.soft(表示, `ID ${id} のカードが検索結果に表示されている`).toContain(id);
+  });
+});
+
+caseTest("IT-M14-03-004", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1403FG_ADMIN);
+  const l = new CardSearchPage(page);
+  const id = notes.get("〔カードID-M1403-004〕");
+  const 商品ID = notes.get("〔商品ID-M1403-004〕");
+  let 受 = async () => {};
+  let 表示: string[] = [];
+  await step(1, async () => { note(`検索語は実行の印つきの ${FG004語()}`); await l.open(); await l.キーワードで検索する(FG004語()); });
+  await step(2, async () => { await l.カードを選択する([id]); });
+  await step(3, async () => { 受 = (await 一括削除を押す(page)).受け入れる; });
+  await step(4, async () => {
+    await 受();
+    const 通知 = ((await page.locator(".alert").allInnerTexts()).join(" / ")).replace(/\s+/g, " ");
+    if (通知) note(`削除の後の画面の通知: ${通知}`);
+    note(`紐づく商品〔商品ID-M1403-004〕（${商品ID}）は、シードで商品公開ステータスを「廃止」（このアプリの商品の論理削除の印）にした（seeds/m14-03.ts）`);
+  });
+  await step(5, async () => { await l.キーワードで検索する(FG004語()); 表示 = await l.表示中のカードID(); });
+  await expected(async () => {
+    expect.soft(商品の公開ステータス(商品ID), `紐づく商品 ${商品ID} が論理削除済み（廃止）のまま（前提の確かめ）`).toBe("3");
+    expect.soft(表示, `ID ${id} のカードが検索結果に表示されない`).not.toContain(id);
+    expect.soft(カードがあるか(id), `ID ${id} のカードが削除されている（DBで確かめた）`).toBe(false);
   });
 });
 

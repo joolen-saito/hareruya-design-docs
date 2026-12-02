@@ -479,3 +479,8 @@ export const ブロック: Record<"注文者情報" | "お支払情報" | "お�
   お届け先情報: { 見出し: 'a[href="#shippingInfo"]', 中身: "#shippingInfo" },
   ポイント連携エラー: { 見出し: 'a[href="#pointErrorMessage"]', 中身: "#pointErrorMessage" },
 };
+
+/** 受注情報編集の、商品コードの明細の行ごとの数量の欄（配送先が複数の受注では、配送先ごとに行がある。2026-11-28 追加） */
+export function 明細行の数量欄(page: Page, 商品コード: string): Locator {
+  return 明細行(page, 商品コード).locator('input[name$="[quantity]"]');
+}

@@ -1,7 +1,8 @@
 /** M10-04 支払方法設定。正本: integration_test/casegen/cases/M10-04_test_cases.tsv
  * 実装しない: 008（支払方法を1件も無くす準備が要る）・010 011 069（アプリに「手数料設定可否」の持ち方が無く、状態を作れない）・
- * 050（旧・大会専用の支払方法は共有のマスタの名称を書き換える準備が要る）・062（会員の購入画面と複数ブラウザ・商品CSV・在庫CSVの大掛かりな準備）・
- * 063（共有の環境では支払方法がその1件だけの状態を作れない）。 */
+ * 050 は 2026-11-30 に実装（旧・大会専用の ID5・ID6 は名称を書き換えず、IDの行が一覧に無いことで確かめる）。
+ * 063（共有の環境では支払方法がその1件だけの状態を作れない）。
+ * 062（2026-11-28）: 共有の設定（配送方法・支払方法・本店の送料無料条件）をシードで書き換え、ケースの終わりに戻す。1本だけで流す。 */
 import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
@@ -9,8 +10,13 @@ import { hideDebugToolbar } from "../../lib/session";
 import { expectSaved } from "../../pages/admin/common";
 import { PurchaseGroupPage } from "../../pages/admin/m03_22_purchase_group";
 import { PaymentPage, 画像, 色つきの画像, 単色の画像, メール日, メール英 } from "../../pages/admin/m10_04_payment";
-import { 支払方法を読む, 最大の表示順 } from "../../db/m10_04_payment";
-import { M1004L_ADMIN, 名, 基本, 三件, 壱弐参, 名追加 } from "../../seeds/m10-04";
+import { 支払方法を読む, 最大の表示順, 支払方法IDの名称 } from "../../db/m10_04_payment";
+import { M1004L_ADMIN, 名, 基本, 三件, 壱弐参, 名追加, M1004QJ_ADMIN, QJ, QJの会員, 旧大会専用のID } from "../../seeds/m10-04";
+import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
+import { 支払方法の値を入れて登録する } from "../../pages/admin/m10_04_qj";
+import { ShoppingPage } from "../../pages/front/f04_shopping";
+import { CheckoutPage } from "../../pages/front/f04_04_checkout";
+import { 確認欄の行の文, 注文金額合計の数, 金額の数 } from "../../pages/front/m10_04_qj_shopping";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 条件付き注記 = "メール管理の「M10-04連携試験テンプレート」は作らず、元からある注文確認（銀行振込）のテンプレートを選んだ";
@@ -779,6 +785,24 @@ caseTest("IT-M10-04-049", async ({ page, step, expected }) => {
   });
 });
 
+caseTest("IT-M10-04-050", async ({ page, step, expected, capture }) => {
+  const p = new PaymentPage(page);
+  const 行のID = (id: number) => page.locator(`li.sortable-item[data-id="${id}"]`);
+  let 通常 = 0; const 旧: Record<number, number> = {};
+  await step(1, async () => { await ログイン(page); });
+  await step(2, async () => {
+    await p.openList();
+    通常 = await p.行(名追加.p050通常()).count();
+    for (const id of 旧大会専用のID) 旧[id] = await 行のID(id).count();
+    await capture("支払方法一覧");
+    note(`読み替え: 旧・大会専用の支払方法は共有の初期データなので名称を書き換えず、支払方法ID ${旧大会専用のID.join("・")}（今の名称: ${旧大会専用のID.map((id) => `ID${id}「${支払方法IDの名称(id)}」`).join("・")}）の行が一覧に無いことで確かめた`);
+  });
+  await expected(async () => {
+    expect.soft(通常, `一覧の「${名追加.p050通常()}」の行の数`).toBe(1);
+    for (const id of 旧大会専用のID) expect.soft(旧[id], `一覧の支払方法ID ${id}（旧・大会専用。今の名称「${支払方法IDの名称(id)}」）の行の数`).toBe(0);
+  });
+});
+
 caseTest("IT-M10-04-051", async ({ page, step, expected }) => {
   const p = new PaymentPage(page);
   let 操作 = { 編集: 0, 削除: 0, 上へ: "", 下へ: "" };
@@ -830,4 +854,49 @@ caseTest("IT-M10-04-066", async ({ page, step, expected }) => {
     expect.soft(表, `新規支払方法の表示順（登録前の最大 ${最大} に1を加えた値）`).toBe(最大 + 1);
     expect.soft(先頭, "支払方法一覧の先頭の行の名称").toBe(新);
   });
+});
+
+caseTest("IT-M10-04-062", async ({ page, browser, step, expected, 撮る画面を替える }) => {
+  const a = new CheckoutPage(page);
+  const ctxB = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(ctxB);
+    const pageB = await ctxB.newPage();
+    const 読む = async () => ({ 手数料: await 確認欄の行の文(page, "手数料"), 合計: await 注文金額合計の数(page) });
+    let 前 = { 手数料: "", 合計: NaN }, 後 = { 手数料: "", 合計: NaN };
+    await step(1, async () => {
+      await frontLogin(page, QJの会員());
+      await new ShoppingPage(page).買い物かごから開く();
+      note(`会員のメールアドレスは実行の印つきの値「${QJの会員().メール}」でログインした`);
+    });
+    await step(2, async () => {
+      await a.配送方法を選ぶ(QJ.配送);
+      await a.支払方法を選ぶ("銀行振込");
+      前 = await 読む();
+      expect.soft(金額の数(前.手数料), `手順2の手数料（${前.手数料}）が200円`).toBe(200);
+      expect.soft(前.合計, "手順2の注文金額合計（税込）が1400円").toBe(1400);
+    });
+    await step(3, async () => {
+      撮る画面を替える(pageB);
+      await loginAdmin(pageB, M1004QJ_ADMIN);
+      await new PaymentPage(pageB).openList();
+    });
+    await step(4, async () => {
+      // 一覧の「銀行振込」の名称（編集のリンク）を押して編集画面を開き、手数料を350にして登録する（保存しましたの確認は部品の中）
+      await 支払方法の値を入れて登録する(pageB, "銀行振込", { 手数料: "350" }, "ブラウザBで銀行振込の手数料を350にして登録");
+    });
+    await step(5, async () => {
+      撮る画面を替える(page);
+      await a.支払方法を選ぶ("郵便振替");
+      await a.支払方法を選ぶ("銀行振込");
+    });
+    await step(6, async () => { 後 = await 読む(); });
+    await expected(async () => {
+      expect.soft(金額の数(後.手数料), `ご注文内容の確認の手数料（${後.手数料}）が350円`).toBe(350);
+      expect.soft(後.合計, "ご注文内容の確認の注文金額合計（税込）が1550円").toBe(1550);
+      expect.soft(金額の数(後.手数料), "手順2の手数料200円の表示ではない").not.toBe(200);
+      expect.soft(後.合計, "手順2の注文金額合計1400円の表示ではない").not.toBe(1400);
+      note(`手数料は表示の文（手順2: ${前.手数料}／手順6: ${後.手数料}）から数を読んで比べた。注文金額合計（税込）は税率ごとの金額の合計（手順2: ${前.合計}／手順6: ${後.合計}）。銀行振込の手数料350は、シードが登録した戻しでケースの終わりに元の値へ戻る`);
+    });
+  } finally { await ctxB.close(); }
 });

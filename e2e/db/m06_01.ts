@@ -257,3 +257,15 @@ export function ステータスを設定する(査定ID: string, 名前: string)
 export function ほかの買取の買取金額の数(から: number, まで: number, 除く査定ID: string): number {
   return Number(query("select count(*) as n from dtb_otc_buy_order where total_price between $1::int and $2::int and coalesce(assessment_id, '') <> $3", [から, まで, 除く査定ID])[0].n);
 }
+
+/** 印つきの買取に、個別入力商品（商品コード・基準価格・略称タグ・レアリティ・状態を持たない）を1件足す（2026-11-26。M06-01 の 045 が使う） */
+export function 個別入力商品を足す(査定ID: string, 名前: string, 数量: number, 買取金額: number): void {
+  const id = 受注IDを調べる(査定ID);
+  一件(writeTestData({
+    理由: `買取 ${査定ID} に個別入力商品（${名前}・数量${数量}・買取金額${買取金額}）を足す`,
+    sql: `insert into dtb_otc_buy_order_indivisual_input_product (otc_buy_order_id, name, price, quantity)
+          select o.id, $2, $3::int, $4::int from dtb_otc_buy_order o where o.id = $1::int`,
+    params: [数字(id), 名前, 買取金額, 数量],
+    対象の確かめ: 親の確かめ, 確かめのparams: [数字(id)], 印, 最大行数: 1,
+  }), "個別入力商品");
+}

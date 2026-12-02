@@ -3,6 +3,7 @@
  * 書く相手: 印つきのプレイヤー名のデッキ・印つきのメールアドレスの会員とプレイヤーだけ。物理名はこのファイルの SQL の中にだけ書く。
  */
 import { RUN_MARK } from "../lib/run_marker";
+import { query } from "../lib/db";
 import { writeTestData } from "./write_adapter";
 
 /** デッキのプレイヤー名を設定する（前後の空白・空は画面の入力で作れないため）。null で空にする */
@@ -36,4 +37,12 @@ export function プレイヤーのDCI番号を設定する(プレイヤーID: st
     対象の確かめ: "select p.id as プレイヤーID, p.email as メール from dtb_player p where p.id = $1::int",
     確かめのparams: [プレイヤーID], 印: RUN_MARK.toLowerCase(), 最大行数: 1,
   });
+}
+
+/** カードのカードタイプの名前（日本語。カード編集画面の選択肢の表示と同じ）。参照だけ */
+export function カードのカードタイプ(カードID: string): string[] {
+  return query(
+    `select t.name_jp as n from dtb_card_cardtype ct join mtb_cardtype t on t.id = ct.cardtype_id where ct.card_id = $1::int order by t.sort_no, t.id`,
+    [カードID],
+  ).map((r) => String(r.n));
 }

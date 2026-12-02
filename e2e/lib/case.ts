@@ -111,6 +111,17 @@ export function caseTest(testId: string, body: CaseBody): void {
     beginCase(c.テストID);
     try {
     await hideDebugToolbar(page.context());
+    // 画面からダウンロードしたファイル（CSV など）を、エビデンスに添えるため手元へ保存する（2026-11-26 依頼者「エビデンスは CSV 必要」）
+    {
+      let dlSeq = 0;
+      const keep = (p: Page) => p.on("download", (d) => {
+        const n = `${String(++dlSeq).padStart(2, "0")}_${d.suggestedFilename().replace(/[\\/:*?"<>|]/g, "_")}`;
+        const to = test.info().outputPath(`ダウンロード_${n}`);
+        d.saveAs(to).then(() => test.info().attach(`${EVIDENCE_PREFIX}ダウンロード:${n}`, { path: to, contentType: "application/octet-stream" })).catch(() => undefined);
+      });
+      keep(page);
+      page.context().on("page", keep);
+    }
     const notes = new Notes();
     let markedForEvidence: [string, string][] = [];
     const camera = new EvidenceCamera(page, test.info());

@@ -88,17 +88,30 @@ function defineCardGoodsSeed(seedId: string, s: CardGoodsSeed): void {
       }
       s.goods.forEach((g, i) => notes.set(g.idNote, productIds[i]));
 
-      // カードCSV: 既存のカードの値と未使用のカード詳細IDを、カード一覧のCSV出力から決める
-      const existing = await readExistingCardValues(page);
-      const promotion = s.cards.some((c) => c.promo) ? await readExistingPromotionNameEn(page) : "";
-      const detailIds = s.cards.map((_, i) => String(existing.nextUnusedDetailId + i));
-      const headers = await downloadCardCsvTemplate(page);
-      const csv = buildCardCsv(headers, s.cards.map((c, i) => ({
-        name_jp: c.nameJp, name_en: c.nameEn,
-        set: existing.set, rarity: existing.rarity, layout: existing.layout, image_en: existing.imageEn,
-        promotion_type: c.promo ? promotion : "Non Promotion", foil: c.foil, card_detail_id: detailIds[i],
-      })));
-      await uploadCardCsv(page, csv, `${seedId.toLowerCase()}-cards.csv`, `${seed.シードID} の${s.cards.length}行カードCSV登録`, issue);
+      // カードCSV: 既存のカードの値と未使用のカード詳細IDを、カード一覧のCSV出力から決める。
+      // 同じ形のシード（015〜018）が並べて流れると、同時に同じ「未使用の番号」を読んで取込が「マスターから取得できません」で止まる（2026-11-27 の 016〜018）。
+      // 取込が番号のことで止まったら、読み直して番号をずらし（試行ごとに別の幅）、最大4回までやり直す
+      const promotionNeeded = s.cards.some((c) => c.promo);
+      let detailIds: string[] = [];
+      for (let attempt = 0; ; attempt++) {
+        const existing = await readExistingCardValues(page);
+        const promotion = promotionNeeded ? await readExistingPromotionNameEn(page) : "";
+        const offset = attempt === 0 ? 0 : attempt * 7 + Math.floor(Math.random() * 50);
+        detailIds = s.cards.map((_, i) => String(existing.nextUnusedDetailId + offset + i));
+        const headers = await downloadCardCsvTemplate(page);
+        const csv = buildCardCsv(headers, s.cards.map((c, i) => ({
+          name_jp: c.nameJp, name_en: c.nameEn,
+          set: existing.set, rarity: existing.rarity, layout: existing.layout, image_en: existing.imageEn,
+          promotion_type: c.promo ? promotion : "Non Promotion", foil: c.foil, card_detail_id: detailIds[i],
+        })));
+        try {
+          await uploadCardCsv(page, csv, `${seedId.toLowerCase()}-cards.csv`, `${seed.シードID} の${s.cards.length}行カードCSV登録`, issue);
+          if (attempt > 0) issue(`カードCSVの取込がカード詳細IDのことで止まったため、番号を読み直してずらし、${attempt + 1} 回目で登録できた`);
+          break;
+        } catch (e) {
+          if (attempt >= 3 || !/マスターから取得できません|カード詳細ID/.test(String((e as Error)?.message ?? e))) throw e;
+        }
+      }
 
       for (let i = 0; i < s.goods.length; i++) {
         await assignCardOnProductEdit(page, {

@@ -7,12 +7,12 @@
  *     外す前に、そのタグの対象の商品を全件（公開状態の絞り込みなし）控え、戻す処理を lib/shared_restore.ts に登録する。
  *   - 戻し方: ケースの終わり（成否によらず）に、画面で、控えに無い商品（ケースが作った商品など）からタグを外し、控えにあって外れている商品へタグを付け直す。
  *     そのあと商品マスターでタグの対象を検索し直し、控えと同じ商品の集まりに戻ったことを確かめる。戻せなければケースを落とす。
- *   - 対象の商品が上限（60件）を超えるタグは、何も書き換えずに止める。
+ *   - 対象の商品が上限（60件）を超えるタグは、商品タグ更新CSV登録でまとめて外し、同じ仕組みでまとめて戻す（依頼者承認 2026-11-28。画面で1件ずつだと191件で30分以上）。
  *   - 戻すのはタグの付き外れだけ。ケースのために作った商品・会員・お気に入りは、他の試験データと同じく残る（商品・会員のコードに実行の印がある）。
  * 商品の画像は付けない（この環境のアプリは商品画像の追加欄にファイルを渡しても取り込まない）。どのケースも画像を確かめない。
  * ケースごとに専用のシード。共有の固定タグを書き換えるので、これらのケースは1本だけで流す（config/solo_cases.tsv に入れる）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
@@ -61,6 +61,12 @@ export type 定め = {
 export function 商品のシード(seedId: string, d: 定め): void {
   defineSeed(seedId, { needs: d.needs ?? [] }, async ({ browser, seed, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
+    // 商品は1件ごとに、商品登録編集を開いて規格を読み、在庫の申請・承認後の在庫の確かめをする（開発環境で1件あたり1分前後）。
+    // 商品の多いシード（030 の31件）は流す側の30分では足りず、31件目の在庫の申請のあとで切れた（2026-11-29）。商品が10件を超える分だけ、1件につき90秒足す
+    if (d.商品.length > 10) { try { test.info().setTimeout(test.info().timeout + (d.商品.length - 10) * 90_000 + (d.後 ? 900_000 : 0)); } catch { /* テストの外では変えない */ } }
+    // 共有のタグを空にするシードは、外す（CSV）・作る・ケースの終わりに戻す（CSV）で40分を超えることがある（016 は確かめのあと、戻しの途中で40分に切れた。2026-11-28）。
+    // 空にするタグ1つにつき15分足す
+    if (d.空にする?.length) { try { test.info().setTimeout(test.info().timeout + d.空にする.length * 900_000); } catch { /* テストの外では変えない */ } }
     const tagIds: Record<string, string> = d.空にする?.length ? await 共有タグの対象を空にする(browser, seedId, d.空にする, issue) : {};
     if (d.優先で先頭にする?.length) {
       await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); for (const n of d.優先で先頭にする!) tagIds[n] = await タグIDを読む(page, n); });

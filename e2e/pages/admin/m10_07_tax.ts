@@ -86,6 +86,21 @@ export class TaxPage {
       return { id: tr.id.replace("ex-tax_rule-", ""), 税率: spans[0] ?? "", 規則: spans[2] ?? "", 日時: spans[3] ?? "" };
     }));
   }
+  /** 商品別税率設定（個別税率設定）の入力欄・登録ボタンの数と、共通税率設定の各欄・登録ボタンが見えるか（IT-M10-07-044） */
+  async 税率の入力欄を読む(): Promise<{ 商品別の欄: number; 商品別の見出し: number; 共通: Record<"消費税率" | "課税規則" | "適用日時" | "登録", boolean> }> {
+    await expect(this.新規行, "税率設定画面").toBeVisible({ timeout: 30_000 });
+    // 商品別税率の欄: 商品・商品規格を選ぶ欄や、名前に product を含む税率の欄。見出し: 「商品別税率」「個別税率」の文字
+    const 商品別の欄 = await this.page.locator('form [name*="product" i], form [name*="tax_rule_product" i], form [id*="product_tax" i]').count();
+    const 商品別の見出し = await this.page.getByText(/商品別税率|個別税率/).count();
+    const 見える = async (l: Locator) => (await l.count()) > 0 && (await l.first().isVisible());
+    return {
+      商品別の欄, 商品別の見出し,
+      共通: {
+        消費税率: await 見える(this.新規行.locator(F("tax_rate"))), 課税規則: await 見える(this.新規行.locator(F("rounding_type"))),
+        適用日時: await 見える(this.新規行.locator(F("apply_date"))), 登録: await 見える(this.新規行.locator('button[type="submit"]')),
+      },
+    };
+  }
   async 日時でIDを探す(日時: string): Promise<string | null> {
     const 行 = (await this.一覧を読む()).filter((r) => 日時に直す(r.日時) === 日時);
     return 行.length ? 行[0].id : null;

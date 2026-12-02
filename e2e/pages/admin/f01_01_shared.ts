@@ -9,9 +9,14 @@
  *   そのあと、タグの対象が控えと同じ商品の集まりに戻ったことを確かめる。
  * 対象の商品が多すぎる（下の上限を超える）ときは、何も書き換えずに止める。
  */
-import { Browser, chromium, expect, Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
+import { Browser, chromium, expect, Page, test } from "@playwright/test";
 import { TagPage } from "./m03_13_tag";
-import { SETUP_ADMIN } from "../../config/env";
+import { SETUP_ADMIN, STATE_DIR } from "../../config/env";
+import { csvLine, decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { downloadedBytes } from "./m03_21_shelf_number";
+import { ProductTagCsvUploadPage } from "./m03_28_product_tag_csv_upload";
 import { rc, RUN_MARK } from "../../lib/run_marker";
 import { registerRestore } from "../../lib/shared_restore";
 import { adminUrl, withAdminSession } from "../../lib/session";
@@ -23,6 +28,7 @@ import { registerGoodsCsv } from "./m03_01_goods_register";
 import { allTagRows } from "./m03_28_seed_ops";
 import { classRowsFromProductEdit, openProductEditByCode, readLanguageIds } from "./m03_23_seed_products";
 import { ProductSearchPage } from "./product_search";
+import { openProductEditByCodeAnyStatus } from "./f03_06_products";
 
 export type Issue = (m: string) => void;
 
@@ -32,6 +38,12 @@ export type 固定タグ名 = typeof 固定タグ[keyof typeof 固定タグ];
 
 /** 1つのタグの対象として控える商品の上限（これを超えたら、書き換える前に止める） */
 const 対象の上限 = 60;
+
+/**
+ * true にすると、対象が上限以下のタグは画面で1件ずつ外す・戻す（従来）。false（2026-11-28 から）は、タグの数によらず商品タグ更新CSV登録でまとめて外す・戻す。
+ * 画面の保存は、保存し直した商品の値が変わって「戻したあとの値が元と違う」になり（IT-F01-01-035 の「セール」7件）、廃止の商品は保存ボタンが無く外せない。CSV はタグの並びしか触らない。
+ */
+const 画面で1件ずつ外す = false;
 
 /** 商品マスター(検索入力)の、既定でチェックされている絞り込み（公開状態・状態・高額商品）を外す */
 async function 既定の絞り込みを外す(search: ProductSearchPage): Promise<void> {
@@ -109,7 +121,14 @@ export async function タグの対象の商品(page: Page, タグID: string): Pr
     const again = (await page.getByText(/^検索結果：\d+件が該当しました$/).first().innerText()).trim();
     if (again !== head) throw new Error(`タグ ${タグID} の検索結果を表示件数500で開き直したら、件数の表示が「${head}」から「${again}」に変わった`);
   }
-  const ids = await page.locator('tr[id^="ex-product-"]').evaluateAll((trs) => trs.map((tr) => ({ id: (tr.querySelector("td:nth-child(2)")?.textContent ?? "").trim(), code: (tr.querySelector("td:nth-child(4)")?.textContent ?? "").trim() })));
+  const 読む = () => page.locator('tr[id^="ex-product-"]').evaluateAll((trs) => trs.map((tr) => ({ id: (tr.querySelector("td:nth-child(2)")?.textContent ?? "").trim(), code: (tr.querySelector("td:nth-child(4)")?.textContent ?? "").trim() })));
+  const ids = await 読む();
+  // 表示件数の最大は500。それを超える対象（例: タグ 2 の 506 件）は、ページ送りのアドレスで2ページ目以降も読む（依頼者 2026-11-19「取得するページ増やす」）
+  for (let n = 2; ids.length < total && n <= Math.ceil(total / 500); n++) {
+    await page.goto(adminUrl(`/product/page/${n}?page_count=500`), { timeout: 120_000 });
+    await page.waitForLoadState("load");
+    ids.push(...(await 読む()));
+  }
   if (ids.length !== total) throw new Error(`タグ ${タグID} の対象の商品が ${total} 件だが、検索結果の1ページには ${ids.length} 件しか出ない（全件を控えられない）`);
   return ids;
 }
@@ -194,6 +213,8 @@ export async function 共有タグの対象を空にする(browser: Browser, see
   const ids: Record<string, string> = {};
   /** 上限を超えたので外さないタグ（opts.上限を超えたら外さない のときだけ。IDは返すが、対象は書き換えない） */
   const 外さない: string[] = [];
+  /** 商品タグ更新CSV登録で、まとめて外す・戻すタグ（対象が上限を超えるタグ・商品の保存では戻せない商品があるタグ） */
+  const 一括: 固定タグ名[] = [];
   let 名称: 固定タグ名[] = [...名称in];
   /** 戻す対象（E2E が作った印つきの商品を除く）と、外す対象（印つきを含む） */
   const orig = new Map<string, string[]>();
@@ -212,25 +233,26 @@ export async function 共有タグの対象を空にする(browser: Browser, see
         issue(`共有のタグ「${n}」(ID ${id})の対象の商品（E2Eが作った印つきを除く）が ${共有.length} 件あり、上限 ${対象の上限} 件を超えるので、対象の商品は外さなかった（欄の先頭には、優先表示商品で作った商品を出す）`);
         continue;
       }
-      if (共有.length > 対象の上限) throw new Error(`${seedId}: 共有のタグ「${n}」の対象の商品（E2Eが作った印つきを除く）が ${共有.length} 件あり、上限 ${対象の上限} 件を超える（書き換えずに止めた）`);
       ids[n] = id;
       orig.set(n, 共有.map((h) => h.id));
       外す.set(n, holders.map((h) => h.id));
+      // 対象が上限を超える（1件ずつ画面で外す・戻すと時間がかかり過ぎる）ときは、商品タグ更新CSV登録でまとめて外す・戻す（依頼者承認 2026-11-28）
+      if (!画面で1件ずつ外す || 共有.length > 対象の上限) 一括.push(n);
     }
     名称 = 名称.filter((n) => !外さない.includes(n));
-    // 保存すると値が変わってしまい、画面では元に戻せない商品が1件でもあれば、何も書き換えずに止める
-    const 戻せない: string[] = [];
+    // 保存すると値が変わってしまい（割引率が未選択など）、商品の保存では元に戻せない商品が1件でもあるタグも、まとめて外す・戻す方に回す（CSVはタグの並びしか触らない）
     for (const n of 名称) {
+      if (一括.includes(n)) continue;
+      const 戻せない: string[] = [];
       for (const p of orig.get(n)!) {
-        if (控え.has(p)) continue;
-        const c = await 商品の編集内容(page, p);
-        控え.set(p, c);
-        const why = 戻せない理由(c);
+        if (!控え.has(p)) 控え.set(p, await 商品の編集内容(page, p));
+        const why = 戻せない理由(控え.get(p)!);
         if (why) 戻せない.push(`商品ID ${p}（${why}）`);
       }
+      if (戻せない.length) 一括.push(n);
     }
-    if (戻せない.length) throw new Error(`${seedId}: 共有の商品が画面で戻せない状態（書き換えずに止めた。未判定）: ${戻せない.join("、")}`);
   });
+  名称 = 名称.filter((n) => !一括.includes(n));
   let 最初 = true;
   for (const n of 名称) {
     const id = ids[n];
@@ -264,11 +286,130 @@ export async function 共有タグの対象を空にする(browser: Browser, see
       }),
     );
   }
+  // まとめて外す・戻すタグ（先に外し、戻すのは画面で1件ずつ外すタグの戻しより先にする＝あとから登録する）
+  if (一括.length) await 共有タグの対象を一括で空にする(browser, seedId, 一括, ids, orig, 外す, issue);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     for (const n of 名称) for (const p of 外す.get(n)!) await 商品のタグを設定する(page, p, ids[n], false, `${seedId}: 「${n}」の対象を空にする`, issue);
   });
   return ids;
+}
+
+/** 商品登録編集の画面で、商品に付いているタグのID（昇順）を読む */
+async function 商品のタグの並びを1件読む(page: Page, 商品ID: string): Promise<string[]> {
+  await page.goto(adminUrl(`/product/product/${商品ID}/edit`), { timeout: 120_000 });
+  await page.waitForLoadState("load");
+  await expect(page.locator("form#form1"), `商品ID ${商品ID} の商品登録編集`).toBeVisible();
+  const v = await page.locator('form#form1 input[name="admin_product[Tag][]"]').evaluateAll((ns) => ns.filter((n) => (n as HTMLInputElement).checked).map((n) => (n as HTMLInputElement).value));
+  return v.sort((a, b) => Number(a) - Number(b));
+}
+
+/** 複数の商品のタグの並びを、同じセッションの別の画面を並べて読む（商品ID → タグIDの並び） */
+export async function 商品のタグの並びを読む(page: Page, ids: string[], 並列 = 6): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const queue = [...ids];
+  const workers: Page[] = [];
+  try {
+    await Promise.all(Array.from({ length: Math.min(並列, queue.length) }, async () => {
+      const p = await page.context().newPage();
+      workers.push(p);
+      p.setDefaultTimeout(60_000);
+      for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+        let last: unknown;
+        for (let i = 0; i < 3; i++) {
+          try { out.set(id, await 商品のタグの並びを1件読む(p, id)); last = undefined; break; } catch (e) { last = e; }
+        }
+        if (last) throw last;
+      }
+    }));
+  } finally {
+    for (const p of workers) await p.close().catch(() => undefined);
+  }
+  return out;
+}
+
+/** 商品タグ更新CSV登録で、商品ごとのタグの並びを置き換える（空の並びはタグを全部外す） */
+export async function 商品タグをまとめて置き換える(page: Page, label: string, rows: [string, string[]][]): Promise<void> {
+  if (rows.length === 0) return;
+  const upload = new ProductTagCsvUploadPage(page);
+  await upload.open();
+  const header = parseCsv(decodeCsvBytes(await downloadedBytes(await upload.downloadTemplate())));
+  if (header.length !== 1) throw new Error(`${label}: 商品タグ更新CSVの雛形が見出し1行でない`);
+  const dir = path.join(STATE_DIR, "f01-01-tag");
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `bulk-${RUN_MARK}-${Date.now()}.csv`);
+  fs.writeFileSync(file, [header[0], ...rows.map(([id, tags]) => [id, tags.join(",")])].map((r) => csvLine(r)).join("\n") + "\n", "utf-8");
+  await upload.open();
+  await upload.choose(file);
+  const r = await upload.submit();
+  if (!r.sent) throw new Error(`${label}: 商品タグ更新CSVの取込が、ブラウザの入力チェックで止まった（${r.止めた項目.join(" / ")}）`);
+  const errors = (await page.locator(".alert-danger").allInnerTexts()).map((t) => t.trim()).filter((t) => t && !/デバッグ|開発/.test(t));
+  if (errors.length) throw new Error(`${label}: 商品タグ更新CSVの取込で誤り: ${errors.join(" / ")}`);
+}
+
+/**
+ * 対象が多いタグ（上限を超える）の対象の商品を、商品タグ更新CSV登録でまとめて外す。戻す処理は lib/shared_restore.ts に登録する。
+ *   - 外す前に、対象の商品（E2Eが作った印つきを除く全件）の元の対象とタグの並びを journal に控える（registerRestore）。
+ *   - 外すのは、控えた並びからそのタグを除いた並びへの置き換え。印つきの商品（前の回の残りなど）も外す。
+ *   - 戻すときは、対象の商品の今のタグの並びを読み直し、元の対象には付け、元の対象でない商品（ケースが作った商品など）からは外す（ほかのタグは今のまま）。
+ *     そのあと、タグごとの対象を検索し直して元と同じ集まりに戻ったことを確かめる。
+ * 戻すのに画面で1件ずつ保存すると、191件で30分以上かかる（商品の編集の保存は1件10秒前後）。CSV は読み取りを並べて数分で済む。
+ */
+async function 共有タグの対象を一括で空にする(browser: Browser, seedId: string, 名称s: 固定タグ名[], ids: Record<string, string>, orig: Map<string, string[]>, 外す: Map<string, string[]>, issue: Issue): Promise<void> {
+  // 外したあとに、商品の作成・索引への反映待ち（最大30分）・ケース・CSVでの戻しと確かめが続く。制限時間で切れると、ケースの終わりの戻しが動かず
+  // 共有のタグが外れたまま残る（2026-11-28 IT-F01-01-016: 外したのが開始から26分後で、2400秒で切れて戻しの記録が無い）。
+  // ここまでに使った時間によらず、外す時点の制限時間に60分を足す
+  try { test.info().setTimeout(test.info().timeout + 3_600_000); } catch { /* テストの外から呼ばれたときは変えない */ }
+  const 元の対象 = (n: string): string[] => orig.get(n)!;
+  const 元の対象の全体 = [...new Set(名称s.flatMap(元の対象))];
+  const 外す全体 = [...new Set(名称s.flatMap((n) => 外す.get(n)!))];
+  const tagIds = 名称s.map((n) => ids[n]);
+  const 元の並び = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return 商品のタグの並びを読む(page, 外す全体);
+  });
+  const 控え = Object.fromEntries(元の対象の全体.map((p) => [p, 元の並び.get(p)!]));
+  registerRestore(
+    `共有のタグ${名称s.map((n) => `「${n}」(ID ${ids[n]})`).join("・")}の対象の商品（CSVでまとめて戻す）`,
+    { 元の対象の商品ID: Object.fromEntries(名称s.map((n) => [n, 元の対象(n)])), 元のタグの並び: 控え },
+    async () => {
+      await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+        page.setDefaultTimeout(60_000);
+        const 今の対象 = new Map<string, Set<string>>();
+        for (const n of 名称s) 今の対象.set(n, new Set((await タグの対象の商品(page, ids[n])).map((h) => h.id)));
+        // 直す商品: 元の対象なのに外れている・元の対象でないのに付いている
+        const 直す = new Set<string>();
+        for (const n of 名称s) {
+          for (const p of 元の対象(n)) if (!今の対象.get(n)!.has(p)) 直す.add(p);
+          for (const p of 今の対象.get(n)!) if (!元の対象(n).includes(p)) 直す.add(p);
+        }
+        const 今の並び = await 商品のタグの並びを読む(page, [...直す]);
+        const rows: [string, string[]][] = [];
+        for (const p of 直す) {
+          const now = new Set(今の並び.get(p)!);
+          for (const n of 名称s) { if (元の対象(n).includes(p)) now.add(ids[n]); else now.delete(ids[n]); }
+          rows.push([p, [...now].sort((a, b) => Number(a) - Number(b))]);
+        }
+        await 商品タグをまとめて置き換える(page, `${seedId}: 戻す`, rows);
+      });
+    },
+    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      for (const n of 名称s) {
+        const now = (await タグの対象の商品(page, ids[n])).map((h) => h.id).sort();
+        if (JSON.stringify(now) !== JSON.stringify([...元の対象(n)].sort())) return false;
+      }
+      // 元の対象だった商品のうち、いくつか（先頭・中ほど・末尾）の、タグの並びが控えと同じか
+      const 見る = 元の対象の全体.filter((_, i) => i % Math.max(1, Math.floor(元の対象の全体.length / 6)) === 0).slice(0, 8);
+      const 今 = await 商品のタグの並びを読む(page, 見る);
+      return 見る.every((p) => JSON.stringify(今.get(p)) === JSON.stringify(控え[p]));
+    }),
+  );
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await 商品タグをまとめて置き換える(page, `${seedId}: 対象を空にする`, 外す全体.map((p): [string, string[]] => [p, 元の並び.get(p)!.filter((t) => !tagIds.includes(t))]));
+  });
+  issue(`共有のタグ${名称s.map((n) => `「${n}」`).join("・")}の対象の商品（${外す全体.length} 件）は、商品タグ更新CSV登録でまとめて外した（対象が多く、画面で1件ずつ外すと時間がかかり過ぎるため）。元の対象とタグの並びは控え、ケースの終わりに同じCSV登録で戻して確かめる`);
 }
 
 /**
@@ -361,7 +502,8 @@ export async function 試験商品を作る(browser: Browser, seedId: string, de
     });
     for (const d of defs) {
       const code = rc(d.コード);
-      const 商品ID = await openProductEditByCode(page, code);
+      // 非公開で作った商品は、商品マスターの既定の公開状態の絞り込みでは検索結果に出ないので、絞り込みを外して開く（2026-11-29 IT-F01-01-079）
+      const 商品ID = d.公開 === false ? await openProductEditByCodeAnyStatus(page, code) : await openProductEditByCode(page, code);
       const rows = await classRowsFromProductEdit(page, 商品ID);
       if (rows.length !== 1) throw new Error(`${seedId}: ${code} の取込直後の商品規格が ${rows.length} 件（1件のはず）`);
       if (d.カード) await 既存のカードを指定する(page, 商品ID, { Foil: d.カード === "Foil", 商品名: code }, `${seedId}: ${code}`, issue);
@@ -395,6 +537,14 @@ export async function 規格の状態を設定する(page: Page, 商品ID: strin
   const form = page.locator("form#form");
   await expect(form, `${what}: 商品規格登録編集`).toBeVisible();
   const sel = form.locator('select[name="admin_product_class[CardCondition]"]');
+  // 登録済みの規格の編集では、状態の欄は変えられない作り（Admin/Product/ProductClass/edit.twig: 規格IDがあれば disabled）。
+  // 選べない欄を選ぼうとして180秒の時間切れになっていた（2026-11-30 083）。いまの状態が求める状態なら、そのまま使う（違えば止める）
+  if (await sel.isDisabled()) {
+    const now = await sel.locator("option:checked").getAttribute("data-code");
+    if (now !== 記号) throw new Error(`${what}: 登録済みの規格の状態は画面で変えられない（いまの状態「${now ?? "未選択"}」、求める状態「${記号}」）`);
+    onIssue(`${what}: 登録済みの規格の状態の欄は画面で変えられない作り（選べない欄）。取込で作られた規格の状態がすでに「${記号}」なので、そのまま使った`);
+    return;
+  }
   const value = await sel.locator(`option[data-code="${記号}"]`).first().getAttribute("value");
   if (!value) throw new Error(`${what}: 状態の選択肢に記号「${記号}」のものが無い`);
   await sel.selectOption(value);

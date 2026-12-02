@@ -89,6 +89,43 @@ export function 配送の出荷日を設定(受注ID: string, 日時: string | n
   });
 }
 
+/** 受注のメールアドレス（出荷完了メールの宛先）を設定する（027・028。受注のメールアドレスは管理画面で書き換えると会員の値に戻るため、写した受注の行に入れる） */
+export function 受注のメールを設定(受注ID: string, メール: string): void {
+  writeTestData({
+    理由: "受注のメールアドレスをケース専用の宛先にする（出荷完了メールの受信を、この受注の分だけ見分けるため）",
+    sql: `update dtb_order set email = $2::text where id = $1::int`,
+    params: [受注ID, メール], ...受注の確かめ(受注ID), 最大行数: 1,
+  });
+}
+
+/** 都道府県「海外」の番号（アプリの都道府県マスタ。読むだけ） */
+export const 海外の都道府県ID = 48;
+
+/** 会員の都道府県を設定する（028 の「都道府県=海外」。会員の都道府県で出荷完了メールの日本語・英語が分かれる） */
+export function 会員の都道府県を設定(会員ID: string, 都道府県ID: number): void {
+  writeTestData({
+    理由: "会員の都道府県をシード表の値にする（出荷完了メールの日本語・英語の分かれ目）",
+    sql: `update dtb_customer set pref_id = $2::int where id = $1::int`,
+    params: [会員ID, 都道府県ID], ...会員の確かめ(会員ID), 最大行数: 1,
+  });
+}
+
+/** 会員の都道府県の番号と名前（読むだけ） */
+export function 会員の都道府県(会員ID: string): { ID: string; 名前: string } {
+  const r = query(`select p.id::text as i, p.name as n from dtb_customer c left join mtb_pref p on p.id = c.pref_id where c.id = $1::int`, [会員ID])[0];
+  return { ID: r?.i ?? "", 名前: r?.n ?? "" };
+}
+
+/** 出荷完了メールの定型文（日本語=25・英語=26）の件名（共有のマスタ。読むだけ） */
+export function 出荷完了メールの件名(言語: "日本語" | "英語"): string {
+  return String(query(`select mail_subject as s from dtb_mail_template where id = $1::int`, [言語 === "日本語" ? 25 : 26])[0]?.s ?? "");
+}
+
+/** 店舗ID 1 の代表アドレス（店舗基本情報の送信元メールアドレス。出荷完了メールの送信元・BCC。共有の設定。読むだけ） */
+export function 本店の代表アドレス(): string {
+  return String(query(`select email01 as e from dtb_base_info where id = 1`)[0]?.e ?? "");
+}
+
 // ---------------------------------------------------------------- 照会（参照だけ）
 
 const 日時の書式 = `'YYYY/MM/DD HH24:MI'`;

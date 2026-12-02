@@ -41,7 +41,7 @@ export type 索引の組 = {
 
 export type 組の結果 = { 商品: Map<string, 作った索引の商品>; 前: Record<string, string>; 注記: string[]; 誤り?: string };
 
-const 上限 = 180 * 60_000;
+const 上限 = 60 * 60_000;
 
 export class 索引のまとめ {
   private 作成: Promise<Map<string, 組の結果>> | null = null;

@@ -5,7 +5,7 @@ import { expect, CaseBody, caseTest } from "../../lib/case";
 import { カテゴリ, 名称のカテゴリ } from "../../db/category";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { CategoryPage } from "../../pages/admin/category";
-import { M0311_ADMIN } from "../../seeds/m03-11";
+import { M0311_ADMIN, M03_11_固定名, M03_11_遷移の名前 } from "../../seeds/m03-11";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const editUrl = (id: string) => adminUrl(`/product/category/${id}/edit`);
@@ -222,18 +222,20 @@ caseTest("IT-M03-11-017", async ({ page, notes, step, expected }) => {
   const category = await signIn(page);
   const b = notes.get("〔カテゴリID-M0311-017B〕");
   let saved: ReturnType<typeof 名称のカテゴリ> = [];
+  const 名 = M03_11_固定名.新規A1(), 英 = M03_11_固定名.新規A1英();
+  note(`カテゴリ名(日)「新規カテゴリA1」・カテゴリ名(英)「NewCategory-A1」は、実行ごとの印を付けた「${名}」「${英}」で入れた（共有の開発環境では前の実行や手動の試験の同じ名前のカテゴリを消さないため）`);
   await step(1, () => category.openChildrenOf(b));
   await step(2, () => category.fill({
-    nameJp: "新規カテゴリA1", nameEn: "NewCategory-A1", frontHide: false, branchHide: false,
+    nameJp: 名, nameEn: 英, frontHide: false, branchHide: false,
     htmlJa: "<p>新規JP</p>", htmlEn: "<p>New EN</p>", searchParameters: "rarity=R1&lang=en",
   }));
   await step(3, () => category.submitAndWait());
-  await step(4, async () => { saved = 名称のカテゴリ("新規カテゴリA1"); });
+  await step(4, async () => { saved = 名称のカテゴリ(名); });
   await expected(async () => {
-    expect(saved.length, "「新規カテゴリA1」のカテゴリは1件").toBe(1);
+    expect(saved.length, `「${名}」のカテゴリは1件`).toBe(1);
     const r = saved[0];
     expect.soft(r.親カテゴリID, "親カテゴリは ID 017B").toBe(b);
-    expect.soft(r.英名, "カテゴリ名(英)").toBe("NewCategory-A1");
+    expect.soft(r.英名, "カテゴリ名(英)").toBe(英);
     expect.soft(r.フロント非表示, "フロント非表示フラグ").toBe(false);
     expect.soft(r.支店非表示, "支店非表示フラグ").toBe(false);
     expect.soft(r.埋め込みHTML日, "埋め込みHTML(日)").toBe("<p>新規JP</p>");
@@ -311,8 +313,10 @@ caseTest("IT-M03-11-021", async ({ page, notes, step, expected }) => {
   const d = notes.get("〔カテゴリID-M0311-021D〕");
   const e = notes.get("〔カテゴリID-M0311-021E〕");
   let saved: ReturnType<typeof 名称のカテゴリ> = [];
+  const 名 = M03_11_固定名.階層6(), 英 = M03_11_固定名.階層6英();
+  note(`カテゴリ名(日)「階層6試験カテゴリ」・カテゴリ名(英)「Level6Category」は、実行ごとの印を付けた「${名}」「${英}」で入れた（共有の開発環境では前の実行や手動の試験の同じ名前のカテゴリを消さないため）`);
   await step(1, () => category.openChildrenOf(d));
-  await step(2, () => category.fill({ nameJp: "階層6試験カテゴリ", nameEn: "Level6Category" }));
+  await step(2, () => category.fill({ nameJp: 名, nameEn: 英 }));
   await step(3, async () => {
     // 開発者ツールでフォームの送信先を書き換えるのと同じ操作
     const before = await category.form.getAttribute("action") ?? "";
@@ -325,9 +329,9 @@ caseTest("IT-M03-11-021", async ({ page, notes, step, expected }) => {
     await page.waitForLoadState("load");
     note(`子カテゴリ作成ボタンを押したあとの応答: ${res?.status() ?? "不明"}（URL ${page.url()}）`);
   });
-  await step(5, async () => { saved = 名称のカテゴリ("階層6試験カテゴリ"); });
+  await step(5, async () => { saved = 名称のカテゴリ(名); });
   await expected(async () => {
-    expect(saved.map((r) => `${r.カテゴリID}(階層${r.階層})`), "「階層6試験カテゴリ」は登録されない").toEqual([]);
+    expect(saved.map((r) => `${r.カテゴリID}(階層${r.階層})`), `「${名}」は登録されない`).toEqual([]);
   });
 });
 
@@ -340,16 +344,18 @@ caseTest("IT-M03-11-022", async ({ page, notes, step, expected }) => {
   note(`保存前の表示順: ID 022A=${before.a}・ID 022B=${before.b}・ID 022C=${before.c}`);
   let added: ReturnType<typeof 名称のカテゴリ> = [];
   let after: { b?: string; c?: string } = {};
+  const 名 = M03_11_固定名.挿入順(), 英 = M03_11_固定名.挿入順英();
+  note(`カテゴリ名(日)「挿入順カテゴリ」・カテゴリ名(英)「InsertedCategory」は、実行ごとの印を付けた「${名}」「${英}」で入れた（共有の開発環境では前の実行や手動の試験の同じ名前のカテゴリを消さないため）`);
   await step(1, () => category.openChildrenOf(a));
-  await step(2, () => category.fill({ nameJp: "挿入順カテゴリ", nameEn: "InsertedCategory" }));
+  await step(2, () => category.fill({ nameJp: 名, nameEn: 英 }));
   await step(3, () => category.submitAndWait());
   await step(4, async () => {
-    added = 名称のカテゴリ("挿入順カテゴリ");
+    added = 名称のカテゴリ(名);
     after = { b: カテゴリ(b)?.表示順, c: カテゴリ(c)?.表示順 };
   });
   await expected(async () => {
     expect(before, "保存前の表示順はシードどおり 30・31・40").toEqual({ a: "30", b: "31", c: "40" });
-    expect(added.length, "「挿入順カテゴリ」は1件登録される").toBe(1);
+    expect(added.length, `「${名}」は1件登録される`).toBe(1);
     note(`保存後の表示順: 新規カテゴリ=${added[0]?.表示順}・ID 022B=${after.b}・ID 022C=${after.c}`);
     // 「親カテゴリIDに応じて設定」は、親がID 022A で、表示順が設定されていることとして確かめる（解釈）
     expect.soft(added[0]?.親カテゴリID, "新規カテゴリの親は ID 022A").toBe(a);
@@ -426,28 +432,32 @@ caseTest("IT-M03-11-024", sortCase("024", "並び替えカテゴリA", "並び�
 caseTest("IT-M03-11-033", async ({ page, notes, step, expected }) => {
   const category = await signIn(page);
   const b = notes.get("〔カテゴリID-M0311-033B〕");
+  const 名 = M03_11_遷移の名前.新規(), 英 = M03_11_遷移の名前.新規英();
+  note(`カテゴリ名(日)「新規遷移カテゴリ」・カテゴリ名(英)「NewTransitionCategory」は、実行ごとの印を付けた「${名}」「${英}」で入れた（前の実行や手動の試験の同じ名前のカテゴリと取り違えず、消さないため）`);
   await step(1, () => category.openChildrenOf(b));
   await step(2, () => category.fill({
-    nameJp: "新規遷移カテゴリ", nameEn: "NewTransitionCategory", htmlJa: "<p>新規遷移</p>", htmlEn: "<p>New transition</p>", searchParameters: "type=new",
+    nameJp: 名, nameEn: 英, htmlJa: "<p>新規遷移</p>", htmlEn: "<p>New transition</p>", searchParameters: "type=new",
   }));
   await step(3, () => category.submitAndWait());
   await expected(async () => {
     expect(page.url(), "カテゴリ一覧画面（ID 033B を親とする一覧）").toBe(listUrl(b));
     expect(await category.subTitle(), "画面名").toBe("カテゴリ一覧");
-    await expect(category.row("新規遷移カテゴリ"), "一覧に登録したカテゴリが並ぶ").toHaveCount(1);
+    await expect(category.row(名), "一覧に登録したカテゴリが並ぶ").toHaveCount(1);
   });
 });
 
 caseTest("IT-M03-11-034", async ({ page, notes, step, expected }) => {
   const category = await signIn(page);
   const a = notes.get("〔カテゴリID-M0311-034A〕");
+  const 名 = M03_11_遷移の名前.更新();
+  note(`カテゴリ名(日)「更新遷移カテゴリ」は、実行ごとの印を付けた「${名}」で入れた（前の実行や手動の試験の同じ名前のカテゴリと取り違えず、消さないため）`);
   await step(1, () => category.openEdit(notes.get("〔カテゴリID-M0311-034B〕")));
-  await step(2, () => category.fill({ nameJp: "更新遷移カテゴリ" }));
+  await step(2, () => category.fill({ nameJp: 名 }));
   await step(3, () => category.submitAndWait());
   await expected(async () => {
     expect(page.url(), "カテゴリ一覧画面（ID 034A を親とする一覧）").toBe(listUrl(a));
     expect(await category.subTitle(), "画面名").toBe("カテゴリ一覧");
-    await expect(category.row("更新遷移カテゴリ"), "一覧に更新したカテゴリが並ぶ").toHaveCount(1);
+    await expect(category.row(名), "一覧に更新したカテゴリが並ぶ").toHaveCount(1);
   });
 });
 

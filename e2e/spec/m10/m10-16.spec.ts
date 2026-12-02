@@ -5,8 +5,9 @@
  * シード（S-M10-16-BASE・L-BASE）が、書き換える前に画面の全項目を控え、ケースの前提に要る項目だけを書き換え、
  * ケースの終わりに基盤が画面で控えた値へ戻して確かめる（seeds/m10-16.ts・seeds/add-system-restore.ts）。ケースの手順で書き換えた値も同じく戻る。
  *
- * 実装しない: 001（S-M10-16-LEGACY が DB で設定行を登録する）・005（S-M10-16-DEFAULT-MISSING が DB で設定行を消す）・
- * 013（S-M10-16-MISSING-KEY が DB で設定行を消す）・046（S-M10-16-L-DATA-046 が DB のフィクスチャで商品・受注を作る）。
+ * 001 は 2026-11-30 に実装（S-M10-16-LEGACY が無い行だけを印つきで足し、終わりに消す）。
+ * 005・013 も 2026-11-30 に実装（設定の行の名前を退避して「行が無い」状態を作り、終わりに戻す）。
+ * 046 は 2026-12-01 に実装（S-M10-16-L-DATA-046 が印つきの商品・会員の注文を画面で作り、受注日だけを DB で過去にする）。
  *
  * 手順の注記（アプリの作りに合わせた読み替え）:
  * - 手順の「データ管理」は、この画面のメニューに無い。追加システム設定は大項目「設定」の下の「基本設定」にある。
@@ -19,10 +20,12 @@ import { Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { adminUrl, hideDebugToolbar, loginAdmin } from "../../lib/session";
-import { 全部の設定の行, 設定の行, 設定の行の数, 設定の行を読む, 本店の基本情報 } from "../../db/m10_16";
+import { 全部の設定の行, 設定の行, 設定の行の数, 設定の行を読む, 本店の基本情報, 外した項目の行の名前 } from "../../db/m10_16";
 import { AddSystemPage, 登録の結果, 識別ID12から18, 追加システム設定の項目 } from "../../pages/admin/m10_16_add_system";
 import { 管理画面からログアウトする } from "../../pages/admin/m11_02_member";
-import { M1016_ADMIN_A, M1016_BASE, M1016_L_ADMIN, M1016_L_MEMBER_045, M1016_SHOP, M1016管理者 } from "../../seeds/m10-16";
+import { M1016_ADMIN_A, M1016_BASE, M1016_L_ADMIN, M1016_L_MEMBER_045, M1016_SHOP, M1016管理者, M1016_046の商品 } from "../../seeds/m10-16";
+import { FrontRecommend } from "../../pages/front/f03_05_recommend";
+import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 監査の注記 = "「更新した管理者の識別子」「更新日時」の正本の開始値（M1016-SEED・2026-08-01 10:00:00）は DB での準備で作れない。変わらないことは、ケースの操作の前に DB で読んだ値と同じことで確かめた";
@@ -71,6 +74,28 @@ const 監査情報 = (r: 設定の行 | null | undefined) => (r ? { 更新者ID:
 
 // ---- 002 画面の位置づけ ----
 
+caseTest("IT-M10-16-001", async ({ page, step, expected, capture }) => {
+  await loginAdmin(page, M1016_ADMIN_A);
+  const p = new AddSystemPage(page);
+  const 結果: { 項目: string; 欄: number; 見出し: number }[] = [];
+  await step(1, async () => { await p.開く(); });
+  await step(2, async () => {
+    const form = page.locator("form#point_form");
+    const 本文 = (await form.innerText()).replace(/\s+/g, "");
+    for (const [項目, k] of Object.entries(外した項目の行の名前)) {
+      結果.push({ 項目, 欄: await form.locator(`[name="add_system[${k}]"]`).count(), 見出し: 本文.includes(項目.replace(/\s+/g, "")) ? 1 : 0 });
+    }
+    await capture("追加システム設定画面の入力項目");
+    note("入力欄は、刷新前の設定の行の名前（add_system[行の名前]）の欄と、項目名の見出しの文字の両方が画面に無いことで確かめた");
+  });
+  await expected(async () => {
+    for (const r of 結果) {
+      expect.soft(r.欄, `「${r.項目}」の入力欄の数`).toBe(0);
+      expect.soft(r.見出し, `「${r.項目}」の項目名の表示`).toBe(0);
+    }
+  });
+});
+
 caseTest("IT-M10-16-002", async ({ page, step, expected }) => {
   note("サイドメニューに「データ管理」は無い。追加システム設定がある大項目「設定」（その下の「基本情報設定」）を開いて「追加システム設定」を押した。メニューの位置の違い: 正本は「データ管理」の下、アプリは 設定＞基本情報設定 の下");
   await loginAdmin(page, M1016_ADMIN_A);
@@ -92,6 +117,38 @@ caseTest("IT-M10-16-004", async ({ page, step, expected }) => {
   await step(2, async () => { for (const k of Object.keys(M1016_BASE)) 表示[k] = await p.値(k); });
   await expected(async () => {
     for (const [k, v] of Object.entries(M1016_BASE)) expect.soft(表示[k] ?? "（入力欄が無い）", `${k}の表示値`).toBe(v);
+  });
+});
+
+// ---- 005 設定の行が無い項目の表示値（既定値） ----
+
+const 既定値005: Record<string, string> = {
+  入荷通知最大数: "5", 買取専用メールアドレス: "testbuying@hareruyamtg.com", "レコメンドの検索期間（日数）": "7", 買取査定申込み完了画面の自動遷移秒数: "15",
+  "管理画面自動ログアウト時間（分）": "10", ピッキングリスト分割しきい値価格: "980", スマレジ通信エラー送信メールアドレス: "smaregierror@hareruyamtg.com", "タイトルを変更する商品ID( , 区切り)": "",
+};
+caseTest("IT-M10-16-005", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1016_ADMIN_A);
+  const p = new AddSystemPage(page);
+  await step(1, async () => { await p.開く(); });
+  const 表示: Record<string, string | null> = {};
+  await step(2, async () => { for (const k of Object.keys(既定値005)) 表示[k] = await p.値(k); });
+  await expected(async () => {
+    for (const [k, v] of Object.entries(既定値005)) expect.soft(表示[k] ?? "（入力欄が無い）", `${k}の表示値（設定の行が無いときの既定値）`).toBe(v);
+  });
+});
+
+// ---- 013 設定の行が無い項目の保存 ----
+
+caseTest("IT-M10-16-013", async ({ page, step, expected }) => {
+  const p = await 開く(page, step, "013");
+  let 前 = -1, 後 = -1;
+  await step(2, async () => { 前 = 設定の行の数(); await p.入れる("入荷通知最大数", "6"); note(`変更前の入荷通知最大数の表示値: ${await p.値("入荷通知最大数")}（既定値5のはず）`); });
+  await step(3, async () => { await 登録(p); });
+  let 行: 設定の行 | null = null;
+  await step(4, async () => { 行 = 設定の行を読む(["入荷通知最大数"])["入荷通知最大数"]; 後 = 設定の行の数(); });
+  await expected(async () => {
+    expect.soft(行 === null ? "（設定の行が無い）" : `設定の行がある（値 ${(行 as 設定の行).値}）`, "入荷通知最大数の設定の行").toBe("（設定の行が無い）");
+    expect.soft(後 - 前, "設定の行の総数の増え").toBe(0);
   });
 });
 
@@ -488,6 +545,56 @@ caseTest("IT-M10-16-045", async ({ page, browser, step, expected }) => {
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "再読み込み後の画面（管理画面のログイン画面）").toMatch(/\/login$/);
     await expect.soft(page.locator('tr[id^="ex-member-"]'), "メンバー管理一覧の行（表示されない）").toHaveCount(0);
+  });
+});
+
+caseTest("IT-M10-16-046", async ({ page, browser, step, expected }) => {
+  const p = new AddSystemPage(page);
+  const 商品 = (k: "BASE-LINK-003" | "REC-NEAR-003" | "REC-FAR-003"): string => {
+    const v = M1016_046の商品.get(k);
+    if (!v) throw new Error(`${k} の商品をシード（S-M10-16-L-DATA-046）が作っていない`);
+    return v;
+  };
+  const 記録: string[] = [];
+  let 枠の商品: string[] = [];
+  await step(1, async () => { await loginAdmin(page, M1016_L_ADMIN); });
+  await step(2, async () => {
+    note("サイドメニューに「データ管理」は無い。大項目「設定」の下の「基本設定」の「追加システム設定」を開いた");
+    await p.大項目を開く();
+    await p.追加システム設定を押す();
+  });
+  await step(3, async () => {
+    expect(await p.値("レコメンドの検索期間（日数）"), "レコメンドの検索期間（日数）の表示値").toBe("30");
+    await p.入れる("レコメンドの検索期間（日数）", "7");
+    await 登録(p);
+  });
+  await step(4, async () => { await expect(p.完了メッセージ, "完了メッセージ「保存しました」").toBeVisible(); });
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(context);
+    const front = await context.newPage();
+    front.setDefaultTimeout(60_000);
+    const r = new FrontRecommend(front);
+    await step(5, async () => { const st = await r.商品詳細を開く("/ja", 商品("BASE-LINK-003")); note(`本店・日本語・未ログインで商品ID ${商品("BASE-LINK-003")}（BASE-LINK-003 の読み替え）の商品詳細を開いた（応答 ${st}）`); });
+    await step(6, async () => {
+      await r.枠までスクロールする();
+      await r.描画を待つ();
+      枠の商品 = (await r.表示された商品()).map((x) => x.商品ID).filter(Boolean);
+      const 先頭 = await r.先頭に見える商品ID();
+      if (先頭) 記録.push(先頭);
+      for (let i = 0; i < 12 && (await r.前送りを押す().catch(() => false)); i++) {
+        const id = await r.先頭に見える商品ID();
+        if (id && !記録.includes(id)) 記録.push(id);
+      }
+      note(`おすすめ商品枠で先頭から記録した商品ID: ${記録.join("、") || "（無し）"}（枠の中の商品: ${枠の商品.join("、") || "（無し）"}）。REC-NEAR-003＝${商品("REC-NEAR-003")}・REC-FAR-003＝${商品("REC-FAR-003")}`);
+      await 別のブラウザの画面を撮る(front, scene.stepLabel(6, "別のブラウザ（未ログイン）のおすすめ商品枠"));
+    });
+  } finally { await context.close(); }
+  note("商品・注文はシードが画面で作った印つきのもので、受注日だけを DB で3日前・10日前にした（seeds/m10-16.ts の S-M10-16-L-DATA-046）");
+  await expected(async () => {
+    const 見えた = [...new Set([...記録, ...枠の商品])];
+    expect.soft(見えた, `過去7日間の注文で同時購入された REC-NEAR-003（商品ID ${商品("REC-NEAR-003")}）がおすすめ商品に表示される`).toContain(商品("REC-NEAR-003"));
+    expect.soft(見えた, `10日前の注文でのみ同時購入された REC-FAR-003（商品ID ${商品("REC-FAR-003")}）は表示されない`).not.toContain(商品("REC-FAR-003"));
   });
 });
 

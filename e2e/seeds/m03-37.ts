@@ -236,12 +236,20 @@ const P = (n: string) => `〔商品ID-M0337-${n}〕`;
 const item = (n: string, tag: "POR" | "PRE"): 商品 => ({ label: P(n), code: `M0337-${n}`, tag });
 
 /** 名称 UNKNOWN の略称タグの行が無いことを確かめ、あれば削除ボタンで削除する（004・026 の投入方法） */
-async function removeUnknownTag(page: Page): Promise<void> {
+/**
+ * 026 の未登録の略称タグの名称。正本は「名称UNKNOWNの行があれば削除する」が、共有の開発環境ではほかの方の略称タグかもしれないので消さない
+ * （依頼者方針 2026-11-30）。UNKNOWN の行があれば、実行の印を付けた名称（未登録）を CSV に書く（読み替え）。
+ */
+let 未登録の略称タグ名 = "UNKNOWN";
+async function chooseUnknownTag(page: Page, seedId: string): Promise<void> {
   const tag = new ShortTagPage(page);
   await tag.showFirstPageWith("12000");
-  await tag.deleteAllNamed("UNKNOWN");
-  await tag.showFirstPageWith("12000");
-  await expect(tag.rowsByName("UNKNOWN"), "略称タグ一覧に名称UNKNOWNの行が無い").toHaveCount(0);
+  未登録の略称タグ名 = "UNKNOWN";
+  if ((await tag.rowsByName("UNKNOWN").count()) > 0) {
+    未登録の略称タグ名 = rc("UNKNOWN");
+    reportSeedIssue(seedId, `シード作成時の問題（読み替え）: 略称タグ一覧に名称UNKNOWNの行がある（共有の開発環境では消さない）。m0337_unknown_tag-026.csv には未登録の名称として、実行の印を付けた「${未登録の略称タグ名}」を書いた`);
+  }
+  await expect(tag.rowsByName(未登録の略称タグ名), `略称タグ一覧に名称「${未登録の略称タグ名}」の行が無い`).toHaveCount(0);
 }
 
 /**
@@ -294,8 +302,8 @@ defineDataSeed("S-M03-37-DATA-020", {
 });
 defineDataSeed("S-M03-37-DATA-026", {
   items: [item("026", "POR")], words: ["m0337_unknown_tag-026.csvのデータ", "名称UNKNOWNの行が無いことを確かめ"],
-  before: async (page) => { await removeUnknownTag(page); },
-  files: (id) => [["m0337_unknown_tag-026.csv", utf8([見出し, `${id(P("026"))},UNKNOWN`])]],
+  before: async (page, seedId) => { await chooseUnknownTag(page, seedId); },
+  files: (id) => [["m0337_unknown_tag-026.csv", utf8([見出し, `${id(P("026"))},${未登録の略称タグ名}`])]],
 });
 const errorOnThird = (n: string) => (id: (l: string) => string): [string, Buffer][] =>
   [[`m0337_error_on_third_line-${n}.csv`, utf8([見出し, `${id(P(`${n}A`))},PRE`, `${id(P(`${n}B`))},`])]];

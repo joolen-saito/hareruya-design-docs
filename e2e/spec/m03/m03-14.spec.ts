@@ -8,7 +8,10 @@ import { Account, loginAdmin } from "../../lib/session";
 import { tamperToken } from "../../pages/admin/devtools";
 import { openProductEdit, shortTagOptions } from "../../pages/admin/product_edit";
 import { ShortTagInput, ShortTagPage, SubmitResult, shortTagDeletePath, shortTagEditUrl, shortTagNewUrl } from "../../pages/admin/short_tag";
-import { M0314_ADMIN, M0314L_ADMIN } from "../../seeds/m03-14";
+import { M03_14_名称, M0314_ADMIN, M0314L_ADMIN } from "../../seeds/m03-14";
+
+/** 正本の固定名を、シードが実行の印を付けた名称に読み替えたことを注記に残す */
+const 読み替えた = (正本: string, 実際: string) => note(`名称「${正本}」は、実行の印を付けた「${実際}」で入れた（共有の開発環境では前の実行・ほかの方の同じ名称の略称タグを消さないため。略称タグの名称は重複できない）`);
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -174,38 +177,44 @@ caseTest("IT-M03-14-009", async ({ page, step, expected }) => {
 caseTest("IT-M03-14-010", async ({ page, step, expected }) => {
   const tag = await signIn(page);
   let saved: ReturnType<typeof 名称の略称タグ> = [];
+  const 名 = M03_14_名称.新規略称A();
+  読み替えた("新規略称A", 名);
   await step(1, async () => { await tag.openNew(); });
-  await step(2, async () => { await tag.fill(values("新規略称A", "40", true)); });
+  await step(2, async () => { await tag.fill(values(名, "40", true)); });
   await step(3, async () => { noteSubmit(await tag.pressRegister()); });
-  await step(4, async () => { saved = 名称の略称タグ("新規略称A"); });
+  await step(4, async () => { saved = 名称の略称タグ(名); });
   await expected(async () => {
-    expect(saved.map((t) => ({ 名称: t.名称, 並び順: t.並び順, アルファベット順: t.アルファベット順 })), "名称「新規略称A」の略称タグ")
-      .toEqual([{ 名称: "新規略称A", 並び順: "40", アルファベット順: true }]);
+    expect(saved.map((t) => ({ 名称: t.名称, 並び順: t.並び順, アルファベット順: t.アルファベット順 })), `名称「${名}」の略称タグ`)
+      .toEqual([{ 名称: 名, 並び順: "40", アルファベット順: true }]);
   });
 });
 
 caseTest("IT-M03-14-011", async ({ page, step, expected }) => {
   const tag = await signIn(page);
+  const 名 = M03_14_名称.遷移確認略称();
+  読み替えた("遷移確認略称", 名);
   await step(1, async () => { await tag.openNew(); });
-  await step(2, async () => { await tag.fill(values("遷移確認略称", "41", true)); });
+  await step(2, async () => { await tag.fill(values(名, "41", true)); });
   await step(3, async () => { noteSubmit(await tag.pressRegister()); await tag.ready(); });
   await expected(async () => {
     expect(path(page), "移った画面（保存した略称タグの編集欄）").toMatch(/\/product\/storage\/\d+$/);
     await expect(tag.入力欄の見出し, "入力欄の見出し（編集欄）").toHaveText(/^\s*編集\s*$/);
-    expect(await tag.inputValues(), "入力欄に読み込まれた値").toEqual(values("遷移確認略称", "41", true));
+    expect(await tag.inputValues(), "入力欄に読み込まれた値").toEqual(values(名, "41", true));
   });
 });
 
 caseTest("IT-M03-14-012", async ({ page, step, expected }) => {
   const tag = await signIn(page);
   let saved: ReturnType<typeof 名称の略称タグ> = [];
+  const 名 = M03_14_名称.任意項目空略称();
+  読み替えた("任意項目空略称", 名);
   await step(1, async () => { await tag.openNew(); });
-  await step(2, async () => { await tag.fill(values("任意項目空略称", "42", false)); });
+  await step(2, async () => { await tag.fill(values(名, "42", false)); });
   await step(3, async () => { noteSubmit(await tag.pressRegister()); });
-  await step(4, async () => { saved = 名称の略称タグ("任意項目空略称"); });
+  await step(4, async () => { saved = 名称の略称タグ(名); });
   await expected(async () => {
-    expect(saved.map((t) => ({ 名称: t.名称, 並び順: t.並び順, アルファベット順: t.アルファベット順 })), "名称「任意項目空略称」の略称タグ")
-      .toEqual([{ 名称: "任意項目空略称", 並び順: "42", アルファベット順: false }]);
+    expect(saved.map((t) => ({ 名称: t.名称, 並び順: t.並び順, アルファベット順: t.アルファベット順 })), `名称「${名}」の略称タグ`)
+      .toEqual([{ 名称: 名, 並び順: "42", アルファベット順: false }]);
   });
 });
 
@@ -225,10 +234,12 @@ async function editAndCheck(
 }
 
 caseTest("IT-M03-14-013", async (ctx) => {
-  const saved = await editAndCheck(ctx, "〔略称タグID-M0314-013〕", values("編集後略称", "25", true));
+  const 名 = M03_14_名称.編集後略称();
+  読み替えた("編集後略称", 名);
+  const saved = await editAndCheck(ctx, "〔略称タグID-M0314-013〕", values(名, "25", true));
   await ctx.expected(async () => {
     expect(saved && { 名称: saved.名称, 並び順: saved.並び順, アルファベット順: saved.アルファベット順 }, "ID 013 の略称タグ")
-      .toEqual({ 名称: "編集後略称", 並び順: "25", アルファベット順: true });
+      .toEqual({ 名称: 名, 並び順: "25", アルファベット順: true });
   });
 });
 
@@ -271,17 +282,21 @@ caseTest("IT-M03-14-017", async ({ page, notes, step, expected }) => {
   const tag = await signIn(page);
   const id = notes.get("〔略称タグID-M0314-017〕");
   let ids: string[] = [];
+  const 名 = M03_14_名称.重複先略称("017");
+  読み替えた("重複先略称", 名);
   await step(1, async () => { await tag.openNew(); });
-  await step(2, async () => { await tag.fill({ 名称: "重複先略称", 並び順: "40" }); });
+  await step(2, async () => { await tag.fill({ 名称: 名, 並び順: "40" }); });
   await step(3, async () => { noteSubmit(await tag.pressRegister()); await noteMessages(page, "登録ボタンを押したあと"); });
-  await step(4, async () => { ids = 名称の略称タグ("重複先略称").map((t) => t.略称タグID); });
+  await step(4, async () => { ids = 名称の略称タグ(名).map((t) => t.略称タグID); });
   await expected(async () => {
-    expect(ids, "名称「重複先略称」の略称タグ").toEqual([id]);
+    expect(ids, `名称「${名}」の略称タグ`).toEqual([id]);
   });
 });
 
 caseTest("IT-M03-14-018", async (ctx) => {
-  const saved = await editAndCheck(ctx, "〔略称タグID-M0314-018A〕", { 名称: "重複先略称" });
+  const 名 = M03_14_名称.重複先略称("018");
+  読み替えた("重複先略称", 名);
+  const saved = await editAndCheck(ctx, "〔略称タグID-M0314-018A〕", { 名称: 名 });
   await ctx.expected(async () => {
     expect(saved?.名称, "ID 018A の名称（更新されない）").toBe("編集前略称-018");
   });
@@ -289,8 +304,10 @@ caseTest("IT-M03-14-018", async (ctx) => {
 
 caseTest("IT-M03-14-019", async ({ page, notes, step, expected }) => {
   const tag = await signIn(page);
+  const 名 = M03_14_名称.重複先略称("019");
+  読み替えた("重複先略称", 名);
   await step(1, async () => { await tag.openNew(); await tag.pressEdit(notes.get("〔略称タグID-M0314-019A〕")); });
-  await step(2, async () => { await tag.fill({ 名称: "重複先略称" }); });
+  await step(2, async () => { await tag.fill({ 名称: 名 }); });
   await step(3, async () => { noteSubmit(await tag.pressRegister()); await noteMessages(page, "登録ボタンを押したあと"); });
   await expected(async () => {
     expect(path(page), "戻った画面（新規入力欄）").toBe(newPath);
@@ -350,8 +367,10 @@ async function tamperedUpdate(ctx: CaseCtx, idLabel: string): Promise<SubmitResu
   const { page, notes, step } = ctx;
   const tag = await signIn(page);
   let r!: SubmitResult;
+  const 名 = M03_14_名称.トークン改ざん更新();
+  読み替えた("トークン改ざん更新", 名);
   await step(1, async () => { await tag.openNew(); await tag.pressEdit(notes.get(idLabel)); });
-  await step(2, async () => { await tag.fill({ 名称: "トークン改ざん更新" }); });
+  await step(2, async () => { await tag.fill({ 名称: 名 }); });
   await step(3, async () => { await tamperToken(tag.form, "invalid-token"); });
   await step(4, async () => { r = await tag.pressRegister(); noteSubmit(r); await noteMessages(page, "登録ボタンを押したあと"); });
   return r;

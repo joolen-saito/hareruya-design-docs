@@ -76,11 +76,12 @@ for (const [n, c] of Object.entries(キャンセルの組合せ)) {
       await p.ポイント設定("0", "0");
       await p.受注情報を登録する(onDialog(seedId));
     });
-    // 会員のポイント履歴追加: 注文番号なしで +1000、注文番号つきで +50（二件の組は続けて -50）
+    // 会員のポイント履歴追加: 注文番号なしで +1000（一件の組は +950。シード表のとおり、注文番号つきの +50 と合わせて保持1000にする）、
+    // 注文番号つきで +50（二件の組は続けて -50）
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
       const cid = await 会員IDを一覧から読む(page, m.メール);
-      await ポイントを付与する(page, cid, 1000);
+      await ポイントを付与する(page, cid, c.二件 ? 1000 : 950);
       await ポイントを付与する(page, cid, 50, no);
       if (c.二件) await ポイントを付与する(page, cid, -50, no);
     });
@@ -201,7 +202,9 @@ defineSeed("S-M05-11-NULL-READ", { needs: ["S-M05-11-ADM-A"] }, async ({ browser
   const seedId = seed.シードID;
   const m = NULLの会員();
   const no = await 商品を作って会員が注文する(browser, seedId, { 商品コード: rc("M0511-NULL-ITM"), 商品名: rc("付帯情報なし商品") }, m);
-  受注のポイント付帯情報を書き足す(seedId, no, m.メール, { 発生: null, 使用: null, 付与率: null });
+  // 発生ポイント・使用ポイントの列は空を許さない（アプリの定義も既定値0の必須。開発環境の DB も NOT NULL）。未設定にできないので0にする（期待結果も「0」と表示）。ポイント付与率は空にする
+  受注のポイント付帯情報を書き足す(seedId, no, m.メール, { 発生: 0, 使用: 0, 付与率: null });
+  reportSeedIssue(seedId, "発生ポイント・使用ポイントは空を許さない列（アプリの定義は既定値0の必須）なので、未設定の代わりに0にした。ポイント付与率は空にした");
   notes.set("〔受注番号-M0511-共有NULL〕", no);
 });
 

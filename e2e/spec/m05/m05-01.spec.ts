@@ -14,7 +14,7 @@ import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { 条件に値を含む検索パターン, 値を含むか, 店舗の選択を含むか, 受注一覧の検索パターン } from "../../db/m05_01_search_pattern";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
-import { M0501_ADMIN, カスタム設定のID, カスタム設定の名前, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
+import { M0501_ADMIN, listPatternName, カスタム設定のID, カスタム設定の名前, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
 import { 受注の状態 } from "../../db/m05_01_orders";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { readOrderEditIds } from "../../pages/admin/m04_19_order_shortage";
@@ -25,6 +25,13 @@ import { カスタムCSV設定を消す } from "../../pages/admin/m05_01_custom_
 import "../../seeds/m05-01-x"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+// 受注2件のシードを作るケースは、複数人が使う環境では10分の制限に届く（2026-11-27 139 が597秒で合格・11-28 600秒で時間切れ）。
+// シードの前に制限を30分にする（beforeEach はケースの事前準備より先に動く。2026-11-29）
+const 長くかかるケース = ["IT-M05-01-133", "IT-M05-01-139"];
+test.beforeEach(async ({}, testInfo) => {
+  if (長くかかるケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});
 
 /** 事前準備①: M05-01試験管理者で、新しいブラウザのセッションにログインする */
 async function signIn(page: Page): Promise<OrderSearchPage> {
@@ -147,19 +154,33 @@ async function listCase(page: Page, step: (n: number, b: () => Promise<void>) =>
   void stock; void no;
   return { names: () => names };
 }
+/**
+ * 共有の開発環境では、ほかの方の検索パターン（全員で共有）を消さない（依頼者方針 2026-11-30）。一覧に並ぶリンクのうち、
+ * この実行の印を付けた3件を取り出して並びを確かめ、3件が隣り合って並ぶ（間にほかのリンクが入らない）ことも確かめる。
+ */
+function 印つきの並び(names: string[], no: string): { 並び: string[]; 隣り合う: boolean } {
+  const mine = ["A", "B", "C"].map((k) => listPatternName(no, k));
+  const idx = names.map((n, i) => (mine.includes(n) ? i : -1)).filter((i) => i >= 0);
+  note(`一覧に並ぶ検索パターンのリンク ${names.length} 件のうち、この実行の印を付けた3件を取り出して確かめた（ほかの方の検索パターンは消さない。正本の「3件だけ」は確かめない）`);
+  return { 並び: idx.map((i) => names[i]), 隣り合う: idx.length > 0 && idx[idx.length - 1] - idx[0] === idx.length - 1 };
+}
 caseTest("IT-M05-01-058", async ({ page, step, expected }) => {
   const r = await listCase(page, step, "058", true);
   await expected(async () => {
-    const want = ["A", "B", "C"].map((k) => rc(`M0501-058-PAT-${k}`));
-    expect.soft(r.names(), "受注一覧用の検索パターンのリンク（名前の昇順の3件）").toEqual(want);
-    expect.soft(r.names(), "在庫一覧用の検索パターンは並ばない").not.toContain(rc("M0501-058-PAT-STOCK"));
+    const want = ["A", "B", "C"].map((k) => listPatternName("058", k));
+    const got = 印つきの並び(r.names(), "058");
+    expect.soft(got.並び, "受注一覧用の検索パターンのリンク（印つきの3件が名前の昇順）").toEqual(want);
+    expect.soft(got.隣り合う, "印つきの3件が隣り合って並ぶ").toBe(true);
+    expect.soft(r.names(), "在庫一覧用の検索パターンは並ばない").not.toContain(listPatternName("058", "STOCK"));
   });
 });
 caseTest("IT-M05-01-134", async ({ page, step, expected }) => {
   const r = await listCase(page, step, "134", false);
   await expected(async () => {
-    const want = ["A", "B", "C"].map((k) => rc(`M0501-134-PAT-${k}`));
-    expect(r.names(), "検索パターンのリンクの並び（名前の昇順）").toEqual(want);
+    const want = ["A", "B", "C"].map((k) => listPatternName("134", k));
+    const got = 印つきの並び(r.names(), "134");
+    expect.soft(got.隣り合う, "印つきの3件が隣り合って並ぶ").toBe(true);
+    expect(got.並び, "検索パターンのリンクの並び（印つきの3件が名前の昇順）").toEqual(want);
   });
 });
 

@@ -27,7 +27,13 @@ async function 控えへ戻す(browser: Browser, 元: 控え): Promise<void> {
   });
 }
 async function 控えと同じか(browser: Browser, 元: 控え): Promise<boolean> {
-  const 今 = await 本店の基本設定を読む(browser);
+  // 開発環境では、保存の直後は画面への反映が遅れて古い値が読めることがある（2026-11-30 M06-10-014 で、DBは戻っていたのに画面が古い値のままで誤って「戻せない」と判定した）。
+  // 違ったらすぐ「違う」とせず、10秒おきに最大60秒、開き直して読み直す。
+  let 今 = await 本店の基本設定を読む(browser);
+  for (let i = 0; i < 6 && !Object.keys(元).every((k) => 元[k] === 今[k]); i++) {
+    await new Promise((r) => setTimeout(r, 10_000));
+    今 = await 本店の基本設定を読む(browser);
+  }
   return Object.keys(元).every((k) => 元[k] === 今[k]);
 }
 

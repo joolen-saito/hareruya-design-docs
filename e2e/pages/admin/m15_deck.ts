@@ -217,7 +217,7 @@ export class デッキ一覧 {
   }
 
   async 結果を待つ(): Promise<void> {
-    await expect(this.page.getByText(/検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした/).first(), "検索結果の表示").toBeVisible({ timeout: 60_000 });
+    await expect(this.page.getByText(/検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした/).first(), "検索結果の表示").toBeVisible({ timeout: 180_000 }); // 日付を外した全期間の検索は、デッキが多い開発環境では60秒で結果が出ないことがある（2026-11-27 の 064・065・098）
   }
 
   async 検索する(): Promise<void> {

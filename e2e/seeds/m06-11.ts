@@ -32,7 +32,7 @@ import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
 import { Notes } from "../lib/notes";
 import { 棚番号を全件読む, マスタを読む, 商品をカードにする } from "../pages/admin/m07_09_card";
-import { 行を用意する } from "../pages/admin/m14_04_master";
+import { 行を用意する, 行の番号 } from "../pages/admin/m14_04_master";
 import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStoreWithThresholds } from "../pages/admin/m04_25_move_chain";
 import { 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
@@ -264,6 +264,20 @@ function 買取シード(seedId: string, 申込者の姓: string, d: 定義): vo
     const 商品名の並び = d.買取.flatMap((b) => b.品.map((x) => rc(x.名)));
     実在庫ラベル.forEach((l, i) => { if (i < 商品名の並び.length) notes.set(l, 商品名の並び[i]); });
     if (実在庫ラベル.length) reportSeedIssue(seedId, `${実在庫ラベル.join("・")} は、画面に表示されない実在庫を商品名の行で指す呼び名なので、買取の商品を並べた順に商品名を控えた`);
+    // シード表の〔色順ID-…A〕〔…B〕は、MTGマスターデータ管理の色順に登録した行の番号（登録した順＝定義の色順の順）。画面の行の番号を読んで控える
+    const 色順ラベル = [...new Set(Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔色順ID-M0611-[^〕…]+〕$/.test(l)))].sort();
+    if (色順ラベル.length) {
+      const 名 = (d.色順 ?? []).map((n) => rc(n));
+      await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+        page.setDefaultTimeout(60_000);
+        for (let i = 0; i < 色順ラベル.length && i < 名.length; i++) {
+          const id = await 行の番号(page, "色順", 名[i]);
+          if (!id) throw new Error(`${seedId}: 色順「${名[i]}」の行がMTGマスターデータ管理に無い`);
+          notes.set(色順ラベル[i], id);
+        }
+      });
+      reportSeedIssue(seedId, `${色順ラベル.join("・")} は、MTGマスターデータ管理の色順に登録した「${名.join("」「")}」の行の番号を、この順に控えた`);
+    }
     // シード表が店舗IDを控えると定めるもの（ケース専用の支店）は、代わりに使った試験用の店舗の店舗IDを控える
     const 店ラベル = Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔店舗ID-M0611-[^〕]+〕$/.test(l));
     if (店ラベル.length) {

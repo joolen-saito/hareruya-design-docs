@@ -89,13 +89,47 @@ async function 代金引換を選べる配送にする(page: Page, what: string)
     label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
   })));
   const tried: string[] = [];
-  for (const d of ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e)))) {
-    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator(`${dsel}[value="${d.value}"]`).check({ force: true })]);
-    await page.waitForLoadState("load");
+  for (const d of 先に選ぶ順(ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e))))) {
+    // 前の選び直しで画面が組み直され、この配送方法の選択肢がもう無いことがある（2026-11-17 M05-26 010）。無ければ次へ進む
+    if (await page.locator(`${dsel}[value="${d.value}"]`).count() === 0) continue;
     tried.push(d.label);
+    if (!(await 配送方法を押す(page, d.value, what, d.label))) continue;
     if ((await pays()).includes("代金引換")) return;
   }
   throw new Error(`${what}: 支払方法に「代金引換」を出す配送方法が無い（試した配送方法: ${tried.join("、") || "なし"}。ある配送方法: ${ds.map((d) => d.label).join("、")}）`);
+}
+
+/** 先に選ぶ配送方法（もとからある配送方法）。ほかの試験が作った配送方法は、選ぶと画面が選び直しを受け付けないことがある */
+const PREFERRED_DELIVERIES = ["ゆうパック", "宅配便", "ゆうパケット"];
+/** 選択肢を、もとからある配送方法を先にして並べ替える（それ以外は元の順のまま後ろへ） */
+function 先に選ぶ順<T extends { label: string }>(ds: T[]): T[] {
+  const rank = (d: T) => { const i = PREFERRED_DELIVERIES.findIndex((p) => d.label === p || d.label.startsWith(`${p} `)); return i < 0 ? PREFERRED_DELIVERIES.length : i; };
+  return ds.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i).map((x) => x.d);
+}
+
+/**
+ * 配送方法の選択肢を押して、画面の組み直し（選んだときの送信）を待ち、その配送方法が選ばれたかを返す。
+ * check() は「選ばれた状態になる」まで待ち続けるので、画面が選び直しを受け付けない配送方法（ほかの試験が作ったもの）で
+ * 60秒の時間切れになっていた（2026-11-28〜30 の M05-01・M05-20・M05-26・M12-08）。押して、組み直し後の画面で確かめる。
+ */
+async function 配送方法を押す(page: Page, value: string, what: string, label: string): Promise<boolean> {
+  const dsel = 'input[name="_shopping_order[Shippings][0][Delivery]"]';
+  const radio = page.locator(`${dsel}[value="${value}"]`);
+  if (await radio.count() === 0) return false;
+  const nav = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 });
+  nav.catch(() => undefined);
+  await radio.click({ force: true, noWaitAfter: true, timeout: 20_000 });
+  await nav.catch(() => undefined);
+  await page.waitForLoadState("load");
+  await 購入エラー画面なら止める(page, what, `配送方法「${label}」を選んだ`);
+  return page.locator(`${dsel}[value="${value}"]`).isChecked().catch(() => false);
+}
+
+/** 配送方法を選び直した直後に、購入エラー画面（/shopping/error）へ移ったら、その旨で止める（支払方法の選択肢が空に見えて「支払方法が無い」と誤って読まれていた） */
+async function 購入エラー画面なら止める(page: Page, what: string, 直前の操作: string): Promise<void> {
+  if (!/\/shopping\/error/.test(page.url())) return;
+  const msgs = (await page.locator(".p-hareruya-message-box, .ec-alert-warning, .alert, [role=alert], h1").allTextContents()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+  throw new Error(`${what}: ${直前の操作}の直後に購入エラー画面（/shopping/error）へ移った（${msgs.join(" / ") || "画面にお知らせなし"}）`);
 }
 
 /** カートからご注文手続きへ進み、配送方法（除外されないもの）と支払方法を選んで注文を確定する。注文番号を返す */
@@ -130,10 +164,15 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
       })));
       const okNow = ds.find((d) => d.checked && !EXCLUDED_DELIVERIES.some((e) => d.label.includes(e)));
       if (!okNow) {
-        const pick = ds.find((d) => !EXCLUDED_DELIVERIES.some((e) => d.label.includes(e)));
-        if (!pick) throw new Error(`${what}: 出荷指示リストから除外されない配送方法が無い（ある選択肢: ${ds.map((d) => d.label).join("、")}）`);
-        await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator(`${dsel}[value="${pick.value}"]`).check({ force: true })]);
-        await page.waitForLoadState("load");
+        const picks = 先に選ぶ順(ds.filter((d) => !EXCLUDED_DELIVERIES.some((e) => d.label.includes(e))));
+        if (picks.length === 0) throw new Error(`${what}: 出荷指示リストから除外されない配送方法が無い（ある選択肢: ${ds.map((d) => d.label).join("、")}）`);
+        const tried: string[] = [];
+        let ok = false;
+        for (const pick of picks) {
+          tried.push(pick.label);
+          if (await 配送方法を押す(page, pick.value, what, pick.label)) { ok = true; break; }
+        }
+        if (!ok) throw new Error(`${what}: 出荷指示リストから除外されない配送方法を選べない（押しても選ばれなかった: ${tried.join("、")}）`);
       }
     }
   }
@@ -156,9 +195,9 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
       value: (n as HTMLInputElement).value, checked: (n as HTMLInputElement).checked,
       label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
     })));
-    for (const d of ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e))).reverse()) {
-      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator(`${dsel}[value="${d.value}"]`).check({ force: true })]);
-      await page.waitForLoadState("load");
+    for (const d of 先に選ぶ順(ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e))).reverse())) {
+      if (await page.locator(`${dsel}[value="${d.value}"]`).count() === 0) continue;
+      if (!(await 配送方法を押す(page, d.value, what, d.label))) continue;
       choices = await readChoices();
       pick = PAYMENTS.map((p) => choices.find((c) => c.label === p)).find(Boolean);
       if (pick) break;

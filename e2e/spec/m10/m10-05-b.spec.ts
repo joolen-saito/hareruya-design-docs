@@ -10,7 +10,7 @@ import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { OrderItemsEdit, メールで受注を開く } from "../../pages/admin/m05_11_order_edit";
 import { カートに入れる, 確定する } from "../../pages/front/m05_11_order";
 import { M1005L_ADMIN } from "../../seeds/m10-05";
-import { 宅配便, 組合せの会員の, 組合せの店名 } from "../../seeds/m10-05-b";
+import { 使う配送方法, 組合せの会員の, 組合せの店名 } from "../../seeds/m10-05-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -25,6 +25,7 @@ function 注文の送料(番号: string, 期待: number) {
     await step(1, async () => { await frontLogin(page, m); });
     await step(2, async () => { await カートに入れる(page, 商品ID, 4, `IT-M10-05-${番号}: 商品Aを数量4でカートに入れる`); });
     await step(3, async () => {
+      const 宅配便 = 使う配送方法(); // 宅配便（この環境に無ければ、シードで送料表を書き換えたゆうパック）
       const r = await 確定する(page, 宅配便, `IT-M10-05-${番号}: 注文`, ["銀行振込"]);
       note(`ご注文手続きで選んだ配送方法「${r.配送方法}」・お支払方法「${r.支払方法}」。ご注文番号 ${r.注文番号}`);
       if (r.配送方法 !== 宅配便) throw new Error(`ご注文手続きの配送方法に「${宅配便}」が無く、「${r.配送方法}」が選ばれた（正本の手順どおりに注文できない）`);

@@ -1,12 +1,12 @@
 /**
  * F06-24 お問い合わせ履歴詳細。正本: cases/F06-24_test_cases.tsv
  * 実装するのは 003〜008・010・011（8件。どれも条件付き: お問い合わせ種別を既にある件名で代え、お問い合わせ日時・電話番号を DB で設定しない。seeds/f06-24.ts）。
- * 実装しないもの: 001・002（お問い合わせ日時「2026/09/01 14:35」と種別名「商品について」「About Products」を確かめるが、どちらも DB での準備が要る）、
- * 009（お問い合わせ番号999999の残りを DB で削除するシード）。
+ * 2026-11-30 追加: 001・002（お問い合わせ日時はシードが E2E のお問い合わせの行に DB で設定する。種別は種別のマスタ（共有）を足さず、
+ * シードが使った件名の日本語名・英語名で確かめる。件名が「商品について」でなければ条件付き）。009 は f06-24-b.spec.ts。
  */
 import { test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
-import { お問い合わせの記録 } from "../../db/f06_24";
+import { お問い合わせの記録, お問い合わせの種別名 } from "../../db/f06_24";
 import { ContactDetailPage } from "../../pages/front/f06_24_contact_detail";
 import { 試験会員A, 試験会員の姓 } from "../../seeds/f06-24";
 import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
@@ -33,6 +33,31 @@ async function 詳細を開く(h: ContactDetailPage, step: CaseCtx["step"], 番�
     await h.押して遷移する(link);
   });
 }
+
+// ---- 001・002 詳細の表示（日本語版・英語版。2026-11-30 追加） ----
+function 詳細の表示を見る(言: "ja" | "en", 日時: string) {
+  return async ({ page, notes, step, expected }: CaseCtx) => {
+    await 試験会員Aでログイン(page);
+    const h = new ContactDetailPage(page, 言);
+    const 番号 = notes.get(番号A);
+    await 詳細を開く(h, step, 番号);
+    const 種別 = お問い合わせの種別名(番号);
+    const 種別名 = 言 === "ja" ? 種別.日本語 : 種別.英語;
+    const 正本の種別名 = 言 === "ja" ? "商品について" : "About Products";
+    await expected(async () => {
+      if (種別名 !== 正本の種別名) note(`読み替え: お問い合わせ種別は種別のマスタ（共有）を足さず、お問い合わせ画面の件名に既にあるもので代えた。正本の「${正本の種別名}」の代わりに「${種別名}」が出ることを確かめた（条件付き）`);
+      const 枠 = await h.詳細の枠の文();
+      expect.soft(await h.詳細画面である(), "お問い合わせ履歴詳細画面が表示される").toBe(true);
+      expect.soft(枠, `お問い合わせ日時「${日時}」`).toContain(日時);
+      expect.soft(枠, `お問い合わせ種別「${種別名}」`).toContain(種別名);
+      expect.soft(await h.詳細の番号(), "お問い合わせ番号").toBe(番号);
+      await expect.soft(h.お問い合わせ時氏名.first(), "お問い合わせ時氏名「山田 太郎」").toHaveText(/山田\s*太郎/);
+      expect.soft(await h.お問い合わせ内容.first().innerText(), "お問い合わせ内容が「第一行」「第二行」の改行を保って表示される").toMatch(/第一行\s*\n\s*第二行/);
+    });
+  };
+}
+caseTest("IT-F06-24-001", 詳細の表示を見る("ja", "2026/09/01 14:35"));
+caseTest("IT-F06-24-002", 詳細の表示を見る("en", "09/01/2026 14:35"));
 
 caseTest("IT-F06-24-003", async ({ page, notes, step, expected }) => {
   const h = await 試験会員Aでログイン(page);

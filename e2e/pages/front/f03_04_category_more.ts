@@ -31,9 +31,10 @@ export class FrontCategoryListMore extends FrontCategoryList {
     return t.length ? t[0] : null;
   }
 
+  // 画像（ロゴ）つきの子の項目は、名称が .p-hareruya-category-button__text に入る（スタンダードの子など。2026-11-28 F03-04-018）
   /** 展開した枠の直下の子の名称（「すべて見る」を除く、表示順） */
   async 子の名称Of(accordion: Locator): Promise<string[]> {
-    const names = await texts(accordion.locator(":scope > ul > .p-hareruya-category-accordion__item > .p-hareruya-category-accordion__link > .p-hareruya-category-accordion__text"));
+    const names = await texts(accordion.locator(":scope > ul > .p-hareruya-category-accordion__item > .p-hareruya-category-accordion__link > .p-hareruya-category-accordion__text, :scope > ul > .p-hareruya-category-accordion__item > .p-hareruya-category-accordion__link .p-hareruya-category-button__text"));
     return names.filter((n) => n !== "すべて見る" && n !== "View all");
   }
 
@@ -42,12 +43,12 @@ export class FrontCategoryListMore extends FrontCategoryList {
   /** 枠の中の、子を持つ親のボタン（名称が一致するもの） */
   子のボタン(accordion: Locator, 名称: string): Locator {
     return accordion.locator(":scope > ul > .p-hareruya-category-accordion__item > button[data-category-toggle]")
-      .filter({ has: this.page.locator(".p-hareruya-category-accordion__text", { hasText: exact(名称) }) }).first();
+      .filter({ has: this.page.locator(".p-hareruya-category-accordion__text, .p-hareruya-category-button__text", { hasText: exact(名称) }) }).first();
   }
   /** 枠の中の、子を持たない項目のリンク（名称が一致するもの） */
   子のリンク(accordion: Locator, 名称: string): Locator {
     return accordion.locator(":scope > ul > .p-hareruya-category-accordion__item > a.p-hareruya-category-accordion__link")
-      .filter({ has: this.page.locator(".p-hareruya-category-accordion__text", { hasText: exact(名称) }) }).first();
+      .filter({ has: this.page.locator(".p-hareruya-category-accordion__text, .p-hareruya-category-button__text", { hasText: exact(名称) }) }).first();
   }
   /** 子を持つボタンを押して、その下の枠を返す（開くのを待つ） */
   async 子を展開する(accordion: Locator, 名称: string): Promise<Locator> {

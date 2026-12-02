@@ -51,7 +51,7 @@ const d = (番号: string, 追加: Partial<定め> = {}): 定め => ({ 番号, �
 
 /** 作る注文（正本のうち、画面で作れるもの） */
 export const F1002の定め: 定め[] = [
-  d("004"), d("005", { 二つ目の配送方法: true }), d("006"), d("007", { 品: 二行品 }), d("008", { ポイント: 200 }), d("009"), d("010"), d("011"),
+  d("001"), d("004"), d("005", { 二つ目の配送方法: true }), d("006"), d("007", { 品: 二行品 }), d("008", { ポイント: 200 }), d("009"), d("010"), d("011"),
   d("012"), d("013"), d("014"), d("015"), d("016", { 品: 二行品 }), d("017"),
   d("018", { 品: [{ 字: "A", 価格: "500", 数量: 3, 名: "日本語商品F1002-018" }] }),
   d("019", { 送料: "0" }), d("020"), d("021"), d("022"), d("023"), d("024"), d("026"), d("027"),
@@ -70,6 +70,14 @@ export const 商品名 = (番号: string, 字: "A" | "B"): string => rc(定め�
 export function 定めの(番号: string): 定め {
   const x = F1002の定め.find((v) => v.番号 === 番号);
   if (!x) throw new Error(`F10-02 の ${番号} の定めが無い`);
+  return x;
+}
+
+/** 作った会員の会員ID（番号ごと）。シード表に呼び名が無い 001（固定の番号の読み替え）でケースが引く */
+const 作った会員ID = new Map<string, string>();
+export function 作った会員IDの(番号: string): string {
+  const x = 作った会員ID.get(番号);
+  if (!x) throw new Error(`F10-02 の ${番号} の会員をまだ作っていない`);
   return x;
 }
 
@@ -92,6 +100,8 @@ async function 会員を作る(browser: Browser, 番号: string): Promise<string
 async function 注文を用意する(browser: Browser, seedId: string, notes: Notes, v: 定め): Promise<void> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const 会員ID = await 会員を作る(browser, v.番号);
+  作った会員ID.set(v.番号, 会員ID);
+  if (v.番号 === "001") issue("会員レコードID 92002001・受注ID 91002001 などの決まった番号は、画面が振る番号に読み替えた（開発環境の受注IDは画面が振る8桁。ケースは8桁の受注IDがそのまま transactionId になることを確かめる）。会員ID F1002-001・メール・商品コード・配送方法の名称は実行の印つきの値");
   const メール = 会員のメール(v.番号);
   // 商品（グッズ商品CSV登録 → 在庫編集で入庫 → 別の管理者が承認）
   const made = await 商品を作って入庫する(browser, seedId, v.品.map((p) => ({

@@ -16,12 +16,23 @@ import { SETUP_ADMIN } from "../config/env";
 import { withAdminSession } from "../lib/session";
 import { 店舗を整える, 店舗の定め一覧 } from "../pages/admin/m12_01_stores";
 import { ゼロ, 月次を足す, 日次を足す, 店舗を控える, 年を控える, 年を読む, 空いている集計の年, 読み替える } from "../db/m12_01";
-import { ensureAnalysisAdmin } from "./m12-common";
+import { 本店の店名 } from "../pages/admin/m05_admin_member";
+import { ensureMember } from "../pages/admin/member";
 
 export const M1201_ADMIN: Account = { loginId: "m1201_admin", password: "Passw0rd!M1201" };
 
-defineSeed("S-M12-01-ADM", async ({ browser, seed }) => {
-  await ensureAnalysisAdmin(browser, { 名前: "M12-01試験管理者", account: M1201_ADMIN, メール: "m1201_admin@example.test" });
+// シード表は所属店舗を S-M12-01-STORES の店舗（〔店舗ID-M1201-共有B〕）と定めるので、STORES を先に作る（2026-11-30 IT-M12-01-018: 共有B を控えていないで止まった）
+defineSeed("S-M12-01-ADM", { needs: ["S-M12-01-STORES"] }, async ({ browser, seed, notes }) => {
+  // 登録時に振られた管理者IDを控える（シード表の〔管理者ID-M1201-共有〕。2026-11-30: 控えていなかったので事前準備で止まっていた）
+  const shop = await 本店の店名(browser);
+  const id = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return ensureMember(page, {
+      名前: "M12-01試験管理者", 所属店舗: shop, ログインID: M1201_ADMIN.loginId, メールアドレス: "m1201_admin@example.test",
+      パスワード: M1201_ADMIN.password, 権限: "システム管理者", デフォルト検索表示店舗: shop, 編集可能店舗: [shop],
+    });
+  });
+  notes.set("〔管理者ID-M1201-共有〕", id);
   reportSeedIssue(seed.シードID, "読み替え: 所属店舗は、正本の「TC東京」の代わりに本店にした（店舗は新しく作らない決まり）。権限は分析・集計管理を操作できる「システム管理者」");
 });
 

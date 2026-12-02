@@ -147,8 +147,8 @@ export class BuyListPage {
   async 編集画面を開く(番号: string): Promise<void> {
     const link = this.page.locator(`#result_list_main__purchase_number--${Number(番号)} a`);
     await expect(link, `一覧の買取番号「${買取番号の表示(番号)}」のリンク`).toBeVisible({ timeout: OPEN });
-    await Promise.all([this.page.waitForLoadState("load"), link.click({ timeout: OPEN })]);
-    await this.page.waitForLoadState("load");
+    // 開発環境が遅い時間帯は、買取情報編集画面の表示が30秒を超える。クリックは「遷移の完了待ち」を外し、遷移の待ちを120秒で別に行う
+    await Promise.all([this.page.waitForURL(/\/purchase\/\d+\/edit/, { waitUntil: "load", timeout: 120_000 }), link.click({ timeout: OPEN, noWaitAfter: true })]);
   }
 
   /** 行の三点リーダーを押す */
@@ -431,8 +431,8 @@ export class BuyEditPage {
     try {
       const link = this.明細行(名前).locator("td[id^='purchase_list_main__delete--'] a");
       await expect(link, `明細（${名前}）の削除リンク`).toBeVisible({ timeout: OPEN });
-      await Promise.all([this.page.waitForLoadState("load"), link.click({ timeout: OPEN })]);
-      await this.page.waitForLoadState("load");
+      // 削除後の画面の表示が遅いことがあるので、クリックは遷移の完了待ちを外し、遷移の待ちを120秒で別に行う
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), link.click({ timeout: OPEN, noWaitAfter: true })]);
     } finally { this.page.off("dialog", on); }
     return msgs;
   }

@@ -5,9 +5,8 @@
  * 集計データは E2E の店舗の行だけ DB で足した（画面に集計行を入れる操作が無いため）。集計行は消せないので、正本の日付の年（2026）は、E2E の店舗の集計行がほかに無い遠い将来の年に読み替えた。
  * ケースの前提「通販集計の基準店舗を設定する」（S-M12-02-ROOT）は共有の設定なので書き換えない。実装したケースは集計対象(通販)をチェックOFFにして印つきの店舗だけを集計する。
  *
- * 実装しないケース（理由）:
- * - 007・021・022: 通販を集計対象にして、通販の行（通販集計の基準店舗の集計行）を作る・確かめる。通販集計の基準店舗は共有の設定で書き換えられず、
- *   基準店舗の集計行を足すのは印つきの行に限れない。
+ * 007・021・022（2026-12-01 実装）: 通販を集計対象にする。通販の行は、通販集計の基準店舗（アプリの設定で本店 TC東京・店舗ID 1）の通販の日次集計行を、
+ *   読み替えた年の日付にシードがケースの間だけ DB で足し、ケースの終わりに消す（db/m12_02_mail.ts）。
  */
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
@@ -221,5 +220,62 @@ caseTest("IT-M12-02-013", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(ダウンロードされた, "CSVファイルがダウンロードされる").toBe(false);
     expect.soft(new URL(page.url()).pathname, "日別/月別集計 集計一覧表示画面へ遷移する").toMatch(/\/analysis\/summary\/daily$/);
+  });
+});
+
+// ---- 007・021・022 通販を含む（2026-12-01） ----
+const 通販の注記 = "通販の行は、通販集計の基準店舗（本店 TC東京・店舗ID 1）の通販の日次集計行を、読み替えた年の日付にシードがケースの間だけDBで足したもの（ケースの終わりに消す）";
+const 店舗名の列 = (csv: CSV): string[] => データ行(csv).map((r) => r["店舗名"] ?? r[csv.見出し[1]] ?? "");
+
+caseTest("IT-M12-02-007", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1202_ADMIN);
+  const p = new SummaryPage(page);
+  const 日 = (d: string) => 読み替える(年を読む("007"), d);
+  let csv: CSV | null = null;
+  let 二列目: string[] = [];
+  await step(1, async () => { await p.open("daily"); await p.期間を入れる(日("2026-04-16"), 日("2026-04-16")); });
+  await step(2, async () => { note(`${印の注記.replace("集計対象(通販)はチェックOFFにして、店舗だけを集計した", "集計対象(通販)はチェックONにした")}。${通販の注記}`); await p.集計対象を店舗IDで選ぶ(true, [ID(東京店名("007"))]); await p.検索する(); });
+  await step(3, async () => { csv = await 取得する(p); });
+  await step(4, async () => { 二列目 = データ行(csv!).map((r) => r[csv!.見出し[1]] ?? ""); note(`CSVの2列目の見出し「${csv!.見出し[1]}」・データ行の値: ${二列目.join(" / ")}`); });
+  await expected(async () => {
+    expect.soft(二列目, "通販区分のデータ行には「通販」が出力される").toContain("通販");
+    expect.soft(二列目, `TC東京-007区分のデータ行には店舗名（読み替え: ${名(東京店名("007"))}）が出力される`).toContain(名(東京店名("007")));
+  });
+});
+
+caseTest("IT-M12-02-021", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1202_ADMIN);
+  const p = new SummaryPage(page);
+  const 日 = (d: string) => 読み替える(年を読む("021"), d);
+  const 東京 = "組合せ東京店-M1202-CB021";
+  let csv: CSV | null = null;
+  let 店名: string[] = [];
+  await step(1, async () => { await p.open("daily"); });
+  await step(2, async () => { await p.期間を入れる(日("2026-08-03"), 日("2026-08-03")); });
+  await step(3, async () => { note(`${通販の注記}。店舗は E2E の店舗（${名(東京)}・店舗ID ${ID(東京)}）で表した`); await p.集計対象を店舗IDで選ぶ(true, [ID(東京)]); await p.検索する(); });
+  await step(4, async () => { csv = await 取得する(p); });
+  await step(5, async () => { 店名 = 店舗名の列(csv!); note(`総合計を除くデータ行の店舗名: ${店名.join(" / ")}`); });
+  await expected(async () => {
+    expect.soft(店名, `店舗名の列が「通販」と「${名(東京)}」（正本の「${東京}」の読み替え）の2行だけ`).toEqual(["通販", 名(東京)]);
+    expect.soft(店名.includes("その他"), "「その他」の行が出力されない").toBe(false);
+  });
+});
+
+caseTest("IT-M12-02-022", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1202_ADMIN);
+  const p = new SummaryPage(page);
+  const 日 = (d: string) => 読み替える(年を読む("022"), d);
+  const 大阪 = "組合せ大阪店-M1202-CB022", 東京 = "組合せ東京店-M1202-CB022";
+  let csv: CSV | null = null;
+  let 店名: string[] = [];
+  await step(1, async () => { await p.open("daily"); });
+  await step(2, async () => { await p.期間を入れる(日("2026-08-04"), 日("2026-08-04")); });
+  await step(3, async () => { note(`${通販の注記}。店舗は E2E の店舗（大阪=${名(大阪)}・店舗ID ${ID(大阪)}、東京=${名(東京)}・店舗ID ${ID(東京)}）で表した`); await p.集計対象を店舗IDで選ぶ(false, [ID(大阪), ID(東京)]); await p.検索する(); });
+  await step(4, async () => { csv = await 取得する(p); });
+  await step(5, async () => { 店名 = 店舗名の列(csv!); note(`総合計を除くデータ行の店舗名（上から）: ${店名.join(" / ")}`); });
+  await expected(async () => {
+    expect.soft(店名, `店舗名の列が「${名(大阪)}」「${名(東京)}」（正本の「${大阪}」「${東京}」の読み替え）の2行だけ`).toEqual([名(大阪), 名(東京)]);
+    expect.soft(店名.includes("通販"), "「通販」の行が出力されない").toBe(false);
+    expect.soft(店名.includes("その他"), "「その他」の行が出力されない").toBe(false);
   });
 });

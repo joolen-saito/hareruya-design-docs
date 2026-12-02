@@ -6,11 +6,18 @@
  */
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
-import { loginAdmin } from "../../lib/session";
+import { adminUrl, loginAdmin } from "../../lib/session";
 import { OrderCsvPage, ダウンロード結果 } from "../../pages/admin/m05_05_custom_csv";
 import { M0505_ADMIN, 注文IDの出力を元に戻す, 定義名 } from "../../seeds/m05-05";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+// 012 は注文2件・CSV定義のシードを画面で作るので、複数人が使う環境では10分の制限に届く（2026-11-26〜29 に600秒の時間切れが6回）。
+// シードの前に制限を30分にする（beforeEach はケースの事前準備より先に動く。2026-11-29）
+const 長くかかるケース = ["IT-M05-05-012"];
+test.beforeEach(async ({}, testInfo) => {
+  if (長くかかるケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});
 
 caseTest("IT-M05-05-002", async ({ page, notes, step, expected }) => {
   page.setDefaultTimeout(60_000);
@@ -117,13 +124,18 @@ caseTest("IT-M05-05-012", async ({ page, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M05-05-020", async ({ page, step, expected }) => {
+caseTest("IT-M05-05-020", async ({ page, notes, step, expected }) => {
   page.setDefaultTimeout(60_000);
   await loginAdmin(page, M0505_ADMIN);
   const csv = new OrderCsvPage(page);
   let r: ダウンロード結果 | undefined;
   await step(1, async () => { await csv.openSearch(); await csv.注文番号で検索する("99999999"); });
-  await step(2, async () => { r = await csv.受注詳細カスタムCSVをダウンロードする(定義名("M0505基本定義-020")); });
+  await step(2, async () => {
+    // 受注一覧のカスタムCSVの押しボタンは、検索結果が1件以上ある一覧にしか出ない（0件の一覧には無い）。
+    // 押しボタンの行き先（検索条件はセッションに保持）を、シードが控えた定義IDから組み立てて開く（m05-05-b の 013 と同じ扱い）
+    test.info().annotations.push({ type: "手順の注記", description: "検索結果が0件の一覧にはカスタムCSVの押しボタンが出ないので、押しボタンの行き先のアドレス（シードが控えた定義ID）を開いた" });
+    r = await csv.URLを開いてダウンロードする(adminUrl(`/custom_csv/export/${notes.get("〔定義ID-M0505-020〕")}`));
+  });
   await step(3, async () => { expect(r?.行.length, "CSVを受け取れた（行数）").toBeGreaterThan(0); });
   await expected(async () => {
     expect.soft(r?.行 ?? [], "検索条件に一致する受注が0件のため、見出し行だけが出力される").toEqual([["注文番号"]]);

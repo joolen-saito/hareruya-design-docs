@@ -40,7 +40,7 @@ import { 雛形の見出し } from "../pages/admin/m03_30_x";
 import * as w from "../db/m03_30_x";
 import { 率の行を足す } from "../db/m16_discount_write";
 import {
-  addClass, assignFirstCard, classStatusLabel, 割引率を選んで商品を登録する, deleteClassOnEdit, openClassEdit, openClassList, registerGoodsProduct, saveClassEdits,
+  addClass, assignFirstCardAnyName, classStatusLabel, 割引率を選んで商品を登録する, deleteClassOnEdit, openClassEdit, openClassList, registerGoodsProduct, saveClassEdits,
 } from "../pages/admin/m03_30_products";
 import { classRowsFromProductEdit, openProductEditByCode, productIdsByCode } from "../pages/admin/m03_23_seed_products";
 import { M0330_COLUMNS } from "./m03-30";
@@ -148,7 +148,7 @@ async function 商品を作る(page: Page, seedId: string, p: 商品の定め, i
   const status = await classStatusLabel(page);
   if (status !== "公開") throw new Error(`${seedId}: 取込でできた商品規格の公開ステータスが「${status}」（公開のはず）`);
   const 規格: 作った規格[] = [{ 商品規格ID: rows[0].商品規格ID, 商品コード: code }];
-  if (p.カード) await assignFirstCard(page, { productId: 商品ID, productNameJp: name, productNameEn: name }, seedId, issue);
+  if (p.カード) await assignFirstCardAnyName(page, { productId: 商品ID, productNameJp: name, productNameEn: name }, seedId, issue); // 先頭のカードはほかの実行が作ったもの（英名の無い書式）のこともある
   // 足す規格（取込でできた最初の規格のあと）
   for (const k of p.規格.slice(1)) {
     await openClassList(page, 商品ID);
@@ -281,7 +281,8 @@ for (const no of ["083", "084"]) {
   定める(`S-M03-30-BUYDISC-${no}`, {
     商品: [{
       番号: no, 基準価格: 2000, 買取価格: 1000, 商品ID呼び名: `〔商品ID-M0330-${no}〕`, カード: true,
-      規格: [{ 削除: true }, { 呼び名: `〔商品規格ID-M0330-${no}S〕`, 末尾: "B", 状態: "スライトリープレイド" }],
+      // ニアミントの規格の商品規格IDも、シード表の投入方法どおり控える（〔商品規格ID-M0330-08x〕。控えないと基盤が事前準備で止める。2026-11-29 の 083・084）
+      規格: [{ 呼び名: `〔商品規格ID-M0330-${no}〕`, 削除: true }, { 呼び名: `〔商品規格ID-M0330-${no}S〕`, 末尾: "B", 状態: "スライトリープレイド" }],
       買取減額率: { SP: "85" },
     }],
     価格履歴を0件に: true,

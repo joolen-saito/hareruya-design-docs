@@ -175,9 +175,14 @@ export class F0101TopPage {
   // ---- ログイン用モーダル ----
   readonly ログイン用モーダル = (): Locator => this.page.locator("#favorite-login-modal").first();
   readonly ログイン用モーダルの見出し = (): Locator => this.ログイン用モーダル().locator("h3").first();
+  /** 見出しの文。モーダルが画面に無いときは空（待たない） */
+  async ログイン用モーダルの見出しを読む(): Promise<string> {
+    if ((await this.ログイン用モーダル().count()) === 0) return "";
+    return ((await this.ログイン用モーダルの見出し().textContent({ timeout: 10_000 }).catch(() => "")) ?? "").trim();
+  }
   /** 未ログインのヘッダのお気に入り（押すとログイン用モーダルが開く） */
   readonly モーダルを開くお気に入り = (): Locator => this.page.locator('header [data-js-modal-trigger="favorite-login-modal"]:visible').first();
-  async ログイン用モーダルを開く(): Promise<"押して開いた" | "画面のスクリプトの開閉の印を付けて開いた"> {
+  async ログイン用モーダルを開く(): Promise<"押して開いた" | "画面のスクリプトの開閉の印を付けて開いた" | "ログイン用モーダルが画面に無い"> {
     const trigger = this.モーダルを開くお気に入り();
     if ((await trigger.count()) > 0) {
       await trigger.click({ timeout: T });
@@ -185,6 +190,9 @@ export class F0101TopPage {
       return "押して開いた";
     }
     // ログイン済みのときは、お気に入りの導線がモーダルではなくお気に入り一覧へ移るので、押して開けない。モーダルの開いた状態の印を付けて見える状態にする
+    // 現行のアプリは、ログイン済みの画面にはログイン用モーダルの要素そのものを出さない（ヘッダの組み立てが未ログインのときだけ含める）。
+    // 要素が無いときは印を付ける先が無く30秒待って時間切れになるので、「画面に無い」と返し、期待結果（モーダルが見える）の確かめで落とす
+    if ((await this.ログイン用モーダル().count()) === 0) return "ログイン用モーダルが画面に無い";
     await this.ログイン用モーダル().evaluate((el) => { el.classList.add("is-active"); el.setAttribute("aria-hidden", "false"); });
     return "画面のスクリプトの開閉の印を付けて開いた";
   }

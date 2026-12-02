@@ -165,7 +165,8 @@ async function 会員の買取が揃うか(browser: Browser, 会員: 控えた�
     await l.open();
     await l.注文者名を入れる(会員.姓);
     await l.検索する();
-    const got = (await l.行()).map((r) => r.番号).sort();
+    // 一覧は10件ずつなので、11件の会員（PAGING-008）は全ページを読む
+    const got = (await l.全ページの行()).map((r) => r.番号).sort();
     if (JSON.stringify(got) !== JSON.stringify([...番号].sort())) throw new Error(`注文者名「${会員.姓}」の買取が ${got.join("・")}（${番号.join("・")} だけのはず）`);
   });
 }

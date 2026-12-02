@@ -11,6 +11,8 @@ import path from "node:path";
 type Profile = {
   /** フロントのURL。管理画面は <baseUrl>/<adminRoute>/ */
   baseUrl: string;
+  /** 管理画面のホスト（フロントと別のホストで動く環境）。無ければ baseUrl と同じ */
+  adminBaseUrl?: string;
   adminRoute: string;
   /** 複数人が使う環境か。画面からテストデータを作るので、共有環境では明示の同意を求める */
   shared: boolean;
@@ -22,14 +24,18 @@ type Profile = {
 
 const PROFILES: Record<string, Profile> = {
   local: { baseUrl: "http://localhost:8000", adminRoute: "admin", shared: false, db: "docker" },
-  dev: { baseUrl: "https://replace-dev.hareruyamtg.com:8443", adminRoute: "admin", shared: true, db: "none", apiBaseUrl: "https://replace-dev.api.hareruyamtg.com" },
+  dev: { baseUrl: "https://replace-dev.hareruyamtg.com:8443", adminBaseUrl: "https://replace-dev.admin.hareruyamtg.com:8443", adminRoute: "admin", shared: true, db: "none", apiBaseUrl: "https://replace-dev.api.hareruyamtg.com" },
 };
 
 export const ENV_NAME = process.env.E2E_ENV || "local";
 const profile = PROFILES[ENV_NAME];
 if (!profile) throw new Error(`E2E_ENV=${ENV_NAME} は未定義。使えるのは ${Object.keys(PROFILES).join(" / ")}`);
 
-const env = (k: string, d: string) => process.env[k] || d;
+// 値が空・「undefined」「null」の文字（実行の仕組みが未設定の変数をそのまま文字にして渡したとき。2026-11-26 F01-02 の 010・027 で管理画面のアドレスが「undefined/admin/login」になった）は、未設定として扱う
+const env = (k: string, d: string) => {
+  const v = process.env[k];
+  return v && v !== "undefined" && v !== "null" ? v : d;
+};
 
 export const BASE_URL = env("E2E_BASE_URL", profile.baseUrl).replace(/\/$/, "");
 /**
@@ -38,6 +44,8 @@ export const BASE_URL = env("E2E_BASE_URL", profile.baseUrl).replace(/\/$/, "");
  */
 export const API_BASE_URL = env("E2E_API_BASE_URL", profile.apiBaseUrl ?? BASE_URL).replace(/\/$/, "");
 export const ADMIN_ROUTE = env("E2E_ADMIN_ROUTE", profile.adminRoute);
+/** 管理画面のホスト。管理画面は <ADMIN_BASE_URL>/<ADMIN_ROUTE>/（開発環境はフロントと別のホスト。フロントのホストで開くと、絶対アドレスの送信先のフォームが CSRF で落ちる） */
+export const ADMIN_BASE_URL = env("E2E_ADMIN_BASE_URL", profile.adminBaseUrl || BASE_URL).replace(/\/$/, "");
 /** 手元（ループバック）以外へ向けたら、プロファイルが何であっても共有環境として扱う（E2E_BASE_URL の上書きで確認を素通りさせない） */
 const LOOPBACK = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/;
 export const SHARED_ENV = profile.shared || !LOOPBACK.test(BASE_URL);

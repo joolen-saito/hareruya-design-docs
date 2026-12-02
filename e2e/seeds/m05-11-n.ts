@@ -64,6 +64,12 @@ async function 店内注文専用の会員(browser: Browser, seedId: string, 番
     const g = new M08CustomerGroupPage(page);
     await g.open();
     await g.入れる({ 名称: groupName, 還元率: "0", 店内注文専用: true });
+    // 会員グループに支払方法が1つも無いと、ご注文手続きの支払方法の選択肢が空になり注文できない（11/27 104・141）。
+    // シード表は「この会員グループで選べるお支払方法」とだけ定めるので、宅配便で選べる「銀行振込」をグループに入れる
+    const 銀行振込 = (await g.支払方法の選択肢()).filter((x) => x.名前 === "銀行振込");
+    if (銀行振込.length !== 1) throw new Error(`${seedId}: 会員グループの支払方法に「銀行振込」がちょうど1つ無い（${銀行振込.length} 件）`);
+    await page.locator(`input[name="admin_customer_group[Payments][]"][value="${銀行振込[0].id}"]`).check({ timeout: 20_000 });
+    reportSeedIssue(seedId, "店内注文専用の会員グループの支払方法には「銀行振込」を選んだ（シード表は「この会員グループで選べるお支払方法」）");
     const r = await g.登録する();
     if (!r.sent) throw new Error(`${seedId}: 会員グループ「${groupName}」の登録をブラウザの入力チェックが止めた`);
   });

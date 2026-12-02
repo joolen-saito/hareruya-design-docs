@@ -19,6 +19,7 @@
  *   - イベントの公開状態は「非公開」。デッキの「イベント検索で選ぶ」は、イベント名(日)・(英)をイベントと同じ名前で入れることで代えた。
  *   - 商品の画像は付けない（この環境のアプリは商品画像の追加欄にファイルを渡しても取り込まない。どのケースも画像を確かめない）。
  */
+import { test } from "@playwright/test";
 import { Notes } from "../lib/notes";
 import { RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue, SeedCtx } from "../lib/seeds";
@@ -120,6 +121,9 @@ function デッキのシード(seedId: string, p: 計画): void {
   defineSeed(seedId, async (ctx) => {
     const { browser } = ctx;
     const issue = (m: string) => reportSeedIssue(seedId, m);
+    // カードの多いシード（055 の31枚）は作るだけで26分ほどかかり、ケースの終わりの戻し（試験のイベント）の途中で30分を超えた（2026-11-29）。
+    // カードが10枚を超える分だけ、1枚につき60秒足す
+    if (p.カード.length > 10) { try { test.info().setTimeout(test.info().timeout + (p.カード.length - 10) * 60_000); } catch { /* テストの外では変えない */ } }
     const 値: Record<string, string> = {};
     const ids: string[] = [];
     for (const f of p.フォーマット) {

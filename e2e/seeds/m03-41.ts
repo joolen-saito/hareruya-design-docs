@@ -20,13 +20,13 @@ import { expect, Page, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { CSV入出力設定, カテゴリ階層上限, 設定値を読めない環境, 読み替え文 } from "../lib/app_config";
 import { Notes } from "../lib/notes";
-import { rcFixed } from "../lib/run_marker";
+import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { CategoryCsvRow, createTopByCsv, uploadCategoryRows } from "../pages/admin/category";
 import { ensureMember } from "../pages/admin/member";
 import {
-  CategoryCsvUploadPage, createChildFromList, exportedCategoryRow, purgeCategoriesInTree, readCategoryCsvOutputItems,
+  CategoryCsvUploadPage, createChildFromList, exportedCategoryRow, purgeCategoriesInTree, readCategoryCsvOutputItems, readCategoryTree, TreeEntry,
 } from "../pages/admin/m03_41_category_csv";
 import { buildCaseCsv, CaseCsvFile } from "../pages/admin/m03_41_csv_file";
 import { カテゴリの全レコード数, カテゴリの対象商品数, 最上位で表示順がより大きいカテゴリの数 } from "../db/m03_41_category";
@@ -381,28 +381,45 @@ defineCaseSeed("S-M03-41-CASE-016", async (o) => {
   await o.file("self_parent-016.csv", [await o.fromExport(b, { 親カテゴリID: b })]);
 });
 
+/**
+ * 017・018・019・025・038（依頼者方針 2026-11-30「消さなくていい」）: 正本の固定名（「親ID文字カテゴリ」など。印・番号なし）のカテゴリを
+ * カテゴリツリー全体から探して消す代わりに、ファイルに実行の印を付けた名前を書き、ケースもその名前で確かめる（前の実行・ほかの方の同じ名前と取り違えない）。
+ * シードは、印つきの名前のカテゴリが無いことを確かめるだけ（あれば止める）。
+ */
+export const M03_41_印つきの名前 = {
+  親ID文字カテゴリ: () => rc("親ID文字カテゴリ"), 親ID不存在カテゴリ: () => rc("親ID不存在カテゴリ"), 第6階層カテゴリ: () => rc("第6階層カテゴリ"),
+  画像パス上限カテゴリ: () => rc("画像パス上限カテゴリ"), 必須見出し欠落カテゴリ: () => rc("必須見出し欠落カテゴリ"),
+};
+/** カテゴリツリーに当たるカテゴリが無いことを確かめる（消さない。あれば止める） */
+async function expectNotInTree(o: SeedOps, match: (e: TreeEntry) => boolean, what: string): Promise<void> {
+  const hits = (await readCategoryTree(o.page)).filter(match);
+  if (hits.length) throw new Error(`${o.seedId}: カテゴリツリーに${what}がある（${hits.map((h) => `ID:${h.id} ${h.name}`).join("、")}）。共有の開発環境では消さずに止めた`);
+}
+
 // 017: 親カテゴリIDの数値形式
 defineCaseSeed("S-M03-41-CASE-017", async (o) => {
-  await o.purgeNames(["親ID文字カテゴリ"]);
+  const name = M03_41_印つきの名前.親ID文字カテゴリ();
+  await expectNotInTree(o, (e) => e.name === name, `「${name}」`);
   const f = "parent_id_text-017.csv";
-  await o.file(f, [newRow(f, "親ID文字カテゴリ", { 親カテゴリID: "abc" })]);
+  await o.file(f, [newRow(f, name, { 親カテゴリID: "abc" })]);
 });
 
-// 018: 存在しない親
+// 018: 存在しない親（カテゴリID 341999018 は、あれば消さずに止める）
 defineCaseSeed("S-M03-41-CASE-018", async (o) => {
-  await o.purgeId("341999018");
-  await o.purgeNames(["親ID不存在カテゴリ"]);
+  const name = M03_41_印つきの名前.親ID不存在カテゴリ();
+  await expectNotInTree(o, (e) => e.id === "341999018" || e.name === name, `カテゴリID 341999018 または「${name}」`);
   const f = "parent_id_missing-018.csv";
-  await o.file(f, [newRow(f, "親ID不存在カテゴリ", { 親カテゴリID: "341999018" })]);
+  await o.file(f, [newRow(f, name, { 親カテゴリID: "341999018" })]);
 });
 
 // 019: 階層上限5の超過
 defineCaseSeed("S-M03-41-CASE-019", async (o) => {
   const ids = await o.chain("019", ["A", "B", "C", "D", "E"]);
   ["A", "B", "C", "D", "E"].forEach((m, i) => o.note(`019${m}`, ids[i]));
-  await o.purgeNames(["第6階層カテゴリ"]);
+  const name = M03_41_印つきの名前.第6階層カテゴリ();
+  await expectNotInTree(o, (e) => e.name === name, `「${name}」`);
   const f = "depth_over-019.csv";
-  await o.file(f, [newRow(f, "第6階層カテゴリ", { 親カテゴリID: ids[4] })]);
+  await o.file(f, [newRow(f, name, { 親カテゴリID: ids[4] })]);
 });
 
 /**
@@ -442,10 +459,10 @@ defineCaseSeed("S-M03-41-CASE-022", async (o) => {
   await o.file("display_rank_text-022.csv", [updateRow({ id: b, rank: "abc", nameJp: "専用カテゴリ-022B", nameEn: "M0341 Category-022B", parentId: a })]);
 });
 
-// 023: 128文字の受理
+// 023: 128文字の受理。「あ」128文字は上限の文字数を確かめる値なので印を付けられない。前の実行が残した同じ名前のカテゴリは消さず
+// （依頼者方針 2026-11-30）、ケースが取込の前のカテゴリを控え、取込で1件増えたことを確かめる
 defineCaseSeed("S-M03-41-CASE-023", async (o) => {
   const v = M0341_VALUES;
-  await o.purgeNames([v.名称128]);
   const f = "text_max-023.csv";
   await o.file(f, [newRow(f, v.名称128, { "カテゴリ名(英)": v.英名128, 検索パラメータ: v.検索128 })]);
 });
@@ -465,9 +482,10 @@ defineCaseSeed("S-M03-41-CASE-024", async (o) => {
 // 025: 画像パス255文字の受理
 defineCaseSeed("S-M03-41-CASE-025", async (o) => {
   const v = M0341_VALUES;
-  await o.purgeNames(["画像パス上限カテゴリ"]);
+  const name = M03_41_印つきの名前.画像パス上限カテゴリ();
+  await expectNotInTree(o, (e) => e.name === name, `「${name}」`);
   const f = "image_path_max-025.csv";
-  await o.file(f, [newRow(f, "画像パス上限カテゴリ", { 最新セット用バナー画像パス: v.バナー255, カテゴリアイコン画像パス: v.アイコン255 })]);
+  await o.file(f, [newRow(f, name, { 最新セット用バナー画像パス: v.バナー255, カテゴリアイコン画像パス: v.アイコン255 })]);
 });
 
 // 026: 画像パス256文字の拒否
@@ -567,10 +585,11 @@ defineCaseSeed("S-M03-41-CASE-037", async (o) => {
 
 // 038: 必須列（カテゴリ名(日)）の無い見出し。識別用の名前はカテゴリ名(英)に書く
 defineCaseSeed("S-M03-41-CASE-038", async (o) => {
-  await o.purgeNames(["必須見出し欠落カテゴリ"]);
+  const name = M03_41_印つきの名前.必須見出し欠落カテゴリ();
+  await expectNotInTree(o, (e) => e.name === name, `「${name}」`);
   const columns = (await o.columns()).filter((c) => c !== "カテゴリ名(日)");
   const f = "required_header_missing-038.csv";
-  const { "カテゴリ名(日)": _omit, ...row } = newRow(f, "", { "カテゴリ名(英)": "必須見出し欠落カテゴリ" });
+  const { "カテゴリ名(日)": _omit, ...row } = newRow(f, "", { "カテゴリ名(英)": name });
   await o.file(f, [row], { columns });
 });
 

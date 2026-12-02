@@ -34,7 +34,7 @@ import { 行を用意する } from "../pages/admin/m14_04_master";
 import { カードを登録する } from "../pages/admin/m14_card";
 import { 印つきデッキを書き換える } from "../db/f09_06";
 import { アーキタイプを用意する, デッキを登録する } from "../pages/admin/m15_05_deck_edit";
-import { カードセットを登録する, カード一覧のカードID, デッキIDで検索する, デッキを削除する, 共通フォーマットを用意する, 画像の言語を日本語にする } from "../pages/admin/f09_06_setup";
+import { カードセットを登録する, カード一覧のカードID, デッキIDで検索する, 共通フォーマットを用意する, 画像の言語を日本語にする } from "../pages/admin/f09_06_setup";
 
 /** 正本の値「F0906-<ケース>-<名>」を、実行の印つきの値にする（印はケースの前半に付ける） */
 export const N = (ケース: string, 名: string) => `${rc(`F0906-${ケース}`)}-${名}`;
@@ -186,13 +186,10 @@ function definePlanSeed(seedId: string, p: 計画): void {
         }, issue));
       }
       if (p.存在しないデッキID) {
+        // 共有の開発環境では、その番号のデッキはほかの方のものかもしれないので消さない。あれば止める（2026-11-29）
         const hit = await デッキIDで検索する(page, p.存在しないデッキID);
-        for (const id of hit.filter((x) => x === p.存在しないデッキID)) {
-          issue(`デッキID ${id} のデッキがあったので、シード表どおりデッキの削除で消した`);
-          await デッキを削除する(page, id);
-        }
-        const again = await デッキIDで検索する(page, p.存在しないデッキID);
-        if (again.includes(p.存在しないデッキID)) throw new Error(`デッキID ${p.存在しないデッキID} のデッキが残っている`);
+        if (hit.includes(p.存在しないデッキID)) throw new Error(`デッキID ${p.存在しないデッキID} のデッキがこの環境にある（共有のデータかもしれないので消さずに止めた）`);
+        issue(`デッキID ${p.存在しないデッキID} のデッキが無いことを、デッキ一覧の検索で確かめた（シード表の「あれば一覧の削除で消す」は、共有の環境なので行わない。あれば止める）`);
       }
       issue(敗数の注記);
     });
@@ -370,8 +367,8 @@ definePlanSeed("S-F09-06-OLDNONE-053", 基本("053"));
 
 // ---- 2026-11-16 追加: フォーマット未設定（029）・旧デッキID（051・054・063・064） ----
 // 画面のデッキ登録ではフォーマットは必須・旧デッキIDの欄は無いので、画面で作ったデッキ（実行の印つきのデッキ名）の行だけを DB で書き換える（シード表も DB の値として定める）。
-// 旧デッキIDは英数字だけの値で、他の方のデッキとぶつからないよう実行の印を付ける（054 はデッキBの現デッキID）。
-export const 旧デッキID = (ケース: string): string => `F0906${ケース}OLD${RUN_MARK}`;
+// 旧デッキIDは英数字だけの値（16文字以内。実行の印8文字+ケース3文字+F9・Oで14文字）で、他の方のデッキとぶつからないよう実行の印を付ける（054 はデッキBの現デッキID）。
+export const 旧デッキID = (ケース: string): string => `F9${ケース}O${RUN_MARK}`; // 旧デッキIDの列は16文字まで（F0906…OLD+印は19文字で「value too long」になった。2026-11-19）
 const 書く = (ケース: string, 記号: string, 名: string, set: { フォーマット未設定?: boolean; 旧デッキID?: string }) =>
   (notes: { get(l: string): string }, issue: (m: string) => void): void => {
     印つきデッキを書き換える(`S-F09-06 ${ケース}`, notes.get(`〔デッキID-F0906-${記号}〕`), N(ケース, 名), set);

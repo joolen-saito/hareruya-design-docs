@@ -19,6 +19,7 @@ import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { ensureMember } from "../pages/admin/member";
 import { openProductEdit, saveWithDiscount, selectedShortTagId } from "../pages/admin/product_edit";
 import { ShortTagInput, ShortTagPage } from "../pages/admin/short_tag";
+import { rc } from "../lib/run_marker";
 
 export const M0314_ADMIN: Account = { loginId: "m0314_admin", password: "Passw0rd!M0314" };
 export const M0314L_ADMIN: Account = { loginId: "m0314l-admin", password: "Passw0rd!M0314L" };
@@ -161,24 +162,35 @@ defineTagSeed("S-M03-14-NOTFOUND-034", notFound("034"));
 
 // ---- 手順で使う名称の略称タグが0件の状態を含む形 ----
 
+/**
+ * 手順で入れる名称（依頼者方針 2026-11-30「消さなくていい」）。正本の固定名（「新規略称A」など）の行を前もって消す代わりに、
+ * ケースは実行の印を付けた名称で入れる（略称タグの名称は重複できないので、印つきの名称なら前の実行・ほかの方の行とぶつからない）。
+ * 「重複先略称」はケースごとに番号も付ける（同じ実行の中の 017・018・019 で取り違えないため）。
+ */
+export const M03_14_名称 = {
+  新規略称A: () => rc("新規略称A"), 遷移確認略称: () => rc("遷移確認略称"), 任意項目空略称: () => rc("任意項目空略称"),
+  編集後略称: () => rc("編集後略称"), トークン改ざん更新: () => rc("トークン改ざん更新"),
+  重複先略称: (n: string) => `${rc("重複先略称")}-${n}`,
+};
+
+/** 手順で使う名称の略称タグが0件: 印つきの名称なので消さずに0件を確かめるだけ（あれば止める） */
 const absent = (n: string, gone: string, v: ShortTagInput) => async (o: SeedOps) => {
-  await o.removeNamed(gone);
+  const 残り = await o.tag.rowsByName(gone).count();
+  if (残り) throw new Error(`${o.seedId}: 実行の印を付けた名称「${gone}」の略称タグが ${残り} 件ある（消さずに止めた）`);
   await o.fresh(label(n), v);
 };
-defineTagSeed("S-M03-14-NEW-010", absent("010", "新規略称A", off("登録基準略称-010", "10")));
-defineTagSeed("S-M03-14-NEW-011", absent("011", "遷移確認略称", off("登録基準略称-011", "10")));
-defineTagSeed("S-M03-14-NEW-012", absent("012", "任意項目空略称", off("登録基準略称-012", "10")));
-defineTagSeed("S-M03-14-EDIT-013", absent("013", "編集後略称", off("編集前略称-013", "10")));
-defineTagSeed("S-M03-14-CSRF-026", absent("026", "トークン改ざん更新", off("編集前略称-026", "10")));
-defineTagSeed("S-M03-14-CSRF-027", absent("027", "トークン改ざん更新", off("編集前略称-027", "10")));
+defineTagSeed("S-M03-14-NEW-010", (o) => absent("010", M03_14_名称.新規略称A(), off("登録基準略称-010", "10"))(o));
+defineTagSeed("S-M03-14-NEW-011", (o) => absent("011", M03_14_名称.遷移確認略称(), off("登録基準略称-011", "10"))(o));
+defineTagSeed("S-M03-14-NEW-012", (o) => absent("012", M03_14_名称.任意項目空略称(), off("登録基準略称-012", "10"))(o));
+defineTagSeed("S-M03-14-EDIT-013", (o) => absent("013", M03_14_名称.編集後略称(), off("編集前略称-013", "10"))(o));
+defineTagSeed("S-M03-14-CSRF-026", (o) => absent("026", M03_14_名称.トークン改ざん更新(), off("編集前略称-026", "10"))(o));
+defineTagSeed("S-M03-14-CSRF-027", (o) => absent("027", M03_14_名称.トークン改ざん更新(), off("編集前略称-027", "10"))(o));
 
 defineTagSeed("S-M03-14-INVALID-014", async (o) => {
-  // 名称が空の行、または並び順が空の行があれば削除する
-  for (;;) {
-    const blank = (await o.tag.allRows()).find((r) => r.名称 === "" || r.並び順 === "");
-    if (!blank) break;
-    await o.removeId(blank.ID);
-  }
+  // 正本は「名称が空の行、または並び順が空の行があれば削除する」。共有の開発環境ではだれの行か分からないので消さない（依頼者方針 2026-11-30）。
+  // ケースは登録ボタンを押す前後の件数と最大のIDが同じことを確かめるので、空の行が前からあっても結果に関わらない。あれば読み替えとして残す
+  const blanks = (await o.tag.allRows()).filter((r) => r.名称 === "" || r.並び順 === "");
+  if (blanks.length) reportSeedIssue(o.seedId, `シード作成時の問題（読み替え）: 名称または並び順が空の略称タグが前から ${blanks.length} 件ある（ID ${blanks.map((r) => r.ID).join("、")}）。消さずに使う（ケースは登録の前後で件数と最大のIDが変わらないことを確かめる）`);
   await o.fresh(label("014"), off("検証基準略称-014", "10"));
 });
 
@@ -206,13 +218,12 @@ defineTagSeed("S-M03-14-PAGING-009", async (o) => {
 });
 
 defineTagSeed("S-M03-14-DUPLICATE-017", async (o) => {
-  await o.fresh(label("017"), off("重複先略称", "30"));
+  await o.fresh(label("017"), off(M03_14_名称.重複先略称("017"), "30"));
 });
 
 const duplicate = (n: string) => async (o: SeedOps) => {
-  await o.removeNamed("重複先略称");
   await o.fresh(label(`${n}A`), off(`編集前略称-${n}`, "10"));
-  await o.fresh(label(`${n}B`), off("重複先略称", "30"));
+  await o.fresh(label(`${n}B`), off(M03_14_名称.重複先略称(n), "30"));
 };
 defineTagSeed("S-M03-14-DUPLICATE-018", duplicate("018"));
 defineTagSeed("S-M03-14-DUPLICATE-019", duplicate("019"));

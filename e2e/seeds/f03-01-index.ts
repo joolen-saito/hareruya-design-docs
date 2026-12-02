@@ -25,7 +25,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { CategoryPage } from "../pages/admin/category";
 import { Issue, カードセットを登録する, カードの属性, 属性つきカードを登録する, 索引の商品 } from "../pages/admin/f03_index_seed";
-import { Page, expect } from "@playwright/test";
+import { Page, expect, test } from "@playwright/test";
 import { adminUrl } from "../lib/session";
 import { customerIdByEmail } from "../pages/admin/f03_07_restock";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
@@ -330,6 +330,9 @@ function defineF0301IndexSeed(seedId: string): void {
   const d = 定めの一覧.find((x) => x.seedId === seedId);
   if (!d) throw new Error(`${seedId} の定めが無い`);
   defineSeed(seedId, { needs: ["S-F03-01-ENV"] }, async ({ browser, notes }) => {
+    // 1件目は F03-01 の索引用の組（27組）を全部作ってからフィードを1回送り、反映を待つ。2026-11-18〜19 の開発環境では、
+    // 組の作成が承認で止まった回でも 3600〜4500 秒かかった（全部の組が作れると、さらに延びる）。共通の上限（60分）では切れるので 150 分にする
+    test.info().setTimeout(Math.max(test.info().timeout, 9_000_000));
     const r = await F0301索引.用意する(browser, seedId);
     呼び名を控える(seedId, notes, r, d.商品.map((i) => rc(i.商品コード)), d.ほかの呼び名 ? d.ほかの呼び名(r.前) : {});
     reportSeedIssue(seedId, "シード作成時の問題（読み替え）: 作った商品は、商品管理「ユニサーチフィード作成」の「フィードファイルを更新する」で検索サービスへ送り、公開側の検索に出るまで待った（F03-01 の索引用の組をまとめて1回送る）。商品コード・商品名・検索ワードには実行の印を付けた");

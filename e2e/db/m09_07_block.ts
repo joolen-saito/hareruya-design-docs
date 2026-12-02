@@ -16,3 +16,8 @@ export function ブロック名で(name: string): ブロック行[] {
 export function ファイル名のPC向けブロック(file: string): ブロック行[] {
   return query(`select ${列} from dtb_block b where b.file_name = $1 and b.device_type_id = 10 order by b.id`, [file]).map(変換);
 }
+
+/** ブロックが置かれているレイアウトの数（レイアウトの配置の行の数） */
+export function ブロックの配置の数(id: string): number {
+  return Number(query(`select count(*) as n from dtb_block_position bp where bp.block_id = $1`, [id])[0].n);
+}

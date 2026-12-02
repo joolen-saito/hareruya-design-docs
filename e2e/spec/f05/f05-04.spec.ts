@@ -174,7 +174,7 @@ caseTest("IT-F05-04-013", async ({ page, notes, step, expected }) => {
     expect.soft(await d.言語ボタンは非活性("EN"), "ENの言語切替が非活性").toBe(true);
     await expect.soft(d.言語ラベル, "商品名の先頭の言語").toHaveText("EN");
     expect.soft(await d.言語ラベルは商品名の前にある(), "言語のラベルが商品名の先頭にある").toBe(true);
-    expect.soft((await d.見えている商品画像()).map(ファイル名), "表示されている商品画像（EN-EX用の画像）").toContain(p.画像["EN-EX"]);
+    expect.soft((await d.見えている商品画像()).map(ファイル名), "表示されている商品画像（EN-EX用の画像）").toContain(ファイル名(p.画像["EN-EX"]));
     expect.soft(d.url.searchParams.get("lang"), "URLの言語の指定").toBe("EN");
     expect.soft(d.url.searchParams.get("class"), "URLの商品クラスの指定（EN-EX）").toBe(enEx);
   });
@@ -209,7 +209,7 @@ caseTest("IT-F05-04-015", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(await d.選ばれている商品クラス(), "選択状態の商品クラス（JP-EX）").toBe(jpEx);
-    expect.soft((await d.見えている商品画像()).map(ファイル名), "表示されている商品画像（JP-EX用の画像）").toContain(p.画像["JP-EX"]);
+    expect.soft((await d.見えている商品画像()).map(ファイル名), "表示されている商品画像（JP-EX用の画像）").toContain(ファイル名(p.画像["JP-EX"]));
     expect.soft(d.url.searchParams.get("lang"), "URLの言語").toBe("JP");
     expect.soft(d.url.searchParams.get("class"), "URLの商品クラス（JP-EX）").toBe(jpEx);
   });

@@ -70,6 +70,11 @@ const issueOf = (seedId: string) => (m: string) => reportSeedIssue(seedId, m);
 
 // ================================================================ 管理者・店舗・承認者
 
+defineSeed("S-M04-22-QE-ENV", async ({ seed }) => {
+  // 公開側を確かめるブラウザBの環境（日本語・PC・ログアウト・検索サービス接続）。全ケースが参照するだけで変更しない（M04-23 の同名シードと同じ）
+  reportSeedIssue(seed.シードID, "検索サービス（ユニサーチ）の接続の設定は書き換えない（共有の設定）。公開側のブラウザはケースの新しいブラウザ（日本語・PC・ログアウト）で代える");
+});
+
 defineSeed("S-M04-22-ADM-EDIT", { needs: ["S-M04-23-MASTER"] }, async ({ browser, notes, seed }) => {
   const issue = issueOf(seed.シードID);
   const m = m0423Master();
@@ -355,6 +360,11 @@ defineCaseSeed("S-M04-22-MOVE-MAX-016", {
 });
 // ---- 見出し違い・権限 ----
 defineCaseSeed("S-M04-22-MOVE-020", { caseNo: "020", csv: { file: "move-wrong-header-020.csv", head: ["商品コード", "振替点数"], rows: [] } });
+// 024: 2行のCSV。DBセッションBのロック（正本の事前準備④）は、ケースの初め（手順1の前）に spec が取る（db/m04_22_lock.ts。印つきの商品の在庫の行だけ）
+defineCaseSeed("S-M04-22-MOVE-024", {
+  caseNo: "024", products: [{ code: "MOVE-001-024", name: "MOVE-001-024", ec: 100 }, { code: "MOVE-002-024", name: "MOVE-002-024", ec: 100 }],
+  csv: { file: "move-two-024.csv", head: MOVE_HEAD, rows: [["MOVE-001-024", "10"], ["MOVE-002-024", "20"]] },
+});
 defineCaseSeed("S-M04-22-MOVE-023", { caseNo: "023", products: [P("MOVE-001-023")], csv: one("move-normal-023.csv", "MOVE-001-023", "10") });
 defineCaseSeed("S-M04-22-TRANSFER-ERROR-029", { caseNo: "029", ...XFER, csv: { file: "transfer.txt", raw: "x" } });
 defineCaseSeed("S-M04-22-TRANSFER-ERROR-030", { caseNo: "030", ...XFER, csv: { file: "transfer-wrong-header-030.csv", head: ["商品コード", "数量"], rows: [["TRANSFER-001", "1"]] } });
@@ -447,11 +457,15 @@ export const QEの商品ID = (): string => { if (!QE商品ID) throw new Error("0
 let QEのCSV = "";
 export const QEのCSVのパス = (): string => { if (!QEのCSV) throw new Error("043 のシードをまだ作っていない"); return QEのCSV; };
 
-defineSeed("S-M04-22-QE-LIST-043", { needs: ["S-M04-23-MASTER"] }, async ({ browser, seed }) => {
+defineSeed("S-M04-22-QE-LIST-043", { needs: ["S-M04-23-MASTER"] }, async ({ browser, notes, seed }) => {
   const issue = issueOf(seed.シードID);
   const m = m0422Master();
+  // シード表が控えると定めた支店ID（店舗は作らず、共有の試験店舗Aで読み替えたその店舗ID）
+  notes.set("〔支店ID-M0422-001〕", m.A.id);
   const r = await QE束.用意する(browser, seed.シードID);
   QE商品ID = r.商品.get(QE商品.コード)!.商品ID;
+  // シード表が控えると定めた商品ID（画面が振った番号）
+  notes.set("〔商品ID-M0422-001〕", QE商品ID);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await ensureMemberWithDept(page, {
       名前: QE申請者名, ログインID: QE申請者.loginId, メールアドレス: `${QE申請者.loginId}@example.test`, パスワード: QE申請者.password, 権限: "システム管理者",

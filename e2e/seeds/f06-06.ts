@@ -8,9 +8,10 @@
  *   お知らせなしでカートへ戻され（購入フローの警告）、注文へ進めなかった（2026-11-13 の IT-F06-06-005・006。2026-11-12 の 023 はカートへの追加が 404）。
  *   正本の外の補い: シード表は配送方法「ゆうパック」・支払方法「銀行振込」を選ぶと定めるが、手元の環境の共通の注文の部品（M05 のフロント注文）は銀行振込以外で
  *   外部の決済画面へ移らない支払方法（代金引換など）を選ぶ。購入履歴一覧に出る項目（注文番号・件数・並び）はこの違いに依らない。
- * - 注文が51件のシード（PAGE-51-007・008）は PAGE-11 と同じ作り方で51件作る（時間がかかる）。商品・在庫を作る再購入のシード（REPURCHASE・OTHER-CUSTOMER）は、このセッションでは実装しない。
+ * - 注文が11件・51件のシード（PAGE-11-004〜006・PAGE-51-007・008）は、1件目だけ画面で作り、残りを DB で写して足す（2026-12-01。db/f06_06_bulk.ts）。
+ *   12001件（PAGE-12001-009）は残りを DB の連番で写し、ケースの終わりに写した注文だけを消す。商品・在庫を作る再購入のシード（REPURCHASE・OTHER-CUSTOMER）は、このセッションでは実装しない。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
@@ -23,6 +24,8 @@ import { resultCustomerId, searchCustomer } from "../pages/admin/f06_customer";
 import { 会員が注文する } from "../pages/front/m05_front_order";
 import { registerFrontMember } from "../pages/front/member_entry";
 import { getSeed } from "../lib/catalog";
+import { registerRestore } from "../lib/shared_restore";
+import { 注文を写して足す, 注文を連番で写して足す, 大量の注文の目印, 目印の注文の件数, 写した注文を消す } from "../db/f06_06_bulk";
 
 export const mailOf = (前半: string): string => `${rc(前半)}@example.test`;
 
@@ -84,7 +87,18 @@ function 履歴のシード(seedId: string, 番号: string, 前半: string, パ�
   defineSeed(seedId, async ({ browser, notes }) => {
     const メール = mailOf(前半);
     notes.set(`〔会員ID-F0606-${番号}〕`, await 会員を作る(browser, メール, パスワード));
-    const orders = await 注文を作る(browser, メール, パスワード, 件数, seedId);
+    let orders: { 番号: string; ID: string }[];
+    if (件数 <= 3) {
+      orders = await 注文を作る(browser, メール, パスワード, 件数, seedId);
+    } else {
+      // 2026-12-01（依頼者の方針「E2E のコードからの DB 直接書き込みは実装してよい」）: 11件・51件を画面で1件ずつ作ると 11件で38分を超えて時間切れになった。
+      // 1件目だけ画面で作り（入金済みまで）、残りは1件目を DB で写して足す（db/f06_06_bulk.ts）。1件目が注文ID最小で、写した順に大きくなる
+      try { test.info().setTimeout(Math.max(test.info().timeout, 1_200_000)); } catch { /* テストの外では変えない */ }
+      const [基] = await 注文を作る(browser, メール, パスワード, 1, seedId);
+      orders = [基, ...注文を写して足す(基.ID, 基.番号, 件数 - 1)];
+      reportSeedIssue(seedId, `シード作成時の問題（読み替え）: 注文 ${件数} 件のうち1件目（注文番号 ${基.番号}）だけを画面で作って入金済みにし、残りの ${件数 - 1} 件は1件目の注文（受注・配送先・明細）をDBで写して足した。`
+        + `写した注文の注文番号は画面が振れないので、1件目の注文番号に「-02」などの連番を付けた値（${orders[1].番号} など）。どれも入金済みのEC注文で、注文IDは作った順に大きい`);
+    }
     orders.forEach((o, i) => {
       const n = 呼び名(i);
       控える(notes, seedId, n.番号, o.番号);
@@ -109,6 +123,22 @@ for (const n of ["007", "008"]) {
     return { 番号: `〔注文番号-F0606-${n}-${k}〕`, ID: `〔注文ID-F0606-${n}-${k}〕` };
   });
 }
+// 注文12001件の会員（009。2026-12-01）: 1件目を画面で作って入金済みにし、残り12000件を DB の連番で写して足す。ケースの終わりに写した注文だけを消す
+defineSeed("S-F06-06-PAGE-12001-009", async ({ browser, seed }) => {
+  try { test.info().setTimeout(Math.max(test.info().timeout, 1_800_000)); } catch { /* テストの外では変えない */ }
+  const メール = mailOf("page12001-f0606-009");
+  const 会員ID = await 会員を作る(browser, メール, "Pw-F0606-009!");
+  const [基] = await 注文を作る(browser, メール, "Pw-F0606-009!", 1, seed.シードID);
+  const 目印 = 大量の注文の目印("009");
+  registerRestore(`F06-06 009 の写した注文12000件（目印 ${目印}）`, { 目印, 基の注文番号: 基.番号 },
+    async () => { if (目印の注文の件数(目印) > 0) 写した注文を消す(目印, 12_000); },
+    async () => 目印の注文の件数(目印) === 0);
+  const n = 注文を連番で写して足す(基.ID, 12_000, 目印);
+  reportSeedIssue(seed.シードID, `シード作成時の問題（読み替え）: 会員（会員ID ${会員ID}。シード表の 606180001 は画面が振った値に読み替えた）はフロントの会員登録で作り、`
+    + `注文1件目（注文番号 ${基.番号}）を画面で作って入金済みにし、残りの ${n} 件はDBで1件目の注文（受注・配送先・明細）を連番で写して足した（合計12001件。シード表の注文ID・注文番号 PAGE12001-… は11文字までの注文番号に入らないので「Q＋連番＋実行の印」の値）。`
+    + "写した注文はケースの終わりに消す");
+});
+
 defineSeed("S-F06-06-NONE-018", async ({ browser, notes }) => {
   notes.set("〔会員ID-F0606-018〕", await 会員を作る(browser, mailOf("none-f0606-018"), "Pw-F0606-018!"));
 });

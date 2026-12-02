@@ -61,26 +61,27 @@ export function imageFile(画像名: string): { name: string; buffer: Buffer } {
 const thumbs = (page: Page) => page.locator("#product-image-thumb li.product-image-thumb-item");
 
 /**
- * 商品登録編集画面の商品画像へ、画像ファイルを順に1件ずつ追加する（追加するたびにサムネイルが増えるのを待つ）。
- * いまのアプリ（origin/develop 294a414712「商品編集画面から画像をアップロードできないようにする」2026-10-26）は、
- * 商品登録編集画面の画像アップロード欄（FilePond）と、画像のアップロード用のルート・add_images による登録を削除している。
- * 隠れた追加欄（admin_product[product_image]）にファイルを渡しても取り込まれず、サムネイルは増えない（記録に書く）。
- * 設計書（0204 商品登録編集 画面項目 7「ファイルをアップロード」・「商品画像を追加する（非同期）」）とシード表は、まだこの画面で追加する定め。
- * 増えなければ、追加できなかったとして 0 を返す（落とさない。呼び出し側が、画像が要るケースだけ止める）。
+ * 商品登録編集画面の商品画像へ、画像ファイルを順に1件ずつ追加する。
+ * 追加欄は FilePond（アップロード用のルート image/process と、完了時に追加画像の隠し項目 admin_product[add_images][…] を足す）。
+ * 2026-11-20 の PR #3995（ECCUBE_HARERUYA-3940 の回答 案B）で、アプリは商品編集画面の画像アップロードを元に戻した（294a414712 の取り消し）。
+ * アップロードが終わると隠し項目が1つ増えるので、それが増えるのを待って数える（FilePond は #product-image-thumb の一覧を増やさない）。
+ * 増えなければ、追加できなかったとして、そこまでの件数を返す（落とさない。呼び出し側が、画像が要るケースだけ止める）。
  */
 export async function uploadProductImages(page: Page, files: { name: string; buffer: Buffer }[]): Promise<number> {
-  // 追加欄の id が、ファイル入力ではない要素（枠など）に付くことがある（setInputFiles が「Node is not an HTMLInputElement」で落ちた）。
-  // ファイル入力そのものを、id の下か、名前で探す。無ければ追加できなかったとして 0 を返す（呼び出し側が、画像が要るケースだけ止める）
-  const input = page.locator('input[type="file"]#admin_product_product_image, #admin_product_product_image input[type="file"], input[type="file"][name^="admin_product[product_image]"]').first();
-  if ((await input.count()) === 0) return 0;
+  const added_inputs = (): ReturnType<Page["locator"]> => page.locator('input[name^="admin_product[add_images]"]');
   let added = 0;
   for (const f of files) {
-    const before = await thumbs(page).count();
+    // FilePond が入力欄を作り直すことがあるので、1件ごとに探し直す（id の下か、名前で）
+    const input = page.locator('input[type="file"]#admin_product_product_image, #admin_product_product_image input[type="file"], input.filepond--browser, input[type="file"][name^="admin_product[product_image]"]').first();
+    // 1件上げた直後は FilePond が入力欄を作り直している最中のことがあるので、すぐ「無い」と決めずに少し待つ（3件のうち1件しか上がらなかった。M03-09 の 007）
+    for (let t = 0; t < 20 && (await input.count()) === 0; t++) await page.waitForTimeout(500);
+    if ((await input.count()) === 0) break;
+    const before = await added_inputs().count();
     await input.setInputFiles({ name: f.name, mimeType: "image/png", buffer: f.buffer });
-    // 増えるのを待つ（expect の待ちは、落ちると手順の失敗として記録されるので、数え直して確かめる）
+    // アップロードが終わって隠し項目が増えるのを待つ（expect の待ちは、落ちると手順の失敗として記録されるので、数え直して確かめる）
     let grown = false;
-    for (let t = 0; t < 16 && !grown; t++) {
-      grown = (await thumbs(page).count()) === before + 1;
+    for (let t = 0; t < 40 && !grown; t++) {
+      grown = (await added_inputs().count()) >= before + 1;
       if (!grown) await page.waitForTimeout(500);
     }
     if (!grown) break;
@@ -104,7 +105,7 @@ export async function saveProductWithImages(page: Page, productId: string, image
   const form = page.locator("form#form1");
   await expect(form, `${what}: 商品登録編集画面`).toBeVisible();
   const added = await uploadProductImages(page, images);
-  if (added < images.length) onIssue(`${what}: 商品画像の追加欄に画像ファイルを渡しても、サムネイルが増えず画像を追加できなかった（${added}/${images.length}件。アプリは 294a414712 で商品登録編集画面の画像アップロードを削除している）。画像なしで登録した`);
+  if (added < images.length) onIssue(`${what}: 商品画像の追加欄に画像ファイルを渡しても、アップロードが終わらず画像を追加できなかった（${added}/${images.length}件）。そこまでの画像で登録した`);
   const discount = form.locator('select[name="admin_product[Discount]"]');
   await expect(discount, `${what}: 割引率の欄`).toHaveCount(1);
   if (!(await discount.inputValue())) {

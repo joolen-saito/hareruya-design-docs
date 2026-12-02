@@ -212,6 +212,8 @@ defineM1206Seed("S-M12-06-MIXED-015", {
 
 defineM1206Seed("S-M12-06-CBBULKPEND-016", {
   sfx: "CBBULKPEND-016", ...one("016"),
+  // シード表は商品規格IDを控えると定めない（商品ID・会員ID・入荷通知依頼IDだけ）ので、商品規格IDは控えない
+  keep: (l) => !/商品規格ID/.test(l),
   products: [{ s: "016", base: "組合せCSV商品単位待ち", price: 1000 }],
   requests: [{ id: "016", m: "016", p: "016", at: DEF_AT, bulk: true }],
 });

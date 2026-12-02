@@ -201,7 +201,7 @@ defineSeed("S-F06-22-CBSUBJ-059", async ({ browser, seed }) => {
         const t = await 件名の表を読む(pg);
         if (Object.values(t).some((v) => v.subject === 件名059)) return false;
         return !available || !件名の全行().some((r) => r.件名 === 件名059);
-      }));
+      }), { 足した印つきの行: true });
     await 件名を足す(page, { subject: 件名059, subject_en: 件名059英, email: "", shop_flg: "1", attached_info_name: "", sort_no: 並び });
     if (available && !件名の全行().some((r) => r.件名 === 件名059 && r.店舗選択あり && r.受付アドレス === "")) throw new Error(`${seedId}: 足した件名がDBで「店舗選択あり・受付アドレス空」になっていない`);
     reportSeedIssue(seedId, `お問い合わせ件名のマスタの末尾の新規入力行に、件名（日本語）「${件名059}」・件名（英語）「${件名059英}」（実行の印つき）・受付アドレス空・店舗別問い合わせ=1・付帯情報名は空・並び順 ${並び} を入れて登録した（シード表の並び順9は、手元の環境の並び順の続きにした）。既存の件名の行は変えていない。ケースの終わりに足した行を消して確かめる`);

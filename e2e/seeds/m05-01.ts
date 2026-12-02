@@ -22,7 +22,8 @@
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 受注の状態 } from "../db/m05_01_orders";
-import { 検索パターンの有無 } from "../db/m05_01_search_pattern";
+import { 検索パターンの有無, 条件に値を含む検索パターン } from "../db/m05_01_search_pattern";
+import { available as DBで確かめられる } from "../lib/db";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
@@ -36,6 +37,7 @@ import {
   ensureMemberAligned, storeName, 会員が商品を注文する, 対応状況をそろえる, 注文番号から受注IDを読む, 表示件数マスタを読む, 本店ID, 試験商品を用意する,
 } from "../pages/admin/m05_01_orders";
 import { PaymentPage } from "../pages/admin/m10_04_payment";
+import { registerRestore } from "../lib/shared_restore";
 import { カスタムCSV設定を作る } from "../pages/admin/m05_01_custom_csv";
 import { FrontMember } from "../pages/front/member_entry";
 
@@ -257,10 +259,39 @@ async function expectSuccess(page: Page, what: string): Promise<void> {
   const err = (await page.locator(".alert-danger, .invalid-feedback, .form-error-message").allInnerTexts()).map((t) => t.trim()).filter((t) => t && !/デバッグモード/.test(t));
   throw new Error(`${what}: 保存されない（${err.join(" / ") || "成功の表示なし"}）`);
 }
+/**
+ * このケースのために足した印つきの支払方法を、ケースの終わりに支払方法設定画面で削除する（依頼者の方針 2026-11-30: E2E が足したものは消してよい）。
+ * 支払方法の一覧は全員が使う共有の設定なので、実行ごとに印つきの支払方法が積み上がらないようにする。もともとある支払方法には触れない。
+ */
+function 足した支払方法を終わりに消す(browser: Browser, names: string[]): void {
+  const 残り = async (page: Page): Promise<string[]> => {
+    const pay = new PaymentPage(page);
+    await pay.openList();
+    const left: string[] = [];
+    for (const n of names) if ((await pay.行(n).count()) > 0) left.push(n);
+    return left;
+  };
+  registerRestore(`この E2E が足した支払方法（${names.join("・")}）`, { 支払方法: names },
+    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      const pay = new PaymentPage(page);
+      for (const name of await 残り(page)) {
+        await pay.openList();
+        await pay.削除を押す(pay.行(name));
+        const st = await pay.モーダルで削除する();
+        if (st !== null && st >= 400) throw new Error(`支払方法「${name}」の削除の応答が ${st}`);
+      }
+    }),
+    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => (await 残り(page)).length === 0), { 足した印つきの行: true });
+}
 const PAY_ORDER = "支払方法の表示順の値（9100〜・13500〜）は支払方法設定画面に入力欄が無く画面で指定できないので、名前の番号の順に1件ずつ登録し、登録の順で決まる表示順（後に登録したものほど大きい）に読み替えた。支払方法名には実行ごとの印を付けた";
 orderSeed("S-M05-01-PAYOPT-091", [one("091")], {
   note: PAY_ORDER,
-  after: ({ browser }) => 支払方法を登録する(browser, [1, 2, 3, 4].map((i) => rc(`M0501-091-PAY${i}`)), [rc("M0501-091-PAY4")]),
+  after: async ({ browser, issue }) => {
+    const names = [1, 2, 3, 4].map((i) => rc(`M0501-091-PAY${i}`));
+    足した支払方法を終わりに消す(browser, names);
+    await 支払方法を登録する(browser, names, [rc("M0501-091-PAY4")]);
+    issue("足した印つきの支払方法は、ケースの終わりに支払方法設定画面で削除する（共有の支払方法の一覧に積み上げない）");
+  },
 });
 // 支払方法・配送方法・顧客グループ（各設定画面で登録する。名前には実行ごとの印を付ける）
 orderSeed("S-M05-01-MASTEROPT-089", [one("089")], {
@@ -284,7 +315,12 @@ orderSeed("S-M05-01-MASTEROPT-089", [one("089")], {
 });
 orderSeed("S-M05-01-PAYOPT-135", [one("135")], {
   note: PAY_ORDER,
-  after: ({ browser }) => 支払方法を登録する(browser, [1, 2, 3].map((i) => rc(`M0501-135-PAY${i}`)), []),
+  after: async ({ browser, issue }) => {
+    const names = [1, 2, 3].map((i) => rc(`M0501-135-PAY${i}`));
+    足した支払方法を終わりに消す(browser, names);
+    await 支払方法を登録する(browser, names, []);
+    issue("足した印つきの支払方法は、ケースの終わりに支払方法設定画面で削除する（共有の支払方法の一覧に積み上げない）");
+  },
 });
 
 type Pat = { 注文番号?: string; お名前?: string; フリガナ?: string; メール?: string; パターン名: string };
@@ -333,6 +369,13 @@ patternSeed("S-M05-01-VALSAVE-069", [], [rc("M0501-069-PAT")]);
 // ---- 注文番号を条件に含む検索パターンが無い ----
 for (const [id, no] of [["S-M05-01-PATEMPTY-054", "M0501-054-NEW"], ["S-M05-01-PATEMPTY-133", "M0501-133-NEW"], ["S-M05-01-PATEMPTYMSG-138", "M0501-138-NEW"]] as const) {
   defineSeed(id, { needs: ["S-M05-01-ADM"] }, async ({ browser }) => {
+    // 注文番号は実行の印つきなので、ふつうは当てはまる検索パターンが無い。全部のリンクを1つずつ開いて確かめると、
+    // 複数人が使う環境では検索パターンが増え続けて10分を超える（2026-11-28 133・139 が時間切れ）。
+    // DB を参照できるときは、当てはまる検索パターンが無いことを DB で確かめ、あったときだけ画面で開いて消す（2026-11-29）
+    if (DBで確かめられる && 条件に値を含む検索パターン(rc(no)).length === 0) {
+      reportSeedIssue(id, `注文番号「${rc(no)}」を条件に含む受注一覧の検索パターンが無いことを、画面で全部のリンクを開く代わりに DB の参照で確かめた（検索パターンが多く、画面で全部開くと時間切れになるため）`);
+      return;
+    }
     await withAdminSession(browser, M0501_ADMIN, async (page) => {
       const p = new OrderSearchPage(page);
       await p.removePatternsWithOrderNumber(rc(no));
@@ -356,20 +399,27 @@ defineSeed("S-M05-01-PATNONE-064", { needs: ["S-M05-01-ADM"] }, async ({ browser
   expect(検索パターンの有無("106499999"), "検索パターンID 106499999 の検索パターンが無い").toBe(0);
 });
 
-// ---- 検索パターンを全部消して、決まった3件（と在庫一覧の1件）だけにする ----
+// ---- 決まった3件（と在庫一覧の1件）の検索パターンを登録する ----
+/**
+ * 058・134 の検索パターン名。実行の印は「PAT」のあとに付ける（「M0501-058-PAT-<印>-A」）。印を末尾に付けると、前の実行の
+ * 同じ名前の検索パターン（消さずに残る）と名前の昇順で交互に並ぶため、この実行の3件が隣り合って並ぶ形にする
+ */
+export const listPatternName = (no: string, k: string) => `${rc(`M0501-${no}-PAT`)}-${k}`;
+// 正本は「受注一覧用の検索パターンをすべて削除する」が、検索パターンは管理者ごとでなく全員で共有のため、共有の開発環境では消さない
+// （依頼者方針 2026-11-30。シード表も共有の開発環境では行わないと書く）。実行の印を付けた3件を登録し、ケースは印つきの3件の並びを確かめる
 function listSeed(seedId: string, no: string, withStock: boolean): void {
   defineSeed(seedId, { needs: ["S-M05-01-ADM"] }, async ({ browser }) => {
     await withAdminSession(browser, M0501_ADMIN, async (page) => {
       const p = new OrderSearchPage(page);
-      await p.removeAllPatterns();
+      reportSeedIssue(seedId, "シード作成時の問題（読み替え）: 受注一覧用の既存の検索パターン（全員で共有）は消さない。実行の印を付けた3件を登録し、ケースは一覧に並ぶ印つきの3件の並びで確かめる（「3件だけ」は確かめない）");
       for (const k of ["C", "A", "B"]) {
-        await p.savePattern({ 注文番号: rc(`M0501-${no}-${k}`), パターン名: rc(`M0501-${no}-PAT-${k}`) });
+        await p.savePattern({ 注文番号: rc(`M0501-${no}-${k}`), パターン名: listPatternName(no, k) });
       }
       if (withStock) {
         const s = new StockSearchPatternPage(page);
         await s.open();
         await s.showPatternArea();
-        await s.patternName.fill(rc(`M0501-${no}-PAT-STOCK`));
+        await s.patternName.fill(listPatternName(no, "STOCK"));
         await s.clickSave();
         await expect(page.locator(".alert-success"), "在庫一覧の検索パターンの保存").toBeVisible();
       }

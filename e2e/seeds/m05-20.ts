@@ -21,9 +21,10 @@
  *  - 注文番号 8桁の数字は画面が振る。
  */
 import { Browser } from "@playwright/test";
+import { registerRestore } from "../lib/shared_restore";
 import { SETUP_ADMIN } from "../config/env";
 import {
-  会員IDを読む, 管理者IDを読む, 管理者の件数, 出荷指示リストの受注ID, 出荷指示リストを整える, 受注の状態を読む, 受注の明細ID, 範囲内のほかの受注の件数, 注文タイプの名前一覧, 注文番号を空にする, 明細を整える,
+  会員IDを読む, 管理者IDを読む, 管理者の件数, 出荷指示リストの受注ID, 出荷指示リストを整える, 受注タイプを足す, 受注タイプを消す, 受注タイプがあるか, 出荷指示リストの受注タイプを設定する, 受注の状態を読む, 受注の明細ID, 範囲内のほかの受注の件数, 注文タイプの名前一覧, 注文番号を空にする, 明細を整える,
 } from "../db/m05_20";
 import { 受注を整える } from "../db/m05_01_order_write";
 import { getSeed } from "../lib/catalog";
@@ -136,6 +137,11 @@ function 控える(seedId: string, notes: Notes, r: 作ったリスト, extra: R
     const v = map[label.slice(1, -1)];
     if (!v) throw new Error(`${seedId}: 呼び名 ${label} に当たる値が無い`);
     notes.set(label, v);
+  }
+  // シード表が固定の番号で書いた値（例 003 の「出荷指示リストID=5203003」）は呼び名を持たないが、ケースは呼び名で引く。画面が振った値を、突き合わせの外で控える
+  for (const [k, v] of Object.entries(map)) {
+    const label = `〔${k}〕`;
+    if (v && !notes.has(label)) notes.setExtra(label, v);
   }
 }
 
@@ -343,4 +349,42 @@ defineSeed("S-M05-20-RE-LIST-034", { needs: ["S-M05-20-RE-ADM", "S-M05-20-RE-TYP
     "M05-01 の試験用の会員の注文にした（会員・配送方法は共有の設定を増やさないため）。DBで、受注の先頭商品名を「通常商品RE020」に設定した。" +
     "受注サブ情報は、対応するデータの置き場がアプリの画面・DB から特定できないため設定していない（ケースの確かめ対象は対応状況と出荷指示日）");
   控える(seedId, notes, r, { "会員ID-M0520-RE001": 会員IDを読む(M0501_BUYER.メール) }, "RE001");
+});
+
+// ---------------------------------------------------------------- 019: ページング（受注タイプ「M05-20ページング-019」の出荷指示リスト12件）（2026-11-30）
+// 12件の出荷指示リストを、1件ずつ注文して生成する。受注タイプ（共有のマスタ）は、名前に実行の印を付けて DB で足し、12件のリストの受注タイプにする。
+// 受注タイプはほかの方の検索画面の注文区分にも出るので、ケースの終わりに基盤がリストの受注タイプを外してから消す（registerRestore）。
+/** 019 の受注タイプの名前（実行の印つき。マスタの名前は32文字まで） */
+export const ページングの受注タイプ名 = (): string => rc("M05-20ページング-019");
+defineSeed("S-M05-20-PAGING-019", { needs: ["S-M05-20-ADM", "S-M05-01-ADM"] }, async ({ browser, notes }) => {
+  const seedId = "S-M05-20-PAGING-019";
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  共通の注記(seedId, issue);
+  const 字 = "ABCDEFGHIJKL";
+  const 作った: 作ったリスト[] = [];
+  for (let i = 0; i < 12; i++) 作った.push(await リストを作る(browser, `${seedId}（${字[i]}）`, issue));
+  const ids = 作った.map((r) => r.リストID);
+  const 名 = ページングの受注タイプ名();
+  let タイプID = "";
+  registerRestore(`受注タイプ「${名}」と、出荷指示リスト ${ids.join("・")} の受注タイプ（${seedId}）`, { 足す受注タイプ: 名 }, async () => {
+    if (!タイプID) return;
+    出荷指示リストの受注タイプを設定する(`${seedId} の後始末: リストの受注タイプを外す`, ids, null);
+    受注タイプを消す(`${seedId} の後始末`, タイプID);
+  }, async () => !タイプID || !受注タイプがあるか(タイプID), { 足した印つきの行: true });
+  タイプID = 受注タイプを足す(`${seedId}: 受注タイプ`, 名);
+  出荷指示リストの受注タイプを設定する(`${seedId}: 12件のリストの受注タイプ`, ids, タイプID);
+  issue(`受注タイプ（正本の 受注タイプID=5209019・名前 M05-20ページング-019）は、画面に登録の手段が無いので、名前に実行の印を付けた「${名}」として DB で受注タイプのマスタへ足し（受注タイプID ${タイプID}）、` +
+    `12件の出荷指示リスト（${ids.join("・")}）の受注タイプにした。ケースの終わりに、リストの受注タイプを外して受注タイプを消す（ほかの方の検索画面の注文区分にも出るため）`);
+  const map: Record<string, string> = {};
+  作った.forEach((r, i) => {
+    map[`出荷指示リストID-M0520-019${字[i]}`] = r.リストID;
+    map[`受注ID-M0520-019${字[i]}`] = r.受注[0].受注ID;
+    map[`注文番号-M0520-019${字[i]}`] = r.受注[0].注文番号;
+  });
+  const seed = getSeed(seedId);
+  for (const label of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
+    const v = map[label.slice(1, -1)];
+    if (!v) throw new Error(`${seedId}: 呼び名 ${label} に当たる値が無い`);
+    notes.set(label, v);
+  }
 });

@@ -25,6 +25,7 @@ import { CSV入出力設定 } from "../lib/app_config";
 import { available as dbAvailable } from "../lib/db";
 import { Notes } from "../lib/notes";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
+import { rc } from "../lib/run_marker";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { BuySummarySearchPage } from "../pages/admin/m03_18_buy_summary";
 import { DepartmentInput, DepartmentPage, DepartmentRow, 行数確認ファイル } from "../pages/admin/m03_18_department";
@@ -114,6 +115,21 @@ class SeedOps {
     // （入力の誤りの表示は無い）。画面を開き直し、登録されていないことを確かめてから入れ直す（3回まで。3回とも戻ったらそのまま止める）。
     let id = "";
     for (let attempt = 1; ; attempt++) {
+      // 前の実行が作って、編集もされずに残っている同じ内容の部門（部門名・部門コード・免税区分・MTGBuyer表示フラグが全部同じ）は、
+      // シードの状態そのものなので、消さずにそのまま使う（ほかのデータは消さない）。内容が違う残りは、従来どおり止める
+      const rows = await this.s.allRows();
+      const same = rows.filter((r) => r.部門名 === v.部門名 && r.部門コード === v.部門コード);
+      const others = rows.filter((r) => (r.部門名 === v.部門名 || r.部門コード === v.部門コード) && !same.includes(r));
+      if (same.length === 1 && others.length === 0) {
+        await this.s.pressEdit(same[0].ID);
+        const now = await this.s.inputValues();
+        await this.open();
+        if (now.免税区分 === v.免税区分 && now.MTGBuyer表示フラグ === v.MTGBuyer表示フラグ) {
+          this.warn(`部門名「${v.部門名}」・部門コード ${v.部門コード} の部門（ID ${same[0].ID}）が、前の実行の残りとして同じ内容で残っていたので、作り直さずそのまま使った（消していない）`);
+          this.notes.set(label, same[0].ID);
+          return same[0].ID;
+        }
+      }
       await this.expectAbsent(v);
       try {
         id = await this.s.register(v, `${this.seedId}: 部門名「${v.部門名}」の登録`);
@@ -173,13 +189,18 @@ defineDepartmentSeed("S-M03-18-L-DEL-046", one("046", 一般品("リンク削除
 
 // ---- 手順で使う部門名・部門コードの部門が無い状態を含む形 ----
 
+/**
+ * 025・026（依頼者方針 2026-11-30「消さなくていい」）: 正本は「部門コード55」「部門名『新規重複コード部門』」の部門があれば消すが、
+ * ほかの方の部門かもしれないので共有の開発環境では消さない。
+ * 025 はケースが登録の前の部門コード55の部門を控え、登録のあとに増えていないことを確かめる。
+ * 026 はケースが部門名に実行の印を付けて入れる（M03_18_026の部門名。部門名の重複に当たらず、部門コードの重複だけを確かめられる）。
+ */
+export const M03_18_026の部門名 = () => rc("新規重複コード部門");
 defineDepartmentSeed("S-M03-18-DUPCHECK-025", async (o) => {
-  await o.removeWhere("部門コード 55", (r) => r.部門コード === "55");
   await o.create(label("025"), 対象外("重複確認補助部門-025", "84"));
 });
 
 defineDepartmentSeed("S-M03-18-DUPCHECK-026", async (o) => {
-  await o.removeWhere("部門名「新規重複コード部門」", (r) => r.部門名 === "新規重複コード部門");
   await o.create(label("026"), 対象外("重複確認補助部門-026", "85"));
 });
 

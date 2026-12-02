@@ -2,7 +2,7 @@
  * M11-03 権限管理の画面の読み取り。セレクタはここだけに書く。正本: cases/M11-03_test_cases.tsv
  * 権限管理画面は管理画面の設定 > システム設定の下にあり、権限（行）と権限URL（列）の表を持つ。
  */
-import { Page } from "@playwright/test";
+import { expect, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 
 export type 開いた結果 = { 応答: number; パス: string; ログイン画面か: boolean; 権限管理の表があるか: boolean };
@@ -98,4 +98,31 @@ export async function 分析を許可していない権限(page: Page): Promise<
     }
     return null;
   });
+}
+
+/**
+ * 分析・集計管理（権限グループ10）を許可していない権限が権限管理の表に無いとき、試験用の権限（決まった名前）を権限のマスターに新しく足し、
+ * 権限管理の表でその権限の分析・集計管理のチェックをすべて外して保存する。既存の権限・その設定は書き換えない（M04-09・M06-04 の試験権限と同じ作り方）。
+ * 済んでいれば何もしない。権限の名前を返す。
+ */
+export async function 分析を許可しない試験権限を用意する(page: Page, 権限名: string): Promise<string> {
+  const { ensureAuthorityMasterRow } = await import("./m04_22_move_transfer_csv");
+  await ensureAuthorityMasterRow(page, 権限名);
+  await page.goto(adminUrl("/setting/system/authority"));
+  await page.waitForLoadState("load");
+  const row = page.locator("#table-authority tbody tr").filter({ has: page.locator("th:first-child", { hasText: 権限名 }) });
+  await expect(row, `権限管理に権限「${権限名}」の行が1つ`).toHaveCount(1);
+  const 付いている = await row.evaluate((tr) => Array.from(tr.querySelectorAll('input.permission-checkbox[data-group-id="10"]')).filter((b) => (b as HTMLInputElement).checked).length);
+  if (付いている === 0) return 権限名;
+  // 画面は同じ大分類の先頭にチェックが付いていると下位を「操作不可」にしたままにする。操作不可の印だけ外してチェックを外す
+  await row.evaluate((tr) => {
+    tr.querySelectorAll('input.permission-checkbox[data-group-id="10"]').forEach((b) => { const el = b as HTMLInputElement; el.classList.remove("locked"); el.checked = false; });
+  });
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="form1"]').click({ noWaitAfter: true }),
+  ]);
+  const 残り = await 分析を許可していない権限(page);
+  if (!残り) throw new Error(`権限「${権限名}」の分析・集計管理のチェックを外して登録したが、権限管理の表に反映されていない`);
+  return 権限名;
 }

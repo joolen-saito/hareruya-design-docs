@@ -10,7 +10,7 @@
  * 画面の見出しは正本の言い回しと少し違う（注文商品情報＝注文内容／購入内容、ポイント使用（値引き）＝ポイント使用、注文金額合計（税込み）＝注文金額合計（税込）、
  * スマレジ取引の支払金額合計（税込））。正本の項目を画面の見出しに対応させて確かめる。
  */
-import { Page } from "@playwright/test";
+import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { 商品の現在価格, 注文のポイント, 注文の店舗, 注文の金額 } from "../../db/f06_07_k";
 import { HistoryDetailPage, 数字 } from "../../pages/front/f06_07_history";
@@ -18,6 +18,10 @@ import { LoginPage } from "../../pages/front/f06_03_login";
 import { PointHistoryPage } from "../../pages/front/f06_10_point_history";
 import { 会員A, 注文 } from "../../seeds/f06-07";
 import "../../seeds/f06-07-b"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
+
+// シードの作成（会員の登録・フロントでの複数件の注文）が開発環境では1画面10秒ほどかかり、流す側の既定の600秒を超えて事前準備のうちに時間切れ（未判定）になる（2026-11-28）。
+// このファイルのケースの制限時間を30分にする（ケースの中身は変えない。M05-09・M09-10 と同じ扱い）。
+test.describe.configure({ timeout: 1_800_000 });
 
 /** 会員Aでログイン済みにする（事前準備） */
 async function ログインする(page: Page, 番号: string): Promise<void> {

@@ -9,6 +9,7 @@
  */
 import { count, query } from "../lib/db";
 import { writeTestData } from "./write_adapter";
+import { deleteOwnRows, insertMarkedRows, updateOwnRows } from "../lib/db_write";
 import { RUN_MARK } from "../lib/run_marker";
 
 const 印 = RUN_MARK;
@@ -163,5 +164,42 @@ export function 明細を整える(受注ID: string, v: { 商品名?: string; �
   writeTestData({
     理由: "受注の明細の数量・単価・商品名をシード表の値にする（画面で指定できない）",
     sql: `update dtb_order_item set ${sets.join(", ")} where order_id = $1::int and product_code like $${params.length}`, params, ...受注の確かめ(受注ID), 最大行数: 1,
+  });
+}
+
+// ---------------------------------------------------------------- 019: 受注タイプ（共有のマスタ）に印つきの値を足し、印つきの出荷指示リストに付ける
+
+/** 受注タイプのマスタに、名前に実行の印を含む値を1件足す（画面に登録の手段が無い）。足した受注タイプIDを返す */
+export function 受注タイプを足す(理由: string, 名前: string): string {
+  if (!名前.includes(印)) throw new Error(`${理由}: 受注タイプの名前「${名前}」に実行の印が無い`);
+  if (名前.length > 32) throw new Error(`${理由}: 受注タイプの名前「${名前}」が32文字を超える`);
+  const sort = Number(query(`select coalesce(max(sort_no), 0) + 1 as n from mtb_order_type`)[0].n);
+  const ids = insertMarkedRows(理由, { table: "mtb_order_type", key: "id", markColumn: "name", rows: [{ name: 名前, sort_no: sort }] });
+  if (ids.length !== 1) throw new Error(`${理由}: 足した受注タイプが ${ids.length} 件`);
+  return ids[0];
+}
+/** 足した受注タイプを消す（名前に実行の印を含む行だけ）。無ければ何もしない */
+export function 受注タイプを消す(理由: string, 受注タイプID: string): void {
+  if (count(`select 1 from mtb_order_type where id = $1::int`, [受注タイプID]) === 0) return;
+  deleteOwnRows(理由, { table: "mtb_order_type", key: "id", ids: [受注タイプID], owner: { sql: `select id from mtb_order_type where name like $1`, params: [`%${印}%`] } });
+}
+export function 受注タイプがあるか(受注タイプID: string): boolean {
+  return count(`select 1 from mtb_order_type where id = $1::int`, [受注タイプID]) > 0;
+}
+/** 出荷指示リストの受注タイプID（無ければ空） */
+export function 出荷指示リストの受注タイプID(出荷指示リストID: string): string {
+  const r = query(`select coalesce(order_type_id::text, '') as t from dtb_shipping_standby where id = $1::int`, [出荷指示リストID])[0];
+  return r ? String(r.t) : "";
+}
+/** 印つきの受注を持つ出荷指示リスト（残っているものだけ）の受注タイプを設定する（null で未設定）。画面で指定できない */
+export function 出荷指示リストの受注タイプを設定する(理由: string, 出荷指示リストIDs: string[], 受注タイプID: string | null): void {
+  const ある = 出荷指示リストIDs.filter((id) => 出荷指示リストの件数(id) > 0);
+  if (ある.length === 0) return;
+  updateOwnRows(理由, {
+    table: "dtb_shipping_standby", key: "id", ids: ある, set: { order_type_id: 受注タイプID },
+    owner: {
+      sql: `select distinct ss.id from dtb_shipping_standby ss join dtb_order_shipping_standby os on os.standby_id = ss.id join dtb_order_item i on i.order_id = os.order_id where i.product_code like $1`,
+      params: [`%${印}%`],
+    },
   });
 }

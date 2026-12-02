@@ -18,7 +18,7 @@
  *   表示対象カテゴリ・カードタイプ・サブタイプ・フォーマット・イラストレーターは S-F03-03-MASTERS の共通マスタを名前で選ぶ（DETAIL-007 は MASTERS を先に作る）。
  * - MANA-LANG-020 のフランス語は、商品規格の言語の選択肢のうち日本語・英語の次の言語（画面から読む）にした。
  */
-import { Page } from "@playwright/test";
+import { Page, test } from "@playwright/test";
 import { reportSeedIssue } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
 import { defineSeed } from "./current_seed";
@@ -181,11 +181,31 @@ function 実際の商品(d: 定め, 前: Record<string, string>): 索引の商�
   return d.前の結果で ? d.前の結果で(前, items) : items;
 }
 
-export const F0303索引 = new 索引のまとめ("F03-03", 定めの一覧.map((d) => ({
-  名前: d.seedId,
-  前の準備: d.前の準備 as ((page: Page, issue: Issue) => Promise<Record<string, string>>) | undefined,
-  商品: (前: Record<string, string>) => 実際の商品(d, 前),
-})));
+/**
+ * 組ごとのまとめ（2026-11-29）。前は13の組を1つのまとめにしていたため、ケースを1件ずつ流すと、毎回13の組（商品約30件）を作ってから
+ * フィードを送ることになり、006・019・020・023・024・035 が11/26〜28に毎回60分で時間切れになっていた。
+ * ケースが使う組だけを作って送り、反映を待つようにする（同じワーカーで別の組のケースが続くときは、その組のぶんだけ作って送り直す）。
+ */
+const 組のまとめ = new Map<string, 索引のまとめ>();
+function F0303の組(seedId: string): 索引のまとめ {
+  let m = 組のまとめ.get(seedId);
+  if (!m) {
+    const d = 定めの一覧.find((x) => x.seedId === seedId);
+    if (!d) throw new Error(`${seedId} の定めが無い`);
+    m = new 索引のまとめ("F03-03", [{
+      名前: d.seedId,
+      前の準備: d.前の準備 as ((page: Page, issue: Issue) => Promise<Record<string, string>>) | undefined,
+      商品: (前: Record<string, string>) => 実際の商品(d, 前),
+    }]);
+    組のまとめ.set(seedId, m);
+  }
+  return m;
+}
+export const F0303索引 = {
+  用意する: (browser: Parameters<索引のまとめ["用意する"]>[0], seedId: string) => F0303の組(seedId).用意する(browser, seedId),
+  作った: (seedId: string, 商品コード: string) => F0303の組(seedId).作った(seedId, 商品コード),
+  前の結果: (seedId: string) => F0303の組(seedId).前の結果(seedId),
+};
 
 /** ケースから: 正本の商品コードの商品の商品ID */
 export function F0303の商品ID(seedId: string, 正本の商品コード: string): string {
@@ -197,9 +217,13 @@ function defineF0303IndexSeed(seedId: string): void {
   const d = 定めの一覧.find((x) => x.seedId === seedId);
   if (!d) throw new Error(`${seedId} の定めが無い`);
   defineSeed(seedId, { needs: d.needs ?? [] }, async ({ browser, notes }) => {
+    // 13 の組（商品約30件・カードの登録・入庫と承認）をまとめて作り、フィードの反映を待つので、開発環境では1時間を超える
+    // （2026-11-17 に通った 008 は約2時間35分。2026-11-26〜28 の 006・019・020・023・024・035 は、まとめの既定の上限60分で時間切れ）。
+    // 索引用のケースだけ上限を3時間にする（ケースの中身は変えない）。2件目以降は同じワーカーの結果を使い回すので待たない
+    test.info().setTimeout(Math.max(test.info().timeout, 3 * 60 * 60_000));
     const r = await F0303索引.用意する(browser, seedId);
     呼び名を控える(seedId, notes, r, d.商品.map((i) => rc(i.商品コード)), d.ほかの呼び名 ? d.ほかの呼び名(r.前) : {});
-    reportSeedIssue(seedId, "シード作成時の問題（読み替え）: 「商品検索用試験索引へ直接反映する」は、商品管理「ユニサーチフィード作成」の「フィードファイルを更新する」で検索サービスへ送り、公開側の検索に出るまで待つことにした（F03-03 の索引用の組をまとめて1回送る）。商品コード・商品名・カード名・タグ名には実行の印を付けた");
+    reportSeedIssue(seedId, "シード作成時の問題（読み替え）: 「商品検索用試験索引へ直接反映する」は、商品管理「ユニサーチフィード作成」の「フィードファイルを更新する」で検索サービスへ送り、公開側の検索に出るまで待つことにした（このシードの商品を作ってから1回送る）。商品コード・商品名・カード名・タグ名には実行の印を付けた");
   });
 }
 

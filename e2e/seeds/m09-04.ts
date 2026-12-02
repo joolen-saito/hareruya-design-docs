@@ -13,6 +13,7 @@ import { defineSeed } from "./current_seed";
 import { RUN_MARK, rc } from "../lib/run_marker";
 import { writeTestData } from "../db/write_adapter";
 import { テンプレートの無い利用者作成ページを足す } from "../db/m09_04_write";
+import { query } from "../lib/db";
 import { Account, withAdminSession } from "../lib/session";
 import { ページ管理, ページの値 } from "../pages/admin/m09_04_page";
 import { レイアウトを登録する } from "../pages/admin/m09_layout";
@@ -193,6 +194,44 @@ for (const n of ["011", "012"]) {
   });
 }
 
+// 044・045（2026-12-01 実装。依頼者の方針「E2E のコードからの DB 直接書き込みは実装してよい」）:
+// 開発者作成のページの編集画面は、URL がアプリの画面のルート名であること、テンプレート（twig）がテーマのフォルダにあることを前提にする。
+// テーマのフォルダへはファイルを置けないので、画面で作った印つきのページを DB で開発者作成にし、URL を「どのページも使っていないルート名」、
+// twigファイルを TOPページ（ID 1）と同じファイル名にする（コード欄にそのテンプレートが出る。ケースはコードを変えないので、ファイルは書き換わらない）。
+const 空きを探すルート名 = [
+  "admin_content_news_new", "admin_content_page", "admin_content_page_new", "admin_content_layout", "admin_content_layout_new", "admin_content_block", "admin_content_block_new",
+  "admin_content_css", "admin_content_js", "admin_content_file", "admin_content_cache", "admin_product", "admin_product_product_new", "admin_product_category",
+  "admin_product_class_name", "admin_product_csv_import", "admin_product_category_csv_import", "admin_product_tag", "admin_order", "admin_order_new", "admin_customer",
+  "admin_customer_new", "admin_setting_shop", "admin_setting_shop_payment", "admin_setting_shop_delivery", "admin_setting_shop_tax", "admin_setting_shop_mail",
+  "admin_setting_shop_csv", "admin_setting_shop_order_status", "admin_setting_system_member", "admin_setting_system_member_new", "admin_setting_system_security",
+  "admin_setting_system_log", "admin_setting_system_masterdata", "admin_setting_system_system", "admin_store_plugin", "admin_store_template", "admin_change_password",
+];
+function 空いているルート名(seedId: string): string {
+  const 使用中 = new Set(query("select url from dtb_page where url = any(string_to_array($1, ','))", [空きを探すルート名.join(",")]).map((r) => String(r.url)));
+  const r = 空きを探すルート名.find((x) => !使用中.has(x));
+  if (!r) throw new Error(`${seedId}: 開発者作成のページに使えるルート名（どのページのURLにも使われていないもの）が候補に残っていない`);
+  return r;
+}
+for (const n of ["044", "045"]) {
+  const seedId = `S-M09-04-DEV-${n}`;
+  defineSeed(seedId, { needs: ["S-M09-04-ADM"] }, async ({ browser }) => {
+    const id = await シードのページを作る(browser, seedId);
+    const top = query("select file_name from dtb_page where id = 1 and edit_type = 2");
+    if (top.length !== 1 || !top[0].file_name) throw new Error(`${seedId}: TOPページ（ID 1・開発者作成）のtwigファイル名が読めない`);
+    const ファイル名 = String(top[0].file_name);
+    const ルート名 = 空いているルート名(seedId);
+    const k = writeTestData({
+      理由: `${seedId}: 画面では開発者作成のページを登録できないため、この実行で作った印つきのページの編集可否区分を「既定」にし、URLを使われていないルート名、twigファイルをTOPページと同じファイル名にし、作成日時を1日前にする`,
+      sql: "update dtb_page set edit_type = 2, url = $2, file_name = $3, create_date = now() - interval '1 day' where id = $1",
+      params: [id, ルート名, ファイル名],
+      対象の確かめ: "select page_name from dtb_page where id = $1", 確かめのparams: [id], 印: RUN_MARK, 最大行数: 1,
+    });
+    読み替えたページID.set(n, id);
+    reportSeedIssue(seedId, `開発者作成のページは画面で登録できないため、画面で登録した印つきのページ（ID ${id}。ページ名「${シードのページ(seedId).ページ名}」）を DB で開発者作成（編集可否区分=既定）にした（${k}行）。` +
+      `シード表の固定ID 914${n}・URL・twigファイル・日英テンプレートの配置は、テーマのフォルダへファイルを置けないので、URL を使われていない画面のルート名「${ルート名}」、twigファイルを TOPページと同じ「${ファイル名}」に読み替えた（コード欄には、そのテンプレートが出る。ケースはコードを変えない）`);
+  });
+}
+
 defineSeed("S-M09-04-DPMIX-063", { needs: ["S-M09-04-ADM"] }, async ({ browser, notes }) => {
   const seedId = "S-M09-04-DPMIX-063";
   const 開発者 = await withAdminSession(browser, M0904_ADMIN, async (page) => {
@@ -215,6 +254,15 @@ defineSeed("S-M09-04-PAGE-003", { needs: ["S-M09-04-ADM"] }, async ({ browser, n
   });
   notes.set("〔ページID-M0904-003〕", id);
   reportSeedIssue("S-M09-04-PAGE-003", "シード表は、ルーティング名に表示URL「/user_data/route_target-003」を対応付ける（画面登録のあとに試験用画面URL定義へ直接設定）とするが、画面の定義（ルートの定義）は書き換えない方針なので対応付けはしていない。一覧のルーティング名欄はURL欄の値の表示であり、この欄での検索を確かめる");
+});
+
+defineSeed("S-M09-04-PAGE-004", { needs: ["S-M09-04-ADM"] }, async ({ browser, notes }) => {
+  const id = await withAdminSession(browser, M0904_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return new ページ管理(page).作る({ ページ名: 識別("検索名称Alpha-004"), URL: 識別("user_data/url_only_gamma-004"), ファイル名: 識別("user_data/file_only_delta-004"), 言語: "ja" });
+  });
+  notes.set("〔ページID-M0904-004〕", id);
+  reportSeedIssue("S-M09-04-PAGE-004", "シード表は、ルーティング名「m0904_url_route-004」に表示URL「/user_data/url_only_gamma-004」を対応付ける（画面登録のあとに試験用画面URL定義へ直接設定）とするが、画面URLの定義はアプリの設定でE2Eから書き換えられないので、URLに「user_data/url_only_gamma-004」（印つき）を入れて登録し、表示URLにその値が出るページにした（ルーティング名の欄にも同じ値が出る）。表示URLの欄だけに語があるページでの検索は、アプリに元からあるページで確かめる（IT-M09-04-003 と同じ読み替え）");
 });
 
 defineSeed("S-M09-04-PAGE-022", { needs: ["S-M09-04-ADM"] }, async ({ browser, notes }) => {

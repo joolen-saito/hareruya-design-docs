@@ -15,7 +15,7 @@
  *   画面で入れ直す（シード表の「店舗を選択せずに店舗登録画面を開く…登録」を「試験用店舗を開いて…登録」に読み替える）。
  */
 import { Browser, BrowserContext, Locator, Page, expect, test } from "@playwright/test";
-import { 店舗の作成は禁止, 店舗の作成を1回だけ許す } from "../../lib/store_create_ban";
+import { 店舗の作成は禁止, 店舗の作成を1回だけ許す, 一店舗だけ作ってよいか, 店舗登録画面を見るだけ開く, 見るだけ開いてよいケース } from "../../lib/store_create_ban";
 import { adminUrl, hideDebugToolbar, withAdminSession } from "../../lib/session";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
 import { registerRestore } from "../../lib/shared_restore";
@@ -63,7 +63,23 @@ export class TenantEditPage {
    * 例外は、登録が成功することを確かめる4件（作ってよいケース）を E2E_STORE_CREATE_ONCE=1 で流したときの1回だけ。
    */
   async 新規を開く(): Promise<void> {
-    await this.page.goto(店舗の作成を1回だけ許す("pages/admin/m10_15_tenant.ts", test.info().title.split(" ")[0]), { timeout: 60_000 });
+    const ケースID = test.info().title.split(" ")[0];
+    // 既存の店舗を選ぶだけのケースは、店舗を作らずに見るだけ開く（登録の送信は止める。lib/store_create_ban.ts）
+    const url = (見るだけ開いてよいケース as readonly string[]).includes(ケースID)
+      ? await 店舗登録画面を見るだけ開く(this.page, "pages/admin/m10_15_tenant.ts", ケースID)
+      : 店舗の作成を1回だけ許す("pages/admin/m10_15_tenant.ts", ケースID);
+    await this.page.goto(url, { timeout: 60_000 });
+    await this.待つ();
+  }
+  /**
+   * 作ってよい1店舗（lib/store_create_ban.ts の 一店舗だけの例外）を作るために、店舗登録画面（新規）を開く。
+   * 開く前に店舗一覧で同じ店名の店舗を探し、あれば開かずに止める。台帳・環境変数・送信1回の守りは lib/store_create_ban.ts。
+   */
+  async 一店舗だけ作るために新規を開く(店名: string): Promise<void> {
+    const ケースID = test.info().title.split(" ")[0];
+    const url = await 一店舗だけ作ってよいか(this.page, "pages/admin/m10_15_tenant.ts", ケースID, 店名,
+      async () => (await 店名で探す(this.page, 店名)).some((f) => f.店名 === 店名));
+    await this.page.goto(url, { timeout: 60_000 });
     await this.待つ();
   }
   /** 店舗IDの店舗登録画面を直接開く（URL で開く。応答の状態を返す） */

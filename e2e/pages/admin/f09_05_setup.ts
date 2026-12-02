@@ -64,15 +64,105 @@ export async function フォーマット一覧の行(page: Page): Promise<{ 番�
  * 画面を開くだけで、何も書き換えない。
  */
 export async function その他デッキの対象のフォーマット(page: Page): Promise<string[]> {
-  const out: string[] = [];
-  for (const r of await フォーマット一覧の行(page)) {
-    await page.goto(adminUrl(`/format/${r.番号}/edit`));
-    await page.waitForLoadState("load");
-    const rk = await 欄(page, "rankingFlg").isChecked();
-    const om = await 欄(page, "OtherMetaFlg").isChecked();
-    if (!rk && !om) out.push(r.名日);
-  }
-  return out;
+  return (await その他デッキの対象のフォーマットの行(page)).map((r) => r.名日);
+}
+
+/** 上と同じ調べ方で、番号つきの行を返す（読むだけ） */
+export async function その他デッキの対象のフォーマットの行(page: Page): Promise<{ 番号: string; 名日: string }[]> {
+  const 行 = await フォーマット一覧の行(page);
+  // 1件ずつ画面で開くと、フォーマットが1400件を超えた開発環境では1回に7分以上かかる（M15-05 の 140 が10分の制限に当たった原因。2026-11-27）。
+  // 同じ画面を、ログイン中のブラウザから8件ずつまとめて読み、チェックの付き方だけを見る（読むだけで書き換えない。判定の中身は同じ）
+  return page.evaluate(async (rows: { 番号: string; 名日: string }[]) => {
+    const 読む = async (r: { 番号: string; 名日: string }): Promise<boolean> => {
+      const res = await fetch(`/admin/format/${r.番号}/edit`, { credentials: "same-origin" });
+      if (!res.ok) throw new Error(`フォーマット ${r.番号} の編集画面を読めない（応答 ${res.status}）`);
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const rk = doc.querySelector<HTMLInputElement>('[name="admin_format[rankingFlg]"]');
+      const om = doc.querySelector<HTMLInputElement>('[name="admin_format[OtherMetaFlg]"]');
+      if (!rk || !om) throw new Error(`フォーマット ${r.番号} の編集画面にチェック欄が無い`);
+      return !rk.checked && !om.checked;
+    };
+    const flags: boolean[] = new Array(rows.length).fill(false);
+    let next = 0;
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      while (next < rows.length) { const i = next++; flags[i] = await 読む(rows[i]); }
+    }));
+    return rows.filter((_, i) => flags[i]);
+  }, 行);
+}
+
+/**
+ * 既存のフォーマットの「ランキング表示」を、登録画面の「登録」と同じ送り方（画面の入力欄をそのまま送る）で、ログイン中のブラウザから
+ * 8件ずつまとめて設定する（フォーマットが300件近くあるので、1件ずつ画面を操作すると10分の制限に収まらない）。
+ * 設定する前の全項目（画面の入力欄の値）を番号ごとに返す。設定したあと、読み直して「ランキング表示」が指定どおりかを確かめる。
+ * 戻すときは 全項目の控えに戻す を使う。
+ */
+export async function フォーマットのランキング表示をまとめて設定する(page: Page, ids: string[], on: boolean): Promise<Record<string, [string, string][]>> {
+  return page.evaluate(async ({ ids, on }: { ids: string[]; on: boolean }) => {
+    const 控え: Record<string, [string, string][]> = {};
+    const 読む = async (id: string) => {
+      const res = await fetch(`/admin/format/${id}/edit`, { credentials: "same-origin" });
+      if (!res.ok) throw new Error(`フォーマット ${id} の編集画面を読めない（応答 ${res.status}）`);
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const box = doc.querySelector<HTMLInputElement>('[name="admin_format[rankingFlg]"]');
+      const form = box?.closest("form");
+      if (!box || !form) throw new Error(`フォーマット ${id} の編集画面に「ランキング表示」の欄が無い`);
+      const pairs: [string, string][] = [];
+      for (const el of Array.from(form.elements) as HTMLInputElement[]) {
+        if (!el.name || el.disabled || el.type === "submit" || el.type === "button" || el.type === "file") continue;
+        if (el.type === "checkbox" || el.type === "radio") { if (el.checked) pairs.push([el.name, el.value]); }
+        else if (el.tagName === "SELECT") { for (const o of Array.from((el as unknown as HTMLSelectElement).selectedOptions)) pairs.push([el.name, o.value]); }
+        else pairs.push([el.name, el.value]);
+      }
+      return { form, pairs, checked: box.checked, action: new URL(form.getAttribute("action") || `/admin/format/${id}/edit`, location.origin).href };
+    };
+    const 一件 = async (id: string) => {
+      const r = await 読む(id);
+      控え[id] = r.pairs.filter(([k]) => !/_token/.test(k));
+      if (r.checked === on) return;
+      const body = new URLSearchParams();
+      const KEY = "admin_format[rankingFlg]";
+      for (const [k, v] of r.pairs) if (k !== KEY) body.append(k, v);
+      if (on) body.append(KEY, r.pairs.find(([k]) => k === KEY)?.[1] ?? "1");
+      const post = await fetch(r.action, { method: "POST", body, credentials: "same-origin", headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+      if (!post.ok) throw new Error(`フォーマット ${id} の登録が通らない（応答 ${post.status}）`);
+      const after = await 読む(id);
+      if (after.checked !== on) throw new Error(`フォーマット ${id} の「ランキング表示」が登録したあとも${on ? "入って" : "外れて"}いない`);
+    };
+    let next = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (next < ids.length) { const i = next++; await 一件(ids[i]); }
+    }));
+    return 控え;
+  }, { ids, on });
+}
+
+/** 控えた全項目（フォーマットの番号 → 入力欄の値の組）と、いまの全項目が同じ番号を返す（違うもの。空なら全部同じ） */
+export async function 控えと違うフォーマット(page: Page, 控え: Record<string, [string, string][]>): Promise<string[]> {
+  return page.evaluate(async (控え: Record<string, [string, string][]>) => {
+    const ids = Object.keys(控え);
+    const 違う: string[] = [];
+    let next = 0;
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      while (next < ids.length) {
+        const id = ids[next++];
+        const res = await fetch(`/admin/format/${id}/edit`, { credentials: "same-origin" });
+        const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+        const form = doc.querySelector('[name="admin_format[rankingFlg]"]')?.closest("form");
+        if (!res.ok || !form) { 違う.push(id); continue; }
+        const pairs: string[] = [];
+        for (const el of Array.from(form.elements) as HTMLInputElement[]) {
+          if (!el.name || el.disabled || /_token/.test(el.name) || el.type === "submit" || el.type === "button" || el.type === "file") continue;
+          if (el.type === "checkbox" || el.type === "radio") { if (el.checked) pairs.push(`${el.name}=${el.value}`); }
+          else if (el.tagName === "SELECT") { for (const o of Array.from((el as unknown as HTMLSelectElement).selectedOptions)) pairs.push(`${el.name}=${o.value}`); }
+          else pairs.push(`${el.name}=${el.value}`);
+        }
+        const want = 控え[id].map(([k, v]) => `${k}=${v}`);
+        if (JSON.stringify(pairs.sort()) !== JSON.stringify(want.sort())) 違う.push(id);
+      }
+    }));
+    return 違う;
+  }, 控え);
 }
 
 /** フォーマット一覧を開き、フォーマット名(日)の行のリンクを押して編集画面を開く。フォーマットの番号を返す */

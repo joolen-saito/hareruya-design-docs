@@ -135,9 +135,10 @@ caseTest("IT-M08-04-010", async ({ page, browser, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-010〕");
   const v = {
     姓: "あ".repeat(16), 名: "い".repeat(16), セイ: "ア".repeat(25), メイ: "イ".repeat(25), 会社名: "社".repeat(100), 郵便1: "100", 郵便2: "0001", 海外郵便: "1".repeat(100),
-    住所1: "住".repeat(90), 住所2: "所".repeat(90), メール: 長いメール010, 電話: "12345", FAX: "54321", パスワード: "Aa1!" + "x".repeat(28), MTG姓: "S".repeat(128), MTG名: "M".repeat(128), 退会区分: "R".repeat(255),
+    住所1: "住".repeat(90), 住所2: "所".repeat(90), メール: 長いメール010(), 電話: "12345", FAX: "54321", パスワード: "Aa1!" + "x".repeat(28), MTG姓: "S".repeat(128), MTG名: "M".repeat(128), 退会区分: "R".repeat(255),
   };
   let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
+  note(`メールアドレスは、正本の「a」73文字＋「@example.com」の前半の先頭に実行の印を置き、残りを「a」で埋めた85文字（${v.メール}）にした（会員のメールアドレスは重複できず、前の実行が保存した同じ値の会員を共有の開発環境では消さないため）`);
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => {
     await e.set("name][name01", v.姓); await e.set("name][name02", v.名); await e.set("kana][kana01", v.セイ); await e.set("kana][kana02", v.メイ); await e.set("company_name", v.会社名);

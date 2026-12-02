@@ -13,7 +13,12 @@
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
-import { データを控える, 受注の定め, 受注群を作る, 受注の配送情報ID, 明細の商品と規格, 状態の規格を持つカード商品, 空いている年 } from "../db/m12_03";
+import { データを控える, 受注の定め, 受注群を作る, 受注の配送情報ID, 明細の商品と規格, 状態の規格を持つカード商品, 空いている年, 商品のカードとメモ, カード名のカード詳細ID } from "../db/m12_03";
+import { rcFixed } from "../lib/run_marker";
+import { adminUrl } from "../lib/session";
+import { カードを登録する, カード詳細IDs } from "../pages/admin/m14_card";
+import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
+import { saveShopMemo } from "../pages/admin/m03_23_seed_products";
 import { 使う売上分析タグ } from "../db/m12_08";
 import { Notes } from "../lib/notes";
 import { reportSeedIssue } from "../lib/seeds";
@@ -99,6 +104,8 @@ type 用意した = {
   商品: Record<string, { 商品ID: string; 規格ID?: string }>;
   カードセット名: string[];
   カードセットID: string[];
+  /** シード表の呼び名のうち、用意で作ったものの控え（呼び名 → 番号。2026-11-30 追加・016 のカードID・カード詳細ID） */
+  控え?: Record<string, string>;
 };
 type 文脈 = 用意した & { 店舗: { A: string; B: string; C: string } };
 
@@ -154,6 +161,7 @@ function defineSalesSeed(seedId: string, d: データ): void {
     const 受注 = 受注群を作る(base.受注ID, d.番号, 定め, tags.map((t) => t.id));
     const 秒 = Math.round((Date.now() - t0) / 1000);
     データを控える(seedId, { 年: y, 受注, タグ名: tags.map((t) => t.名称), カテゴリ: 用意.カテゴリ, カードセット名: 用意.カードセット名 });
+    for (const [k, v] of Object.entries(用意.控え ?? {})) notes.set(k, v);
     呼び名を控える(seedId, seed["状態・属性"] + seed.投入方法, notes, { 受注, カテゴリ: Object.values(用意.カテゴリ).map((c) => c.ID), タグID: tags.map((t) => t.id), カードセットID: 用意.カードセットID });
     issue(`読み替え: 正本の日付の年（2026）は、ほかの人の受注が無い遠い将来の年（実行ごとに探して決める。今回は ${y} 年）に読み替えた。商品コードは実行の印を付けた値にした`);
     issue("DBで設定した: 受注は、画面（フロントの購入）で作った印つきの受注の行をDBで写し、注文日・対応状況・キャンセル日・受注明細の単価・数量・商品コード・受注時商品名・移行先受注・スマレジ由来を設定した（画面では指定できないため）。" +
@@ -464,4 +472,66 @@ defineSalesSeed("S-M12-03-CBNOCAT-049", {
     { 注文日: at(y, "11-10 12:00:00"), 店頭受取: true, 明細: [{ コード: "M1203-CB049-01", 名: "M1203-CB049-判定", 単価: 100, 数量: 1, ...c.商品["01"] }] },
     { 注文日: at(y, "11-10 12:00:00"), 店頭受取: true, 明細: [{ コード: "M1203-CB049-02", 名: "M1203-CB049-判定", 単価: 200, 数量: 1, ...c.商品["02"] }] },
   ],
+});
+
+// ---- キーワードの部分一致（016。2026-11-30 追加） ----
+
+/**
+ * 正本: カード「Blue Dragon」と、商品名(日)「晴れる屋商品片」・商品名(英)「Alpha Cards」・カード名「Blue Dragon」の2商品（KW-777 の備考「特選備考」、KW-778 の備考「777通常備考」）。
+ * 作り方（画面）: カードはカード詳細(登録)画面で決まった名前（印 -E2E）で作り、商品はグッズ商品CSV登録で決まった商品コード（印 -E2E）で作る（あれば使い回す）。
+ * 商品の備考（ショップ用メモ）と商品名(英)・カードの紐づけは、商品登録編集の画面で入れる。受注は M12-03 のほかのシードと同じく、印つきの受注を DB で写して整える。
+ */
+const KWカード名 = (): string => rcFixed("Blue Dragon");
+const KW商品 = [
+  { 記号: "A", コード: "KW-777", メモ: "特選備考" },
+  { 記号: "B", コード: "KW-778", メモ: "777通常備考" },
+] as const;
+const KW商品名 = "晴れる屋商品片";
+const KW英名 = "Alpha Cards";
+
+async function キーワードの商品を用意する(browser: Browser, issue: (m: string) => void): Promise<Partial<用意した>> {
+  const what = "M12-03 016";
+  const 商品 = await 商品たちを用意する(browser, KW商品.map((k) => ({ 記号: k.記号, 正本のコード: k.コード, 名: KW商品名, カテゴリID: [] })), what, issue);
+  const カード = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    let found = カード名のカード詳細ID(KWカード名());
+    if (found.length === 0) {
+      await カードを登録する(page, { カード名日: KWカード名(), カード名英: KWカード名(), 点数で見たマナ: "0", 詳細: { Foil: "なし" } }, `${what}: カード「${KWカード名()}」の登録`, issue);
+      const ids = await カード詳細IDs(page);
+      if (ids.length !== 1) throw new Error(`${what}: カード「${KWカード名()}」のカード詳細が ${ids.length} 件（1件のはず）`);
+      found = カード名のカード詳細ID(KWカード名());
+      issue(`${what}: カード詳細(登録)画面で、カード「${KWカード名()}」（正本「Blue Dragon」）を作った（カード詳細ID ${ids[0]}）`);
+    }
+    if (found.length !== 1) throw new Error(`${what}: カード名(英)「${KWカード名()}」のカード詳細が ${found.length} 件ある。どれを使うか決められない`);
+    for (const k of KW商品) {
+      const id = 商品[k.記号].商品ID;
+      const now = 商品のカードとメモ(id);
+      if (now.メモ !== k.メモ) {
+        await page.goto(adminUrl(`/product/product/${id}/edit`));
+        await saveShopMemo(page, id, k.メモ, `${what}: 商品「${rcFixed(k.コード)}」のショップ用メモ（備考）`, issue);
+      }
+      if (now.カード詳細ID === "") {
+        await assignCardOnProductEdit(page, { productId: id, cardNameJp: KWカード名(), cardDetailId: found[0].カード詳細ID, productNameJp: KW商品名, productNameEn: KW英名 }, issue);
+      } else if (now.カード詳細ID !== found[0].カード詳細ID) {
+        throw new Error(`${what}: 商品「${rcFixed(k.コード)}」に別のカード詳細（${now.カード詳細ID}）が紐づいている`);
+      }
+      const after = 商品のカードとメモ(id);
+      if (after.カード詳細ID !== found[0].カード詳細ID || after.メモ !== k.メモ || after.英名 !== KW英名)
+        throw new Error(`${what}: 商品「${rcFixed(k.コード)}」が正本の状態にならない（カード詳細 ${after.カード詳細ID}・備考「${after.メモ}」・商品名(英)「${after.英名}」）`);
+    }
+    return found[0];
+  });
+  issue(`${what}: 商品 ${KW商品.map((k) => `${rcFixed(k.コード)}（商品ID ${商品[k.記号].商品ID}・備考「${k.メモ}」）`).join("・")} は、商品名(日)「${KW商品名}」・商品名(英)「${KW英名}」・カード「${KWカード名()}」で用意した（画面。決まった名前で作り、使い回す）。` +
+    "読み替え: カード名は正本の「Blue Dragon」に印「-E2E」を付けた（検索語「Dragon」の部分一致は変わらない）。受注明細の商品をこれらの商品にした（DB。印つきの明細だけ）");
+  return { 商品, 控え: { "〔カードID-M1203-共有KEYWORD〕": カード.カードID, "〔カード詳細ID-M1203-共有KEYWORD〕": カード.カード詳細ID } };
+}
+
+defineSalesSeed("S-M12-03-KEYWORD", {
+  番号: "W16", 月: 7, needs: ["S-M12-03-STORES"],
+  用意: キーワードの商品を用意する,
+  受注: (y, c) => KW商品.map((k) => ({
+    注文日: at(y, "07-20 12:00:00"), 店頭受取: true,
+    明細: [{ コード: k.コード, 名: KW商品名, 単価: 100, 数量: 1, ...c.商品[k.記号] }],
+  })),
+  注記: ["読み替え: 正本の「出荷完了」は入金済みの受注で表した（集計から外れるのはキャンセルだけ）"],
 });

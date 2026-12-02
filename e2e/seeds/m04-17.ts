@@ -13,6 +13,7 @@
  *   グッズ商品CSV登録は、雛形のダウンロードで列を確かめ、本店を含む開店中の店舗ごとに在庫区分「EC-CUBE」「スマレジ」の在庫が作られる。
  * - 商品コードは正本の固定の値で、正本に清掃の手順が無い。前の実行の商品が残っていれば作らずに止める（流し直すかは依頼者が決める）。
  */
+import { withCreateOnceLock } from "../lib/create_once_lock";
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { rc, rcFixed } from "../lib/run_marker";
@@ -102,17 +103,21 @@ function defineHistorySeed(seedId: string, lines: GoodsLine[], entries: StockIn[
           what: `${seedId} のグッズ商品CSV登録（${lines.length}行）`, fileName: `${seedId}-goods.csv`, categoryId, lines, onIssue: issue,
         });
 
-        const known = new Set((await pendingApprovalRows(approver, MAIN_SHOP)).map((r) => r.id));
         const toApprove: string[] = [];
         for (const e of entries) {
           const quantity = e.在庫増減数 ?? "1";
-          await registerStockIn(adm, {
-            商品コード: e.商品コード, 店舗: MAIN_SHOP, 在庫変動理由: e.在庫変動理由 ?? STOCK_IN_REASON, 在庫増減数: quantity, 仕入単価: "100",
-            承認する管理者: APPROVER_NAME, onIssue: issue,
-          });
-          const fresh = (await pendingApprovalRows(approver, MAIN_SHOP)).filter((r) => !known.has(r.id));
-          const row = expectOneNewRow(fresh, `${seedId}: ${e.商品コード} の在庫編集`, quantity);
-          known.add(row.id);
+          // 本店の承認一覧はほかのケースの登録（並行して流れている別のシード）でも増えるので、増えた行は登録者（この試験管理者）で絞る。
+          // 同じ試験管理者で並行して流れる M04-17 のほかのシードの登録と重なると2件増える（2026-11-28 の 016）ので、
+          // 「登録の前の一覧を読む → 登録 → 登録の後の一覧を読む」を、同じ機械で流れる回どうしで1つずつ行う
+          const row = await withCreateOnceLock("M04-17-在庫編集の登録と承認一覧の差", async () => {
+            const known = new Set((await pendingApprovalRows(approver, MAIN_SHOP)).map((r) => r.id));
+            await registerStockIn(adm, {
+              商品コード: e.商品コード, 店舗: MAIN_SHOP, 在庫変動理由: e.在庫変動理由 ?? STOCK_IN_REASON, 在庫増減数: quantity, 仕入単価: "100",
+              承認する管理者: APPROVER_NAME, onIssue: issue,
+            });
+            const fresh = (await pendingApprovalRows(approver, MAIN_SHOP)).filter((r) => !known.has(r.id) && r.registrant === ADMIN_NAME);
+            return expectOneNewRow(fresh, `${seedId}: ${e.商品コード} の在庫編集`, quantity);
+          }, 15 * 60_000);
           if (e.承認する) toApprove.push(row.id);
         }
         if (toApprove.length) {

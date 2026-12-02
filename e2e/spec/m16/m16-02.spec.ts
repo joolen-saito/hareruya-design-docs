@@ -4,14 +4,18 @@
  * 店舗ID 1 の書き換え・保管先の画像の削除・保管先への直接の配置は行わない（依頼者の方針 2026-11-10）。読み替えは seeds/m16-02.ts の冒頭に書いた:
  * 「トーナメントセンター東京」（tc）は試験店舗A、「結合試験店舗」（zz）は試験店舗B、画像のない店舗は試験店舗C。
  * 名前を決めたファイルを置く準備は、ケースの冒頭（手順の前）で試験店舗へ画面からアップロードして用意する（ファイル名は画面が採番する）。
- * 実装しないケース: 006・007（2000件・2001件の画像。大量のデータ）。
+ * 006・007（2026-11-28）: 2000件・2001件の画像は、画像を上げない試験店舗Cへシードが大量にアップロードし、ケースの終わりにすべて消す（seeds/m16-02.ts）。
+ *   「トーナメントセンター東京」の絞り込みは試験店舗Cの絞り込みに読み替える。シードの作成と後始末に時間が掛かるので、このファイルのケースの制限時間を30分にする。
  */
 import fs from "node:fs";
 import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { TopBannerPage, URLのパス, ファイル名, 全て, 画像のURLを開く, 画像の種別, 画像の種別を見る, 準備のアップロード, 店舗の店名と略称 } from "../../pages/admin/m16_02_top_banner";
-import { M1602_ADMIN, 入力ファイル, 店舗A, 店舗B, 店舗C } from "../../seeds/m16-02";
+import { M1602_ADMIN, 入力ファイル, 店舗A, 店舗B, 店舗C, 最初の画像 } from "../../seeds/m16-02";
+
+// 006・007 は2000件・2001件の画像のアップロード（シード）とケースの終わりの削除で数分〜十数分掛かる。流す側の既定の600秒では足りないので30分にする（ケースの中身は変えない）
+test.describe.configure({ timeout: 1_800_000 });
 
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -675,5 +679,47 @@ caseTest("IT-M16-02-034", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(一覧, `一覧に、${店舗B.店名}の画像`).toContain(b);
     expect.soft(一覧, `一覧に、${店舗A.店名}の画像は無い`).not.toContain(a);
+  });
+});
+
+// ---- 006・007 一覧の上限（2000件） ----
+
+caseTest("IT-M16-02-006", async ({ page, step, expected }) => {
+  const p = await 開く(page);
+  let 行数 = -1;
+  let urls: string[] = [];
+  await step(1, async () => { await p.開く(); });
+  await step(2, async () => {
+    note(`「トーナメントセンター東京」は、シードが2000件をアップロードした試験店舗C「${店舗C.店名}」（略称 ${店舗C.略称}）に読み替えて選んだ（ほかの店舗はほかのケースの画像が残るため）`);
+    await p.絞り込みを選ぶ(店舗C.店名);
+  });
+  await step(3, async () => { 行数 = await p.画像の行.count(); urls = await p.画像のURL(); });
+  await expected(async () => {
+    expect.soft(行数, "画像一覧のデータ行の数").toBe(2000);
+    expect.soft(urls.filter((u) => !配下(店舗C.略称).test(URLのパス(u))).length, `一覧の画像がすべて試験店舗Cのフォルダ（/banner/top/${店舗C.略称}/）のもの`).toBe(0);
+  });
+});
+
+caseTest("IT-M16-02-007", async ({ page, step, expected }) => {
+  const p = await 開く(page);
+  let 行数 = -1;
+  let urls: string[] = [];
+  await step(1, async () => { await p.開く(); });
+  await step(2, async () => {
+    note(`「トーナメントセンター東京」は、シードが2001件をアップロードした試験店舗C「${店舗C.店名}」（略称 ${店舗C.略称}）に読み替えて選んだ。正本の「0001-007.png」は、シードが最初に1件だけアップロードした画像 ${最初の画像.url}（ファイル名が最も小さい）に当てた`);
+    await p.絞り込みを選ぶ(店舗C.店名);
+  });
+  await step(3, async () => {
+    行数 = await p.画像の行.count();
+    urls = await p.画像のURL();
+    note(`先頭のURL: ${urls[0] ?? "なし"}／末尾のURL: ${urls[urls.length - 1] ?? "なし"}`);
+  });
+  await expected(async () => {
+    expect.soft(行数, "画像一覧のデータ行の数（2001件のうち2000件だけ）").toBe(2000);
+    const keys = urls.map((u) => URLのパス(u));
+    const 降順 = keys.every((k, i) => i === 0 || keys[i - 1] > k);
+    expect.soft(降順, "一覧がファイル名（保管先のキー）の降順").toBe(true);
+    expect.soft(最初の画像.url, "シードが最初にアップロードした画像のURLを控えている").not.toBe("");
+    expect.soft(urls.includes(最初の画像.url) || keys.includes(URLのパス(最初の画像.url || "/")), `ファイル名が最も小さい画像（正本の「0001-007.png」に当たる ${最初の画像.url}）が表示されない`).toBe(false);
   });
 });

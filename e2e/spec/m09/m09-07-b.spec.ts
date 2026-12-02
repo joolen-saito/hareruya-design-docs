@@ -1,7 +1,7 @@
 /**
  * M09-07 ブロック管理（一覧の表示・削除不可・未登録・SP向け）の追加分。正本: cases/M09-07_test_cases.tsv
  * 「削除不可」「SP向け」は、画面で指定できないので、印つきのブロックに DB で設定した（seeds/m09-07-b.ts・db/m09_07_prep.ts）。
- * 001（PC向けがこの3件だけ）は実装しない。ほかのブロックが一覧に並ぶため、期待結果を満たす状態を作れない。
+ * 001（PC向けがこの3件だけ）は、ほかの方のブロックを退避せず、作った4件について「PC向け3件がブロックIDの降順で並び、SP向けは出ない」を確かめる（2026-11-30）。
  * ブロック名・ファイル名には実行の印を付ける（seeds/m09-07.ts）。
  */
 import { test, expect as pwExpect, Page } from "@playwright/test";
@@ -18,6 +18,26 @@ const note = (m: string) => { test.info().annotations.push({ type: "手順の注
 const ログインして = async (page: Page) => { await loginAdmin(page, M0907_ADMIN); return new ブロック管理(page); };
 const 一覧のアドレス = /\/admin\/content\/block$/;
 const DB設定の注記 = "ブロックの削除不可・SP向けは画面で指定できないので、DBで印つきのブロックに設定した";
+
+caseTest("IT-M09-07-001", async ({ page, notes, step, expected }) => {
+  const [A, B, C, D] = ["A", "B", "C", "D"].map((x) => notes.get(`〔ブロックID-M0907-001${x}〕`));
+  const 名 = Object.fromEntries(シードのブロック群("S-M09-07-LIST-001").map((b) => [b.ラベル, b.ブロック名]));
+  const ba = await ログインして(page);
+  let 並び: string[] = []; const 欄: Record<string, string> = {};
+  await step(1, async () => { await ba.一覧を開く(); });
+  await step(2, async () => {
+    並び = await ba.全行.evaluateAll((rows) => rows.map((r) => r.id.replace("ex-block-", "")));
+    for (const id of [A, B, C]) if (並び.includes(id)) 欄[id] = (await ba.行(id).innerText()).replace(/\s+/g, " ");
+  });
+  await expected(async () => {
+    expect.soft(並び.filter((id) => [A, B, C, D].includes(id)), `作った4件のうち一覧に出るのは PC向けの ID ${C}・${B}・${A} で、ブロックIDの降順`).toEqual([C, B, A]);
+    expect.soft(並び.includes(D), `SP向けのID ${D} は表示されない`).toBe(false);
+    for (const [id, l] of [[A, "〔ブロックID-M0907-001A〕"], [B, "〔ブロックID-M0907-001B〕"], [C, "〔ブロックID-M0907-001C〕"]] as const) {
+      expect.soft(欄[id] ?? "", `ID ${id} の行のブロック名`).toContain(名[l]);
+    }
+  });
+  note(`${DB設定の注記}。正本の「PC向けはこの3件だけ」は、ほかの方の PC向けブロックを一時退避しない（画面に出ているブロックを動かさない）ので成り立たず、一覧に並ぶほかのブロックは確かめていない。一覧の行の数: ${並び.length}`);
+});
 
 caseTest("IT-M09-07-002", async ({ page, notes, step, expected }) => {
   const ids = ["A", "B", "C"].map((x) => notes.get(`〔ブロックID-M0907-002${x}〕`));

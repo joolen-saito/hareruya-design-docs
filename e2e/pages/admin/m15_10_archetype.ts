@@ -27,7 +27,11 @@ export async function アーキタイプを登録する(page: Page, v: アーキ
   await f("nameEn").fill(v.英);
   await chooseByLabel(f("Format"), v.フォーマット);
   await chooseByLabel(f("Disp"), v.公開状態 ?? "非公開");
-  for (const c of v.カラー ?? []) await page.locator(".archetype-colors .form-check", { hasText: c }).locator("input[type=checkbox]").check();
+  // カラーの名前は完全一致で選ぶ（開発用のデータに「マスタ色赤」のような、名前に同じ文字を含むカラーがある）
+  for (const c of v.カラー ?? []) {
+    const 名 = new RegExp(`^\\s*${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
+    await page.locator(".archetype-colors .form-check").filter({ has: page.locator("label").filter({ hasText: 名 }) }).locator("input[type=checkbox]").check();
+  }
   if (v.解説日 !== undefined) await f("commentJp").fill(v.解説日);
   if (v.解説英 !== undefined) await f("commentEn").fill(v.解説英);
   if (v.タグ?.length) {

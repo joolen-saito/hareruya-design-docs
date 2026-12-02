@@ -5,6 +5,7 @@
  * - 管理画面のセッション（lib/session.ts）は、店舗登録画面への通信そのものも遮断する（ここを通らない経路の保険）。
  * - tools/check_store_create_ban.sh が、ここ以外で店舗登録画面の URL を書いたコードを見つけたら流す前の検査で止める。
  * 店舗が要るケースは、既存の1つの店舗を使い回す（作らない）。無ければ未判定で止める。
+ * 例外は下に書いたものだけ（2026-11-15 の4件・2026-11-30 の1店舗・2026-11-30 の見るだけ開くケース）。
  */
 export const 店舗作成禁止の理由 = "店舗の新規作成は禁止（依頼者 2026-11-15「店舗は作るのもう禁止。１個だけを使い回す」）";
 export const 店舗登録画面 = /\/mall\/tenant\/(create|new)\b/;
@@ -30,6 +31,7 @@ export const E2E共用店舗 = { id: "221", 店名: "E2E退避用支店-E2E", �
  */
 import fs from "node:fs";
 import path from "node:path";
+import type { Page } from "@playwright/test";
 import { ADMIN_BASE_URL, ADMIN_ROUTE } from "../config/env";
 export const 作ってよいケース = ["IT-M10-15-008", "IT-M10-15-012", "IT-M10-15-063", "IT-M10-15-066"] as const;
 const 上限 = 4;
@@ -70,3 +72,60 @@ export const 元からある店舗: 使い回す店舗[] = [
   元から(20, "甲府店"), 元から(21, "川崎店"), 元から(22, "水戸店"), 元から(23, "日本橋店"), 元から(24, "新潟店"), 元から(25, "金沢店"), 元から(26, "千葉店"),
   元から(27, "渋谷店"), 元から(28, "高崎店"), 元から(29, "京都店"), 元から(30, "町田店"), 元から(31, "長野店"),
 ];
+
+/*
+ * 例外（2026-11-30）: 店舗を1件だけ作ってよい（依頼者 2026-11-30「店舗の作成は、1件で済むなら作ってよい。それ以上は絶対に作らない」）。
+ * 作るのは IT-M10-15-064（新しい店舗の初期在庫を確かめる）の1店舗だけ。店名は固定（決まった印つき）で、作った店舗は消さずに残す。
+ * 守り:
+ * - 環境変数 E2E_STORE_CREATE_ONE=1 で流したときだけ（いつもの流しでは許さない。上の4件の許可 E2E_STORE_CREATE_ONCE とは別）。
+ * - 許すのはケース IT-M10-15-064・店名「結合試験店舗-E2E-064」の組だけ。ほかのケース・シード・店名は今までどおり止める。
+ * - 開く前に、店舗一覧でその店名の店舗を探す。あれば作らずに止める（作った店舗はもうある。2件目は作らない）。
+ * - 台帳 .runs/store_create_one.tsv を、ほかのプロセスと取り合わない作り方（無いときだけ作る）で、開く前に書く。台帳があれば止める（失敗しても再挑戦しない）。
+ * - 開いたページでは、店舗登録画面への送信（GET 以外）を1回だけ通す。2回目の送信は送らずに止める（同じページでの二重登録の保険）。
+ */
+export const 一店舗だけの例外 = { ケースID: "IT-M10-15-064", 店名: "結合試験店舗-E2E-064" } as const;
+const 一店舗の台帳 = path.resolve(__dirname, "..", ".runs", "store_create_one.tsv");
+
+/** 店舗登録画面（新規）の URL を返す。許された1店舗の1回だけ。それ以外は止める（開かない） */
+export async function 一店舗だけ作ってよいか(
+  page: Page, 呼び出し元: string, ケースID: string, 店名: string, 同じ店名の店舗がある: () => Promise<boolean>,
+): Promise<string> {
+  const 元 = `${呼び出し元}・${ケースID}・店名「${店名}」`;
+  if (process.env.E2E_STORE_CREATE_ONE !== "1") 店舗の作成は禁止(`${元}（E2E_STORE_CREATE_ONE=1 で流していない）`);
+  if (ケースID !== 一店舗だけの例外.ケースID || 店名 !== 一店舗だけの例外.店名) 店舗の作成は禁止(`${元}（作ってよい1店舗は ${一店舗だけの例外.ケースID}・「${一店舗だけの例外.店名}」だけ）`);
+  if (fs.existsSync(一店舗の台帳)) 店舗の作成は禁止(`${元}（1店舗はもう作った（台帳 .runs/store_create_one.tsv）。2件目は作らない）`);
+  if (await 同じ店名の店舗がある()) 店舗の作成は禁止(`${元}（店名「${店名}」の店舗がもうある。2件目は作らない）`);
+  fs.mkdirSync(path.dirname(一店舗の台帳), { recursive: true });
+  try {
+    fs.writeFileSync(一店舗の台帳, `${ケースID}\t${店名}\t${new Date().toISOString()}\t${呼び出し元}\n`, { flag: "wx" });
+  } catch {
+    店舗の作成は禁止(`${元}（台帳 .runs/store_create_one.tsv をほかが先に書いた。2件目は作らない）`);
+  }
+  let 送信 = 0;
+  await page.route(店舗登録画面, async (r) => {
+    if (r.request().method() === "GET") return r.continue();
+    送信 += 1;
+    if (送信 === 1) return r.continue();
+    console.error(`E2Eの止め: 店舗登録画面への${送信}回目の送信を送らずに止めた（作ってよいのは1店舗だけ。${元}）`);
+    return r.abort("blockedbyclient");
+  });
+  return `${ADMIN_BASE_URL}/${ADMIN_ROUTE}/mall/tenant/create`;
+}
+
+/*
+ * 店舗登録画面（新規）を、店舗を作らずに見るだけ開く（2026-11-30）。
+ * 正本の手順「店舗登録画面を開く」のあと、既存の店舗を選ぶだけのケース（登録ボタンで新しい店舗を送らない）に使う。店舗は0件も作らない。
+ * - 許すのは、下の表のケースだけ。ほかのケース・シードは今までどおり止める。
+ * - 開いたページでは、店舗登録画面への送信（GET 以外）を、1回目から送らずに止める（新規の画面から登録しても店舗はできない）。
+ */
+export const 見るだけ開いてよいケース = ["IT-M10-15-004", "IT-M10-15-007", "IT-M10-15-091", "IT-M10-15-092", "IT-M10-15-093", "IT-M10-15-094"] as const;
+
+export async function 店舗登録画面を見るだけ開く(page: Page, 呼び出し元: string, ケースID: string): Promise<string> {
+  if (!(見るだけ開いてよいケース as readonly string[]).includes(ケースID)) 店舗の作成は禁止(`${呼び出し元}（${ケースID} は店舗登録画面（新規）を見るだけ開いてよいケースではない）`);
+  await page.route(店舗登録画面, async (r) => {
+    if (r.request().method() === "GET") return r.continue();
+    console.error(`E2Eの止め: 店舗登録画面（新規）への送信を送らずに止めた（見るだけのケース ${ケースID}。${呼び出し元}）`);
+    return r.abort("blockedbyclient");
+  });
+  return `${ADMIN_BASE_URL}/${ADMIN_ROUTE}/mall/tenant/create`;
+}

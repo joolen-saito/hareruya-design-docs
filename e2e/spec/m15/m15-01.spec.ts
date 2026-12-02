@@ -103,10 +103,7 @@ caseTest("IT-M15-01-005", async ({ page, step, expected, notes }) => {
     名前1 = await l.表示されたデッキ名();
   });
   await step(3, async () => {
-    await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
-    const m = page.getByRole("link", { name: "デッキ一覧" }).first();
-    if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), m.click({ noWaitAfter: true })]); }
-    else { note("サイドメニューからデッキ一覧を開けなかったため、デッキ一覧のアドレスを直接開いた"); await l.開く(); }
+    await メニューから一覧を開く(page, l);
   });
   await step(4, async () => { await 日付をクリアして検索する(l); });
   await expected(async () => {
@@ -667,8 +664,13 @@ async function 日付クリアして名前で検索する(l: デッキ一覧, �
 
 /** 管理画面のサイドメニューから、デッキ検索・一覧を初期表示する（開けなければアドレスを直接開く。注記に残す） */
 async function メニューから一覧を開く(page: Page, l: デッキ一覧) {
-  await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
+  // デッキ一覧のページではサイドメニューの「デッキ管理」が開いている。開いているときに「デッキ管理」を押すと閉じてしまい、
+  // 「デッキ一覧」が見えなくなって押せず60秒の時間切れになっていた（2026-11-30 005）。「デッキ一覧」が見えないときだけ「デッキ管理」を押して開き、開くのを待つ
   const m = page.getByRole("link", { name: "デッキ一覧" }).first();
+  if (!(await m.isVisible().catch(() => false))) {
+    await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
+    await m.waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+  }
   if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), m.click({ noWaitAfter: true })]); }
   else { note("サイドメニューからデッキ一覧を開けなかったため、デッキ一覧のアドレスを直接開いた"); await l.開く(); }
 }

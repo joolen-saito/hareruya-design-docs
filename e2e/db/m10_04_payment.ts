@@ -61,3 +61,9 @@ export function 受注を足す(名称: string): number {
     params: [名称, `M1004関連データ-${RUN_MARK}`], ...対象(名称), 最大行数: 1,
   });
 }
+
+/** 支払方法IDの行の名称（無ければ null）。IT-M10-04-050 の旧・大会専用の支払方法（ID5・ID6）の有無を読むだけで、書き換えない */
+export function 支払方法IDの名称(id: number): string | null {
+  const r = query(`select payment_method as "名称" from dtb_payment where id = $1::int`, [id]);
+  return r.length === 1 ? String(r[0].名称) : null;
+}

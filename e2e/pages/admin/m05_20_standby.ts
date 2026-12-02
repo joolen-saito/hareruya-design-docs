@@ -264,3 +264,25 @@ export async function 検索結果の行を読む(page: Page, 注文番号: stri
   rows.sort((a, b) => b.id - a.id);
   return { 件数: rows.length, 出荷指示日: rows[0].date, 対応状況: rows[0].status };
 }
+
+/** 出荷指示リスト検索画面で、注文区分（受注タイプ）だけをチェックして検索し、表示件数を指定して1ページ目を開く（並び順は既定の出荷指示リストID降順） */
+export async function 受注タイプで検索する(page: Page, 受注タイプ名: string, 表示件数: number): Promise<void> {
+  await page.goto(adminUrl("/standby/search"));
+  await page.waitForLoadState("load");
+  const box = page.locator("#search_form").getByLabel(受注タイプ名, { exact: true });
+  await expect(box, `注文区分「${受注タイプ名}」のチェック欄`).toHaveCount(1);
+  await box.check();
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator('button[type="submit"][form="search_form"]').click({ noWaitAfter: true })]);
+  await page.waitForLoadState("load");
+  await page.goto(adminUrl(`/standby/page/1?page_count=${表示件数}`));
+  await page.waitForLoadState("load");
+}
+/** 出荷指示リスト検索結果の、指定のページを開く */
+export async function 検索結果のページを開く(page: Page, ページ: number): Promise<void> {
+  await page.goto(adminUrl(`/standby/page/${ページ}`));
+  await page.waitForLoadState("load");
+}
+/** 出荷指示リスト検索結果に表示されている出荷指示リストID（表示の順） */
+export async function 検索結果の出荷指示リストID(page: Page): Promise<string[]> {
+  return page.locator('tr[id^="result_list_main__item--"]').evaluateAll((rs) => rs.map((r) => r.id.replace("result_list_main__item--", "")));
+}

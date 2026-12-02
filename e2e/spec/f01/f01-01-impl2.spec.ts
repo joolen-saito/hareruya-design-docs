@@ -7,6 +7,7 @@ import { 採用枚数を読む, 採用枚数を書き換える } from "../../db/
 import { caseTest, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { F0101TopPage } from "../../pages/front/f01_01_top";
+import "../../seeds/f01-01";
 import "../../seeds/f01-01-top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };

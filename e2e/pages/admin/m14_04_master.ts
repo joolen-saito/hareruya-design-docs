@@ -8,21 +8,32 @@ import { expectSaved } from "./common";
 
 export type 種別 = "カラー" | "色順" | "イラストレーター" | "カードタイプ" | "サブタイプ" | "特殊タイプ" | "デッキタグ";
 
+/** 一覧表（デッキタグの専用画面はクラス名が異なる） */
+const 表 = "form#edit_form table.mtg-master-table, form#edit_form table.deck-tag-table";
+const 表の行 = "form#edit_form table.mtg-master-table tbody tr, form#edit_form table.deck-tag-table tbody tr";
+
 async function openMaster(page: Page, 名: 種別): Promise<void> {
-  await page.goto(adminUrl("/data/mtg_master_data"));
-  await page.waitForLoadState("load");
-  await page.locator('select[name="entity"]').selectOption({ label: 名 });
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
-    page.locator('form[method="get"] button[type="submit"]').click({ noWaitAfter: true }),
-  ]);
-  await page.waitForLoadState("load");
-  await expect(page.locator("form#edit_form table.mtg-master-table"), `${名}の一覧`).toBeVisible();
+  if (名 === "デッキタグ") {
+    // デッキタグはMTGマスターデータの選択肢ではなく、メニュー「デッキ管理 > デッキタグ一覧」の専用画面（/deck/tag）
+    await page.goto(adminUrl("/deck/tag"));
+    await page.waitForLoadState("load");
+  } else {
+    await page.goto(adminUrl("/data/mtg_master_data"));
+    await page.waitForLoadState("load");
+    await page.locator('select[name="entity"]').selectOption({ label: 名 });
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      page.locator('form[method="get"] button[type="submit"]').click({ noWaitAfter: true }),
+    ]);
+    await page.waitForLoadState("load");
+  }
+  // 一覧の表示は、開発環境が遅い時間帯に10秒を超える（m15_10_archetype_csv.ts と同じく60秒待つ）
+  await expect(page.locator(表), `${名}の一覧`).toBeVisible({ timeout: 60_000 });
 }
 
 /** 既存の行の名称（日本語名、色順は名称）と並び順 */
 async function rows(page: Page): Promise<{ 名: string; 並び順: number }[]> {
-  return page.locator("form#edit_form table.mtg-master-table tbody tr").evaluateAll((trs) => {
+  return page.locator(表の行).evaluateAll((trs) => {
     const out: { 名: string; 並び順: number }[] = [];
     for (const tr of trs) {
       const first = tr.querySelector("input[name], select[name]") as HTMLInputElement | null;
@@ -33,6 +44,21 @@ async function rows(page: Page): Promise<{ 名: string; 並び順: number }[]> {
     }
     return out;
   });
+}
+
+/** 行（日本語名、色順は名称）の番号（画面の行の入力欄の名前 rows[<番号>][…] の番号）。無ければ null（M06-11 が足した） */
+export async function 行の番号(page: Page, 名: 種別, 日本語名: string): Promise<string | null> {
+  await openMaster(page, 名);
+  return page.locator(表の行).evaluateAll((trs, name) => {
+    for (const tr of trs) {
+      const first = tr.querySelector("input[name], select[name]") as HTMLInputElement | null;
+      const m = /^rows\[(.+?)\]\[/.exec(first?.getAttribute("name") ?? "");
+      if (!m || m[1] === "new") continue;
+      const v = (f: string) => ((tr.querySelector(`[name="rows[${m[1]}][${f}]"]`) as HTMLInputElement | null)?.value ?? "");
+      if ((v("name_jp") || v("nameJp") || v("name")) === name) return m[1];
+    }
+    return null;
+  }, 日本語名);
 }
 
 /** 行（日本語名）が無ければ新規の行に登録する。登録したら true。英語名は欄が無い種別（色順）では使わない */

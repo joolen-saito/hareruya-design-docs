@@ -37,3 +37,12 @@ export function 会員の削除フラグ(会員ID: string): string | null {
 export function 会員一覧の検索パターンの名前の長さ(文字: string): number[] {
   return query(`select length(name) as n from dtb_search_pattern where display_key = 'customer' and name ~ ('^(' || $1 || ')+$') order by id`, [文字]).map((r) => Number(r.n));
 }
+
+/** 会員一覧用の検索パターンの全件（ID・名前・保存の中身・店舗の基本情報のID。ID順） */
+export function 会員一覧の検索パターンの全件(): Row[] {
+  return query(
+    `select sp.id as "検索パターンID", sp.name as 名前, convert_from(sp.pattern, 'UTF8') as 保存の中身, sp.base_info_id::text as 基本情報
+       from dtb_search_pattern sp
+      where sp.display_key = 'customer'
+      order by sp.id`);
+}

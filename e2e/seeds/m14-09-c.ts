@@ -24,7 +24,7 @@ defineSeed("S-M14-09-ALL-002", { needs: ["S-M14-09-ADM"] }, async ({ browser, no
       const 今 = await (async () => { const l = new FormatListPage(page); await l.open(); return l.行のフォーマットID(); })();
       for (const x of ids.filter((v) => 今.includes(v))) await フォーマットを一覧から削除する(page, x, `${id}: ケースの終わりにフォーマットを消す`);
     }),
-    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => { const l = new FormatListPage(page); await l.open(); const 今 = await l.行のフォーマットID(); return ids.every((v) => !今.includes(v)); }));
+    async () => withAdminSession(browser, SETUP_ADMIN, async (page) => { const l = new FormatListPage(page); await l.open(); const 今 = await l.行のフォーマットID(); return ids.every((v) => !今.includes(v)); }), { 足した印つきの行: true });
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     for (const [i, n] of 十二件.entries()) {

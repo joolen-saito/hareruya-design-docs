@@ -133,3 +133,13 @@ export async function 振込完了メールか(m: 届いたメール, 買取番�
   if (!m.件名.includes("振込完了")) return false;
   return (await mailText(m.番号)).includes(`【オーダーID】${買取番号7桁}`);
 }
+
+/** メールの原文（受け口の source）。見出しの To と、本文の種類（Content-Type）を調べるために使う（読むだけ。M07-04 で足した） */
+export async function メールの原文(番号: number): Promise<{ 見出し: string; 本文の種類: string[]; 入れ子あり: boolean }> {
+  const res = await fetch(`${MAIL_URL}/messages/${番号}.source`);
+  if (!res.ok) throw new Error(`メール ${番号} の原文を読めない（応答 ${res.status}）`);
+  const raw = await res.text();
+  const 見出し = raw.split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
+  const 種類 = [...raw.matchAll(/^Content-Type:[ \t]*([\w/+.-]+)/gim)].map((m) => m[1].toLowerCase());
+  return { 見出し, 本文の種類: 種類, 入れ子あり: 種類.some((t) => t.startsWith("multipart/")) };
+}

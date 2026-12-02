@@ -10,6 +10,10 @@
  * - ケースの終わり（成否によらず）に、登録の逆順で戻す → 戻ったかを確かめる（verify）。
  * - 戻せなかったら journal に「戻せない」と書き、.runs/shared_restore/STOP を作り（共有の書き換えの流しを止める）、通知を出し、ケースを落とす。
  * - 戻すことを登録したシードは、ワーカーの中で使い回さない（seeds.ts）。
+ * - E2E が足した実行の印つきの行（もとから無かった行）を消す登録は、5つ目の引数に { 足した印つきの行: true } を付ける。
+ *   その行が消せなかったとき（ほかの表から参照されていて外部キー違反になる、など）は、STOP を作らず・ケースも落とさず、
+ *   journal に「残した（印つき）」と書くだけにする（依頼者の方針 2026-12-02: E2E が足した印つきのデータは消せなくても残してよい。
+ *   もとからあるデータは変えたら戻す）。付けない登録（もとからある行の戻し）は、従来どおり戻せなければ STOP。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -20,7 +24,12 @@ const DIR = path.resolve(__dirname, "..", ".runs", "shared_restore");
 const JOURNAL = path.join(DIR, "journal.tsv");
 export const STOP_FILE = path.join(DIR, "STOP");
 
-type Entry = { label: string; restore: () => Promise<void>; verify?: () => Promise<boolean> };
+/** registerRestore の任意の指定 */
+export type RestoreOptions = {
+  /** true: E2E が足した実行の印つきの行を消す登録。消せなくても STOP にせず「残した（印つき）」と記録するだけ */
+  足した印つきの行?: boolean;
+};
+type Entry = { label: string; restore: () => Promise<void>; verify?: () => Promise<boolean>; 足した印つきの行: boolean };
 let pending: Entry[] = [];
 let testId = "";
 
@@ -46,11 +55,11 @@ export function 共有の書き換えの止め(): string | null {
  * 前の回で戻せなかった書き換えがあれば（STOP のファイルがあれば）、書き換えずに止める（2026-11-17。STOP を作るだけで、読んで止める処理が無かった）。
  * 手で戻して確かめたら、.runs/shared_restore/STOP を消すと流せるようになる。
  */
-export function registerRestore(label: string, before: unknown, restore: () => Promise<void>, verify?: () => Promise<boolean>): void {
+export function registerRestore(label: string, before: unknown, restore: () => Promise<void>, verify?: () => Promise<boolean>, opts?: RestoreOptions): void {
   const 止め = 共有の書き換えの止め();
   if (止め) throw new Error(`共有の書き換えを止めている（前の回で戻せなかった: ${止め.replace(/\t/g, " ").slice(0, 200)}）。${label} は書き換えない。手で戻して確かめてから ${STOP_FILE} を消す`);
   journal("書き換える前", label, before);
-  pending.push({ label, restore, verify });
+  pending.push({ label, restore, verify, 足した印つきの行: opts?.足した印つきの行 === true });
 }
 
 export function pendingCount(): number {
@@ -71,6 +80,11 @@ export async function runRestores(): Promise<string[]> {
       } catch (err) {
         why = String((err as Error)?.message ?? err).slice(0, 300);
       }
+    }
+    if (!ok && e.足した印つきの行) {
+      // E2E が足した印つきの行は、消せなくても残してよい（STOP にしない・ケースを落とさない）
+      journal("残した（印つき）", e.label, `消せなかったので残した: ${why}`);
+      continue;
     }
     journal(ok ? "戻した" : "戻せない", e.label, ok ? "" : why);
     if (!ok) failed.push(`${e.label}（${why}）`);

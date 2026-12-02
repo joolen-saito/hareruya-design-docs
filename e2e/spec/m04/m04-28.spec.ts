@@ -11,12 +11,18 @@
  *   その手順で止めて不合格にする（操作をせずに合格にしない）。
  * - 007 は手順2で店舗を選ぶので、控えた店舗ID（東京店＝〔店舗ID-M0428-共有A〕、大阪店＝〔店舗ID-M0428-共有B〕）で選ぶ
  *   （手元のDBには M04-24 のシードの「大阪店」もあり、店名では選べない）。
+ * - 店舗は作らず、使い回す店舗の表の既存の店舗に読み替えた（seeds/m04-28.ts の冒頭。依頼者 2026-11-15）。正本の値（会社名「株式会社送り元」・住所
+ *   「千代田区千代田1-1」など）の店舗は無いので、注文者・配送先の確認（004・005・010・011）は、読み替えた店舗の登録値（店舗の情報を読む。読むだけ）と比べる。
+ *   氏名は「会社名 店名」、カナは「会社名(カナ) 店名(カナ)」、そのほかは郵便番号（数字だけ）・都道府県・住所1・住所2・電話番号。住所2が空であることを見る 010・011 は、
+ *   読み替えた店舗が住所2の空の店舗なので、空であることを見る（正本どおり）。
  * - CSVの項目は設計書の項目名（design.txt L0015〜L0037 の識別ID 1〜23）で引く。見出しの名前が違えば、その項目は「無い」として落とす。
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { Account, loginAdmin } from "../../lib/session";
+import { Notes } from "../../lib/notes";
+import { 店舗の値 } from "../../lib/store_pick";
 import { MoveInstructionSearchPage, SubmitResult } from "../../pages/admin/m04_24_move_instruction";
 import { M0428_010_A, M0428_011_A, M0428_ADMIN } from "../../seeds/m04-28";
 
@@ -93,14 +99,14 @@ function noteCsv(csv: LabelCsv | null): void {
  * 001・003〜006・009〜011 の共通の流れ。手順: 0.（010・011 だけ）ログイン 1. 検索画面を開く 2. 移動指示IDを入れて検索 3. 行を選ぶ 4. ダウンロード（5. 開く）
  * check はダウンロードの結果を確かめる（期待結果）
  */
-function downloadById(label: string, account: Account, loginIsStep: boolean, check: (r: { count: number; csv: LabelCsv | null }, id: string) => void) {
+function downloadById(label: string, account: Account, loginIsStep: boolean, check: (r: { count: number; csv: LabelCsv | null }, id: string, notes: Notes) => void) {
   return async ({ page, notes, c, step, expected }: CaseCtx) => {
     const id = notes.get(label);
     const search = new MoveInstructionSearchPage(page);
     let n = 0;
     const next = () => ++n;
     if (loginIsStep) await step(next(), async () => { page.setDefaultTimeout(180_000); page.setDefaultNavigationTimeout(180_000); await loginAdmin(page, account); });
-    else page.setDefaultTimeout(180_000); page.setDefaultNavigationTimeout(180_000); await loginAdmin(page, account);
+    else { page.setDefaultTimeout(180_000); page.setDefaultNavigationTimeout(180_000); await loginAdmin(page, account); }
     let searched = false;
     let result: { count: number; csv: LabelCsv | null } = { count: 0, csv: null };
     await step(next(), async () => { await search.open(); });
@@ -111,8 +117,18 @@ function downloadById(label: string, account: Account, loginIsStep: boolean, che
     await expected(async () => {
       expect.soft(result.count, "ダウンロードされたファイルは1つ").toBe(1);
       expect(result.csv, "CSVに中身がある").not.toBeNull();
-      check(result, id);
+      check(result, id, notes);
     });
+  };
+}
+
+/** 読み替えた店舗（呼び名の店舗ID）の登録値から、送り状CSVに出る注文者・配送先の値を作る */
+function 店舗のCSV値(notes: Notes, label: string) {
+  const v = 店舗の値(notes.get(label));
+  const t = (k: string) => (v[k] ?? "").trim();
+  return {
+    氏名: `${t("会社名")} ${t("店名")}`, カナ: `${t("会社名(カナ)")} ${t("店名(カナ)")}`, 郵便番号: t("郵便番号").replace(/\D/g, ""),
+    都道府県: t("都道府県"), 住所: t("住所"), 住所2: t("番地"), 電話番号: t("電話番号"),
   };
 }
 
@@ -130,28 +146,30 @@ caseTest("IT-M04-28-003", downloadById("〔移動指示ID-M0428-003〕", M0428_A
   expect.soft(num(rec!["商品金額合計"]), "商品金額合計").toBe(3500);
 }));
 
-caseTest("IT-M04-28-004", downloadById("〔移動指示ID-M0428-004〕", M0428_ADMIN, false, (r, id) => {
+caseTest("IT-M04-28-004", downloadById("〔移動指示ID-M0428-004〕", M0428_ADMIN, false, (r, id, notes) => {
   const rec = recordOf(r.csv!, id);
   expect(rec, `移動指示ID ${id} のデータ行`).not.toBeNull();
-  expect.soft(rec!["注文者氏名"], "注文者氏名").toBe("株式会社送り元 東京店");
-  expect.soft(rec!["注文者カナ"], "注文者カナ").toBe("カブシキガイシャオクリモト トウキョウテン");
-  expect.soft(rec!["注文者郵便番号"], "注文者郵便番号").toBe("1000001");
-  expect.soft(rec!["注文者都道府県"], "注文者都道府県").toBe("東京都");
-  expect.soft(rec!["注文者住所"], "注文者住所").toBe("千代田区千代田1-1");
-  expect.soft(rec!["注文者住所2"], "注文者住所2").toBe("送り元ビル1F");
-  expect.soft(rec!["注文者電話番号"], "注文者電話番号").toBe("0311112222");
+  const t = 店舗のCSV値(notes, "〔店舗ID-M0428-共有A〕"); // 移動元（東京店に読み替えた店舗）の登録値
+  expect.soft(rec!["注文者氏名"], "注文者氏名（移動元店舗の会社名 店名）").toBe(t.氏名);
+  expect.soft(rec!["注文者カナ"], "注文者カナ").toBe(t.カナ);
+  expect.soft(rec!["注文者郵便番号"], "注文者郵便番号").toBe(t.郵便番号);
+  expect.soft(rec!["注文者都道府県"], "注文者都道府県").toBe(t.都道府県);
+  expect.soft(rec!["注文者住所"], "注文者住所").toBe(t.住所);
+  expect.soft(rec!["注文者住所2"], "注文者住所2").toBe(t.住所2);
+  expect.soft(rec!["注文者電話番号"], "注文者電話番号").toBe(t.電話番号);
 }));
 
-caseTest("IT-M04-28-005", downloadById("〔移動指示ID-M0428-005〕", M0428_ADMIN, false, (r, id) => {
+caseTest("IT-M04-28-005", downloadById("〔移動指示ID-M0428-005〕", M0428_ADMIN, false, (r, id, notes) => {
   const rec = recordOf(r.csv!, id);
   expect(rec, `移動指示ID ${id} のデータ行`).not.toBeNull();
-  expect.soft(rec!["配送先氏名"], "配送先氏名").toBe("株式会社送り先 大阪店");
-  expect.soft(rec!["配送先カナ"], "配送先カナ").toBe("カブシキガイシャオクリサキ オオサカテン");
-  expect.soft(rec!["配送先郵便番号"], "配送先郵便番号").toBe("5300001");
-  expect.soft(rec!["配送先都道府県"], "配送先都道府県").toBe("大阪府");
-  expect.soft(rec!["配送先住所"], "配送先住所").toBe("大阪市北区梅田2-2");
-  expect.soft(rec!["配送先住所2"], "配送先住所2").toBe("送り先ビル2F");
-  expect.soft(rec!["配送先電話番号"], "配送先電話番号").toBe("0666667777");
+  const t = 店舗のCSV値(notes, "〔店舗ID-M0428-共有B〕"); // 移動先（大阪店に読み替えた店舗）の登録値
+  expect.soft(rec!["配送先氏名"], "配送先氏名（移動先店舗の会社名 店名）").toBe(t.氏名);
+  expect.soft(rec!["配送先カナ"], "配送先カナ").toBe(t.カナ);
+  expect.soft(rec!["配送先郵便番号"], "配送先郵便番号").toBe(t.郵便番号);
+  expect.soft(rec!["配送先都道府県"], "配送先都道府県").toBe(t.都道府県);
+  expect.soft(rec!["配送先住所"], "配送先住所").toBe(t.住所);
+  expect.soft(rec!["配送先住所2"], "配送先住所2").toBe(t.住所2);
+  expect.soft(rec!["配送先電話番号"], "配送先電話番号").toBe(t.電話番号);
 }));
 
 caseTest("IT-M04-28-006", downloadById("〔移動指示ID-M0428-006〕", M0428_ADMIN, false, (r, id) => {
@@ -169,29 +187,33 @@ caseTest("IT-M04-28-009", downloadById("〔移動指示ID-M0428-009〕", M0428_A
   expect.soft(num(rec!["商品金額合計"]), "商品金額合計").toBe(8000);
 }));
 
-caseTest("IT-M04-28-010", downloadById("〔移動指示ID-M0428-010〕", M0428_010_A.account, true, (r, id) => {
+caseTest("IT-M04-28-010", downloadById("〔移動指示ID-M0428-010〕", M0428_010_A.account, true, (r, id, notes) => {
   const rec = recordOf(r.csv!, id);
   expect(rec, `移動指示ID ${id} のデータ行`).not.toBeNull();
   const row = r.csv!.rows.find((x) => x.includes(id));
   expect.soft(row?.length, "データ行は23項目").toBe(23);
-  expect.soft(rec!["注文者氏名"], "注文者氏名").toBe("株式会社M0428-010 元店M0428-010");
-  expect.soft(rec!["注文者住所"], "注文者住所").toBe("新宿区西新宿M0428-010");
+  const from = 店舗のCSV値(notes, "〔店舗ID-M0428-010〕"); // 移動元（住所2が空の店舗）
+  const to = 店舗のCSV値(notes, "〔店舗ID-M0428-共有B〕"); // 移動先（大阪店に読み替えた店舗）
+  expect.soft(rec!["注文者氏名"], "注文者氏名").toBe(from.氏名);
+  expect.soft(rec!["注文者住所"], "注文者住所").toBe(from.住所);
   expect.soft(rec!["注文者住所2"], "注文者住所2（空）").toBe("");
-  expect.soft(rec!["注文者電話番号"], "注文者電話番号").toBe("0355550100");
-  expect.soft(rec!["配送先氏名"], "配送先氏名").toBe("株式会社送り先 大阪店");
-  expect.soft(rec!["配送先住所2"], "配送先住所2").toBe("送り先ビル2F");
+  expect.soft(rec!["注文者電話番号"], "注文者電話番号").toBe(from.電話番号);
+  expect.soft(rec!["配送先氏名"], "配送先氏名").toBe(to.氏名);
+  expect.soft(rec!["配送先住所2"], "配送先住所2").toBe(to.住所2);
 }));
 
-caseTest("IT-M04-28-011", downloadById("〔移動指示ID-M0428-011〕", M0428_011_A.account, true, (r, id) => {
+caseTest("IT-M04-28-011", downloadById("〔移動指示ID-M0428-011〕", M0428_011_A.account, true, (r, id, notes) => {
   const rec = recordOf(r.csv!, id);
   expect(rec, `移動指示ID ${id} のデータ行`).not.toBeNull();
   const row = r.csv!.rows.find((x) => x.includes(id));
   expect.soft(row?.length, "データ行は23項目").toBe(23);
-  expect.soft(rec!["注文者住所2"], "注文者住所2").toBe("送り元ビル1F");
-  expect.soft(rec!["配送先氏名"], "配送先氏名").toBe("株式会社M0428-011 先店M0428-011");
-  expect.soft(rec!["配送先住所"], "配送先住所").toBe("名古屋市中区M0428-011");
+  const from = 店舗のCSV値(notes, "〔店舗ID-M0428-共有A〕"); // 移動元（東京店に読み替えた店舗）
+  const to = 店舗のCSV値(notes, "〔店舗ID-M0428-011〕"); // 移動先（住所2が空の店舗）
+  expect.soft(rec!["注文者住所2"], "注文者住所2").toBe(from.住所2);
+  expect.soft(rec!["配送先氏名"], "配送先氏名").toBe(to.氏名);
+  expect.soft(rec!["配送先住所"], "配送先住所").toBe(to.住所);
   expect.soft(rec!["配送先住所2"], "配送先住所2（空）").toBe("");
-  expect.soft(rec!["配送先電話番号"], "配送先電話番号").toBe("0525550110");
+  expect.soft(rec!["配送先電話番号"], "配送先電話番号").toBe(to.電話番号);
   expect.soft(rec!["郵便種別"], "郵便種別").toBe("0");
   expect.soft(rec!["発送方法"], "発送方法").toBe("ゆうパック");
 }));

@@ -1,5 +1,6 @@
 /** S-M03-01-TEXT-051: 正本指定の英語名が異なる商品2件を、画面の雛形から CSV 登録する。 */
 import { expect } from "@playwright/test";
+import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { expectSaved } from "../pages/admin/common";
@@ -12,11 +13,20 @@ import { readGoodsProductId, removeProductsMatchingName } from "../pages/admin/m
 import { ProductSearchPage } from "../pages/admin/product_search";
 import { M0301_ADMIN } from "./m03-01";
 
+/**
+ * 商品コードには実行の印を付ける（2026-11-29）。固定の商品コードだと、複数人が使う環境では前回の B（CrimsonOwl）が消せずに残り、
+ * 2回目からは B の商品コードが重なってシードが毎回止まっていた（正本の事前の削除は AzureWing の検索だけで、B は対象外）。
+ * 商品コードは正本の期待結果に出ない（期待結果は商品名(英)で絞り込んだ件数と商品ID）。
+ */
+export const 甲の商品コード = (): string => rc("M0301S-051A");
+export const 乙の商品コード = (): string => rc("M0301S-051B");
+
 defineSeed("S-M03-01-TEXT-051", { needs: ["S-M03-01-ADM"] }, async ({ browser, notes, seed }) => {
   const products = [
-    { code: "M0301S-051A", nameJa: "英名照合甲-051", nameEn: "M0301-051-AzureWing", label: "〔商品ID-M0301-051A〕" },
-    { code: "M0301S-051B", nameJa: "英名照合乙-051", nameEn: "M0301-051-CrimsonOwl", label: "〔商品ID-M0301-051B〕" },
+    { code: 甲の商品コード(), nameJa: "英名照合甲-051", nameEn: "M0301-051-AzureWing", label: "〔商品ID-M0301-051A〕" },
+    { code: 乙の商品コード(), nameJa: "英名照合乙-051", nameEn: "M0301-051-CrimsonOwl", label: "〔商品ID-M0301-051B〕" },
   ] as const;
+  reportSeedIssue(seed.シードID, `商品コードは実行の印を付けた ${products[0].code}・${products[1].code}（正本の M0301S-051A・M0301S-051B は前回の実施の商品と重なるため）`);
   await withAdminSession(browser, M0301_ADMIN, async (page) => {
     // B は正本の AzureWing 検索・削除の対象外。前回分が残るまま A だけを消すと、
     // 新規 CSV の B 行が固定コード重複で失敗するため、A の削除前に画面で止める。
@@ -28,12 +38,13 @@ defineSeed("S-M03-01-TEXT-051", { needs: ["S-M03-01-ADM"] }, async ({ browser, n
         if (option.checked) await preflight.setChecked(field, option.value, false);
       }
     }
-    await preflight.field("product_code").fill("M0301S-051B");
-    await preflight.form.locator(".admin-product-search-submit").click();
+    await preflight.field("product_code").fill(products[1].code);
+    // 検索の送信は画面の読み込みの完了まで待つ（待たずに件数を数えると、結果が出る前の0件を見て「既存行なし」と誤る）
+    await preflight.submitAndWaitForResult();
     const existing = page.locator('tr[id^="ex-product-"]');
     if (await existing.count() > 0) {
       const codes = (await existing.locator("td:nth-child(4)").allInnerTexts()).map((code) => code.trim());
-      throw new Error(`S-M03-01-TEXT-051: B の固定商品コード M0301S-051B の検索結果が既にある（${codes.join("、")}）。A を削除せず停止する`);
+      throw new Error(`S-M03-01-TEXT-051: B の商品コード ${products[1].code} の検索結果が既にある（${codes.join("、")}）。A を削除せず停止する`);
     }
     await expect(page.getByText("検索条件に合致するデータが見つかりませんでした", { exact: true }),
       "B の固定商品コードは検索画面に既存行が無い").toBeVisible();

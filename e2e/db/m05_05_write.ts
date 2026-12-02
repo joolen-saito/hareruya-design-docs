@@ -11,6 +11,7 @@
 import { query } from "../lib/db";
 import { writeTestData } from "./write_adapter";
 import { RUN_MARK } from "../lib/run_marker";
+import { deleteChildRowsOfMarked, insertChildRowsBySelect } from "../lib/db_write";
 
 const 印 = RUN_MARK;
 
@@ -153,4 +154,33 @@ export function 検索パターンID(名前: string): string {
   const rows = query(`select id from dtb_search_pattern where name = $1 and display_key = 'order' order by id desc limit 1`, [名前]);
   if (rows.length === 0) throw new Error(`検索パターン「${名前}」が無い`);
   return String(rows[0].id);
+}
+
+/** カスタムCSV定義（印つきの名前）の出力項目の、項目の表示名・項目の表示順（項目のマスタの並び）・定義の中の並び順（読むだけ。定義の中の並び順の昇順） */
+export function 定義の出力項目(定義ID: string): { 項目ID: string; 表示名: string; 項目の表示順: number; 並び順: number }[] {
+  return query(
+    `select c.id::text as id, c.disp_name as n, c.sort_no::text as s, cce.rank::text as r from dtb_csv_csv_extension cce join dtb_csv c on c.id = cce.csv_id
+      where cce.csv_extension_id = $1::int order by cce.rank, c.sort_no`, [定義ID],
+  ).map((r) => ({ 項目ID: String(r.id), 表示名: String(r.n), 項目の表示順: Number(r.s), 並び順: Number(r.r) }));
+}
+
+/**
+ * カスタムCSV定義（実行の印つきの名前）の出力項目の並び順を、すべて同じ値にする（画面の設定は並べた順に 1・2・… を振り、同じ並び順を指定できない）。
+ * 定義の出力項目の行は主キーが2列（定義・項目）なので、印つきの定義の子の行を消して、同じ項目を同じ並び順で足し直す（どちらも印つきの定義の行だけ）。
+ */
+export function 定義の出力項目の並び順をそろえる(定義ID: string, 定義の名前: string, 並び順: number): number {
+  if (!定義の名前.includes(印)) throw new Error(`定義の名前「${定義の名前}」に実行の印が無い（E2E の定義と分からないので書かない）`);
+  const 名 = query(`select name from dtb_csv_extension where id = $1::int`, [定義ID]);
+  if (名.length !== 1 || String(名[0].name) !== 定義の名前) throw new Error(`定義ID ${定義ID} の名前が「${定義の名前}」でない`);
+  const 項目 = 定義の出力項目(定義ID).map((r) => r.項目ID);
+  if (項目.length === 0) throw new Error(`定義ID ${定義ID} に出力項目が無い`);
+  const 親 = { table: "dtb_csv_extension", key: "id", markColumn: "name" };
+  deleteChildRowsOfMarked(`カスタムCSV定義「${定義の名前}」の出力項目の並び順をそろえる（消す）`, {
+    table: "dtb_csv_csv_extension", parentColumn: "csv_extension_id", parent: 親, value: 定義の名前, max: 項目.length,
+  });
+  return insertChildRowsBySelect(`カスタムCSV定義「${定義の名前}」の出力項目の並び順をそろえる（足し直す）`, {
+    table: "dtb_csv_csv_extension", columns: ["csv_extension_id", "csv_id", "rank"],
+    select: `select $1::int, c.id, $2::int from dtb_csv c where c.id = any(string_to_array($3, ',')::int[])`,
+    params: [定義ID, 並び順, 項目.join(",")], parentColumn: "csv_extension_id", parent: 親, expected: 項目.length,
+  });
 }

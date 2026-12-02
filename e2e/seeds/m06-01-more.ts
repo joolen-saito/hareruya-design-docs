@@ -9,14 +9,24 @@
  *   確かめるもの（074 の棚戻し済み）だけ、DB で設定する（db/m06_01.ts。実行の印つきの買取にだけ書く）。
  * - 実在庫情報・買取明細・本人確認・住所3・最終更新者・成立の履歴は画面で作れないので、DB で実行の印つきの買取に足す（db/m06_01.ts）。
  *   商品は、グッズ商品CSV登録で作った実行の印つきのサプライ品（共有のマスタを書き換えない）。
- * - 作らないシード: 大量・共有の他データの削除が要るもの（SEARCH-015・DATE-AMOUNT-020/022/024/025・PAGE-MAX-033）、
- *   カード・棚番号などの共有のマスタの値が要るもの（RESTOCK-SORT-*・CBPDF*・PRODUCT-CSV-045/047/049・CBPRODCSV-082）、
- *   削除済みのメンバーが要るもの（LIST-HISTORY-039）、既定表示件数の設定が要るもの（SEARCH-002）。
+ * - 作らないシード: 共有の他データの削除が要るもの（SEARCH-015・DATE-AMOUNT-020/022/024/025）、
+ *   カード・棚番号などの共有のマスタの値が要るもの（RESTOCK-SORT-*・CBPDF*・PRODUCT-CSV-045/047/049・CBPRODCSV-082）、既定表示件数の設定が要るもの（SEARCH-002）。
+ * - 2026-11-28 に足したもの: PAGE-MAX-033（12001件。ひな形1件を画面で作り、残りを DB で写して足し、ケースの終わりに消す）、
+ *   LIST-HISTORY-039（成立担当者のメンバーを画面で登録・削除する。アプリが削除を拒めば注記に残し、ケースの期待結果で落ちる）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 棚戻し済みにする, 最終更新者を設定する, ステータス変更履歴を足す, 申込者名と買取金額を設定する, 住所3を設定する, 本人確認を設定する, 買取明細を足す, 実在庫を足す } from "../db/m06_01";
-import { rc } from "../lib/run_marker";
+import { rc, RUN_MARK } from "../lib/run_marker";
+import { 買取を写して足す, 写した買取を消す } from "../db/m06_01_bulk";
+import { 商品の規格, 状態違いの規格を足す, 規格の買取明細を足す, 商品の略称タグとカードを設定する, カード詳細のレアリティ } from "../db/m06_01_047";
+import { 未登録の個別入力商品を足す } from "../db/m06_03";
+import { 受注IDを調べる } from "../db/m06_01";
+import { ensureCardset } from "../pages/admin/product_masters";
+import { F0504カードを登録する } from "../pages/admin/f05_04_products";
+import { MemberListPage } from "../pages/admin/m11_01_member_list";
+import { findMemberId } from "../pages/admin/member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_reuse_k";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { withAdminSession } from "../lib/session";
@@ -282,4 +292,116 @@ defineSeed("S-M06-01-DPMIX-078", { needs: [...NEEDS, "S-M06-01-ADM-A"] }, async 
   issue(`A はステータス変更画面で「入庫待ち」にした。B は査定前のまま。${申込のまま}`);
   notes.set(呼び名("078", "A"), a);
   notes.set(呼び名("078", "B"), b);
+});
+
+// ---- 買取商品一覧CSV（047・049。2026-11-28 に足した）
+// 商品は実行の印つきのサプライ品（グッズ商品CSV登録。状態NMの規格が1件できる）。同じ商品の状態違い・状態なしの規格、規格を指定した買取明細、
+// 個別入力商品、商品の略称タグ（既存の先頭）とカード詳細（画面で作った印つきのカード）は、実行の印つきの商品・買取にだけ DB で書く（db/m06_01_047.ts）。
+export const 品047 = { X: { コード: rc("M0601-047-X"), 名前: rc("通常10-047") }, Y: { コード: rc("M0601-047-Y"), 名前: rc("通常20-047") }, 個別: [rc("個別5有-047"), rc("個別10有-047")] };
+defineSeed("S-M06-01-PRODUCT-CSV-047", { needs: NEEDS }, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const t = 試験者(rc("買取試験047"));
+  const id = await 一件ずつ申込む(browser, "A", t.姓, t.名, t.セイ, t.メイ);
+  await 商品を作る(browser, [品047.X], issue);
+  await 商品を作る(browser, [品047.Y], issue);
+  const xNM = 商品の規格(品047.X.コード)[0].規格ID;
+  const xSP = 状態違いの規格を足す(品047.X.コード, { 状態のコード: "SP" });
+  const x無 = 状態違いの規格を足す(品047.X.コード, { 状態なし: true });
+  const yNM = 商品の規格(品047.Y.コード)[0].規格ID;
+  for (const k of [xNM, xSP, x無, yNM]) 規格の買取明細を足す(id, k, 1, 500);
+  未登録の個別入力商品を足す(受注IDを調べる(id), 品047.個別[0], 5, 500, 1500);
+  未登録の個別入力商品を足す(受注IDを調べる(id), 品047.個別[1], 10, 500, 1500);
+  棚戻し済みにする(id);
+  issue("並び順判定用の商品: 商品X（商品名「通常10-047」・先に作り商品IDが小さい）に状態NM（画面）・SP・状態なし（DBで規格を写して足した）の3規格、"
+    + "商品Y（「通常20-047」・商品IDが大きい）に状態NMの1規格。正本の「通常10有状態A・通常10有状態B・通常10無-047・通常20有-047」は、順に X/NM・X/SP・X/状態なし・Y/NM と読んだ"
+    + "（CSVの商品名は商品の名前なので、X の3行は同じ商品名）。個別入力商品「個別5有-047」（数量5）・「個別10有-047」（数量10）を、この順にDBで足した。"
+    + "買取明細（各数量1・買取金額500円）はDBで規格を指定して足した。棚戻し済みはDBで設定した。商品名・申込者名は実行の印つき");
+  notes.set(呼び名("047"), id);
+});
+
+export const 品049 = { コード: rc("M0601-049-Z"), 名前: rc("通常商品-049"), 個別: rc("状態なし個別商品-049"), 数量: 2, 買取価格: 700 };
+export const 控え049 = { 略称タグ: "", レアリティ: "" };
+defineSeed("S-M06-01-PRODUCT-CSV-049", { needs: NEEDS }, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const t = 試験者(rc("買取試験049"));
+  const id = await 一件ずつ申込む(browser, "A", t.姓, t.名, t.セイ, t.メイ);
+  await 商品を作る(browser, [品049], issue);
+  const 詳細ID = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const set = await ensureCardset(page, rc("M0601試験カードセット"), `M0601 Test Set ${RUN_MARK}`, `M61${RUN_MARK}`.slice(0, 16), issue);
+    const reg = await F0504カードを登録する(page, { カード名英: rc("M0601 CARD 049"), 詳細: [{ カードセットID: set, カード番号: String(Date.now()).slice(-9) }] }, `${seed.シードID}: カード`, issue);
+    return reg.カード詳細IDs[0];
+  });
+  控え049.略称タグ = 商品の略称タグとカードを設定する(品049.コード, 詳細ID);
+  控え049.レアリティ = カード詳細のレアリティ(詳細ID);
+  規格の買取明細を足す(id, 商品の規格(品049.コード)[0].規格ID, 品049.数量, 品049.買取価格);
+  未登録の個別入力商品を足す(受注IDを調べる(id), 品049.個別, 1, 300, 900);
+  棚戻し済みにする(id);
+  issue(`通常商品（実行の印つきのサプライ品・状態NM・基準価格1000円）に、略称タグ（既存の先頭「${控え049.略称タグ}」）と、画面で作った印つきのカードの詳細（レアリティ ${控え049.レアリティ}）を DBで設定した。`
+    + `買取明細（数量${品049.数量}・買取金額${品049.買取価格}円。シード表に値が無いので決めた）と、個別入力商品「状態なし個別商品-049」（数量1・買取価格300円・商品規格なし）をDBで足した。棚戻し済みはDBで設定した`);
+  notes.set(呼び名("049"), id);
+});
+
+// ---- 最大表示件数（033。2026-11-28 に足した）
+// 12001件のうち1件（ひな形）をフロントの店頭買取査定申込で作り、残り12000件を DB でひな形から写して足す（db/m06_01_bulk.ts）。
+// 写した買取は、ケースの終わりに目印（フリーコメントの実行の印つきの値）で消す（大量の買取を消す()）。ひな形は残す（ほかのケースと同じ）。
+const 大量の目印 = rc("M0601-MAX-COPY");
+let 大量の件数 = 0;
+export const 大量の申込者名 = rc("最大件数");
+/** ケースの終わりに、写した買取を消す。消した件数・消せなかった理由を返す */
+export function 大量の買取を消す(): string {
+  if (大量の件数 === 0) return "写した買取は無い";
+  try {
+    const n = 写した買取を消す("S-M06-01-PAGE-MAX-033", 大量の目印, 大量の件数);
+    大量の件数 = 0;
+    return `写した買取 ${n} 件を、目印（実行の印つきのフリーコメント）で消した`;
+  } catch (e) {
+    return `写した買取を消せなかった（${String(e).slice(0, 300)}）`;
+  }
+}
+defineSeed("S-M06-01-PAGE-MAX-033", { needs: NEEDS }, async ({ browser, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const t = 試験者(大量の申込者名);
+  const id = await 一件ずつ申込む(browser, "A", t.姓, t.名, t.セイ, t.メイ);
+  棚戻し済みにする(id);
+  大量の件数 = 買取を写して足す(seed.シードID, id, 12000, "M0601-MAX-", 大量の目印);
+  issue(`ひな形の買取1件（査定ID ${id}・姓「最大件数」に実行の印）をフロントの店頭買取査定申込で作り、DBで棚戻し済みにした。残り ${大量の件数} 件は、DBでひな形を写して足した`
+    + "（査定ID M0601-MAX-00002〜M0601-MAX-12001。正本の M0601-MAX-00001 はひな形の画面が振った査定IDに読み替えた。店舗・ステータス（査定前）はひな形のまま）。"
+    + "買取情報内部IDは正本の決め打ちの値ではなく、DBが振った値。写した買取はケースの終わりに消す。");
+});
+
+// ---- 削除済みの成立担当者（039。2026-11-28 に足した）
+// 成立担当者のメンバーを画面で登録し、そのメンバーでステータス変更画面から買取成立にしたあと、メンバー管理一覧の削除で消す。
+// アプリがメンバーを消せない（買取の変更履歴に紐づくため。spec/m06/m06-01-db.spec.ts の以前の記録）ときは、シードの注記に残し、
+// ケースは期待結果で「担当者が削除済みであること」も確かめる（削除済みでないメンバーの名前が出ても合格にしない）。
+export const 削除済み担当者名 = rc("削除済成立担当者-039");
+/** メンバー管理一覧の「削除」の結果（ケースが前提の「削除済み」を確かめる） */
+export const 削除の結果 = new Map<string, { 削除済み: boolean; 画面の表示: string }>();
+defineSeed("S-M06-01-LIST-HISTORY-039", { needs: NEEDS }, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const t = 試験者(rc("買取試験039"));
+  const id = await 一件ずつ申込む(browser, "A", t.姓, t.名, t.セイ, t.メイ);
+  const a = notes.get("〔店舗ID-M0601-共有A〕");
+  const account = { loginId: `m0601del039${RUN_MARK.toLowerCase()}`, password: "Passw0rd!M0601Del039" };
+  const メンバーID = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberByStoreIds(page, {
+    名前: 削除済み担当者名, ログインID: account.loginId, メールアドレス: `${account.loginId}@example.test`, パスワード: account.password,
+    権限: "システム管理者", 所属店舗ID: a, デフォルト検索表示店舗ID: a, 編集可能店舗ID: [a],
+  }));
+  await ステータスを変える(browser, [id], "買取成立", account);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const L = new MemberListPage(page);
+    await L.開く();
+    await L.確認を開く(メンバーID, "削除");
+    await L.実行する(メンバーID, "削除");
+    const 帯 = await L.帯();
+    const 残る = (await findMemberId(page, 削除済み担当者名)) !== null;
+    削除の結果.set("039", { 削除済み: !残る, 画面の表示: [...帯.誤り, ...帯.警告].join(" / ") });
+    if (残る) {
+      issue(`メンバー管理一覧の「削除」で、成立担当者のメンバー（${削除済み担当者名}）を消せなかった（画面の表示: ${[...帯.誤り, ...帯.警告].join(" / ") || "なし"}）。`
+        + "正本の前提「担当者は削除済み」をアプリが作らせない。ケースは期待結果で「削除済みであること」も確かめる（満たさなければ不合格）");
+    }
+  });
+  棚戻し済みにする(id);
+  issue(`成立担当者のメンバー（名前に実行の印）を画面で登録し、そのメンバーでステータス変更画面から「買取成立」にしたあと、メンバー管理一覧の「削除」を押した。棚戻し済みはDBで設定した。ステータスは画面の変更のまま（買取成立）。`);
+  notes.set(呼び名("039"), id);
 });

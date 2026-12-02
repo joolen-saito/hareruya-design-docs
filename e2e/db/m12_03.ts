@@ -163,3 +163,16 @@ export function 状態の規格を持つカード商品(状態ID: number, 除く
   if (!r.length) throw new Error(`状態ID ${状態ID} の規格を持つカード商品（カードセット名が一意）が見つからない`);
   return { 商品ID: String(r[0].pid), 規格ID: String(r[0].cid), カードセットID: String(r[0].sid), カードセット名: String(r[0].sname) };
 }
+
+/** 商品のカード詳細・ショップ用メモ・商品名(英)（読むだけ。2026-11-30 追加・016 の商品の使い回しの確かめ） */
+export function 商品のカードとメモ(商品ID: string): { カード詳細ID: string; メモ: string; 英名: string } {
+  const r = query(`select coalesce(p.card_detail_id::text, '') as cd, coalesce(p.note, '') as note, coalesce(p.name_en, '') as en from dtb_product p where p.id = $1::int`, [商品ID]);
+  if (!r.length) throw new Error(`商品ID ${商品ID} の商品が無い`);
+  return { カード詳細ID: String(r[0].cd ?? ""), メモ: String(r[0].note ?? ""), 英名: String(r[0].en ?? "") };
+}
+
+/** カード名(英)が名前に一致するカードのカード詳細ID（読むだけ。無ければ空の配列） */
+export function カード名のカード詳細ID(英名: string): { カードID: string; カード詳細ID: string }[] {
+  return query(`select c.id as cid, d.id as did from mtb_card c join mtb_card_detail d on d.card_id = c.id where c.name_en = $1 order by d.id`, [英名])
+    .map((x) => ({ カードID: String(x.cid), カード詳細ID: String(x.did) }));
+}

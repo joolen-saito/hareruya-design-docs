@@ -16,6 +16,7 @@
 import { query } from "../lib/db";
 import { writeTestData } from "./write_adapter";
 import { RUN_MARK } from "../lib/run_marker";
+import { ひな形を写して足す, 印の行を消す } from "./bulk_rows";
 import { 日本時間 } from "./m05_01_order_write";
 
 type Sql値 = string | number;
@@ -173,4 +174,32 @@ export function 商品一覧用の検索パターンを足す(基の名前: stri
     対象の確かめ: `select s.pattern::text as 中身, s.id as 検索パターンID, s.name as 名前 from dtb_search_pattern s where s.name = $1 and s.display_key = 'customer'`,
     確かめのparams: [基の名前], 印: RUN_MARK, 最大行数: 1,
   });
+}
+
+/**
+ * 021 の大量の会員（12001件）: 画面で作った印つきの会員1人（ひな形）を、DB の中の連番で写して件数だけ足す（依頼者の指示 2026-11-28「大量データは DB の連番登録で作れるなら作る。
+ * 印つきの行だけ・ケースの終わりに印つきで消す」）。写した会員のメールアドレスは「連番5桁-写しの印@example.test」（写しの印は実行の印を含む）。
+ * 会員の本登録用シークレットは行ごとに別の値。プレイヤー情報などの子の行は写さない（会員検索一覧は会員の行だけで出る）。足した件数を返す。
+ */
+export function 会員を連番で写して足す(理由: string, ひな形の会員ID: string, 写しの印: string, 件数: number): number {
+  if (!写しの印.includes(RUN_MARK)) throw new Error("写しの印には実行の印を含める");
+  // 物理名はこの SQL の式の中だけ。g.n は 1〜件数の連番、t. はひな形の会員の行
+  return ひな形を写して足す(理由, {
+    表: "dtb_customer", ひな形ID: ひな形の会員ID, 件数, 印の列: "email",
+    上書き: {
+      email: `lpad((g.n + 1)::text, 5, '0') || '-' || $1::text || '@example.test'`,
+      secret_key: `substr(md5(random()::text || clock_timestamp()::text || g.n::text), 1, 32)`,
+    },
+    params: [写しの印],
+  });
+}
+
+/** 会員を連番で写して足す で足した会員を消す（メールアドレスに写しの印を含む行だけ）。消した件数を返す */
+export function 写した会員を消す(理由: string, 写しの印: string, 上限: number): number {
+  return 印の行を消す(理由, "dtb_customer", "email", 写しの印, 上限);
+}
+
+/** メールアドレスに語を含む会員（削除されていない）の数（参照だけ） */
+export function 語を含む会員の数(語: string): number {
+  return Number(query(`select count(*) as n from dtb_customer where email like $1 and del_flg = 0`, [`%${語}%`])[0].n);
 }

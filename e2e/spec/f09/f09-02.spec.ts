@@ -537,7 +537,9 @@ caseTest("IT-F09-02-040", async ({ page, step, expected }) => {
 });
 
 caseTest("IT-F09-02-039", async ({ page, step, expected }) => {
-  const rows = await 行を見る(page, step, "039", "P");
+  let rows = await 行を見る(page, step, "039", "P");
+  // 手順4「一覧の行の画像の参照先を開発者ツールで見る」は、一覧の行の画像の参照先（src）を読むことで行う
+  await step(4, async () => { rows = (await 結果(page).行()).filter((x) => x.プレイヤー === N("039", "P")); });
   await expected(async () => {
     expect.soft(rows.length, "一覧の行の数").toBe(1);
     expect.soft(rows[0]?.画像 ?? "", `一覧の行の画像の参照先（代表カード画像 ${N("039", "IMG")}.jpg）`).toContain(`${N("039", "IMG")}.jpg`.replace(/^.*?(F0902-)/, "$1"));

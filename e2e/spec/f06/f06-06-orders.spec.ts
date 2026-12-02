@@ -1,8 +1,8 @@
 /**
  * F06-06 購入履歴一覧（続き）。正本: cases/F06-06_test_cases.tsv
  * 先の spec（f06-06.spec.ts）に無かったケースのうち、注文を画面とDBで整えて確かめるもの。シードは seeds/f06-06-orders.ts。
- * 実装しないケース: 007・008・009（注文を51件・12001件作る大量データ）、020〜022（再購入の要求を開発者ツールで取得して再送する。購入履歴一覧に再購入の要求を出す画面が無い）、
- *   028（受注一覧の一括操作領域に対応状況を変える選択欄が見つからない）。
+ * 実装しないケース: 020〜022（再購入の要求を開発者ツールで取得して再送する。購入履歴一覧に再購入の要求を出す画面が無い）。
+ *   007〜009 は f06-06.spec.ts。028 は 2026-12-01 に足した（受注一覧の一括操作領域の対応状況の選択欄を画面で探して操作する。無ければ手順4で落ちる）。
  * 処理状態は、現行の画面では文字の札（地の色つき）で表示される。正本が照らす別添資料は、設計書 0304 のシート「別添資料_注文ステータスと表示画像の紐付け」
  * （BOステータスごとのフロント表示画像9枚。画像は文言と地の色の札）。期待結果が別添資料の画像を求めるケース（014・027・031〜041・047・048）は、
  * 画面の札の文言と地の色を、別添資料の画像の文言と地の色に照らす（下の 別添資料）。010 は処理状態が表示されることだけを求めるので、表示されたことを確かめる。
@@ -15,6 +15,7 @@ import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { OrderEditPage } from "../../pages/admin/m05_11_order_edit";
 import { expectSaved } from "../../pages/admin/common";
 import { 本店の店名 } from "../../pages/admin/m05_admin_member";
+import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { HistoryListPage } from "../../pages/front/f06_06_history";
 import { mailOf } from "../../seeds/f06-06";
@@ -361,6 +362,61 @@ caseTest("IT-F06-06-027", async (c) => {
       await expect.soft(edit.現在のステータスの欄, "ブラウザBの管理画面の現在のステータスが「入金済み」であること").toHaveText("入金済み");
       await 別のブラウザの画面を印つきで撮る(ap, scene.stepLabel(5, "ブラウザB（管理者）の保存の知らせと現在のステータス"));
       await expectSaved(ap, "受注ステータスの変更");
+    });
+    await step(6, async () => { await h.開く(); });
+    await expected(async () => {
+      const x = 別添資料の照らし(h, h.行(番号), "入金済み", "手順6の注文の行");
+      await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
+      await x.色を確かめる();
+      後 = await x.結果();
+      note("手順の注記", `処理状態: 手順2 ${前} ／ 手順6 ${後}`);
+    });
+  } finally {
+    await adminCtx.close();
+  }
+});
+
+// ---------------------------------------------------------------- 028 受注一覧の一括操作で対応状況を変える（2026-12-01）
+caseTest("IT-F06-06-028", async (c) => {
+  note("手順の注記", `${別添資料の注記}。ブラウザBの管理者は、試験の準備に使う既存の全権限の管理者で代える。${日付の注記}`);
+  const { step, expected, browser, notes } = c;
+  const h = 履歴(c);
+  const adminCtx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(adminCtx);
+    const ap = await adminCtx.newPage();
+    ap.setDefaultTimeout(60_000);
+    const list = new OrderSearchPage(ap);
+    const 番号 = notes.get("〔注文番号-F0606-QF002〕");
+    let 前 = "", 後 = "";
+    await step(1, async () => { await ログイン(c, "qf-f0606-002", "Passw0rd-QF0606B"); await h.開く(); });
+    await step(2, async () => {
+      const x = 別添資料の照らし(h, h.行(番号), "入金待ち", "手順2の注文の行");
+      await expect.soft(x.札, x.文言の項目).toHaveText(x.文言);
+      await x.色を確かめる();
+      前 = await x.結果();
+    });
+    await step(3, async () => {
+      await loginAdmin(ap, SETUP_ADMIN);
+      await list.open();
+      await list.orderNumber.fill(番号);
+      await list.clickSearch();
+      await expect(list.row(番号), `受注一覧の検索結果に注文番号 ${番号} の行がある`).toHaveCount(1);
+      await 別のブラウザの画面を印つきで撮る(ap, scene.stepLabel(3, "ブラウザB（管理者）の受注一覧の検索結果"));
+    });
+    await step(4, async () => {
+      await list.checkRow(番号);
+      const 選択欄 = ap.locator("#option_bulk_status");
+      await 別のブラウザの画面を印つきで撮る(ap, scene.stepLabel(4, "ブラウザB（管理者）で注文の行を選んだところ（一括操作の領域）"));
+      await expect(選択欄, "行を選ぶと、一括操作の領域に対応状況の変更の選択欄が表示される").toBeVisible({ timeout: 10_000 });
+      await 選択欄.selectOption({ label: "入金済み" });
+      await ap.locator("#btn_bulk_status").click();
+    });
+    await step(5, async () => {
+      const モーダル = ap.locator("#sentUpdateModal");
+      await expect.soft(モーダル, "ブラウザBの確認モーダルに「完了しました。」が表示されること").toContainText("完了しました。", { timeout: 60_000 });
+      await 別のブラウザの画面を印つきで撮る(ap, scene.stepLabel(5, "ブラウザB（管理者）の確認モーダル"));
+      await ap.locator("#bulkChangeComplete").click();
     });
     await step(6, async () => { await h.開く(); });
     await expected(async () => {

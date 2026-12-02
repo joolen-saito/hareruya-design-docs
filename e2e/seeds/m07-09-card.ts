@@ -141,10 +141,17 @@ export function 仕訳の見出し(正本: "300円未満" | "300円以上3000円
   return `（商品単位_${f(t[0])}円以上_${f(t[1])}円未満）`;
 }
 
+/**
+ * 正本の略称タグ名。AAA・BBB・COL・ALP は M07-09、DOM・EXP・SALE は M07-08（戻しリストCSV）のシード表の名前。
+ * M07-08 の DOM・EXP・SALE は並びを見ないので、それぞれ AAA・BBB・ALP と同じ既存の略称タグに読み替える（3つが別の名前になるように）。
+ */
+export type 略称の正本 = "AAA" | "BBB" | "COL" | "ALP" | "DOM" | "EXP" | "SALE";
+const 略称の代わり: Record<略称の正本, "AAA" | "BBB" | "COL" | "ALP"> = { AAA: "AAA", BBB: "BBB", COL: "COL", ALP: "ALP", DOM: "AAA", EXP: "BBB", SALE: "ALP" };
+
 /** 正本の略称タグ名を、使った既存の略称タグ名に読み替える */
-export function 略称名(正本: "AAA" | "BBB" | "COL" | "ALP"): string {
-  const v = 前提.略称[正本];
-  if (!v) throw new Error(`略称タグ ${正本} の代わりに使える既存の略称タグが無い（S-M07-09-MASTER）`);
+export function 略称名(正本: 略称の正本): string {
+  const v = 前提.略称[略称の代わり[正本]];
+  if (!v) throw new Error(`略称タグ ${正本} の代わりに使える既存の略称タグが無い（MTGマスター・略称タグの読み取り）`);
   return v;
 }
 
@@ -157,8 +164,9 @@ export const 品コード = (n: string, 枝: string): string => rc(`M0709-${n}-$
 // カード詳細の選び方
 // ---------------------------------------------------------------------------
 
-type 色 = "赤" | "青";
-type 札 = { 色: 色; レア: "M" | "C"; Foil: boolean };
+// 金・黒・R は M07-08（戻しリストCSV）のシード表が使う
+type 色 = "赤" | "青" | "金" | "黒";
+export type 札 = { 色: 色; レア: "M" | "C" | "R"; Foil: boolean };
 const pools = new Map<string, カード詳細[]>();
 
 /** 決まった名前の試験カードのカード名(英)（札ごとに1枚） */
@@ -263,28 +271,56 @@ async function 組を選ぶ(page: Page, 先: 札, 後: 札, 鍵: "番号" | "英
 // シードの定義
 // ---------------------------------------------------------------------------
 
-type 品 = {
+export type 品 = {
   枝: string;
   /** カード商品の札（無ければサプライ品） */
   札?: 札;
   言語?: "JP" | "EN" | "FR";
   状態?: "NM" | "HP";
-  略称?: "AAA" | "BBB" | "COL" | "ALP";
+  略称?: 略称の正本;
   /** 商品名の [ ] の中を正本の値のまま書く（041 の ZZZ） */
   名札?: string;
+  /** 商品名の土台（正本の名前。型の 商品名 で印を付ける）。省略すると商品コードと同じ（M07-09） */
+  名前?: string;
   棚: string;
   数?: string;
   基準価格: number;
   セール価格?: number;
-  /** 並びを見る組（同じ組の 位0 → 位1 の順に鍵が小さい） */
+  /** 並びを見る組（同じ鍵の組の 位0 → 位1 の順に鍵が小さい） */
   組?: { 鍵: "番号" | "英名"; 位: 0 | 1 };
 };
 
-type 前提の要る順 = "言語JP<EN" | "言語EN<FR" | "状態NM<HP" | "レアM<C" | "色赤<青" | "略称AAA<BBB";
+export type 前提の要る順 = "言語JP<EN" | "言語EN<FR" | "状態NM<HP" | "レアM<C" | "色赤<青" | "略称AAA<BBB";
 
-function 確かめる(seedId: string, 要る: 前提の要る順[], 閾値が要る: boolean): void {
-  if (!configRead || !masterRead) throw new Error(`${seedId}: 共有の前提（S-M07-09-CONFIG・S-M07-09-MASTER）を読んでいない`);
-  if (閾値が要る && !前提.閾値) throw new Error(`${seedId}: 本店の高額商品閾値（${前提.閾値の表示}）が「2つ設定・3つ目は未設定」でないので作らない（共有の設定は書き換えない）`);
+/**
+ * 機能ごとの作り方の違い（M07-09 戻しリストPDF・M07-08 戻しリストCSV）。
+ * - M07-09: 閾値は書き換えず読む（CONFIG が読む）。カード商品の金額は 300/3000 をいまの閾値に読み替える（価格）。
+ * - M07-08: 閾値は CONFIG が 100/500/未設定に書き換え、ケースの終わりに戻す。金額はシード表のまま。
+ */
+export type 戻しの型 = {
+  機能: string;
+  needs: string[];
+  /** 共有の前提を読んだシードの名前（読めていないときの文に出す） */
+  前提の名前: string;
+  閾値を読む: boolean;
+  注文者名: (n: string) => string;
+  品コード: (n: string, 枝: string) => string;
+  /** 商品名の土台（品.名前 があるとき）に印を付ける */
+  商品名: (名前: string) => string;
+  /** カード商品の基準価格・セール価格 */
+  価格: (p: number) => number;
+  /** 控える呼び名をシード表の文から拾う形（買取が1件のとき） */
+  呼び名: RegExp;
+};
+
+const M0709の型: 戻しの型 = {
+  機能: "m0709", needs: ["S-M07-09-ENV", "S-M07-09-ADM", "S-M07-09-CONFIG", "S-M07-09-MASTER"], 前提の名前: "S-M07-09-CONFIG・S-M07-09-MASTER", 閾値を読む: true,
+  注文者名, 品コード, 商品名: (x) => rc(x), 価格: (p) => 価格(p), 呼び名: /〔買取番号-M0709-[^〕]+〕/g,
+};
+
+function 確かめる(seedId: string, 型: 戻しの型, 要る: 前提の要る順[], 閾値が要る: boolean): void {
+  if ((型.閾値を読む && !configRead) || !masterRead) throw new Error(`${seedId}: 共有の前提（${型.前提の名前}）を読んでいない`);
+  if (型.閾値を読む && 閾値が要る && !前提.閾値) throw new Error(`${seedId}: 本店の高額商品閾値（${前提.閾値の表示}）が「2つ設定・3つ目は未設定」でないので作らない（共有の設定は書き換えない）`);
   const lt = (m: Map<string, マスタの行>, a: string, b: string, by: "ID" | "並び順") => {
     const x = m.get(a), y = m.get(b);
     if (!x || !y) return false;
@@ -305,25 +341,36 @@ function 確かめる(seedId: string, 要る: 前提の要る順[], 閾値が要
 
 /** ケースの番号ごとの、シード表の棚の名前 → 実際に使った棚の名前（ケースが表示された棚番号を確かめるのに使う） */
 const 割り当てた棚の控え = new Map<string, Map<string, string>>();
-export function 割り当てた棚(n: string, シード表の棚名: string): string {
-  const v = 割り当てた棚の控え.get(n)?.get(シード表の棚名);
+export function 割り当てた棚(n: string, シード表の棚名: string, 機能 = "m0709"): string {
+  const v = 割り当てた棚の控え.get(機能 === "m0709" ? n : `${機能}:${n}`)?.get(シード表の棚名);
   if (!v) throw new Error(`ケース ${n} の棚「${シード表の棚名}」の割り当てをシードが控えていない`);
   return v;
 }
 
-const NEEDS = ["S-M07-09-ENV", "S-M07-09-ADM", "S-M07-09-CONFIG", "S-M07-09-MASTER"];
+/** 1件の買取。ラベルを省くと、シード表の文に出てくる呼び名（型.呼び名）をすべてこの買取の番号で控える（買取が1件のとき） */
+export type 戻しカードの買取 = {
+  ラベル?: string;
+  品々: 品[];
+  入庫済み?: boolean;
+  /** 申込に使うサプライ品（買取価格500円）の名前の土台と数量。省略すると商品コードと同じ名前・数量1 */
+  申込?: { 名前?: string; 数量?: string };
+};
 
 /**
- * カード商品（とサプライ品）を実在庫に持つ買取を1件作るシード。
- * 商品（グッズ商品CSV登録 → カード指定・略称タグ → 規格の棚番号・公開、状態HPは規格の新規作成）→ 会員 → 申込（別のサプライ品）→
+ * カード商品（とサプライ品）を実在庫に持つ買取（1件以上。同じ注文者）を作るシード。
+ * 商品（グッズ商品CSV登録 → カード指定・略称タグ → 規格の棚番号・公開、状態HPは規格の新規作成）→ 会員 → 買取ごとに申込（別のサプライ品）→
  * 買取番号を控える → 買取状況「入庫待ち」で保存 → 実在庫に商品を足す → 必要なら「入庫済み」で保存。
  */
-function defineReturnCardSeed(seedId: string, n: string, 品々: 品[], v: { 入庫済み?: boolean; 要る?: 前提の要る順[]; 読み替え?: string[] } = {}): void {
-  defineSeed(seedId, { needs: NEEDS }, async ({ browser, notes, seed }) => {
+export function defineReturnListSeed(seedId: string, 型: 戻しの型, n: string, 買取: 戻しカードの買取[], v: { 要る?: 前提の要る順[]; 読み替え?: string[] } = {}): void {
+  defineSeed(seedId, { needs: 型.needs }, async ({ browser, notes, seed }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
-    確かめる(seedId, v.要る ?? [], 品々.some((p) => p.札));
-    const 姓 = 注文者名(n);
-    const apply = 品コード(n, "APPLY");
+    const 品々 = 買取.flatMap((b) => b.品々);
+    確かめる(seedId, 型, v.要る ?? [], 品々.some((p) => p.札));
+    const 姓 = 型.注文者名(n);
+    const 申込品 = 買取.map((b, i) => {
+      const code = 型.品コード(n, i === 0 ? "APPLY" : `APPLY${i + 1}`);
+      return { code, name: b.申込?.名前 ? 型.商品名(b.申込.名前) : code, 数量: b.申込?.数量 ?? "1" };
+    });
     // 棚: シードの中の棚の名前の昇順に、既存の棚（並び順の昇順）を割り当てる
     const 棚名 = [...new Set(品々.map((p) => p.棚))].sort();
     let 使う棚 = 前提.棚.map((x) => x.名称);
@@ -332,20 +379,22 @@ function defineReturnCardSeed(seedId: string, n: string, 品々: 品[], v: { 入
       if (使う棚.length < 棚名.length) throw new Error(`${seedId}: 棚番号が ${棚名.length} 件要るが、既存の棚・試験用の棚あわせて ${使う棚.length} 件しかない`);
     }
     const 棚 = new Map(棚名.map((s, i) => [s, 使う棚[i]] as [string, string]));
-    割り当てた棚の控え.set(n, 棚);
+    割り当てた棚の控え.set(型.機能 === "m0709" ? n : `${型.機能}:${n}`, 棚);
     issue(`シード作成時の問題: 棚番号はシード表の名称で登録せず、${使う棚 === 試験棚の名前 ? "決まった名前の試験用の棚" : "既存の棚"}を使った（${棚名.map((s) => `${s}→${棚.get(s)}`).join("、")}。シード表の名称の昇順＝棚の並び順の昇順）`);
     const 言語ID = (c: string) => { const r = 前提.言語.get(c); if (!r) throw new Error(`言語のコード ${c} がMTGマスターデータ管理に無い`); return r; };
 
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
-      // カード詳細を選ぶ（組は鍵の順）
+      // カード詳細を選ぶ（組は鍵ごとに、鍵の順）
       const カード = new Map<string, カード詳細>();
-      const 組の品 = 品々.filter((p) => p.札 && p.組);
-      if (組の品.length) {
-        const a = 組の品.find((p) => p.組!.位 === 0)!, b = 組の品.find((p) => p.組!.位 === 1)!;
-        const [x, y] = await 組を選ぶ(page, a.札!, b.札!, a.組!.鍵, issue);
+      for (const 鍵 of ["番号", "英名"] as const) {
+        const 組の品 = 品々.filter((p) => p.札 && p.組?.鍵 === 鍵);
+        if (!組の品.length) continue;
+        const a = 組の品.find((p) => p.組!.位 === 0), b = 組の品.find((p) => p.組!.位 === 1);
+        if (!a || !b) throw new Error(`${seedId}: ${鍵}の組の品が2件そろっていない`);
+        const [x, y] = await 組を選ぶ(page, a.札!, b.札!, 鍵, issue);
         カード.set(a.枝, x); カード.set(b.枝, y);
-        issue(`シード作成時の問題: ${a.組!.鍵 === "番号" ? "コレクター番号" : "英語カード名"}の順を見るカードは、カードを登録せず既存のカード詳細から、正本と同じ大小になる2件を選んだ（${a.枝}: ${x.カード名日 || x.カード名英}（${a.組!.鍵 === "番号" ? x.コレクター番号 : x.カード名英}）、${b.枝}: ${y.カード名日 || y.カード名英}（${b.組!.鍵 === "番号" ? y.コレクター番号 : y.カード名英}））`);
+        issue(`シード作成時の問題: ${鍵 === "番号" ? "コレクター番号" : "英語カード名"}の順を見るカードは、カードを登録せず既存のカード詳細から、正本と同じ大小になる2件を選んだ（${a.枝}: ${x.カード名日 || x.カード名英}（${鍵 === "番号" ? x.コレクター番号 : x.カード名英}）、${b.枝}: ${y.カード名日 || y.カード名英}（${鍵 === "番号" ? y.コレクター番号 : y.カード名英}））`);
       }
       for (const p of 品々) {
         if (!p.札 || カード.has(p.枝)) continue;
@@ -355,75 +404,92 @@ function defineReturnCardSeed(seedId: string, n: string, 品々: 品[], v: { 入
       if (カード.size) issue(`シード作成時の問題: カードはシード表の名前でカード管理に登録せず、既存のカード詳細（無いときは決まった名前の試験カード）を指定した（${[...カード.entries()].map(([k, c]) => `${k}: カード詳細ID ${c.詳細ID}「${c.カード名日 || c.カード名英}」`).join("、")}）`);
 
       // 商品（グッズ商品CSV登録で一度に作る）
-      const csvCode = (p: 品) => (p.状態 === "HP" ? 品コード(n, `NM${p.枝}`) : 品コード(n, p.枝));
+      const csvCode = (p: 品) => (p.状態 === "HP" ? 型.品コード(n, `NM${p.枝}`) : 型.品コード(n, p.枝));
       const 名前 = (p: 品) => {
-        const code = 品コード(n, p.枝);
-        if (!p.札) return code;
+        const base = p.名前 !== undefined ? 型.商品名(p.名前) : 型.品コード(n, p.枝);
+        if (!p.札) return base;
         const tag = p.名札 ?? 略称名(p.略称 ?? "AAA");
-        return `${code}[${tag}]【${p.言語 ?? "JP"}/${p.状態 ?? "NM"}】${p.札.色}${p.札.レア}`;
+        return `${base}[${tag}]【${p.言語 ?? "JP"}/${p.状態 ?? "NM"}】${p.札.色}${p.札.レア}`;
       };
       const categoryId = await goodsCsvCategoryId(page, issue);
       const lines = 品々.map((p) => {
-        const price = String(p.札 ? 価格(p.基準価格) : p.基準価格);
+        const price = String(p.札 ? 型.価格(p.基準価格) : p.基準価格);
         return { code: csvCode(p), nameJp: 名前(p), nameEn: 名前(p), values: { "基準価格": price, "販売価格": price, "買取価格": "1", "言語(ID)": 言語ID(p.言語 ?? "JP").ID } };
       });
-      lines.push({ code: apply, nameJp: apply, nameEn: apply, values: { "基準価格": "501", "販売価格": "501", "買取価格": "500", "言語(ID)": 言語ID("JP").ID } });
-      await registerGoodsCsv(page, { what: `${seedId} の商品のグッズ商品CSV登録`, fileName: `m0709-${n.toLowerCase()}-${RUN_MARK.toLowerCase()}-${Date.now()}.csv`, categoryId, lines, common: { "原価単価": "10" }, onWarning: issue });
+      for (const a of 申込品) lines.push({ code: a.code, nameJp: a.name, nameEn: a.name, values: { "基準価格": "501", "販売価格": "501", "買取価格": "500", "言語(ID)": 言語ID("JP").ID } });
+      await registerGoodsCsv(page, { what: `${seedId} の商品のグッズ商品CSV登録`, fileName: `${型.機能}-${n.toLowerCase()}-${RUN_MARK.toLowerCase()}-${Date.now()}.csv`, categoryId, lines, common: { "原価単価": "10" }, onWarning: issue });
       for (const p of 品々) {
         const id = await 商品IDを画面で引く(page, csvCode(p));
         if (p.札 || p.略称) await 商品をカードにする(page, id, { カード: カード.get(p.枝), 商品名: 名前(p), 略称タグ: p.略称 || p.札 ? 略称名(p.略称 ?? "AAA") : null }, issue);
         const 棚番号 = 棚.get(p.棚)!;
         if (p.状態 === "HP") {
-          const price = String(価格(p.基準価格));
-          await 規格を足す(page, id, { 言語名: 言語ID(p.言語 ?? "JP").名称, 状態コード: "HP", 商品コード: 品コード(n, p.枝), 基準価格: price, 販売価格: price, 買取価格: "1", 棚番号 }, issue);
+          const price = String(型.価格(p.基準価格));
+          await 規格を足す(page, id, { 言語名: 言語ID(p.言語 ?? "JP").名称, 状態コード: "HP", 商品コード: 型.品コード(n, p.枝), 基準価格: price, 販売価格: price, 買取価格: "1", 棚番号 }, issue);
         } else {
-          await 規格を整える(page, id, csvCode(p), { 棚番号, セール価格: p.セール価格 === undefined ? undefined : String(p.札 ? 価格(p.セール価格) : p.セール価格) }, issue);
+          await 規格を整える(page, id, csvCode(p), { 棚番号, セール価格: p.セール価格 === undefined ? undefined : String(p.札 ? 型.価格(p.セール価格) : p.セール価格) }, issue);
         }
       }
-      if (品々.some((p) => p.札 && (p.基準価格 !== 価格(p.基準価格)))) {
-        issue(`シード作成時の問題: カード商品の基準価格は、いまの閾値（${前提.閾値![0]}/${前提.閾値![1]}）に対してシード表の 300/3000 との関係が同じになる値にした（${品々.filter((p) => p.札).map((p) => `${p.枝}: ${p.基準価格}→${価格(p.基準価格)}`).join("、")}）`);
+      if (品々.some((p) => p.札 && (p.基準価格 !== 型.価格(p.基準価格)))) {
+        issue(`シード作成時の問題: カード商品の基準価格は、いまの閾値（${前提.閾値![0]}/${前提.閾値![1]}）に対してシード表の 300/3000 との関係が同じになる値にした（${品々.filter((p) => p.札).map((p) => `${p.枝}: ${p.基準価格}→${型.価格(p.基準価格)}`).join("、")}）`);
       }
     });
-    issue("シード作成時の問題: シード表は商品 A を申込むが、買取価格1円の商品は買取商品詳細に「カートに追加」が出ない（下限500円）。申込は別のサプライ品（買取価格500円）で行い、実在庫はシード表の商品で足した");
+    issue(`シード作成時の問題: シード表は${型.機能 === "m0709" ? "商品 A" : "実在庫の商品"}を申込むが、買取価格1円の商品は買取商品詳細に「カートに追加」が出ない（下限500円）。申込は別のサプライ品（買取価格500円）で行い、実在庫はシード表の商品で足した`);
 
-    // 会員 → 申込
-    const メール = `${rc(`m0709-${n}`)}@example.test`.toLowerCase();
+    // 会員 → 申込（買取ごと）
+    const メール = `${rc(`${型.機能}-${n}`)}@example.test`.toLowerCase();
     await 会員を用意する(browser, seedId, { 姓, 名: "シード", セイ: "シケン", メイ: "シード", メール, 電話: ["090", "1234", "5678"] });
     issue(`シード作成時の問題: 会員はフロントの会員登録＋管理画面の会員登録編集（本会員）で作った。お名前の姓（注文者名）とメールアドレスは実行の印つき（${姓}）`);
-    const 商品ID = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); return 商品IDを画面で引く(page, apply); });
-    const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
-    let 番号 = "";
-    try {
-      await hideDebugToolbar(ctx);
-      const fp = await ctx.newPage();
-      fp.setDefaultTimeout(60_000);
-      await ログインする(fp, { メール, パスワード: 会員のパスワード });
-      番号 = await 条件つきで申込む(fp, [{ 商品ID, 数量: "1" }], { 承諾方法: "査定結果を確認してから承諾する", 登録番号: null, 口座名義: "シケンシード" });
-    } finally { await ctx.close(); }
+    const 商品ID = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      const out: string[] = [];
+      for (const a of 申込品) out.push(await 商品IDを画面で引く(page, a.code));
+      return out;
+    });
+    const 番号: string[] = [];
+    for (const [i, a] of 申込品.entries()) {
+      const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+      try {
+        await hideDebugToolbar(ctx);
+        const fp = await ctx.newPage();
+        fp.setDefaultTimeout(60_000);
+        await ログインする(fp, { メール, パスワード: 会員のパスワード });
+        番号.push(await 条件つきで申込む(fp, [{ 商品ID: 商品ID[i], 数量: a.数量 }], { 承諾方法: "査定結果を確認してから承諾する", 登録番号: null, 口座名義: "シケンシード" }));
+      } finally { await ctx.close(); }
+    }
 
-    // 買取状況・実在庫
+    // 買取状況・実在庫（買取ごと）
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
-      const open = async () => {
+      const open = async (no: string) => {
         const l = new BuyListPage(page);
         await l.open();
         await l.注文者名を入れる(姓);
         await l.検索する();
-        const rows = (await l.行()).filter((r) => r.番号 === 番号);
-        if (rows.length !== 1) throw new Error(`${seedId}: 注文者名「${姓}」の検索結果に、申込完了の買取番号 ${番号} の行が無い`);
-        await l.編集画面を開く(番号);
+        const rows = (await l.行()).filter((r) => r.番号 === no);
+        if (rows.length !== 1) throw new Error(`${seedId}: 注文者名「${姓}」の検索結果に、申込完了の買取番号 ${no} の行が無い`);
+        await l.編集画面を開く(no);
         return new BuyEditPage(page);
       };
-      await (await open()).買取状況を変えて保存する("入庫待ち");
-      for (const p of 品々) {
-        const code = 品コード(n, p.枝);
-        await 実在庫に規格を追加する(page, code, p.数 ?? "1", `買取番号 ${番号} への実在庫 ${code} の追加`);
+      for (const [i, b] of 買取.entries()) {
+        await (await open(番号[i])).買取状況を変えて保存する("入庫待ち");
+        for (const p of b.品々) {
+          const code = 型.品コード(n, p.枝);
+          await 実在庫に規格を追加する(page, code, p.数 ?? "1", `買取番号 ${番号[i]} への実在庫 ${code} の追加`);
+        }
+        if (b.入庫済み) await (await open(番号[i])).買取状況を変えて保存する("入庫済み");
       }
-      if (v.入庫済み) await (await open()).買取状況を変えて保存する("入庫済み");
     });
     for (const m of v.読み替え ?? []) issue(`シード作成時の問題: ${m}`);
-    for (const l of new Set((seed["状態・属性"] + seed.投入方法).match(/〔買取番号-M0709-[^〕]+〕/g) ?? [])) notes.set(l, 番号);
+    for (const [i, b] of 買取.entries()) {
+      if (b.ラベル) { notes.set(b.ラベル, 番号[i]); continue; }
+      for (const l of new Set((seed["状態・属性"] + seed.投入方法).match(型.呼び名) ?? [])) notes.set(l, 番号[i]);
+    }
   });
+}
+
+/** M07-09 のカード商品の買取を1件作るシード（defineReturnListSeed の M07-09 の型） */
+function defineReturnCardSeed(seedId: string, n: string, 品々: 品[], v: { 入庫済み?: boolean; 要る?: 前提の要る順[]; 読み替え?: string[] } = {}): void {
+  defineReturnListSeed(seedId, M0709の型, n, [{ 品々, 入庫済み: v.入庫済み }], { 要る: v.要る, 読み替え: v.読み替え });
 }
 
 // ---- ケース専用のシード（シード表の状態・属性のとおり） ----

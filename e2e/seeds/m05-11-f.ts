@@ -21,7 +21,7 @@ import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products
 import { ensureCardset } from "../pages/admin/product_masters";
 import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { OrderEditPage, OrderItemsEdit } from "../pages/admin/m05_11_order_edit";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
+import { approveAndSettle, loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
 import { 会員が注文する, 会員を用意する, 販売中の商品 } from "../pages/front/m05_11_order";
 import { ADMIN_A_NAME, M0511_ADMIN_A, 店舗Aの店名, 試験会員 } from "./m05-11";
 import { ポイントを付与する, 会員IDを一覧から読む, メールで受注を開く } from "../pages/admin/m05_11_order_edit";
@@ -140,7 +140,9 @@ export async function 入庫する(browser: Browser, seedId: string, items: { co
     await list.open(shop);
     const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === ADMIN_A_NAME && r.shop.startsWith(shop) && Number(r.id) > baseline);
     if (rows.length < items.length) throw new Error(`${seedId}: 在庫編集の未承認の行が ${rows.length} 件（${items.length} 件のはず）`);
-    await list.approve(rows.slice(0, items.length).map((r) => r.id), `${seedId}: 在庫編集の承認（${items.length}件）`, issue);
+    // 共有の開発環境では承認が通っても転送先に成功メッセージが出ないことがある（2026-12-01 IT-M05-11-009。承認の要求は302で一覧へ戻っていた）。
+    // そのときは承認した行が承認可能な一覧から無くなったことで確かめる（approveAndSettle。注記に残る）
+    await approveAndSettle(list, rows.slice(0, items.length).map((r) => r.id), `${seedId}: 在庫編集の承認（${items.length}件）`, issue);
   });
 }
 

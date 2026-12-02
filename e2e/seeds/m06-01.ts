@@ -77,8 +77,8 @@ defineSeed("S-M06-01-BROWSER", async () => {
 export const 支店URL = (店: "A" | "B") => (店 === "A" ? STORE_A.支店URL : STORE_B.支店URL);
 
 /** 買取詳細のステータス変更（全店管理者で行う。正本の作り方） */
-export async function ステータスを変える(browser: Browser, 査定IDs: string[], 変更後: string): Promise<void> {
-  await withAdminSession(browser, M0601_ADMIN_ALL, async (page) => {
+export async function ステータスを変える(browser: Browser, 査定IDs: string[], 変更後: string, 担当者: Account = M0601_ADMIN_ALL): Promise<void> {
+  await withAdminSession(browser, 担当者, async (page) => {
     page.setDefaultTimeout(60_000);
     for (const id of 査定IDs) {
       const list = new OtcListPage(page);

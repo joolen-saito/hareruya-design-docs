@@ -23,6 +23,7 @@ import { reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureFixedStore } from "../pages/admin/m12_01_stores";
 import { defineSeed } from "./current_seed";
+import { カテゴリたちを用意する, 商品たちを用意する } from "./m12-03-products";
 import { 受注を作る as 画面で受注を作る } from "./m05-01";
 import { ensureAnalysisAdmin } from "./m12-common";
 
@@ -55,9 +56,14 @@ type データ = {
   月: number;
   /** 受注の店舗として新しく作る店舗（ケースの「大阪店-M1204-…」） */
   店舗?: 店舗の指定;
-  受注: (y: number, 店舗ID: string | undefined) => 受注の定め[];
+  受注: (y: number, 店舗ID: string | undefined, 商品: Record<string, { 商品ID: string }>) => 受注の定め[];
   注記?: string[];
+  /** 受注の前に、カテゴリと商品を画面で用意する（2026-11-30 追加。M12-03 と同じ作り方・seeds/m12-03-products.ts） */
+  カテゴリ?: カテゴリの用意;
 };
+
+/** カテゴリ（[正本の名前, 親の正本の名前|null]）と、商品（記号・正本の商品コード・所属するカテゴリの正本の名前） */
+type カテゴリの用意 = { カテゴリ: [string, string | null][]; 商品: { 記号: string; コード: string; カテゴリ: string[] }[] };
 
 function defineSalesSeed(seedId: string, d: データ): void {
   defineSeed(seedId, { needs: ["S-M12-04-ADM", "S-M12-04-STORES", "S-M05-01-ADM"] }, async ({ browser, notes }) => {
@@ -72,12 +78,32 @@ function defineSalesSeed(seedId: string, d: データ): void {
       });
       店名 = s.店名; 店舗ID = s.id;
     }
+    let カテゴリ: Record<string, { ID: string; 名: string }> | undefined; let 商品: Record<string, { 商品ID: string }> = {};
+    if (d.カテゴリ) {
+      const v = d.カテゴリ; const what = `M12-04 ${d.番号}`;
+      カテゴリ = await カテゴリたちを用意する(browser, v.カテゴリ, what, issue);
+      const c = カテゴリ;
+      商品 = await 商品たちを用意する(browser, v.商品.map((p) => ({ 記号: p.記号, 正本のコード: p.コード, 名: `${p.コード}-商品`, カテゴリID: p.カテゴリ.map((k) => c[k].ID) })), what, issue);
+      issue(`カテゴリ ${Object.entries(c).map(([k, x]) => `${x.名}（正本「${k}」・ID ${x.ID}）`).join("・")} と、商品 ${v.商品.map((p) => `${p.コード}-E2E（${p.カテゴリ.length ? p.カテゴリ.map((k) => c[k].名).join("・") : "カテゴリ未所属"}・商品ID ${商品[p.記号].商品ID}）`).join("・")} を画面で用意した（決まった名前で作り、使い回す。M12-03 と同じ）。受注明細の商品をこれらの商品にした（DB。印つきの明細だけ）`);
+    }
     const base = await 基の受注(browser, issue);
-    const 受注 = 受注群を作る(base.受注ID, d.番号, d.受注(y, 店舗ID));
-    データを控える(seedId, { 年: y, 受注, 店名 });
+    const 受注 = 受注群を作る(base.受注ID, d.番号, d.受注(y, 店舗ID, 商品));
+    データを控える(seedId, { 年: y, 受注, 店名, カテゴリ });
+    // シード表のカテゴリIDの呼び名（〔カテゴリID-M1204-002A〕など）は、作ったカテゴリの並びの順に控える
+    if (カテゴリ) {
+      const ids = Object.values(カテゴリ).map((x) => x.ID);
+      const seedRow = getSeed(seedId);
+      const labels = Notes.labelsIn(seedRow["状態・属性"] + seedRow.投入方法).filter((l) => l.startsWith("〔カテゴリID-") && !notes.has(l));
+      for (const [i, l] of labels.entries()) if (ids[i]) notes.set(l, ids[i]);
+      // 商品IDの呼び名（〔商品ID-M1204-CB019-01〕など）は、末尾の記号の商品の商品ID
+      for (const l of Notes.labelsIn(seedRow["状態・属性"] + seedRow.投入方法).filter((x) => x.startsWith("〔商品ID-") && !notes.has(x))) {
+        const k = /-(\d\d)〕$/.exec(l)?.[1];
+        if (k && 商品[k]) notes.set(l, 商品[k].商品ID);
+      }
+    }
     issue(`読み替え: 正本の日付の年（2026）は、ほかの人の受注が無い遠い将来の年（実行ごとに探して決める。今回は ${y} 年）に読み替えた。商品コードは実行の印を付けた値にした`);
     issue("DBで設定した: 受注は、画面（フロントの購入）で作った印つきの受注の行をDBで写し、受注日時・店舗・対応状況・受注明細の単価・数量・商品コード・受注時商品名・移行先受注・スマレジ由来を設定した（画面では指定できないため）。" +
-      "店頭受取の受注は配送先の配送方法を店頭受取にした。商品そのもの（商品ID・商品規格ID）は作らず、基の受注の商品を受注明細が参照する");
+      "店頭受取の受注は配送先の配送方法を店頭受取にした。" + (d.カテゴリ ? "受注明細の商品規格は基の受注のもの（商品だけを、用意した商品にした）" : "商品そのもの（商品ID・商品規格ID）は作らず、基の受注の商品を受注明細が参照する"));
     for (const n of d.注記 ?? []) issue(n);
     // シード表が控えると定める商品ID・商品規格ID・店舗ID の呼び名。商品は作らず基の受注の商品を参照するので、番号の代わりにその旨の文を控える（店舗は控える）
     const seed = getSeed(seedId);
@@ -214,3 +240,73 @@ defineSalesSeed("S-M12-04-CBNOTSUHANHAND-026", {
     受注12月(y, "026", "大阪", 3, 2, 100, s),
   ],
 });
+
+// ---- カテゴリ単位（002・006・019〜022。2026-11-30 追加） ----
+// カテゴリと商品は画面で作り（M12-03 と同じ。決まった名前で使い回す）、受注明細の商品をその商品にする。
+
+const カテゴリ重複 = (n: string): データ => ({
+  番号: `R${n.slice(1)}`, 月: 7,
+  カテゴリ: {
+    カテゴリ: [[`カテゴリ赤-${n}`, null], [`カテゴリ青-${n}`, null]],
+    商品: [{ 記号: "M", コード: `MULTI-001-${n}`, カテゴリ: [`カテゴリ赤-${n}`, `カテゴリ青-${n}`] }, { 記号: "N", コード: `NONE-001-${n}`, カテゴリ: [] }],
+  },
+  受注: (y, _s, p) => [{
+    注文日: at(y, "07-10 12:00:00"), 店頭受取: true,
+    明細: [
+      { コード: `MULTI-001-${n}`, 名: `カテゴリ重複確認・複数カテゴリ-${n}`, 単価: 500, 数量: 2, ...p.M },
+      { コード: `NONE-001-${n}`, 名: `カテゴリ重複確認・カテゴリなし-${n}`, 単価: 700, 数量: 3, ...p.N },
+    ],
+  }],
+  注記: [`読み替え: カテゴリ名・商品コードは正本の名前に決まった印「-E2E」を付けた（使い回す）。正本の決め打ちの商品ID・受注ID・明細IDは使わず、振られた番号を使う。` +
+    "「このケースの専用受注以外に無い状態にする（あれば削除する）」は、ほかの受注の無い年に置くことで表し、何も消さない"],
+});
+defineSalesSeed("S-M12-04-CATEGORY-002", カテゴリ重複("002"));
+defineSalesSeed("S-M12-04-CATEGORY-006", カテゴリ重複("006"));
+
+const CBカテゴリ名 = (n: string, k: number) => `M1204-CB${n}-カテゴリ0${k}`;
+/** 12月10日の受注（カテゴリ単位）。商品 k はカテゴリ0k に所属する商品 */
+function カテゴリの受注12月(y: number, n: string, 種別: "宅配" | "店頭" | "大阪", 商品: number, 数量: number, 店舗ID: string | undefined, p: Record<string, { 商品ID: string }>, 追加: Partial<受注の定め> = {}, 単価 = 100): 受注の定め {
+  const o = 受注12月(y, n, 種別, 商品, 数量, 単価, 店舗ID, 追加);
+  return { ...o, 明細: o.明細.map((m) => ({ ...m, ...p[`0${商品}`] })) };
+}
+const CBカテゴリの用意 = (n: string, 単価: number[] = [100, 100, 100]): Pick<データ, "カテゴリ"> & { 単価: number[] } => ({
+  カテゴリ: {
+    カテゴリ: [1, 2, 3].map((k) => [CBカテゴリ名(n, k), null] as [string, null]),
+    商品: [1, 2, 3].map((k) => ({ 記号: `0${k}`, コード: CB(n, k), カテゴリ: [CBカテゴリ名(n, k)] })),
+  },
+  単価,
+});
+function CBカテゴリの種(番号: string, n: string, 順: number, 定め: (y: number, s: string | undefined, p: Record<string, { 商品ID: string }>, 単価: number[]) => 受注の定め[], 単価?: number[]): データ {
+  const u = CBカテゴリの用意(n, 単価);
+  return {
+    番号, 月: 12, 店舗: 店(n, 順), カテゴリ: u.カテゴリ,
+    受注: (y, s, p) => 定め(y, s, p, u.単価),
+    注記: ["読み替え: カテゴリ名・商品コード（商品の）は正本の名前に決まった印「-E2E」を付けた（使い回す）。受注明細の商品コードは実行の印を付けた値。正本の決め打ちの受注ID・商品IDは使わず、振られた番号を使う"],
+  };
+}
+defineSalesSeed("S-M12-04-CBCATKEY-019", CBカテゴリの種("Q19", "019", 19, (y, s, p) => [
+  カテゴリの受注12月(y, "019", "宅配", 1, 1, s, p),
+  カテゴリの受注12月(y, "019", "店頭", 3, 2, s, p),
+  カテゴリの受注12月(y, "019", "大阪", 2, 3, s, p),
+]));
+defineSalesSeed("S-M12-04-CBCATCOUNT-020", CBカテゴリの種("Q20", "020", 20, (y, s, p) => [
+  カテゴリの受注12月(y, "020", "宅配", 1, 2, s, p, { 引き渡し先: 1 }),
+  カテゴリの受注12月(y, "020", "店頭", 1, 1, s, p, { スマレジ由来: true }),
+  カテゴリの受注12月(y, "020", "宅配", 2, 1, s, p),
+  カテゴリの受注12月(y, "020", "大阪", 2, 1, s, p),
+  カテゴリの受注12月(y, "020", "店頭", 2, 2, s, p),
+  カテゴリの受注12月(y, "020", "宅配", 3, 4, s, p),
+  カテゴリの受注12月(y, "020", "大阪", 3, 1, s, p),
+]));
+defineSalesSeed("S-M12-04-CBCATAMT-021", CBカテゴリの種("Q21", "021", 21, (y, s, p, u) => [
+  カテゴリの受注12月(y, "021", "宅配", 1, 5, s, p, { 引き渡し先: 1 }, u[0]),
+  カテゴリの受注12月(y, "021", "店頭", 1, 2, s, p, { スマレジ由来: true }, u[0]),
+  カテゴリの受注12月(y, "021", "宅配", 2, 1, s, p, {}, u[1]),
+  カテゴリの受注12月(y, "021", "大阪", 3, 1, s, p, {}, u[2]),
+], [100, 300, 150]));
+defineSalesSeed("S-M12-04-CBCATQTY-022", CBカテゴリの種("Q22", "022", 22, (y, s, p) => [
+  カテゴリの受注12月(y, "022", "宅配", 1, 4, s, p, { 引き渡し先: 1 }),
+  カテゴリの受注12月(y, "022", "店頭", 1, 3, s, p, { スマレジ由来: true }),
+  カテゴリの受注12月(y, "022", "宅配", 2, 1, s, p),
+  カテゴリの受注12月(y, "022", "大阪", 3, 2, s, p),
+]));

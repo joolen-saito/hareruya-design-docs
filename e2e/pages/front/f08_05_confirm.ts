@@ -10,7 +10,7 @@
  * - 確認画面の確定ボタンは、会員登録の入力があれば「会員登録して申込み」（英語は「Membership and Assessment」）、
  *   無ければ「査定申込み」（英語は「Apply for Assessment」）。完了画面に「査定番号 …」が出る。
  */
-import { expect, Locator, Page, Response } from "@playwright/test";
+import { expect, Locator, Page, Response, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 
 const T = 30_000;
@@ -151,7 +151,12 @@ export class OtcApplyPage {
     if (v.国 === "日本" && v.都道府県 && o.都道府県を選ぶ !== false) await this.都道府県を選ぶ(v.都道府県);
     await this.f("addr01").fill(v.住所1, { timeout: T });
     await this.f("addr02").fill(v.住所2, { timeout: T });
-    if (a.住所3 !== undefined) await this.f("addr03").fill(a.住所3, { timeout: T });
+    if (a.住所3 !== undefined) {
+      // 開発環境の査定申込み画面には、住所3の入力欄が表示されない（番地の下に欄が無い。2026-11-27 の 024・031・041・043 が欄の表示を30秒待って止まった）。
+      // 欄が表示されているときだけ入れ、無いときは入れずに続けて、そのことを手順の注記に残す（住所3の保存を確かめるケースは、その確認で落ちる）
+      if (await this.f("addr03").isVisible()) await this.f("addr03").fill(a.住所3, { timeout: T });
+      else test.info().annotations.push({ type: "手順の注記", description: `査定申込み画面に住所3の入力欄が表示されないため、住所3「${a.住所3}」は入力していない（ほかの入力は正本どおり）` });
+    }
     await this.f("birth][year").selectOption(v.生年月日[0], { timeout: T });
     await this.f("birth][month").selectOption(v.生年月日[1], { timeout: T });
     await this.f("birth][day").selectOption(v.生年月日[2], { timeout: T });

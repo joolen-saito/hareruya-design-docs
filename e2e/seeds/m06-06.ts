@@ -22,7 +22,7 @@ import { 買取を整える } from "../db/m06_04_prep";
 import { 会員を設定する, 実在庫と履歴を足す, 買取明細を足す, 受注ID, 商品規格を整える, 査定IDを一意にする } from "../db/m06_05";
 import { 在庫数量を設定する } from "../db/m06_06";
 import { 一件ずつ申込む } from "./m06-01";
-import { 規格を削除する } from "../pages/admin/f03_02_seed_ops";
+import { 規格を削除する, 規格を足す } from "../pages/admin/f03_02_seed_ops";
 import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/m03_23_seed_products";
 import { 本会員を作る } from "./f06-member";
 
@@ -191,7 +191,14 @@ defineSeed("S-M06-06-HIST-013", NEEDS, async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const 商品ID = await openProductEditByCode(page, r.コード[0]);
-    const 行 = (await classRowsFromProductEdit(page, 商品ID)).filter((x) => x.商品コード === r.コード[0]);
+    const 全行 = await classRowsFromProductEdit(page, 商品ID);
+    const 行 = 全行.filter((x) => x.商品コード === r.コード[0]);
+    // アプリは、公開中（廃止でない）の規格が2件以上あるときだけ「商品規格を削除」を出す（1件だけの商品は削除できない）。1件だけなら、削除する規格とは別の状態の規格を足す
+    if (行.length === 1 && 全行.length < 2) {
+      const 状態 = 行[0].状態 === "スライトリープレイド" ? "MP" : "SP";
+      await 規格を足す(page, 商品ID, { 言語: 行[0].言語, 状態, 商品コード: `${r.コード[0]}-X`, 基準価格: "3000", 買取価格: "100" }, `${seed.シードID}: 削除する規格のほかに足す規格`, issue);
+      issue("商品に規格が1件だけだと「商品規格を削除」が出ない（アプリは公開中の規格が2件以上のときだけ出す）ので、削除の前に別の状態の規格を1件足した（ケースは買取明細の規格が削除済みであることを確かめる）");
+    }
     if (行.length !== 1) throw new Error(`${seed.シードID}: 商品コード ${r.コード[0]} の商品規格が ${行.length} 件（1件のはず）`);
     await 規格を削除する(page, 商品ID, 行[0].商品規格ID, seed.シードID, issue);
   });

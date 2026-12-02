@@ -11,6 +11,10 @@ import { adminPageTitle, ShortageHistoryPage, 数字だけ, 欠品履歴の行 }
 import { idsInAddress, moveIdFieldIfShown } from "../../pages/admin/m04_19_stock_move";
 import { M0419_ADMIN } from "../../seeds/m04-19";
 
+// 019〜024・026 のシードは51商品を1件ずつカートへ入れて1回で注文し、51行に欠品を登録する。カートへ入れるだけで約6分かかり、
+// 既定の 600 秒では注文の前に時間切れになった（2026-11-27〜28 に同じ止まり方が7回）。このファイルのケースの制限時間を 40 分にする（ケースの中身は変えない）
+test.describe.configure({ timeout: 2_400_000 });
+
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
 /** 事前準備①: M04-19試験管理者でログインする（テストごとの新しいブラウザセッション。本機能の保持値は無い） */

@@ -9,7 +9,7 @@ import { adminUrl, loginAdmin } from "../../lib/session";
 import { デッキに紐づくデッキカードの数 } from "../../db/m15_05_delete";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { M1505_ADMIN } from "../../seeds/m15-05";
-import { 語, 名 } from "../../seeds/m15-05-b";
+import { 語, 名, 最終更新者で検索すると入力エラーになる } from "../../seeds/m15-05-b";
 import { M1505_U098, 店舗名 } from "../../seeds/m15-05-d";
 
 type Step = Parameters<CaseBody>[0]["step"];
@@ -372,7 +372,7 @@ caseTest("IT-M15-05-098", async ({ page, notes, step, expected }) => {
     await 一覧.開く();
     await 一覧.f("member").selectOption({ label: M1505_U098.loginId });
     await 一覧.日付クリア.click();
-    await 一覧.検索する();
+    expect(await 最終更新者で検索すると入力エラーになる(一覧), "「最終更新者」を選んで検索すると、最終更新者の欄が入力エラー（赤枠）になり検索結果が表示されない").toBe(false);
     件数 = await 一覧.件数(); 名前 = await 一覧.表示されたデッキ名();
   });
   await expected(async () => {

@@ -21,7 +21,7 @@ import { mailIds } from "../lib/mail";
 import { 会員の選手 } from "../db/f06_01";
 import { デッキ登録用ユーザーIDを書く } from "../db/f06_01_x";
 import { 本会員を作る } from "./f06-member";
-import { ensureBlacklist, ensureJob, ensureMemberAdmin, readTempMember, removeBlacklist, setTempMember } from "../pages/admin/f06_masters";
+import { blacklistRows, ensureBlacklist, ensureJob, ensureMemberAdmin, readTempMember, setTempMember } from "../pages/admin/f06_masters";
 
 /** メールアドレス（前半に実行の印を付ける） */
 export const mailOf = (前半: string): string => `${rc(前半)}@example.test`;
@@ -109,14 +109,18 @@ for (const [k, 前半s] of Object.entries({
 対象("S-F06-01-CBTARGET-068", ["it-f0601-cb-068"]);
 for (const [k, 前半] of Object.entries({ "059": "f0601-059-reg", "061": "f0601-061-reg", "062": "f0601-062-reg", "063": "f0601-063-reg", "064": "f0601-064-reg" })) 対象(`S-F06-01-REG-${k}`, [前半]);
 
-// 連携（管理画面で会員を探す）の登録入力: ブラックリストの行（氏名・住所・電話番号）が無いことを管理画面で確かめ、あれば消す（正本のとおり）
+// 連携（管理画面で会員を探す）の登録入力: ブラックリストの行（氏名・住所・電話番号）が無いことを管理画面で確かめる。
+// 正本は「あれば消す」と定めるが、固定のキーワードの行はほかの方の登録かもしれず、共有の開発環境では消せない（config/shared_env_delete_ok.tsv）。
+// 2026-11-29: 消さずに確かめるだけにした。行があれば消さずに止める（未判定）。
 for (const [k, 前半] of Object.entries({ "053": "it-f0601-l-001", "054": "it-f0601-l-002", "055": "it-f0601-l-003", "056": "it-f0601-l-004" })) {
-  対象(`S-F06-01-L-REG-${k}`, [前半], async (browser) => {
+  対象(`S-F06-01-L-REG-${k}`, [前半], async (browser, seedId) => {
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
-      await removeBlacklist(page, "氏名", "晴太郎");
-      await removeBlacklist(page, "住所", "東京都千代田区千代田1-1");
-      await removeBlacklist(page, "電話番号", "0312345678");
+      const rows = await blacklistRows(page);
+      const 残り = ([["氏名", "晴太郎"], ["住所", "東京都千代田区千代田1-1"], ["電話番号", "0312345678"]] as const)
+        .filter(([種別, キーワード]) => rows.some((r) => r.種別 === 種別 && r.キーワード === キーワード));
+      if (残り.length) throw new Error(`${seedId}: ブラックリストに ${残り.map(([a, b]) => `${a}「${b}」`).join("・")} の行がある。ほかの方の登録かもしれないので消さずに止めた`);
+      reportSeedIssue(seedId, "正本の「ブラックリストの行があれば削除する」は、行が無いことを管理画面で確かめるだけにした（共有の開発環境ではほかの方の行を消さない）");
     });
   });
 }

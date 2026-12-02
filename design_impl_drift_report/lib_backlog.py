@@ -136,6 +136,32 @@ class BacklogClient:
     def get_statuses(self, project_key: str) -> list[dict]:
         return self.get(f"/projects/{project_key}/statuses")
 
+    # ---- 手元だけで足した（E2E の起票の道具 e2e/tools/backlog_e2e_register.py が使う。齋藤さんの手元の版に合わせる） ----
+    def get_categories(self, project_key: str) -> list[dict]:
+        return self.get(f"/projects/{project_key}/categories")
+
+    def create_issue(self, *, project_id: int, issue_type_id: int, priority_id: int, summary: str, description: str,
+                     category_ids: list[int] | None = None, attachment_ids: list[int] | None = None,
+                     custom_fields: dict | None = None) -> dict:
+        data: list[tuple[str, Any]] = [("projectId", project_id), ("issueTypeId", issue_type_id),
+                                       ("priorityId", priority_id), ("summary", summary), ("description", description)]
+        data += [("categoryId[]", c) for c in (category_ids or [])]
+        data += [("attachmentId[]", a) for a in (attachment_ids or [])]
+        data += [(f"customField_{k}", v) for k, v in (custom_fields or {}).items()]
+        return self._request("POST", "/issues", data=data)
+
+    def upload_attachment(self, path) -> dict:
+        if not self.allow_write:
+            raise PermissionError("添付の送信は allow_write=False のクライアントでは実行できない")
+        from pathlib import Path as _P
+        p = _P(path)
+        with p.open("rb") as fh:
+            r = self._session.post(f"{self.base}/space/attachment", params={"apiKey": self._api_key},
+                                   files={"file": (p.name, fh)}, timeout=self.timeout)
+        if not r.ok:
+            raise BacklogError(f"{r.status_code} POST /space/attachment: {r.text[:300]}")
+        return r.json()
+
     def get_custom_fields(self, project_key: str) -> list[dict]:
         return self.get(f"/projects/{project_key}/customFields")
 

@@ -31,7 +31,7 @@ import { DepartmentPage } from "../pages/admin/m03_18_department";
 import { createMemberByStoreIds, 店舗の付け替えを許して確かめる, M0424MemberInput } from "../pages/admin/m04_24_member";
 import { ensureStore } from "../pages/admin/m04_24_store";
 import { readFixedPriceSection } from "../pages/admin/m06_04_settings";
-import { OtcOrderDetailPage, 一覧から詳細を開く, 申込者名で査定IDを探す, 権限URL, 権限の許可を読む, 拒否している, 許可している } from "../pages/admin/m06_04_status";
+import { OtcOrderDetailPage, 一覧から詳細を開く, 申込者名で査定IDを探す, 権限URL, 権限の許可を読む, 拒否している, 許可している, 試験権限を用意する } from "../pages/admin/m06_04_status";
 import { OtcDetailPage } from "../pages/admin/m06_otc_list";
 import { changeMemberAuthority, findMemberId } from "../pages/admin/member";
 import { STORE_A, STORE_B } from "./m06-01";
@@ -84,8 +84,12 @@ async function 権限を決める(page: Page, 種類: 権限の種類, issue: (m
     const deny = 種類 === "ITチームなし" ? [権限URL.ステータス変更画面] : [権限URL.経理払い出し済と入庫済み];
     name = [...perms.entries()].find(([n, p]) => n !== "システム管理者" && 拒否している(p, deny) && 許可している(p, 見る))?.[0];
     if (!name) {
-      throw new Error(`権限管理に「${種類}」に当たる既存の権限（${種類 === "ITチームなし" ? "ステータス変更画面" : "経理払い出し済/入庫済み"}を拒否し、買取一覧・買取詳細を許可しているもの）が無い。`
-        + `権限のマスターに足す・既存の権限の設定を変えるのは共有の設定の変更なので止めた（判断待ち。いまある権限: ${[...perms.keys()].join("、")}）`);
+      // 既存の権限に当たるものが無いので、権限のマスターに試験用の権限を新しく足し、その権限だけ拒否にする（既存の権限・設定は書き換えない。M04-09 の試験権限と同じ作り方）
+      name = 種類 === "ITチームなし" ? "M06-04試験権限（ITチームなし）" : "M06-04試験権限（経理・買取管理なし）";
+      await 試験権限を用意する(page, name, deny);
+      issue(`「${種類}」に当たる既存の権限が無いので、権限のマスターに試験用の権限「${name}」を新しく足し、権限管理で${種類 === "ITチームなし" ? "ステータス変更画面" : "経理払い出し済/入庫済み"}を拒否にした（既存の権限・設定は書き換えていない）`);
+      権限の名前.set(種類, name);
+      return name;
     }
   }
   issue(`「${種類}」の権限は、既存の権限「${name}」に読み替えた（権限管理で許可・拒否を確かめた）`);

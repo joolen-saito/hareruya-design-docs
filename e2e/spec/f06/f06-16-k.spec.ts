@@ -19,7 +19,7 @@ import { ページのレイアウト } from "../../pages/admin/f01_02_layout";
 import { ブロックを置く, ブロックを外す, ページ名 as アリーナのページ名 } from "../../pages/admin/f06_16_arena_block";
 import { EventHistoryPage } from "../../pages/front/f06_14_event_history_k";
 import { DeckEntryEditPage, マイデッキの行, 完了画面の見出し } from "../../pages/front/f06_16_deck_entry_k";
-import { 会員, 大会, 大会名, 形式, 札, 店名 } from "../../seeds/f06-16-k";
+import { 印つきの呼び名, 会員, 大会, 大会名, 形式, 札, 店名 } from "../../seeds/f06-16-k";
 import "../../seeds/f06-16"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -83,7 +83,7 @@ function プレイヤー名の確かめ(key: string, 名: string): (ctx: CaseCtx
   return async (ctx) => {
     await 提出の手順(ctx, key, { メイン: `4 ${札("Island")}` });
     let decks: ReturnType<typeof 大会デッキ一覧> = [];
-    await ctx.step(5, async () => { void ctx.db; decks = 大会デッキ一覧(詳細(key), 選手(key), ctx.notes.get("〔フォーマットID-F0616-共有A〕")); });
+    await ctx.step(5, async () => { void ctx.db; decks = 大会デッキ一覧(詳細(key), 選手(key), ctx.notes.get(印つきの呼び名("〔フォーマットID-F0616-共有A〕"))); });
     await ctx.expected(async () => {
       expect.soft(decks.length, "登録されたデッキの件数").toBe(1);
       expect.soft(decks[0]?.プレイヤー名 ?? null, "プレイヤー名").toBe(名);
@@ -191,7 +191,8 @@ function 控えを取る(key: string, デッキID: string, フォーマットの
 }
 /** カード情報の控えから、番号を除いた「ボード:カード名:枚数」（並べ替え済み） */
 const 番号を除く = (a: string[]) => a.map((x) => x.split(":").slice(1).join(":")).sort();
-const 標準の呼び名 = "〔フォーマットID-F0616-共有A〕", 現代の呼び名 = "〔フォーマットID-F0616-共有B〕";
+// 印つきのフォーマットの番号は、REF の印なしの番号とは別の呼び名で控えてある（seeds/f06-16-k.ts の 印つきの呼び名）
+const 標準の呼び名 = 印つきの呼び名("〔フォーマットID-F0616-共有A〕"), 現代の呼び名 = 印つきの呼び名("〔フォーマットID-F0616-共有B〕");
 
 caseTest("IT-F06-16-026", async (ctx) => {
   const { step, expected, notes } = ctx;

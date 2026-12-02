@@ -32,7 +32,7 @@ import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { goodsCsvCategoryId } from "../pages/admin/m03_22_product";
 import { findProductsByCode } from "../pages/admin/m03_13_product";
 import { ShortTagPage } from "../pages/admin/short_tag";
-import { カード詳細, カード詳細を探す, マスタを読む, マスタの行, 商品をカードにする, 棚番号を読む, 規格を足す } from "../pages/admin/m07_09_card";
+import { カード詳細, カード詳細を探す, 決まった名前のカードを探す, 決まった名前のカードを登録する, マスタを読む, マスタの行, 商品をカードにする, 棚番号を読む, 規格を足す } from "../pages/admin/m07_09_card";
 import { 申込を行う, 申込者の, 査定IDを読む } from "./m06-common";
 
 export const M0612_ADMIN: Account = { loginId: "m0612_admin", password: "Passw0rd!M0612" };
@@ -108,7 +108,18 @@ async function カードを選ぶ(page: Page): Promise<カード詳細> {
     const r = 前提.レアリティR;
     if (!r) throw new Error("レアリティ R を読めていない（S-M06-12-REF）");
     カードの候補 = await カード詳細を探す(page, { 色: "赤", レアリティ名: r.名称, レアリティID: r.ID, Foil: "なし", max: 8, open: 40 });
-    if (カードの候補.length < 2) throw new Error(`既存のカードに、レアリティ R・Foilなしのカード詳細が2件見つからない（${カードの候補.length}件）`);
+    if (カードの候補.length < 2) {
+      // 既存のカードに無い（開発環境の赤のカードは色順が未設定のものばかり）。決まった名前の試験カード（M07-09 と同じ作り方）を探し、無ければ1度だけ登録する（既存のカードは書き換えない）
+      const 既存 = カードの候補.length;
+      const 足す: カード詳細[] = [...カードの候補];
+      for (let i = 1; 足す.length < 2; i++) {
+        const 名前 = `M0612-E2E-赤-R-${i}`;
+        const v = { 色: "赤", レアリティID: r.ID, Foil: "なし" as const };
+        足す.push((await 決まった名前のカードを探す(page, 名前, v)) ?? await 決まった名前のカードを登録する(page, { カード名日: 名前, カード名英: 名前, ...v }, () => undefined));
+      }
+      カードの候補 = 足す;
+      reportSeedIssue("S-M06-12-REF", `既存のカードに、レアリティ R・Foilなしのカード詳細が2件見つからない（${既存}件）ので、決まった名前の試験カード「M0612-E2E-赤-R-1」「M0612-E2E-赤-R-2」（無ければ1度だけ登録。既存のカードは書き換えていない）を使った`);
+    }
   }
   return カードの候補[次のカード++ % カードの候補.length];
 }

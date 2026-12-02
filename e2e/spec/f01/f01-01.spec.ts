@@ -7,6 +7,7 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { F0101TopPage } from "../../pages/front/f01_01_top";
 import { 会員のメール, 会員のパスワード } from "../../seeds/f01-01";
+import "../../seeds/f01-01-case"; // 032 の S-F01-01-FAVORITE-PRODUCTS-032 を登録する（このファイルだけで流すと登録されず未判定になった）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -54,7 +55,7 @@ function ログイン用モーダル(言語: "ja" | "en", n: string) {
     await step(1, async () => {
       await top.本店TOPを開く(言語);
       開き方.push(await top.ログイン用モーダルを開く());
-      見出し.push(((await top.ログイン用モーダルの見出し().textContent()) ?? "").trim());
+      見出し.push(await top.ログイン用モーダルの見出しを読む());
     });
     await step(2, async () => {
       const login = new LoginPage(page);
@@ -62,7 +63,7 @@ function ログイン用モーダル(言語: "ja" | "en", n: string) {
       await login.ログインする(会員のメール(n), 会員のパスワード(n));
       await top.本店TOPを開く(言語);
       開き方.push(await top.ログイン用モーダルを開く());
-      見出し.push(((await top.ログイン用モーダルの見出し().textContent()) ?? "").trim());
+      見出し.push(await top.ログイン用モーダルの見出しを読む());
     });
     await expected(async () => {
       note(`ログイン用モーダルは、未ログインはヘッダのお気に入りを押して開き、ログイン済みはお気に入りの導線がモーダルを開かないため画面のスクリプトの開閉の印（開いた状態）を付けて見える状態にした（実際: ${開き方.join("／")}）`);

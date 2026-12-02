@@ -7,7 +7,7 @@ import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { M1505_ADMIN } from "../../seeds/m15-05";
-import { M1505_U064, M1505_U065, 語, 名 } from "../../seeds/m15-05-b";
+import { M1505_U064, M1505_U065, 語, 名, 最終更新者で検索すると入力エラーになる } from "../../seeds/m15-05-b";
 
 type Step = Parameters<CaseBody>[0]["step"];
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -327,7 +327,8 @@ caseTest("IT-M15-05-064", async ({ page, step, expected }) => {
     const l = new デッキ一覧(page);
     await l.開く();
     await l.f("member").selectOption({ label: M1505_U064.loginId });
-    await l.日付クリア.click(); await l.検索する();
+    await l.日付クリア.click();
+    expect(await 最終更新者で検索すると入力エラーになる(l), "「最終更新者」を選んで検索すると、最終更新者の欄が入力エラー（赤枠）になり検索結果が表示されない").toBe(false);
     r = { 件数: await l.件数(), ID: await l.表示されたID() }; 名前一覧 = await l.表示されたデッキ名();
   });
   await expected(async () => {
@@ -356,7 +357,8 @@ caseTest("IT-M15-05-065", async ({ page, notes, step, expected }) => {
   await step(4, async () => {
     await l.開く();
     await l.f("member").selectOption({ label: M1505_U065.loginId });
-    await l.日付クリア.click(); await l.検索する();
+    await l.日付クリア.click();
+    expect(await 最終更新者で検索すると入力エラーになる(l), "「最終更新者」を選んで検索すると、最終更新者の欄が入力エラー（赤枠）になり検索結果が表示されない").toBe(false);
     r = { 件数: await l.件数(), ID: await l.表示されたID() }; 名前一覧 = await l.表示されたデッキ名();
   });
   await expected(async () => {

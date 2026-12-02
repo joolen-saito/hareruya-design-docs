@@ -2,13 +2,17 @@
  * M09-10 支店トップページ管理。正本: integration_test/casegen/cases/M09-10_test_cases.tsv
  * 実装した（45件）: 001 003 004 010 011 016 017 018 026 027 028 029 030 031 033 045 046 048 052 058 064（前回）
  *   と、2026-11-11 追加の 002 005 006 007 008 012 014 015 019 020 034 035 036 037 038 040 041 042 043 047 050 051 059 062（24件）。
- * 実装しない（8件）: 049 053 054 057 060 061 063 065。支店共通（支店ID 1）の書き換え、または支店共通の登録内容そのもの（共有の設定）を前提にするため
+ * 実装しない（8件）: 049 053 054 057 060 061 063 065（061 は 2026-11-30 に書いた。065 は支店共通のタイル0件を DB で作ることになるので書かない）。支店共通（支店ID 1）の書き換え、または支店共通の登録内容そのもの（共有の設定）を前提にするため
  *   （依頼者の方針 2026-11-10: 支店共通・既存の支店のバナー・タグ・タイルは書き換えない）。
+ *   2026-11-30 の方針（もともとあるものは控えて、ケースの終わりに元へ戻せばよい）で、053・060・063 を控えて戻す作りで書いた（ファイルの末尾）。
+ *   054（バナー画像の差し替え）は、依頼者の判断（2026-11-30「中身が同じなら戻ったとみなす」）で、元の画像の中身を上げ直して戻す作りで書いた（ファイルの末尾）。
+ *   057（タイルタグ未登録のタイルは画面で作れず、支店共通を DB で書けない）は書かない。
  * 画面で作れない準備（バナー画像を空にする・タイルを消す・タイルタグを空にする・ピックアップ対象）は、E2E の店舗・この実行の印つきの商品にだけ、
  * db/write_adapter.ts の writeTestData（lib/db_write.ts の窓口を通す） でDBへ書いて作った（seeds/m09-10.ts の冒頭）。
  * タグの名称・商品コード・商品名には実行の印を付け、店舗は作らず、E2E の店舗（221・4973・5006・5007）を店舗IDで選んで使い回す（seeds/m09-10.ts。依頼者決定 2026-11-15）。
  * 正本の「省略名」は、選んだ店舗の支店URLで代える（条件付き。注記に残す）。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test, Browser, Locator, Page } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { scene, 別のブラウザの画面を印つきで撮る } from "../../lib/evidence_other";
@@ -16,7 +20,11 @@ import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { 支店トップページ管理, 新バナー画像, 旧バナー画像, 画像ファイル } from "../../pages/admin/m09_10_branch_toppage";
 import { 支店トップ, 商品一覧の商品名, 画像の中身, 写しを避けて画像の中身 } from "../../pages/front/m09_10_branch_top";
 import { 支店のタイル, 支店のトップページ設定 } from "../../db/m09_10_branch_toppage";
-import { LOCALの店名, LOCALの支店URL, M0910_ADMIN, QI管理者, タグ名, 印, 連番, 商品の支店のURL, 商品の支店の店名 } from "../../seeds/m09-10";
+import { LOCALの店名, LOCALの支店URL, M0910_ADMIN, 試験店舗の店名, 試験店舗の支店URL, QI管理者, タグ名, 印, 連番, 商品の支店のURL, 商品の支店の店名 } from "../../seeds/m09-10";
+
+// 公開側反映確認データ（S-M09-10-PUBLIC）は商品17点の登録と入庫・支店トップのタイル作りまで行い、流す側の既定の600秒を超えて事前準備のうちに時間切れ（未判定）になる。
+// このファイルのケースの制限時間を60分にする（ケースの中身は変えない。M05-09 と同じ扱い）。
+test.describe.configure({ timeout: 3_600_000 });
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 東京 = () => LOCALの店名("S-M09-10-LOCAL");
@@ -549,6 +557,41 @@ caseTest("IT-M09-10-008", async ({ page, step, expected }) => {
   });
 });
 
+caseTest("IT-M09-10-049", async ({ page, step, expected }) => {
+  await loginAdmin(page, M0910_ADMIN);
+  const p = new 支店トップページ管理(page);
+  const 店P = 試験店舗の店名("S-M09-10-DP-APPLIED-049"); const 店Q = 試験店舗の店名("S-M09-10-DP-UNAPPLIED-049");
+  let P: 見え方 | null = null; let Q: 見え方 | null = null; let 共通: 見え方 | null = null;
+  let P適用 = false; let Q適用 = true;
+  await step(1, async () => { await p.開いて支店を選ぶ(店P); });
+  await step(2, async () => {
+    await expect(p.共通設定を適用, "支店共通設定を適用（選択されたまま）").toBeChecked();
+    await p.登録ボタンを押す();
+    await expect(p.成功の表示, "「保存しました」").toContainText("保存しました");
+  });
+  await step(3, async () => { await p.支店を選ぶ(店P); P適用 = await p.共通設定を適用.isChecked(); P = await 画面の見え方(p); });
+  await step(4, async () => { await p.支店を選ぶ(店Q); Q適用 = await p.共通設定を適用.isChecked(); Q = await 画面の見え方(p); });
+  await expected(async () => {
+    共通は読むだけ();
+    note("支店共通のいまの内容と比べるため、期待結果を確かめる前に支店で「支店共通」を選んで、その表示を読んだ（読むだけ）");
+    await p.支店を選ぶ(支店共通); 共通 = await 画面の見え方(p);
+    const c = 共通 as 見え方; const pp = P as 見え方; const q = Q as 見え方;
+    expect.soft(P適用, "試験支店P-049の支店共通設定を適用（選択）").toBe(true);
+    expect.soft(c.画像 !== null && pp.画像 !== null && c.画像.equals(pp.画像), "試験支店P-049のバナー画像が支店共通と同じ").toBe(true);
+    expect.soft(pp.リンクタグ, "試験支店P-049のバナーリンクタグが支店共通と同じ").toBe(c.リンクタグ);
+    expect.soft(pp.タイル, "試験支店P-049のタイル4件（位置・属性・タグ）が支店共通と同じ").toEqual(c.タイル);
+    expect.soft(Q適用, "試験支店Q-049の支店共通設定を適用（未選択）").toBe(false);
+    expect.soft(q.画像 !== null && q.画像.equals(旧バナー画像()), "試験支店Q-049のバナー画像が、登録した m0910-049-q-banner.png と同じ").toBe(true);
+    expect.soft(q.リンクタグ, "試験支店Q-049のバナーリンクタグ（M0910バナータグB）").toBe(タグ名("B"));
+    expect.soft(q.タイル, "試験支店Q-049のタイル4件（位置のn番目・属性・タグ）").toEqual([
+      [1, "その他", タグ名("その他")], [2, "フォーマット別特集", タグ名("B")], [3, "ピックアップ商品", ""], [4, "最新エキスパンション", タグ名("A")],
+    ]);
+    expect.soft(c.画像 !== null && q.画像 !== null && c.画像.equals(q.画像), "試験支店Q-049に支店共通のバナー画像が表示される").toBe(false);
+    expect.soft(q.リンクタグ === c.リンクタグ, `試験支店Q-049に支店共通のバナーリンクタグ（${c.リンクタグ}）が表示される`).toBe(false);
+  });
+  note("店舗は作らない方針のため、試験支店P-049・Q-049は使い回す E2E の店舗を選んで使った（seeds/m09-10.ts）。Q のバナー画像の中身は m0910-old-banner.png と同じ絵柄を m0910-049-q-banner.png の名前で選んだ");
+});
+
 // ---- タイル入力欄 ----
 
 caseTest("IT-M09-10-012", async ({ page, step, expected }) => {
@@ -855,4 +898,134 @@ caseTest("IT-M09-10-062", async ({ page, notes, step, expected }) => {
     expect.soft(タイル.every((n) => n.includes(code)), `タイルの商品がM0910-062-Z1（${タイル.join("、")}）`).toBe(true);
     expect.soft(一覧.some((n) => n.includes(code)), "「もっと見る」で開いた商品一覧にM0910-062-Z1が表示される").toBe(true);
   });
+});
+
+// ====================================================================================================
+// 2026-11-30 追加: 支店共通（支店ID 1）を、書き換える前に控えてケースの終わりに画面で元へ戻す作りで書いたケース（053・060・063。seeds/m09-10.ts）
+// ====================================================================================================
+
+const 共通は戻す = () => note("支店共通（支店ID 1）は全員で使う設定のため、シードで書き換える前に元の値を控え、ケースの終わりに支店トップページ管理の画面で元へ戻す（バナー画像は書き換えない）");
+
+caseTest("IT-M09-10-053", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0910_ADMIN);
+  const p = new 支店トップページ管理(page);
+  const ファイル名 = notes.get("〔バナー画像ファイル名-M0910-053〕");
+  const 共有1 = notes.get("〔タグID-M0910-共有1〕"); const 共有3 = notes.get("〔タグID-M0910-共有3〕");
+  const 前 = 支店のトップページ設定("1");
+  let 後 = 前; let 成功 = false;
+  await step(1, async () => { await p.開いて支店を選ぶ(支店共通); });
+  await step(2, async () => { await p.バナーリンクタグを選ぶ(タグ名("B")); }); // バナー画像選択は触らない（新規指定なし）
+  await step(3, async () => { await p.登録ボタンを押す(); 成功 = (await p.成功の表示.count()) > 0; });
+  await step(4, async () => { 後 = 支店のトップページ設定("1"); });
+  await expected(async () => {
+    共通は戻す();
+    note("シード表のバナー画像 m0910-cb053-banner.png はアップロードせず、支店共通のいまのバナー画像の保管時のファイル名を〔バナー画像ファイル名-M0910-053〕として控えた（差し替えると元の画像が消えて元へ戻せないため）");
+    expect.soft(前.バナーリンクタグID, "開始時の支店共通のバナーリンクタグ（〔タグID-M0910-共有1〕）").toBe(共有1);
+    expect.soft(成功, "登録の成功の表示").toBe(true);
+    expect.soft(後.バナー画像.split("/").pop() ?? "", "DBの支店共通のバナー画像のファイル名（保存前のまま）").toBe(ファイル名);
+    expect.soft(後.バナーリンクタグID, "DBの支店共通のバナーリンクタグ（M0910バナータグB＝〔タグID-M0910-共有3〕）").toBe(共有3);
+  });
+});
+
+// 054（2026-11-30 追加）: 支店共通のバナー画像を差し替える。シードが元の画像の中身・URLを控え、ケースの終わりに元の中身の画像を上げ直して、中身が同じことで戻った扱いにする
+caseTest("IT-M09-10-054", async ({ page, browser, notes, step, expected }) => {
+  await loginAdmin(page, M0910_ADMIN);
+  const p = new 支店トップページ管理(page);
+  const 旧URL = notes.get("〔バナー画像URL-M0910-054〕");
+  const 支店URL = 試験店舗の支店URL("S-M09-10-CBCOMMONNEW-054");
+  const 旧の保管先 = 支店のトップページ設定("1").バナー画像;
+  let 新の保管先 = ""; let 成功 = false;
+  const 旧 = { 状態: 0, 中身: null as Buffer | null, 写し: "" };
+  const 公開 = { バナーURL: "", 中身: null as Buffer | null };
+  await step(1, async () => { await p.開いて支店を選ぶ(支店共通); });
+  await step(2, async () => { await p.バナー画像を選ぶ(画像ファイル("m0910-new-banner.png", 新バナー画像())); });
+  await step(3, async () => { await p.登録ボタンを押す(); 成功 = (await p.成功の表示.count()) > 0; });
+  await step(4, async () => { 新の保管先 = 支店のトップページ設定("1").バナー画像; });
+  await step(5, async () => {
+    // 配信網（CDN）の写しに当たらないよう、毎回違うクエリを付けて開く（アプリが旧ファイルを消したかを見たい。写しが返っていれば応答の見出しに出る）
+    const r = await 写しを避けて画像の中身(page, new URL(旧URL, page.url()).toString());
+    旧.状態 = r.status; 旧.中身 = r.body; 旧.写し = r.写し;
+  });
+  await step(6, async () => {
+    await 公開側で(browser, async (front) => {
+      const top = new 支店トップ(front);
+      expect(await top.開く(支店URL), `支店ID ${notes.get("〔支店ID-M0910-054〕")} の支店ECTOPの応答`).toBe(200);
+      await top.開いている();
+      公開.バナーURL = await top.バナー画像のURL();
+      公開.中身 = 公開.バナーURL ? (await 写しを避けて画像の中身(front, new URL(公開.バナーURL, front.url()).toString())).body : null;
+      await 別のブラウザの画面を印つきで撮る(front, scene.stepLabel(6, "公開側の支店ECTOP（バナー画像）"));
+    });
+  });
+  await expected(async () => {
+    note("支店共通（支店ID 1）は全員で使う設定のため、シードで書き換える前にバナー画像の中身・URL・バナーリンクタグ・タイル4行を控え、ケースの終わりに元の中身の画像を上げ直して元へ戻す。"
+      + "差し替えるとアプリが元の画像ファイルを消し、上げ直すと保管名が変わるので、画像の中身（ハッシュ）が元と同じことで戻ったとみなす（依頼者の判断 2026-11-30）");
+    note("公開確認用の支店「試験支店CB-M0910-054」は店舗を作らず、使い回す E2E の店舗（支店共通設定を適用）を使った。手順6は管理画面とは別のブラウザの状態（ログインしていない・幅1280px）で開いた");
+    note(`差し替え前のURLを、配信網の写しを避けるクエリ付きで開いた。応答の見出し x-cache「${旧.写し}」`);
+    expect.soft(旧URL, "差し替え前のバナー画像のURL（〔バナー画像URL-M0910-054〕）").not.toBe("");
+    expect.soft(成功, "登録の成功の表示").toBe(true);
+    expect.soft(新の保管先, "DBの支店共通のバナー画像（空でない）").not.toBe("");
+    expect.soft(新の保管先, "DBの支店共通のバナー画像（差し替え前と違う、新しい画像の保管先）").not.toBe(旧の保管先);
+    expect.soft(旧.中身 !== null && 旧.中身.equals(旧バナー画像()), `差し替え前のURLで以前の画像が表示される（応答 ${旧.状態}）`).toBe(false);
+    expect.soft(公開.バナーURL.split("?")[0].endsWith(新の保管先), `支店トップページのバナー画像のURLが、DBの新しいバナー画像を指す（${公開.バナーURL}）`).toBe(true);
+    expect.soft(公開.中身 !== null && 公開.中身.equals(新バナー画像()), "支店トップページのバナー画像の中身が m0910-new-banner.png と同じ").toBe(true);
+  });
+});
+
+/** 支店共通設定を適用した支店の、支店共通のタイル1つの商品と、その「もっと見る」の商品一覧が、ちょうど1商品だけ */
+function 共通側の一件だけのタイル(seedId: string, 支店ID呼び名: string, 見出し: string, 見出しの正本: string, code: string): CaseBody {
+  return async ({ page, notes, step, expected }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const top = new 支店トップ(page);
+    let タイル: string[] = []; let 一覧: string[] = [];
+    await step(1, async () => { expect(await top.開く(商品の支店のURL(seedId)), `支店ID ${notes.get(支店ID呼び名)} の支店ECTOPの応答`).toBe(200); await top.開いている(); });
+    await step(2, async () => {
+      await expect(top.タイル見出し(見出し), `タイル「${見出しの正本}」`).toHaveCount(1);
+      タイル = await top.タイルの商品名(top.タイル見出し(見出し));
+    });
+    await step(3, async () => {
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), top.もっと見る(top.タイル見出し(見出し)).click({ timeout: 20_000, noWaitAfter: true })]);
+      一覧 = await 商品一覧の商品名(page);
+    });
+    await expected(async () => {
+      共通は戻す();
+      note("シード表は支店共通にバナー画像・バナーリンクタグも登録するが、ケースはタイルの商品だけを確かめるので、支店共通はタイル4行だけを書き換えた");
+      expect.soft(タイル.length, `タイル「${見出しの正本}」の商品の数`).toBe(1);
+      expect.soft(タイル.every((n) => n.includes(印(code))), `タイルの商品が${code}（${タイル.join("、")}）`).toBe(true);
+      expect.soft(一覧.length, "「もっと見る」で開いた商品一覧の商品の数").toBe(1);
+      expect.soft(一覧.every((n) => n.includes(印(code))), `商品一覧の商品が${code}（${一覧.join("、")}）`).toBe(true);
+    });
+  };
+}
+caseTest("IT-M09-10-060", 共通側の一件だけのタイル("S-M09-10-CBLATESTCOM-060", "〔支店ID-M0910-060〕", "最新エキスパンション", "最新エキスパンション", "M0910-060-Z1"));
+caseTest("IT-M09-10-063", 共通側の一件だけのタイル("S-M09-10-CBOTHERCOM-063", "〔支店ID-M0910-063〕", `${印("タグM0910-CB063")}のカード`, "タグM0910-CB063のカード", "M0910-063-Z1"));
+
+// 061（2026-11-30 追加）: 支店共通のタイル1番目がピックアップ商品（タイルタグ未登録）。ピックアップ指定は E2E の店舗・印つきの商品に DB で足した（seeds/m09-10.ts）
+caseTest("IT-M09-10-061", async ({ page, notes, step, expected }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const top = new 支店トップ(page);
+  let タイル: string[] = []; let 一覧: string[] = [];
+  const code = 印("M0910-061-Z1");
+  await step(1, async () => { expect(await top.開く(商品の支店のURL("S-M09-10-CBPICKCOM-061")), `支店ID ${notes.get("〔支店ID-M0910-061〕")} の支店ECTOPの応答`).toBe(200); await top.開いている(); });
+  await step(2, async () => {
+    await expect(top.タイル見出し("ピックアップ商品"), "タイル「ピックアップ商品」").toHaveCount(1);
+    タイル = await top.タイルの商品名(top.タイル見出し("ピックアップ商品"));
+  });
+  await step(3, async () => {
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), top.もっと見る(top.タイル見出し("ピックアップ商品")).click({ timeout: 20_000, noWaitAfter: true })]);
+    一覧 = await 商品一覧の商品名(page);
+  });
+  await expected(async () => {
+    共通は戻す();
+    note("ピックアップ指定は画面で付けられないため、E2E の店舗・この実行の印つきの商品にだけ DB で足した（062 と同じ）");
+    expect.soft(タイル.length, "タイル「ピックアップ商品」の商品の数").toBe(1);
+    expect.soft(タイル.every((n) => n.includes(code)), `タイルの商品がM0910-061-Z1（${タイル.join("、")}）`).toBe(true);
+    expect.soft(一覧.some((n) => n.includes(code)), "「もっと見る」で開いた商品一覧にM0910-061-Z1が表示される").toBe(true);
+  });
+});
+
+// 共有の支店のシード（商品17件を1件ずつ作ってタグを付ける）が10分の制限を超えていた（2026-11-28 の 040。038・043 はその連鎖）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M09-10-038", "IT-M09-10-040", "IT-M09-10-043"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

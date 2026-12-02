@@ -82,7 +82,10 @@ defineSeed("S-M06-05-CONFIG", async ({ seed }) => {
 defineSeed("S-M06-05-PAGE-CHOICES", async ({ browser, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    await new PageCountConfigPage(page).ensureExactOptions(["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000"], (m) => reportSeedIssue(seed.シードID, m));
+    // 表示件数マスタは全員が使う共有の設定。共有の開発環境では行を足す・消す（IDを空にする）をせず、正本の9件だけがそろっていることを
+    // 画面で確かめるだけにする（違えば書き換えずに止める。依頼者方針 2026-11-30「消さなくていい」）
+    await new PageCountConfigPage(page).書き換えずに確かめる(["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000"], true);
+    reportSeedIssue(seed.シードID, "正本の「足りない件数の行を足す・Nameが11の行を消す」は、表示件数マスタ（共有の設定）を書き換えずに、9件だけがそろっていることを確かめるだけにした");
   });
 });
 

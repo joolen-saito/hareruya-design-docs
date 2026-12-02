@@ -19,17 +19,26 @@
  *   正本が商品の種類を書かない商品は、コーナーに並べるため、カードを指定した商品で作る。
  * - 商品コードは正本の値の頭に F0501U- を付け、末尾に実行の印を付ける。正本に商品コードが無い商品は「F0501U-ケース番号-記号」。商品名は正本の値に実行の印。
  * - 高額商品コードは試験用の値 F0501HP-ケース番号。
+ *
+ * 依頼者の方針（2026-11-30「もともとあった共有データは、控えてケースの終わりに元へ戻せば書き換えてよい」）で足した作り（011・022・027。空にする: true）:
+ * - 正本の「タグの対象を〜だけに設定する」をそのまま行う。共有のタグの対象の商品（全件）と、その商品のタグの並びを控え（registerRestore）、
+ *   商品タグ更新CSV登録で、控えた並びからそのタグを除いた並びに置き換えて外す（F01-01 と同じ作り。CSV はタグの並びしか触らない）。
+ *   ケースの終わりに、同じCSV登録で元の対象に付け直し、元の対象でない商品（作った商品など）から外し、対象が元と同じ集まりに戻ったことを確かめる。
+ *   そのあとフィードを送り直す（公開側の索引も元へ戻すため）。外した時点で、ケースの制限時間に60分を足す（戻しが時間切れで動かないことを避ける）。
+ * - 011 の優先表示商品は、元の値を控えたうえで、正本どおり 03・01・04・02 の4行だけにする（ケースの終わりに元の値へ戻す）。
+ * - 027 は、目玉買取商品の枠が空になるまで（索引への反映）を最大20分待つ。空にならなくてもシードは止めず、ケースが画面で確かめる。
  */
-import { Browser, BrowserContext, chromium } from "@playwright/test";
+import { Browser, BrowserContext, chromium, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { registerRestore } from "../lib/shared_restore";
 import { withAdminSession } from "../lib/session";
-import { TagPage } from "../pages/admin/m03_13_tag";
+import { TagPage, 項目の表示名 } from "../pages/admin/m03_13_tag";
 import { 商品編集で選んで登録する } from "../pages/admin/product_edit_select";
-import { フィードを送って反映を待つ, フィードを送る } from "../pages/admin/unisearch_feed";
+import { 商品のタグの並びを読む, 商品タグをまとめて置き換える } from "../pages/admin/f01_01_shared";
+import { フィードを送って反映を待つ, フィードを送る, 索引への反映を待つ } from "../pages/admin/unisearch_feed";
 import {
   カードセットのいちばん先の日付, 作った索引の商品, 日付の文, 日前, 発売日つきのカードセットを登録する, 索引の商品の定義, 索引の商品を作る, タグの商品IDを読む,
 } from "../pages/admin/unisearch_products";
@@ -85,7 +94,77 @@ export type F0501ケース = {
   控え?: { 商品?: [string, string][]; 規格?: [string, string][]; カード?: [string, string][] };
   /** 011: タグごとの優先表示商品（記号の並び） */
   優先?: { タグ: string; 並び: string[] }[];
+  /** true なら、共有のタグの対象（既存の商品）を控えて外し、作った商品だけにする（ケースの終わりに戻す。2026-11-30 の方針） */
+  空にする?: boolean;
+  /** 反映後に商品が1件も出ないはずの枠（027）。空になるまで最大20分待つ（空にならなくても止めない） */
+  空を待つ?: string[];
 };
+
+/** 共有のタグの対象として控えて外す商品の上限（これを超えたら、書き換える前に止める。1件ずつ編集画面でタグの並びを読むため） */
+const 空にする上限 = 5000;
+
+/**
+ * 共有のタグ（タグIDのリスト）の対象の商品を全件控えてから、商品タグ更新CSV登録でまとめて外す。戻すことを registerRestore に登録する。
+ * 外したあと、タグの対象が0件になったことを確かめる。
+ */
+async function 共有のタグの対象を空にする(browser: Browser, seedId: string, タグたち: string[], issue: (m: string) => void): Promise<void> {
+  const 元 = new Map<string, string[]>();
+  let 元の並び = new Map<string, string[]>();
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    for (const t of タグたち) 元.set(t, await タグの商品IDを読む(page, t));
+    const 全体 = [...new Set([...元.values()].flat())];
+    if (全体.length > 空にする上限) throw new Error(`${seedId}: 共有のタグ ${タグたち.join("・")} の対象の商品が ${全体.length} 件あり、上限 ${空にする上限} 件を超える。書き換えずに止める`);
+    元の並び = await 商品のタグの並びを読む(page, 全体);
+  });
+  const 全体 = [...元の並び.keys()];
+  const 控え = Object.fromEntries(元の並び);
+  const 並べる = (xs: Iterable<string>): string[] => [...xs].sort((a, b) => Number(a) - Number(b));
+  // 外したあとに、商品の作成・フィードの反映待ち（最大30分）・ケース・CSVでの戻しが続く。時間切れで戻しが動かないよう、外す時点で制限時間に60分を足す
+  try { test.info().setTimeout(test.info().timeout + 3_600_000); } catch { /* テストの外から呼ばれたときは変えない */ }
+  registerRestore(
+    `共有のタグ ${タグたち.map((t) => `ID ${t}`).join("・")} の対象の商品（商品タグ更新CSVでまとめて戻す）`,
+    { 元の対象の商品ID: Object.fromEntries(元), 元のタグの並び: 控え },
+    async () => {
+      await withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
+        p.setDefaultTimeout(60_000);
+        const 今 = new Map<string, Set<string>>();
+        for (const t of タグたち) 今.set(t, new Set(await タグの商品IDを読む(p, t)));
+        const 直す = new Set<string>();
+        for (const t of タグたち) {
+          for (const id of 元.get(t)!) if (!今.get(t)!.has(id)) 直す.add(id);
+          for (const id of 今.get(t)!) if (!元.get(t)!.includes(id)) 直す.add(id);
+        }
+        const 今の並び = await 商品のタグの並びを読む(p, [...直す]);
+        const rows: [string, string[]][] = [...直す].map((id) => {
+          const now = new Set(今の並び.get(id)!);
+          for (const t of タグたち) { if (元.get(t)!.includes(id)) now.add(t); else now.delete(t); }
+          return [id, 並べる(now)];
+        });
+        await 商品タグをまとめて置き換える(p, `${seedId}: 共有のタグの対象を戻す`, rows);
+      });
+    },
+    async () => withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
+      p.setDefaultTimeout(60_000);
+      for (const t of タグたち) {
+        if (JSON.stringify(並べる(await タグの商品IDを読む(p, t))) !== JSON.stringify(並べる(元.get(t)!))) return false;
+      }
+      // 元の対象だった商品のうち、いくつか（先頭・中ほど・末尾）の、タグの並びが控えと同じか
+      const 見る = 全体.filter((_, i) => i % Math.max(1, Math.floor(全体.length / 6)) === 0).slice(0, 8);
+      const 今 = await 商品のタグの並びを読む(p, 見る);
+      return 見る.every((id) => JSON.stringify(今.get(id)) === JSON.stringify(控え[id]));
+    }),
+  );
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await 商品タグをまとめて置き換える(page, `${seedId}: 共有のタグの対象を空にする`, 全体.map((id): [string, string[]] => [id, 元の並び.get(id)!.filter((t) => !タグたち.includes(t))]));
+    for (const t of タグたち) {
+      const left = await タグの商品IDを読む(page, t);
+      if (left.length) throw new Error(`${seedId}: 商品タグ更新CSV登録のあとも、タグID ${t} の対象の商品が ${left.length} 件残っている（商品ID ${left.slice(0, 10).join("・")}）`);
+    }
+  });
+  issue(`共有のタグ ${タグたち.map((t) => `ID ${t}（対象 ${元.get(t)!.length} 件）`).join("・")} の対象の商品（計 ${全体.length} 件）を、元の対象とタグの並びを控えたうえで、商品タグ更新CSV登録でまとめて外した（ケースの終わりに同じCSV登録で戻して確かめ、フィードを送り直す）`);
+}
 
 const 作った = new Map<string, Map<string, 作った索引の商品>>();
 /** シードが作ったケースの商品（記号 → 商品） */
@@ -120,8 +199,8 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
       for (const id of left) await 商品編集で選んで登録する(page, id, { タグを外す: [t] }, `前の実行の残りの商品（商品ID ${id}）からタグID ${t} を外す`, issue);
       if (left.length) issue(`タグID ${t} に前の実行の残りの印つきの商品 ${left.length} 件（商品ID ${left.join("・")}）があったので、タグを外した（戻さない）`);
     }
-    // タグの対象商品を全件控え、戻すことを登録する
-    for (const t of タグたち) {
+    // タグの対象商品を全件控え、戻すことを登録する（空にするケースは、下の 共有のタグの対象を空にする が控えて戻す）
+    for (const t of k.空にする ? [] : タグたち) {
       const before = await タグの商品IDを読む(page, t);
       registerRestore(`タグID ${t} の対象商品`, { 件数: before.length, 商品ID: before }, async () => {
         await withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
@@ -133,6 +212,10 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
       }, async () => withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => JSON.stringify(await タグの商品IDを読む(p, t)) === JSON.stringify(before)));
       issue(`タグID ${t} の対象商品 ${before.length} 件を控えた（ケースの終わりに、足した印つきの商品からタグを外し、元と同じかを確かめる）`);
     }
+  });
+  if (k.空にする) await 共有のタグの対象を空にする(browser, k.seedId, タグたち, issue);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
     // 発売日つきのカードセット（ずれごとに1つ）
     const base = await カードセットのいちばん先の日付(page);
     const sets = new Map<number, string>();
@@ -154,12 +237,31 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
       const tag = new TagPage(page);
       await tag.openEdit(pr.タグ);
       await tag.openOtherSettings();
-      const 元 = (await tag.inputValues()).優先表示商品;
+      const 元の値 = await tag.inputValues();
+      const 元 = 元の値.優先表示商品;
+      // 画面で保存するには必須の欄（名称(日)・名称(英)）が埋まっている必要がある。共有のタグのこれらが空なら、保存のために名称を書き足すことになり、
+      // 画面からは空に戻せない。書き換える前（戻しを登録する前）に止める（2026-11-30 の 011: タグID 633 の名称(英)が空で、書き換えも戻しも入力チェックで止まった）
+      const 空の必須 = (["名称日", "名称英"] as const).filter((x) => !元の値[x].trim());
+      if (空の必須.length) {
+        throw new Error(`${k.seedId}: 共有のタグID ${pr.タグ} の${空の必須.map((x) => 項目の表示名[x]).join("・")}が空で、画面で保存すると入力チェックで止まる。名称を書き足すと画面からは空に戻せないので、優先表示商品を書き換えずに止める（判断待ち）`);
+      }
+      // タグID 633 の名称(英)は、依頼者の承認（2026-11-30）で、このシードの外で一度だけ管理画面のタグ編集から「Buyback Modern」を書き足した
+      // （名称(英)だけ。名称(日)・並び順・その他の設定・対象商品 104 件・優先表示商品（空）は変えていないことを DB で確かめた）。
+      // 名称(英)は画面から空に戻せない共有データの変更なので、ケースの終わりの戻しでは戻さない（戻すのは優先表示商品だけ）
+      if (pr.タグ === 特集モダン) issue(`タグID ${pr.タグ} の名称(英)「${元の値.名称英}」は、依頼者の承認（2026-11-30）で画面から書き足したもの（元は空）。画面から空に戻せないので、ケースの終わりにも戻さない（戻すのは優先表示商品だけ）`);
       const 戻す = async () => withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
         const t = new TagPage(p);
         await t.openEdit(pr.タグ);
         await t.openOtherSettings();
+        const 今 = await t.inputValues();
+        // 書き換えが保存されていなければ（元と同じなら）保存しない
+        if (今.優先表示商品 === 元) return;
+        // 名称ほかの欄は、編集画面に読み込まれた今の値のまま送る（優先表示商品だけを書く）
         await t.register({ 優先表示商品: 元 }, `タグID ${pr.タグ} の優先表示商品を元に戻す`);
+        const 後 = await t.inputValues();
+        for (const x of Object.keys(今) as (keyof typeof 今)[]) {
+          if (x !== "優先表示商品" && 後[x] !== 今[x]) throw new Error(`タグID ${pr.タグ} の優先表示商品を戻したら、${項目の表示名[x]}が変わった（${今[x]} → ${後[x]}）`);
+        }
       });
       registerRestore(`タグID ${pr.タグ} の優先表示商品`, { 元 }, 戻す, async () => withAdminSession(await 戻し用のブラウザ(browser), SETUP_ADMIN, async (p) => {
         const t = new TagPage(p);
@@ -168,13 +270,18 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
         return (await t.inputValues()).優先表示商品 === 元;
       }));
       const 並び = pr.並び.map((x) => made.find((m) => m.記号 === x)!.商品コード);
-      await tag.register({ 優先表示商品: [...並び, ...(元 ? [元] : [])].join("\n") }, `タグID ${pr.タグ} の優先表示商品の先頭に ${pr.並び.join("・")} を置く`);
-      issue(`タグID ${pr.タグ} の優先表示商品（元の値 ${元 ? `${元.split(/\r?\n/).length} 行` : "空"}）の先頭に、${pr.並び.join("・")} の商品規格の商品コードを置いた（元の行は後ろに残す。ケースの終わりに元の値へ戻す）`);
+      if (k.空にする) {
+        await tag.register({ 優先表示商品: 並び.join("\n") }, `タグID ${pr.タグ} の優先表示商品を ${pr.並び.join("・")} だけにする`);
+        issue(`タグID ${pr.タグ} の優先表示商品（元の値 ${元 ? `${元.split(/\r?\n/).length} 行` : "空"}）を控え、${pr.並び.join("・")} の商品規格の商品コードの4行だけにした（ケースの終わりに元の値へ戻す）`);
+      } else {
+        await tag.register({ 優先表示商品: [...並び, ...(元 ? [元] : [])].join("\n") }, `タグID ${pr.タグ} の優先表示商品の先頭に ${pr.並び.join("・")} を置く`);
+        issue(`タグID ${pr.タグ} の優先表示商品（元の値 ${元 ? `${元.split(/\r?\n/).length} 行` : "空"}）の先頭に、${pr.並び.join("・")} の商品規格の商品コードを置いた（元の行は後ろに残す。ケースの終わりに元の値へ戻す）`);
+      }
     }
   });
   const map = new Map(made.map((m) => [m.記号, m]));
   作った.set(k.caseNo, map);
-  読み替え("正本の「タグの対象を〜だけに設定する」は、共有のタグから既存の商品を外さず、作った商品にタグを付け、印つきのカードセットの発売日をいちばん先にしてコーナーの先頭に出す形に代えた（PM 決定 2026-11-11）");
+  if (!k.空にする) 読み替え("正本の「タグの対象を〜だけに設定する」は、共有のタグから既存の商品を外さず、作った商品にタグを付け、印つきのカードセットの発売日をいちばん先にしてコーナーの先頭に出す形に代えた（PM 決定 2026-11-11）");
   if (k.品.some((p) => p.SP)) 読み替え("状態EXは状態のマスタに無いので、NM以外の SP の規格だけを持つ商品で作った");
   if (k.品.some((p) => p.カード === false)) 読み替え(`「カード以外」の商品（${k.品.filter((p) => p.カード === false).map((p) => rc(p.名)).join("・")}）はカードを指定しないグッズの商品で作った。索引の発売日が空になるので、コーナーの先頭に並ぶとは限らない`);
   // フィードを送り、コーナーに出るまで待つ（待つのはカードの商品だけ。カード以外は発売日が空で、先頭に並ぶとは限らない）
@@ -190,7 +297,22 @@ async function 用意する(browser: Browser, notes: Notes, k: F0501ケース): 
     return { ok, 様子: 様子.join("／") };
   }, `F05-01 ${k.caseNo} の商品のネット買取トップへの反映`);
   issue("商品管理「ユニサーチフィード作成」でフィードを送り、ネット買取トップのコーナーに作った商品が出るまで待った");
-  if (k.待つ.some((w) => w.枠 === 目玉)) {
+  for (const 枠 of k.空を待つ ?? []) {
+    let 空 = false;
+    await 索引への反映を待つ(browser, async (ctx) => {
+      const top = new PurchaseTopPage(await ctx.newPage());
+      await top.開く();
+      const 区画 = 枠 === 目玉 ? top.目玉の区画 : 枠 === 強化 ? top.強化の区画 : top.特集の枠(枠);
+      const 描いた = await top.区画の描画を待つ(区画).catch(() => false);
+      const n = 描いた ? await top.カード(区画).count() : -1;
+      空 = 描いた && n === 0;
+      return { ok: 空, 様子: `タグID ${枠} の枠: ${描いた ? `商品 ${n} 件` : "枠が無いか描かれない"}` };
+    }, { 上限ミリ秒: 20 * 60_000, 何を: `F05-01 ${k.caseNo} のタグID ${枠} の枠が空になること` }).catch((e) => {
+      issue(`タグID ${枠} の枠が20分待っても空にならなかった（シードは止めず、ケースが画面で確かめる）: ${String((e as Error)?.message ?? e).slice(0, 300)}`);
+    });
+    if (空) issue(`タグID ${枠} の枠に商品が1件も出なくなった（索引への反映）のを確かめた`);
+  }
+  if (k.待つ.some((w) => w.枠 === 目玉) || (k.空を待つ ?? []).includes(目玉) || k.caseNo === "026") {
     await new Promise((r) => setTimeout(r, 31_000));
     issue("目玉買取商品の30秒の保持が終わるよう、コーナーに出たのを確かめてから31秒待った");
   }
@@ -214,10 +336,14 @@ const 両端 = (n: string, a: string, b: string): F0501ケース["控え"] => ({
 const 一つ = (n: string): F0501ケース["控え"] => ({ 商品: [["A", `〔商品ID-F0501-${n}〕`]], 規格: [["A", `〔規格ID-F0501-${n}〕`]] });
 
 export const F0501ケースたち: F0501ケース[] = [
-  // 009: 6つのタグごとに、そのタグだけを付けた印つきの商品（カード商品）を1件作る。枠に出た商品がそのタグの対象かを、印つきの商品で確かめる
-  { caseNo: "009", seedId: "S-F05-01-SPC-GROUP-009", 待つ: 特集の6タグ.map((t) => ({ 枠: t, 出る: [t] })),
-    控え: { 商品: 特集の6タグ.map((t, i): [string, string] => [t, `〔商品ID-F0501-009-${String(i + 1).padStart(2, "0")}〕`]) },
-    品: 特集の6タグ.map((t) => 特集品(t, `特集分類-009-${t}`, { コード: `009-${t}`, タグ: [t] })) },
+  // 009: シード表どおり、6つのタグ（633・634・635・637・636・638 の順）ごとに4件（コード末尾 01〜04）の計24件。
+  // 01〜03 はカード商品（発売日の新しい順）、04 はカード以外（シード表「各タグにカード以外を含む」）。商品ID・規格IDを 01〜24 の順に控える
+  { caseNo: "009", seedId: "S-F05-01-SPC-GROUP-009", 待つ: 特集の6タグ.map((t) => ({ 枠: t, 出る: [`${t}-01`] })),
+    控え: {
+      商品: 特集の6タグ.flatMap((t, ti) => ["01", "02", "03", "04"].map((j, i): [string, string] => [`${t}-${j}`, `〔商品ID-F0501-009-${String(ti * 4 + i + 1).padStart(2, "0")}〕`])),
+      規格: 特集の6タグ.flatMap((t, ti) => ["01", "02", "03", "04"].map((j, i): [string, string] => [`${t}-${j}`, `〔規格ID-F0501-009-${String(ti * 4 + i + 1).padStart(2, "0")}〕`])),
+    },
+    品: 特集の6タグ.flatMap((t) => ["01", "02", "03", "04"].map((j, i) => 特集品(`${t}-${j}`, `特集分類-009-${t}-${j}`, { コード: `009-${t}-${j}`, タグ: [t], ずれ: i, ...(j === "04" ? { カード: false } : {}) }))) },
   // 012: 6つのタグごとに4件（発売日の新しい順に 01〜04）。どのタグにも4件以上あるので、3件で止まるかを見られる
   {
     caseNo: "012", seedId: "S-F05-01-SPC-LIMIT-012",
@@ -243,7 +369,7 @@ export const F0501ケースたち: F0501ケース[] = [
       void i;
     });
     return {
-      caseNo: "011", seedId: "S-F05-01-SPC-SORT-011", 品: 品たち,
+      caseNo: "011", seedId: "S-F05-01-SPC-SORT-011", 品: 品たち, 空にする: true,
       待つ: 特集の6タグ.map((t) => ({ 枠: t, 出る: [`${t}-03`, `${t}-01`, `${t}-04`] })),
       優先: 特集の6タグ.map((t) => ({ タグ: t, 並び: ["03", "01", "04", "02"].map((j) => `${t}-${j}`) })),
       控え: {
@@ -252,7 +378,7 @@ export const F0501ケースたち: F0501ケース[] = [
       },
     } satisfies F0501ケース;
   })(),
-  { caseNo: "022", seedId: "S-F05-01-FEAT-POS-022", 待つ: [{ 枠: 目玉, 出る: ["A", "B", "C"] }],
+  { caseNo: "022", seedId: "S-F05-01-FEAT-POS-022", 空にする: true, 待つ: [{ 枠: 目玉, 出る: ["A", "B", "C"] }],
     控え: { ...両端("022", "A", "C"), カード: [["A", "〔カードID-F0501-022〕"]] }, 品: [
       目玉品("A", "目玉基準商品-022", { コード: "FTR-001-022", 買取: "777" }),
       目玉品("B", "目玉499円商品-022", { コード: "FTR-002-022", 買取: "499", カード: false }),
@@ -280,6 +406,10 @@ export const F0501ケースたち: F0501ケース[] = [
       目玉品("A", "同名検索元商品-039", { 販売: "500", 組: "X" }), 目玉品("B", "同名検索対象商品-039", { 販売: "500", 組: "X" }),
       目玉品("C", "同名検索対象外商品-039", { 販売: "500", 組: "Y" }),
     ] },
+  // 027（2026-11-30 に足した）: タグID 5 の対象を、非公開の商品1件だけにする（共有のタグの対象は控えて外し、ケースの終わりに戻す）
+  { caseNo: "027", seedId: "S-F05-01-FEAT-EMPTY-027", 空にする: true, 待つ: [], 空を待つ: [目玉], 控え: 一つ("027"), 品: [
+    目玉品("A", "目玉0件確認商品-027", { コード: "FTR-EMPTY-027", 公開: "非公開", 買取: "100", 販売: "100", 基準: "100", カード: false }),
+  ] },
   { caseNo: "042", seedId: "S-F05-01-NOIMG-042", 待つ: [{ 枠: 目玉, 出る: ["A"] }], 品: [
     目玉品("A", "画像未登録商品F0501-042-A", { コード: "FTR-F0501-042-A" }),
   ] },
@@ -332,6 +462,13 @@ export const F0501ケースたち: F0501ケース[] = [
       }[n] }),
     ],
   })),
+  // 008・026（2026-11-28 に足した）: 61件の商品を、コード順に1日ずつ古い発売日（ずれ 0〜60）で作る。
+  // 008 は強化買取商品のコーナー（タグID 1000）が画面に無いので、026 はシード表の買取価格100円（目玉は500円以上の作り。030 の境界）なので、
+  // どちらも「枠に出るまで待つ」ことができない。フィードを送ったあと待たずに進め、ケースが画面で確かめる（出なければ不合格）。
+  { caseNo: "008", seedId: "S-F05-01-STR-LIMIT-008", 待つ: [],
+    品: Array.from({ length: 61 }, (_, i) => { const n = String(i + 1).padStart(3, "0"); return { 記号: n, 名: `STR-L${n}-008`, コード: `STR-L${n}-008`, タグ: ["1000"], 買取: "100", ずれ: i }; }) },
+  { caseNo: "026", seedId: "S-F05-01-FEAT-PAGING-026", 待つ: [],
+    品: Array.from({ length: 61 }, (_, i) => { const n = String(i + 1).padStart(3, "0"); return 目玉品(n, `FTR-P${n}-026`, { コード: `FTR-P${n}-026`, 買取: "100", 販売: "100", 基準: "100", ずれ: i }); }) },
 ];
 
 for (const k of F0501ケースたち) defineF0501(k);

@@ -8,7 +8,7 @@ import { caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { DiscountListPage } from "../../pages/admin/m16_discount_list";
 import { 全レコード } from "../../db/m16_discount_write";
-import { M1605_ADMIN, M1608_ADMIN, 名称 } from "../../seeds/m16-05-08";
+import { M1605_ADMIN, M1608_ADMIN, 名称, 二十五行の名称 } from "../../seeds/m16-05-08";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 共有の注記 = "一覧は共有のマスタで、ほかの行も並ぶ。試験の行は実行の印つきの名称で探した（「この件数だけ」は読み替え）";
@@ -35,6 +35,29 @@ function 二行を見る(n: string, A: string[], B: string[]): Parameters<typeof
 }
 caseTest("IT-M16-05-001", 二行を見る("001", ["5.25", "12.34", "56.78", "99.99"], ["0.15", "1.25", "2.35", "3.75"]));
 caseTest("IT-M16-05-007", 二行を見る("007", ["40.44", "30.33", "20.22", "10.11"], ["9.99", "70.07", "3.33", "55.5"]));
+
+// 002: 「25件だけ」は、共有のマスタのほかの行を消さず、足した25行（名称に実行の印）がすべて同じ1画面に出て、ページ送りが無いことで確かめる（読み替え）
+caseTest("IT-M16-05-002", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1605_ADMIN);
+  const L = new DiscountListPage(page, "販売割引率");
+  let 並び: string[] = [], ページ送り = -1, 全行 = 0;
+  await step(1, async () => { expect(await L.開く(), "販売割引率一覧の応答").toBe(200); });
+  await step(2, async () => {
+    note(共有の注記);
+    全行 = await L.データ行の数();
+    並び = (await L.名称の並び()).filter((n) => 二十五行の名称.includes(n));
+    ページ送り = (await L.操作部品()).ページ送り;
+    note(`一覧のデータ行は全部で ${全行} 行（共有のマスタのほかの行を含む）。うち試験の25行の名称の行を数えた`);
+  });
+  await expected(async () => {
+    expect.soft(並び.length, "M1605-002-A01〜A25 の名称のデータ行の数（同じ1画面）").toBe(25);
+    expect.soft(並び, "M1605-002-A01〜A25 がすべて表示されている（IDの昇順）").toEqual(二十五行の名称);
+    expect.soft(ページ送り, "ページ送りの操作部の数（1画面に収まっている）").toBe(0);
+    for (const [i, k] of [[0, "A01"], [24, "A25"]] as const) {
+      expect.soft(列の値(await L.行の値(二十五行の名称[i])), `M1605-002-${k} 行の NM・SP・MP・HP 販売割引率`).toEqual(["10.11", "20.22", "30.33", "40.44"]);
+    }
+  });
+});
 
 caseTest("IT-M16-05-003", async ({ page, step, expected }) => {
   await loginAdmin(page, M1605_ADMIN);

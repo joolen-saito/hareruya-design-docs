@@ -46,9 +46,9 @@ export function 本人確認ステータスを未確認へ戻す(会員ID: strin
 /** 会員の身分証画像（画像種別の順）。種別は 1=本人の顔写真・2=表・3=裏・4=斜め */
 export function 身分証画像の記録(会員ID: string): { 画像ID: string; 画像種別: string; キー: string }[] {
   return query(
-    `select g.id::text as id, g.identification_image_type_id::text as t, g.url from dtb_identification_image g
+    `select g.id::text as id, g.identification_image_type_id::text as typ, g.url from dtb_identification_image g
        join dtb_player p on p.id = g.player_id where p.customer_id = $1::int order by g.identification_image_type_id, g.id`, [会員ID],
-  ).map((r) => ({ 画像ID: String(r.id), 画像種別: String(r.t), キー: String(r.url) }));
+  ).map((r) => ({ 画像ID: String(r.id), 画像種別: String(r.typ), キー: String(r.url) }));
 }
 
 /** 会員の本人の顔写真の画像情報を消す（ケース007・009「顔写真が0件」。E2E の印つきの会員の画像情報だけ。保管先の画像はそのまま） */

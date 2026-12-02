@@ -12,7 +12,7 @@ import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { ブロック管理 } from "../../pages/admin/m09_07_block";
 import { ブロックIDで, ブロック名で, ファイル名のPC向けブロック } from "../../db/m09_07_block";
 import { ブロックのテンプレート } from "../../db/m09_template_files";
-import { M0907_ADMIN, シードのブロック群, ブロック名の識別, ファイル名の識別 } from "../../seeds/m09-07";
+import { M0907_ADMIN, M0907_024の値, シードのブロック群, ブロック名の識別, ファイル名の識別 } from "../../seeds/m09-07";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ログインして = async (page: Page) => { await loginAdmin(page, M0907_ADMIN); return new ブロック管理(page); };
@@ -192,16 +192,17 @@ caseTest("IT-M09-07-022", async ({ page, step, expected }) => {
   });
 });
 caseTest("IT-M09-07-024", async ({ page, step, expected }) => {
-  const 場所 = "user_data/test_123/ABC";
+  const 場所 = M0907_024の値.ファイル名(), 名 = M0907_024の値.ブロック名();
+  note(`ブロック名「使用可能文字ブロック」・ファイル名「user_data/test_123/ABC」は、実行の印を付けた「${名}」「${場所}」で入れた（共有の開発環境では前の実行・ほかの方の同じ値のブロックを消さないため。ファイル名の印は英数字とアンダースコアだけ）`);
   const ba = await ログインして(page);
   let 行: ReturnType<typeof ファイル名のPC向けブロック> = [];
   await step(1, async () => { await ba.新規画面を開く(); });
-  await step(2, async () => { await ba.入力する({ ブロック名: "使用可能文字ブロック", ファイル名: 場所, コード: "<div>正常コード</div>" }); });
+  await step(2, async () => { await ba.入力する({ ブロック名: 名, ファイル名: 場所, コード: "<div>正常コード</div>" }); });
   await step(3, async () => { 結果の注記(await ba.登録して結果を読む()); });
   await step(4, async () => { 行 = ファイル名のPC向けブロック(場所); });
   await expected(async () => {
-    expect.soft(行.length, "ファイル名が「user_data/test_123/ABC」のブロックの件数").toBe(1);
-    expect.soft(行[0]?.ブロック名, "ブロック名").toBe("使用可能文字ブロック");
+    expect.soft(行.length, `ファイル名が「${場所}」のブロックの件数`).toBe(1);
+    expect.soft(行[0]?.ブロック名, "ブロック名").toBe(名);
   });
 });
 caseTest("IT-M09-07-028", async ({ page, step, expected }) => {

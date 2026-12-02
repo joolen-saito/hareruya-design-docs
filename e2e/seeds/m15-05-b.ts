@@ -7,7 +7,7 @@
  * - 開催店舗「デッキ試験店舗」は作らず、イベント登録画面の選択肢（大阪店があればそれ、無ければ先頭）を使う（M15-01 と同じ）。
  * - 決め打ちのデッキ名・イベント名は「M1505-NNN」に実行の印を付けた語を前半に置く（rc）。
  */
-import { Browser, Page } from "@playwright/test";
+import { Browser, Page, expect } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
@@ -37,18 +37,26 @@ export async function 最終更新者を付け替える(browser: Browser, 対象
   await withAdminSession(browser, M1505_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000);
     const l = new デッキ一覧(page);
+    let 入力エラー = false;
     const 探す = async (): Promise<string[]> => {
       await l.開く();
       const 有る = await l.f("member").locator("option").filter({ hasText: 対象.loginId }).count();
       if (!有る) return [];
       await l.f("member").selectOption({ label: 対象.loginId });
       await l.日付クリア.click();
-      await l.検索する();
+      if (await 最終更新者で検索すると入力エラーになる(l)) { 入力エラー = true; return []; }
+      await l.結果を待つ();
       return l.表示されたID();
     };
     const 付け替えた: string[] = [];
     for (let 回 = 0; 回 < 20; 回++) {
       const ids = await 探す();
+      if (入力エラー) {
+        // 2026-11-28 開発環境: 最終更新者を選んで「検索する」を押すと、最終更新者の欄が入力エラーになり、検索結果が出ない。
+        // 前の実行の残りを探せないので付け替えずに進む（ケースの手順4の同じ検索で、この入力エラーが結果として残る）
+        issue(`最終更新者に ${対象.loginId} を選んでデッキ一覧を検索すると、最終更新者の欄が入力エラーになり検索結果が出ない。前の実行の残りのデッキを探せないため、最終更新者の付け替えはしていない`);
+        return;
+      }
       if (!ids.length) break;
       for (const id of ids) {
         await page.goto(adminUrl(`/deck/${id}/edit`));
@@ -61,6 +69,18 @@ export async function 最終更新者を付け替える(browser: Browser, 対象
     if (残り.length) throw new Error(`最終更新者が ${対象.loginId} のデッキが残る（ID ${残り.join("、")}）。試験管理者で「更新」を押しても付け替わらない`);
     if (付け替えた.length) issue(`前の実行で最終更新者が ${対象.loginId} になったデッキ ${付け替えた.length} 件（ID ${付け替えた.join("、")}）を、試験管理者 ${M1505_ADMIN.loginId} が開いて「更新」を押し、最終更新者を付け替えた（消していない）`);
   });
+}
+
+/**
+ * デッキ一覧で「検索する」を押し、画面が戻ったあと最終更新者の欄が入力エラー（赤枠）になっていれば true。
+ * 入力エラーのときは検索結果の欄が出ないので、結果の表示を待たずに見分ける（待つと3分の時間切れになる）
+ */
+export async function 最終更新者で検索すると入力エラーになる(l: デッキ一覧): Promise<boolean> {
+  await Promise.all([l.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.検索ボタン.click({ noWaitAfter: true })]);
+  const 結果 = l.page.getByText(/検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした/).first();
+  const エラー = l.page.locator('[name="admin_search_deck[member]"].is-invalid');
+  await expect(結果.or(エラー).first(), "検索結果の表示、または最終更新者の欄の入力エラー").toBeVisible({ timeout: 180_000 });
+  return (await エラー.count()) > 0 && !(await 結果.isVisible());
 }
 
 /** ケースの語「M1505-NNN-…」に実行の印を付けた値（前半が検索語になる） */

@@ -9,7 +9,7 @@ import { CategoryRow } from "../../pages/admin/category";
 import {
   CategoryListPage, categoryEditUrl, categoryListUrl, ensureCategoryCsvOutputs, TreeItem,
 } from "../../pages/admin/m03_45_category_list";
-import { CATEGORY_CSV_ITEMS, M0345_ADMIN } from "../../seeds/m03-45";
+import { CATEGORY_CSV_ITEMS, M03_45_035の名前, M0345_ADMIN } from "../../seeds/m03-45";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -570,14 +570,16 @@ caseTest("IT-M03-45-035", async ({ page, notes, step, expected }) => {
   note(`登録前の表示順: ${keys.map((k) => `ID 035${k}=${before[id(k)]}`).join("・")}`);
   let added: ReturnType<typeof 名称のカテゴリ> = [];
   let after: Record<string, string | null> = {};
+  const 日 = M03_45_035の名前.日(), 英 = M03_45_035の名前.英();
+  note(`カテゴリ名(日)「新規子カテゴリ」・カテゴリ名(英)「NewChildCategory」は、実行の印を付けた「${日}」「${英}」で入れた（共有の開発環境では前の実行・ほかの方の同じ名前のカテゴリを消さないため）`);
   await step(1, () => list.openChildrenOf(id("A")));
   await step(2, async () => {
-    await list.fill({ nameJp: "新規子カテゴリ", nameEn: "NewChildCategory" });
+    await list.fill({ nameJp: 日, nameEn: 英 });
     await list.submitAndWait();
     note(`「子カテゴリ作成」のあと: URL ${page.url()}・案内: ${(await list.alertTexts()).join(" / ") || "なし"}`);
   });
   await step(3, async () => {
-    added = 名称のカテゴリ("新規子カテゴリ");
+    added = 名称のカテゴリ(日);
     after = 表示順(keys.map(id));
     note(`登録後: 新規子カテゴリ=${added.map((r) => `ID ${r.カテゴリID}・親 ${r.親カテゴリID}・表示順 ${r.表示順}`).join("、") || "なし"}／${keys.map((k) => `ID 035${k}=${after[id(k)]}`).join("・")}`);
   });

@@ -8,10 +8,9 @@
  * 実装しないケースと理由:
  * - 002: 既定表示件数（50件）の設定は共有の設定で、書き換えない
  * - 015・020・022・024: 共有の開発環境にある他の買取（約33万件）を削除・書き換えないと、「その買取だけが出る」前提を作れない
- * - 033: 12001件の大量データ
- * - 039: 削除済みのメンバーが履歴に残る状態は、外部キー制約のため作れない（メンバーは履歴に紐づくと削除できない）
+ * （033・039 は 2026-11-28 に足した。033 は 12000件を DB でひな形を写して足しケースの終わりに消す。039 はメンバーを画面で消せなければ、期待結果の「削除済み」の確かめが落ちる）
  * - 045・082: 買取商品CSVの「部分キャンセルされた明細」の持ち方が、アプリの作り（明細に取消を表す列が無い）から決められない
- * - 047・049: カードの状態・言語・略称タグ・レアリティを持つ商品（共有のカードのマスタ）が要る
+ * （047・049 は 2026-11-28 に足した。状態違いの規格・略称タグ・カード詳細は実行の印つきの商品にDBで設定）
  * - 053・054・080・081: カード商品の棚番号・色・レアリティ（共有のマスタ）と、店舗の戻しリスト金額閾値（共有の設定）が要る
  *
  * 決め打ちの識別の値（申込者名・商品名）は rc() で実行ごとの印を付けて読む（依頼者決定 2026-10-28）。
@@ -25,7 +24,8 @@ import { Notes } from "../../lib/notes";
 import { 姓を設定する, 棚戻し済みか } from "../../db/m06_01";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
 import { M0601_ADMIN_A, M0601_ADMIN_ALL, STORE_A, STORE_B } from "../../seeds/m06-01";
-import "../../seeds/m06-01-more";
+import { 大量の申込者名, 大量の買取を消す, 削除済み担当者名, 削除の結果, 品047, 品049, 控え049 } from "../../seeds/m06-01-more";
+import { 商品の規格, 規格の値 } from "../../db/m06_01_047";
 import { 一覧のアドレス, 一覧へ戻りエラーが出る } from "./m06-01-support";
 import { scene, 別のウィンドウの画面を撮る, 別のブラウザの画面を印つきで撮る } from "../../lib/evidence_other";
 
@@ -360,6 +360,50 @@ caseTest("IT-M06-01-038", async ({ page, notes, step, expected }) => {
   note("最終更新者C-038 は既存のメンバー「M06-01試験全店管理者」に読み替えた");
 });
 
+// 039: 削除済みの成立担当者の名前（2026-11-28 に足した。メンバーを画面で消せないときは「削除済み」の確かめが落ちる）
+caseTest("IT-M06-01-039", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0601_ADMIN_ALL);
+  const list = new OtcListPage(page);
+  const id = notes.get("〔査定ID-M0601-039〕");
+  await step(1, async () => { await list.open(); });
+  await step(2, async () => { await 査定IDで検索する(list, id); });
+  await expected(async () => {
+    const r = (await list.行()).filter((x) => x.査定ID === id);
+    expect.soft(r.length, `一覧の査定ID ${id} の行の数`).toBe(1);
+    const 削除 = 削除の結果.get("039");
+    expect.soft(削除?.削除済み ?? false, `成立担当者のメンバーが削除済みである（シードがメンバー管理一覧で削除した結果。画面の表示: ${削除?.画面の表示 || "なし"}）`).toBe(true);
+    expect.soft(r[0]?.査定担当者 ?? "", "査定担当者（削除済みメンバーの名前）").toBe(削除済み担当者名);
+  });
+  note(`削除済成立担当者-039 は、実行の印つきの名前（${削除済み担当者名}）で画面から登録・削除した`);
+});
+
+// 033: 最大表示件数12000件（2026-11-28 に足した。12000件は DB でひな形を写して足し、ケースの終わりに消す）
+caseTest("IT-M06-01-033", async ({ page, step, expected }) => {
+  page.setDefaultTimeout(300_000);
+  page.setDefaultNavigationTimeout(600_000);
+  await loginAdmin(page, M0601_ADMIN_ALL);
+  const list = new OtcListPage(page);
+  let 該当 = -1, 行数 = -1;
+  try {
+    await step(1, async () => { await list.open(); });
+    await step(2, async () => {
+      note(`申込者名は実行の印つきの「${大量の申込者名}」で検索した（正本の「最大件数」の読み替え）`);
+      await list.申込者名を入れる(大量の申込者名); await list.日時を空にする(); await list.検索する();
+    });
+    await step(3, async () => { await list.表示件数を変える(12000); });
+    await expected(async () => {
+      該当 = await list.該当件数();
+      行数 = (await list.行()).length;
+      expect.soft(該当, "検索結果の該当件数（12001件）").toBe(12001);
+      expect.soft(行数, "1ページ目に表示された行の数（12000件）").toBe(12000);
+      await expect.soft(list.ページング(), "残りを表示するページング").toBeVisible();
+      await expect.soft(list.ページング().getByRole("link", { name: "2", exact: true }), "ページングの「2」（残り1件のページ）").toBeVisible();
+    });
+  } finally {
+    note(大量の買取を消す());
+  }
+});
+
 // 040: 査定IDから買取詳細へ
 caseTest("IT-M06-01-040", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0601_ADMIN_ALL);
@@ -660,6 +704,55 @@ caseTest("IT-M06-01-075", async ({ page, notes, step, expected }) => {
     expect.soft(名, "CSVに出力された商品（商品M0601-075B）").toContain(rc("商品M0601-075B"));
   });
   note("申込者名・商品名は実行の印を付けた値。通常明細は、DBで実行の印つきの買取に足した（シードの注記）");
+});
+
+// 047・049: 買取商品一覧CSVの並び・項目（2026-11-28 に足した）
+async function 買取商品一覧CSVを読む(page: import("@playwright/test").Page, id: string, step: (n: number, fn: () => Promise<void>) => Promise<void>): Promise<Record<string, string>[]> {
+  const list = new OtcListPage(page);
+  let r: 押した結果 | undefined;
+  let records: Record<string, string>[] = [];
+  await step(1, async () => { await list.open(); await 査定IDで検索する(list, id); });
+  await step(2, async () => { await list.対象にする(id); });
+  await step(3, async () => { r = await list.ダウンロードを押す("買取商品一覧CSV"); });
+  await step(4, async () => { expect(r?.file ?? null, "買取商品一覧CSVのダウンロード").not.toBeNull(); records = await csvを読む(r!.file!); });
+  return records;
+}
+
+caseTest("IT-M06-01-047", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0601_ADMIN_ALL);
+  const records = await 買取商品一覧CSVを読む(page, notes.get("〔査定ID-M0601-047〕"), step);
+  await expected(async () => {
+    const 並び = records.map((x) => `${x["商品名"]}／${x["状態"] ?? ""}`);
+    expect.soft(並び, "CSVの商品の並び（商品名／状態）").toEqual([
+      `${品047.X.名前}／NM`, `${品047.X.名前}／SP`, `${品047.X.名前}／`, `${品047.Y.名前}／NM`, `${品047.個別[0]}／`, `${品047.個別[1]}／`,
+    ]);
+  });
+  note("正本の「通常10有状態A・通常10有状態B・通常10無-047・通常20有-047・個別5有-047・個別10有-047」は、順に 商品X（商品IDが小さい）の状態NM・SP・状態なしの規格、商品Y の状態NM、個別入力商品2件と読み、CSVの商品名と状態の組の並びで確かめた（CSVの商品名は商品の名前なので、商品X の3行は同じ名前）。商品名は実行の印つき");
+});
+
+caseTest("IT-M06-01-049", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0601_ADMIN_ALL);
+  const records = await 買取商品一覧CSVを読む(page, notes.get("〔査定ID-M0601-049〕"), step);
+  await expected(async () => {
+    const n = records.filter((x) => x["商品名"] === 品049.名前);
+    const k = records.filter((x) => x["商品名"] === 品049.個別);
+    const v = 規格の値(商品の規格(品049.コード)[0].規格ID);
+    expect.soft(n.length, "通常商品の行の数（1行）").toBe(1);
+    const 通常 = n[0] ?? {};
+    expect.soft(通常["商品コード"], "通常商品の商品コード").toBe(品049.コード);
+    expect.soft(通常["在庫増減数"], "通常商品の買取個数").toBe(String(品049.数量));
+    expect.soft(通常["基準価格"], "通常商品の基準価格（現在の基準価格）").toBe(v.基準価格);
+    expect.soft(通常["買取価格"], "通常商品の買取価格").toBe(String(品049.買取価格));
+    expect.soft(通常["言語ID"], "通常商品の言語ID").toBe(v.言語ID);
+    expect.soft(通常["略称タグ"], "通常商品の略称タグ").toBe(控え049.略称タグ);
+    expect.soft(通常["レアリティ"], "通常商品のレアリティ").toBe(控え049.レアリティ);
+    expect.soft(通常["状態"], "通常商品の状態").toBe("NM");
+    expect.soft(k.length, "状態のない個別入力商品の行の数（1行）").toBe(1);
+    const 個別 = k[0] ?? {};
+    for (const 列 of ["商品コード", "基準価格", "略称タグ", "レアリティ", "状態"]) expect.soft(個別[列] ?? "(列なし)", `個別入力商品の${列}（空）`).toBe("");
+    expect.soft(個別["言語ID"], "個別入力商品の言語ID（1）").toBe("1");
+  });
+  note("通常商品の値（数量・買取金額・略称タグ・レアリティ）はシードで決めた（シードの注記）。現在の基準価格と言語IDは、商品規格の今の値を参照した。CSVの「在庫増減数」の列を買取個数として読んだ");
 });
 
 // 076: 複数選択の戻しリストCSVで2件とも棚戻し済み

@@ -322,6 +322,12 @@ export default class EvidenceReporter implements Reporter {
       const name = a.name.slice(EVIDENCE_PREFIX.length).replace(/:撮れなかった$/, "");
       sceneOf(name)?.撮れなかった.push(`${name}: ${a.body.toString("utf-8")}`);
     }
+    // 画面からダウンロードしたファイル（CSV など）を、ケースのフォルダへそのまま添える
+    for (const a of result.attachments) {
+      if (!a.name.startsWith(`${EVIDENCE_PREFIX}ダウンロード:`) || !a.path || !fs.existsSync(a.path)) continue;
+      fs.copyFileSync(a.path, path.join(tmp, `ダウンロード_${safe(a.name.slice(`${EVIDENCE_PREFIX}ダウンロード:`.length))}`));
+      copied.add(a.path);
+    }
     // Playwright 自体が落ちたときに撮る画面と、操作の記録（trace）
     const failureShots: string[] = [];
     const shotHashes = new Set<string>();
@@ -387,6 +393,9 @@ export default class EvidenceReporter implements Reporter {
     const pick = (t: string) => annotations.filter((a) => a.type === t).map((a) => a.description ?? "");
     const notesOut = annotations.filter((a) => !["観点ID", "優先度", "実行区分", "出典", "skip"].includes(a.type)).map((a) => ({ 種類: a.type, 内容: a.description ?? "" }));
     for (const t of titleMismatch) notesOut.push({ 種類: "記録の注意", 内容: `${t}（題が正本の手順の文と合わない。エビデンスの手順の文は正本から出している）` });
+    // 容量の節約（依頼者承認 2026-11-28）: 期待結果で落ちた「不合格」は、画像と実行結果で原因が分かるので trace.zip を残さない。
+    // 未判定（準備・環境で止まったもの）は、原因を調べるために trace.zip を残す。
+    if (自動判定 === "不合格" && trace) { try { fs.rmSync(path.join(tmp, trace), { force: true }); } catch { /* 消せなくても流しは止めない */ } trace = undefined; }
     const record = {
       形式: 1,
       テストID: testId,

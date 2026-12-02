@@ -10,6 +10,7 @@
  *   ほかの列は、ほかの人のタグでも、その月に売上が無いので0であることまで確かめる。
  * - 004（見出しの順序）は、売上分析タグが8件だけであることが前提で、共有のマスタなので作らない（実装していない）。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
@@ -451,4 +452,11 @@ caseTest("IT-M12-08-027", async ({ page, step, expected }) => {
     expect.soft(rows[0] ?? [], `CSVの見出しにタグ1「${c.タグ名[0]}」の列がある（M1208-CB027-TAG に当たる）`).toContain(c.タグ名[0]);
     expect.soft(全体の差(rows, c.日数, {}), "集計月の外（前の年の同じ月）の受注の1000が集計されず、タグ1の列を含む全行・全列が0であること").toEqual([]);
   });
+});
+
+// 受注のシード（カードと商品・在庫の入庫と承認・会員の注文）が10分前後かかり、10分の制限で止まっていた（2026-11-30 の 007・011・014・024）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M12-08-007", "IT-M12-08-011", "IT-M12-08-014", "IT-M12-08-024"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

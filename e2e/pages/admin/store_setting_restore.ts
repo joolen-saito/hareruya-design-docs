@@ -25,6 +25,13 @@ async function 読む(p: TenantEditPage, keys: string[]): Promise<Record<string,
   return out;
 }
 
+/** 画面は金額を3桁区切り（1,000）で表示するので、数字とカンマだけの値はカンマを除いて比べる */
+const 同じ値 = (a: string | undefined, b: string | undefined): boolean => {
+  if (a === b) return true;
+  const n = (x: string | undefined) => (x !== undefined && /^[\d,]+$/.test(x) ? x.replace(/,/g, "") : x);
+  return n(a) === n(b);
+};
+
 async function 保存する(page: Page, p: TenantEditPage, 値: Record<string, string>, what: string): Promise<void> {
   const errs = await p.入れる全部(値 as 店舗の値);
   if (errs.length) throw new Error(`${what}: ${errs.join(" / ")}`);
@@ -44,7 +51,7 @@ export async function 店舗の設定をケースの間だけ書き換える(pag
   const keys = Object.keys(値);
   const p = await 開く(page, 店舗ID, what);
   const before = await 読む(p, keys);
-  if (keys.every((k) => before[k] === 値[k])) { issue(`店舗ID ${店舗ID} の ${keys.join("・")} はすでに求める値だったので書き換えなかった`); return; }
+  if (keys.every((k) => 同じ値(before[k], 値[k]))) { issue(`店舗ID ${店舗ID} の ${keys.join("・")} はすでに求める値だったので書き換えなかった`); return; }
   const br = page.context().browser();
   if (!br) throw new Error(`${what}: ブラウザを取れず、設定を戻す手当てができない`);
   const same = (a: Record<string, string>) => keys.every((k) => a[k] === before[k]);
@@ -53,7 +60,7 @@ export async function 店舗の設定をケースの間だけ書き換える(pag
     async () => withAdminSession(br, SETUP_ADMIN, async (pg) => same(await 読む(await 開く(pg, 店舗ID, `${what}（戻したか）`), keys))));
   await 保存する(page, p, 値, what);
   const after = await 読む(await 開く(page, 店舗ID, `${what}（保存後）`), keys);
-  if (!keys.every((k) => after[k] === 値[k])) throw new Error(`${what}: 保存後の値が求める値と違う（${JSON.stringify(after)}）`);
+  if (!keys.every((k) => 同じ値(after[k], 値[k]))) throw new Error(`${what}: 保存後の値が求める値と違う（${JSON.stringify(after)}）`);
   issue(`E2E の店舗（店舗ID ${店舗ID}）の ${keys.map((k) => `${k}「${before[k]}」→「${値[k]}」`).join("・")} をケースの間だけ書き換えた（ケースの終わりに画面で元へ戻して確かめる）`);
 }
 
@@ -90,7 +97,7 @@ export async function 店舗の画像と値をケースの間だけ設定する(
   await 保存する(page, p, 値, what);
   const q = await 開く(page, 店舗ID, `${what}（保存後）`);
   const after = await 読む(q, keys);
-  if (!keys.every((k) => after[k] === 値[k])) throw new Error(`${what}: 保存後の値が求める値と違う（${JSON.stringify(after)}）`);
+  if (!keys.every((k) => 同じ値(after[k], 値[k]))) throw new Error(`${what}: 保存後の値が求める値と違う（${JSON.stringify(after)}）`);
   if (!(await 画像の欄(page, "local_hareruyakun_image").inputValue())) throw new Error(`${what}: 保存後に画像が登録されていない`);
   issue(`E2E の店舗（店舗ID ${店舗ID}）に、ご当地晴れる屋くん画像（${画像.split("/").pop()}）と ${keys.join("・")} をケースの間だけ設定した（終わりに画像を削除し、値を元へ戻して照合する）`);
 }

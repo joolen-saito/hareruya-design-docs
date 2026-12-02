@@ -14,6 +14,7 @@
 import { expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
+import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { readGoodsProductId } from "../pages/admin/m03_01_goods_list_seed";
@@ -193,12 +194,52 @@ const absent = (n: string, mine: SalesAnalysisTagInput, gone: SalesAnalysisTagIn
   await o.removeNamed(gone.名称, gone.並び順);
   o.notes.set(label(n), await o.register(mine));
 };
-defineTagSeed("S-M03-17-BASE-011", absent("011", tag("編集前売上分析タグ-011", "10"), tag("あ".repeat(64), "10")));
 defineTagSeed("S-M03-17-BASE-015", absent("015", tag("編集前売上分析タグ-015", "10"), tag("編集前売上分析タグ-015", "32767")));
-defineTagSeed("S-M03-17-NEW-019", absent("019", tag("編集前売上分析タグ-019", "10"), tag("新規売上分析タグ", "30")));
-defineTagSeed("S-M03-17-NEW-020", absent("020", tag("編集前売上分析タグ-020", "10"), tag("新規遷移分析タグ", "31")));
-defineTagSeed("S-M03-17-BASE-021", absent("021", tag("編集前売上分析タグ-021", "10"), tag("編集後売上分析タグ", "11")));
-defineTagSeed("S-M03-17-BASE-022", absent("022", tag("編集前売上分析タグ-022", "10"), tag("編集遷移分析タグ", "12")));
+
+/**
+ * 019〜022（依頼者方針 2026-11-30「消さなくていい」）: 手順で入れる正本の固定名（「新規売上分析タグ」など）の行を前もって消す代わりに、
+ * ケースは実行の印を付けた名称で入れる（名称と並び順の組は重複できないので、印つきなら前の実行・ほかの方の行とぶつからない）。
+ * 印を付けても名称の上限64文字に収まる。シードは印つきの名称の行が無いことを確かめるだけ（あれば止める）。
+ */
+export const M03_17_名称 = {
+  新規売上分析タグ: () => rc("新規売上分析タグ"), 新規遷移分析タグ: () => rc("新規遷移分析タグ"),
+  編集後売上分析タグ: () => rc("編集後売上分析タグ"), 編集遷移分析タグ: () => rc("編集遷移分析タグ"),
+};
+const absentMarked = (n: string, mine: SalesAnalysisTagInput, gone: SalesAnalysisTagInput) => async (o: SeedOps) => {
+  const 残り = await o.tag.rowsByNameAndRank(gone.名称, gone.並び順).count();
+  if (残り) throw new Error(`${o.seedId}: 実行の印を付けた名称「${gone.名称}」・並び順${gone.並び順}の売上分析タグが ${残り} 件ある（消さずに止めた）`);
+  await o.removeNamed(mine.名称, mine.並び順);
+  o.notes.set(label(n), await o.register(mine));
+};
+defineTagSeed("S-M03-17-NEW-019", (o) => absentMarked("019", tag("編集前売上分析タグ-019", "10"), tag(M03_17_名称.新規売上分析タグ(), "30"))(o));
+defineTagSeed("S-M03-17-NEW-020", (o) => absentMarked("020", tag("編集前売上分析タグ-020", "10"), tag(M03_17_名称.新規遷移分析タグ(), "31"))(o));
+defineTagSeed("S-M03-17-BASE-021", (o) => absentMarked("021", tag("編集前売上分析タグ-021", "10"), tag(M03_17_名称.編集後売上分析タグ(), "11"))(o));
+defineTagSeed("S-M03-17-BASE-022", (o) => absentMarked("022", tag("編集前売上分析タグ-022", "10"), tag(M03_17_名称.編集遷移分析タグ(), "12"))(o));
+
+/**
+ * 011: 名称「あ」64文字は上限の文字数を確かめる値なので印を付けられない。正本は「あ」64文字・並び順10の行を消すが、前の実行の 011 が
+ * 保存した行（と、ほかの方の同じ値の行）を共有の開発環境では消さない（依頼者方針 2026-11-30）。名称と並び順の組は重複できないので、
+ * 「あ」64文字の行が無い並び順（10 から順に探す）で「編集前売上分析タグ-011」を作り、ケースはその並び順のまま名称だけを変える（読み替え）。
+ */
+const M03_17_011の並び順 = new Map<string, string>();
+/** 011 のシードが選んだ並び順（ふつうは 10） */
+export function M03_17_011並び順(): string {
+  const r = M03_17_011の並び順.get("011");
+  if (!r) throw new Error("S-M03-17-BASE-011 をまだ作っていない（並び順を選んでいない）");
+  return r;
+}
+defineTagSeed("S-M03-17-BASE-011", async (o) => {
+  const a64 = "あ".repeat(64);
+  let 並び順 = "";
+  for (let r = 10; r < 32767; r++) {
+    if ((await o.tag.rowsByNameAndRank(a64, String(r)).count()) === 0) { 並び順 = String(r); break; }
+  }
+  if (!並び順) throw new Error(`${o.seedId}: 「あ」64文字の行が無い並び順が見つからない`);
+  if (並び順 !== "10") reportSeedIssue(o.seedId, `シード作成時の問題（読み替え）: 名称「あ」64文字・並び順10の売上分析タグが前からある（前の実行の残り・ほかの方の行。共有の開発環境では消さない）。「あ」64文字の行が無い並び順${並び順}で「編集前売上分析タグ-011」を作り、ケースの並び順10をこの並び順に読み替える`);
+  await o.removeNamed("編集前売上分析タグ-011", 並び順);
+  o.notes.set(label("011"), await o.register(tag("編集前売上分析タグ-011", 並び順)));
+  M03_17_011の並び順.set("011", 並び順);
+});
 
 // ---- 共有の重複判定用タグ ----
 
@@ -218,13 +259,16 @@ const goodsValues = (売上分析タグID: string): Record<string, string> => ({
 const GOODS_CATEGORY_ID = "2";
 
 const linked = (n: string) => async (o: SeedOps) => {
-  const tagName = `商品使用中分析タグ-${n}`;
-  const code = `M0317-P-${n}`;
-  const productName = `分析対象商品A-${n}`;
-  // 商品コードは固定の値で、正本に清掃の手順が無い。前の実行の商品が残っていれば、作り直さずに止める（判断を返す）
+  // 2026-11-29: 固定の商品コード（M0317-P-<番号>）は前の実行の商品が残って毎回止まっていた（026 が 11/24〜11/28 に5回）。
+  // 商品に紐づいたタグは削除できない（ケースが確かめる作り）ので、前の実行の商品・タグは消せない。
+  // 商品コード・商品名・タグの名称に実行の印を付けて毎回新しく作る（ケースはタグIDで確かめるので、名前の読み替えは期待結果に響かない）
+  const tagName = rc(`商品使用中分析タグ-${n}`);
+  const code = rc(`M0317-P-${n}`);
+  const productName = rc(`分析対象商品A-${n}`);
+  o.warn(`商品コード「${code}」・商品名「${productName}」・タグの名称「${tagName}」は、シード表の値に実行の印を付けて読み替えた（前の実行の商品とタグは紐づいて消せないため）`);
   const left = await productIdsByCode(o.page, code);
   if (left.length) {
-    throw new Error(`${o.seedId}: 商品コード ${code} の商品（商品ID ${left.join("、")}）が前の実行から残っている。正本に清掃の手順が無いので、作り直してよいかの判断が要る`);
+    throw new Error(`${o.seedId}: 実行の印つきの商品コード ${code} の商品（商品ID ${left.join("、")}）がすでにある`);
   }
   await o.open();
   const tagId = await o.fresh(label(n), tag(tagName, "50"));

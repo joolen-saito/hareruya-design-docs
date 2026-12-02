@@ -7,12 +7,13 @@
  *
  * 実装しないケースと理由:
  * - 029: 12,001件の大量データ（商品コードMAX-PG-M0605の履歴）が要る
- * - 038・039: 削除済みの商品・商品規格・作業者に紐づく履歴は、外部キー制約があり、画面でもDBの印つきデータの範囲でも作れない
- *   （履歴の作業者のメンバーは履歴に紐づくと削除できない。実在庫のある商品は画面から削除できない）
+ * （038・039 は 2026-11-28 に足した。シードが画面で商品・作業者を消す。アプリが消すのを拒めば、期待結果の「削除済み」の確かめで落ちる。
+ *   以前の記録: 履歴の作業者のメンバーは履歴に紐づくと削除できない。実在庫のある商品は画面から削除できない）
  *
  * 決め打ちの識別の値（商品コード）は rc() で実行ごとの印を付けて読む（依頼者決定 2026-10-28）。
  * 共有の一覧は、ほかの実行・ほかの人の履歴が混ざるので、検索は印つきの商品コード・商品名・査定IDなどで絞って確かめる（読み替え）。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { scene, ダウンロードしたCSVの内容を撮る } from "../../lib/evidence_other";
@@ -21,9 +22,51 @@ import { adminUrl, loginAdmin } from "../../lib/session";
 import { 会員IDを調べる, 商品コードの査定ID, 実在庫履歴を消す } from "../../db/m06_05";
 import { HistoryPage, 履歴の行 } from "../../pages/admin/m06_05_history";
 import { M0605_ALL, M0605_TOKYO, 大阪店の店名 } from "../../seeds/m06-05";
-import "../../seeds/m06-05-more";
+import { 削除済みの控え, 削除済みの商品コード, 削除済み作業者, 削除の結果0605 } from "../../seeds/m06-05-more";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+// ---- 038・039（2026-11-28 に足した）: 削除済みの商品・商品規格・作業者に紐づく履歴 ----
+const 削除の確かめ = (): [boolean, string][] => [
+  [削除の結果0605.商品.削除済み, `商品（${削除済みの商品コード}）と商品規格が削除済みである（シードが商品登録編集の「削除」で消した結果。${削除の結果0605.商品.表示 || "エラーなし"}）`],
+  [削除の結果0605.作業者.削除済み, `作業者（${削除済み作業者}）が削除済みである（シードがメンバー管理一覧の「削除」で消した結果。画面の表示: ${削除の結果0605.作業者.表示 || "なし"}）`],
+];
+const 削除の注記 = "査定番号650571は、シードで画面が振った査定番号に読み替えた。商品コード・商品名・作業者は実行の印つき";
+
+caseTest("IT-M06-05-038", async ({ page, step, expected }) => {
+  await loginAdmin(page, M0605_ALL);
+  const h = new HistoryPage(page);
+  const id = 削除済みの控え.get("査定番号") ?? "";
+  let rows: 履歴の行[] = [];
+  await step(1, async () => { note(削除の注記); await h.open(); await h.査定IDを入れる(id); await h.検索する(); rows = await h.行を読む(); });
+  await expected(async () => {
+    for (const [v, m] of 削除の確かめ()) expect.soft(v, m).toBe(true);
+    const r = rows.filter((x) => x.査定番号 === id);
+    expect.soft(r.length, `査定番号 ${id} の履歴が検索結果に表示される（1件）`).toBe(1);
+    expect.soft(r[0]?.商品コード ?? "", "履歴の商品コード（削除済みの商品）").toBe(削除済みの商品コード);
+    expect.soft(r[0]?.作業者 ?? "", "履歴の作業者（削除済みの作業者）").toBe(削除済み作業者);
+  });
+});
+
+caseTest("IT-M06-05-039", async ({ page, step, expected }) => {
+  await loginAdmin(page, M0605_ALL);
+  const h = new HistoryPage(page);
+  const id = 削除済みの控え.get("査定番号") ?? "";
+  let records: Record<string, string>[] | null = null;
+  await step(1, async () => { note(削除の注記); await h.open(); await h.査定IDを入れる(id); await h.検索する(); });
+  await step(2, async () => { records = await h.CSVを取る("検索結果全件取得"); });
+  await step(3, async () => {
+    expect(records, "ダウンロードされたCSV").not.toBeNull();
+    const 見出し = Object.keys(records![0] ?? {});
+    await ダウンロードしたCSVの内容を撮る(page, [見出し, ...records!.map((r) => 見出し.map((k) => r[k] ?? ""))], scene.stepLabel(3, "ダウンロードしたCSVの内容"));
+  });
+  await expected(async () => {
+    for (const [v, m] of 削除の確かめ()) expect.soft(v, m).toBe(true);
+    const r = (records ?? []).filter((x) => x["査定番号"] === id);
+    expect.soft(r.length, `CSVの査定番号 ${id} の行（1件）`).toBe(1);
+    expect.soft(r[0]?.["商品コード"] ?? "", "CSVの行の商品コード（削除済みの商品）").toBe(削除済みの商品コード);
+  });
+});
 
 const 数 = (t: string): number => Number(t.replace(/[^\d.-]/g, ""));
 const 査定番号 = (rows: 履歴の行[]): string[] => rows.map((r) => r.査定番号).sort();
@@ -598,4 +641,11 @@ caseTest("IT-M06-05-052", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft((records ?? []).map((r) => r["査定番号"]).sort(), "CSVのデータ行の査定番号（チェックの有無に関わらず3件）").toEqual(並べる(a, b, c));
   });
+});
+
+// ページングのシード（店頭買取の申込11件）が開発環境で7分前後かかり、ほかの準備と合わせて10分の制限で止まっていた（2026-11-30 の 026・028・033）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M06-05-026", "IT-M06-05-028", "IT-M06-05-033"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

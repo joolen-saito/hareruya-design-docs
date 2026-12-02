@@ -1,7 +1,8 @@
 /**
  * M08-14 仮会員メール再送。正本: cases/M08-14_test_cases.tsv
- * 実装しないケース: 003（宛先のTo）・004（Bcc）・005（差出人・返信先・返送先）= メールの受信画面が開発環境に無く、宛先・ヘッダを確かめられない。
- *   024 = 件名を「【編集後】…」に書き換えた共有のメールテンプレートが要る（共有の設定を書き換えない）。
+ * 003（宛先のTo）・004（Bcc）・005（差出人・返信先・返送先）は、開発環境のメールの受け口（E2E_MAIL_URL）で再送メールを読んで確かめる（2026-12-01）。
+ *   送信元・返信受付・送信エラー受付のアドレスと店名は、店舗基本情報（共有の設定。書き換えない）のいまの値に読み替える。
+ * 実装しないケース: 024 = 件名を「【編集後】…」に書き換えた共有のメールテンプレートが要る（共有の設定を書き換えない）。
  * 実装したケースのうち、メールの受信を確かめる手順（012・014・016・017・021・023）は、メール受信確認画面が無いので、会員の送信履歴（メールを送ると記録される）で確かめた。
  * 件名は店舗基本情報・メールテンプレート（共有の設定。書き換えない）の、いまの値と照らし合わせる（記録の件名は「[店名] テンプレートの件名」）。
  * 手順の「開発者ツールで…を変更する」は、再送リンクの属性（送信先の会員ID・なりすまし対策の値）をブラウザ上で書き換えて表した。
@@ -17,6 +18,10 @@ import { M08CustomerListPage } from "../../pages/admin/m08_customer_list";
 import { M08MailHistoryPage } from "../../pages/admin/m08_customer_mail";
 import { M0814ResendPage } from "../../pages/admin/m08_14_resend";
 import { M0814_ADMIN, M0814_RH_ADMIN, メール022, 検索語020 } from "../../seeds/m08-14";
+import { mailOf } from "../../seeds/m08-common";
+import { 店舗のメール設定 } from "../../db/m08_14";
+import { mailEnvelope } from "../../lib/mail";
+import { mailIds, メールの見出しを読む, 受信メールの一覧を出す, 宛先に届いたメール, 届いたメール, 届くのを待つ } from "../../pages/mail_inbox";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const isListPath = (p: string) => /^\/admin\/customer(\/page\/\d+)?\/?$/.test(p);
@@ -384,4 +389,104 @@ caseTest("IT-M08-14-023", async ({ page, notes, step, expected }) => {
     expect.soft(h?.本文, `本文に会員ID ${id} の本登録用URL`).toContain(本登録用シークレット(id));
     expect.soft([前, 後.length], "会員の送信履歴が0件から1件になる").toEqual([0, 1]);
   });
+});
+
+// ---- 宛先・ヘッダ（003〜005）。開発環境のメールの受け口で、再送の直前に控えた番号より後に届いたメールだけを見る ----
+const 受け口の注記 = "メール受信確認画面の代わりに、開発環境のメールの受け口（共有）から再送メールを読み、読んだ値を表にした別のタブで示した。受信記録を0件にする代わりに、再送の直前に受け口の番号を控え、それより後に届いたメールだけを見た";
+type 受け取り = { 届いた: 届いたメール[]; 最新?: 届いたメール; タブ?: import("@playwright/test").Page };
+/** 宛先に届いた再送メールを待ち、受信メールの一覧の表を別のタブに出す（タブは呼んだ側が閉じる） */
+async function 再送メールを受け取る(page: import("@playwright/test").Page, 宛先: string, 控え: Set<number>): Promise<受け取り> {
+  await 届くのを待つ(宛先, 控え, 120_000).catch(() => undefined);
+  const 届いた = await 宛先に届いたメール(宛先, 控え);
+  const 表 = await 受信メールの一覧を出す(page.context(), 宛先, 控え);
+  return { 届いた, 最新: 届いた[届いた.length - 1], タブ: 表.タブ };
+}
+
+caseTest("IT-M08-14-003", async ({ page, notes, step, expected }) => {
+  const a = notes.get("〔会員ID-M0814-003A〕"), b = notes.get("〔会員ID-M0814-003B〕");
+  const 対象 = mailOf("provisional-m0814-003").toLowerCase(), 宛先外 = mailOf("other-m0814-003").toLowerCase();
+  await loginAdmin(page, M0814_ADMIN);
+  const list = new M08CustomerListPage(page);
+  const r = new M0814ResendPage(page);
+  let 控え = new Set<number>();
+  let 受: 受け取り = { 届いた: [] };
+  let 宛先外に届いた: 届いたメール[] = [];
+  let 封筒 = { recipients: [] as string[], to: [] as string[], cc: [] as string[], bcc: [] as string[] };
+  try {
+    await step(1, async () => { note(`会員IDで検索した（宛先外の会員は会員ID ${b}）`); await list.open(); await list.searchMulti(a); });
+    await step(2, async () => { 控え = await mailIds(); await r.サブメニューを開く(a); await r.再送リンクを押す(a); });
+    await step(3, async () => { note("確認の「OK」は、画面内の確認モーダルの「送信」を押した"); await r.送信して応答を読む(a); });
+    await step(4, async () => {
+      note(受け口の注記);
+      受 = await 再送メールを受け取る(page, 対象, 控え);
+      if (受.最新) 封筒 = await mailEnvelope(受.最新.番号);
+      宛先外に届いた = await 宛先に届いたメール(宛先外, 控え);
+    });
+    await expected(async () => {
+      expect.soft(受.届いた.length, `${対象} に届いた再送メールの通数`).toBe(1);
+      expect.soft(封筒.to, `再送メールの To が ${対象} だけ`).toEqual([対象]);
+      expect.soft(封筒.recipients.includes(宛先外), `宛先外の会員 ${宛先外} が再送メールの宛先に含まれない`).toBe(false);
+      expect.soft(宛先外に届いた.length, `宛先外の会員 ${宛先外} に届いたメールの通数`).toBe(0);
+    });
+  } finally { await 受.タブ?.close().catch(() => undefined); }
+});
+
+caseTest("IT-M08-14-004", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔会員ID-M0814-004〕");
+  const 対象 = mailOf("provisional-m0814-004").toLowerCase();
+  const 設定 = 店舗のメール設定();
+  await loginAdmin(page, M0814_ADMIN);
+  const list = new M08CustomerListPage(page);
+  const r = new M0814ResendPage(page);
+  let 控え = new Set<number>();
+  let 受: 受け取り = { 届いた: [] };
+  let 封筒 = { recipients: [] as string[], to: [] as string[], cc: [] as string[], bcc: [] as string[] };
+  try {
+    await step(1, async () => { note(`店舗基本情報（共有の設定）は書き換えず、いまの送信元メールアドレス（${設定.送信元}）を正本の sender-m0814@example.test に読み替えた`); await list.open(); await list.searchMulti(id); });
+    await step(2, async () => { 控え = await mailIds(); await r.サブメニューを開く(id); await r.再送リンクを押す(id); });
+    await step(3, async () => { note("確認の「OK」は、画面内の確認モーダルの「送信」を押した"); await r.送信して応答を読む(id); });
+    await step(4, async () => {
+      note(受け口の注記 + "。宛先情報（To・実際の配送先）はメールの原文の見出しと受け口の配送先で読んだ");
+      受 = await 再送メールを受け取る(page, 対象, 控え);
+      if (受.最新) 封筒 = await mailEnvelope(受.最新.番号);
+    });
+    await expected(async () => {
+      expect.soft(設定.送信元.length, "店舗基本情報の送信元メールアドレスを読めた").toBeGreaterThan(0);
+      expect.soft(受.届いた.length, `${対象} に届いた再送メールの通数`).toBe(1);
+      expect.soft(封筒.bcc, `送信元メールアドレス ${設定.送信元} が Bcc の配送先（実際の配送先に含まれ、To・Cc に無い）`).toContain(設定.送信元);
+      expect.soft(封筒.to.includes(設定.送信元), `受信者に表示される To に送信元メールアドレス ${設定.送信元} が無い`).toBe(false);
+    });
+  } finally { await 受.タブ?.close().catch(() => undefined); }
+});
+
+caseTest("IT-M08-14-005", async ({ page, notes, step, expected }) => {
+  const id = notes.get("〔会員ID-M0814-005〕");
+  const 対象 = mailOf("provisional-m0814-005").toLowerCase();
+  const 設定 = 店舗のメール設定();
+  await loginAdmin(page, M0814_ADMIN);
+  const list = new M08CustomerListPage(page);
+  const r = new M0814ResendPage(page);
+  let 控え = new Set<number>();
+  let 受: 受け取り = { 届いた: [] };
+  let 見出し = { 送信元の表示名: "", 送信元のアドレス: "", 返信先: "", 戻り先: "", 封筒の送信元: "" };
+  try {
+    await step(1, async () => {
+      note(`店舗基本情報（共有の設定）は書き換えず、いまの店名（${設定.店名}）・返信受付（${設定.返信受付}）・送信エラー受付（${設定.送信エラー受付}）を正本の値に読み替えた`);
+      await list.open(); await list.searchMulti(id);
+    });
+    await step(2, async () => { 控え = await mailIds(); await r.サブメニューを開く(id); await r.再送リンクを押す(id); });
+    await step(3, async () => { note("確認の「OK」は、画面内の確認モーダルの「送信」を押した"); await r.送信して応答を読む(id); });
+    await step(4, async () => {
+      note(受け口の注記 + "。ヘッダ（From・Reply-To・Return-Path）はメールの原文の見出しで読み、返送先は受け口が記録した封筒の送信元（Return-Path の行き先）も併せて見た");
+      受 = await 再送メールを受け取る(page, 対象, 控え);
+      if (受.最新) 見出し = await メールの見出しを読む(受.最新.番号);
+    });
+    await expected(async () => {
+      expect.soft(受.届いた.length, `${対象} に届いた再送メールの通数`).toBe(1);
+      expect.soft(見出し.送信元の表示名, "差出人の表示名（店名）").toBe(設定.店名);
+      expect.soft(見出し.送信元のアドレス, "差出人のメールアドレス（返信受付メールアドレス）").toBe(設定.返信受付);
+      expect.soft(見出し.返信先, "返信先（Reply-To）").toBe(設定.返信受付);
+      expect.soft(見出し.封筒の送信元 || 見出し.戻り先, "返送先（封筒の送信元。無ければ Return-Path）").toBe(設定.送信エラー受付);
+    });
+  } finally { await 受.タブ?.close().catch(() => undefined); }
 });

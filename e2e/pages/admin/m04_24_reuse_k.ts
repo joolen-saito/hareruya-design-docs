@@ -52,6 +52,11 @@ async function 店舗一覧(page: Page): Promise<{ id: string; 店名: string }[
 export async function 使い回す店舗を確かめる(page: Page, v: M0424StoreInput, onIssue: (message: string) => void): Promise<string> {
   const id = v.店舗ID ?? "";
   const hit = (await 店舗一覧(page)).filter((s) => s.id === id);
+  if (hit.length === 0 && id === "1") {
+    // 本店（店舗ID 1）は店舗一覧に出ない（店舗一覧は本店を出さない）。店名は、店舗の情報の参照から読む
+    onIssue(読み替えの文(v.正本の店名 ?? "（正本の店名なし）", { id, 店名: 店舗の実際を読む(id).店名 }, "本店は店舗一覧に出ないので、店舗の情報から店名を読んだ"));
+    return id;
+  }
   if (hit.length !== 1) throw new Error(`使い回す店舗（店舗ID ${id}）が店舗一覧に無い`);
   onIssue(読み替えの文(v.正本の店名 ?? "（正本の店名なし）", { id, 店名: hit[0].店名 }));
   return id;

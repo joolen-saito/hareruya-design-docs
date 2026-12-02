@@ -6,9 +6,8 @@
  * 商品コード→実行ごとの商品、所属→所属のマスタの既存の名称、在庫の入庫→在庫編集と在庫編集承認一覧。
  * 在庫振替のケースは、承認者を試験店舗B 所属で作るので、正本の「店舗A」の役を 試験店舗B が務める（seeds/m04-22.ts の先頭）。
  *
- * 実装しないケース（実施不可の候補）:
- * - 024: 処理の途中で「DBセッションBのトランザクションを取り消す」（別のDB接続を開いたまま、取込の途中で取り消す）。
- *   E2E はDBへ参照以外の接続を保持して取り消す手段を持たない（lib/db_write.ts は1回で終わる書き込みだけ）。
+ * 024（2026-12-01 に実装）: 「DBセッションB」は、印つきの商品の在庫の行を別のDB接続で更新ロックしたまま持つ（lib/db_lock.ts・db/m04_22_lock.ts）。
+ *   ロックはケースの初め（手順1の前）に取り、手順3で取り消す（rollback）。
  * 043 は、ユニサーチへのフィード反映（商品管理「ユニサーチフィード作成」。依頼者の決定 2026-11-11 夜）で行う。店舗「QE0422-001支店」は共有の試験店舗Aで読み替える。
  *
  * 画面の作り・アプリの動きから決めたこと（手順の注記に残す）:
@@ -21,6 +20,7 @@ import { expect, CaseBody, caseTest } from "../../lib/case";
 import { Account, loginAdmin } from "../../lib/session";
 import { ステータス変更履歴, 在庫, 在庫変動履歴, 在庫移動振替, 商品の在庫移動振替, 明細 } from "../../db/m04_09_move";
 import { 明細の商品コードの形, 移動明細の商品一覧 } from "../../db/m04_22_move_transfer_csv";
+import { 在庫の行をロックしたまま持つ } from "../../db/m04_22_lock";
 import { searchStockList, stockRow, stockRowValues } from "../../pages/admin/m04_13_setup";
 import { numberOf, StockHistoryPage } from "../../pages/admin/m04_17_stock_history";
 import {
@@ -315,6 +315,60 @@ caseTest("IT-M04-22-023", moveCase("023", {
   screen: async ({ page }) => errorObs(page, "「登録」のあと（登録が受け付けられなかった知らせ）"),
   db: ({ d }) => [{ 何: `商品コード ${d.code(MOVE_CODE("023"))} を対象とする在庫移動の件数（店舗の編集権限が無いので追加されない）`, 実際: movesOf(d.code(MOVE_CODE("023"))).length, 期待: 0 }],
 }));
+
+// 024: DBセッションBが MOVE-002-024 の在庫の行を更新ロックしている間に、2行のCSVを登録し、処理が終わったらセッションBを取り消す
+caseTest("IT-M04-22-024", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0422_EDIT);
+  const d = m0422Case("024");
+  const modal = new CsvRegisterModal(page, MOVE);
+  const [c1, c2] = [d.code("MOVE-001-024"), d.code("MOVE-002-024")];
+  note(`店舗A・店舗B は ${d.A.店名}・${d.B.店名} に読み替えた。商品コードは ${c1}・${c2}（実行の印つき）`);
+  const 在庫ID = notes.get("〔在庫ID-M0422-024C〕");
+  const ロック = await 在庫の行をロックしたまま持つ("IT-M04-22-024: DBセッションBで MOVE-002-024 の在庫を更新ロック", 在庫ID);
+  note(`事前準備④: 別のDB接続（DBセッションB）で、在庫ID ${在庫ID}（${c2}・${d.A.店名}・EC-CUBE）の在庫の行を select … for update でロックし、トランザクションを未確定にした（手順1の前）`);
+  let 登録: Promise<string> | null = null;
+  let 前: Obs[] = [], 後1: ReturnType<typeof 在庫> = null, 後2: ReturnType<typeof 在庫> = null;
+  try {
+    await step(1, async () => {
+      前 = [
+        { 何: `手順1の前の ${c1} の ${d.A.店名}・EC-CUBE 在庫数`, 実際: 在庫(c1, d.A.店名, "EC-CUBE")?.在庫 ?? null, 期待: 100 },
+        { 何: `手順1の前の ${c2} の ${d.A.店名}・EC-CUBE 在庫数`, 実際: 在庫(c2, d.A.店名, "EC-CUBE")?.在庫 ?? null, 期待: 100 },
+      ];
+      await modal.open();
+      await modal.chooseMoveFrom(d.A.店名, "EC-CUBE");
+      await modal.chooseMoveTo(d.B.店名, "EC-CUBE");
+    });
+    await step(2, async () => {
+      await modal.chooseFile(d.csvPath);
+      note("モーダルの送信のボタンの表示名は「登録」。正本の「登録」ボタンとして押した");
+      登録 = modal.pressRegister().then(() => "画面が切り替わった", (e) => `画面が切り替わらなかった（${String(e).slice(0, 200)}）`);
+      // 処理の終わりを待つ（ロックで待たされていれば、60秒で次の手順へ進む）
+      const r = await Promise.race([登録, new Promise<string>((res) => setTimeout(() => res(""), 60_000))]);
+      note(r ? `「登録」の処理が終わった（${r}）。画面: ${new URL(page.url()).pathname}／メッセージ: ${(await pageMessages(page)).join(" / ") || "（なし）"}`
+        : "「登録」を押してから60秒たっても処理が終わらない（DBセッションBのロックを待っている）。手順3へ進んだ");
+    });
+    await step(3, async () => {
+      await ロック.release();
+      note("DBセッションBのトランザクションを取り消した（rollback）");
+      if (登録) {
+        const r = await 登録;
+        note(`取り消したあとの「登録」の結果: ${r}。画面: ${new URL(page.url()).pathname}／メッセージ: ${(await pageMessages(page)).join(" / ") || "（なし）"}`);
+      }
+    });
+    await step(4, async () => {
+      後1 = 在庫(c1, d.A.店名, "EC-CUBE");
+      後2 = 在庫(c2, d.A.店名, "EC-CUBE");
+      note(`在庫移動（${c1}・${c2} を対象とするもの）の件数: ${movesOf(c1).length}・${movesOf(c2).length}`);
+    });
+  } finally {
+    await ロック.release();
+  }
+  await expected(async () => {
+    for (const x of 前) expect.soft(x.実際, x.何).toEqual(x.期待);
+    expect.soft(後1?.在庫 ?? null, `${c1}（MOVE-001-024）の ${d.A.店名}・EC-CUBE 在庫数（ロールバックされ100のまま）`).toBe(100);
+    expect.soft(後2?.在庫 ?? null, `${c2}（MOVE-002-024）の ${d.A.店名}・EC-CUBE 在庫数（ロールバックされ100のまま）`).toBe(100);
+  });
+});
 
 // ================================================================ 026〜028（在庫振替の承認通知先の選択肢）
 

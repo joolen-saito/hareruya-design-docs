@@ -35,7 +35,7 @@ h_=$((10#$(date +%H))); if [ $h_ -ge 21 ] || [ $h_ -lt 7 ]; then MAXS=7; fi
 fid=$1; spec=$2; shift 2
 # 2026-11-18 依頼者「短くしよう」: 1件の制限時間は既定10分。外部の索引・店舗の登録を待つ遅い機能だけ30分（PW_TIMEOUT_MS で上書き可）
 if [ -z "${PW_TIMEOUT_MS:-}" ]; then
-  case "$fid" in F03-01|F03-02|F03-03|F05-02|F05-03|F05-04|F10-03|M10-15) TIMEOUT=1800000 ;; *) TIMEOUT=600000 ;; esac
+  case "$fid" in F01-01|F02-01|F02-02|F05-01|F03-01|F03-02|F03-03|F05-02|F05-03|F05-04|F10-03|M10-15|M07-10|M05-19|A17-05|F02-04|M14-06) TIMEOUT=1800000 ;; *) TIMEOUT=600000 ;; esac
 fi
 # 「早く諦める」の回（lib/seed_give_up.ts）: この呼び出しのまとまり全部で1回。同じ回で一度作れなかったシードは作り直さない
 export E2E_SEED_RUN_ID=${E2E_SEED_RUN_ID:-$fid-$(date +%Y%m%dT%H%M%S)-$$}

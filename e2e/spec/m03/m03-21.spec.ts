@@ -9,7 +9,7 @@ import {
   pathOf, PendingDelete, ShelfCsvUploadPage, shelfCsvUploadPath, shelfDeletePath, shelfEditPath, shelfEditUrl, ShelfInput,
   ShelfNumberPage, shelfNewPath, SubmitResult, topMessages,
 } from "../../pages/admin/m03_21_shelf_number";
-import { M0321_ADMIN, m0321CsvPath } from "../../seeds/m03-21";
+import { M0321_ADMIN, M0321_新規の名称, m0321CsvPath } from "../../seeds/m03-21";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -209,30 +209,39 @@ caseTest("IT-M03-21-006", async ({ page, notes, step, expected }) => {
 
 // ---- 登録・更新 ----
 
+/** 007・008 の「Z-901」を、シードが選んだ名称に読み替えたことを注記に残す */
+function 新規の名称(seedId: "S-M03-21-NEW-007" | "S-M03-21-NEW-008"): string {
+  const 名 = M0321_新規の名称(seedId);
+  if (名 !== "Z-901") note(`名称「Z-901」は、シードが一覧（全件）に無いことを確かめて選んだ「${名}」に読み替えた（棚番号の名称は一意で、前の実行の「Z-901」などを共有の開発環境では消さない。名称の形式「英大文字-3桁」のため実行の印は付けられない）`);
+  return 名;
+}
+
 caseTest("IT-M03-21-007", async ({ page, step, expected }) => {
   const shelf = await signIn(page, false);
+  const 名 = 新規の名称("S-M03-21-NEW-007");
   let saved: 保存された棚番号[] = [];
   await step(1, async () => { await shelf.openNew(); });
-  await step(2, async () => { await shelf.fill({ 名称: "Z-901", 並び順: "30" }); });
+  await step(2, async () => { await shelf.fill({ 名称: 名, 並び順: "30" }); });
   await step(3, async () => { noteSubmit(await shelf.pressRegister()); });
-  await step(4, async () => { saved = 名称の棚番号("Z-901"); });
+  await step(4, async () => { saved = 名称の棚番号(名); });
   await expected(async () => {
-    expect(nameAndSort(saved), "名称「Z-901」の棚番号").toEqual([{ 名称: "Z-901", 並び順: "30" }]);
+    expect(nameAndSort(saved), `名称「${名}」の棚番号`).toEqual([{ 名称: 名, 並び順: "30" }]);
   });
 });
 
 caseTest("IT-M03-21-008", async ({ page, step, expected }) => {
   const shelf = await signIn(page, false);
+  const 名 = 新規の名称("S-M03-21-NEW-008");
   await step(1, async () => { await shelf.openNew(); });
-  await step(2, async () => { await shelf.fill({ 名称: "Z-901", 並び順: "30" }); });
+  await step(2, async () => { await shelf.fill({ 名称: 名, 並び順: "30" }); });
   await step(3, async () => { noteSubmit(await shelf.pressRegister()); await noteMessages(page, "登録ボタンを押したあと"); });
   await expected(async () => {
     const m = path(page).match(/\/product\/shelf_number\/(\d+)$/);
     expect(m, `移った画面（棚番号の編集画面。いまは ${path(page)}）`).not.toBeNull();
     const id = m![1];
     await expect.soft(shelf.入力欄の見出し, "入力欄の見出し（編集）").toHaveText(EDIT_HEADING);
-    expect.soft(await shelf.inputValues(), "入力欄に読み込まれた値").toEqual({ 名称: "Z-901", 並び順: "30" });
-    await expect.soft(shelf.rowById(id).locator("td:nth-child(2)"), `一覧のID ${id} の行の名称（編集対象）`).toHaveText(/^\s*Z-901\s*$/);
+    expect.soft(await shelf.inputValues(), "入力欄に読み込まれた値").toEqual({ 名称: 名, 並び順: "30" });
+    await expect.soft(shelf.rowById(id).locator("td:nth-child(2)"), `一覧のID ${id} の行の名称（編集対象）`).toHaveText(new RegExp(`^\\s*${名}\\s*$`));
   });
 });
 

@@ -14,6 +14,13 @@ import { HistoryPage } from "../../pages/admin/m07_10_history";
 import { M0712_ADMIN, 会員の呼び名, 品コード } from "../../seeds/m07-12";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+// 011 は買取3件・商品3件のシードを画面で作るので、複数人が使う環境では10分の制限を超える（2026-11-27〜28 に4回とも605秒で時間切れ）。
+// シードの前に制限を30分にする（beforeEach はケースの事前準備より先に動く。2026-11-29）
+const 長くかかるケース = ["IT-M07-12-011"];
+test.beforeEach(async ({}, testInfo) => {
+  if (長くかかるケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});
 type CSVの行 = Record<string, string>;
 
 /** 「選択した商品履歴取得」でダウンロードして読み、読んだCSV（ファイル名・見出し・全データ行）を画面の枠に出す（選択肢は先に閉じる） */

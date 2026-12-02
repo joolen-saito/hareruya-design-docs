@@ -55,3 +55,32 @@ export async function 検索の商品を用意する(browser: Browser, カード
   セット = カードセット;
   return 束.用意する(browser);
 }
+
+// ---- 060: カードセットの表示用HTML。商品が検索サービスの索引にカードセット付きで載っている前提 ----
+type 連携の結果 = { 商品ID: string };
+let 連携セットの番号: string | null = null;
+const 連携の束 = new 索引の束<連携の結果>("F02-01（060 カードセットの表示用HTML）", async (browser: Browser) => {
+  const 注記: string[] = [];
+  const issue = (m: string) => 注記.push(m);
+  const line = { 記号: "L", 商品コード: rc("LINK-001-060"), 商品名: rc("連携商品001"), カードセットID: 連携セットの番号!, 基準価格: "1000", 販売価格: "1000", 買取価格: "100" };
+  const made = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return 索引の商品を作る(page, [line], "F02-01 の連携商品（060）", `f0201-link-${RUN_MARK}.csv`, issue, { カードのカテゴリ: "サプライ・グッズ" });
+  });
+  await 本店の在庫を入れる(browser, "F02-01 の連携商品（060）", [line.商品コード], 10, issue);
+  for (const m of 注記) reportSeedIssue("S-F02-01-L-PRODUCT-060", m);
+  reportSeedIssue("S-F02-01-L-PRODUCT-060", `${束の注記("F02-01（060）")}。商品コードは「LINK-001-060」に実行の印を付けた`);
+  return { 商品ID: made[0].商品ID };
+}, async (ctx, r) => {
+  const list = new FrontProductList(await ctx.newPage());
+  await list.open("/ja", `/products/search?cardset=${連携セットの番号}`);
+  await list.結果を待つ().catch(() => undefined);
+  const ids = (await list.カードを読む()).map((c) => c.商品ID);
+  return { ok: ids.includes(r.商品ID), 様子: `連携試験セット001 → ${ids.join(",") || "なし"}` };
+});
+
+/** 060 のケースの前に呼ぶ（カードセットの番号はシード L-CARDSET-060 が作ったもの）。最初の1回だけ作って送って待つ */
+export async function 連携の商品を用意する(browser: Browser, カードセット: string): Promise<連携の結果> {
+  連携セットの番号 = カードセット;
+  return 連携の束.用意する(browser);
+}

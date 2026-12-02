@@ -348,32 +348,12 @@ defineSeed("S-M14-01-CBLIST-102", { needs: ["S-M14-01-MASTER"] }, async ({ brows
   await カードの組を作る(browser, seed.シードID, notes, T, [
     { 日: `カード名リスト試験${T}-X`, 英: `${T}/${T}-X`, リーガリティ: [現代] },
     { 日: `カード名リスト試験${T}-Y`, 英: `${T}-Y`, リーガリティ: [標準] },
-  ], 呼び名("M1401-102", 2));
+  ], ["〔カードID-M1401-102X〕", "〔カードID-M1401-102Y〕"]); // シード表の控えの名前は X・Y（A・B ではない）
   reportSeedIssue(seed.シードID, "シード作成時の問題: カード名リストのファイルを開始時に消す操作は、共有のデータのため行わない。カード名（英）は実行の印つきにした（スラッシュを含む名前も、印を付けた形で登録した）。");
 });
 
-// ---- 038（2026-11-16 足した）: 表示件数50件の保持を見るだけなので、12001件でなく60件（50件より多い）を作る ----
-/** PAGING のカードの件数（シード表は12001件。実装したケース 038 は50件表示の保持だけを見るので、50件より多い60件で足りる） */
-export const PAGINGの件数 = 60;
-defineSeed("S-M14-01-PAGING", { needs: ["S-M14-01-MASTER"] }, async ({ browser, seed }) => {
-  const T = "M1401PAGE";
-  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    page.setDefaultTimeout(120_000);
-    const 既存 = await readExistingCardValues(page);
-    const headers = await downloadCardCsvTemplate(page);
-    const rows = Array.from({ length: PAGINGの件数 }, (_, i) => {
-      const k = String(i + 1).padStart(3, "0");
-      return { name_jp: `${rc(T)}-${k}`, name_en: `${rc(T)}-${k}`, rarity: 既存.rarity, layout: 既存.layout, image_en: 既存.imageEn, image_jp: "", card_detail_id: "" };
-    });
-    await uploadCardCsv(page, buildCardCsv(headers, rows), `${seed.シードID.toLowerCase()}-${Date.now()}.csv`, `${seed.シードID}: カードCSVアップロード`, (w) => reportSeedIssue(seed.シードID, `カードCSVの警告「${w}」`));
-    const l = new CardSearchPage(page);
-    await l.open();
-    await l.キーワードで検索する(rc(T));
-    const n = await l.検索結果件数();
-    if (n !== PAGINGの件数) throw new Error(`${seed.シードID}: 「${rc(T)}」で検索した件数が ${n}（${PAGINGの件数} 件のはず）`);
-    reportSeedIssue(seed.シードID, `シード作成時の問題: 12001件（ID 150001〜162001）は作らず、カード名に「${rc(T)}」（実行の印つき）を含むカード ${PAGINGの件数} 件をカードCSVアップロードで作った（実装したケース 038 は50件表示の保持だけを見るため。共有の環境に大量のカードを残さない）。レアリティ・レイアウト・画像URL(英語)は既存のカードにある値`);
-  });
-});
+// 038 と 036 は S-M14-01-PAGING（12001件）を共有する。定義は seeds/m14-01-paging.ts
+export const PAGINGの件数 = 12001;
 
 // ---- 064・101・103（2026-11-16 足した）: 作成前のファイルに「…-OLD」が入っている状態 ----
 // 共有のファイルを直接書かない。カード名(英)「…-OLD」（実行の印つき）のカードをスタンダード・モダンに所属させて登録し、カード名リスト作成を1度実行して、

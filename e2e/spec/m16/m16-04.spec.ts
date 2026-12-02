@@ -273,8 +273,12 @@ caseTest("IT-M16-04-020", async ({ page, step, expected }) => {
   const 九種 = ["カラー", "イラストレーター", "マナシンボル", "デッキタグ", "キャンペーンタグ", "状態", "色順", "特殊サジェスト", "特殊制限"];
   await step(1, async () => { await m.open(); });
   const 結果: Record<string, { 行の数: number; 入力できない: boolean[][] }> = {};
+  let 選択肢: string[] = [];
   await step(2, async () => {
+    選択肢 = await m.選択肢の表示名();
     for (const k of 九種) {
+      // 選択肢に無い種別は選べない（選ぼうとすると時間切れで止まる。2026-11-28）。選べなかったことを期待結果で確かめる
+      if (!選択肢.includes(k)) { note(`種別「${k}」は、MTGマスターデータの種別の選択肢に無かった（ある選択肢: ${選択肢.join("・")}）`); continue; }
       await m.種別を選んで表示する(k);
       const 行 = m.登録済みの行;
       const n = await 行.count();
@@ -289,6 +293,7 @@ caseTest("IT-M16-04-020", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(確認した種別, "確かめた種別の数").toBe(九種.length);
     for (const k of 九種) {
+      expect.soft(選択肢.includes(k), `${k}: MTGマスターデータの種別の選択肢にある`).toBe(true);
       expect.soft(結果[k]?.行の数, `${k}: 確かめる既存の行がある`).toBeGreaterThan(0);
       (結果[k]?.入力できない ?? []).forEach((cols, i) => expect.soft(cols.every((ro) => !ro), `${k}: ${i + 1}行目の主キー以外の列にすべて入力できる`).toBe(true));
     }

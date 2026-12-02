@@ -1,8 +1,6 @@
 /**
  * F02-03 支店のグローバルナビ（PC版）。正本: cases/F02-03_test_cases.tsv
- * 実装していないケース（理由）:
- * - 020・021: 共有の送料無料条件（モール共通の設定）を10000円へ書き換えて戻す作りで、共有の設定は書き換えない。
- * - 050: 共有のカードセットの表示用HTMLの登録と、シード表の「連携試験支店」が要る（共有のマスタへ足す・書き換える）。
+ * 050（2026-12-02 追加）: 印つきのカードセットと商品を作って索引に載せ、表示用HTMLは印つきのカードセットに DB で書く。「連携試験支店」は支店A。
  * カードセット（003〜006）・カテゴリ（034〜038）は、共有のマスタへ足さず、環境にある既存のカードセット・カテゴリ・商品で代える（各ケースの注記）。
  */
 import { Browser, Page, test } from "@playwright/test";
@@ -23,7 +21,7 @@ import { registerRestore } from "../../lib/shared_restore";
 import { FIXTURES, カートのブラウザたち, 会員055パスワード, 会員055メール, 会員パスワード, 会員メール, 支店A, 支店B, 支店B039, 支店B056, 空白なし, 画像の支店を用意する, 登録のそろった支店 } from "../../seeds/f02-03";
 import type { 試験支店 } from "../../lib/store_pick";
 import { 地図URLのある店舗を探す } from "../../lib/store_pick";
-import { 検索の試験データを読む } from "../../seeds/f02-03";
+import { 検索の試験データを読む, 連携の試験データを読む, 連携の値050 } from "../../seeds/f02-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 画像の注記 = () => note("ご当地晴れる屋くんの画像は、正本がファイル名（branch-a.png・branch-b.png）だけを定めるため、色の違う小さな画像を試験用に作って使った（正本の外の補い）");
@@ -407,6 +405,39 @@ caseTest("IT-F02-03-006", async ({ page, step, expected }) => {
   });
 });
 
+// ---- 連携（050。2026-12-02 追加）: カードセットの表示用HTMLが商品一覧より上に出る ----
+// 支店「連携試験支店」は支店A。カードセット・商品は S-F02-03-L-CARDSET-050・L-PRODUCT-050 のシードが印つきで作り、検索サービスの索引への反映を待ったもの。
+caseTest("IT-F02-03-050", async ({ page, step, expected }) => {
+  const n = new BranchNavPage(page);
+  const list = new FrontProductList(page);
+  const d = 連携の試験データを読む();
+  const v = 連携の値050();
+  note(`支店「連携試験支店」は支店A（${支店A.店名}）。カードセット「連携試験セット001」は実行の印つきの「${v.カードセット名}」（カードセットID ${d.カードセットID}）、` +
+    `商品「連携商品001」は「${v.商品名}」（商品ID ${d.商品.商品ID}）として作った`);
+  let 位置: { html: number | null; 一覧: number | null; 見える: boolean } = { html: null, 一覧: null, 見える: false };
+  await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
+  await step(2, async () => {
+    if (!(await n.カードセットの選択肢()).some((c) => c.値 === d.カードセットID)) throw new Error(`カードセット選択メニューに「${v.カードセット名}」（${d.カードセットID}）が出ていない`);
+    await n.カードセットを選ぶ(d.カードセットID);
+  });
+  await step(3, async () => { await n.商品検索に入れる(v.商品名); });
+  await step(4, async () => {
+    await n.押して遷移する(n.検索ボタン());
+    await list.結果を待つ();
+    note(`商品一覧に出た商品: ${(await list.カードを読む()).map((c) => `${c.商品名}（${c.商品ID}）`).join("、") || "なし"}`);
+  });
+  await step(5, async () => {
+    const html = page.getByText(v.表示用HTML, { exact: false }).first();
+    位置 = { html: await list.上端の位置(html), 一覧: await list.上端の位置(list.結果領域), 見える: (await html.count()) > 0 && await html.isVisible() };
+    note(`表示用HTML「${v.表示用HTML}」の上端 ${位置.html ?? "（画面に無い）"}・商品一覧の上端 ${位置.一覧 ?? "（無い）"}（ページの上端からの位置）`);
+  });
+  await expected(async () => {
+    expect.soft(new URL(page.url()).searchParams.get("cardset"), `絞り込みのカードセット（${v.カードセット名}）`).toBe(d.カードセットID);
+    expect.soft(位置.見える, `カードセットの表示用HTML「${v.表示用HTML}」が表示されている`).toBe(true);
+    expect.soft(位置.html !== null && 位置.一覧 !== null && 位置.html < 位置.一覧, "表示用HTMLが商品一覧より上にある").toBe(true);
+  });
+});
+
 // ---- カート（016〜019・022〜031・051・053・054・058） ----
 
 caseTest("IT-F02-03-016", async ({ page, step, expected }) => {
@@ -456,6 +487,38 @@ caseTest("IT-F02-03-019", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(バッジ, "カートの商品数").toBe("4");
     expect.soft(合計, "商品一覧内の合計商品数").toBe("4");
+  });
+});
+
+// 020・021（2026-11-30 追加）: 送料無料条件（金額・共有の設定）はシードがケースの間だけ10000円にし、ケースの終わりに元へ戻す（seeds/f02-03.ts）
+const 送料無料の欄 = (page: Page) => page.locator(".p-hareruya-header__cart-dropdown-shipping");
+const 送料無料の注記 = () => note("送料無料条件（金額）は全員で使う共有の設定のため、シードで書き換える前に元の値を控え、ケースの終わりに店舗基本設定の画面で元へ戻す");
+
+caseTest("IT-F02-03-020", async ({ page, step, expected }) => {
+  const n = new BranchNavPage(page);
+  await カートのブラウザにする(page, "S-F02-03-CART-BASE");
+  let 残り = "";
+  await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
+  await step(2, async () => { await n.カートを開く(); });
+  await step(3, async () => {
+    await expect(送料無料の欄(page), "送料無料までの金額の欄").toBeVisible({ timeout: T });
+    残り = await n.テキスト(送料無料の欄(page));
+  });
+  await expected(async () => {
+    送料無料の注記();
+    expect.soft(空白なし(残り), "送料無料までの残り金額（合計6000円・条件10000円）").toBe("あと¥4,000で送料無料");
+  });
+});
+
+caseTest("IT-F02-03-021", async ({ page, step, expected }) => {
+  const n = new BranchNavPage(page);
+  await カートのブラウザにする(page, "S-F02-03-CART-THRESHOLD");
+  await step(1, async () => { await n.支店トップを開く(支店A.支店URL); });
+  await step(2, async () => { await n.カートを開く(); });
+  await step(3, async () => { await expect(n.カートの商品("F0203-THRESHOLD"), "カートの商品「F0203-THRESHOLD」").toBeVisible({ timeout: T }); });
+  await expected(async () => {
+    送料無料の注記();
+    await expect.soft(送料無料の欄(page), "送料無料までの金額の欄（表示されない）").toHaveCount(0, { timeout: T });
   });
 });
 

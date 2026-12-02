@@ -577,12 +577,11 @@ caseTest("IT-F09-01-044", async ({ page, step, expected }) => {
   await step(4, async () => {
     await modal.選択画面を開く();
     await expect(modal.リセット, "「リセット」").toHaveText(/リセット/);
-    try {
-      await modal.リセット.click({ timeout: 15_000 });
-    } catch (e) {
-      note("「リセット」は選択画面の外（検索条件のアーキタイプの欄）にあり、選択画面を開いたままでは押せなかった");
-      throw e;
-    }
+    // 選択画面を開いたままでは「リセット」が画面に出ない（選択画面の外にあり、覆われる）。180秒待たずに、画面に出ているかを確かめて止める
+    // （操作の時間切れで未判定にせず、期待どおりでない結果として残す。2026-11-27 の 044）
+    if (!(await modal.リセット.isVisible())) note("「リセット」は選択画面の外（検索条件のアーキタイプの欄）にあり、選択画面を開いたままでは画面に出ず押せなかった");
+    await expect(modal.リセット, "選択画面を開いた状態で「リセット」が画面に出ていて押せる").toBeVisible({ timeout: 15_000 });
+    await modal.リセット.click({ timeout: 15_000 });
   });
   await expected(async () => {
     const s = await modal.入力欄の状態();

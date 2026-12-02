@@ -108,7 +108,9 @@ for (const n of ["037", "038", "039"] as const) {
   });
 }
 defineSeed("S-F08-03-STORE-015", async ({ browser, notes, seed }) => {
-  notes.set("〔店舗ID-F0803-015〕", await 店舗IDを得る(browser, (m) => reportSeedIssue(seed.シードID, m)));
+  // シード表はこのシードで呼び名を控えると定めていない（店舗ID 46 の店舗をDBで登録する前提だけ）ので、シード表の呼び名（notes.set）にはせず、
+  // ケース 015 が読む控えとして別枠（setExtra）に持つ（notes.set で控えると基盤が「シード表に無い呼び名」で止める）
+  notes.setExtra("〔店舗ID-F0803-015〕", await 店舗IDを得る(browser, (m) => reportSeedIssue(seed.シードID, m)));
   reportSeedIssue(seed.シードID, 店舗の注記("結合試験店-015") + "。店舗ID 46 の店舗をDBで登録する前提は、共通の試験店舗の店舗IDに読み替えた");
 });
 defineSeed("S-F08-03-SEQUENCE-015", async ({ seed }) => {

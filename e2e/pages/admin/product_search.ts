@@ -146,7 +146,8 @@ export class ProductSearchPage {
    */
   async submitAndWaitForResult(): Promise<void> {
     await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+      // 開発環境では、全件に近い検索（タグだけの絞り込みなど）の応答に2分を超えることがある（2026-12-01 F01-01 117 の戻しで120秒の時間切れ）。待ちを5分にする
+      this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 300_000 }),
       this.form.locator(".admin-product-search-submit").click({ noWaitAfter: true }),
     ]);
     const outcome = this.page.getByText(/^(検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした)$/);

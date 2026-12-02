@@ -32,7 +32,7 @@ defineSeed("S-F06-16-REF", async ({ browser, notes, seed }) => {
     page.setDefaultNavigationTimeout(180_000);
     notes.set("〔店舗ID-F0616-共有〕", await 試験店舗を登録する(page, 店名, "f0616", (m) => reportSeedIssue(seed.シードID, m)));
     管理者 = await 試験店舗の管理者を用意する(page, "F0616", [店名]);
-    for (const [i, f] of 参照フォーマット.entries()) notes.set(`〔フォーマットID-F0616-共有${"ABCD"[i]}〕`, await フォーマットを用意する(page, f, (m) => reportSeedIssue(seed.シードID, m)));
+    for (const [i, f] of 参照フォーマット.entries()) notes.setExtra(`〔フォーマットID-F0616-共有${"ABCD"[i]}〕`, await フォーマットを用意する(page, f, (m) => reportSeedIssue(seed.シードID, m)));
     // マイデッキ（デッキタイプ user）の登録に要るアーキタイプを、フォーマットごとに1件ずつ作る（デッキ登録で必須の項目。名称は任意）
     for (const f of ["Standard", "Modern", "Legacy"]) await アーキタイプを用意する(page, { 名日: `F0616-${f}-アーキタイプ-${RUN_MARK}`, 名英: `F0616 ${f} Archetype ${RUN_MARK}`, フォーマット: f });
     // Island・Negate は開発用の既存カードをそのまま使う。Alpha Wolf（Standard）・Alpha Strike（Modern）は無ければ登録する
@@ -41,10 +41,10 @@ defineSeed("S-F06-16-REF", async ({ browser, notes, seed }) => {
     }
     const msg = await カード名リストを作る(page);
     if (!/成功|完了|作成/.test(msg)) reportSeedIssue(seed.シードID, `カード名リスト作成の結果の表示: ${msg}`);
-    notes.set("〔カードID-F0616-共有A〕", カードID("Island"));
-    notes.set("〔カードID-F0616-共有B〕", カードID("Negate"));
-    notes.set("〔カードID-F0616-共有C〕", カードID("Alpha Wolf"));
-    notes.set("〔カードID-F0616-共有D〕", カードID("Alpha Strike"));
+    notes.setExtra("〔カードID-F0616-共有A〕", カードID("Island"));
+    notes.setExtra("〔カードID-F0616-共有B〕", カードID("Negate"));
+    notes.setExtra("〔カードID-F0616-共有C〕", カードID("Alpha Wolf"));
+    notes.setExtra("〔カードID-F0616-共有D〕", カードID("Alpha Strike"));
   });
 });
 

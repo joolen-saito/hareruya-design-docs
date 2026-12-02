@@ -64,7 +64,11 @@ caseTest("IT-M06-05-032", async ({ page, step, expected }) => {
   await loginAdmin(page, M0605_ALL);
   const h = new HistoryPage(page);
   await step(1, async () => { await h.open(); });
-  await step(2, async () => { await h.CSVダウンロードで選ぶ("検索結果全件取得"); });
+  await step(2, async () => {
+    // 検索結果が無い画面には「CSVダウンロード」のボタンが出ない。出ていなければ、押す操作の時間切れでなく「画面に無い」として止める（2026-11-27 の 032）
+    await expect(h.CSVダウンロードのボタン(), "「CSVダウンロード」のボタンが画面にある（検索結果が1件以上のときだけ出る）").toBeVisible({ timeout: 10_000 });
+    await h.CSVダウンロードで選ぶ("検索結果全件取得");
+  });
   await expected(async () => {
     await expect.soft(h.上部のエラーの帯().first(), "管理画面上部にエラーが表示される").toBeVisible();
     expect.soft(new URL(page.url()).pathname, "移った先の画面（買取商品履歴）").toMatch(/\/otcbuyorder\/history(\/page\/\d+)?$/);

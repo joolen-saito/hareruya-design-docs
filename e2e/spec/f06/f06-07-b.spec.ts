@@ -12,6 +12,10 @@ import { LoginPage } from "../../pages/front/f06_03_login";
 import { HistoryDetailViewPage } from "../../pages/front/f06_07_history_b";
 import { mailOf, passwordOf, 会員Bの注文, 単価の変更 } from "../../seeds/f06-07-b";
 
+// シードの作成（会員の登録・フロントでの複数件の注文）が開発環境では1画面10秒ほどかかり、流す側の既定の600秒を超えて事前準備のうちに時間切れ（未判定）になる（2026-11-28）。
+// このファイルのケースの制限時間を30分にする（ケースの中身は変えない。M05-09・M09-10 と同じ扱い）。
+test.describe.configure({ timeout: 1_800_000 });
+
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
 const 参照データの注記 = "注文の店舗は本店、商品は手元の販売中の商品1点で作った（シード表の共通参照データ「晴れる屋横浜店」「日本語商品A」などはDBで指定IDに登録する作り方のため作っていない）。このケースはそれらの値を確かめない";

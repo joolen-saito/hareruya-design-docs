@@ -37,7 +37,8 @@ import { ensureM05Admin } from "../pages/admin/m05_admin_member";
 import { デッキを登録する, デッキ登録内容 } from "../pages/admin/m15_deck";
 import { デッキ編集画面 } from "../pages/admin/m15_05_deck_edit";
 import { アーキタイプを登録する } from "../pages/admin/m15_09_archetype_edit";
-import { カードの英語名, デッキ編集の応答, フォーマットの名前, 代表カードを画像IDで選ぶ, 代表カードつきでデッキを登録する } from "../pages/admin/m15_02_deck_csv_export";
+import { イベント開催日の秒を設定する, フォーマットとアーキタイプを未設定にする } from "../db/m15_02_deck_seed";
+import { カードの英語名,デッキ編集の応答, フォーマットの名前, 代表カードを画像IDで選ぶ, 代表カードつきでデッキを登録する } from "../pages/admin/m15_02_deck_csv_export";
 
 export const M1502_ADMIN: Account = { loginId: "m1502_admin", password: "Passw0rd!M1502" };
 
@@ -81,9 +82,9 @@ defineSeed("S-M15-02-REF", { needs: ["S-M15-02-ADM"] }, async ({ browser, notes 
     await page.goto(adminUrl("/deck/new"));
     const e = new デッキ編集画面(page);
     await e.読み込みを待つ();
-    const 行 = await 代表カードを画像IDで選ぶ(e, "Lightning Bolt", 参照.LightningBoltの画像ID, false);
+    const 行 = await 代表カードを画像IDで選ぶ(e, "Lightning Bolt", 参照.LightningBoltの画像ID, false, issue);
     if (!行.includes("Lightning Bolt")) throw new Error(`カード画像ID ${参照.LightningBoltの画像ID} の行のカード名が「${行}」で、記載の Lightning Bolt でない`);
-    issue(`参照データは DB で戻さず、画面で記載どおりであることを確かめた（フォーマットID 1「${std}」/Standard、2「${mod}」/Modern、カードID 8708 Sol Ring、6140 Lightning Bolt、カード画像ID 173271「${行}」）`);
+    issue(`参照データは DB で戻さず、画面で記載どおりであることを確かめた（フォーマットID 1「${std}」/Standard、2「${mod}」/Modern、カードID 8708 Sol Ring、6140 Lightning Bolt、代表カードの画像「${行}」）`);
     notes.set("〔アーキタイプID-M1502-共有A〕", await アーキタイプを登録する(page, { 名日: 青白コントロール(), 名英: rc("M15-02 UW Control"), 公開状態: "公開", フォーマット: std }, issue));
     notes.set("〔アーキタイプID-M1502-共有B〕", await アーキタイプを登録する(page, { 名日: バーン(), 名英: rc("M15-02 Burn"), 公開状態: "公開", フォーマット: mod }, issue));
     issue("アーキタイプ「青白コントロール」「バーン」は、実行の印を付けた名前で登録した（開発用のデータの同じ名前と取り違えないため）");
@@ -172,4 +173,44 @@ defineSeed("S-M15-02-CBPARTUTF8-023", { needs: ["S-M15-02-ADM", "S-M15-02-REF"] 
     }, issue));
     await 無いことを確かめる(page, "159999023", issue);
   });
+});
+
+// ---- 2026-11-26 に足した 009・010・022 のシード（画面で登録したデッキに、画面で作れない状態だけDBで足す） ----
+// デッキ名には実行の印を付ける（DBへ書くのは、デッキ名に実行の印があるデッキだけ。lib/db_write.ts の窓口）
+
+/** 全項目を持つデッキ（フォーマット Standard・アーキタイプ・統率者 Sol Ring・代表カード Lightning Bolt・メイン・サイド・イベント開催日）を登録し、イベント開催日の秒だけDBで足す */
+async function 全項目のデッキ(browser: Browser, seedId: string, デッキ名: string, 開催日の画面入力: string, 秒: number): Promise<string> {
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  return 管理画面(browser, async (page) => {
+    const id = await 代表カードつきでデッキを登録する(page, {
+      デッキ名, デッキ種別: "event", フォーマット: await Standard(page), アーキタイプ: 青白コントロール(), 公開状態: "公開",
+      イベント名日: "M15-02イベント", イベント名英: "M15-02 Event", 開催日: 開催日の画面入力,
+      統率: "1 Sol Ring", メイン: "4 Lightning Bolt\n56 Island", サイド: "2 Negate\n13 Plains",
+    }, { 語: "Lightning Bolt", 画像ID: 参照.LightningBoltの画像ID }, issue);
+    イベント開催日の秒を設定する(id, 秒);
+    issue(`イベント開催日の秒（${秒}）は画面で入らない（分まで）ので、デッキ名に実行の印があるデッキだけ、DB で秒を足した（画面入力 ${開催日の画面入力}）。デッキ名は実行の印つき`);
+    return id;
+  });
+}
+
+/** フォーマット・アーキタイプ・統率者・代表カード画像・イベント開催日が未設定のデッキ（非公開）。フォーマットとアーキタイプは画面では必須なので、登録したあとDBで外す */
+async function 未設定のデッキ(browser: Browser, seedId: string, デッキ名: string): Promise<string> {
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  return 管理画面(browser, async (page) => {
+    const id = await デッキを登録する(page, { デッキ名, デッキタイプ: "event", フォーマット: await Standard(page), アーキタイプ: 青白コントロール(), 公開状態: "非公開" }, issue);
+    フォーマットとアーキタイプを未設定にする(id);
+    issue("フォーマットとアーキタイプは画面では必須なので、登録したあと、デッキ名に実行の印があるデッキだけ DB で未設定にした。統率者・代表カード画像・イベント開催日は、画面で入れずに登録した。デッキ名は実行の印つき");
+    return id;
+  });
+}
+
+defineSeed("S-M15-02-RICH-009", { needs: ["S-M15-02-ADM", "S-M15-02-REF"] }, async ({ browser, notes, seed }) => {
+  notes.set("〔デッキID-M1502-009〕", await 全項目のデッキ(browser, seed.シードID, rc("M15-02リッチ-009"), "2026/08/31 14:05", 6));
+});
+defineSeed("S-M15-02-SPARSE-010", { needs: ["S-M15-02-ADM", "S-M15-02-REF"] }, async ({ browser, notes, seed }) => {
+  notes.set("〔デッキID-M1502-010〕", await 未設定のデッキ(browser, seed.シードID, rc("M15-02未設定-010")));
+});
+defineSeed("S-M15-02-MIXED-022", { needs: ["S-M15-02-ADM", "S-M15-02-REF"] }, async ({ browser, notes, seed }) => {
+  notes.set("〔デッキID-M1502-022A〕", await 全項目のデッキ(browser, seed.シードID, rc("M15-02リッチ-022A"), "2026/09/30 11:22", 33));
+  notes.set("〔デッキID-M1502-022B〕", await 未設定のデッキ(browser, seed.シードID, rc("M15-02未設定-022B")));
 });

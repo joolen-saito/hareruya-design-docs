@@ -10,10 +10,10 @@
  *   シード表に値の無い必須の項目（郵便番号・番地）は入力チェックを通る値を入れる。
  */
 import { Browser, Page, test } from "@playwright/test";
-import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
+import { 一店舗だけの例外, 店舗登録画面を見るだけ開く } from "../../lib/store_create_ban";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
-import { RUN_MARK } from "../../lib/run_marker";
+import { RUN_MARK, rcFixed } from "../../lib/run_marker";
 import { Account } from "../../lib/session";
 import {
   TenantEditPage, 店舗の値, 試験店名, 店舗の印, 店名で探す, 新しいセッション, 問い合わせ画面, 在庫検索一覧を開く, 在庫検索一覧の店舗の選択肢を開く, 集計一覧画面, 項目, ラジオ項目,
@@ -110,12 +110,12 @@ function 必須の値(番号: string): 店舗の値 {
 const 新規の注記 = (v: 店舗の値) => note(`新規登録の入力値は、店名「${v.店名}」・支店URL「${v.支店URL}」・店名略称（3文字）「${v["店名略称（3文字）"]}」（同じ環境で何度でも流せるよう、実行ごとの値に読み替えた）。郵便番号・番地はシード表に値が無いので入力チェックを通る値を入れた`);
 
 /** 新規登録の手順（1 開く・2 入れる・3 登録）。管理者情報の欄があるかも見る */
-async function 新規登録の手順(ctx: CaseCtx, v: 店舗の値): Promise<{ p: TenantEditPage; 管理者情報の欄: number }> {
+async function 新規登録の手順(ctx: CaseCtx, v: 店舗の値, 一店舗だけ = false): Promise<{ p: TenantEditPage; 管理者情報の欄: number }> {
   const { page, step } = ctx;
   const p = new TenantEditPage(page);
   let 欄 = 0;
   新規の注記(v);
-  await step(1, async () => { await p.新規を開く(); });
+  await step(1, async () => { if (一店舗だけ) await p.一店舗だけ作るために新規を開く(v.店名!); else await p.新規を開く(); });
   await step(2, async () => {
     await 入れて注記(p, v);
     欄 = await page.locator('[name*="login_id"], [name*="plain_password"]').count();
@@ -228,9 +228,10 @@ caseTest("IT-M10-15-007", async ({ page, notes, step, expected }) => {
   const p = new TenantEditPage(page);
   const id = notes.get("〔店舗ID-M1015-007〕");
   await step(1, async () => {
-    const res = await page.goto(店舗の作成は禁止("spec/m10/m10-15.spec.ts"), { timeout: 60_000 });
+    // 店舗を作らずに見るだけ開く（登録の送信は止める。lib/store_create_ban.ts）
+    const res = await page.goto(await 店舗登録画面を見るだけ開く(page, "spec/m10/m10-15.spec.ts", "IT-M10-15-007"), { timeout: 60_000 });
     await page.waitForLoadState("load");
-    note(`店舗登録画面（新規）の応答: ${res?.status() ?? "なし"}`);
+    note(`店舗登録画面（新規）の応答: ${res?.status() ?? "なし"}（店舗は作らない。登録の送信は止めてある）`);
   });
   await step(2, async () => {
     try {
@@ -301,9 +302,12 @@ caseTest("IT-M10-15-063", async (ctx) => {
 caseTest("IT-M10-15-064", async (ctx) => {
   const { page, step, expected } = ctx;
   await loginAdmin(page, M1015_ADMIN);
-  const v = 新規の値("064");
+  // 作ってよい1店舗（依頼者 2026-11-30。lib/store_create_ban.ts）。店名は実行をまたいで同じ（決まった印つき）。同じ店名の店舗があれば作らずに止める
+  const v = { ...新規の値("064"), 店名: `${rcFixed("結合試験店舗")}-064` };
+  if (v.店名 !== 一店舗だけの例外.店名) throw new Error(`作ってよい1店舗の店名「${一店舗だけの例外.店名}」と、入れる店名「${v.店名}」が違う`);
+  note(`店舗の作成は1件だけ許されている（依頼者 2026-11-30）。このケースの店名は、実行ごとの印でなく決まった印の「${v.店名}」にした（1回だけ作り、同じ店名の店舗があれば作らずに止める。作った店舗は残す）`);
   note("基準店舗（TC東京）の在庫は、開発環境に既にある在庫をそのまま使った（SKU-INIT-A・B の値は確かめない）");
-  const { p } = await 新規登録の手順(ctx, v);
+  const { p } = await 新規登録の手順(ctx, v, true);
   let ids: string[] = []; let 件数 = 0;
   await step(4, async () => { ids = 店名の店舗(v.店名!); if (ids.length) 件数 = 在庫の様子(ids[0]).件数; });
   await expected(async () => {

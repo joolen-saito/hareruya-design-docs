@@ -7,24 +7,29 @@
  *
  * 実装しないケース（PM への報告に理由を残した）:
  *   021 … CSV取込の区切り文字をセミコロンに変える（共有のアプリケーション設定の書き換え）
- *   027・028 … メールの受信（受信箱）と代表アドレス（共有の設定）を確かめる
+ * 027・028（2026-12-01 実装）: 出荷完了メールの受信は開発環境のメールの受け口（E2E_MAIL_URL）で読む。代表アドレス（共有の設定）は書き換えず、
+ *   いまの店舗ID 1 の代表アドレスが宛先（BCC）に入ることを確かめる。受注のメールアドレス・会員の都道府県（海外）は、写した印つきの受注・会員の行に DB で入れる。
  *
  * 取込前の状態は、開始時（手順1の前）にDBで控える。ファイルの注文番号は、シードが作った受注の注文番号（数字11桁）。
  * DBの日時は日本時間で「YYYY/MM/DD HH:MM」に整えて比べる（画面の日時の欄は秒つきのことがあるので、画面の確認は前方一致）。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { BASE_URL } from "../../config/env";
 import {
   会員のポイントを読む, 会員のメール送信履歴, 受注の会員ID, 受注のメール送信履歴, 受注の取込結果, 配送の出荷日を設定, 配送情報の出荷日一覧, 取込結果, 会員のポイント,
+  出荷完了メールの件名, 本店の代表アドレス,
 } from "../../db/m05_26";
+import { mailEnvelope, mailText } from "../../lib/mail";
+import { mailIds, 受信メールの一覧を出す, 宛先に届いたメール, 届いたメール, 届くのを待つ, 本文の比べ用 } from "../../pages/mail_inbox";
 import { DBで読み取った値を撮る, scene } from "../../lib/evidence_other";
 import { 取込ファイル, ShippingResultImportPage, アップロード結果, 受注編集の出荷日, 会員のポイント履歴Page } from "../../pages/admin/m05_26_import";
 import { OrderEditPage } from "../../pages/admin/m05_11_order_edit";
 import { 本店の店名 } from "../../pages/admin/m05_admin_member";
 import { 購入履歴の出荷日Page } from "../../pages/front/m05_26_history";
-import { 会員のパスワード, 会員のメール, M0526_ADMIN, M0526_QF_ADMIN, M0526_RE_ADMIN, 作った, 受注の取得 } from "../../seeds/m05-26";
+import { 会員のパスワード, 会員のメール, M0526_ADMIN, M0526_QF_ADMIN, M0526_RE_ADMIN, 作った, 受注の取得, 受注メール027, 受注メール028 } from "../../seeds/m05-26";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -663,4 +668,81 @@ caseTest("IT-M05-26-050", async ({ page, browser, step, expected }) => {
     expect.soft(後.startsWith("2026/09/22 10:00"), `手順5の受注情報編集画面では出荷日が「2026/09/22 10:00」と表示される（表示: ${後}）`).toBe(true);
   });
   note("受注情報編集画面の出荷日は秒つきで出ることがあるので、日時の前方一致で比べた");
+});
+
+// ---------------------------------------------------------------- 出荷完了メールの受信（027・028）
+
+type メールの定め = { seed: string; ファイル名: string; 日時: string; 宛先: () => string; 言語: "日本語" | "英語"; 区分: string };
+/**
+ * 取込で出荷完了メールが、受注のメールアドレス（宛先）と店舗ID 1 の代表アドレス（BCC）に、受注の区分（国内・海外）の定型文で届き、
+ * 送った件名・本文が受注のメール送信履歴に残ることを確かめる。メールは開発環境のメールの受け口で読み、取込の直前に控えた番号より後に届いたものだけを見る。
+ */
+function メールの本体(d: メールの定め): CaseBody {
+  return async ({ page, step, expected, capture }) => {
+    const imp = await 管理者で入る(page);
+    const o = 受注の取得(d.seed);
+    const 宛先 = d.宛先();
+    const 代表 = 本店の代表アドレス().toLowerCase();
+    const 定型文の件名 = 出荷完了メールの件名(d.言語);
+    note(`受注のメールアドレスは ${宛先}（シード表の値に実行の印を付けた値）。店舗ID 1 の代表アドレスは共有の設定で書き換えず、いまの値（${代表}）を宛先として確かめた`);
+    note("受信箱を0件にする代わりに、取込の直前にメールの受け口の番号を控え、それより後に届いたメールだけを見た（メールの受け口は共有）");
+    let 控え = new Set<number>();
+    let r!: アップロード結果;
+    let 届いた: 届いたメール[] = [];
+    let 封筒: { recipients: string[]; to: string[]; bcc: string[] } = { recipients: [], to: [], bcc: [] };
+    let 本文 = "";
+    let 履歴前 = 0;
+    let 履歴: ReturnType<typeof 受注のメール送信履歴> = [];
+    let 開いたタブ: import("@playwright/test").Page | undefined;
+    let 件名の欄: import("@playwright/test").Locator | undefined;
+    await step(1, async () => {
+      履歴前 = 受注のメール送信履歴(o.受注ID).length;
+      控え = await mailIds();
+      await imp.open();
+      r = await imp.アップロードする(取込ファイル(d.ファイル名, [H2, [o.注文番号, d.日時]]));
+      await capture("アップロード後の画面");
+    });
+    await step(2, async () => {
+      await 届くのを待つ(宛先, 控え, 120_000).catch(() => undefined);
+      届いた = await 宛先に届いたメール(宛先, 控え);
+      const m = 届いた[届いた.length - 1];
+      if (m) { 封筒 = await mailEnvelope(m.番号); 本文 = await mailText(m.番号); }
+      // 受信メールの一覧（宛先・件名・届いた日時）を別のタブに表にして出す（受け口の画面はアプリの画面ではないので、読んだ内容を表にする。M04-23 と同じ）
+      const 表 = await 受信メールの一覧を出す(page.context(), 宛先, 控え);
+      開いたタブ = 表.タブ;
+      if (m) 件名の欄 = 表.件名の欄(m.番号);
+    });
+    await step(3, async () => {
+      履歴 = 受注のメール送信履歴(o.受注ID);
+      const 行 = 履歴.map((h, i) => [String(i + 1), h.件名, `${本文の比べ用(h.本文).slice(0, 40)}…`]);
+      await DBで読み取った値を撮る(page, `注文番号 ${o.注文番号} のメール送信履歴（件名・本文の書き出し）`, 行.length ? 行 : [["—", "（履歴なし）", ""]], scene.stepLabel(3, "DBで読み取ったメール送信履歴"));
+    });
+    await expected(async () => {
+      const m = 届いた[届いた.length - 1];
+      if (件名の欄) await expect.soft(件名の欄, "受信メールの一覧の、受注のメールアドレスに届いたメールの件名").toContainText(定型文の件名);
+      expect.soft(完了の確かめ(r).実際, 完了の確かめ(r).名前).toBe(true);
+      expect.soft(定型文の件名.length, `出荷完了メールの${d.言語}の定型文の件名を読めた`).toBeGreaterThan(0);
+      expect.soft(届いた.length, `受注のメールアドレス ${宛先} に届いた出荷完了メールの通数`).toBe(1);
+      expect.soft(m?.件名, `${宛先} に届いたメールの件名（${d.言語}の定型文・${d.区分}の受注）`).toBe(定型文の件名);
+      expect.soft(封筒.to, "メールの宛先（To）が受注のメールアドレス").toEqual([宛先]);
+      expect.soft(封筒.recipients, `店舗の代表アドレス ${代表} にも送られている`).toContain(代表);
+      expect.soft(履歴.length, "注文番号のメール送信履歴の件数（取込前から1件増える）").toBe(履歴前 + 1);
+      const h = 履歴[履歴.length - 1];
+      expect.soft(h?.件名, "メール送信履歴の件名が送ったメールの件名と同じ").toBe(m?.件名);
+      expect.soft(本文の比べ用(h?.本文 ?? ""), "メール送信履歴の本文が送ったメールの本文と同じ（空白を除いて比べた）").toBe(本文の比べ用(本文));
+      expect.soft(本文の比べ用(本文).length, "送ったメールの本文が空でない").toBeGreaterThan(0);
+    });
+    await 開いたタブ?.close().catch(() => undefined);
+    note(`アップロード後の画面の表示: 完了「${r.完了.join(" / ")}」・エラー「${r.エラー.join(" / ")}」`);
+  };
+}
+
+caseTest("IT-M05-26-027", メールの本体({ seed: "S-M05-26-MAIL-027", ファイル名: "m0526_domestic_mail-027.csv", 日時: "2026/09/15 13:00", 宛先: 受注メール027, 言語: "日本語", 区分: "国内" }));
+caseTest("IT-M05-26-028", メールの本体({ seed: "S-M05-26-MAIL-028", ファイル名: "m0526_overseas_mail-028.csv", 日時: "2026/09/15 14:00", 宛先: 受注メール028, 言語: "英語", 区分: "海外（都道府県=海外）" }));
+
+// 受注のシード（商品のCSV登録・在庫の入庫と承認・会員の注文・受注の整え）が開発環境で10分前後かかり、10分の制限で止まっていた（2026-11-30 の 003・004・024・042・043）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M05-26-003", "IT-M05-26-004", "IT-M05-26-024", "IT-M05-26-042", "IT-M05-26-043", "IT-M05-26-027", "IT-M05-26-028"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

@@ -93,7 +93,7 @@ export async function openProductEditByCode(page: Page, code: string): Promise<s
   const link = page.locator(`tr#ex-product-${ids[0]} td:nth-child(3) a`);
   await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${ids[0]}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
-  await expect(page.locator("form#form1"), `商品コード ${code} の商品登録編集画面`).toBeVisible();
+  await expect(page.locator("form#form1"), `商品コード ${code} の商品登録編集画面`).toBeVisible({ timeout: 60_000 });
   return ids[0];
 }
 

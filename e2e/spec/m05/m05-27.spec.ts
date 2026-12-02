@@ -1,7 +1,7 @@
 /**
  * M05-27 店頭注文番号札管理。正本: cases/M05-27_test_cases.tsv
- * 実装したのは 001・003〜007・009・015〜021・025〜029。002 は実装しない（店舗ID=1のTC東京＝共有の店舗の番号札を全件退避する準備で、
- * 共有のデータに触れるため）。ハイフン・数字つきの番号札は、画面で英字だけの値で登録してから、シードが DB で書き換えて作る（seeds/m05-27.ts）。
+ * 実装したのは 001・003〜007・009・015〜021・025〜029。002 は spec/m05/m05-27-tc.spec.ts（2026-12-02。TC東京のほかの方の番号札は消さず、
+ * この実行の番号札を足して終わりに消す読み替え）。ハイフン・数字つきの番号札は、画面で英字だけの値で登録してから、シードが DB で書き換えて作る（seeds/m05-27.ts）。
  */
 import { Browser, Page, test } from "@playwright/test";
 import { 店頭注文番号札の一覧, 店頭注文番号札の件数 } from "../../db/m05_27";
@@ -322,6 +322,7 @@ caseTest("IT-M05-27-021", async ({ page, browser, step, expected, capture }) => 
 });
 
 caseTest("IT-M05-27-027", async ({ page, browser, step, expected }) => {
+  note("シード表の番号札の値（例「TAG-M0527-027-A1」）は16文字で、アプリの番号札の値は10文字までのため作れない。同じ区別がつく10文字以内の値（例「T027A1」）に代えた");
   const A = 本店, B = 支店;
   await 開始する(page, browser, A, [A, B]);
   const w = new WaitingTagPage(page);
@@ -330,11 +331,12 @@ caseTest("IT-M05-27-027", async ({ page, browser, step, expected }) => {
   await step(2, async () => { 店名 = await w.検索店舗の店名(); 一覧 = await w.一覧の番号札(); });
   await expected(async () => {
     expect.soft(店名, "検索店舗が試験本店").toBe(A);
-    expect.soft(並べ替え(一覧), "一覧は「TAG-M0527-027-A1」「TAG-M0527-027-A2」の2件だけ（支店の「TAG-M0527-027-B1」は無い）").toEqual(["TAG-M0527-027-A1", "TAG-M0527-027-A2"]);
+    expect.soft(並べ替え(一覧), "一覧は「T027A1」「T027A2」の2件だけ（支店の「T027B1」は無い）").toEqual(["T027A1", "T027A2"]);
   });
 });
 
 caseTest("IT-M05-27-028", async ({ page, browser, step, expected }) => {
+  note("シード表の番号札の値（例「TAG-M0527-028-A1」）は16文字で、アプリの番号札の値は10文字までのため作れない。同じ区別がつく10文字以内の値（例「T028A1」）に代えた");
   const A = 本店, B = 支店;
   await 開始する(page, browser, A, [A, B]);
   const w = new WaitingTagPage(page);
@@ -343,23 +345,24 @@ caseTest("IT-M05-27-028", async ({ page, browser, step, expected }) => {
   await step(2, async () => { await w.検索店舗を選ぶ(B); 店名 = await w.検索店舗の店名(); 一覧 = await w.一覧の番号札(); });
   await expected(async () => {
     expect.soft(店名, "検索店舗が試験支店").toBe(B);
-    expect.soft(並べ替え(一覧), "一覧は試験支店の「TAG-M0527-028-B1」の1件だけ（本店の2件は無い）").toEqual(["TAG-M0527-028-B1"]);
+    expect.soft(並べ替え(一覧), "一覧は試験支店の「T028B1」の1件だけ（本店の2件は無い）").toEqual(["T028B1"]);
   });
 });
 
 caseTest("IT-M05-27-029", async ({ page, browser, notes, step, expected }) => {
+  note("シード表の番号札の値（例「TAG-M0527-029-A1」）は16文字で、アプリの番号札の値は10文字までのため作れない。同じ区別がつく10文字以内の値（例「T029A1」）に代えた");
   const A = 本店;
   await 開始する(page, browser, A, [A]);
   const w = new WaitingTagPage(page);
   const 店舗 = notes.get("〔店舗ID-M0527-029〕");
   let 一覧: string[] = [], DB: string[] = [];
   await step(1, async () => { await w.open(); });
-  await step(2, async () => { await w.削除確認を開く("TAG-M0527-029-A2"); });
+  await step(2, async () => { await w.削除確認を開く("T029A2"); });
   await step(3, async () => { await w.削除確認で削除する(); });
   await step(4, async () => { 一覧 = await w.一覧の番号札(); });
   await step(5, async () => { DB = 店頭注文番号札の一覧(店舗); });
   await expected(async () => {
-    expect.soft(並べ替え(一覧), "画面の一覧が「TAG-M0527-029-A1」「TAG-M0527-029-A3」の2件").toEqual(["TAG-M0527-029-A1", "TAG-M0527-029-A3"]);
-    expect.soft(並べ替え(DB), "DBの番号札が同じ2件（「TAG-M0527-029-A2」は含まれない）").toEqual(["TAG-M0527-029-A1", "TAG-M0527-029-A3"]);
+    expect.soft(並べ替え(一覧), "画面の一覧が「T029A1」「T029A3」の2件").toEqual(["T029A1", "T029A3"]);
+    expect.soft(並べ替え(DB), "DBの番号札が同じ2件（「T029A2」は含まれない）").toEqual(["T029A1", "T029A3"]);
   });
 });

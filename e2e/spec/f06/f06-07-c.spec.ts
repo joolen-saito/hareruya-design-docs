@@ -15,6 +15,11 @@ import { QF注文, 三商品, 作った注文 } from "../../seeds/f06-07-c";
 import { BASE_URL } from "../../config/env";
 import "../../seeds/f06-07-c";
 
+// シードの作成（会員の登録・フロントでの複数件の注文）が開発環境では1画面10秒ほどかかり、流す側の既定の600秒を超えて事前準備のうちに時間切れ（未判定）になる（2026-11-28）。
+// このファイルのケースの制限時間を30分にする（ケースの中身は変えない。M05-09・M09-10 と同じ扱い）。
+test.describe.configure({ timeout: 1_800_000 });
+import "../../seeds/f06-07-b"; // S-F06-07-REFERENCE の作り方（二重定義ではない。f06-07.spec.ts と同じ）
+
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const opened: BrowserContext[] = [];
 test.afterEach(async () => { for (const c of opened.splice(0)) await c.close().catch(() => undefined); });

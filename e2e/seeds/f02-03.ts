@@ -20,7 +20,9 @@
  * - S-F02-03-SEARCH・S-F02-03-UNISEARCH（006）: 試験セットA・B（印つきのカードセット）と3商品を画面で作り、支店Aの在庫を入れ、ユニサーチフィードを送って
  *   支店Aの検索に出るまで待つ（依頼者 2026-11-11「フィード連携はしてもよい」。2026-11-16 の検証で、既存データに頼らず作る形に直した）。
  *
- * 作らないシード: カテゴリ（共有のカテゴリへ子を足す）、送料無料条件・送料無料条件到達カート（共有の設定の書き換え）、連携試験のシード（共有のカードセットの編集）。
+ * 作らないシード: カテゴリ（共有のカテゴリへ子を足す）。
+ * - S-F02-03-L-ENV・L-CARDSET-050・L-PRODUCT-050（2026-12-02 追加）: 印つきのカードセットと商品を作り、表示用HTMLは印つきのカードセットに DB で書き、索引に載せる（ファイルの末尾）。
+ * - S-F02-03-FREE-SHIPPING・CART-THRESHOLD（2026-11-30 追加）: 送料無料条件（金額・共有の設定）は書き換える前に控え、ケースの終わりに画面で元へ戻す（lib/shared_restore.ts）。
  */
 import path from "node:path";
 import { test } from "@playwright/test";
@@ -45,6 +47,12 @@ import { カート商品の定義, カート用商品を作る, 作った商品,
 import { ポイントを付与する } from "../pages/admin/m05_11_order_edit";
 import { 支店のゲストカートを作る, 試験カート } from "../pages/front/f02_03_cart";
 import { 本会員を作る, markedMail } from "./f06-member";
+import { ShopBasicPage } from "../pages/admin/m10_01_shop";
+import { expectSaved } from "../pages/admin/common";
+import { registerRestore } from "../lib/shared_restore";
+import { available as dbAvailable } from "../lib/db";
+import { 本店の送料無料条件 } from "../db/f04_01";
+import { 印つきのカードセットの表示用HTMLを書く } from "../db/unisearch_marked_rows";
 
 export const FIXTURES = path.resolve(__dirname, "../fixtures/f02-03");
 /**
@@ -200,6 +208,45 @@ defineCartSeed("S-F02-03-CART-MIX-053", [
   { 定義: サプライ("F0203-STOCK-053", "在庫あり商品-053"), 数量: 2 },
 ], { 割当: { "053A": 0, "053B": 1 }, 後で: (made, issue, 店舗ID) => 印つきの商品の在庫を0にする(made[0], 店舗ID, issue, "S-F02-03-CART-MIX-053") });
 
+// 021 の送料無料条件到達カート（2026-11-30 追加）: 10000円の商品1つを1個入れる
+defineCartSeed("S-F02-03-CART-THRESHOLD", [{ 定義: サプライ("F0203-THRESHOLD", "F0203-THRESHOLD", "10000"), 数量: 1 }]);
+
+// ---- 共有の設定（モール共通の送料無料条件（金額））。ケースの間だけ書き換え、ケースの終わりに元へ戻す（2026-11-30 追加。020・021） ----
+// 店舗基本設定（モール共通の基本情報・dtb_base_info の1行）は全員で使う設定なので、書き換える前に今の値を控え（lib/shared_restore.ts）、
+// ケースの終わりに画面で元の値へ戻して確かめる。共有の設定を書き換えるので、ほかの回と並べずに1本だけで流す（config/solo_cases.tsv）。
+const 数字だけ = (v: string): string => v.replace(/[,\s]/g, "");
+async function 送料無料条件の金額を読む(page: import("@playwright/test").Page): Promise<string> {
+  const p = new ShopBasicPage(page);
+  await p.open();
+  return 数字だけ(await p.値("送料無料条件(金額)"));
+}
+async function 送料無料条件の金額を書く(page: import("@playwright/test").Page, 金額: string, what: string): Promise<void> {
+  const p = new ShopBasicPage(page);
+  await p.open();
+  await p.入れる("送料無料条件(金額)", 金額);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    p.設定ボタン.click({ timeout: 30_000 }),
+  ]);
+  await page.waitForLoadState("load");
+  await expectSaved(page, `${what}（送料無料条件 金額「${金額 || "設定なし"}」）`);
+  if (dbAvailable && 本店の送料無料条件().金額 !== 数字だけ(金額)) throw new Error(`${what}: 送料無料条件（金額）が DB で「${本店の送料無料条件().金額}」のまま（入れた値「${金額}」）`);
+}
+defineSeed("S-F02-03-FREE-SHIPPING", async ({ browser, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const 値 = "10000";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const 元 = await 送料無料条件の金額を読む(page);
+    if (元 === 値) { issue(`送料無料条件（金額）はすでに ${値} 円だったので書き換えなかった`); return; }
+    registerRestore("店舗基本設定の送料無料条件（金額）（F02-03 020・021）", { 金額: 元 },
+      async () => { await withAdminSession(browser, SETUP_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 送料無料条件の金額を書く(p, 元, "送料無料条件（金額）を元の値へ戻す"); }); },
+      async () => withAdminSession(browser, SETUP_ADMIN, async (p) => { p.setDefaultTimeout(60_000); return (await 送料無料条件の金額を読む(p)) === 元 && (!dbAvailable || 本店の送料無料条件().金額 === 元); }));
+    await 送料無料条件の金額を書く(page, 値, "送料無料条件（金額）をケースの間だけ 10000 円にする");
+    issue(`店舗基本設定の送料無料条件（金額）を「${元 || "設定なし"}」から「${値}」にした（共有の設定。書き換える前の値を控え、ケースの終わりに画面で元へ戻して確かめる）`);
+  });
+});
+
 // ---- 共有のマスタ・設定へ足さず、既存のデータで代えるシード（作るものは無い） ----
 
 /** 作らず、既存のデータで代える。シード表の呼び名は「作らなかった」と控える（シードの注記に理由を残す） */
@@ -240,7 +287,7 @@ const 検索の束 = new 索引の束<検索の試験データ>("F02-03（006 �
       記号, 商品コード: rc(`F0203-SRCH-${記号}`), 商品名, 基準価格: "200", 販売価格: "200", 買取価格: "10", カードセットID: セットID,
     });
     const items = await 索引の商品を作る(page, [def("A", 名.対象, A), def("X", 名.対象外, A), def("B", 名.別セット, B)],
-      "F02-03 検索の試験データ", `f02-03-search-${RUN_MARK}.csv`, issue, { CSVの取込み: (取込む) => withAdminSession(browser, 在庫の店.登録者, 取込む) });
+      "F02-03 検索の試験データ", `f02-03-search-${RUN_MARK}.csv`, issue, { カードのカテゴリ: "サプライ・グッズ", CSVの取込み: (取込む) => withAdminSession(browser, 在庫の店.登録者, 取込む) });
     const by = (k: string) => items.find((x) => x.記号 === k)!;
     return { セットA: { ID: A, 名: 名.セットA }, セットB: { ID: B, 名: 名.セットB }, 対象: by("A"), 対象外: by("X"), 別セット: by("B") };
   });
@@ -263,9 +310,22 @@ const 検索の束 = new 索引の束<検索の試験データ>("F02-03（006 �
 });
 
 for (const seedId of ["S-F02-03-SEARCH", "S-F02-03-UNISEARCH"]) {
-  defineSeed(seedId, { needs: ["S-F02-03-STORE"] }, async ({ browser }) => {
+  defineSeed(seedId, { needs: ["S-F02-03-STORE"] }, async ({ browser, notes }) => {
     test.info().setTimeout(Math.max(test.info().timeout, 90 * 60_000));
     検索の結果 = await 検索の束.用意する(browser);
+    // シード表が控えると定めた呼び名（カードセットID・商品ID・商品規格ID の 共有A〜C）を控える（A=検索対象カード・B=検索対象外カード・C=検索対象カード別セット）
+    {
+      const r = 検索の結果;
+      const 商品 = { A: r.対象, B: r.対象外, C: r.別セット } as Record<string, 作った索引の商品>;
+      const セット = { A: r.セットA.ID, B: r.セットB.ID } as Record<string, string>;
+      for (const label of Notes.labelsIn(getSeed(seedId)["状態・属性"] + getSeed(seedId).投入方法)) {
+        const m = /^〔(カードセットID|商品ID|商品規格ID)-F0203-共有([A-C])〕$/.exec(label);
+        if (!m) continue;
+        const [, kind, k] = m;
+        const v = kind === "カードセットID" ? セット[k] : kind === "商品ID" ? 商品[k]?.商品ID : 商品[k]?.規格ID;
+        if (v) notes.set(label, v);
+      }
+    }
     const 名 = 検索の名前();
     reportSeedIssue(seedId, 束の注記("F02-03（006）"));
     reportSeedIssue(seedId, `試験セットA「${名.セットA}」（商品「${名.対象}」「${名.対象外}」）・試験セットB「${名.セットB}」（商品「${名.別セット}」）を画面で作った。名前・商品コードに実行の印を付けた。` +
@@ -288,4 +348,58 @@ export async function 画像の支店を用意する(browser: import("@playwrigh
     await 店舗の画像と値をケースの間だけ設定する(page, "5006", path.join(FIXTURES, "branch-b.png"), {}, "支店Bの画像", issue);
   });
   return { A: { 店名: 店名を読む("4973"), 支店URL: 支店URLを読む("4973") }, B: { 店名: 店名を読む("5006"), 支店URL: 支店URLを読む("5006") } };
+}
+
+// ---- 連携（050。2026-12-02 追加）: 表示用HTMLつきのカードセットと、その商品を、検索サービス（ユニサーチ）の索引に載せる ----
+// 2026-12-01 の見直しは「ユニサーチは外部サービスのため流せない」としたが、開発環境からのフィード連携は 006 と同じく使える（依頼者 2026-11-11「フィード連携はしてもよい」）。
+// 支店「連携試験支店」は支店A（店舗は作らない）。カードセット名・商品名・商品コードに実行の印を付ける。表示用HTML（フリーエリア(日)）は画面に入力欄が無いので、
+// この実行で作った印つきのカードセットの行にだけ DB で書く（db/unisearch_marked_rows.ts。依頼者 2026-12-01〜02「印つきの行への DB の書き込みは実装してよい」）。
+export const 連携の値050 = () => ({ カードセット名: rc("連携試験セット001"), 商品名: rc("連携商品001"), 商品コード: rc("F0203-L-050"), 表示用HTML: "LINK-BANNER-001F0203n050" });
+type 連携の試験データ = { カードセットID: string; 商品: 作った索引の商品 };
+let 連携の結果: 連携の試験データ | null = null;
+/** 連携の試験データ（S-F02-03-L-CARDSET-050・S-F02-03-L-PRODUCT-050 のシードが作ったもの） */
+export function 連携の試験データを読む(): 連携の試験データ {
+  if (!連携の結果) throw new Error("S-F02-03-L-PRODUCT-050 をまだ作っていない");
+  return 連携の結果;
+}
+
+const 連携の束 = new 索引の束<連携の試験データ>("F02-03（050 表示用HTMLつきのカードセット）", async (browser) => {
+  const issue = (m: string) => reportSeedIssue("S-F02-03-L-CARDSET-050", m);
+  const v = 連携の値050();
+  const 在庫の店: 在庫の店舗 = { 店舗ID: 支店A.id, 登録者: 支店A在庫登録者, 登録者を用意する: 支店A在庫登録者を用意する, 承認者: 支店A在庫承認者 };
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await 在庫の店.登録者を用意する(page); });
+  const made = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    // 発売日は、カードセットに入れられるいちばん先の日付（カードセット選択メニューの先頭に出す。006 と同じ）
+    const 先 = await カードセットのいちばん先の日付(page);
+    const セット = await 発売日つきのカードセットを登録する(page, { 名称: v.カードセット名, 略称: `SL${RUN_MARK}`.slice(0, 12), 発売日: 先 }, issue);
+    const n = 印つきのカードセットの表示用HTMLを書く(セット, v.表示用HTML, `S-F02-03-L-CARDSET-050: カードセット「${v.カードセット名}」の表示用HTML（画面に入力欄が無い）`);
+    if (n !== 1) throw new Error(`カードセット「${v.カードセット名}」の表示用HTMLを書いた行が ${n} 行（1行のはず）`);
+    const items = await 索引の商品を作る(page, [{ 記号: "L", 商品コード: v.商品コード, 商品名: v.商品名, 基準価格: "1000", 販売価格: "1000", 買取価格: "100", カードセットID: セット }],
+      "F02-03 連携の試験データ", `f02-03-link-${RUN_MARK}.csv`, issue, { カードのカテゴリ: "サプライ・グッズ", CSVの取込み: (取込む) => withAdminSession(browser, 在庫の店.登録者, 取込む) });
+    return { カードセットID: セット, 商品: items[0] };
+  });
+  await 店舗の在庫を入れる(browser, "S-F02-03-L-PRODUCT-050", [made.商品.商品コード], 5, issue, 在庫の店);
+  return made;
+}, async (ctx, r) => {
+  const list = new FrontProductList(await ctx.newPage());
+  const v = 連携の値050();
+  await list.open(`/ja/${支店A.支店URL}`, `/products/search?cardset=${r.カードセットID}&product=${encodeURIComponent(v.商品名)}`);
+  await list.結果を待つ().catch(() => undefined);
+  const ids = (await list.カードを読む()).map((c) => c.商品ID);
+  return { ok: ids.includes(r.商品.商品ID), 様子: `支店A「${v.カードセット名}」＋「${v.商品名}」→ ${ids.join(",") || "なし"}（待つ ${r.商品.商品ID}）` };
+});
+
+defineSeed("S-F02-03-L-ENV", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, `支店「連携試験支店」は、店舗を作らず支店A（${支店A.店名}・店舗ID ${支店A.id}）で表した（依頼者 2026-11-15「店舗は作るのもう禁止」）。ユニサーチへの接続は開発環境の設定のまま使う`);
+});
+for (const seedId of ["S-F02-03-L-CARDSET-050", "S-F02-03-L-PRODUCT-050"]) {
+  defineSeed(seedId, { needs: ["S-F02-03-L-ENV"] }, async ({ browser }) => {
+    test.info().setTimeout(Math.max(test.info().timeout, 90 * 60_000));
+    連携の結果 = await 連携の束.用意する(browser);
+    const v = 連携の値050();
+    reportSeedIssue(seedId, 束の注記("F02-03（050）"));
+    reportSeedIssue(seedId, `カードセット「${v.カードセット名}」（ID ${連携の結果.カードセットID}）を画面で登録し、表示用HTML（フリーエリア(日)）に「${v.表示用HTML}」を DB で書いた（画面に入力欄が無い。この実行の印つきの行だけ）。` +
+      `商品「${v.商品名}」（商品ID ${連携の結果.商品.商品ID}・商品コード ${v.商品コード}）は、カードセットに詳細情報を持つカードを指定してグッズ商品CSV登録で作り、公開・支店Aの在庫5にした（索引のカードセットはカードの詳細情報から作られる）`);
+  });
 }

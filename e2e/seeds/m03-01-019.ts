@@ -45,7 +45,7 @@ defineSeed("S-M03-01-DEPRECATED-019", { needs: ["S-M03-01-ADM"] }, async ({ brow
     if (new Set(ids).size !== 2) throw new Error("019 の2行の CSV が別々の商品IDになっていない");
 
     // 最後の B の検索結果行から、正本指定の画面遷移で NM 規格だけを編集する。
-    for (const warning of await set019HighPriceCode(page, ids[1], codes[1], rc("M0301HP-019B")))
+    for (const warning of await set019HighPriceCode(page, ids[1], codes[1], rc("M0301HP-019B"), NAME))
       reportSeedIssue(seed.シードID, warning);
   });
 });

@@ -131,6 +131,117 @@ export function deleteOwnRows(what: string, a: { table: string; key: string; ids
   runTx(what, body, vars, JSON.stringify({ table: t, key: k, ids: a.ids, owner: a.owner }));
 }
 
+/** setNull を与えた段は、行を消さずにその列を空（null）にする（消せないメンバーの権限の欄など。tools/e2e_cleanup.ts の権限の計画） */
+export type DeleteStep = { table: string; column: string; ids: (string | number)[]; owner: Owner; expected: number; setNull?: string[] };
+
+/**
+ * 親子の行を、子から先に1つのトランザクションで消す（tools/e2e_cleanup.ts。依頼者の承認 2026-11-30「E2E が溜めた実行の印つきのデータを片付ける」）。
+ * steps は消す順（子から先）。各段は「column の値が ids のどれか」かつ「column の値が owner の SELECT が返す値に当たる」行だけを消し、
+ * 消した件数が expected と同じでなければ、すべての段を取り消す（rollback）。各段の消した件数を返す。
+ */
+export function deleteOwnRowsSteps(what: string, steps: DeleteStep[]): number[] {
+  assertEnabled(what);
+  if (steps.length === 0) throw new Error(`${what}: 消す段が無い`);
+  const vars: string[] = [];
+  const parts: string[] = [];
+  let off = 0;
+  steps.forEach((s, i) => {
+    if (s.ids.length === 0 || !(s.expected >= 1 && s.expected <= 100_000)) throw new Error(`${what}: ${s.table} の消す行の指定が無い（または件数が1〜100000でない）`);
+    const t = ident(s.table), c = ident(s.column);
+    const o = ownerSelect(s.owner, off);
+    off += (s.owner.params ?? []).length;
+    vars.push("-v", `ids${i}=${s.ids.map(String).join(",")}`, ...o.vars);
+    const verb = s.setNull && s.setNull.length ? `update ${t} set ${s.setNull.map((x) => `${ident(x)} = null`).join(", ")}` : `delete from ${t}`;
+    parts.push(`with d as (${verb} where ${c}::text = any(string_to_array(:'ids${i}', ',')) and ${c}::text in (select o.k::text from (${o.sql}) o(k)) returning 1)\n` +
+      `select count(*) as n${i}, count(*) = ${s.expected} as ok${i} from d \\gset`);
+  });
+  const body = parts.join("\n") + "\n" +
+    `select (${steps.map((_, i) => `:'ok${i}'::boolean`).join(" and ")}) as ok, (${steps.map((_, i) => `:n${i}`).join(" + ")}) as n, ` +
+    `concat_ws(',', ${steps.map((_, i) => `:'n${i}'`).join(", ")}) as ns \\gset\n\\echo E2E_STEP_COUNTS :ns`;
+  const out = runTxOut(what, body, vars, JSON.stringify({ steps: steps.map((s) => ({ table: s.table, column: s.column, expected: s.expected, ids: s.ids, ...(s.setNull ? { setNull: s.setNull } : {}) })), owner: steps[steps.length - 1].owner.sql }));
+  const m = /E2E_STEP_COUNTS (\S+)/.exec(out);
+  return m ? m[1].split(",").map(Number) : [];
+}
+
+/**
+ * 大量の行（1万件を超えるものなど）を、DB の中の1つの SELECT で一度に足す（依頼者の指示 2026-11-28「大量データは DB の連番登録で作れるなら作る。
+ * 印つきの行だけ・ケースの終わりに印つきで消す」）。値を1行ずつ渡すと命令の引数が大きくなりすぎるため、行は DB の中で作る（generate_series など）。
+ * select は足す行を返す SELECT 1文（$1… は params）。足した行の markColumn がすべてこの実行の印（RUN_MARK）を含み、件数が expected と同じときだけ確定する。
+ * 足した件数を返す。
+ */
+export function insertMarkedRowsBySelect(what: string, a: {
+  table: string; columns: string[]; select: string; params?: (string | number)[]; markColumn: string; expected: number;
+}): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!(a.expected >= 1 && a.expected <= 100_000)) throw new Error(`${what}: 足す件数は1〜100000`);
+  const t = ident(a.table), mc = ident(a.markColumn);
+  const cols = a.columns.map(ident);
+  const s = a.select.trim().replace(/;\s*$/, "");
+  if (!/^(select|with)\b/i.test(s) || /;/.test(s)) throw new Error(`${what}: 足す行は SELECT 1文`);
+  if (/\b(insert|update|delete|truncate|alter|drop|create|grant|revoke|copy)\b/i.test(s)) throw new Error(`${what}: 足す行の SELECT に書き込みの命令は書けない`);
+  const sql = s.replace(/\$(\d+)/g, (_, n) => `:'p${Number(n)}'`);
+  const vars: string[] = ["-v", `mark=${RUN_MARK}`, ...(a.params ?? []).flatMap((p, i) => ["-v", `p${i + 1}=${String(p)}`])];
+  const body = `with ins as (insert into ${t} (${cols.join(", ")}) ${sql} returning ${mc}::text as m)\n` +
+    `select count(*) as n, (count(*) = ${a.expected} and coalesce(bool_and(position(:'mark' in m) > 0), false)) as ok from ins \\gset`;
+  return Number(runTx(what, body, vars, JSON.stringify({ table: t, columns: cols, select: s, params: a.params ?? [], markColumn: mc, expected: a.expected })));
+}
+
+/**
+ * 大量の子の行（印の列を持たない表。申込のプレイヤーなど）を、DB の中の1つの SELECT で一度に足す。
+ * 足した行の parentColumn が指す親の行（parent.table の parent.key）が、すべて parent.markColumn にこの実行の印を含み、件数が expected と同じときだけ確定する。
+ */
+export function insertChildRowsBySelect(what: string, a: {
+  table: string; columns: string[]; select: string; params?: (string | number)[]; parentColumn: string;
+  parent: { table: string; key: string; markColumn: string }; expected: number;
+}): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!(a.expected >= 1 && a.expected <= 100_000)) throw new Error(`${what}: 足す件数は1〜100000`);
+  const t = ident(a.table), pc = ident(a.parentColumn), pt = ident(a.parent.table), pk = ident(a.parent.key), pm = ident(a.parent.markColumn);
+  const cols = a.columns.map(ident);
+  if (!cols.includes(pc)) throw new Error(`${what}: 足す列に親の列 ${pc} が無い`);
+  const s = a.select.trim().replace(/;\s*$/, "");
+  if (!/^(select|with)\b/i.test(s) || /;/.test(s)) throw new Error(`${what}: 足す行は SELECT 1文`);
+  if (/\b(insert|update|delete|truncate|alter|drop|create|grant|revoke|copy)\b/i.test(s)) throw new Error(`${what}: 足す行の SELECT に書き込みの命令は書けない`);
+  const sql = s.replace(/\$(\d+)/g, (_, n) => `:'p${Number(n)}'`);
+  const vars: string[] = ["-v", `mark=${RUN_MARK}`, ...(a.params ?? []).flatMap((p, i) => ["-v", `p${i + 1}=${String(p)}`])];
+  const body = `with ins as (insert into ${t} (${cols.join(", ")}) ${sql} returning ${pc} as k)\n` +
+    `select count(*) as n, (count(*) = ${a.expected} and coalesce(bool_and(exists(select 1 from ${pt} p where p.${pk} = ins.k and position(:'mark' in p.${pm}::text) > 0)), false)) as ok from ins \\gset`;
+  return Number(runTx(what, body, vars, JSON.stringify({ table: t, columns: cols, select: s, params: a.params ?? [], parentColumn: pc, parent: a.parent, expected: a.expected })));
+}
+
+/** 親の行の印の列が value（この実行の印を含む）を含む、子の行を消す（insertChildRowsBySelect の後片付け）。消した件数を返す（max を超えれば取り消す） */
+export function deleteChildRowsOfMarked(what: string, a: { table: string; parentColumn: string; parent: { table: string; key: string; markColumn: string }; value: string; max: number }): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!a.value.includes(RUN_MARK)) throw new Error(`${what}: 親の行の値「${a.value}」に実行の印 ${RUN_MARK} が無い（E2E の行と分からないので消さない）`);
+  if (!(a.max >= 1 && a.max <= 100_000)) throw new Error(`${what}: 消す件数の上限は1〜100000`);
+  const t = ident(a.table), pc = ident(a.parentColumn), pt = ident(a.parent.table), pk = ident(a.parent.key), pm = ident(a.parent.markColumn);
+  const body = `with d as (delete from ${t} where ${pc} in (select p.${pk} from ${pt} p where position(:'v' in p.${pm}::text) > 0) returning 1)\n` +
+    `select count(*) as n, count(*) <= ${a.max} as ok from d \\gset`;
+  return Number(runTx(what, body, ["-v", `v=${a.value}`], JSON.stringify({ table: t, parentColumn: pc, parent: a.parent, value: a.value, max: a.max })));
+}
+
+/**
+ * この実行の印を含む値を持つ行を消す（insertMarkedRowsBySelect で足した大量の行の後片付け）。
+ * markColumn の値が value を含む行だけを消す。value はこの実行の印（RUN_MARK）を含むこと（ほかの回・ほかの方の行には当たらない）。消した件数を返す（max を超えれば取り消す）。
+ */
+export function deleteMarkedRows(what: string, a: { table: string; markColumn: string; value: string; max: number }): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!a.value.includes(RUN_MARK)) throw new Error(`${what}: 消す行の値「${a.value}」に実行の印 ${RUN_MARK} が無い（E2E の行と分からないので消さない）`);
+  if (!(a.max >= 1 && a.max <= 100_000)) throw new Error(`${what}: 消す件数の上限は1〜100000`);
+  const t = ident(a.table), mc = ident(a.markColumn);
+  const body = `with d as (delete from ${t} where position(:'v' in ${mc}::text) > 0 returning 1)\n` +
+    `select count(*) as n, count(*) <= ${a.max} as ok from d \\gset`;
+  return Number(runTx(what, body, ["-v", `v=${a.value}`], JSON.stringify({ table: t, markColumn: mc, value: a.value, max: a.max })));
+}
+
 /**
  * 親になる行（受注・マスタなど）を新しく足す（依頼者決定 2026-11-10「足してよい。できれば、画面から登録してもらったほうが良い」）。
  * 画面から登録できるものは画面で作る。画面に登録の手段が無いものだけ、ここで足す。
@@ -195,4 +306,99 @@ export function deleteSeriesRows(what: string, a: { table: string; markColumn: s
   const body = `with d as (delete from ${t} where position(:'mark' in ${mc}) = 1 returning 1)\n` +
     `select count(*) as n, count(*) = :'cnt'::int as ok from d \\gset`;
   runTx(what, body, ["-v", `mark=${a.mark}`, "-v", `cnt=${a.count}`], JSON.stringify({ table: t, markColumn: mc, mark: a.mark, count: a.count }));
+}
+
+/**
+ * 印つきの親の行（写した受注など）にぶら下がる子の表。column は親の key を指す列（via を与えたときは、via の表の key を指す列）。
+ * - via: 子が親を直接指さず、別の子の表（via.table）の行を指すとき（受注 → 明細 → 明細の集計 など）。via.column が親の key を指す列。
+ * - eq: 子の行を、さらに「列 = 値」で絞る（在庫履歴の登録元の種類 など）。値は psql の変数で渡す。
+ * - maxPerParent: 親1件あたりの子の行の上限（超えたら、そのまとまりを取り消す）。
+ */
+export type MarkedTreeChild = {
+  table: string; column: string; via?: { table: string; key: string; column: string };
+  eq?: Record<string, string | number>; maxPerParent: number;
+};
+export type MarkedTree = {
+  parent: { table: string; key: string; markColumn: string };
+  /** 親の印の列の値（この値と完全一致する行だけが親）。この実行の印（RUN_MARK）を含むこと */
+  value: string;
+  /** 消す順（子から先） */
+  children: MarkedTreeChild[];
+};
+
+function treeChildWhere(c: MarkedTreeChild, i: number, parentKeys: string): { sql: string; vars: string[] } {
+  const t = ident(c.table), col = ident(c.column);
+  const vars: string[] = [];
+  const eq = Object.entries(c.eq ?? {}).map(([k, v], j) => { vars.push("-v", `e${i}_${j}=${String(v)}`); return ` and x.${ident(k)}::text = :'e${i}_${j}'`; }).join("");
+  const target = c.via
+    ? `(select y.${ident(c.via.key)} from ${ident(c.via.table)} y where y.${ident(c.via.column)} in (${parentKeys}))`
+    : `(${parentKeys})`;
+  return { sql: `from ${t} x where x.${col} in ${target}${eq}`, vars };
+}
+
+/**
+ * 印つきの親の行と、その子の行の件数を数える（参照だけ。deleteMarkedTreeInChunks の予行）。親の件数と、子の表ごとの件数を返す。
+ */
+export function countMarkedTree(a: MarkedTree): { parents: number; children: number[] } {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { query } = require("./db") as typeof import("./db");
+  const pt = ident(a.parent.table), pk = ident(a.parent.key), pm = ident(a.parent.markColumn);
+  const keys = `select p.${pk} from ${pt} p where p.${pm}::text = $1`;
+  const parents = Number(query(`select count(*)::text as n from ${pt} p where p.${pm}::text = $1`, [a.value])[0]?.n ?? 0);
+  const children = a.children.map((c, i) => {
+    const w = treeChildWhere(c, i, keys);
+    const params: (string | number)[] = [a.value, ...Object.values(c.eq ?? {})];
+    // 参照の窓口は $n で値を渡すので、eq の値（:'e…'）を $2… に置き換える
+    let j = 0;
+    const sql = `select count(*)::text as n ${w.sql}`.replace(/:'e\d+_\d+'/g, () => `$${2 + j++}`);
+    return Number(query(sql, params)[0]?.n ?? 0);
+  });
+  return { parents, children };
+}
+
+/**
+ * 印つきの親の行（value と完全一致）を、まとまり（chunk 件）ずつ、子の行ごと消す（大量に写した受注の後片付け。2026-12-02 M05-01 012 で
+ * 明細の上限 1〜100000 を超えて止まったため、まとまりごとに分けて消す形を足した。既存の deleteChildRowsOfMarked などは変えない）。
+ * - まとまりごとに1つのトランザクション: 親の行を key の順に chunk 件まで選んで行ロックし（ほかの処理がその親に子を足すのを止める）、
+ *   子の表を順に消し（各表の件数が「親の件数×maxPerParent」以下）、最後に親を消す（件数がそのまとまりの件数と一致）。外れたら取り消す。
+ * - total は消す親の全件数（呼ぶ側が countMarkedTree で数える）。最後のまとまりで件数が合わなければ取り消して投げる。
+ * 消した親の件数と、子の表ごとの件数の合計を返す。
+ */
+export function deleteMarkedTreeInChunks(what: string, a: MarkedTree & { total: number; chunk: number }): { parents: number; children: number[] } {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!a.value.includes(RUN_MARK)) throw new Error(`${what}: 親の行の値「${a.value}」に実行の印 ${RUN_MARK} が無い（E2E の行と分からないので消さない）`);
+  if (!(a.total >= 1 && a.total <= 200_000)) throw new Error(`${what}: 消す親の件数は1〜200000`);
+  if (!(a.chunk >= 1 && a.chunk <= 10_000)) throw new Error(`${what}: まとまりの件数は1〜10000`);
+  for (const c of a.children) if (!(c.maxPerParent >= 1 && c.maxPerParent <= 100)) throw new Error(`${what}: ${c.table} の親1件あたりの上限は1〜100`);
+  const pt = ident(a.parent.table), pk = ident(a.parent.key), pm = ident(a.parent.markColumn);
+  const sums = a.children.map(() => 0);
+  let done = 0;
+  while (done < a.total) {
+    const exp = Math.min(a.chunk, a.total - done);
+    const vars: string[] = ["-v", `v=${a.value}`];
+    const parts: string[] = [
+      "set local lock_timeout = '60s';",
+      `create temp table e2e_tree_chunk on commit drop as select p.${pk} as k from ${pt} p limit 0;`,
+      `insert into e2e_tree_chunk select p.${pk} from ${pt} p where p.${pm}::text = :'v' order by p.${pk} limit ${exp} for update of p;`,
+      `select count(*) as np0 from e2e_tree_chunk \\gset`,
+    ];
+    a.children.forEach((c, i) => {
+      const w = treeChildWhere(c, i, "select k from e2e_tree_chunk");
+      vars.push(...w.vars);
+      parts.push(`with d as (delete ${w.sql} returning 1)\nselect count(*) as n${i}, count(*) <= :np0 * ${c.maxPerParent} as ok${i} from d \\gset`);
+    });
+    parts.push(`with d as (delete from ${pt} p where p.${pk} in (select k from e2e_tree_chunk) and p.${pm}::text = :'v' returning 1)\n` +
+      `select count(*) as np, (count(*) = :np0 and count(*) = ${exp}) as okp from d \\gset`);
+    const oks = [":'okp'::boolean", ...a.children.map((_, i) => `:'ok${i}'::boolean`)].join(" and ");
+    const ns = a.children.length ? a.children.map((_, i) => `:'n${i}'`).join(", ") : "''";
+    parts.push(`select (${oks}) as ok, :np as n, concat_ws(',', ${ns}) as ns \\gset\n\\echo E2E_STEP_COUNTS :ns`);
+    const out = runTxOut(`${what}（${done + 1}〜${done + exp} 件目）`, parts.join("\n"), vars,
+      JSON.stringify({ parent: a.parent, value: a.value, chunk: [done + 1, done + exp], children: a.children }));
+    const m = /E2E_STEP_COUNTS (\S*)/.exec(out);
+    (m && m[1] ? m[1].split(",").map(Number) : []).forEach((n, i) => { sums[i] += n; });
+    done += exp;
+  }
+  return { parents: done, children: sums };
 }

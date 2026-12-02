@@ -1,10 +1,12 @@
 /** M16-07 買取価格対応表（編集）。正本: cases/M16-07_test_cases.tsv */
+import { test as 準備の時間 } from "@playwright/test";
 import { Browser, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { loginAdmin, withAdminSession } from "../../lib/session";
 import { registerRestore } from "../../lib/shared_restore";
 import { BuyPriceEditPage, 行を控える, 行を戻す, 行が元と同じか, 行の控え } from "../../pages/admin/m16_07_buy_price";
 import { M1607_ADMIN } from "../../seeds/m16-07";
+import { 買取価格対応表以外の表の指紋, 違う表 } from "../../db/m16_07_snapshot";
 
 // 買取価格対応表は共有のマスタ。試験用の行（識別ID 1607xxxxx）は足さない。
 // 010・012・013・014 は、既存の行の更新を試みる（保存されないはずの操作）。万一保存されても戻せるよう、操作の前に画面から行の値を控え、
@@ -167,4 +169,30 @@ caseTest("IT-M16-07-014", async ({ page, browser, step, expected }) => {
   await expected(async () => {
     expect.soft(更新後, "2回の送信後の買取価格（更新前のまま）").toBe(更新前);
   });
+});
+
+// 018（2026-11-28 に足した）: 買取価格の更新で、買取価格対応表以外の表が変わらない
+caseTest("IT-M16-07-018", async ({ page, browser, step, expected }) => {
+  await loginAdmin(page, M1607_ADMIN);
+  const p = new BuyPriceEditPage(page);
+  const id = await p.一覧の最初の行のID();
+  let 前 = new Map<string, string>(), 後 = new Map<string, string>();
+  let r = { 送った: false, 応答: null as number | null };
+  await step(1, async () => { 前 = 買取価格対応表以外の表の指紋(); note(`買取価格対応表以外の ${前.size} 表の件数と内容の指紋（全行の md5）を記録した`); });
+  await step(2, async () => { expect(await p.開く(id), "編集画面の応答").toBe(200); 戻す登録(browser, await 行を控える(p, id)); });
+  await step(3, async () => { await p.入力する("850"); r = await 更新を押して控える(page, p); });
+  await step(4, async () => { 後 = 買取価格対応表以外の表の指紋(); });
+  note(`識別ID 160701802 の行は、共有のマスタに試験の行を足さない決まりのため作らず、一覧の最初の既存の行（識別ID ${id}）に読み替えた。${戻す注記}`);
+  note("共有の開発環境では、ほかの方の操作でも表が変わる。変わった表の名前を確かめた項目に出す（判定のときに、この更新によるものかを見分ける）");
+  await expected(async () => {
+    expect.soft(r.送った, "買取価格の更新の要求を送った").toBe(true);
+    expect.soft(違う表(前, 後), "更新の前後で登録内容が変わった表（買取価格対応表以外）").toEqual([]);
+  });
+});
+
+// 買取価格対応表の一覧・編集の画面が開発環境で開くのに6〜7分かかり、10分の制限を超えていた（2026-11-29 の 018）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M16-07-018"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

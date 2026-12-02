@@ -185,8 +185,14 @@ async function ブロックを移す(page: Page, blockId: string, 置き場: str
 async function ブロックを上へ(page: Page, 置き場: string, blockId: string): Promise<void> {
   const index = async () => (await 画面の並び(page))[置き場].findIndex((b) => b.id === blockId);
   const before = await index();
-  const pop = await メニューを開く(page, blockId);
-  await pop.locator(".context-moveup").click();
+  // 「…」のメニューは出てすぐ押すと、画面の側の「上へ」の押下の処理がまだ付いておらず、並びが変わらないことがある（移動と同じ）。変わらなければメニューから押し直す
+  for (let i = 0; i < 3; i++) {
+    if ((await index()) === before - 1) return; // 遅れて動いていたら押し直さない（2つ上がらないように）
+    const pop = await メニューを開く(page, blockId);
+    await pop.locator(".context-moveup").click();
+    const 動いた = await expect.poll(index, { timeout: 7_000 }).toBe(before - 1).then(() => true, () => false);
+    if (動いた) return;
+  }
   await expect.poll(index, { message: `ブロックID ${blockId} を1つ上へ`, timeout: 20_000 }).toBe(before - 1);
 }
 

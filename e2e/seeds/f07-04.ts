@@ -56,6 +56,8 @@ type 作り方 = {
   日程の呼び名: string[]; 会員: 会員の指定[];
   /** シード表が大会ID・イベント詳細IDを控えると書いていないときは true（日程は読み替えの大会に登録するだけ） */
   大会を控えない?: boolean;
+  /** シード表が会員ID・選手IDを控えると書いていないときは true（画面が振る番号は控えない） */
+  会員を控えない?: boolean;
 };
 
 async function 作る(ctx: SeedCtx, p: 作り方): Promise<void> {
@@ -72,7 +74,7 @@ async function 作る(ctx: SeedCtx, p: 作り方): Promise<void> {
       const full: 試験会員 = { メール: m.メール, パスワード: m.パスワード, 姓: m.姓, 名: m.名, 氏名: m.氏名, 会員ID };
       会員たち.push(full);
       会員一覧.set(`${p.n}${m.指定.符号}`, full);
-      notes.set(label("会員ID", `${p.n}${m.指定.符号}`), 会員ID);
+      if (!p.会員を控えない) notes.set(label("会員ID", `${p.n}${m.指定.符号}`), 会員ID);
     }
     const 大 = await 大会を登録する(page, { 店舗: 任意の店舗, イベント名: rc(p.大会名), チーム戦: p.チーム戦, 支払方法: p.支払方法, 日程: p.日程 });
     大会一覧.set(p.n, 大);
@@ -84,7 +86,7 @@ async function 作る(ctx: SeedCtx, p: 作り方): Promise<void> {
       const r = await 申込登録で選手を読む(page, 大, m.指定.日程, m.氏名, m.指定.申込符号 !== undefined);
       const 呼び名 = `${p.n}${m.指定.符号}`;
       if (会員の選手ID(会員たち[i].会員ID) !== r.選手ID) throw new Error(`${呼び名}: プレイヤー検索で読んだ選手ID ${r.選手ID} が、会員の選手と違う`);
-      notes.set(label("選手ID", 呼び名), r.選手ID);
+      if (!p.会員を控えない) notes.set(label("選手ID", 呼び名), r.選手ID);
       if (r.申込ID) 申込を控える(notes, `${p.n}${m.指定.申込符号}`, r.申込ID);
     }
   });
@@ -296,10 +298,15 @@ defineSeed("S-F07-04-PAYMENT-ENV", async ({ seed }) => {
   reportSeedIssue(seed.シードID, "外部決済の試験環境への接続は、画面から切り替えられない共有の設定なので書き換えない。ケースは外部の決済サイトへの移動を止めて、移ろうとした先を読む（決済サイトへは送らない）");
 });
 // 069: 有料1日程だけの大会に、会員（メール cbf0704-069。実行の印つき）。追加対象にできる別日程は無い
-defineSeed("S-F07-04-CBPAIDONE-069", (ctx) => 作る(ctx, {
-  n: "069", 大会名: "F0704-CB069-大会", 支払方法: 支払, 日程: [中("10", "1000")], 日程の呼び名: ["069"],
-  会員: [{ 符号: "", ベース: "cbf0704-069", 日程: 0 }],
-}));
+defineSeed("S-F07-04-CBPAIDONE-069", async (ctx) => {
+  await 作る(ctx, {
+    n: "069", 大会名: "F0704-CB069-大会", 支払方法: 支払, 日程: [中("10", "1000")], 日程の呼び名: ["069"],
+    会員: [{ 符号: "", ベース: "cbf0704-069", 日程: 0 }], 大会を控えない: true, 会員を控えない: true,
+  });
+  // シード表は「イベントID」「イベント詳細ID」だけを控えると定めている（会員ID・大会ID・選手IDは控えない）
+  ctx.notes.set(label("イベントID", "069"), 大会一覧.get("069")!.イベントID);
+  ctx.notes.set(label("イベント詳細ID", "069"), 大会一覧.get("069")!.日程ID[0]);
+});
 // 大会Aに有料の日程A1。大会Zに無料の日程Z1（支払方法なし）。日程は別のイベントのもの
 for (const n of ["023", "035"]) {
   defineSeed(`S-F07-04-CASE-${n}`, async ({ browser, notes, seed }) => {

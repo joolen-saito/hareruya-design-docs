@@ -17,7 +17,7 @@
  * - 店舗: 「晴れる屋本店」「晴れる屋高松店」を店舗マスタから探し、無ければ店舗マスタの先頭・2番目で代える。
  * - シード表が固定の値（会員ID・注文ID・注文番号 OTC-… など）で書くものは、画面が振った値に読み替える。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import * as d6 from "../db/f06_06";
 import { 注文を整える, 注文の受注ID } from "../db/f06_07_k";
@@ -241,6 +241,8 @@ defineSeed("S-F06-06-CBSMONLY-042", async ({ browser, notes }) => {
 /** 店頭受取受注（元）→スマレジ取引（統合先）。統合先のレシート番号は R0606CB0<番号の下2桁>0 */
 function 統合(seedId: string, n: string, 状態: string, 元の注文日: string[]): void {
   defineSeed(seedId, async ({ browser, notes }) => {
+    // 会員と注文2〜3件を画面で作るので、既定の600秒で時間切れになった（2026-11 の開発環境の 043〜046）。注文の件数に合わせて延ばす
+    try { test.info().setTimeout(Math.max(test.info().timeout, (元の注文日.length + 2) * 600_000)); } catch { /* テストの外では変えない */ }
     記す(読み替えの注記);
     const m = await 会員を用意する(browser, notes, seedId, `〔会員ID-F0606-${n}〕`, `cbf0606-${n}`, `Passw0rd-CBF0606${n}`);
     const 本 = 本店();
@@ -269,6 +271,15 @@ defineSeed("S-F06-06-QF-ORDER-027", async ({ browser, notes }) => {
   const m = await 会員を用意する(browser, notes, id, null, "qf-f0606-001", "Passw0rd-QF0606", { 姓: "QF購入履歴001", 名: "太郎" });
   await 注文を作る(browser, notes, id, m, { キー: "QF001", 種類: "EC", 状態: "入金待ち", ラベル: { 番号: "〔注文番号-F0606-QF001〕" } });
   記す("シード表は商品「QF購入履歴商品-001」・銀行振込で注文すると定めるが、販売中の既存の商品を代金引換で注文した。注文の対応状況は管理画面の受注情報編集で入金待ちにした");
+});
+
+// 028（2026-12-01）: 027 と同じ作り方。手順の一括操作で対応状況を変える注文
+defineSeed("S-F06-06-QF-ORDER-028", async ({ browser, notes }) => {
+  記す(読み替えの注記);
+  const id = "S-F06-06-QF-ORDER-028";
+  const m = await 会員を用意する(browser, notes, id, null, "qf-f0606-002", "Passw0rd-QF0606B", { 姓: "QF購入履歴002", 名: "太郎" });
+  await 注文を作る(browser, notes, id, m, { キー: "QF002", 種類: "EC", 状態: "入金待ち", ラベル: { 番号: "〔注文番号-F0606-QF002〕" } });
+  記す("シード表は商品「QF購入履歴商品-002」・銀行振込で注文すると定めるが、販売中の既存の商品を代金引換で注文した。注文の対応状況は管理画面の受注情報編集で入金待ちにした");
 });
 
 // ---- 019: 再度購入 ----

@@ -7,7 +7,8 @@
  * - 手順「注文する」ボタンを押す: 画面の「この内容で注文を確定します。」のチェックを入れてから押す（これを入れないとボタンが押せない）。
  * - 値の比べ方: 「その値が X」は型も含めて比べる（文字の "1620" は数値の 1620 と違う）。配送方法の名称・商品コード・商品名・メールは実行の印つきの値として読む。
  *   受注ID は、購入完了のあとに会員の最新の受注の番号を DB で読み、8桁に満たなければ左を0で埋める。
- * 実装しないケース（理由は報告）: 001〜003（固定の受注ID）。005・009・017 は購入処理中の受注へ DB で足して流す（db/f10_02.ts）。
+ * 001（固定の受注ID 91002001）は、画面が振る8桁の受注IDに読み替え、0で埋めずにそのまま transactionId になることを確かめる（2026-11-30）。
+ * 実装しないケース（理由は報告）: 002・003（7桁・9桁の固定の受注ID。開発環境の受注IDは画面が振る8桁で、受注の主キーを決めた番号にできない）。005・009・017 は購入処理中の受注へ DB で足して流す（db/f10_02.ts）。
  */
 import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseBody, CaseCtx } from "../../lib/case";
@@ -23,7 +24,7 @@ import {
 } from "../../pages/front/f10_02_purchase";
 import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 import { 受け渡し領域の要素, 項目を持つ要素, 読んだ領域 } from "../../pages/front/f10_03_retargeting";
-import { 会員のパスワード, 会員のメール, 商品コード, 商品名, 配送名, 二つ目の配送名 } from "../../seeds/f10-02";
+import { 会員のパスワード, 会員のメール, 商品コード, 商品名, 配送名, 二つ目の配送名, 作った会員IDの } from "../../seeds/f10-02";
 import { rc } from "../../lib/run_marker";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -61,7 +62,9 @@ const 八桁 = (id: string): string => id.padStart(8, "0");
 async function ログインする(page: Page, 番号: string): Promise<void> {
   await frontLogin(page, { メール: 会員のメール(番号), パスワード: 会員のパスワード() });
 }
-function 会員IDの(notes: CaseCtx["notes"], 番号: string): string { return notes.get(`〔会員ID-F1002-${番号}〕`); }
+/** 001 はシード表に会員IDの呼び名が無い（固定の番号）ので、シードが作った会員の番号を引く */
+const 呼び名の無い番号 = new Set(["001"]);
+function 会員IDの(notes: CaseCtx["notes"], 番号: string): string { return 呼び名の無い番号.has(番号) ? 作った会員IDの(番号) : notes.get(`〔会員ID-F1002-${番号}〕`); }
 
 /** ご注文方法指定画面を開いて、配送方法・支払方法がシードのとおりか確かめ、違えば選び直す */
 async function 注文方法を整える(page: Page, 番号: string): Promise<void> {
@@ -98,7 +101,7 @@ function 標準(番号: string, 確かめ: (d: 読んだ領域, 受注ID: string
     });
     await step(3, async () => {
       受注ID = 会員の最新の受注ID(会員IDの(notes, 番号));
-      note(`この会員の最新の受注ID: ${受注ID}（シードが控えた受注ID: ${notes.get(`〔受注ID-F1002-${番号}〕`)}）`);
+      note(`この会員の最新の受注ID: ${受注ID}（シードが控えた受注ID: ${呼び名の無い番号.has(番号) ? "なし（固定の番号の読み替え）" : notes.get(`〔受注ID-F1002-${番号}〕`)}）`);
       d = await 表示する(page);
     });
     await expected(async () => {
@@ -211,6 +214,12 @@ caseTest("IT-F10-02-027", 標準("027", (d) => {
   const a = 商品の配列(d);
   expect.soft(a.length, "transactionProducts の配列の件数").toBeGreaterThanOrEqual(1);
   for (const k of ["sku", "name", "category", "price", "quantity"]) expect.soft(typeof a[0]?.[k], `配列の1件目の ${k} の値の型（実際 ${値の文(a[0]?.[k])}）`).toBe("string");
+}));
+
+// 001: 8桁の受注ID（正本の 91002001 は、画面が振る8桁の受注IDに読み替える）は、0で埋めず、そのままの文字が transactionId になる
+caseTest("IT-F10-02-001", 標準("001", (d, id) => {
+  expect.soft(id.length, `購入完了した受注ID ${id} が8桁（正本の 91002001 と同じ桁）`).toBe(8);
+  一件で値(d, "transactionId", id);
 }));
 
 // 029: 英語版

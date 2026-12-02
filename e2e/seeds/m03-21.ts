@@ -25,7 +25,7 @@ import { ensureMember } from "../pages/admin/member";
 import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsProduct } from "../pages/admin/m03_30_products";
 import { openProductEditByCode } from "../pages/admin/m03_23_seed_products";
-import { rc } from "../lib/run_marker";
+import { RUN_MARK, rc } from "../lib/run_marker";
 import { assignShelfToOwnProductClass, assignShelfToProductClass, productsUsingShelf, unassignShelf, unassignShelfRecorded } from "../pages/admin/m03_21_product_class_shelf";
 import { ShelfInput, ShelfNumberPage, ShelfRow } from "../pages/admin/m03_21_shelf_number";
 
@@ -373,12 +373,40 @@ defineShelfSeed("S-M03-21-PAGING-057", async (o) => {
 
 // ---- 名称の行だけを消す形・行を0件にする形 ----
 
-const absent = (名称: string) => async (o: SeedOps) => {
-  await o.removeNamed(名称);
+/**
+ * 007・008（依頼者方針 2026-11-30「消さなくていい」）: 正本は名称「Z-901」の棚番号があれば消すが、棚番号の名称は一意で、
+ * 前の実行のケースが登録した「Z-901」（とほかの方の棚番号）を共有の開発環境では消さない。名称は「英大文字-3桁」の形式なので実行の印を付けられない。
+ * 一覧（全件）に無い名称をシードが選び、ケースはその名称で登録する（読み替え）。007 は「Z-901」が無ければ「Z-901」のまま使う。
+ * 008 と、「Z-901」が使われている 007 は、実行の印とシードIDから決めた番号から順に、Z の空いた名称を探す（並べて流すほかのシードと重なりにくくする）。
+ */
+const 選んだ名称 = new Map<string, string>();
+/** 007・008 のシードが選んだ名称（「Z-901」の読み替え） */
+export function M0321_新規の名称(seedId: "S-M03-21-NEW-007" | "S-M03-21-NEW-008"): string {
+  const v = 選んだ名称.get(seedId);
+  if (!v) throw new Error(`${seedId} をまだ作っていない（名称を選んでいない）`);
+  return v;
+}
+const absent = (正本の名称: string, 正本を先に: boolean) => async (o: SeedOps) => {
+  await o.open();
+  const used = new Set((await o.shelf.allRows()).map((r) => r.名称));
+  for (const v of 選んだ名称.values()) used.add(v);
+  let 名称 = 正本を先に && !used.has(正本の名称) ? 正本の名称 : "";
+  if (!名称) {
+    const letter = 正本の名称[0];
+    let h = 0;
+    for (const ch of `${RUN_MARK}:${o.seedId}`) h = (h * 31 + ch.charCodeAt(0)) % 1000;
+    for (let i = 0; i < 1000 && !名称; i++) {
+      const c = `${letter}-${String((h + i) % 1000).padStart(3, "0")}`;
+      if (!used.has(c)) 名称 = c;
+    }
+    if (!名称) throw new Error(`${o.seedId}: 「${letter}-000」〜「${letter}-999」に空いた名称が無い`);
+    o.warn(`シード作成時の問題（読み替え）: 正本の名称「${正本の名称}」は${used.has(正本の名称) ? "前の実行の残り・ほかの方の棚番号として一覧にある" : "並べて流すほかのケースと重ならないよう使わない"}（共有の開発環境では消さない）。一覧（全件）に無い名称「${名称}」をケースの「${正本の名称}」に読み替える`);
+  }
   await o.expectNoName(名称);
+  選んだ名称.set(o.seedId, 名称);
 };
-defineShelfSeed("S-M03-21-NEW-007", absent("Z-901"));
-defineShelfSeed("S-M03-21-NEW-008", absent("Z-901"));
+defineShelfSeed("S-M03-21-NEW-007", absent("Z-901", true));
+defineShelfSeed("S-M03-21-NEW-008", absent("Z-901", false));
 
 defineShelfSeed("S-M03-21-DPNEW-072", async (o) => {
   await o.removeAllExcept();

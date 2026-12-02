@@ -19,7 +19,10 @@
  *   所属・権限は開発環境にあるものへ読み替える（M11-02 と同じ: トレード→試験所属A、システム権限→システム管理者）。自動ログアウト設定を有効にする。
  *   名前・ログインID・メールアドレスには実行の印を付ける（決め打ちの識別の値。依頼者決定 2026-10-28）。
  *
- * 作らないシード: LEGACY（DB で行を登録する）・DEFAULT-MISSING・MISSING-KEY（設定行を消す DB での準備）・L-DATA-046（DB のフィクスチャ）。
+ * L-DATA-046（2026-12-01）: 3商品（BASE-LINK-003・REC-NEAR-003・REC-FAR-003。商品コード・商品名に実行の印）をグッズ商品CSV登録で作って本店に在庫5を入れ、
+ *   印つきの会員がフロントで2回注文し（BASE+NEAR・BASE+FAR）、受注日だけを DB で3日前・10日前にする（db/m10_16_recommend.ts。印つきの会員の受注だけ）。
+ * DEFAULT-MISSING・MISSING-KEY（2026-11-30）: 「その他」の項目は画面で控えて書き換え、設定の行が無い項目は、行を消さずに行の名前を退避の名前（実行の印つき）に変えて作り、ケースの終わりに名前を戻す（一人で流す）。
+ * LEGACY（2026-11-30）: 刷新で画面から外した9項目の設定の行のうち、無い行だけを値に実行の印を付けて DB で足し、ケースの終わりに消す（一人で流す）。
  */
 import { Browser, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
@@ -32,7 +35,14 @@ import { ensureMember } from "../pages/admin/member";
 import { MemberEditPage } from "../pages/admin/m11_02_member";
 import { 識別ID12から18 } from "../pages/admin/m10_16_add_system";
 import { 追加システム設定を控えて書き換える } from "./add-system-restore";
+import { registerRestore } from "../lib/shared_restore";
+import { 印つきの設定の行の数, 外した項目の印つきの行を消す, 外した項目の行の名前, 外した項目の行を足す, 行の名前の有無, 設定の行を退避する, 退避した行を戻す, 退避した行が戻ったか } from "../db/m10_16";
+import { 追加システム設定の項目 } from "../pages/admin/m10_16_add_system";
 import { 本店の基本設定を控えて書き換える } from "./shop-restore";
+import { 商品を作って入庫する } from "../pages/admin/f04_setup";
+import { 会員が商品を注文する } from "../pages/front/m05_front_order";
+import { markedMail, 本会員を作る } from "./f06-member";
+import { 印つきの注文の受注ID, 受注日を日数前にする } from "../db/m10_16_recommend";
 
 // ---- 管理者 ----
 
@@ -79,7 +89,7 @@ defineSeed("S-M10-16-L-ADM", async ({ browser, notes, seed }) => {
 
 const ケース専用の管理者 = [
   "006", "007", "008", "009", "010", "011", "012", "014", "015", "017", "018", "019", "020", "021", "023", "024", "025", "026", "027", "028", "029",
-  "031", "032", "035", "036", "037", "039", "040", "041", "042", "049", "050", "051",
+  "031", "032", "035", "036", "037", "039", "040", "041", "042", "049", "050", "051", "013",
 ];
 for (const n of ケース専用の管理者) {
   defineSeed(`S-M10-16-ADM-A-${n}`, async ({ browser, notes, seed }) => {
@@ -194,4 +204,72 @@ defineSeed("S-M10-16-L-MEMBER-045", async ({ browser, notes, seed }) => {
   notes.set("〔メンバーID-M1016-045〕", id);
   for (const m of 店舗の読み替え) reportSeedIssue(seed.シードID, m);
   reportSeedIssue(seed.シードID, `名前・ログインID・メールアドレスには実行の印を付けた（ログインID ${M1016_L_MEMBER_045.loginId}）。所属店舗・デフォルト検索表示店舗・編集可能店舗は店舗ID 221 の店舗、所属「トレード」は開発環境の「試験所属A」、権限「システム権限」は「システム管理者」へ読み替えた`);
+});
+
+// ---- IT-M10-16-001: 刷新で画面から外した9項目の設定の行（2026-11-30） ----
+const 外した項目の値: Record<string, string> = {
+  "店頭用アカウントIPアドレス( , 区切り)": "192.0.2.16", スマレジ店舗ID: "1616", スマレジ部門ID: "2616",
+  "注文詳細商品一覧分割しきい値価格(1)": "980", "注文詳細商品一覧分割しきい値価格(2)": "4800", スタック用紙高額商品判定価格: "0",
+  スタック用紙高額商品しきい値価格: "5000", レシートプリンタIPアドレス: "192.0.2.116", 支店システム連携エラー通知先メールアドレス: "branch-before@example.com",
+};
+defineSeed("S-M10-16-LEGACY", async ({ seed }) => {
+  const 有無 = 行の名前の有無(Object.values(外した項目の行の名前));
+  const 足す = Object.entries(外した項目の行の名前).filter(([, k]) => !有無[k]).map(([項目, k]) => ({ 名前: k, 値: 外した項目の値[項目] }));
+  const 元から = Object.entries(外した項目の行の名前).filter(([, k]) => 有無[k]).map(([項目]) => 項目);
+  if (足す.length > 0) {
+    registerRestore(`${seed.シードID}: 追加システム設定の外した項目の行（${足す.map((r) => r.名前).join("・")}）`, { 足す行: 足す.map((r) => r.名前), 元は無い: true },
+      async () => { 外した項目の印つきの行を消す(`${seed.シードID}（元へ戻す）`); },
+      async () => 印つきの設定の行の数() === 0);
+    外した項目の行を足す(seed.シードID, 足す);
+  }
+  reportSeedIssue(seed.シードID, `読み替え: 刷新前の9項目の設定の行（行の名前は刷新前の pf-eccube3 のもの）のうち、元から ${元から.length} 行あった（${元から.join("・") || "なし"}。書き換えていない）。` +
+    `無かった ${足す.length} 行は、DBで正本の値の末尾に実行の印を付けて足した（${足す.map((r) => r.名前).join("・") || "なし"}）。足した行はケースの終わりに消して元の「無い」状態へ戻す（lib/shared_restore.ts）。全店共通の設定の表に行を足すので一人で流す回で流す`);
+});
+
+// ---- IT-M10-16-005・013: 設定の行が無い状態（2026-11-30） ----
+const 行が無い項目 = {
+  "S-M10-16-DEFAULT-MISSING": ["入荷通知最大数", "買取専用メールアドレス", "レコメンドの検索期間（日数）", "買取査定申込み完了画面の自動遷移秒数", "管理画面自動ログアウト時間（分）", "ピッキングリスト分割しきい値価格", "スマレジ通信エラー送信メールアドレス", "タイトルを変更する商品ID( , 区切り)"],
+  "S-M10-16-MISSING-KEY": ["入荷通知最大数"],
+} as const;
+for (const [seedId, 無い] of Object.entries(行が無い項目)) {
+  defineSeed(seedId, async ({ browser, seed }) => {
+    // ① その他の項目は、画面で全項目を控えてから、シード表の値に書き換える（ケースの終わりに基盤が画面で戻す）
+    const その他 = Object.keys(M1016_BASE).filter((k) => !(無い as readonly string[]).includes(k));
+    await 設定を書き換える(browser, seed.シードID, M1016_BASE, その他);
+    // ② 行が無い状態: 行を消さず、行の名前を退避の名前に変える（画面に入力欄が無い項目は行の名前が分からないので触らない）
+    const 欄の無い項目 = 無い.filter((k) => !追加システム設定の項目[k]);
+    const 退避 = 設定の行を退避する(seed.シードID, 無い.filter((k) => !!追加システム設定の項目[k]));
+    if (退避.length) {
+      registerRestore(`${seed.シードID}: 追加システム設定の設定の行の名前（${退避.map((r) => r.名前).join("・")}）`, 退避,
+        async () => { 退避した行を戻す(`${seed.シードID}（元へ戻す）`, 退避); },
+        async () => 退避した行が戻ったか(退避));
+    }
+    reportSeedIssue(seed.シードID, `読み替え: 「設定の行が存在しない」状態は、共有の設定の行を消さずに、DBで行の名前を退避の名前（実行の印つき）に変えて作った（${退避.map((r) => r.名前).join("・") || "なし"}。元から行が無かった項目はそのまま）。` +
+      "行の値・更新した管理者・更新日時は残るので、ケースの終わりに名前を戻して元どおりにする（ケースの間にアプリが同じ名前の行を足していたら、その行を消してから戻す。lib/shared_restore.ts）。全店共通の設定なので一人で流す回で流す");
+    if (欄の無い項目.length) reportSeedIssue(seed.シードID, `画面に入力欄が無く設定の行の名前が分からない項目（${欄の無い項目.join("・")}）は、行の有無に触れていない`);
+  });
+}
+
+// ---- L-DATA-046 同時購入の期間判定のデータ（2026-12-01） ----
+/** 046 で作った商品の商品ID（シード表は固定の商品IDで書き、呼び名で「控える」と定めていないので、同じ実行の中だけここに持つ） */
+export const M1016_046の商品 = new Map<"BASE-LINK-003" | "REC-NEAR-003" | "REC-FAR-003", string>();
+defineSeed("S-M10-16-L-DATA-046", async ({ browser, seed }) => {
+  const id = seed.シードID;
+  const issue = (m: string) => reportSeedIssue(id, m);
+  const 名前 = ["BASE-LINK-003", "REC-NEAR-003", "REC-FAR-003"] as const;
+  const made = await 商品を作って入庫する(browser, id, 名前.map((n) => ({ 商品コード: rc(n), 商品名: rc(n), 価格: "300", 入庫数: 5, 入庫方法: "在庫編集" as const })), issue);
+  名前.forEach((n, i) => M1016_046の商品.set(n, made[i].productId));
+  const 会員 = { 前半: "m1016l-046", パスワード: "M1016Link046!" };
+  await 本会員を作る(browser, { 姓: "M10-16", 名: "連携046", セイ: "シケン", メイ: "レンケイ", ...会員 });
+  const メール = markedMail(会員.前半);
+  const 注文 = async (相手: string, 日数: number): Promise<string> => {
+    const 番号 = await 会員が商品を注文する(browser, { メール, パスワード: 会員.パスワード }, [{ 商品ID: made[0].productId, 数量: 1 }, { 商品ID: 相手, 数量: 1 }], `${id}: ${日数}日前の注文`);
+    const 受注ID = 印つきの注文の受注ID(番号, メール);
+    return `受注ID ${受注ID}（注文番号 ${番号}・受注日 ${受注日を日数前にする(id, 受注ID, 日数)}）`;
+  };
+  const 近い = await 注文(made[1].productId, 3);
+  const 遠い = await 注文(made[2].productId, 10);
+  issue(`読み替え: 商品レコードID・商品規格ID・受注ID・受注明細IDの固定値は、画面が振った番号にした。3商品（${made.map((m) => `${m.商品コード}＝商品ID ${m.productId}`).join("、")}）はグッズ商品CSV登録で作り、本店の在庫5を入れた（価格300円。商品名・商品コードに実行の印）。` +
+    `会員 ${メール} がフロントで BASE-LINK-003 と REC-NEAR-003 を各1個（${近い}）、BASE-LINK-003 と REC-FAR-003 を各1個（${遠い}）注文し、受注日だけを DB で3日前・10日前にした（受注日は画面で指定できない）。` +
+    "対応状況は注文したときのまま（入金済みにはしていない。同時購入の判定は、対応状況が「購入処理中」でない受注を数える）。DBフィクスチャでの削除は行っていない（印つきの新しい商品なので、ほかの受注に含まれない）");
 });

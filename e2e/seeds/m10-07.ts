@@ -11,8 +11,11 @@
  * - 税率A（消費税率10・四捨五入・適用日時2020-01-01 00:00）は適用日時が過去で、今の税率の計算に効くので、いま有効な税率が「消費税率10・四捨五入」のときだけ正本のとおりに足す。
  *   違うときは、いま有効な税率と同じ消費税率・課税規則で足す（計算を変えないため）。適用日時2020-01-01 00:00の税率が既にあるときは、足さずその行を A として使う（消さない）。
  * - 税率D（論理削除済み）は、足してすぐ画面で削除する。アプリは削除で行を残さないので、「論理削除済み」は「一覧にもDBにも無い」状態とする。
- * - 商品・商品規格に紐づく税率（ID 201014 など）は、商品別税率機能を使う作りが一覧に出ない対象で、使うケースは確かめない（006・028 は実装しない）ので作らない。
- * 作らないシード: 006・028・044 のケース用。
+ * - 商品・商品規格に紐づく税率（ID 201014 など）は、014 などでは確かめないので作らない。006・028 では、画面で作った印つきの商品（グッズ商品CSV登録）に
+ *   紐づく税率を DB で足す（db/m10_07_product_tax.ts。税率設定の画面に商品別税率の登録が無いため）。ID 201006・202006 などは DB が振る番号に読み替える。
+ *   足した商品別税率も、基盤が必ず消す（registerRestore）。商品M10-07-PRODUCT-nnn・商品規格M10-07-CLASS-nnn は、印つきの1商品とその規格で代える。
+ * - 044: 基本税率設定の行（ID 100044）は、共有の開発環境に元からある基本税率設定の行（ほかの方のデータ。書き換えない）に読み替える。
+ *   商品別税率機能はアプリの税率設定の画面に入力欄そのものが無いので、店舗の設定は変えない（2026-11-30）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
@@ -21,6 +24,10 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { TaxPage, 税率の入力, 税率の行, 日時に直す } from "../pages/admin/m10_07_tax";
 import { ensureAnalysisAdmin } from "./m12-common";
+import { 商品と規格の番号, 商品に紐づく税率を足す, 商品に紐づく税率を消す, 税率の行があるか } from "../db/m10_07_product_tax";
+import { rc } from "../lib/run_marker";
+import { readExistingGoodsChildCategoryId, downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
+import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 
 export const M1007_ADMIN: Account = { loginId: "m1007_admin", password: "Passw0rd!M1007" };
 
@@ -133,4 +140,70 @@ for (const n of 対象の番号) {
     notes.set(`〔店舗ID-M1007-${n}〕`, "1");
     for (const k of ["A", "B", "C", "D"] as const) notes.set(`〔税率ID-M1007-${n}${k}〕`, x[k]);
   });
+}
+
+// ---- 006・028: 標準の4件に加え、商品・商品規格に紐づく税率（商品別税率）を DB で足す ----
+export type 商品別税率 = { 商品: string; 規格: string };
+const 商品別 = new Map<string, 商品別税率>();
+export function 商品別税率IDの(番号: string): 商品別税率 {
+  const x = 商品別.get(番号);
+  if (!x) throw new Error(`M10-07 の ${番号} の商品別税率をまだ作っていない`);
+  return x;
+}
+export const 商品別の日時 = { 商品: "2031-01-01 10:00", 規格: "2031-02-01 10:00" } as const;
+
+async function 商品別税率を足す(browser: Browser, seedId: string, 番号: string, 元の税率ID: string): Promise<商品別税率> {
+  const 元 = await 一覧を読む(browser);
+  for (const d of Object.values(商品別の日時)) {
+    if (元.some((r) => 日時に直す(r.日時) === d)) throw new Error(`${seedId}: 適用日時 ${d} の共通税率が既にある（ほかの人のデータ）。正本の「その日時に共通税率は無い」を作れないので止めた`);
+  }
+  const code = rc(`M10-07-PRODUCT-${番号}`);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const categoryId = await readExistingGoodsChildCategoryId(page);
+    const region = Object.fromEntries((await downloadGoodsCsvTemplate(page)).headers.filter((h) => h.includes("地域")).map((h) => [h, "0"]));
+    await registerGoodsCsv(page, {
+      what: `${seedId} のグッズ商品CSV登録`, fileName: `${seedId.toLowerCase()}-${Date.now()}.csv`, categoryId,
+      common: { "購入グループ名称": "通常商品", ...region },
+      lines: [{ code, nameJp: code, nameEn: code, values: { "基準価格": "1000", "販売価格": "1000", "買取価格": "100", "原価単価": "10" } }],
+      onWarning: (w) => reportSeedIssue(seedId, `グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 180_000,
+    });
+  });
+  const n = 商品と規格の番号(code);
+  const 足した: string[] = [];
+  registerRestore(`M10-07 の商品別税率（${seedId}）`, 足した, async () => { 商品に紐づく税率を消す(`${seedId}: 足した商品別税率を消す`, 足した); },
+    async () => 足した.every((id) => !税率の行があるか(id)));
+  const 商品 = 商品に紐づく税率を足す(`${seedId}: 商品に紐づく税率`, { 元の税率ID, 商品ID: n.商品ID, 日時: 商品別の日時.商品, 税率: 6, 規則: "四捨五入" });
+  足した.push(商品);
+  const 規格 = 商品に紐づく税率を足す(`${seedId}: 商品規格に紐づく税率`, { 元の税率ID, 商品ID: n.商品ID, 規格ID: n.規格ID, 日時: 商品別の日時.規格, 税率: 9, 規則: "切り捨て" });
+  足した.push(規格);
+  reportSeedIssue(seedId, `商品M10-07-PRODUCT-${番号}・商品規格M10-07-CLASS-${番号}は、グッズ商品CSV登録で作った印つきの商品「${code}」（商品ID ${n.商品ID}）とその規格（商品規格ID ${n.規格ID}）で代えた。` +
+    `税率設定の画面に商品別税率の登録が無いため、商品に紐づく税率（消費税率6・四捨五入・${商品別の日時.商品}。ID ${商品}。正本の ID 2010${番号.slice(1)} の読み替え）と、商品規格に紐づく税率（消費税率9・切り捨て・${商品別の日時.規格}。ID ${規格}。正本の ID 2020${番号.slice(1)} の読み替え）を DB で足した。ケースの終わりに消す`);
+  const x = { 商品, 規格 };
+  商品別.set(番号, x);
+  return x;
+}
+
+for (const n of ["006", "028"]) {
+  defineSeed(`S-M10-07-CASE-${n}`, { needs: ["S-M10-07-ADM"] }, async ({ browser, seed, notes }) => {
+    const x = await 標準の4件を足す(browser, seed.シードID, n);
+    notes.set(`〔店舗ID-M1007-${n}〕`, "1");
+    for (const k of ["A", "B", "C", "D"] as const) notes.set(`〔税率ID-M1007-${n}${k}〕`, x[k]);
+    await 商品別税率を足す(browser, seed.シードID, n, x.B);
+  });
+}
+
+defineSeed("S-M10-07-CASE-044", { needs: ["S-M10-07-ADM"] }, async ({ browser, seed, notes }) => {
+  const 基本 = (await 一覧を読む(browser)).filter((r) => !/^\d{4}\/\d{1,2}\/\d{1,2}/.test(r.日時));
+  if (基本.length !== 1) throw new Error(`${seed.シードID}: 基本税率設定の行が ${基本.length} 件（1件のはず）`);
+  notes.set("〔店舗ID-M1007-044〕", "1");
+  reportSeedIssue(seed.シードID, `店舗は作らず本店（店舗ID 1）で操作する。基本税率設定の行（正本の ID 100044・消費税率10・四捨五入）は、共有の開発環境に元からある基本税率設定の行（ID ${基本[0].id}・消費税率${基本[0].税率}・${基本[0].規則}）に読み替えた（書き換えない）。` +
+    "商品別税率機能は、アプリの税率設定の画面に入力欄が無く店舗の初期値のままなので、設定を変えていない");
+  基本税率の行.set("044", 基本[0]);
+});
+const 基本税率の行 = new Map<string, 税率の行>();
+export function 基本税率の行の(番号: string): 税率の行 {
+  const x = 基本税率の行.get(番号);
+  if (!x) throw new Error(`M10-07 の ${番号} のシードをまだ作っていない`);
+  return x;
 }

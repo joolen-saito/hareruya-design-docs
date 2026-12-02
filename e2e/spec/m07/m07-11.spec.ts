@@ -15,6 +15,13 @@ import { 買取の中身を読む } from "../../db/m07_10";
 import { 前方一致の会員, 会員の呼び名, M0711_ADMIN, 買取番号の呼び名, 品コード, 品名, 担当名 } from "../../seeds/m07-11";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+// 009〜011 は買取11件・商品11件のシードを画面で作るので、複数人が使う環境では10分の制限を毎回超える（2026-11-27〜28 に6回とも600秒で時間切れ。
+// 2〜5件のケースで300〜570秒）。シードの前に制限を30分にする（beforeEach はケースの事前準備より先に動く。2026-11-29）
+const 長くかかるケース = ["IT-M07-11-009", "IT-M07-11-010", "IT-M07-11-011"];
+test.beforeEach(async ({}, testInfo) => {
+  if (長くかかるケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});
 const 番号 = (s: string): number => Number(s.replace(/\D/g, ""));
 /** 日付（2026-08-04・2026/08/04・日時つきなど）の年月日を YYYY-MM-DD にそろえる。読めなければ元の文字 */
 const 日付 = (s: string): string => {

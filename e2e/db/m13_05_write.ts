@@ -9,7 +9,7 @@ import { writeTestData } from "./write_adapter";
 
 /** 支払方法のマスタから、名前で支払方法の番号を引く（共有のマスタを読むだけ） */
 export function 支払方法の番号(名前: string): string | null {
-  return query(`select id from dtb_payment where method = $1 order by id limit 1`, [名前])[0]?.id ?? null;
+  return query(`select id from dtb_payment where payment_method = $1 order by id limit 1`, [名前])[0]?.id ?? null;
 }
 
 /** 印つきのイベントに、旧来の支払方法（画面の選択肢に無いもの）を紐づける（画面の支払方法の欄は、クレジットカード決済しか出さない） */

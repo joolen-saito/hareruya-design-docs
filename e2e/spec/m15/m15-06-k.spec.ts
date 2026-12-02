@@ -10,7 +10,7 @@
  *   「CSVファイルのアップロード」→「CSVファイルをアップロード」、アーキタイプ管理の「検索する >」→「検索する」。違いは手順の注記に残す。
  * - 開催日の保存値は日本時間で読む（CSV の「2025-09-01 10:00:00」と同じ形に直して比べる）。
  * - 052 は手順に「3601秒以上待つ」がある。M15-05 の 141〜143 と同じく、実行の制限時間を100分に延ばし、手順1でデッキ検索TOPを表示した時刻から待つ。
- * - 実装しないケース: 038（旧デッキIDを持つデッキは画面で作れず DB での準備が要る）。
+ * - 038 は 2026-11-26 に足した（旧デッキIDは実行の印つきのデッキにDBで設定）。
  */
 import { test, Page } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
@@ -20,6 +20,7 @@ import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { アーキタイプ一覧 } from "../../pages/admin/m15_09_archetype_edit";
 import { デッキCSV登録画面, 一覧からCSV登録を開く, CSV登録画面のパス, pathOf, 送信の結果, デッキCSVの見出し } from "../../pages/admin/m15_06_deck_csv";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { 旧デッキIDを読む } from "../../db/m15_02_deck_seed";
 import { CSVの内容を画面の枠に出す, CSVの枠を外す, CSVの表 } from "../../lib/evidence_other";
 import { DeckSearchModal, DeckTopPage } from "../../pages/front/f09_01_deck_top";
 import { 時刻から待つ } from "../../pages/admin/m15_meta_seed";
@@ -248,6 +249,17 @@ caseTest("IT-M15-06-004", 取込のケース("update_existing-004.csv", () => {
     return { 題: `取り込む前のデッキID ${id} のデッキの値（試験が DB から読み取った値。CSV の「デッキID」1506001004 の代わりに、画面で登録したこのデッキを読む）`, 行: [項目, 値] };
   },
 }));
+
+// 038: 旧デッキIDは取り込みで更新されない（2026-11-26 に足した）
+caseTest("IT-M15-06-038", 取込のケース("update_existing-038.csv", () => {
+  const id = 既存デッキのID("1506001038");
+  note(`デッキID 1506001038 は、画面で登録したデッキ（ID ${id}）として読む。旧デッキID「LEGACY_KEEP-038」は、画面で入れられないので、DBで実行の印つきのデッキに設定した`);
+  return { id, 旧: 旧デッキIDを読む(id), d: デッキ(id) };
+}, ({ id, 旧, d }) => {
+  expect(d, `デッキID ${id} のデッキ`).not.toBeNull();
+  expect.soft(d!.プレイヤー名, "取り込みで更新されたプレイヤー名（更新が起きた確かめ）").toBe(名("IT更新後-038"));
+  expect.soft(旧, `デッキID ${id} の旧デッキID（LEGACY_KEEP-038から更新されない）`).toBe("LEGACY_KEEP-038");
+}, undefined, { 列: ["デッキID", "デッキ名"] }));
 
 caseTest("IT-M15-06-005", 取込のケース("nonexistent_id-005.csv", () => 行("IT未一致ID-005"), (rows) => {
   expect(rows.length, `プレイヤー名「${名("IT未一致ID-005")}」のデッキの件数（新規登録される）`).toBe(1);

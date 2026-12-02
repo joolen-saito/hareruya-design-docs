@@ -1,7 +1,7 @@
 /**
  * M10-07 税率設定。正本: cases/M10-07_test_cases.tsv
  * 税率設定は共有の設定。シードが足した税率と、ケースが足す税率は、基盤が必ず消す（seeds/m10-07.ts）。
- * 実装: 001・003・007・014〜019・022・024・025・027・029〜034・036〜041。実装しない: 005（編集対象の共通税率IDを指定して開く画面がアプリに無く、999でも実在のIDでも同じ404になり「存在しないIDだから」を確かめられない）・006・028（商品・商品規格に紐づく税率の行を作れない）・044（固定ID 100044の基本税率設定の行を作れない）。
+ * 実装: 001・003・007・014〜019・022・024・025・027・029〜034・036〜041。実装しない: 005（編集対象の共通税率IDを指定して開く画面がアプリに無く、999でも実在のIDでも同じ404になり「存在しないIDだから」を確かめられない）。006・028 は、画面で作った印つきの商品に紐づく税率を DB で足して流す（2026-11-30。seeds/m10-07.ts）。044 は、基本税率設定の行を共有の環境に元からある行に読み替えて流す。
  * 手順の注記（アプリの作りに合わせた読み替え）:
  * - 税率設定は店舗で分かれない共有の画面。「専用店舗」は本店で操作し、税率の一覧は共有のため他の税率の行も並ぶ。確かめるのは、このケースのシードが足した行（ID）についてだけ。
  * - アプリは税率を削除すると行ごと消す（論理削除しない）。「論理削除されること」は「DBにも一覧にも無くなること」で確かめる。
@@ -14,7 +14,7 @@ import { BASE_URL } from "../../config/env";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { 共通税率の件数, 日時の共通税率, 税率を読む } from "../../db/m10_07_tax";
 import { TaxPage } from "../../pages/admin/m10_07_tax";
-import { M1007_ADMIN, ケースが足す税率を後始末に登録する, 税率IDの } from "../../seeds/m10-07";
+import { M1007_ADMIN, ケースが足す税率を後始末に登録する, 税率IDの, 商品別税率IDの, 商品別の日時, 基本税率の行の } from "../../seeds/m10-07";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 type 送信の結果 = Awaited<ReturnType<TaxPage["押して送信を待つ"]>>;
@@ -60,6 +60,40 @@ caseTest("IT-M10-07-007", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(ids.filter((i) => [x.A, x.B, x.C].includes(i)), "適用日時の降順（C・B・A）に並ぶ").toEqual([x.C, x.B, x.A]);
     expect.soft(ids.includes(x.D), "削除済みのDは表示されない").toBe(false);
+  });
+});
+
+// 006 一覧に出るのは商品・商品規格に紐づかない未削除の税率だけ
+caseTest("IT-M10-07-006", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1007_ADMIN);
+  const p = new TaxPage(page);
+  const x = 税率IDの("006"), 商 = 商品別税率IDの("006");
+  let ids: string[] = [];
+  await step(1, async () => { await p.開く(); ids = (await p.一覧を読む()).map((r) => r.id); note(`一覧のID（共有の一覧のため他の税率の行も並ぶ）: ${ids.join("・")}`); });
+  await expected(async () => {
+    for (const k of ["A", "B", "C"] as const) expect.soft(ids.includes(x[k]), `商品・商品規格に紐づかない未削除のID ${x[k]}（${k}）が表示される`).toBe(true);
+    expect.soft(ids.includes(x.D), `論理削除済みのID ${x.D}（D）は表示されない`).toBe(false);
+    expect.soft(ids.includes(商.商品), `商品に紐づくID ${商.商品}（正本の 201006）は表示されない`).toBe(false);
+    expect.soft(ids.includes(商.規格), `商品規格に紐づくID ${商.規格}（正本の 202006）は表示されない`).toBe(false);
+  });
+});
+
+// 044 商品別税率設定の欄が無く、共通税率設定と一覧だけが出る
+caseTest("IT-M10-07-044", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1007_ADMIN);
+  const p = new TaxPage(page);
+  const 基本 = 基本税率の行の("044");
+  let 欄: Awaited<ReturnType<TaxPage["税率の入力欄を読む"]>> | undefined;
+  let 行: Awaited<ReturnType<TaxPage["一覧を読む"]>> = [];
+  await step(1, async () => { await p.開く(); });
+  await step(2, async () => { 欄 = await p.税率の入力欄を読む(); note(`商品別税率の入力欄らしいもの ${欄.商品別の欄}件・「商品別税率／個別税率」の文字 ${欄.商品別の見出し}件`); });
+  await step(3, async () => { 行 = await p.一覧を読む(); note(`共通税率設定の欄: ${JSON.stringify(欄!.共通)}・税率一覧の行（共有の一覧のため他の税率の行も並ぶ）: ${行.map((r) => `${r.id}(${r.日時})`).join("・")}`); });
+  await expected(async () => {
+    expect.soft(欄!.商品別の欄, "商品別税率設定（個別税率設定）の入力欄が表示されない").toBe(0);
+    expect.soft(欄!.商品別の見出し, "商品別税率設定（個別税率設定）の欄の見出しが表示されない").toBe(0);
+    for (const k of ["消費税率", "課税規則", "適用日時", "登録"] as const) expect.soft(欄!.共通[k], `共通税率設定の${k}が表示される`).toBe(true);
+    const b = 行.find((r) => r.id === 基本.id);
+    expect.soft(b ? !/^\d{4}[\/-]/.test(b.日時) : false, `税率一覧に基本税率設定の行（ID ${基本.id}。正本の ID 100044 の読み替え）が、適用日時の代わりに「${基本.日時}」の表示で出る（実際 ${b ? b.日時 : "行が無い"}）`).toBe(true);
   });
 });
 
@@ -221,6 +255,25 @@ caseTest("IT-M10-07-027", async ({ page, browser, step, expected }) => {
   await step(4, async () => { rows = 日時の共通税率("2030-01-01 09:00"); });
   await expected(async () => {
     expect.soft(rows.map((r) => r.id), `適用日時2030-01-01 09:00の共通税率はID ${B} の1件だけ`).toEqual([B]);
+  });
+});
+
+// 028 商品・商品規格に紐づく税率と同じ適用日時の共通税率は追加されない
+caseTest("IT-M10-07-028", async ({ page, browser, step, expected }) => {
+  await loginAdmin(page, M1007_ADMIN);
+  const p = new TaxPage(page);
+  商品別税率IDの("028");
+  let 後: Record<string, ReturnType<typeof 日時の共通税率>> = {};
+  await ケースが足す税率を後始末に登録する(browser, [商品別の日時.商品, 商品別の日時.規格]);
+  await step(1, async () => {
+    await p.新規追加状態で開く(); await p.新規に入れる({ 税率: "20", 規則: "四捨五入", 日時: 商品別の日時.商品 }); 送られた(await p.登録を押して待つ());
+  });
+  await step(2, async () => {
+    await p.新規追加状態で開く(); await p.新規に入れる({ 税率: "21", 規則: "四捨五入", 日時: 商品別の日時.規格 }); 送られた(await p.登録を押して待つ());
+  });
+  await step(3, async () => { 後 = { [商品別の日時.商品]: 日時の共通税率(商品別の日時.商品), [商品別の日時.規格]: 日時の共通税率(商品別の日時.規格) }; note(`両日時の共通税率: ${JSON.stringify(後)}`); });
+  await expected(async () => {
+    for (const d of [商品別の日時.商品, 商品別の日時.規格]) expect.soft(後[d].map((r) => r.id), `適用日時 ${d} に商品・商品規格へ紐づかない共通税率が追加されない`).toEqual([]);
   });
 });
 

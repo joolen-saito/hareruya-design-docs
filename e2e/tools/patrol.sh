@@ -100,6 +100,7 @@ PY
 if [ "${1:-}" = "--loop" ]; then
   m=${2:-15}; prev=""; since_notify=0
   while :; do
+    nc -z -w2 localhost 15434 || tools/dev_ssm_tunnel.sh start >> .runs/patrol.log 2>&1  # DB のトンネルが落ちていたら張り直す（2026-11-26 朝、閉じたまま DB のケースが未判定になった）
     out=$(once); rc=$?; echo "$out"
     if [ $rc -ne 0 ]; then
       msg=$(echo "$out" | grep '⚠' | head -3 | tr '\n' ' ')

@@ -10,7 +10,9 @@
  *   それ以外のケースは「アップロードの前後の一覧の差」で見る。
  * - 保管先へ名前を決めたファイルを置く準備（PREP-002 など）は、画面のアップロード（ファイル名は画面が採番する）に読み替える。
  *   ケースの中の事前の準備として、試験店舗へ画面から画像をアップロードし、増えた画像のURLを使う（spec の注記に残す）。
- *   2000件・2001件の準備（PREP-006・007）は大量のデータなので作らない（ケースは実装しない）。
+ *   2000件・2001件の準備（PREP-006・007。2026-11-28）は、画像をアップロードしない試験店舗C（店舗ID 4974）へ、画像設定画面のアップロードと同じ要求を
+ *   並べて送って作り（pages/admin/m16_02_bulk.ts）、ケースの終わりに試験店舗Cの画像をすべて消す（registerRestore。消えたかを一覧で確かめる）。
+ *   正本の「トーナメントセンター東京（tc）」は、ほかのケースの画像が残る試験店舗Aでは「その件数だけが存在する」を作れないので、試験店舗Cに読み替える。
  *
  * 作るシード:
  * - S-M16-02-ADM: メンバー登録画面で管理者（ログインID m1602_admin）を登録する（あれば内容を確かめて使う）。管理者IDは画面が振るので、シード表の 160200 にはならない。
@@ -23,8 +25,7 @@
  * - S-M16-02-PREP-008・009・010・011・012・015・016・022: 何も消さない。試験店舗を確かめるだけ（上の読み替え）。
  * - S-M16-02-PREP-002〜005・017〜020・025、PREPDP-026〜028、CBPREP-029〜036: 画像は作らない。ケースが事前の準備として画面からアップロードする（上の読み替え）。
  *
- * 作らないシード（それを使うケースは実装しない）:
- * - S-M16-02-PREP-006・007: 2000件・2001件の画像（大量のデータ）。
+ * - S-M16-02-PREP-006・007: 上の読み替え（試験店舗Cへ2000件・2001件。ケースの終わりに消す）。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -36,6 +37,9 @@ import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { 店舗の店名と略称, 画像の種別, 画像の種別を見る } from "../pages/admin/m16_02_top_banner";
 import { 店舗IDで選ぶ, 表の店舗 } from "../pages/admin/store_pick";
+import { registerRestore } from "../lib/shared_restore";
+import { TopBannerPage, 準備のアップロード } from "../pages/admin/m16_02_top_banner";
+import { 画像を大量にアップロードする, 店舗の画像の数, 店舗の画像をすべて消す } from "../pages/admin/m16_02_bulk";
 
 export const M1602_ADMIN: Account = { loginId: "m1602_admin", password: "Passw0rd!M1602" };
 
@@ -159,3 +163,43 @@ definePutSeed("S-M16-02-CBPREP-033");
 definePutSeed("S-M16-02-CBPREP-034");
 definePutSeed("S-M16-02-CBPREP-035");
 definePutSeed("S-M16-02-CBPREP-036");
+
+// ---- 2000件・2001件（PREP-006・007）: 試験店舗Cへ大量にアップロードし、ケースの終わりにすべて消す ----
+
+/** 007 で最初に（1件だけ先に）アップロードした画像のURL（正本の「0001-007.png」に当たる。ファイル名が最も小さい） */
+export const 最初の画像 = { url: "" };
+
+function defineManySeed(seedId: string, 件数: number, 最初を控える: boolean): void {
+  defineSeed(seedId, { needs: ["S-M16-02-ADM", "S-M16-02-STORES", "S-M16-02-UPLOAD"] }, async ({ browser }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    const 店名 = 店舗C.店名;
+    const 数える = () => withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(180_000); return 店舗の画像の数(page, 店名); });
+    const 前 = await 数える();
+    if (前 !== 0) throw new Error(`${seedId}: 試験店舗C「${店名}」に画像が ${前} 件ある（画像を上げない店舗のはず）。前の回の後始末の残りなら、確かめてから消す。ここでは消さない`);
+    registerRestore(`試験店舗C「${店名}」のトップバナー画像（${seedId} が ${件数} 件アップロード）`, { 店名, 前: 0 },
+      async () => {
+        const 残り = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(180_000); return 店舗の画像をすべて消す(page, 店名); });
+        if (残り !== 0) throw new Error(`試験店舗C「${店名}」の画像が ${残り} 件残った`);
+      },
+      async () => (await 数える()) === 0);
+    let 先 = 0;
+    if (最初を控える) {
+      最初の画像.url = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(180_000); return 準備のアップロード(new TopBannerPage(page), 店名, 入力ファイル("m1602-valid.png")); });
+      先 = 1;
+    }
+    const r = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(180_000);
+      return 画像を大量にアップロードする(page, 店名, 入力ファイル("m1602-valid.png"), 件数 - 先);
+    });
+    if (r.失敗 > 0) throw new Error(`${seedId}: 試験店舗Cへのアップロードが ${r.失敗} 件失敗した（${r.失敗の例.join(" / ")}）`);
+    const 後 = await 数える();
+    // 一覧は最大2000件なので、2001件のときは2000件と出る（それをケースが確かめる）。ここでは送った数と一覧の数が食い違わないことだけを見る
+    if (後 !== Math.min(件数, 2000)) throw new Error(`${seedId}: 試験店舗C「${店名}」の一覧が ${後} 件（${件数} 件アップロードしたはず）`);
+    issue(`シード表の「トップバナー用フォルダ全体を空にし、/banner/top/tc/0001〜${String(件数).padStart(4, "0")} の${件数}件を置く」は、フォルダ全体は消さず（既存の画像は消さない）、画像を上げない試験店舗C「${店名}」`
+      + `（略称 ${店舗C.略称}）へ、画像設定画面のアップロードと同じ要求を${件数}回送って作った（m1602-valid.png。ファイル名は画面が月日時分秒＋一意の値で採番するので、名前の順＝アップロードの順）。`
+      + (最初を控える ? `正本の「0001-007.png」（ファイル名が最も小さい画像）には、先に1件だけ画面からアップロードした ${最初の画像.url} を当てる。` : "")
+      + "ケースの終わりに試験店舗Cの画像をすべて消し、一覧が0件に戻ったことを確かめる");
+  });
+}
+defineManySeed("S-M16-02-PREP-006", 2000, false);
+defineManySeed("S-M16-02-PREP-007", 2001, true);

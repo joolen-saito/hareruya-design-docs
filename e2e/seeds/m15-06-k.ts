@@ -45,6 +45,7 @@ import {
 } from "../pages/admin/m15_06_deck_csv";
 import { 日程がある } from "../db/m15_06_deck_csv";
 import { メタ試験のデータを作る, 五日前の十時のCSV, 残りの注記 as メタの注記 } from "../pages/admin/m15_meta_seed";
+import { 旧デッキIDを設定する } from "../db/m15_02_deck_seed";
 
 export const M1506_ADMIN: Account = { loginId: "m1506_admin", password: "Passw0rd!M1506" };
 export const M1506_QM: Account = { loginId: "m1506qm-adm", password: "Passw0rd-M1506QM" };
@@ -85,7 +86,7 @@ export function CSVファイル(名前: string): Buffer {
 }
 /** 正本の決め打ちのデッキID → 画面で登録した既存デッキのデッキID */
 const 置き換え = new Map<string, string>();
-export function 既存デッキのID(正本のID: "1506001004" | "1506054001" | "1506057001"): string {
+export function 既存デッキのID(正本のID: "1506001004" | "1506001038" | "1506054001" | "1506057001"): string {
   const v = 置き換え.get(正本のID);
   if (!v) throw new Error(`デッキID ${正本のID} の代わりのデッキをシードが作っていない`);
   return v;
@@ -225,6 +226,19 @@ defineSeed("S-M15-06-CSV-CORE-004", { needs: マスタ }, async ({ browser }) =>
     置き換え.set("1506001004", id);
     reportSeedIssue(seedId, `デッキID 1506001004 は DB で入れず、デッキ編集画面で登録したデッキ（ID ${id}）を代わりに使う`);
     ファイル.set("update_existing-004.csv", デッキCSVを組む([基準({ プレイヤー名: 名("IT更新後-004"), デッキ名: "IT更新後デッキ-004", デッキID: id })]));
+  });
+});
+
+// 038: 旧デッキID（LEGACY_KEEP-038）と既存明細を持つ既存デッキ。旧デッキIDは画面で入れられないので、画面で登録した印つきのデッキにDBで足す（2026-11-26）
+defineSeed("S-M15-06-CSV-CORE-038", { needs: マスタ }, async ({ browser }) => {
+  const seedId = "S-M15-06-CSV-CORE-038";
+  await 管理画面(browser, async (page) => {
+    await 無いことを確かめる(page, seedId, [名("IT更新後-038"), 名("更新前プレイヤー-038")]);
+    const id = await 既存デッキを登録する(page, seedId, 名("更新前プレイヤー-038"), "更新前デッキ-038");
+    旧デッキIDを設定する(id, "LEGACY_KEEP-038");
+    置き換え.set("1506001038", id);
+    reportSeedIssue(seedId, `デッキID 1506001038 は DB で入れず、デッキ編集画面で登録したデッキ（ID ${id}）を代わりに使う。旧デッキID「LEGACY_KEEP-038」は画面で入れられないので、デッキ編集画面で登録した（プレイヤー名に実行の印がある）デッキにだけ DB で設定した。明細はメイン「2 Main Card A」・サイド「1 Side Card」`);
+    ファイル.set("update_existing-038.csv", デッキCSVを組む([基準({ プレイヤー名: 名("IT更新後-038"), デッキ名: "IT更新後デッキ-038", デッキID: id })]));
   });
 });
 

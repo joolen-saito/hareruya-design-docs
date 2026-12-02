@@ -21,7 +21,7 @@ import { registerFormat } from "../pages/admin/m12_09_used_card";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { rcFixed } from "../lib/run_marker";
-import { 分析を許可していない権限 } from "../pages/admin/m11_03_authority";
+import { 分析を許可していない権限, 分析を許可しない試験権限を用意する } from "../pages/admin/m11_03_authority";
 
 export const M1210_ADMIN: Account = { loginId: "m1210_admin", password: "Passw0rd!M1210" };
 
@@ -123,8 +123,8 @@ defineSeed("S-M12-10-NOPERM-007", async ({ browser, seed }) => {
   const shop = await 本店の店名(browser);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    const 権限 = await 分析を許可していない権限(page);
-    if (!権限) throw new Error(`${seed.シードID}: 権限管理の表に、分析・集計管理を許可していない権限が無い（共有の権限の設定は書き換えない。判断待ち）`);
+    // 表に無ければ、試験用の権限を新しく足して使う（既存の権限は書き換えない。2026-11-28）
+    const 権限 = (await 分析を許可していない権限(page)) ?? (await 分析を許可しない試験権限を用意する(page, "M12-10分析不可試験権限"));
     await ensureMember(page, {
       名前: rcFixed("M12-10権限なし管理者"), 所属店舗: shop, ログインID: M1210_NOPERM.loginId, メールアドレス: `${M1210_NOPERM.loginId}@example.test`,
       パスワード: M1210_NOPERM.password, 権限, デフォルト検索表示店舗: shop, 編集可能店舗: [shop],

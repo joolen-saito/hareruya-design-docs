@@ -106,7 +106,10 @@ export class SalesAnalysisPage {
   async 店舗の名前一覧(): Promise<string[]> {
     return (await this.店舗一覧.locator("label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
   }
-  店舗(名前: string): Locator { return this.店舗一覧.getByLabel(名前, { exact: true }); }
+  /** 「TC東京」は略称。開発環境の本店の表示名は「トーナメントセンター東京」なので、どちらでも引けるようにする */
+  店舗(名前: string): Locator {
+    return this.店舗一覧.getByLabel(名前 === "TC東京" ? /^(TC東京|トーナメントセンター ?東京)$/ : 名前, 名前 === "TC東京" ? {} : { exact: true });
+  }
   async 全店舗のチェック状態(): Promise<Record<string, boolean>> {
     const boxes = await this.店舗一覧.locator('input[type="checkbox"]').all();
     const out: Record<string, boolean> = {};
@@ -126,8 +129,10 @@ export class SalesAnalysisPage {
   /** 指定の店舗だけをチェックONにする（ほかの店舗はチェックOFFにする） */
   async 店舗だけを選ぶ(名前: string[]): Promise<void> {
     const states = await this.全店舗のチェック状態();
+    const 本店 = /^トーナメントセンター ?東京$/;
+    const 望む = 名前.map((n) => (n === "TC東京" && !(n in states) ? (Object.keys(states).find((k) => 本店.test(k)) ?? n) : n));
     for (const name of Object.keys(states)) {
-      if (!名前.includes(name) && states[name]) await this.店舗(name).setChecked(false, { timeout: 20_000 });
+      if (!望む.includes(name) && states[name]) await this.店舗(name).setChecked(false, { timeout: 20_000 });
     }
     for (const name of 名前) await this.店舗(name).setChecked(true, { timeout: 20_000 });
   }

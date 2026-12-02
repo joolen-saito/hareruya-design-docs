@@ -429,6 +429,8 @@ function defineRfOrderSeed(seedId: string, no: "001" | "002", 成立する: bool
     const 買取 = await 店舗Aで申込む(browser, seed.シードID, "RF買取", 印);
     読み替えを登録する(`RF${no}`, 買取);
     const 今日 = 今日の日();
+    // 手順1「実行日の日付を控える（〔当日-M0604-0NN〕）」の呼び名。手順の中に「以下」が無く、基盤が事前準備で引くので、シードで同じ日（日本時間の実行日）を控える。ケースは手順1で日付を読み直す
+    notes.setExtra(`〔当日-M0604-${no}〕`, 今日);
     const 店 = notes.get(L_A);
     const 外した = prep.前の買取を集計から外す(今日, [`ORDER${no}`], [買取.受注ID]);
     if (外した) issue(`前の印つきの買取 ${外した} 件を、DBで買取成立日を空にして集計から外した`);

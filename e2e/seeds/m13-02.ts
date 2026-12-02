@@ -8,7 +8,7 @@ import { entryMemberNames } from "./members";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { Page } from "@playwright/test";
-import { EventInput, FreeArea, ensureNoEvent, openEventCreate, openEventSearchPage, registerEvent } from "../pages/admin/event";
+import { EventInput, FreeArea, deleteEvent, ensureNoEvent, openEventCreate, openEventEdit, openEventSearchPage, registerEvent, searchEventIds } from "../pages/admin/event";
 import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerDeck } from "../pages/admin/deck";
 import { registerEntries } from "../pages/admin/entry";
@@ -98,11 +98,30 @@ const 規模 = { イベント規模: "おすすめイベント" };
 
 defineEventSeed("S-M13-02-BASE-002", "〔イベントID-M1302-002〕", baseEvent("002", { ...規模, ...バナー, チーム戦: false, ...クレカ, ...賞品, ...フリー("002", ["項目名", "内容"], false) }));
 defineEventSeed("S-M13-02-BASE-005", "〔イベントID-M1302-005〕", baseEvent("005", { ...規模, チーム戦: false, ...クレカ }));
-defineNoEventSeed("S-M13-02-NEW-008", "結合試験イベント");
+/**
+ * 印・番号の無い一般的なイベント名（008「結合試験イベント」・012「登録者確認イベント」）を0件にする。
+ * 試験管理者は店舗Aに当てた E2E の店舗（使い回す店舗。lib/store_create_ban.ts）だけに権限を持ち、イベント一覧の店舗の初期値もその店舗なので、
+ * 出てくるのは E2E の店舗のイベント（前の実行のこのケースが登録したもの）だけ。念のため、消す前にイベント編集画面の店舗が E2E の店舗であることを確かめ、
+ * ほかの店舗のイベントなら消さずに止める（依頼者の方針 2026-11-30: E2E が足したものは消してよい・もともとあるものは消さない）。
+ */
+async function E2Eの店舗の同名イベントを消す(page: Page, イベント名日: string): Promise<void> {
+  for (const id of await searchEventIds(page, イベント名日)) {
+    const form = await openEventEdit(page, id);
+    const 店舗 = (await form.店舗.locator("option:checked").allInnerTexts()).map((t) => t.trim()).join("、");
+    if (店舗 !== 印店名.A) throw new Error(`イベントID ${id}（${イベント名日}）の店舗が「${店舗}」で、E2E の店舗（${印店名.A}）でない。もともとあるイベントかもしれないので消さない`);
+    await deleteEvent(page, id);
+  }
+  const left = await searchEventIds(page, イベント名日);
+  if (left.length) throw new Error(`イベント名「${イベント名日}」のイベントを0件にできない（残り: イベントID ${left.join("、")}）`);
+}
+
+defineSeed("S-M13-02-NEW-008", { needs: ["S-M13-02-ADM"] }, async ({ browser }) => {
+  await withAdminSession(browser, M1302_ADMIN, (page) => E2Eの店舗の同名イベントを消す(page, "結合試験イベント"));
+});
 defineNoEventSeed("S-M13-02-NEW-009", "正常登録イベント-009");
 defineEventSeed("S-M13-02-BASE-010", "〔イベントID-M1302-010〕", baseEvent("010", { ...規模, チーム戦: false, ...クレカ }));
 defineEventSeed("S-M13-02-BASE-011", "〔イベントID-M1302-011〕", baseEvent("011", クレカ));
-defineEventSeed("S-M13-02-BASE-012", "〔イベントID-M1302-012〕", baseEvent("012", クレカ), (page) => ensureNoEvent(page, "登録者確認イベント"));
+defineEventSeed("S-M13-02-BASE-012", "〔イベントID-M1302-012〕", baseEvent("012", クレカ), (page) => E2Eの店舗の同名イベントを消す(page, "登録者確認イベント"));
 defineEventSeed("S-M13-02-BASE-013", "〔イベントID-M1302-013〕", baseEvent("013", { ...バナー, チーム戦: true, ...クレカ, ...賞品, ...フリー("013", ["項目名", "内容"]) }));
 defineEventSeed("S-M13-02-BASE-015", "〔イベントID-M1302-015〕", baseEvent("015", クレカ));
 defineEventSeed("S-M13-02-BASE-016", "〔イベントID-M1302-016〕", baseEvent("016", { ...バナー, ...フリー("016", ["項目名"]) }));

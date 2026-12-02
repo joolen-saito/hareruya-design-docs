@@ -10,7 +10,7 @@
  * - 決め打ちの識別の値（イベント名・会員の姓など）には実行の印を付ける（rc。依頼者決定 2026-10-28）。
  *   フォーマット「M1306-057-FMT」はシード表が「あればそれを使う」と定めるので印を付けない。
  * - 会員はフロントの会員情報登録画面で登録する（本登録のメールを読むので local だけ。依頼者決定 2026-10-31）。
- * - DB での準備が要るシード（005・006・023・026・030・031・032・056・062・067・074）は作らない（依頼者の指示待ち）。
+ * - DB での準備が要るシード（005・006・023・026・030・031・056・062・067・074）は作らない（依頼者の指示待ち）。032 は 2026-11-28 に足した（ファイルの末尾）。
  */
 import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
@@ -23,7 +23,9 @@ import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { EntryListPage, フォーマットを用意する, プレイヤーのデッキを登録する, プレイヤーを検索する, プレイヤー検索の行を読む, 新規申込登録画面を開く, 申込を登録する, 申込状況を変える } from "../pages/admin/m13_06_entry_list";
 import { registerSchedule, ScheduleInput } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
+import { getSeed } from "../lib/catalog";
 import { registerFrontMember } from "../pages/front/member_entry";
+import { 申込を写して足す as 大量の申込を写して足す, デッキを写して足す as 大量のデッキを写して足す, 写しを消す as 大量の写しを消す } from "../db/m13_06_bulk";
 
 // 店舗を決まった名前の試験店舗（m13_marked_shop.ts）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（同名の別の店舗に所属した前の管理者とぶつけない）
 export const M1306_ADMIN: Account = { loginId: rcFixed("m1306_admin").toLowerCase(), password: "Passw0rd!M1306" };
@@ -178,6 +180,9 @@ export function defineEntrySeed(seedId: string, n: string, v: 申込シード): 
     await withAdminSession(browser, 店舗 === 印店名.池袋 ? M1306_IKEBUKURO_ADMIN : M1306_ADMIN, async (page) => {
       const id = await registerEvent(page, イベント(v.名日, v.名英 ?? 英名(n), 店舗));
       const d = await registerSchedule(page, id, 日程(開始));
+      // シード表が「控える」と定める イベントID・日程ID の呼び名があれば控える（登録で振られた番号）
+      const 約束 = getSeed(seedId)["状態・属性"] + getSeed(seedId).投入方法;
+      for (const [l, val] of [[`〔イベントID-M1306-${n}〕`, id], [`〔日程ID-M1306-${n}〕`, d]] as const) if (約束.includes(l) && !notes.has(l)) notes.set(l, val);
       const ids: string[] = [];
       for (const a of v.申込) {
         const e = await 申込を登録する(page, v.名日, d, a.姓);
@@ -321,4 +326,44 @@ defineSeed("S-M13-06-MODAL-057", { needs: ["S-M13-06-ADM"] }, async ({ browser, 
     const ids = await searchEventIds(page, イベント057.名日);
     if (JSON.stringify(ids) !== JSON.stringify([id])) throw new Error(`イベント一覧で「${イベント057.名日}」のイベントが ${ids.join("、") || "なし"}（${id} の1件だけのはず）`);
   });
+});
+
+// ---- 最大表示件数（032。2026-11-28 に足した）
+// 2つのイベント（申込を見る M1306MAXAPP-032・デッキを見る M1306MAXDECK-032。どちらも実行の印つき）と、会員1人・申込1件・デッキ1件を画面で作り（CSV-029 と同じ作り方）、
+// 申込（プレイヤー1名つき）とデッキを、DB でひな形から写して12001件ずつにする（db/m13_06_bulk.ts）。写した行はケースの終わりに目印で消す（大量の行を消す()）。
+// 会員・プレイヤーは1人（写した申込・デッキは、ひな形と同じプレイヤー）。シード表の「デッキの検索語の申込12001件」は、デッキ登録の検索がデッキを数えるので作らない（デッキ12001件は作る）。
+export const 大量のイベント名 = { 申込: rc("M1306MAXAPP-032"), デッキ: rc("M1306MAXDECK-032") };
+const 大量の目印 = { 申込: rc("M1306-MAX-032-ENTRY"), デッキ: rc("M1306-MAX-032-DECK") };
+let 大量の足した = { 申込: 0, デッキ: 0 };
+export function 大量の行を消す(): string {
+  if (大量の足した.申込 === 0 && 大量の足した.デッキ === 0) return "写した行は無い";
+  try {
+    const n = 大量の写しを消す("S-M13-06-MAX-032", 大量の目印.申込, 大量の目印.デッキ);
+    大量の足した = { 申込: 0, デッキ: 0 };
+    return `写した申込のプレイヤー ${n.プレイヤー} 件・申込 ${n.申込} 件・デッキ ${n.デッキ} 件を、目印（実行の印つき）で消した`;
+  } catch (e) {
+    return `写した行を消せなかった（${String(e).slice(0, 300)}）`;
+  }
+}
+defineSeed("S-M13-06-MAX-032", { needs: ["S-M13-06-ADM"] }, async ({ browser, seed }) => {
+  const 姓 = rc("検証M1306-032");
+  await 会員を登録する(browser, 検証会員(姓), "032");
+  const 開始 = "2026-09-10 10:00";
+  開催日の読み替えを残す(seed.シードID, 開始);
+  const 型 = await withAdminSession(browser, M1306_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const a = await registerEvent(page, イベント(大量のイベント名.申込, 英名("032A"), 印店名.新宿));
+    const da = await registerSchedule(page, a, 日程(開始));
+    const 申込ID = await 申込を登録する(page, 大量のイベント名.申込, da, 姓);
+    const b = await registerEvent(page, イベント(大量のイベント名.デッキ, 英名("032B"), 印店名.新宿));
+    const db = await registerSchedule(page, b, 日程(開始));
+    await 申込を登録する(page, 大量のイベント名.デッキ, db, 姓);
+    const デッキID = await プレイヤーのデッキを登録する(page, { デッキ名: "M1306-032-DECK", プレイヤー名: 姓, イベント名: 大量のイベント名.デッキ, 店舗: 印店名.新宿, 日程ID: db, 開催日: 読み替えた開催日(開始).slice(0, 10).replace(/-/g, "/") });
+    return { 申込ID, デッキID };
+  });
+  大量の足した.申込 = 大量の申込を写して足す(seed.シードID, 型.申込ID, 12000, 大量の目印.申込);
+  大量の足した.デッキ = 大量のデッキを写して足す(seed.シードID, 型.デッキID, 12000, 大量の目印.デッキ);
+  reportSeedIssue(seed.シードID, `イベント2件・会員1人・申込（各イベント1件）・デッキ1件を画面で作り、申込（プレイヤー1名つき）${大量の足した.申込} 件とデッキ ${大量の足した.デッキ} 件を、DB でひな形を写して足した`
+    + "（申込は支払番号・デッキはデッキ名に実行の印つきの目印。申込ID・デッキIDは DB が振った番号で、正本の決め打ちの番号の読み替え）。写した申込・デッキのプレイヤーは、ひな形と同じ会員のプレイヤー。"
+    + "デッキの検索語のイベントの申込は、画面で作った1件だけ（デッキ登録の検索はデッキを数える）。写した行はケースの終わりに消す");
 });

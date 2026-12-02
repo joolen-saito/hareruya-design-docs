@@ -6,11 +6,12 @@
  * 実装しないケース: 003（出力項目自体の表示順は共有のマスタで、前提を作れない）・024（項目表に無い種別・項目名の行を作るには共有のマスタに足す）・
  * 026（配送CSVに複数参照の項目が無く、区切り文字は共有の設定）。記録は e2e/review/M05-05_progress_2026-11-11.md。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { getCase } from "../../lib/catalog";
 import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
-import { loginAdmin } from "../../lib/session";
+import { adminUrl, loginAdmin } from "../../lib/session";
 import { 受注と定義の記録 } from "../../db/m05_05_write";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
 import { OrderCsvPage, ダウンロード結果 } from "../../pages/admin/m05_05_custom_csv";
@@ -41,6 +42,21 @@ caseTest("IT-M05-05-001", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(期待の見出し.length, "正本の見出しの列数").toBe(75);
     expect.soft(r?.行[0] ?? [], "見出し行が正本の75列の順").toEqual(期待の見出し);
+  });
+});
+
+caseTest("IT-M05-05-003", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M0505_ADMIN);
+  const csv = new OrderCsvPage(page);
+  let r: ダウンロード結果 | undefined;
+  await step(1, async () => { await csv.openSearch(); await csv.注文番号で検索する(notes.get("〔注文番号-M0505-003〕")); });
+  await step(2, async () => { r = await csv.受注詳細カスタムCSVをダウンロードする(定義名("M0505同順位定義-003")); });
+  await step(3, async () => {
+    expect(r?.行.length, "CSVを受け取れた（行数）").toBeGreaterThan(0);
+    note("定義の「店舗名」「注文ID」の登録表示順は、シードが DB で2件とも1にした（画面では同じ順を指定できない）。項目のマスタの表示順は店舗名が先であることをシードが確かめた");
+  });
+  await expected(async () => {
+    expect.soft(r?.行[0] ?? [], "CSVの見出し行（左から順）").toEqual(["店舗名", "注文ID"]);
   });
 });
 
@@ -134,7 +150,9 @@ caseTest("IT-M05-05-013", async ({ page, notes, step, expected }) => {
   let r: ダウンロード結果 | undefined;
   await step(1, async () => { await csv.openSearch(); });
   await step(2, async () => {
-    url = await csv.定義のダウンロードURL(定義名("M0505基本定義-013"));
+    // 受注一覧のカスタムCSVの押しボタンは、検索して結果が1件以上ある一覧にしか出ない（検索条件を保持していない画面には無い）。
+    // 「検索条件を保持していない状態」を保つため、ボタンの行き先（定義ID）は、シードが控えた定義IDから組み立てる
+    url = adminUrl(`/custom_csv/export/${notes.get("〔定義ID-M0505-013〕")}`);
     r = await csv.URLを開いてダウンロードする(url);
   });
   await step(3, async () => { expect(r?.行.length, "CSVを受け取れた（行数）").toBeGreaterThan(0); });
@@ -218,7 +236,12 @@ caseTest("IT-M05-05-019", async ({ page, notes, step, expected }) => {
     const 件数 = await csv.注文番号で検索する(notes.get("〔注文番号-M0505-019〕"));
     note(`検索結果の一覧の件数: ${件数}（受注の一覧は配送先のある受注だけを出す作り。配送先の無いこの受注は一覧に出ないため、見出し行だけのCSVは「検索で受注が当たらなかった」ことと画面では見分けられない）`);
   });
-  await step(2, async () => { r = await csv.受注詳細カスタムCSVをダウンロードする(定義名("M0505配送先定義-019")); });
+  await step(2, async () => {
+    // 受注一覧のカスタムCSVの押しボタンは、検索結果が1件以上ある一覧にしか出ない（配送先の無いこの受注は一覧に出ず0件）。
+    // 押しボタンの行き先（検索条件はセッションに保持）を、シードが控えた定義IDから組み立てて開く（013 と同じ扱い）
+    note("検索結果が0件の一覧にはカスタムCSVの押しボタンが出ないので、押しボタンの行き先のアドレス（シードが控えた定義ID）を開いた");
+    r = await csv.URLを開いてダウンロードする(adminUrl(`/custom_csv/export/${notes.get("〔定義ID-M0505-019〕")}`));
+  });
   await step(3, async () => { expect(r?.行.length, "CSVを受け取れた（行数）").toBeGreaterThan(0); });
   await expected(async () => {
     expect.soft(r?.行 ?? [], "配送先を持たない受注のデータ行が出力されず、見出し行だけ").toEqual([["注文番号", "配送先_お名前(姓)"]]);
@@ -293,4 +316,11 @@ caseTest("IT-M05-05-032", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(後, "受注・受注明細・配送先・カスタムCSV定義の値・件数・更新日時がCSV出力前から変更されない").toBe(前);
   });
+});
+
+// 受注のシード（商品のCSV登録・在庫の入庫と承認・会員の注文）が開発環境で9〜10分かかり、10分の制限で止まっていた（2026-11-30 の 011・013。在庫編集承認の一括承認だけで6分かかった回がある）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M05-05-011", "IT-M05-05-013"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

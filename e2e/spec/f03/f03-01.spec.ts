@@ -104,8 +104,10 @@ caseTest("IT-F03-01-018", async ({ page, step, expected }) => {
 caseTest("IT-F03-01-019", async ({ page, step, expected }) => {
   const list = new FrontProductList(page);
   let 応答 = 0;
+  // 登録されていないカテゴリID（ふつうは 999。共有の開発環境に 999 があれば、シードが選んだCSVに無い番号へ読み替える）
+  const カテゴリID = 見つけた("S-F03-01-NOCATEGORY-019").カテゴリID;
   await step(1, async () => {
-    応答 = await list.open(店舗の入口.本店, "/products/search/cate/999");
+    応答 = await list.open(店舗の入口.本店, `/products/search/cate/${カテゴリID}`);
     await list.描画を待つ();
   });
   await expected(async () => {

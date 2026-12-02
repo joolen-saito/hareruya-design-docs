@@ -30,6 +30,11 @@ defineSeed("S-M14-04-ADM", async ({ browser }) => {
   await ensureAnalysisAdmin(browser, { 名前: "M14-04試験管理者", account: M1404_ADMIN, メール: "m1404_admin@example.test" });
 });
 
+// 051: 固有色のマスターを6件だけに揃える（他の値があれば削除）は共有のマスターの削除になるので行わない。いまの選択肢をそのまま確かめる
+defineSeed("S-M14-04-OPT-051", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "固有色のマスターを6件だけに揃える（他の値は削除）のは、ほかの機能と共有のマスターの削除になるので行わない。ケースは、いまの固有色の選択肢をそのまま読んで、白・青・黒・赤・緑・無色の6種だけかを確かめる");
+});
+
 defineSeed("S-M14-04-MASTER", async ({ browser, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);

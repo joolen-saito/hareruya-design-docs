@@ -203,3 +203,17 @@ export async function 在庫カスタムCSV出力を押して選択肢を読む(
   await select.click({ timeout: 20_000 });
   return (await select.locator("option").allInnerTexts()).map((t) => t.trim());
 }
+
+/** 受注情報検索の一覧の「受注一覧カスタムCSVダウンロード」「受注詳細カスタムCSVダウンロード」（027・028・031）。検索は M05-05 の部品（OrderCsvPage）を使う */
+export async function 受注のカスタムCSVをダウンロードする(page: Page, 種類: "受注" | "配送", 定義名: string): Promise<{ ファイル名: string; バイト: Buffer }> {
+  const toggle = page.locator(種類 === "受注" ? "#customOrderCsvDownloadDropDown" : "#customShippingCsvDownloadDropDown");
+  await toggle.click({ timeout: 30_000 });
+  const item = page.locator(`${種類 === "受注" ? "#customOrderCsvDownloadDropDown" : "#customShippingCsvDownloadDropDown"} + .dropdown-menu a.dropdown-item`)
+    .filter({ hasText: new RegExp(`^\\s*${定義名.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) });
+  await expect(item, `${種類 === "受注" ? "受注一覧" : "受注詳細"}カスタムCSVの一覧に定義「${定義名}」が1つ`).toHaveCount(1, { timeout: 30_000 });
+  const dl = page.waitForEvent("download", { timeout: 120_000 });
+  await item.click({ timeout: 30_000 });
+  const d = await dl;
+  const fs = await import("node:fs");
+  return { ファイル名: d.suggestedFilename(), バイト: fs.readFileSync(await d.path()) };
+}

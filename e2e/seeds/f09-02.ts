@@ -151,18 +151,27 @@ function definePlanSeed(seedId: string, p: 計画): void {
         issue(`デッキ ${rows.length} 件を、デッキ登録CSVアップロード（1回）で登録した。開催日を秒まで指定する・件数が多いため。列の並びはCSV登録画面の見出しに合わせた。取り込み時のデッキリスト非公開フラグは1・メインリストは空（シード表に定めが無いので任意の値。ページ送りのケースは、シード表どおり取り込んだあとに一括編集で公開にする）`);
       }
       if (p.リストを公開にする) {
-        const 語 = n("P");
-        const ids = await プレイヤー名でデッキを探す(page, 語);
-        if (ids.length !== p.デッキ.length) throw new Error(`${seedId}: プレイヤー名「${語}」で探したデッキが ${ids.length} 件（${p.デッキ.length} 件のはず）。デッキ一覧の1ページに収まらないか、残りがある`);
-        const l = new デッキ一覧(page);
-        const b = new デッキ一括編集(page);
-        for (const id of ids) await b.デッキを選ぶ(l, id);
-        await b.開く();
-        await b.チェック("privateFlg", true);
-        await b.デッキリスト公開状態を選ぶ("公開");
-        const r = await b.実行する();
-        if (!r.成功.length) throw new Error(`${seedId}: 一括編集でデッキリスト公開状態を公開にできない（${[...r.エラー, ...r.入力の不足].join(" / ")}）`);
-        issue(`取り込んだあと、デッキ一覧でプレイヤー名「${語}」（このシードの印つき）の ${ids.length} 件だけを選び、一括編集でデッキリスト公開状態を公開にした（シード表どおり）`);
+        // 管理画面のデッキ一覧は1ページ100件まで。101件以上（029・050）は1回の検索で全部を選べず止まっていた（11/29）。
+        // プレイヤー名の先頭2文字（P0・P1 …）ごとに、印つきの語（部分一致）で探して、組ごとに一括編集する（組どうしは重ならない）
+        const 組 = [...new Set(p.デッキ.map((d) => d.プレイヤー.slice(0, 2)))];
+        let 合計 = 0;
+        for (const 頭 of 組) {
+          const 語 = n(頭);
+          const 期待 = p.デッキ.filter((d) => d.プレイヤー.startsWith(頭)).length;
+          const ids = await プレイヤー名でデッキを探す(page, 語);
+          if (ids.length !== 期待) throw new Error(`${seedId}: プレイヤー名「${語}」で探したデッキが ${ids.length} 件（${期待} 件のはず）。デッキ一覧の1ページに収まらないか、残りがある`);
+          const l = new デッキ一覧(page);
+          const b = new デッキ一括編集(page);
+          for (const id of ids) await b.デッキを選ぶ(l, id);
+          await b.開く();
+          await b.チェック("privateFlg", true);
+          await b.デッキリスト公開状態を選ぶ("公開");
+          const r = await b.実行する();
+          if (!r.成功.length) throw new Error(`${seedId}: 一括編集でデッキリスト公開状態を公開にできない（${[...r.エラー, ...r.入力の不足].join(" / ")}）`);
+          合計 += ids.length;
+        }
+        if (合計 !== p.デッキ.length) throw new Error(`${seedId}: 一括編集で公開にしたデッキが ${合計} 件（${p.デッキ.length} 件のはず）`);
+        issue(`取り込んだあと、デッキ一覧でプレイヤー名「${n("P")}」（このシードの印つき）の ${合計} 件を、一覧の1ページ（100件）に収まるようプレイヤー名の先頭（${組.join("・")}）ごとに選び、一括編集でデッキリスト公開状態を公開にした（シード表どおり）`);
       }
       for (const d of p.デッキ.filter((x) => x.アーキタイプなし)) {
         デッキのアーキタイプを未設定にする(n(d.プレイヤー));

@@ -327,12 +327,20 @@ async function 作る(browser: Browser, seedId: string, notes: Notes, d: 定め)
   const 注文番号: string[] = [];
   const 受注ID: string[] = [];
   const 持ち主: string[] = [];
-  let 会員i = 0;
-  for (const [i, o] of d.受注.entries()) {
-    if (o.別の会員) 会員i = 1;
-    const m = メール[会員i];
-    const n = await 会員が商品を注文する(browser, { メール: m, パスワード: PW }, o.明細.map((x) => ({ 商品ID: 商品ID.get(x.コード)!, 数量: x.数量 ?? 1 })), `${seedId}: ${i + 1}件目の受注`);
-    注文番号.push(n); 受注ID.push(受注IDの(n, m)); 持ち主.push(m);
+  // 出荷指示リストを範囲（注文番号の最初〜最後）で作るので、注文番号が連続している必要がある。ほかの流れ（並行して流れる別のシード）の注文が
+  // 間に入ったら、その注文は使わず、この3.の注文をやり直す（最大4回。間に入ったほかの方の受注は巻き込まない）
+  for (let 回 = 1; 回 <= 4; 回++) {
+    注文番号.length = 0; 受注ID.length = 0; 持ち主.length = 0;
+    let 会員i = 0;
+    for (const [i, o] of d.受注.entries()) {
+      if (o.別の会員) 会員i = 1;
+      const m = メール[会員i];
+      const n = await 会員が商品を注文する(browser, { メール: m, パスワード: PW }, o.明細.map((x) => ({ 商品ID: 商品ID.get(x.コード)!, 数量: x.数量 ?? 1 })), `${seedId}: ${i + 1}件目の受注`);
+      注文番号.push(n); 受注ID.push(受注IDの(n, m)); 持ち主.push(m);
+    }
+    const 連続 = 注文番号.length <= 1 || Number(注文番号[注文番号.length - 1]) === Number(注文番号[0]) + 注文番号.length - 1;
+    if (!d.出荷指示リスト || 連続) break;
+    if (回 < 4) issue(`${回}回目の注文（${注文番号.join("・")}）は、間にほかの方の注文が入って連続しなかったので、注文をやり直した（出荷指示リストを範囲で生成するため）`);
   }
 
   // 4. 受注情報編集（配送方法がゆうパックでなければゆうパックにする。シード表の値を入れる）

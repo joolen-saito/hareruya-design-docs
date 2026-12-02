@@ -11,7 +11,7 @@ import { rc } from "../../lib/run_marker";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { 支払方法の表示順 } from "../../db/m13_06_payment";
 import { EntryListPage, 結果の行, プレイヤーを決定する, プレイヤーを検索する } from "../../pages/admin/m13_06_entry_list";
-import { M1306_ADMIN, イベント057, イベント名064, デッキだけの会員, 新規参加者, 支払方法の並び, 申込状況の並び, 読み替えた開催日 } from "../../seeds/m13-06";
+import { M1306_ADMIN, イベント057, イベント名064, デッキだけの会員, 新規参加者, 支払方法の並び, 申込状況の並び, 読み替えた開催日, 大量のイベント名, 大量の行を消す } from "../../seeds/m13-06";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -491,3 +491,36 @@ caseTest("IT-M13-06-071", async ({ page, notes, step, expected }) => {
     expect.soft(ids, "デッキ未登録の申込は表示されない").not.toContain(notes.get("〔申込ID-M1306-071B〕"));
   });
 });
+
+// ---- 032（2026-11-28 に足した）: 表示件数10〜12000件
+const 件数たち = [10, 50, 100, 300, 500, 1000, 2000, 10000, 12000];
+caseTest("IT-M13-06-032", async ({ page, step, expected }) => {
+  page.setDefaultTimeout(300_000);
+  page.setDefaultNavigationTimeout(600_000);
+  await loginAdmin(page, M1306_ADMIN);
+  const list = new EntryListPage(page);
+  const 申込の行数 = new Map<number, number>(), デッキの行数 = new Map<number, number>();
+  const 選んで数える = async (記録: Map<number, number>) => {
+    for (const n of 件数たち) {
+      try { await list.表示件数を選ぶ(n); 記録.set(n, await list.結果の行.count()); }
+      catch (e) { note(`表示件数「${n}件」を選べなかった: ${String(e).slice(0, 200)}`); 記録.set(n, -1); }
+    }
+  };
+  const 検索 = async (種別: "イベント申込を検索" | "デッキ登録を検索", 名: string) => {
+    await list.開く(); await list.検索種別(種別).check(); await list.イベント名.fill(名); await list.店舗を選ぶ([]); await list.開始時間を空にする(); await list.検索する();
+  };
+  try {
+    await step(1, async () => { note(`イベント名は実行の印つき（${大量のイベント名.申込}・${大量のイベント名.デッキ}）。店舗と開始時間の条件は空にして検索した`); await 検索("イベント申込を検索", 大量のイベント名.申込); });
+    await step(2, async () => { await 選んで数える(申込の行数); note(`イベント申込の表示行数: ${[...申込の行数].map(([k, v]) => `${k}件→${v}行`).join("・")}`); });
+    await step(3, async () => { await 検索("デッキ登録を検索", 大量のイベント名.デッキ); await 選んで数える(デッキの行数); note(`デッキ登録の表示行数: ${[...デッキの行数].map(([k, v]) => `${k}件→${v}行`).join("・")}`); });
+    await expected(async () => {
+      for (const n of 件数たち) {
+        expect.soft(申込の行数.get(n), `イベント申込の検索で「${n}件」を選んだときの1ページの行数`).toBe(n);
+        expect.soft(デッキの行数.get(n), `デッキ登録の検索で「${n}件」を選んだときの1ページの行数`).toBe(n);
+      }
+    });
+  } finally {
+    note(大量の行を消す());
+  }
+});
+

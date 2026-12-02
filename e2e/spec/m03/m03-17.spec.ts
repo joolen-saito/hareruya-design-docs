@@ -11,7 +11,7 @@ import {
   DeleteResponses, PendingDelete, SalesAnalysisTagInput, SalesAnalysisTagPage, SubmitResult,
   salesAnalysisTagDeletePath, salesAnalysisTagEditUrl, salesAnalysisTagNewUrl, salesAnalysisTagStoreUrl,
 } from "../../pages/admin/m03_17_sales_analysis_tag";
-import { M0317_ADMIN, M0317L_ADMIN } from "../../seeds/m03-17";
+import { M03_17_011並び順, M03_17_名称, M0317_ADMIN, M0317L_ADMIN } from "../../seeds/m03-17";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -306,7 +306,9 @@ const a64 = "あ".repeat(64);
 const a65 = "あ".repeat(65);
 
 caseTest("IT-M03-17-011", async (ctx) => {
-  const saved = await editAndCheck(ctx, "〔売上分析タグID-M0317-011〕", (tag) => tag.fill(values(a64, "10")));
+  const 並び順 = M03_17_011並び順();
+  if (並び順 !== "10") note(`並び順10は、シードが選んだ並び順${並び順}に読み替えた（「あ」64文字・並び順10の行が前からあり、共有の開発環境では消さない。名称と並び順の組は重複できない）`);
+  const saved = await editAndCheck(ctx, "〔売上分析タグID-M0317-011〕", (tag) => tag.fill(values(a64, 並び順)));
   await ctx.expected(async () => {
     expect.soft(saved?.名称, "ID 011 の名称（「あ」64文字）").toBe(a64);
     expect.soft(saved ? [...saved.名称].length : 0, "ID 011 の名称の文字数").toBe(64);
@@ -375,25 +377,30 @@ caseTest("IT-M03-17-018", async (ctx) => {
   });
 });
 
+/** 正本の固定名を、実行の印を付けた名称に読み替えたことを注記に残す */
+const 印の読み替え = (正本: string, 実際: string) => note(`名称「${正本}」は、実行の印を付けた「${実際}」で入れた（共有の開発環境では前の実行・ほかの方の同じ名称の売上分析タグを消さないため。名称と並び順の組は重複できない）`);
+
 caseTest("IT-M03-17-019", async ({ page, step, expected }) => {
   const tag = await signIn(page);
-  const before = 名称の売上分析タグ("新規売上分析タグ");
+  印の読み替え("新規売上分析タグ", M03_17_名称.新規売上分析タグ());
+  const before = 名称の売上分析タグ(M03_17_名称.新規売上分析タグ());
   let after = before;
   await step(1, async () => { await tag.openNew(); });
-  await step(2, async () => { await tag.fill(values("新規売上分析タグ", "30")); });
+  await step(2, async () => { await tag.fill(values(M03_17_名称.新規売上分析タグ(), "30")); });
   await step(3, async () => { noteSubmit(await tag.pressRegister()); await noteMessages(page, "登録ボタンを押したあと"); });
-  await step(4, async () => { after = 名称の売上分析タグ("新規売上分析タグ"); });
+  await step(4, async () => { after = 名称の売上分析タグ(M03_17_名称.新規売上分析タグ()); });
   await expected(async () => {
     const added = after.filter((t) => !before.some((b) => b.売上分析タグID === t.売上分析タグID));
-    expect(added.map((t) => ({ 名称: t.名称, 並び順: t.並び順 })), "登録で増えた名称「新規売上分析タグ」の売上分析タグ").toEqual([values("新規売上分析タグ", "30")]);
-    expect(after.length, "名称「新規売上分析タグ」の売上分析タグの件数（登録の前より1件多い）").toBe(before.length + 1);
+    expect(added.map((t) => ({ 名称: t.名称, 並び順: t.並び順 })), "登録で増えた名称「新規売上分析タグ」（実行の印つき）の売上分析タグ").toEqual([values(M03_17_名称.新規売上分析タグ(), "30")]);
+    expect(after.length, "名称「新規売上分析タグ」（実行の印つき）の売上分析タグの件数（登録の前より1件多い）").toBe(before.length + 1);
   });
 });
 
 caseTest("IT-M03-17-020", async ({ page, step, expected }) => {
   const tag = await signIn(page);
+  印の読み替え("新規遷移分析タグ", M03_17_名称.新規遷移分析タグ());
   await step(1, async () => { await tag.openNew(); });
-  await step(2, async () => { await tag.fill(values("新規遷移分析タグ", "31")); });
+  await step(2, async () => { await tag.fill(values(M03_17_名称.新規遷移分析タグ(), "31")); });
   await step(3, async () => {
     const r = await tag.pressRegister();
     noteSubmit(r);
@@ -402,23 +409,25 @@ caseTest("IT-M03-17-020", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(path(page), "移った画面（保存した売上分析タグの売上分析タグ登録/編集画面）").toMatch(/\/product\/tag_sales_analysis\/\d+$/);
-    expect.soft(await tag.inputValues(), "入力欄に読み込まれた値").toEqual(values("新規遷移分析タグ", "31"));
+    expect.soft(await tag.inputValues(), "入力欄に読み込まれた値").toEqual(values(M03_17_名称.新規遷移分析タグ(), "31"));
   });
 });
 
 caseTest("IT-M03-17-021", async (ctx) => {
-  const saved = await editAndCheck(ctx, "〔売上分析タグID-M0317-021〕", (tag) => tag.fill(values("編集後売上分析タグ", "11")));
+  印の読み替え("編集後売上分析タグ", M03_17_名称.編集後売上分析タグ());
+  const saved = await editAndCheck(ctx, "〔売上分析タグID-M0317-021〕", (tag) => tag.fill(values(M03_17_名称.編集後売上分析タグ(), "11")));
   await ctx.expected(async () => {
-    expect(pick(saved), "ID 021 の名称と並び順").toEqual(values("編集後売上分析タグ", "11"));
+    expect(pick(saved), "ID 021 の名称と並び順").toEqual(values(M03_17_名称.編集後売上分析タグ(), "11"));
   });
 });
 
 caseTest("IT-M03-17-022", async (ctx) => {
+  印の読み替え("編集遷移分析タグ", M03_17_名称.編集遷移分析タグ());
   const id = ctx.notes.get("〔売上分析タグID-M0317-022〕");
-  const tag = await editAndSubmit(ctx, "〔売上分析タグID-M0317-022〕", (t) => t.fill(values("編集遷移分析タグ", "12")));
+  const tag = await editAndSubmit(ctx, "〔売上分析タグID-M0317-022〕", (t) => t.fill(values(M03_17_名称.編集遷移分析タグ(), "12")));
   await ctx.expected(async () => {
     expect.soft(path(ctx.page), "移った画面（保存した売上分析タグの売上分析タグ登録/編集画面）").toBe(editPath(id));
-    expect.soft(await tag.inputValues(), "入力欄に読み込まれた値").toEqual(values("編集遷移分析タグ", "12"));
+    expect.soft(await tag.inputValues(), "入力欄に読み込まれた値").toEqual(values(M03_17_名称.編集遷移分析タグ(), "12"));
   });
 });
 

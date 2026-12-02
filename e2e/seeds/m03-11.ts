@@ -21,6 +21,7 @@ import { readGoodsProductId, removeProductsMatchingCode } from "../pages/admin/m
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { ensureMember } from "../pages/admin/member";
 import { readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
+import { rc } from "../lib/run_marker";
 
 export const M0311_ADMIN: Account = { loginId: "m0311_admin", password: "Passw0rd!M0311" };
 
@@ -254,14 +255,23 @@ async function formSeed(o: SeedOps, no: string): Promise<void> {
 defineCategorySeed("S-M03-11-BASE-013", (o) => formSeed(o, "013"));
 defineCategorySeed("S-M03-11-BASE-014", (o) => formSeed(o, "014"));
 
+/**
+ * 017・021・022（依頼者方針 2026-11-30「消さなくていい」）: 正本の固定名「新規カテゴリA1」「階層6試験カテゴリ」「挿入順カテゴリ」は、
+ * ケースが実行の印を付けた名前（M03_11_固定名）で登録する。前もって同じ名前のカテゴリを消すことはしない（印つきの名前は前の実行とぶつからない）。
+ * 018・019 は、カテゴリIDで確かめるので名前は正本のまま。前もって消すこともしない（同じ名前のカテゴリがあっても結果に関わらない）。
+ */
+export const M03_11_固定名 = {
+  新規A1: () => rc("新規カテゴリA1"), 新規A1英: () => rc("NewCategory-A1"),
+  階層6: () => rc("階層6試験カテゴリ"), 階層6英: () => rc("Level6Category"),
+  挿入順: () => rc("挿入順カテゴリ"), 挿入順英: () => rc("InsertedCategory"),
+};
+
 defineCategorySeed("S-M03-11-CREATE-017", async (o) => {
-  await o.purgeNames(["新規カテゴリA1"], ["NewCategory-A1"]);
   const [a, b] = await o.chain(["全商品-017", "カード-017"]);
   o.note(label("017A"), a); o.note(label("017B"), b);
 });
 
 defineCategorySeed("S-M03-11-EDIT-018", async (o) => {
-  await o.purgeNames(["更新カテゴリB2"], ["UpdatedCategory-B2"]);
   const a = await ownLevel2(o, "018", label("018A"));
   const b = await o.child(a, beforeValues("018"));
   o.note(label("018B"), b);
@@ -269,7 +279,6 @@ defineCategorySeed("S-M03-11-EDIT-018", async (o) => {
 });
 
 defineCategorySeed("S-M03-11-INVALID-019", async (o) => {
-  await o.purgeNames(["保存されない名称"]);
   const a = await ownLevel2(o, "019", label("019A"));
   o.note(label("019B"), await o.child(a, { nameJp: "編集前カテゴリ-019", searchParameters: "rarity=old" }));
 });
@@ -280,13 +289,11 @@ defineCategorySeed("S-M03-11-INVALID-020", async (o) => {
 });
 
 defineCategorySeed("S-M03-11-HIERARCHY-021", async (o) => {
-  await o.purgeNames(["階層6試験カテゴリ"], ["Level6Category"]);
   const ids = await o.chain(["階層1-021", "階層2-021", "階層3-021", "階層4-021", "階層5-021"]);
   ["021A", "021B", "021C", "021D", "021E"].forEach((s, i) => o.note(label(s), ids[i]));
 });
 
 defineCategorySeed("S-M03-11-SORT-022", async (o) => {
-  await o.purgeNames(["挿入順カテゴリ"], ["InsertedCategory"]);
   // 繰上対象A-022 と繰上対象B-022 は、正本の注記どおり挿入親カテゴリ-022 と同じ親（登録した階層1のカテゴリ）の下に置く
   const top = await o.topWithoutEn(own("022", 1));
   const a = await o.child(top, { nameJp: "挿入親カテゴリ-022" });
@@ -326,14 +333,20 @@ async function sortSeed(o: SeedOps, no: string, nameA: string, nameB: string): P
 defineCategorySeed("S-M03-11-SORT-023", (o) => sortSeed(o, "023", "並び替えカテゴリA-023", "並び替えカテゴリB-023"));
 defineCategorySeed("S-M03-11-SORT-024", (o) => sortSeed(o, "024", "並び替えカテゴリA", "並び替えカテゴリB"));
 
+/**
+ * 033・034（依頼者指示 2026-11-30）: 正本の固定名「新規遷移カテゴリ」「更新遷移カテゴリ」は、ケースが実行の印を付けた名前
+ * （M03_11_遷移の名前）で登録・更新する。前もって消すのも、同じ印つきの名前の行だけ（印の無い固定名の行には触れない）。
+ */
+export const M03_11_遷移の名前 = { 新規: () => rc("新規遷移カテゴリ"), 新規英: () => rc("NewTransitionCategory"), 更新: () => rc("更新遷移カテゴリ") };
+
 defineCategorySeed("S-M03-11-CREATE-033", async (o) => {
-  await o.purgeNames(["新規遷移カテゴリ"], ["NewTransitionCategory"]);
+  await o.purgeNames([M03_11_遷移の名前.新規()], [M03_11_遷移の名前.新規英()]);
   const [a, b] = await o.chain(["全商品-033", "カード-033"]);
   o.note(label("033A"), a); o.note(label("033B"), b);
 });
 
 defineCategorySeed("S-M03-11-EDIT-034", async (o) => {
-  await o.purgeNames(["更新遷移カテゴリ"]);
+  await o.purgeNames([M03_11_遷移の名前.更新()]);
   const a = await ownLevel2(o, "034", label("034A"));
   o.note(label("034B"), await o.child(a, { nameJp: "編集前カテゴリ-034" }));
 });

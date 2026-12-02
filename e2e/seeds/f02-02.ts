@@ -143,12 +143,21 @@ async function 試験商品を作る(browser: Browser, seedId: string, defs: 商
       for (const m of made) {
         await page.goto(`${BASE_URL}/ja/products/search?product=${encodeURIComponent(m.商品名)}`, { timeout: 60_000 });
         await page.waitForLoadState("load");
-        const k = await page.locator(".p-hareruya-product-card").filter({ hasText: m.商品名 }).count();
+        // 商品のカードは、読み込みのあとに検索サービスへ問い合わせてから描かれる。読み込み直後に数えると、索引に載っていても0件になる
+        // （2026-11-28 の 004・008: 検索サービスは送ってから5〜9分で商品を返していたが、描かれる前に数えて30分の時間切れになった）。
+        // ほかのシード（f01-02-shared・m09-10）と同じく、カードが出るまで最大20秒待ってから数える
+        const card = page.locator(".p-hareruya-product-card").filter({ hasText: m.商品名 });
+        await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+        const k = await card.count();
         if (k === 0) ok = false;
         様子.push(`${m.商品名}: ${k}件`);
       }
       return { ok, 様子: 様子.join("／") };
-    }, `${seedId} の商品の本店の商品検索への反映`);
+    }, `${seedId} の商品の本店の商品検索への反映`,
+    // 待ちの上限は20分。既定の30分はケースの制限時間（30分）と同じで、反映されないときに理由の無い時間切れになっていた
+    // （2026-11-28 の 004・008。ただし原因は反映の遅れではなく、上のカードを描かれる前に数えていたこと。2026-11-30 に操作の記録で確かめた）。
+    // 20分で止め、最後に確かめた件数つきの理由を残す（期待結果・確かめ方は変えない）
+    20 * 60_000);
     issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品検索に全部の商品が出るまで待った");
   }
   return new Map(made.map((m) => [m.記号, m.商品ID]));

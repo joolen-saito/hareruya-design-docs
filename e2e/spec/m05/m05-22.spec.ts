@@ -13,6 +13,9 @@ import { 納品書のページ, 納品書を読む, 窓の様子, 登録番号�
 import { StandbySlipPage } from "../../pages/admin/m05_22_standby_slips";
 import { M0522_ADMIN, 作ったものの, 宅配便 } from "../../seeds/m05-22";
 
+// 開発環境では、シード（会員の注文を画面で重ねる準備）だけで430〜600秒かかり、600秒の既定の時間切れに当たるため延ばす
+test.describe.configure({ timeout: 1_500_000 });
+
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
 const 番号の = (ctx: CaseCtx, 呼び名: string) => ctx.notes.get(呼び名);

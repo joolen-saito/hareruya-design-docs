@@ -22,6 +22,7 @@ import {
 } from "../../pages/admin/m15_02_deck_csv_export";
 import { M1502_ADMIN, ダウンロード先, 参照, 青白コントロール, バーン } from "../../seeds/m15-02-k";
 import { 保存済みのフォーマットとアーキタイプ } from "../../db/m15_02_deck_csv";
+import { 保存済みのデッキを読む } from "../../db/m15_02_deck_seed";
 import "../../seeds/m15-02"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -218,3 +219,62 @@ caseTest("IT-M15-02-023", async ({ page, notes, step, expected }) => {
     await expect.soft(CSVの枠の列(page, 0, "デッキID").filter({ hasText: new RegExp(`^${B}$`) }), `デッキID ${B} の行を含む`).toHaveCount(0);
   });
 });
+
+// ---------------------------------------------------------------- 009・010・022 保存されている値がCSVへ出る（2026-11-26 に足した）
+// シード（seeds/m15-02-k.ts）: 画面で登録したデッキに、画面で作れない状態（イベント開催日の秒・フォーマットとアーキタイプの未設定）だけDBで足した。
+// デッキ名・アーキタイプ名は実行の印つきの値。CSV の列は、見出しの名前（フォーマット・アーキタイプ・統率者・代表カード名・メインリスト・サイドリスト・イベント開催日）で読む。
+
+type 期待の値 = { フォーマット: string; アーキタイプ: string; 統率者: string; 代表カード名: string; メインリスト: string; サイドリスト: string; イベント開催日: string };
+const 全項目の期待 = (開催日: string): 期待の値 => ({
+  フォーマット: "Standard", アーキタイプ: 青白コントロール(), 統率者: "Sol Ring", 代表カード名: "Lightning Bolt",
+  メインリスト: "4 Lightning Bolt\n56 Island", サイドリスト: "2 Negate\n13 Plains", イベント開催日: 開催日,
+});
+const 空の期待: 期待の値 = { フォーマット: "", アーキタイプ: "", 統率者: "", 代表カード名: "", メインリスト: "", サイドリスト: "", イベント開催日: "" };
+const 列の名前 = Object.keys(空の期待) as (keyof 期待の値)[];
+
+/** DBで確かめた保存済みの値を、CSVの列の言葉に直す */
+function 保存済みの値(id: string): 期待の値 {
+  const v = 保存済みのデッキを読む(id);
+  return { フォーマット: v.フォーマット名英, アーキタイプ: v.アーキタイプ名日, 統率者: v.統率者名, 代表カード名: v.代表カード名, メインリスト: v.メイン.replace(/\r\n/g, "\n"), サイドリスト: v.サイド.replace(/\r\n/g, "\n"), イベント開催日: v.イベント開催日 };
+}
+
+/** CSV に出力して、デッキID の行ごとの期待を確かめる（手順: DB確認 → 検索 → 選んで出力 → CSVの行を読む） */
+function 値がCSVへ出るケース(控え: string[], 期待: Record<string, 期待の値>): CaseBody {
+  return async ({ page, notes, step, expected, db }) => {
+    await login(page);
+    const ids = Object.fromEntries(控え.map((k) => [k, notes.get(`〔デッキID-M1502-${k}〕`)]));
+    void db;
+    let l!: デッキ一覧;
+    let csv: ReturnType<typeof CSVを読む> = { 全行: [], 行: [] };
+    const 保存: Record<string, 期待の値> = {};
+    await step(1, async () => {
+      for (const k of 控え) {
+        保存[k] = 保存済みの値(ids[k]);
+        for (const c of 列の名前) expect.soft(保存[k][c], `DBに保存されているデッキ ${k} の ${c}`).toBe(期待[k][c]);
+      }
+    });
+    await step(2, async () => { l = await デッキIDを入れて検索する(page, 控え.map((k) => ids[k])); });
+    await step(3, async () => {
+      await 選ぶ(l, 控え.map((k) => ids[k]));
+      const w = await CSV出力を押す(l);
+      w.止める();
+      expect(w.ダウンロード.length, "ダウンロードしたCSVの数").toBe(1);
+      csv = CSVを読む(await w.中身());
+      await CSVを枠に出す(page, w, await w.中身());
+    });
+    await step(4, async () => {
+      for (const k of 控え) expect(csv.行.some((r) => r["デッキID"] === ids[k]), `CSVにデッキID ${ids[k]} の行がある`).toBe(true);
+    });
+    await expected(async () => {
+      for (const k of 控え) {
+        const i = csv.行.findIndex((r) => r["デッキID"] === ids[k]);
+        for (const c of 列の名前) await expect.soft(CSVの枠のセル(page, 0, i, c), `デッキ ${k} の行の ${c}`).toHaveText(期待[k][c]);
+      }
+    });
+    note("デッキ名・アーキタイプ名は実行の印つきの値。イベント開催日の秒は、画面で入らないので、DBでデッキ名に実行の印があるデッキだけに足した");
+  };
+}
+
+caseTest("IT-M15-02-009", 値がCSVへ出るケース(["009"], { "009": 全項目の期待("2026-08-31 14:05:06") }));
+caseTest("IT-M15-02-010", 値がCSVへ出るケース(["010"], { "010": 空の期待 }));
+caseTest("IT-M15-02-022", 値がCSVへ出るケース(["022A", "022B"], { "022A": 全項目の期待("2026-09-30 11:22:33"), "022B": 空の期待 }));

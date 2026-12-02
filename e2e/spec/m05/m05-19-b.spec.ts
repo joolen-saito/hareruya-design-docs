@@ -1,7 +1,8 @@
 /**
  * M05-19 出荷指示リスト検索（続き）。正本: cases/M05-19_test_cases.tsv
  * このファイル: 004・005・011・012・014・025・026・027・028・029・031・032・033（13件）。013・016・024 は m05-19.spec.ts。
- * 実装しない: 001・020（表示件数マスタ・既定値を共有の設定として書き換えて戻す作りと、11件・12件の出荷指示リスト＝大量のデータを残す作りのため。判断待ち）。
+ * 001 は 2026-11-30 に実装（表示件数マスタは読むだけ。11件の出荷指示リストは画面で作り、日時だけ DB で設定）。
+ * 実装しない: 020（既定の表示件数20件が要るが、既定値は設定ファイルの値で画面から変えられない。既定値が10件のままだと「保持された10件」と「既定値」の区別がつかない）。
  * シードは seeds/m05-19.ts（画面で作り、画面で指定できない日時・注文区分だけ印つきのデータに限って DB で設定する）。
  */
 import { test } from "@playwright/test";
@@ -264,5 +265,35 @@ caseTest("IT-M05-19-033", async ({ page, notes, step, expected }) => {
   await step(3, async () => { 行 = await s.行の内容(id); });
   await expected(async () => {
     expect.soft(行?.区分, `出荷指示番号 ${id} の行の区分に「大量」が表示される`).toBe("大量");
+  });
+});
+
+caseTest("IT-M05-19-001", async ({ page, notes, step, expected, capture }) => {
+  page.setDefaultTimeout(60_000);
+  const 最初 = notes.get(BASE("出荷指示番号-M0519-共有-11件01"));
+  await loginAdmin(page, M0519_ADMIN);
+  const s = new StandbySearchPage(page);
+  let 件数 = 0; let 二ページ目: string[] = [];
+  await step(1, async () => { await s.open(); });
+  await step(2, async () => { await s.登録日を入れる("2026/08/30"); await s.検索する(); 件数 = (await s.件数見出しの件数()) ?? 0; note(DATE_NOTE); });
+  await step(3, async () => {
+    await s.表示件数を選ぶ("10"); await s.ページへ移る(2); 二ページ目 = await s.一覧の出荷指示番号();
+    note(`登録日 2026/08/30 の検索結果は ${件数} 件。表示件数10件の2ページ目の出荷指示番号: ${二ページ目.join("・") || "（無し）"}（シードの1件目は ${最初}）`);
+    await capture("表示件数10件の2ページ目");
+  });
+  await step(4, async () => { await s.メニューから開く(); });
+  await expected(async () => {
+    const v = await s.欄の値();
+    expect.soft(v.出荷指示番号, "出荷指示番号が空").toBe("");
+    expect.soft(v.注文番号, "注文番号が空").toBe("");
+    expect.soft([v.登録日From, v.登録日To], "登録日が空").toEqual(["", ""]);
+    expect.soft([v.更新日From, v.更新日To], "更新日が空").toEqual(["", ""]);
+    expect.soft(v.選択中の注文区分, "注文区分が未選択").toBe(0);
+    const r = await s.結果まわりの表示();
+    expect.soft(r.件数見出し, "検索結果の件数見出しが表示されない").toBe(0);
+    expect.soft(r.一覧, "一覧が表示されない").toBe(0);
+    expect.soft(r.表示件数, "表示件数が表示されない").toBe(0);
+    expect.soft(r.ページング, "ページングが表示されない").toBe(0);
+    expect.soft(r.結果なしの案内, "検索結果がない旨の案内が表示されない").toBe(0);
   });
 });

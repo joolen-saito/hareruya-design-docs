@@ -7,18 +7,22 @@
  *   名前で選ぶ034・036・037のパターン名には、実行の印を付ける（前の実行の残りと取り違えない）。
  * - 会員（DELETE・CBALREADY）: フロントの会員登録で作り、会員一覧のメールアドレス検索で会員IDを控える。メールアドレスの前半には実行の印を付ける。
  */
-import { Browser, Page } from "@playwright/test";
+import { Browser, chromium, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { query } from "../lib/db";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportCurrentSeedIssue } from "./current_seed";
+import { registerRestore } from "../lib/shared_restore";
+import { 会員一覧の検索パターンの全件, 保存の中身の値 } from "../db/m08_01";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { M08CustomerListPage } from "../pages/admin/m08_customer_list";
 import { ensureM08Admin } from "../pages/admin/m08_common";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { M08登録値 } from "../pages/front/m08_member";
-import { 会員の値を設定する, 会員を写す, 買取を足す, 購入を足す, 登録日時を1分間隔にする, 商品一覧用の検索パターンを足す } from "../db/m08_01_write";
+import { 会員の値を設定する, 会員を写す, 買取を足す, 購入を足す, 登録日時を1分間隔にする, 商品一覧用の検索パターンを足す, 会員を連番で写して足す, 語を含む会員の数 } from "../db/m08_01_write";
+import { 表示件数を足す, 表示件数を消す } from "../pages/admin/m08_01_page_max";
 import { 会員を登録する, 管理画面で会員を整える, mailOf } from "./m08-common";
+import { CsvSettingPage, 並び } from "../pages/admin/m10_10_csv";
 
 export const M0801_ADMIN: Account = { loginId: "m0801_admin", password: "Passw0rd!M0801" };
 
@@ -53,16 +57,6 @@ async function 条件の外が無いこと(list: M08CustomerListPage, 消す: (�
   if (ng.length) throw new Error(`会員一覧用の検索パターンに、このシードが作った名前でないもの（開発用のデータ）がある: ${ng.join("、")}。消さずに止める`);
 }
 
-async function 全件を消す(browser: Browser): Promise<void> {
-  await 管理者の画面(browser, async (_page, list) => {
-    await list.open();
-    const names = await list.patternLinkNames();
-    const ng = names.filter((n) => !消してよい名前.test(n));
-    if (ng.length) throw new Error(`会員一覧用の検索パターンに、このシードが作った名前でないもの（開発用のデータ）がある: ${ng.join("、")}。消さずに止める`);
-    await パターンを消す(list, () => true);
-  });
-}
-
 async function 名前を0件にする(browser: Browser, 一致: (名前: string) => boolean): Promise<void> {
   await 管理者の画面(browser, async (_page, list) => {
     await パターンを消す(list, 一致);
@@ -85,23 +79,102 @@ async function パターンを作る(browser: Browser, 名前: string, 退会区
   return id;
 }
 
-defineSeed("S-M08-01-PATTERN-024", async ({ browser }) => { await 名前を0件にする(browser, (n) => n === "条件なしパターン"); });
-defineSeed("S-M08-01-PATTERN-025", async ({ browser }) => { await 名前を0件にする(browser, (n) => n === "退会理由検索"); });
-defineSeed("S-M08-01-PATTERN-029", async ({ browser }) => { await 名前を0件にする(browser, (n) => /^あ+$/.test(n)); });
+/**
+ * 024・025・029（2026-11-30 の方針「もともとあった共有データは、控えてケースの終わりに元へ戻せば消してよい」）:
+ * 同じ名前の検索パターンは、印の無い一般の名前なので、もともとあったもの（ほかの方の・前の回の）として扱い、控えてから消し、ケースの終わりに画面で作り直す。
+ * - 控えるのは、名前・保存の中身（アプリが保存した形のまま）・店舗（DBの参照で読む）。
+ * - 消す前に、作り直せるかを確かめる: 同じ名前・同じ退会区分（中身の退会区分の値）で画面から1件保存し、その中身が控えと同じかを比べる（確かめに作った1件はすぐ消す）。
+ *   1件でも同じにならなければ、何も消さずに止める（戻せないため）。
+ * - 戻すとき: 名前が一致するパターンのうち、控えと同じ中身のもの（ケースが作ったもの）は控えの1件ぶんとして残し、余るものは消し、足りないものは画面で作る。
+ *   そのあと、名前が一致するパターンの中身の集まりが控えと同じかを確かめる。検索パターンIDは作り直しで変わる（画面に指定する欄が無い）。
+ */
+type パターンの控え = { 名前: string; 中身: string; 基本情報: string | null };
+const 中身の鍵 = (p: { 名前: string | null; 中身: string | null; 基本情報: string | null }) => JSON.stringify([p.名前, p.中身, p.基本情報]);
+function 一致するパターン(一致: (名前: string) => boolean): { id: string; 名前: string; 中身: string; 基本情報: string | null }[] {
+  return 会員一覧の検索パターンの全件().filter((r) => 一致(r.名前 ?? ""))
+    .map((r) => ({ id: r.検索パターンID!, 名前: r.名前 ?? "", 中身: r.保存の中身 ?? "", 基本情報: r.基本情報 }));
+}
+async function IDで消す(list: M08CustomerListPage, id: string): Promise<void> {
+  await list.openPattern(id);
+  await list.deletePattern();
+}
+/** 画面で名前・退会区分を入れて保存し、新しくできた検索パターン（前に無かったID）を返す */
+async function 画面で作る(list: M08CustomerListPage, 名前: string, 退会区分: string | null, 一致: (名前: string) => boolean): Promise<{ id: string; 中身: string; 基本情報: string | null }> {
+  const 前 = new Set(一致するパターン(一致).map((r) => r.id));
+  await list.open();
+  await list.savePattern(名前, 退会区分 ?? undefined);
+  const 新 = 一致するパターン(一致).filter((r) => !前.has(r.id) && r.名前 === 名前);
+  if (新.length !== 1) throw new Error(`検索パターン「${名前.slice(0, 20)}${名前.length > 20 ? "…" : ""}」を保存したが、新しくできたパターンが ${新.length} 件（1件のはず）`);
+  return 新[0];
+}
 
+async function 控えて0件にする(browser: Browser, seedId: string, 一致: (名前: string) => boolean): Promise<void> {
+  const issue = (m: string) => reportCurrentSeedIssue(m);
+  const 元: パターンの控え[] = 一致するパターン(一致).map((r) => ({ 名前: r.名前, 中身: r.中身, 基本情報: r.基本情報 }));
+  const 元のID = 一致するパターン(一致).map((r) => r.id);
+  if (元.length === 0) {
+    await 名前を0件にする(browser, 一致);
+    issue("同じ名前の検索パターンは無かった（消すものも戻すものも無い）");
+    return;
+  }
+  // 作り直せるかを、名前・退会区分の組ごとに確かめる（確かめに作った1件はすぐ消す）
+  const 組 = new Map<string, { 名前: string; 退会区分: string | null }>();
+  for (const p of 元) 組.set(JSON.stringify([p.名前, 保存の中身の値(p.中身, "close_reason")]), { 名前: p.名前, 退会区分: 保存の中身の値(p.中身, "close_reason") });
+  await 管理者の画面(browser, async (_page, list) => {
+    for (const g of 組.values()) {
+      const made = await 画面で作る(list, g.名前, g.退会区分, 一致);
+      await IDで消す(list, made.id);
+      const 合う = 元.filter((p) => p.名前 === g.名前 && 保存の中身の値(p.中身, "close_reason") === g.退会区分).every((p) => 中身の鍵(p) === 中身の鍵({ 名前: g.名前, ...made }));
+      if (!合う) throw new Error(`${seedId}: もともとある検索パターン「${g.名前.slice(0, 20)}」の保存の中身が、画面で同じ名前・退会区分で保存したものと違う（画面で作り直せない）。消さずに止める`);
+    }
+  });
+  const 戻す = async (b: Browser) => {
+    await 管理者の画面(b, async (_page, list) => {
+      const 残り = [...元];
+      for (const r of 一致するパターン(一致)) {
+        const i = 残り.findIndex((p) => 中身の鍵(p) === 中身の鍵(r));
+        if (i >= 0) 残り.splice(i, 1); else await IDで消す(list, r.id);
+      }
+      for (const p of 残り) await 画面で作る(list, p.名前, 保存の中身の値(p.中身, "close_reason"), 一致);
+    });
+  };
+  const 戻ったか = async () => {
+    const now = 一致するパターン(一致).map(中身の鍵).sort();
+    return JSON.stringify(now) === JSON.stringify(元.map(中身の鍵).sort());
+  };
+  registerRestore(`会員一覧用の検索パターン（名前「${元[0].名前.slice(0, 20)}」など ${元.length} 件）`,
+    { 元の検索パターンID: 元のID, 控え: 元.map((p) => ({ 名前の長さ: p.名前.length, 名前: p.名前.slice(0, 40), 退会区分: 保存の中身の値(p.中身, "close_reason"), 店舗: p.基本情報 })) },
+    async () => { await 戻す(browser.isConnected() ? browser : await chromium.launch()); }, 戻ったか);
+  await 管理者の画面(browser, async (_page, list) => { for (const id of 元のID) await IDで消す(list, id); });
+  await 名前を0件にする(browser, 一致);
+  if (一致するパターン(一致).length) throw new Error(`${seedId}: 消したあとも同じ名前の検索パターンが残っている`);
+  issue(`同じ名前のもともとある検索パターン ${元.length} 件（検索パターンID ${元のID.join("・")}）を控え、画面で同じ中身に作り直せることを確かめてから消した（ケースの終わりに画面で作り直して、中身が控えと同じかを確かめる。検索パターンIDは変わる）`);
+}
+
+defineSeed("S-M08-01-PATTERN-024", async ({ browser }) => { await 控えて0件にする(browser, "S-M08-01-PATTERN-024", (n) => n === "条件なしパターン"); });
+defineSeed("S-M08-01-PATTERN-025", async ({ browser }) => { await 控えて0件にする(browser, "S-M08-01-PATTERN-025", (n) => n === "退会理由検索"); });
+defineSeed("S-M08-01-PATTERN-029", async ({ browser }) => { await 控えて0件にする(browser, "S-M08-01-PATTERN-029", (n) => /^あ+$/.test(n)); });
+
+/**
+ * 031・060・061（依頼者方針 2026-11-30「消さなくていい」）: 正本は「会員一覧用検索パターンを全件削除してから」作るが、検索パターンは全員で共有のため
+ * 共有の開発環境では消さない。実行の印を付けた名前（M0801_印つきのパターン名）で作り、ケースは開始時の件数を控えて、
+ * 「追加されない」「2件のまま」を開始時からの増減で確かめる。
+ */
+export const M0801_印つきのパターン名 = (正本: string): string => rc(正本);
+const 消さずに読み替え = "シード作成時の問題（読み替え）: 正本の「会員一覧用検索パターンを全件削除する」は行わない（全員で共有の検索パターンなので、共有の開発環境ではほかの方のものを消さない）。実行の印を付けた名前で作り、ケースは開始時からの件数の増減で確かめる";
 defineSeed("S-M08-01-PATTERN-031", async ({ browser, notes }) => {
-  await 全件を消す(browser);
-  notes.set("〔検索パターンID-M0801-031〕", await パターンを作る(browser, "退会理由パターン-031", "不正利用"));
+  notes.set("〔検索パターンID-M0801-031〕", await パターンを作る(browser, M0801_印つきのパターン名("退会理由パターン-031"), "不正利用"));
+  reportCurrentSeedIssue(消さずに読み替え);
 });
 defineSeed("S-M08-01-PATTERN-060", async ({ browser, notes }) => {
-  await 全件を消す(browser);
-  notes.set("〔検索パターンID-M0801-060A〕", await パターンを作る(browser, "退会理由パターン-060A", "不正利用"));
-  notes.set("〔検索パターンID-M0801-060B〕", await パターンを作る(browser, "退会理由パターン-060B", "不正利用"));
+  notes.set("〔検索パターンID-M0801-060A〕", await パターンを作る(browser, M0801_印つきのパターン名("退会理由パターン-060A"), "不正利用"));
+  notes.set("〔検索パターンID-M0801-060B〕", await パターンを作る(browser, M0801_印つきのパターン名("退会理由パターン-060B"), "不正利用"));
+  reportCurrentSeedIssue(消さずに読み替え);
 });
 defineSeed("S-M08-01-PATTERN-061", async ({ browser, notes }) => {
-  await 全件を消す(browser);
-  notes.set("〔検索パターンID-M0801-061A〕", await パターンを作る(browser, "退会理由パターン-061A", "不正利用"));
-  notes.set("〔検索パターンID-M0801-061B〕", await パターンを作る(browser, "退会理由パターン-061B", "不正利用"));
+  notes.set("〔検索パターンID-M0801-061A〕", await パターンを作る(browser, M0801_印つきのパターン名("退会理由パターン-061A"), "不正利用"));
+  notes.set("〔検索パターンID-M0801-061B〕", await パターンを作る(browser, M0801_印つきのパターン名("退会理由パターン-061B"), "不正利用"));
+  reportCurrentSeedIssue(消さずに読み替え);
 });
 
 /** 名前で選ぶパターン（実行の印つきの名前）。シード表の「検索パターンID=83400001」は画面で指定できないので、画面が振るIDを控える */
@@ -328,6 +401,34 @@ for (const k of ["023", "041"]) {
   });
 }
 
+// ---- 021 の12001件（1人目は画面で登録し、残り12000件は DB の連番で写して足す。ケースの最後に写した会員を消す） ----
+export const 件数021 = 12001;
+/** 021 の写した会員のメールアドレスに含める印（実行の印を含む。検索語 maxpage-m0801-021-<印> を含む） */
+export const 写しの印021 = (): string => `cp-${組の語("maxpage", "021")}`;
+defineSeed("S-M08-01-PAGING-021", async ({ browser }) => {
+  読み替え();
+  const first = await 会員を登録する(browser, 控えない, "00001-maxpage-m0801-021", 標準("会員-021"));
+  const n = 会員を連番で写して足す("S-M08-01-PAGING-021: 会員を12000件写して足す", first.会員ID, 写しの印021(), 件数021 - 1);
+  const 数 = 語を含む会員の数(組の語("maxpage", "021"));
+  if (数 !== 件数021) throw new Error(`S-M08-01-PAGING-021: 検索語 ${組の語("maxpage", "021")} を含む会員が ${数} 件（${件数021} 件のはず。写した件数 ${n}）`);
+  reportCurrentSeedIssue(`会員ID 821000001〜821012001 は画面で指定できないので、1人目（会員ID ${first.会員ID}）をフロントの会員登録で作り、残り${n}件を DB の連番で1人目を写して足した（12001件を画面で登録すると30分を大きく超えるため）。` +
+    `写した会員のメールアドレスは「連番5桁-${写しの印021()}@example.test」。会員を0件にする初期化は行わず、検索語に実行の印を含めて12001件だけに絞った。写した会員はケースの最後に消す`);
+  // 事前準備③「表示件数12000を選択可能に設定する」（S-M08-01-DISPLAY は 10・50 があり 11 が無いことだけを確かめる共有のシードなので、12000 はここで用意する）
+  const 件数の選択肢 = query("select name from mtb_page_max").map((r) => String(r.name));
+  if (件数の選択肢.includes("12000")) {
+    reportCurrentSeedIssue("表示件数のマスタ（共有）に12000がすでにあることを確かめた（書き換えていない）");
+  } else {
+    registerRestore("表示件数のマスタの12000（M08-01 021 で足した行）", { 元: 件数の選択肢.join("・") },
+      async () => { await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await 表示件数を消す(page, "12000"); }); },
+      async () => !query("select name from mtb_page_max").map((r) => String(r.name)).includes("12000"));
+    await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      await 表示件数を足す(page, "12000", (m) => reportCurrentSeedIssue(`表示件数のマスタの保存の警告「${m}」`));
+    });
+    reportCurrentSeedIssue("表示件数のマスタ（共有）に12000が無かったので、マスタデータ管理画面で12000の行を足した。ケースの終わりに足した行を空に戻す（lib/shared_restore）");
+  }
+});
+
 // ---- 検索パターン（032・033） ----
 defineSeed("S-M08-01-PATTERN-032", async ({ browser, notes }) => {
   reportCurrentSeedIssue("検索パターン名は前の実行の残りと取り違えないよう実行の印を付けた名前にした。検索パターンID 83200002は画面で指定できないので、商品一覧用の検索パターン（名前に印つき）を DB で足した（商品一覧の画面に検索パターンの保存が無い）");
@@ -366,6 +467,47 @@ for (const [k, 姓, 名] of [["047", "遷移確認", "会員-047"], ["048", "編
     await 会員を登録する(browser, notes, `csv-m0801-${k}`, { 姓, 名, セイ: "カクニン", メイ: "カイイン" }, `〔会員ID-M0801-${k}〕`);
   });
 }
+
+// ---- 043 顧客CSVのヘッダー（共有の設定を書き換えて戻す。1本だけで流す: config/solo_cases.tsv） ----
+/** 顧客CSV出力項目の識別ID 1〜39 の並び（CSV出力項目設定画面の項目の表示名。正本の期待結果の順） */
+export const 顧客CSVの39項目 = [
+  "会員ID", "お名前(姓)", "お名前(名)", "お名前(セイ)", "お名前(メイ)", "登録日", "スマレジID", "メールアドレス", "保有ポイント", "最終購入日",
+  "初回購入日", "職業(ID)", "都道府県(名称)", "郵便番号1", "郵便番号2", "性別(名称)", "購入金額", "購入回数", "誕生日", "会員ステータス(名称)",
+  "更新日", "会社名", "FAX1", "FAX2", "FAX3", "職業(名称)", "ショップ用メモ欄", "住所1", "住所2", "住所3",
+  "TEL1", "TEL2", "TEL3", "本人確認ステータス(ID)", "本人確認ステータス(名称)", "都道府県(ID)", "性別(ID)", "会員ステータス(ID)", "退会区分",
+] as const;
+/** CSV出力項目設定の顧客CSVの種別の番号（アプリの CsvType::CSV_TYPE_CUSTOMER） */
+const 顧客CSVの種別 = "2";
+
+async function 顧客CSVの並びを読む(browser: Browser): Promise<並び> {
+  return withAdminSession(browser, SETUP_ADMIN, async (page) => { const p = new CsvSettingPage(page); await p.openType(顧客CSVの種別); return p.並びを読む(); });
+}
+const 値の並び = (b: 並び) => ({ 出力しない: b.出力しない.map((o) => o.value), 出力する: b.出力する.map((o) => o.value) });
+
+defineSeed("S-M08-01-CSV-043", async ({ browser, notes }) => {
+  読み替え();
+  await 会員を登録する(browser, notes, "csv-m0801-043", { 姓: "CSV確認", 名: "会員-043", セイ: "カクニン", メイ: "カイイン" }, "〔会員ID-M0801-043〕");
+  // 顧客CSV出力項目の設定（全員が使う1件だけの設定）: 書き換える前に左右の並びを控え、ケースの終わりに控えた並びへ画面で登録し直して確かめる
+  const 前 = await 顧客CSVの並びを読む(browser);
+  const 全部 = [...前.出力しない, ...前.出力する];
+  const 出す = 顧客CSVの39項目.map((名) => {
+    const hit = 全部.filter((o) => o.label === 名);
+    if (hit.length !== 1) throw new Error(`顧客CSVの出力項目に「${名}」が ${hit.length} 件ある（1件のはず。共有の項目のマスタは書き換えない）`);
+    return hit[0].value;
+  });
+  const 出さない = 全部.map((o) => o.value).filter((v) => !出す.includes(v));
+  registerRestore("顧客CSV出力項目の設定（CSV出力項目設定の顧客CSV）", 値の並び(前),
+    async () => { await withAdminSession(browser, SETUP_ADMIN, async (page) => { const p = new CsvSettingPage(page); await p.openType(顧客CSVの種別); await p.並びを指定して登録する(値の並び(前)); }); },
+    async () => JSON.stringify(値の並び(await 顧客CSVの並びを読む(browser))) === JSON.stringify(値の並び(前)));
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const p = new CsvSettingPage(page);
+    await p.openType(顧客CSVの種別);
+    await p.並びを指定して登録する({ 出力しない: 出さない, 出力する: 出す });
+  });
+  const 後 = 値の並び(await 顧客CSVの並びを読む(browser));
+  if (JSON.stringify(後.出力する) !== JSON.stringify(出す)) throw new Error(`顧客CSVの出力する項目を39項目の並びにできなかった（いま: ${後.出力する.join(",")}）`);
+  reportCurrentSeedIssue(`顧客CSV出力項目の設定（共有）は、CSV出力項目設定画面で識別ID 1〜39 の39項目だけをこの順に「出力する」側へ並べて登録した（ほか${出さない.length}項目は出力しない側）。ケースの終わりに控えた並びへ画面で戻す。識別IDは画面に出ないので、項目の表示名で選んだ`);
+});
 
 // ---- 仮会員（051・053）・削除（056） ----
 defineSeed("S-M08-01-STATUS-051", async ({ browser, notes }) => {

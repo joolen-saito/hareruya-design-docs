@@ -42,6 +42,7 @@ export const 項目名: Record<string, string> = {
   電話番号: "phone_number", FAX番号: "fax_number", 店舗営業時間: "business_hour",
   送信元メールアドレス: "email01", 返信先メールアドレス: "email03", 送信エラー通知メールアドレス: "email04", 問い合わせ専用メールアドレス: "email02",
   取扱商品: "good_traded", メッセージ: "message", X公式アカウントURL: "x_account_url", "ショップ名略称(英語表記)": "short_name_en",
+  高額商品閾値1: "expensive_threshold1", 高額商品閾値2: "expensive_threshold2", 高額商品閾値3: "expensive_threshold3",
   スマレジ店舗ID: "smaregi_shop_id", スマレジ店舗コード: "smaregi_shop_code", "送料無料条件(金額)": "delivery_free_amount", "送料無料条件(数量)": "delivery_free_quantity",
 };
 export const トグル名: Record<string, string> = {

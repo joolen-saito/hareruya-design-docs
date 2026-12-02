@@ -158,11 +158,14 @@ export async function 商品のカテゴリを付け替える(page: Page, 商品
   const form = page.locator("form#form1");
   await expect(form, `${what}: 商品登録編集`).toBeVisible();
   const boxes = form.locator('input[type="checkbox"][name="admin_product[Category][]"]');
-  for (const box of await boxes.all()) {
-    const v = (await box.getAttribute("value")) ?? "";
-    const want = ids.includes(v);
-    if ((await box.isChecked()) !== want) await box.setChecked(want, { force: true });
-  }
+  // チェックボックスを1つずつ読むと、開発環境のカテゴリ（約3,000件）で20分を超える（2026-11-30 M12-04 002・022 が時間切れ）。
+  // 付け外しを画面の中で1度にまとめて行う（中身は同じ。seeds/m03-03.ts と同じやり方）。
+  await boxes.evaluateAll((ns, want) => {
+    for (const n of ns as HTMLInputElement[]) {
+      const on = want.includes(n.value);
+      if (n.checked !== on) { n.checked = on; n.dispatchEvent(new Event("change", { bubbles: true })); }
+    }
+  }, ids);
   const checked = await boxes.evaluateAll((ns) => ns.filter((n) => (n as HTMLInputElement).checked).map((n) => (n as HTMLInputElement).value));
   expect([...checked].sort(), `${what}: 商品カテゴリのチェック`).toEqual([...ids].sort());
   const discount = form.locator('select[name="admin_product[Discount]"]');

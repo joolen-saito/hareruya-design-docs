@@ -34,8 +34,13 @@ async function login(page: Page, a: Account = M1505_ADMIN): Promise<void> {
   page.setDefaultNavigationTimeout(120_000);
   await loginAdmin(page, a);
 }
+// 連携試験のシード（フォーマット・アーキタイプ・デッキを画面で作る）は、フォーマットが1400件を超えた開発環境では600秒を超えることがある
+// （2026-11-26 の 141 は事前準備のうちに600秒の時間切れ）。ケースの中で制限を延ばす（test.setTimeout）のはシードのあとなので、
+// このファイルのケースの制限時間を30分にする（ケースの中身は変えない。M05-09 と同じやり方）
+test.describe.configure({ timeout: 1_800_000 });
+
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
-const パス = (page: Page) => new URL(page.url()).pathname;
+const パス =(page: Page) => new URL(page.url()).pathname;
 const 一覧のパス = new URL(adminUrl("/deck")).pathname;
 const 行 = (t: string) => t.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 const 規格外の警告 = "現行フォーマットに則さない形で登録されています。";

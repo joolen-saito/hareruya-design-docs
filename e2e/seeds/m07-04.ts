@@ -28,6 +28,8 @@ import { 買取用メール送信元の項目, 追加システム設定を書く
 import { 本店の基本設定を控えて書き換える } from "./shop-restore";
 import { defineSeed } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
+import { ManualMailPage } from "../pages/admin/m07_04_mail";
+import { defineBuySeed } from "./m07-03-b";
 import { 会員を作る, 申込みを行う, 試験管理者を用意する, 買取状況を設定する } from "./m07-common";
 
 export const M0704_ADMIN: Account = { loginId: "m0704_admin", password: "Passw0rd!M0704" };
@@ -49,6 +51,14 @@ async function 会員IDを読む(browser: Browser, メール: string): Promise<s
   });
 }
 
+/** 買取番号 → 買取依頼者のメールアドレス（実行の印つき。ブラウザのみのケースが宛先を引くために、シードを作ったプロセスの中で持つ） */
+const 買取のメール控え = new Map<string, string>();
+export function 買取依頼者のメール(買取番号: string): string {
+  const m = 買取のメール控え.get(買取番号);
+  if (!m) throw new Error(`買取番号 ${買取番号} の依頼者のメールアドレスをシードが控えていない`);
+  return m;
+}
+
 function 注文(n: string): void {
   defineSeed(`S-M07-04-ORDER-${n}`, { needs: ["S-M07-04-ADM"] }, async ({ browser, notes }) => {
     const 姓 = `M0704-${n}-会員`;
@@ -57,10 +67,11 @@ function 注文(n: string): void {
     const [番号] = await 申込みを行う(browser, 会員, 1);
     await 買取状況を設定する(browser, [[番号, "査定中"]]);
     notes.set(`〔買取番号-M0704-${n}〕`, 番号);
+    買取のメール控え.set(番号, 会員.メール);
   });
 }
 
-for (const n of ["001", "002", "003", "005", "008", "009", "011", "012", "013", "014", "018", "019", "020", "021", "022", "024"]) 注文(n);
+for (const n of ["001", "002", "003", "004", "005", "008", "010", "015", "016", "017", "023", "025", "009", "011", "012", "013", "014", "018", "019", "020", "021", "022", "024"]) 注文(n);
 
 // ---- 共有のもの（メールテンプレート・店舗のメール設定） ----
 const 手動 = (id: number, 名称: string, 雛形: string, 他: Partial<足すテンプレート> = {}): 足すテンプレート => ({ id, 名称, 件名: `${名称}の件名`, 雛形, 自動送信: false, ...他 });
@@ -92,7 +103,7 @@ defineSeed("S-M07-04-AUTOPLAIN", { needs: ["S-M07-04-TEMPLATES"] }, async ({ see
 });
 
 // 店舗名・買取用メール送信元・エラー通知先（共有の設定）。買取受注などを先に作ってから書き換える
-defineSeed("S-M07-04-SHOP", { needs: ["S-M07-04-TEMPLATES"] }, async ({ browser, seed }) => {
+async function 店舗のメール設定を書き換える(browser: Browser, seed: { シードID: string }): Promise<void> {
   await 本店の基本設定を控えて書き換える(browser, seed.シードID, { 店名: "晴れる屋テスト店", 送信エラー通知メールアドレス: "purchase-error@example.test" }, false);
   const 元 = await withAdminSession(browser, SETUP_ADMIN, (page) => 追加システム設定を読む(page));
   // 戻すのは、いまの値が元と違う項目だけ（全項目を書き戻すと、触っていない項目まで書くことになる）
@@ -104,7 +115,50 @@ defineSeed("S-M07-04-SHOP", { needs: ["S-M07-04-TEMPLATES"] }, async ({ browser,
   const 同じか = async () => { const 今 = await withAdminSession(browser, SETUP_ADMIN, (page) => 追加システム設定を読む(page)); return Object.keys(元).every((k) => 元[k] === 今[k]); };
   registerRestore(`追加システム設定（${seed.シードID}）`, 元, 戻す, 同じか);
   await withAdminSession(browser, SETUP_ADMIN, (page) => 追加システム設定を書く(page, { [買取用メール送信元の項目]: "purchase-mail@example.test" }, `${seed.シードID} 買取用メール送信元の設定`));
+}
+defineSeed("S-M07-04-SHOP", { needs: ["S-M07-04-TEMPLATES"] }, async ({ browser, seed }) => { await 店舗のメール設定を書き換える(browser, seed); });
+
+// 010・015・016・025: 買取申込のときに記録される通知送信履歴を、E2E が作った買取受注（メールアドレスに印）のものだけ、DBで消して0件にする
+for (const n of ["010", "015", "016"]) {
+  defineSeed(`S-M07-04-NOHISTORY-${n}`, { needs: [`S-M07-04-ORDER-${n}`] }, async ({ notes, seed }) => {
+    通知送信履歴を消す(seed.シードID, notes.get(`〔買取番号-M0704-${n}〕`));
+  });
+}
+
+/**
+ * 025: 1回送信済みの状態。履歴を0件にしたうえで、管理画面の手動メール通知で「02査定テンプレ」を1通送り、履歴1件にする。
+ * 受信メールの削除は行わない（受け口は共有。宛先は実行の印つきで、ケースは件名で数える）
+ */
+defineSeed("S-M07-04-SENT1-025", { needs: ["S-M07-04-ORDER-025", "S-M07-04-TEMPLATES", "S-M07-04-SHOP"] }, async ({ browser, notes, seed }) => {
+  const 番号 = notes.get("〔買取番号-M0704-025〕");
+  通知送信履歴を消す(seed.シードID, 番号);
+  await withAdminSession(browser, M0704_ADMIN, async (page) => {
+    const m = new ManualMailPage(page);
+    await m.開く(番号);
+    await m.テンプレを選ぶ("02査定テンプレ");
+    await m.件名と本文を入れる("重ね件名Ａ1", "重ね本文Ｂ2");
+    await m.確認を押す();
+    await m.送信を押す();
+  });
 });
+
+// ---- 026（RG）: 手動メール通知の送信が、会員のメール配信履歴に行を加える ----
+export const M0704RG_ADMIN: Account = { loginId: "m0704rg_admin", password: "Passw0rd-M0704RG" };
+export const RG買取のシードID = "S-M07-04-RG-ORDER-026";
+
+defineSeed("S-M07-04-RG-ADM", async ({ browser }) => {
+  await 試験管理者を用意する(browser, M0704RG_ADMIN, "M07-04RG試験管理者");
+});
+// 「名称 RG査定通知・件名 RGテンプレ件名・ヘッダー RGヘッダー・フッター RGフッター・メール種別 買取注文情報(査定)から作成」のテンプレートは、
+// 他のテンプレートと同じく E2E が作る行としてDBへ足す（決まった番号 70421。メール識別キーに実行の印。ケースの終わりに基盤が消す）
+defineSeed("S-M07-04-RG-TEMPLATE", async ({ seed }) => {
+  テンプレートを用意する(seed.シードID, [手動(70421, "RG査定通知", 雛形.査定, { 件名: "RGテンプレ件名", 本文上部: "RGヘッダー", 本文下部: "RGフッター" })]);
+});
+// 買取は M07-03 の RG と同じ作り（会員 → サプライ商品 → 申込み）。メールアドレスは実行の印つき
+defineBuySeed(RG買取のシードID, {
+  n: "RG001", 名: "買取RG001", メール: "buyer-m0704-rg001", 品: [{ コード: "M0704-RG001-SKU", 数量: "1" }],
+}, ["S-M07-04-RG-ADM"]);
+defineSeed("S-M07-04-RG-SHOP", { needs: ["S-M07-04-RG-TEMPLATE", RG買取のシードID] }, async ({ browser, seed }) => { await 店舗のメール設定を書き換える(browser, seed); });
 
 defineSeed("S-M07-04-NOHISTORY-018", { needs: ["S-M07-04-ORDER-018"] }, async ({ notes, seed }) => {
   通知送信履歴を消す(seed.シードID, notes.get("〔買取番号-M0704-018〕"));

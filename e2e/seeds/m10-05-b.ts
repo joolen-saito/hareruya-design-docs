@@ -25,6 +25,25 @@ import { markedMail, 本会員を作る } from "./f06-member";
 import { 保存済み, 本店の基本設定を書き換える } from "./m10-05";
 
 export const 宅配便 = "宅配便";
+/** 開発環境には配送方法「宅配便」が無い（配送方法のマスタは全員が使うので足さない）。無いときは国内向けの「ゆうパック」で読み替える（M05-22・M05-23 と同じ読み替え） */
+const 読み替え先 = "ゆうパック";
+let 使う名前 = "";
+/** シードで送料表を書き換えた配送方法の名前（宅配便、無ければゆうパック）。ケースの注文で選ぶ配送方法 */
+export function 使う配送方法(): string {
+  if (!使う名前) throw new Error("M10-05 の配送方法をまだ決めていない（シードの前）");
+  return 使う名前;
+}
+async function 配送方法を決める(browser: Browser, seedId: string): Promise<void> {
+  if (使う名前) return;
+  const 有る = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const d = new DeliveryPage(page);
+    await d.openList();
+    return (await d.行(宅配便).count()) > 0;
+  });
+  使う名前 = 有る ? 宅配便 : 読み替え先;
+  if (!有る) reportSeedIssue(seedId, `配送方法「${宅配便}」がこの環境に無いので、国内向けの「${読み替え先}」で読み替えた（配送方法のマスタは全員が使うので足さない）`);
+}
 const 数 = (s: string) => Number(String(s).replace(/,/g, "") || "NaN");
 
 type 行 = { 地域ID: string; 地域: string; サイズ: string; 重さ: string; 送料: string };
@@ -32,7 +51,7 @@ async function 送料表を読む(browser: Browser): Promise<行[]> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const d = new DeliveryPage(page);
-    await d.編集を開く(宅配便);
+    await d.編集を開く(使う配送方法());
     return d.送料の行の値();
   });
 }
@@ -41,7 +60,7 @@ async function 送料を合わせる(browser: Browser, want: Map<string, string>
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const d = new DeliveryPage(page);
-    await d.編集を開く(宅配便);
+    await d.編集を開く(使う配送方法());
     const rows = await d.送料の行の値();
     if (rows.length !== want.size || rows.some((r) => !want.has(r.地域ID))) throw new Error(`${what}: 宅配便の送料の行が書き換える前と違う（${rows.length} 行）`);
     let n = 0;
@@ -62,6 +81,8 @@ async function 送料が(browser: Browser, want: Map<string, string>): Promise<b
 
 /** 宅配便の47都道府県の送料を800にする（書き換える前の送料を控えて、ケースの終わりに戻す手続きを登録する） */
 export async function 宅配便の送料を一律にする(browser: Browser, seedId: string, 送料: string): Promise<void> {
+  await 配送方法を決める(browser, seedId);
+  const 宅配便 = 使う配送方法();
   const 元 = await 送料表を読む(browser);
   const ids = 元.map((r) => r.地域ID);
   const なし = (v: string) => v === "" || 数(v) === 0;

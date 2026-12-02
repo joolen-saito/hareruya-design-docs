@@ -352,14 +352,14 @@ export async function 買取を作る(browser: Browser, notes: Notes, seed: { "�
     if (v.後で) await v.後で(browser, issue, 作った);
     for (const m of v.読み替え ?? []) issue(`シード作成時の問題: ${m}`);
     const text = seed["状態・属性"] + seed.投入方法;
-    for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) {
+    for (const l of new Set(text.match(/〔買取番号-M07\d\d-[^〕]+〕/g) ?? [])) {
       if (v.呼び名 && !v.呼び名.includes(l)) continue; // 複数件のシード: この買取の呼び名だけ控える
       notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
     }
     // シード表が呼び名を書かず「買取ID=7004003」のように決め打ちの ID で書いたシード（003・005）は、呼び名で控えない。
     // 控えると基盤が「シード表に無い呼び名を控えた」で止める（2026-11-13 開発環境の IT-M07-03-003。022 も〔…022〕を余計に控えて止まるところだった）。
     // ケースは 作った買取一覧（作った買取番号を引く）から番号を引く
-    for (const l of new Set(text.match(/〔会員番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
+    for (const l of new Set(text.match(/〔会員番号-M07\d\d-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
    }
   }
 }
@@ -380,7 +380,8 @@ defineBuySeed("S-M07-03-CASE-009", { n: "009", 保存: [承諾] });
 defineBuySeed("S-M07-03-CASE-010", { n: "010", メール: "buyer-010" });
 defineBuySeed("S-M07-03-CASE-011", {
   n: "011",
-  // シード表: 買取検索一覧で買取番号999999を検索し、行があれば「削除」する（データを消す作り方。共有の環境では基盤がこのケースを流さない）
+  // シード表: 買取検索一覧で買取番号999999を検索し、行があれば「削除」する。共有の環境では、買取番号999999の買取はほかの方のものかもしれないので
+  // 消さない。無いことを確かめるだけにし、あれば止める（前提「買取番号999999のデータは0件」が成り立たない）
   後で: async (browser, issue) => {
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
@@ -389,9 +390,9 @@ defineBuySeed("S-M07-03-CASE-011", {
       await l.買取番号を入れる("999999");
       await l.検索する();
       if ((await l.行()).some((r) => r.番号 === "999999")) {
-        await l.削除する("999999", "OK");
-        issue("買取番号999999の買取があったので、買取検索一覧の「削除」で削除した");
+        throw new Error("S-M07-03-CASE-011: 買取番号999999の買取がある。共有の環境なので消さずに止める（前提「買取番号999999のデータは0件」が成り立たない）");
       }
+      issue("買取検索一覧で買取番号999999を検索し、買取が無いことを確かめた（シード表の「あれば削除」は、共有の環境なので行わない。消すものは無かった）");
     });
   },
 });

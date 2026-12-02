@@ -9,6 +9,7 @@
  *   ブロックの並びは支店共通の1件なので、どの支店で開いても同じ画面になる。
  * - ブロック名・ブロックの文・カテゴリ名・カードセット名・商品名には実行の印が付く（表示用HTMLの値とリンクURLは正本の値のまま）。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { 画面幅, BranchTopPage } from "../../pages/front/f01_02_branch";
@@ -236,4 +237,11 @@ caseTest("IT-F01-02-081", async ({ page, step, expected }) => {
   });
   note(支店の注記);
   note("PC幅（1280px）の画面で開いた。QRコード & 採用情報の区画の位置として、採用情報（支店）のブロックのすぐ後ろに置いた（シード）");
+});
+
+// シードが外部の検索索引への反映（フィードを送って商品一覧に出るまで待つ）を待つので、10分の制限を超えていた（2026-11-30 の 061・062・071）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-F01-02-061", "IT-F01-02-062", "IT-F01-02-071"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

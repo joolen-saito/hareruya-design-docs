@@ -10,7 +10,7 @@ import {
   DepartmentCsvUploadPage, DepartmentFormValues, DepartmentInput, DepartmentPage, DepartmentRow, SubmitResult,
   departmentCsvUploadPath, departmentEditPath, departmentEditUrl, departmentNewPath, departmentStorePath, 行数確認ファイル,
 } from "../../pages/admin/m03_18_department";
-import { M0318_ADMIN, M0318L_ADMIN } from "../../seeds/m03-18";
+import { M03_18_026の部門名, M0318_ADMIN, M0318L_ADMIN } from "../../seeds/m03-18";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -320,20 +320,27 @@ async function registerNew(ctx: CaseCtx, v: DepartmentInput): Promise<Department
 const 重複の入力 = (部門名: string, 部門コード: string): DepartmentInput => ({ 部門名, 部門コード, 免税区分: "対象外", MTGBuyer表示フラグ: true });
 
 caseTest("IT-M03-18-025", async (ctx) => {
+  // 共有の開発環境では部門コード55の部門（ほかの方のものかもしれない）を消さないので、登録の前の行を控え、登録のあとに増えていないことを確かめる
+  const before = 部門コードの部門("55");
+  if (before.length) note(`事前準備③「部門コード55は未登録」は、既存の部門コード55の部門（${before.length}件。部門ID ${before.map((r) => r.部門ID).join("、")}）を消さないため、「登録の前の行から増えない」ことで確かめる形に読み替えた`);
   await registerNew(ctx, 重複の入力("重複部門", "55"));
   let found: 保存された部門[] = [];
   await ctx.step(4, async () => { found = 部門コードの部門("55"); });
   await ctx.expected(async () => {
-    expect(found, "部門コード55の部門（追加されない）").toEqual([]);
+    expect(found, "部門コード55の部門（追加されない。登録の前の行のまま）").toEqual(before);
   });
 });
 
 caseTest("IT-M03-18-026", async (ctx) => {
-  await registerNew(ctx, 重複の入力("新規重複コード部門", "40"));
+  const 名 = M03_18_026の部門名();
+  note(`部門名「新規重複コード部門」は、実行の印を付けた「${名}」で入れた（共有の開発環境では同じ名前の部門を消さないため。印つきの名前は部門名の重複に当たらず、部門コード40の重複だけを確かめる）`);
+  const before = 部門名の部門(名);
+  await registerNew(ctx, 重複の入力(名, "40"));
   let found: 保存された部門[] = [];
-  await ctx.step(4, async () => { found = 部門名の部門("新規重複コード部門"); });
+  await ctx.step(4, async () => { found = 部門名の部門(名); });
   await ctx.expected(async () => {
-    expect(found, "部門名「新規重複コード部門」の部門（追加されない）").toEqual([]);
+    expect(before, `登録の前の部門名「${名}」の部門`).toEqual([]);
+    expect(found, `部門名「${名}」の部門（追加されない）`).toEqual([]);
   });
 });
 

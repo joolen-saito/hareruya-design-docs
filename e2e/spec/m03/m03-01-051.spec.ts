@@ -3,7 +3,7 @@ import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { ProductSearchPage } from "../../pages/admin/product_search";
 import { M0301_ADMIN } from "../../seeds/m03-01";
-import "../../seeds/m03-01-051";
+import { 甲の商品コード } from "../../seeds/m03-01-051";
 
 caseTest("IT-M03-01-051", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0301_ADMIN);
@@ -29,7 +29,7 @@ caseTest("IT-M03-01-051", async ({ page, notes, step, expected }) => {
     if (await rows.count() === 1) {
       await expect.soft(rows.first().locator("td:nth-child(2)"), "検索結果の採番商品ID").toHaveText(wantedId);
       await expect.soft(rows.first().locator("td:nth-child(3) a"), "検索結果の日本語名").toHaveText("英名照合甲-051");
-      await expect.soft(rows.first().locator("td:nth-child(4)"), "検索結果の商品コード").toHaveText("M0301S-051A");
+      await expect.soft(rows.first().locator("td:nth-child(4)"), "検索結果の商品コード").toHaveText(甲の商品コード());
     }
   });
 });

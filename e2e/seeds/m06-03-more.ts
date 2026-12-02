@@ -8,15 +8,20 @@
  * - 店舗の EC-CUBE 在庫（店舗在庫）の数量・総原価: 印つきの商品の、買取店舗A の在庫の行は、まだ無い（商品を登録した店舗にだけ行がある）。
  *   そこで、準備の買取（印つき）を画面で「入庫済みにする」で入庫して行を作り、その行の在庫数・総原価をDBでシード表の値にし、
  *   準備の入庫で作られた在庫履歴をDBで消す（どれも印つきの商品の行だけ）。
- * - 権限なし担当者: 権限のマスターに足さず、権限管理の表で、ステータス変更画面・経理払い出し済/入庫済みを拒否し、買取一覧・買取詳細を許可している
- *   既存の権限を探して使う（無ければ止める）。
+ * - 権限なし担当者: 権限管理の表で、ステータス変更画面・経理払い出し済/入庫済みを拒否し、買取一覧・買取詳細を許可している
+ *   既存の権限を探して使う（無ければ、権限のマスターに試験用の権限を新しく足して使う。既存の権限は書き換えない）。
  * - 共有の設定（追加システム設定の固定価格商品部門ID）を書き換えるシード（RF-CONFIG。QG-SUMMARY は seeds/m06-04.ts）は、書き換える前に
  *   全項目を読んで控え、ケースの終わりに画面で戻して開き直して確かめる（lib/shared_restore.ts）。夜の1本流しのときだけ流れる。
- * 作らないシード: S-M06-03-DELETED（削除済みのメンバー・商品に紐づく買取。メンバー・商品は物理削除で、買取から参照されていると消せない）。
+ * S-M06-03-DELETED は 2026-11-28 に足した（メンバー・商品を画面で消す。物理削除で、買取から参照されていると消せない見込み。消せなければケースの期待結果で落ちる）。
  */
 import { Browser } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
-import { rc } from "../lib/run_marker";
+import { rc, RUN_MARK } from "../lib/run_marker";
+import { 最終更新者を設定する } from "../db/m06_01";
+import { 商品IDをコードから } from "../db/m07";
+import { 商品を削除する } from "../pages/admin/a02_setup";
+import { MemberListPage } from "../pages/admin/m11_01_member_list";
+import { findMemberId } from "../pages/admin/member";
 import { Notes } from "../lib/notes";
 import { reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
@@ -26,7 +31,7 @@ import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/ad
 import { expectSaved } from "../pages/admin/common";
 import { DepartmentPage } from "../pages/admin/m03_18_department";
 import { customerIdByEmail } from "../pages/admin/m06_04_member";
-import { 権限URL, 権限の許可を読む, 拒否している, 許可している } from "../pages/admin/m06_04_status";
+import { 権限URL, 権限の許可を読む, 拒否している, 許可している, 試験権限を用意する } from "../pages/admin/m06_04_status";
 import { OtcDetail } from "../pages/admin/m06_03_detail";
 import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";
 import { 商品のカテゴリを選ぶ } from "../pages/admin/f01_02_layout";
@@ -55,6 +60,48 @@ const C = () => rc(共通商品.C);
 const D = () => rc(共通商品.D);
 const X = (k: keyof typeof 追加商品) => rc(追加商品[k]);
 
+// ---------------------------------------------------------------- DELETED（007。2026-11-28 に足した）
+// 買取（入庫待ち）に、メンバー（最終更新者）・商品（実在庫）を紐づけたあと、商品は商品登録編集の「削除」で、メンバーはメンバー管理一覧の「削除」で消す。
+// アプリが消すのを拒む（買取から参照されている）ときは、シードの注記に残し、ケースが期待結果で「削除済み」も確かめる（満たさなければ不合格）。
+export const 削除済みの関連 = { メンバー名: rc("M0603削除済みメンバー"), 商品コード: rc("M0603-DEL-NM"), 商品名: rc("M0603削除済み商品") };
+export const 削除済みの関連の結果 = { 査定番号: "", 注文ID: "", 商品: { 削除済み: false, 表示: "" }, メンバー: { 削除済み: false, 表示: "" } };
+defineSeed("S-M06-03-DELETED", { needs: NEEDS_ONLY_STOCK }, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const a = notes.get(L_A);
+  const ログインID = `m0603del${RUN_MARK.toLowerCase()}`;
+  await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberByStoreIds(page, {
+    名前: 削除済みの関連.メンバー名, ログインID, メールアドレス: `${ログインID}@example.test`, パスワード: "Passw0rd!M0603DEL",
+    権限: "システム管理者", 所属店舗ID: a, デフォルト検索表示店舗ID: a, 編集可能店舗ID: [a],
+  }));
+  await 商品を作る(browser, [{ コード: 削除済みの関連.商品コード, 名前: 削除済みの関連.商品名, 基準価格: 1000 }], issue);
+  const r = await 注文を作る(browser, { 姓: "M0603-DELETED", 状態: "入庫待ち", 在庫: [{ コード: 削除済みの関連.商品コード, 数量: 1, 単価: 500 }] });
+  最終更新者を設定する(r.査定ID, 削除済みの関連.メンバー名);
+  削除済みの関連の結果.査定番号 = r.査定ID;
+  削除済みの関連の結果.注文ID = r.受注ID;
+  const 商品ID = 商品IDをコードから(削除済みの関連.商品コード) ?? "";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    try {
+      await 商品を削除する(page, 商品ID, `${seed.シードID}: 商品 ${削除済みの関連.商品コード}`);
+      削除済みの関連の結果.商品 = { 削除済み: true, 表示: "" };
+    } catch (e) {
+      削除済みの関連の結果.商品 = { 削除済み: false, 表示: String(e).slice(0, 300) };
+    }
+    const id = await findMemberId(page, 削除済みの関連.メンバー名);
+    if (id) {
+      const L = new MemberListPage(page);
+      await L.開く();
+      await L.確認を開く(id, "削除");
+      await L.実行する(id, "削除");
+      const 帯 = await L.帯();
+      削除済みの関連の結果.メンバー = { 削除済み: (await findMemberId(page, 削除済みの関連.メンバー名)) === null, 表示: [...帯.誤り, ...帯.警告].join(" / ") };
+    }
+  });
+  issue(`注文ID 6303914・査定番号 20260901-14 は画面が振った値（注文ID ${r.受注ID}・査定番号 ${r.査定ID}）に読み替えた。関連メンバー（最終更新者。DBで設定）・商品（実在庫。DBで足した）は実行の印つきの名前で画面から作った。`
+    + `商品の削除: ${削除済みの関連の結果.商品.削除済み ? "消せた" : `消せなかった（${削除済みの関連の結果.商品.表示}）`}。メンバーの削除: ${削除済みの関連の結果.メンバー.削除済み ? "消せた" : `消せなかった（${削除済みの関連の結果.メンバー.表示 || "画面の表示なし"}）`}。`
+    + "消せなかったものは、ケースの期待結果の「削除済み」の確かめで落ちる");
+});
+
 // ---------------------------------------------------------------- 管理者
 
 /** 権限管理の表から、IT・経理・買取管理（ステータス変更画面・経理払い出し済/入庫済み）を拒否し、買取一覧・買取詳細を許可している既存の権限を探す */
@@ -65,8 +112,10 @@ async function 権限なしの権限(browser: Browser): Promise<string> {
     const name = [...perms.entries()].find(([n, p]) => n !== "システム管理者"
       && 拒否している(p, [権限URL.ステータス変更画面, 権限URL.経理払い出し済と入庫済み]) && 許可している(p, [権限URL.買取一覧, 権限URL.買取詳細]))?.[0];
     if (!name) {
-      throw new Error("権限管理に、ステータス変更画面・経理払い出し済/入庫済みを拒否し、買取一覧・買取詳細を許可している既存の権限が無い。"
-        + `権限のマスターに足す・既存の権限の設定を変えるのは共有の設定の変更なので止めた（判断待ち。いまある権限: ${[...perms.keys()].join("、")}）`);
+      // 既存の権限に当たるものが無いので、権限のマスターに試験用の権限を新しく足し、その権限だけ拒否にする（既存の権限・設定は書き換えない。M04-09 の試験権限と同じ作り方）
+      const 新 = "M06-03試験権限（IT・経理・買取管理なし）";
+      await 試験権限を用意する(page, 新, [権限URL.ステータス変更画面, 権限URL.経理払い出し済と入庫済み]);
+      return 新;
     }
     return name;
   });
@@ -79,7 +128,7 @@ defineSeed("S-M06-03-NONPRIV", { needs: ["S-M06-01-SHOPS"] }, async ({ browser, 
     名前: "M06-03 権限なし担当者", ログインID: M0603_NONE.loginId, メールアドレス: `${M0603_NONE.loginId}@example.test`, パスワード: M0603_NONE.password,
     権限, 所属店舗ID: a, デフォルト検索表示店舗ID: a, 編集可能店舗ID: [a],
   }));
-  reportSeedIssue(seed.シードID, `「IT・経理・買取管理の権限なし」は、権限管理で店頭買取のステータス変更画面・経理払い出し済/入庫済みを拒否し、買取一覧・買取詳細を許可している既存の権限「${権限}」に読み替えた（権限の設定は変えない）。東京店舗は買取店舗A`);
+  reportSeedIssue(seed.シードID, `「IT・経理・買取管理の権限なし」は、権限管理で店頭買取のステータス変更画面・経理払い出し済/入庫済みを拒否し、買取一覧・買取詳細を許可している権限「${権限}」に読み替えた（既存の権限の設定は変えない。無ければ試験用の権限を新しく足して使う）。東京店舗は買取店舗A`);
 });
 
 defineSeed("S-M06-03-DP-MEMBER-085", { needs: ["S-M06-01-SHOPS"] }, async ({ browser, notes, seed }) => {

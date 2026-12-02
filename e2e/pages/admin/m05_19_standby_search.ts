@@ -176,4 +176,27 @@ export class StandbySearchPage {
   get 作成条件の本体(): Locator { return this.page.locator("#generateList"); }
   get 注文番号の範囲の欄(): Locator { return this.page.locator('#generate_form [name="admin_generate_shipping_standby[order_id_from]"], #generate_form [name="admin_generate_shipping_standby[order_id_to]"]'); }
   get 注文日の範囲の欄(): Locator { return this.page.locator('#generate_form [name="admin_generate_shipping_standby[order_date_from]"], #generate_form [name="admin_generate_shipping_standby[order_date_to]"]'); }
+
+  // ---- 表示件数・ページ・メニュー（001。2026-11-30） ----
+  /** 表示件数の選択で件数を選ぶ（選ぶとその件数の1ページ目へ移る） */
+  async 表示件数を選ぶ(件数: string): Promise<void> {
+    const sel = this.page.locator("#page_count_pulldown");
+    await expect(sel, "表示件数の選択").toBeVisible({ timeout: 30_000 });
+    await Promise.all([this.page.waitForURL(/\/standby\/page\/1/, { waitUntil: "load", timeout: 120_000 }), sel.selectOption({ label: 件数 })]);
+  }
+  /** ページングの番号のリンクを押す */
+  async ページへ移る(番号: number): Promise<void> {
+    const link = this.page.locator(".pagination a.page-link").filter({ hasText: new RegExp(`^\\s*${番号}\\s*$`) }).first();
+    await expect(link, `ページングの「${番号}」`).toBeVisible({ timeout: 30_000 });
+    await Promise.all([this.page.waitForURL(new RegExp(`/standby/page/${番号}`), { waitUntil: "load", timeout: 120_000 }), link.click()]);
+  }
+  /** 管理メニュー「受注管理」の「出荷指示リスト」を押す */
+  async メニューから開く(): Promise<void> {
+    const group = this.page.locator('.c-mainNavArea a.c-mainNavArea__navItemTitle[href="#nav-order"]');
+    const link = this.page.locator("#nav-order a[href*='/standby/search']").first();
+    if ((await group.count()) > 0 && !(await link.isVisible())) await group.click();
+    await expect(link, "管理メニューの「出荷指示リスト」").toBeVisible({ timeout: 30_000 });
+    await Promise.all([this.page.waitForURL(/\/standby\/search/, { waitUntil: "load", timeout: 120_000 }), link.click()]);
+    await expect(this.page.locator("#search_form"), "出荷指示リスト検索画面の検索欄").toBeVisible();
+  }
 }

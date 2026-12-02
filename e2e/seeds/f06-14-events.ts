@@ -35,6 +35,7 @@ import { F0703_ADMIN, 開催フォーマット, 開催店舗を読む } from "..
 import { 会員IDをメールから, 会員を作る as 試験会員を作る } from "../pages/admin/f07_04_setup";
 import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
 import "./f07-03";
+import "./f06-14-b";
 
 const REF = "S-F06-14-REF";
 

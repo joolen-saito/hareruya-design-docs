@@ -11,7 +11,7 @@ import { ProductResultPaging } from "../../pages/admin/product_result_paging";
 import { ProductSearchPage } from "../../pages/admin/product_search";
 import { M0301_ADMIN } from "../../seeds/m03-01";
 import "../../seeds/m03-01-page-config";
-import "../../seeds/m03-01-paging";
+import { 終端商品の語 } from "../../seeds/m03-01-paging";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -26,20 +26,21 @@ caseTest("IT-M03-01-035", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0301_ADMIN);
   const search = new ProductSearchPage(page);
   const paging = new ProductResultPaging(page);
+  note(`「終端商品」「終端商品11」は、シードが実行の印を付けて作った「${終端商品の語}」「${終端商品の語}11」に読み替えた（共有の開発環境では前の実行・ほかの方の商品を消さない）`);
   await step(1, () => openFresh(search));
   await step(2, async () => {
-    await search.field("product_name").fill("終端商品");
+    await search.field("product_name").fill(終端商品の語);
   });
   await step(3, () => search.submitAndWaitForResult());
   await step(4, () => paging.chooseCount(10));
   await step(5, () => paging.goToPage(2));
   await expected(async () => {
     const lastId = notes.get("〔商品ID-M0301-035K〕");
-    await expect.soft(search.field("product_name"), "商品名「終端商品」が保持される").toHaveValue("終端商品");
+    await expect.soft(search.field("product_name"), "商品名「終端商品」が保持される").toHaveValue(終端商品の語);
     expect.soft(await paging.selectedCountLabel(), "表示件数10件が保持される").toBe("10件");
     expect.soft(await paging.currentPage(), "2ページ目を表示している").toBe("2");
     await expect.soft(page.locator(`#ex-product-${lastId}`), "2ページ目に終端商品11が表示される").toBeVisible();
-    expect.soft(await paging.productNames(), "2ページ目の商品名").toContain("終端商品11");
+    expect.soft(await paging.productNames(), "2ページ目の商品名").toContain(`${終端商品の語}11`);
   });
 });
 

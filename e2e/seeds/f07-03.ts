@@ -36,6 +36,7 @@ import { RUN_MARK } from "../lib/run_marker";
 import { registerRestore } from "../lib/shared_restore";
 import { ファイルがあるか, ファイルを上げる, ファイルを消す } from "../pages/admin/f01_02_layout";
 import { imageFile } from "../pages/admin/f03_06_products";
+import { 画像 } from "../pages/admin/m10_04_payment";
 
 /** この実行で作った会員（ケースがログインに使う）。キーはシード番号（例: 050） */
 export const 会員一覧 = new Map<string, Omit<試験会員, "会員ID">>();
@@ -92,6 +93,27 @@ defineBasicSeed("S-F07-03-CASE-006", "006", "F07-03基本大会-006");
 defineBasicSeed("S-F07-03-CASE-018", "018", "F07-03基本大会-018");
 defineBasicSeed("S-F07-03-CASE-033", "033", "F07-03基本大会-033");
 defineBasicSeed("S-F07-03-CASE-034", "034", "F07-03基本大会-034");
+
+// 007（2026-11-28 に足した）: 試験画像をファイル管理へ上げ、そのURLをバナーURL(日)に入れて大会を登録する。
+// - 試験画像の中身はシード表が決めないので、160×80 の緑の JPEG（pages/admin/m10_04_payment.ts の 画像()）にした。ファイル名は実行の印つき。
+// - 「バナー画像名=F07-03基本大会バナー」: イベントにはバナー画像の名前の項目が画面にもDBにも無い（バナーはURLだけを持つ）ので、設定できない。
+//   設定しないまま進め、ケースは画面最上部にその名前が出るかを確かめる（出なければ不合格。アプリに項目が無いことの結果）。
+export const バナーの画像名_007 = "F07-03基本大会バナー";
+defineSeed("S-F07-03-CASE-007", { needs: [REF] }, async (ctx) => {
+  const issue = (m: string) => reportSeedIssue(ctx.seed.シードID, m);
+  const file = 画像(`${rc("f07-03-banner-007")}.jpg`);
+  const パス = await withAdminSession(ctx.browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return ファイルを上げる(page, file, `${ctx.seed.シードID}: 試験画像 ${file.name}`, issue);
+  });
+  const url = new URL(パス, BASE_URL).href;
+  バナーURL一覧.set("007", url);
+  await 大会を作る(ctx, "007", { イベント名日: rc("F07-03基本大会-007"), バナーURL日: url, 日程: 受付なしの日程() });
+  issue(`試験画像 f07-03-banner-007.jpg は、実行の印つきの名前（${file.name}・160×80 の緑の JPEG）でファイル管理へ上げ、そのURL（${url}）をバナーURL(日)に入れた。`
+    + `バナー画像名「${バナーの画像名_007}」は、イベントに画像の名前の項目が画面にもDBにも無いため設定できなかった（DBへの直接設定もできない）`);
+});
+/** 007 のバナーURL（ケースが画像の表示を確かめる） */
+export const バナーURL一覧 = new Map<string, string>();
 
 defineSeed("S-F07-03-CASE-008", { needs: [REF] }, async (ctx) => {
   await 大会を作る(ctx, "008", { イベント名日: rc("F07-03バナーなし大会-008"), バナーなし: true, 日程: 受付なしの日程() });
@@ -225,7 +247,8 @@ const 日時 = (s: string): string => `${s}:00+09`;
 
 defineSeed("S-F07-03-CASE-003", { needs: [REF] }, async (ctx) => {
   const 名 = rc("F07-03基本大会-003");
-  const r = await 大会を作る(ctx, "003", { イベント名日: 名, 定員: "12", 参加費: "1000", ルール適用度: "初心者向け", 日程: 受付なしの日程("2026-10-10 09:00", "12") });
+  const r = await 大会を作る(ctx, "003", { イベント名日: 名, 定員: "12", 参加費: "1000", ルール適用度: "初心者歓迎", 日程: 受付なしの日程("2026-10-10 09:00", "12") });
+  reportSeedIssue(ctx.seed.シードID, "シード表の参加対象者層ID 6「初心者向け」は、イベント登録画面のルール適用度では「初心者歓迎」（番号6）の名前で出る（「初心者向け」はフロントのカードの札の表示名）ので、番号6の「初心者歓迎」を選んだ");
   日程の受付期間を書く(ctx.seed.シードID, r.日程ID, 名, { 開始: 日時("2026-10-01 00:00"), 終了: 日時("2026-10-09 23:59") });
   reportSeedIssue(ctx.seed.シードID, "受付開始 2026-10-01 00:00・受付終了 2026-10-09 23:59 は、シード表のとおり DB で、この大会の日程の行だけに書いた");
 });

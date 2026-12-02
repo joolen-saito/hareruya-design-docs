@@ -2,8 +2,8 @@
  * M06-03 買取詳細（残りのケース。2026-11-12 追加）。正本: cases/M06-03_test_cases.tsv
  *
  * 実装したケース: 001 008 010 019 020 028-033 035-049 053 059-062 074 080 082 083 085 086 089-096
- * 実装しないケース: 007（削除済みのメンバー・商品に紐づく買取。メンバー・商品は物理削除で、買取から参照されていると外部キーで消せず、
- *   論理削除の列も無いので、前提の状態をアプリの中に作れない）
+ * 007 は 2026-11-28 に足した（シードが画面でメンバー・商品を消す。物理削除で買取から参照されていると消せない見込みで、
+ *   消せなければ期待結果の「削除済み」の確かめで落ちる）
  *
  * シードの作り方・読み替えは seeds/m06-03.ts・seeds/m06-03-more.ts（シードの報告にも出る）。
  * 決め打ちの識別の値（商品コード・商品名・申込者名・会員のメール）は rc() で実行ごとの印を付けて読む（依頼者決定 2026-10-28）。
@@ -31,7 +31,7 @@ import { 在庫検索の行, 在庫検索をする, 在庫検索一覧を開く,
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { PurchaseHistoryPage } from "../../pages/front/m06_otc_buy";
 import { M0603_OSAKA, M0603_STOCK, L_A, 共通商品, 追加商品 } from "../../seeds/m06-03";
-import { M0603_DP085, M0603_DP086, M0603_NONE, M0603_RF, QG0603_ACC, RFの商品コード } from "../../seeds/m06-03-more";
+import { M0603_DP085, M0603_DP086, M0603_NONE, M0603_RF, QG0603_ACC, RFの商品コード, 削除済みの関連, 削除済みの関連の結果 } from "../../seeds/m06-03-more";
 import { QG_MEMBER_PASSWORD } from "../../seeds/m06-04";
 import { STORE_A } from "../../seeds/m06-01";
 
@@ -72,6 +72,24 @@ caseTest("IT-M06-03-001", async ({ page, notes, step, expected }) => {
   });
   note(`ダブルチェック者 check01 は、決まった印つきの名前「${rcFixed("check01")}」のメンバーで作った。端末取引ID は整数の列なので TX-6301 でなく 6301 で登録した（シードの報告）`);
   note("氏名は全角の空白で区切って表示されるので、空白を1つの空白にそろえて比べた");
+});
+
+// 007: 削除済みのメンバー・商品・商品規格に由来する情報（2026-11-28 に足した）
+caseTest("IT-M06-03-007", async ({ page, step, expected }) => {
+  await loginAdmin(page, M0603_STOCK);
+  const d = new OtcDetail(page);
+  const r = 削除済みの関連の結果;
+  await step(1, async () => {
+    note(`注文ID 6303914・査定番号 20260901-14 は、シードで画面が振った値（注文ID ${r.注文ID}・査定番号 ${r.査定番号}）に読み替えた。メンバー・商品は実行の印つきの名前`);
+    await d.open(r.注文ID);
+  });
+  await expected(async () => {
+    expect.soft(r.メンバー.削除済み, `関連メンバー（${削除済みの関連.メンバー名}）が削除済みである（シードがメンバー管理一覧の「削除」で消した結果。画面の表示: ${r.メンバー.表示 || "なし"}）`).toBe(true);
+    expect.soft(r.商品.削除済み, `商品・商品規格（${削除済みの関連.商品コード}）が削除済みである（シードが商品登録編集の「削除」で消した結果。${r.商品.表示 || "エラーなし"}）`).toBe(true);
+    expect.soft(await d.値("操作履歴", "査定番号"), "買取詳細の査定番号").toBe(r.査定番号);
+    await expect.soft(page.getByText(削除済みの関連.商品コード).first(), "削除済みの商品規格の商品コード（実在庫情報）").toBeVisible();
+    await expect.soft(page.getByText(削除済みの関連.メンバー名).first(), "削除済みのメンバーの名前（最終更新者）").toBeVisible();
+  });
 });
 
 // 008: 未登録の査定番号

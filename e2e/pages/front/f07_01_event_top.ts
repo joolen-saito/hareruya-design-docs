@@ -90,6 +90,25 @@ export class EventTopPage {
   async カレンダーを含む月へ移る(日付: string): Promise<void> {
     if ((await this.カレンダーの日(日付).count()) === 0) await this.page.locator("[data-monthly-calendar-nav='next']").click({ timeout: 20_000 });
   }
+  /** 月別カレンダーの「後月取得」（翌月へ）を押し、表示月が変わるのを待つ（M16-03 の046・047） */
+  async 後月を押す(): Promise<void> {
+    const before = await this.page.locator("[data-monthly-calendar-grid] [data-date]").first().getAttribute("data-date").catch(() => null);
+    await this.page.locator("[data-monthly-calendar-nav='next']").click({ timeout: 20_000 });
+    await expect.poll(async () => this.page.locator("[data-monthly-calendar-grid] [data-date]").first().getAttribute("data-date").catch(() => null), { message: "月別カレンダーの表示月が変わる", timeout: 20_000 }).not.toBe(before);
+  }
+  /** 月別カレンダーの日の文字色（計算後の color）と、赤色か（赤の成分が強く、緑・青が弱い）。日の数字の文字で読む */
+  async 日の文字色(日付: string): Promise<{ 色: string; 赤: boolean; 印: string }> {
+    const d = this.カレンダーの日(日付);
+    await expect(d, `カレンダーの${日付}`).toBeAttached({ timeout: 20_000 });
+    return d.evaluate((e) => {
+      const txt = Array.from(e.querySelectorAll("*")).find((x) => /^\s*\d{1,2}\s*$/.test(x.textContent ?? "") && x.children.length === 0) ?? e;
+      const c = getComputedStyle(txt).color;
+      const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+      const [r, g, b] = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+      return { 色: c, 赤: r >= 150 && g <= 110 && b <= 110, 印: e.className };
+    });
+  }
+
   /** その日に「イベントあり」と表示されているか（イベントの無い日は閉じた表示で押せない） */
   async イベントあり(日付: string): Promise<boolean> {
     const d = this.カレンダーの日(日付);

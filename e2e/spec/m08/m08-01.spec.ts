@@ -1,6 +1,6 @@
 /**
  * M08-01 会員検索一覧。正本: cases/M08-01_test_cases.tsv
- * 実装しないケース: 021（12001件の会員を作る＝大量）、043（顧客CSV出力項目の共有の設定を書き換える）。052 は開発環境のメールの受け口で実装した（2026-11-24）。
+ * 021（12001件の会員）は、1人目を画面で登録し、残りを DB の連番で写して足し、ケースの最後に写した会員を消す形で実装した（2026-12-01）。043・052 も実装済み。
  * 残りは、会員を0件にする初期化を行わず、実行の印つきの語で対象の会員に絞る読み替えで実装した（seeds/m08-01.ts の注記）。
  */
 import { Dialog, expect as pwExpect, Page, test } from "@playwright/test";
@@ -11,11 +11,12 @@ import { adminUrl } from "../../lib/session";
 import { M08CustomerListPage } from "../../pages/admin/m08_customer_list";
 import { M08CustomerMailPage } from "../../pages/admin/m08_customer_mail";
 import { 会員CSVPage } from "../../pages/admin/m08_03_csv";
-import { 会員を削除済みにする } from "../../db/m08_01_write";
+import { 会員を削除済みにする, 写した会員を消す } from "../../db/m08_01_write";
+import { test as 準備の時間 } from "@playwright/test";
 import { mailOf } from "../../seeds/m08-common";
 import { mailIds, 待ってから数える } from "../../pages/mail_inbox";
 import { 会員一覧の検索パターンの名前の長さ, 会員一覧の検索パターン, 会員一覧用の検索パターンの件数, 会員の削除フラグ, 検索パターンID, 保存の中身の値 } from "../../db/m08_01";
-import { M0801_ADMIN, 名前026, 名前032, 名前033, 名前034, 名前036, 名前037, 退会区分033, 検索語, 検索語009, 検索語alpha, 検索語メール, 組の語 } from "../../seeds/m08-01";
+import { 件数021, 写しの印021, M0801_ADMIN, M0801_印つきのパターン名, 名前026, 名前032, 名前033, 名前034, 名前036, 名前037, 退会区分033, 検索語, 検索語009, 検索語alpha, 検索語メール, 組の語, 顧客CSVの39項目 } from "../../seeds/m08-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const isListPath = (p: string) => /^\/admin\/customer(\/page\/\d+)?\/?$/.test(p);
@@ -120,7 +121,10 @@ caseTest("IT-M08-01-031", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0801_ADMIN);
   const list = new M08CustomerListPage(page);
   const id = notes.get("〔検索パターンID-M0801-031〕");
-  await step(1, async () => { await list.open(); await list.selectPattern("退会理由パターン-031"); });
+  const 名 = M0801_印つきのパターン名("退会理由パターン-031");
+  const 開始時の件数 = 会員一覧用の検索パターンの件数();
+  note(`検索パターン「退会理由パターン-031」は、実行の印を付けた「${名}」で作った。共有の開発環境ではほかの方の検索パターンを消さないので、「追加されない」は開始時の件数（${開始時の件数}件）から増えないことで確かめる`);
+  await step(1, async () => { await list.open(); await list.selectPattern(名); });
   await step(2, async () => { await list.showDetail(); await list.patternName.fill("退会理由更新", { timeout: 30_000 }); await list.closeReason.fill("BAN", { timeout: 30_000 }); });
   await step(3, async () => {
     await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
@@ -132,7 +136,7 @@ caseTest("IT-M08-01-031", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(rows[0]?.名前 ?? null, `検索パターンID ${id} の名称`).toBe("退会理由更新");
     expect.soft(保存の中身の値(rows[0]?.保存の中身 ?? null, "close_reason"), `検索パターンID ${id} の退会区分`).toBe("BAN");
-    expect.soft(件数, "会員一覧用検索パターンの件数（追加されない）").toBe(1);
+    expect.soft(件数, "会員一覧用検索パターンの件数（追加されない。開始時の件数のまま）").toBe(開始時の件数);
   });
 });
 
@@ -140,7 +144,10 @@ caseTest("IT-M08-01-060", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0801_ADMIN);
   const list = new M08CustomerListPage(page);
   const a = notes.get("〔検索パターンID-M0801-060A〕"), b = notes.get("〔検索パターンID-M0801-060B〕");
-  await step(1, async () => { await list.open(); await list.selectPattern("退会理由パターン-060A"); });
+  const 名A = M0801_印つきのパターン名("退会理由パターン-060A"), 名B = M0801_印つきのパターン名("退会理由パターン-060B");
+  const 開始時の件数 = 会員一覧用の検索パターンの件数();
+  note(`検索パターン「退会理由パターン-060A」「退会理由パターン-060B」は、実行の印を付けた「${名A}」「${名B}」で作った。共有の開発環境ではほかの方の検索パターンを消さないので、「2件のまま」は開始時の件数（${開始時の件数}件）のままであることで確かめる`);
+  await step(1, async () => { await list.open(); await list.selectPattern(名A); });
   await step(2, async () => { await list.showDetail(); await list.patternName.fill("退会理由更新-060", { timeout: 30_000 }); await list.closeReason.fill("BAN", { timeout: 30_000 }); });
   await step(3, async () => {
     await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000}), list.saveButton.click({ timeout: 30_000, noWaitAfter: true })]);
@@ -152,9 +159,9 @@ caseTest("IT-M08-01-060", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(ra[0]?.名前 ?? null, `検索パターンID ${a} の名称`).toBe("退会理由更新-060");
     expect.soft(保存の中身の値(ra[0]?.保存の中身 ?? null, "close_reason"), `検索パターンID ${a} の退会区分`).toBe("BAN");
-    expect.soft(rb[0]?.名前 ?? null, `検索パターンID ${b} の名称（変わらない）`).toBe("退会理由パターン-060B");
+    expect.soft(rb[0]?.名前 ?? null, `検索パターンID ${b} の名称（変わらない）`).toBe(名B);
     expect.soft(保存の中身の値(rb[0]?.保存の中身 ?? null, "close_reason"), `検索パターンID ${b} の退会区分（変わらない）`).toBe("不正利用");
-    expect.soft(件数, "会員一覧用検索パターンの件数（2件のまま）").toBe(2);
+    expect.soft(件数, "会員一覧用検索パターンの件数（2件のまま。開始時の件数のまま）").toBe(開始時の件数);
   });
 });
 
@@ -209,16 +216,20 @@ caseTest("IT-M08-01-061", async ({ page, notes, step, expected }) => {
   const list = new M08CustomerListPage(page);
   const a = notes.get("〔検索パターンID-M0801-061A〕"), b = notes.get("〔検索パターンID-M0801-061B〕");
   let pending: Awaited<ReturnType<M08CustomerListPage["削除ボタンを押す"]>> | undefined;
-  await step(1, async () => { await list.open(); await list.selectPattern("退会理由パターン-061A"); });
+  const 名A = M0801_印つきのパターン名("退会理由パターン-061A"), 名B = M0801_印つきのパターン名("退会理由パターン-061B");
+  const 開始時の件数 = 会員一覧用の検索パターンの件数();
+  note(`検索パターン「退会理由パターン-061A」「退会理由パターン-061B」は、実行の印を付けた「${名A}」「${名B}」で作った。共有の開発環境ではほかの方の検索パターンを消さないので、「061B だけが表示される」は、この2件のうち 061B だけが表示され、件数が開始時（${開始時の件数}件）から1件減ることで確かめる`);
+  await step(1, async () => { await list.open(); await list.selectPattern(名A); });
   await step(2, async () => { pending = await list.削除ボタンを押す(); });
   await step(3, async () => { await pending!.OKを押す(); });
   let ra: ReturnType<typeof 検索パターンID> = [], rb: ReturnType<typeof 検索パターンID> = [];
   await step(4, async () => { ra = 検索パターンID(a); rb = 検索パターンID(b); });
   await expected(async () => {
     expect.soft(ra.length, `検索パターンID ${a} の残り（DBから削除される）`).toBe(0);
-    expect.soft(rb[0]?.名前 ?? null, `検索パターンID ${b} の名称（残る）`).toBe("退会理由パターン-061B");
+    expect.soft(rb[0]?.名前 ?? null, `検索パターンID ${b} の名称（残る）`).toBe(名B);
+    expect.soft(会員一覧用の検索パターンの件数(), "会員一覧用検索パターンの件数（開始時から1件減る）").toBe(開始時の件数 - 1);
     await list.open();
-    expect.soft(await list.patternLinkNames(), "会員検索一覧(検索入力)画面の検索パターン欄").toEqual(["退会理由パターン-061B"]);
+    expect.soft((await list.patternLinkNames()).filter((n) => n === 名A || n === 名B), "会員検索一覧(検索入力)画面の検索パターン欄（この実行の2件のうち）").toEqual([名B]);
   });
 });
 
@@ -278,7 +289,7 @@ caseTest("IT-M08-01-062", async ({ page, notes, step, expected }) => {
 
 // =====================================================================================================
 // 残りのケース（2026-11-11 追加）。シードは「会員を0件にする」を行わず、実行の印つきの語で対象の会員に絞る読み替え（seeds/m08-01.ts の注記）。
-// 実装しないケース: 021（12001件の会員）、043（顧客CSV出力項目の設定=共有の設定を書き換える）、052（メールの受信を確かめる）。
+// 021（12001件の会員）は DB の連番で写して足す（このファイルの末尾）。043・052 も実装済み。
 // =====================================================================================================
 const 読み替え注記 = "他の会員が混ざらないよう、会員ID・メールアドレス・お名前の欄に実行の印つきの語を併せて入れて対象の会員に絞った（正本の「会員検索対象はこの数件だけ」を、印つきの語で絞る形に読み替えた）";
 
@@ -696,6 +707,23 @@ caseTest("IT-M08-01-042", async ({ page, notes, step, expected }) => {
   });
 });
 
+caseTest("IT-M08-01-043", async ({ page, notes, step, expected }) => {
+  const list = await 一覧を開く(page);
+  const csv = new 会員CSVPage(page);
+  const id = notes.get("〔会員ID-M0801-043〕");
+  let 結果: Awaited<ReturnType<会員CSVPage["CSVダウンロードを選ぶ"]>> = {};
+  await step(1, async () => { note(読み替え注記); await list.open(); await list.searchMulti(組の語("csv", "043")); });
+  await step(2, async () => { await csv.チェックする([id]); });
+  await step(3, async () => { 結果 = await csv.CSVダウンロードを選ぶ(); });
+  await step(4, async () => {
+    note("顧客CSV出力項目の設定（共有）は、シードが識別ID 1〜39 の39項目をこの順に出力する側へ並べて登録した（ケースの終わりに元の並びへ戻す）");
+    expect(結果.行 !== undefined, "CSVがダウンロードされた").toBe(true);
+  });
+  await expected(async () => {
+    expect.soft(結果.行?.[0] ?? [], "CSVのヘッダー（左から順）").toEqual([...顧客CSVの39項目]);
+  });
+});
+
 function 未選択で押す(k: "044" | "045") {
   return async ({ page, step, expected }: import("../../lib/case").CaseCtx): Promise<void> => {
     const list = await 一覧を開く(page);
@@ -850,4 +878,35 @@ caseTest("IT-M08-01-052", async ({ page, notes, step, expected }) => {
     expect.soft(届いた.length, `${宛先} 宛てに再送で届いた確認メールの通数（1通）`).toBe(1);
   });
   note("受信箱の「0件」は、会員登録で届いた仮登録のメールを消せないので、再送の直前に控えた番号より後に届いたメールだけを数えた。宛先は実行の印を付けたメールアドレス");
+});
+
+// ---- 021 12001件の会員（1ページ目12000件・2ページ目1件）。写した会員はケースの最後に消す ----
+caseTest("IT-M08-01-021", async ({ page, step, expected }) => {
+  const list = await 一覧を開く(page);
+  const 語 = 組の語("maxpage", "021");
+  let 該当: number | null = null, 件数 = "", p1 = -1, p2 = -1, ページ: string | null = "";
+  try {
+    await step(1, async () => {
+      note(読み替え注記 + "。12001件は、1人目を画面で登録し、残り12000件を DB の連番で1人目を写して足した（seeds/m08-01.ts）");
+      page.setDefaultTimeout(300_000);
+      await list.open(); await list.searchMulti(語); 該当 = await list.該当件数();
+    });
+    await step(2, async () => { await list.件数を選ぶ(12000); 件数 = await list.選択中の件数(); p1 = (await list.結果の会員ID()).length; });
+    await step(3, async () => { await list.ページを開く(2); ページ = await list.現在のページ(); p2 = (await list.結果の会員ID()).length; });
+    await expected(async () => {
+      expect.soft(該当, "検索結果の件数（12001件）").toBe(件数021);
+      expect.soft(件数, "選択中の表示件数").toBe("12000件");
+      expect.soft(p1, "1ページ目の表示行数").toBe(12000);
+      expect.soft(ページ, "2ページ目を開いた").toBe("2");
+      expect.soft(p2, "2ページ目の表示行数").toBe(1);
+    });
+  } finally {
+    const n = 写した会員を消す("IT-M08-01-021 の後片付け（写した12000件の会員）", 写しの印021(), 件数021);
+    note(`写した会員 ${n} 件をケースの最後に DB で消した（メールアドレスに写しの印を含む行だけ）`);
+  }
+});
+
+// 021 は12001件の会員の準備と12000行の一覧の表示に時間がかかるので、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m05/m05-26.spec.ts と同じやり方）
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (testInfo.title.startsWith("IT-M08-01-021 ")) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

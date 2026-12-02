@@ -4,6 +4,7 @@
  * （1ファイル4000〜4001行ずつ3ファイル。カード詳細IDは画面が振る）。カード名(英)に、実行の印とシード表の語（M1401PAGE）を含める。
  * 正本のカードID 150001〜162001は画面で決められないので、画面が振った番号のままにする（ケースはカードIDを使わない）。
  */
+import { test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
@@ -17,6 +18,8 @@ export const PAGE語 = (): string => rc("M1401PAGE");
 
 defineSeed("S-M14-01-PAGING", { needs: ["S-M14-01-MASTER"] }, async ({ browser, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  // 4000行の取り込み3回は1回で数分〜十数分かかる（2026-11-29）。取り込みを待つ分だけ、ケースの時間を45分足す
+  try { test.info().setTimeout(test.info().timeout + 2_700_000); } catch { /* テストの外では変えない */ }
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(120_000);
     const headers = await downloadCardCsvTemplate(page);
@@ -33,7 +36,7 @@ defineSeed("S-M14-01-PAGING", { needs: ["S-M14-01-MASTER"] }, async ({ browser, 
       });
       通し += n;
       console.log(`[${seed.シードID}] カードCSV ${k + 1}/${一回.length}（${通し}件まで）`);
-      await uploadCardCsv(page, buildCardCsv(headers, rows), `m1401-page-${RUN_MARK}-${k + 1}.csv`, `${seed.シードID} のカードCSV登録 ${k + 1}/${一回.length}`, issue);
+      await uploadCardCsv(page, buildCardCsv(headers, rows), `m1401-page-${RUN_MARK}-${k + 1}.csv`, `${seed.シードID} のカードCSV登録 ${k + 1}/${一回.length}`, issue, 900_000);
     }
     const list = new CardSearchPage(page);
     await list.open();
