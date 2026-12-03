@@ -33,6 +33,10 @@ export const 許すコマンド: Readonly<Record<string, string>> = {
   // 週間在庫履歴を全件作り直す（基準は起動日の0時。毎日 3:00 の cron と同じ結果）。全店舗の在庫を読むので約45分かかる（12/03 3時の cron の回）。
   // 失敗したときだけ、管理者の宛先（mtb_option）にエラーのメールが出る。e2e/review/batch_server_plan_2026-12-02.md
   "eccube:update-weekly-stock-history": "B02-07 週間在庫履歴更新バッチ",
+  // 商品が公開・規格が廃止でない・部門が未設定の規格を、規格の番号の若い順に1万件まで読み（DB は読むだけ）、買取部門集計送信メールアドレス（mtb_option）の
+  // 宛先へ「部門未設定商品通知メール」を1通送る（開発環境とバッチサーバーのメールは mailcatcher に届く）。cron には無い（設計書 0404 は毎日 4:00）。
+  // 依頼者 2026-12-03「２はすすめて」「おすすめで」（手で流す。015 は2回流すケース）。ソース: ee BatchCheckNoSectionProductAction・MailService::sendNoSectionProductAlertMail
+  "eccube:check-no-section-product": "B02-04 商品部門未設定チェック",
 };
 
 /** 踏み台からバッチサーバーで1行の命令を打ち、出力を返す（読むだけの確かめに使う。命令は呼ぶ側が固定の文で与える） */

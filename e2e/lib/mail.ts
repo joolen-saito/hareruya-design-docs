@@ -1,10 +1,11 @@
 /**
- * 手元の環境のメールの受け口（mailcatcher）に届いたメールを読む（読むだけ）。
- * 会員登録の本登録のメールのように、利用者がメールを開いてリンクを押す手順で使う。local でだけ使える。
+ * メールの受け口（mailcatcher）に届いたメールを読む（読むだけ）。
+ * 会員登録の本登録のメールのように、利用者がメールを開いてリンクを押す手順で使う。
+ * 手元の環境は http://localhost:1080。開発環境は .env.dev の E2E_MAIL_URL（開発環境とバッチサーバーのメールが届く mailcatcher。依頼者 2026-12-03）。
  */
 import { ENV_NAME, MAIL_URL } from "../config/env";
 
-type Summary = { id: number; recipients: string[]; subject: string; created_at: string };
+type Summary = { id: number; sender?: string; recipients: string[]; subject: string; created_at: string };
 
 async function getJson<T>(path: string): Promise<T> {
   if (!MAIL_URL) throw new Error(`E2E_ENV=${ENV_NAME} ではメールの受け口を読めない（E2E_MAIL_URL を与える）`);
@@ -55,4 +56,19 @@ export async function mailText(id: number): Promise<string> {
     if (res.ok) { const t = await res.text(); if (t) return t; }
   }
   throw new Error(`メール ${id} の本文を読めない`);
+}
+
+/** 件名が同じで、控えた番号より後に届いたメール（古い順。宛先は問わない）。バッチが管理者の宛先へ送るメールを探すのに使う（読むだけ。B02-04 で足した） */
+export async function mailsWithSubject(subject: string, before: Set<number>): Promise<Summary[]> {
+  return (await getJson<Summary[]>("/messages"))
+    .filter((m) => !before.has(m.id) && m.subject === subject)
+    .sort((a, b) => a.id - b.id);
+}
+
+/** メールの元の文（ヘッダつき）。差出人・返信先・エラー返送先のヘッダを読むのに使う（B02-04 で足した） */
+export async function mailSource(id: number): Promise<string> {
+  if (!MAIL_URL) throw new Error(`E2E_ENV=${ENV_NAME} ではメールの受け口を読めない（E2E_MAIL_URL を与える）`);
+  const res = await fetch(`${MAIL_URL}/messages/${id}.source`);
+  if (!res.ok) throw new Error(`メールの受け口 ${MAIL_URL}/messages/${id}.source の応答が ${res.status}`);
+  return res.text();
 }
