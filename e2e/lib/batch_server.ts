@@ -1,0 +1,112 @@
+/**
+ * バッチサーバーのコマンドを1本流す（依頼者 2026-12-02「バッチサーバにてバッチ実行できますが慎重に作業を進めてください」）。
+ * - 踏み台（ec2-user@52.194.113.163・鍵 ~/.ssh/hareruya_stg）から、バッチサーバー（ec2-user@172.31.61.184・鍵は踏み台の
+ *   .ssh/replace-stg-keypair-ec2.pem）に入り、/var/www/vhosts/ec-cube_dev で bin/console を打つ。
+ * - バッチサーバーの DB は開発環境と同じ。ほとんどのバッチは cron でも毎日・毎時に動いているので、1回流すのは「cron と違う時刻に、余分にもう1回」に当たる。
+ * - 打てるのは「許すコマンド」に載せたものだけ。載せるのは、昼に流したときの副作用をソースで確かめ、依頼者に確かめたものに限る
+ *   （e2e/review/batch_server_plan_2026-12-02.md）。引数は英数字と _ : = . / - だけ。
+ * - 同時に流すのは1本だけ（.runs/batch_server.lock。ほかのセッションの流しとも共有）。
+ * - 打った命令・開始と終了の時刻・終了コード・出力は .runs/batch_server/<日付>.log に残す。
+ */
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { appendFileSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
+
+const 踏み台 = process.env.E2E_BATCH_BASTION ?? "ec2-user@52.194.113.163";
+const 踏み台の鍵 = process.env.E2E_BATCH_BASTION_KEY ?? path.join(homedir(), ".ssh", "hareruya_stg");
+const バッチサーバー = process.env.E2E_BATCH_HOST ?? "ec2-user@172.31.61.184";
+/** 踏み台の上の鍵（踏み台のホームからの相対） */
+const バッチサーバーの鍵 = ".ssh/replace-stg-keypair-ec2.pem";
+const アプリ = "/var/www/vhosts/ec-cube_dev";
+
+const E2E = path.resolve(__dirname, "..");
+const 鍵のファイル = path.join(E2E, ".runs", "batch_server.lock");
+const 記録の場所 = path.join(E2E, ".runs", "batch_server");
+
+/**
+ * 流してよいコマンド（コマンド名 → 機能IDと名前）。まだ空。
+ * 載せる前に: 副作用（全件の削除・全件の書き換え・時刻への依存・メール・外部への送信）をソースで確かめ、依頼者に確かめる。
+ */
+export const 許すコマンド: Readonly<Record<string, string>> = {
+  // 週間在庫履歴を全件作り直す（基準は起動日の0時。毎日 3:00 の cron と同じ結果）。全店舗の在庫を読むので約45分かかる（12/03 3時の cron の回）。
+  // 失敗したときだけ、管理者の宛先（mtb_option）にエラーのメールが出る。e2e/review/batch_server_plan_2026-12-02.md
+  "eccube:update-weekly-stock-history": "B02-07 週間在庫履歴更新バッチ",
+};
+
+/** 踏み台からバッチサーバーで1行の命令を打ち、出力を返す（読むだけの確かめに使う。命令は呼ぶ側が固定の文で与える） */
+function バッチサーバーで読む(命令: string, 上限秒 = 60): string {
+  const 外側 = `ssh -i ${バッチサーバーの鍵} -o BatchMode=yes -o ConnectTimeout=20 ${バッチサーバー} '${命令}'`;
+  return execFileSync("ssh", ["-i", 踏み台の鍵, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", 踏み台, 外側],
+    { encoding: "utf-8", timeout: (上限秒 + 30) * 1000 });
+}
+
+/**
+ * バッチサーバーで、そのコマンドが動いているか（cron の回・ほかの方が流した回を含む）。動いていればその行（プロセスの番号・開始・経過・命令）を返す。読むだけ。
+ */
+export function バッチが動いているか(コマンド: string): string[] {
+  if (!Object.prototype.hasOwnProperty.call(許すコマンド, コマンド)) throw new Error(`バッチ ${コマンド} は「許すコマンド」に無い`);
+  if (!引数の形.test(コマンド)) throw new Error(`コマンド「${コマンド}」に使えない文字がある`);
+  const out = バッチサーバーで読む(`ps -eo pid,lstart,etime,args | grep -F -- "bin/console ${コマンド}" | grep -v grep || true`);
+  return out.split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+export type バッチの結果 = {
+  コマンド: string;
+  引数: string[];
+  開始: string;
+  終了: string;
+  終了コード: number;
+  出力: string;
+};
+
+const 引数の形 = /^[A-Za-z0-9_:=./-]+$/;
+
+function 記録する(行: string): void {
+  mkdirSync(記録の場所, { recursive: true });
+  const 日付 = new Date().toISOString().slice(0, 10);
+  appendFileSync(path.join(記録の場所, `${日付}.log`), `${行}\n`, "utf-8");
+}
+
+/**
+ * バッチを1回流し、終わるまで待つ（非同期。待つあいだもワーカーの時間切れ・ブラウザとの接続が動く）。終了コードが0でなければ投げる（出力の末尾つき）。
+ * @param 上限秒 バッチサーバーの上で timeout に渡す秒数（既定 30分）
+ */
+export async function バッチを流す(コマンド: string, 引数: string[] = [], 上限秒 = 1800): Promise<バッチの結果> {
+  if (!Object.prototype.hasOwnProperty.call(許すコマンド, コマンド)) {
+    throw new Error(`バッチ ${コマンド} は lib/batch_server.ts の「許すコマンド」に無い。副作用をソースで確かめ、依頼者に確かめてから載せる`);
+  }
+  for (const a of [コマンド, ...引数]) {
+    if (!引数の形.test(a)) throw new Error(`バッチの引数「${a}」に使えない文字がある（英数字と _ : = . / - だけ）`);
+  }
+  if (!Number.isInteger(上限秒) || 上限秒 <= 0 || 上限秒 > 7200) throw new Error(`上限秒 ${上限秒} は 1〜7200 の整数で与える`);
+  const 命令 = ["bin/console", コマンド, ...引数, "--no-interaction"].join(" ");
+  // 内側（バッチサーバーで動く）には単引用符を使わない。外側（踏み台で動く）が単引用符で包む。
+  const 内側 = `cd ${アプリ} && timeout ${上限秒} ${命令} 2>&1; echo "__rc=$?"`;
+  const 外側 = `ssh -i ${バッチサーバーの鍵} -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 ${バッチサーバー} '${内側}'`;
+  const 開始 = new Date().toISOString();
+  記録する(`${開始}\t開始\t${命令}`);
+  let 出力 = "";
+  try {
+    const r = await promisify(execFile)(
+      "flock",
+      ["-w", "3600", 鍵のファイル, "ssh", "-i", 踏み台の鍵, "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", "-o", "ServerAliveInterval=30", 踏み台, 外側],
+      { encoding: "utf-8", timeout: (上限秒 + 3600 + 120) * 1000, maxBuffer: 64 * 1024 * 1024 },
+    );
+    出力 = String(r.stdout);
+  } catch (e) {
+    const err = e as { stdout?: string; stderr?: string; message?: string };
+    出力 = `${err.stdout ?? ""}${err.stderr ?? ""}`;
+    const 終了 = new Date().toISOString();
+    記録する(`${終了}\t失敗（ssh）\t${命令}\t${(err.message ?? "").split("\n")[0]}\n${出力}`);
+    throw new Error(`バッチ ${命令} を流せなかった（ssh・鍵・時間切れのどれか）: ${(err.message ?? "").split("\n")[0]}\n${出力.slice(-2000)}`);
+  }
+  const 終了 = new Date().toISOString();
+  const m = 出力.match(/__rc=(\d+)\s*$/);
+  const 終了コード = m ? Number(m[1]) : -1;
+  const 本文 = 出力.replace(/__rc=\d+\s*$/, "").trimEnd();
+  記録する(`${終了}\t終了 rc=${終了コード}\t${命令}\n${本文}`);
+  if (終了コード !== 0) throw new Error(`バッチ ${命令} の終了コードが ${終了コード}（124 は時間切れ）\n${本文.slice(-2000)}`);
+  return { コマンド, 引数, 開始, 終了, 終了コード, 出力: 本文 };
+}
