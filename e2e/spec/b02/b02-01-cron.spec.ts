@@ -83,13 +83,16 @@ async function 販売数を出す(ctx: CaseCtx, S: string): Promise<B0201の行[
 const 行 = (rows: B0201の行[], 支店ID: string) => rows.filter((r) => r.支店ID === 支店ID && r.販売場所 === "ECCUBE");
 const 行の文 = (r: B0201の行 | undefined) => (r ? `${期間.map((k, i) => `${k} ${r.値[i]}`).join("・")}（更新日時 ${r.更新日時}）` : "無い");
 
-/** 昨日〜365日間の7つを確かめる（当日は見ない） */
-function 七つ(S: string, 支店ID: string, rows: B0201の行[], 期待: number[], 名: string): void {
+type 確かめ = { 実際: unknown; 期待: unknown; 名: string };
+/** 昨日〜365日間の7つの確かめ（当日は見ない） */
+function 七つ(S: string, 支店ID: string, rows: B0201の行[], 期待: number[], 名: string): 確かめ[] {
   const s = B0201受注の準備(S).記録;
   const r = 行(rows, 支店ID);
   note(`商品規格ID ${s.商品!.規格ID}・支店ID ${支店ID} の行: ${r.length === 1 ? 行の文(r[0]) : `${r.length} 行`}`);
-  expect.soft(r.length, `商品規格ID 〔商品規格ID-B0201-${s.番号}〕（${s.商品!.規格ID}）・支店ID ${支店ID}（${名}）の販売数集計データの行が1行ある`).toBe(1);
-  expect.soft(r[0] ? r[0].値.slice(1) : [], `${名}の昨日・3日間・1週間・1か月・90日間・180日間・365日間の販売数`).toEqual(期待);
+  return [
+    { 実際: r.length, 期待: 1, 名: `商品規格ID 〔商品規格ID-B0201-${s.番号}〕（${s.商品!.規格ID}）・支店ID ${支店ID}（${名}）の販売数集計データの行が1行ある` },
+    { 実際: r[0] ? r[0].値.slice(1) : [], 期待, 名: `${名}の昨日・3日間・1週間・1か月・90日間・180日間・365日間の販売数` },
+  ];
 }
 
 caseTest("IT-B02-01-001", async (ctx) => {
@@ -98,7 +101,7 @@ caseTest("IT-B02-01-001", async (ctx) => {
   await ctx.step(1, async () => { await 起動を確かめる(ctx, B0201受注の準備(S), "001"); });
   await ctx.step(2, async () => { rows = await 販売数を出す(ctx, S); });
   await ctx.expected(async () => {
-    七つ(S, B0201受注の準備(S).記録.支店ID, rows, [6, 31, 127, 511, 2047, 8191, 32767], "支店");
+    for (const c of 七つ(S, B0201受注の準備(S).記録.支店ID, rows, [6, 31, 127, 511, 2047, 8191, 32767], "支店")) expect.soft(c.実際, c.名).toEqual(c.期待);
   });
 });
 
@@ -108,7 +111,7 @@ caseTest("IT-B02-01-002", async (ctx) => {
   await ctx.step(1, async () => { await 起動を確かめる(ctx, B0201受注の準備(S), "002"); });
   await ctx.step(2, async () => { rows = await 販売数を出す(ctx, S); });
   await ctx.expected(async () => {
-    七つ(S, B0201受注の準備(S).記録.支店ID, rows, [5, 5, 5, 5, 5, 5, 5], "支店（キャンセルではない数量5だけ）");
+    for (const c of 七つ(S, B0201受注の準備(S).記録.支店ID, rows, [5, 5, 5, 5, 5, 5, 5], "支店（キャンセルではない数量5だけ）")) expect.soft(c.実際, c.名).toEqual(c.期待);
   });
 });
 
@@ -120,8 +123,8 @@ caseTest("IT-B02-01-003", async (ctx) => {
   await ctx.expected(async () => {
     const s = B0201受注の準備(S).記録;
     expect.soft(rows.filter((r) => r.販売場所 === "ECCUBE").length, "店舗ごとの2行に分かれる").toBe(2);
-    七つ(S, "1", rows, [2, 2, 2, 2, 2, 2, 2], "本店（支店ID 1）");
-    七つ(S, s.支店ID, rows, [3, 3, 3, 3, 3, 3, 3], "B02-01支店A（試験支店）");
+    for (const c of 七つ(S, "1", rows, [2, 2, 2, 2, 2, 2, 2], "本店（支店ID 1）")) expect.soft(c.実際, c.名).toEqual(c.期待);
+    for (const c of 七つ(S, s.支店ID, rows, [3, 3, 3, 3, 3, 3, 3], "B02-01支店A（試験支店）")) expect.soft(c.実際, c.名).toEqual(c.期待);
   });
 });
 
@@ -134,7 +137,7 @@ caseTest("IT-B02-01-008", async (ctx) => {
     const s = B0201受注の準備(S).記録;
     const r = 行(rows, s.支店ID);
     expect.soft(r[0] ? r[0].値[0] : null, `商品規格ID 〔商品規格ID-B0201-008〕（${s.商品!.規格ID}）の当日分の販売数が0に初期化される（前回は9）`).toBe(0);
-    七つ(S, s.支店ID, rows, [2, 2, 2, 2, 2, 2, 2], "支店");
+    for (const c of 七つ(S, s.支店ID, rows, [2, 2, 2, 2, 2, 2, 2], "支店")) expect.soft(c.実際, c.名).toEqual(c.期待);
   });
 });
 
@@ -145,23 +148,25 @@ caseTest("IT-B02-01-016", async (ctx) => {
   await ctx.step(2, async () => { rows = await 販売数を出す(ctx, S); });
   await ctx.expected(async () => {
     supplement("ステータス「決済処理中」は、新しいアプリのマスタで名前が「決済処理中」の番号で受注を作った");
-    七つ(S, B0201受注の準備(S).記録.支店ID, rows, [5, 5, 5, 5, 5, 5, 5], "支店（決済処理中の数量7は集計されず、対応中の数量5だけ）");
+    for (const c of 七つ(S, B0201受注の準備(S).記録.支店ID, rows, [5, 5, 5, 5, 5, 5, 5], "支店（決済処理中の数量7は集計されず、対応中の数量5だけ）")) expect.soft(c.実際, c.名).toEqual(c.期待);
   });
 });
 
 /** 前回の9が残るケース（021・030） */
-function 前回が残る(S: string, rows: B0201の行[], 理由: string): void {
+function 前回が残る(S: string, rows: B0201の行[], 理由: string): 確かめ[] {
   const s = B0201受注の準備(S).記録;
   const r = 行(rows, s.支店ID);
   note(`商品規格ID ${s.商品!.規格ID}・支店ID ${s.支店ID} の行: ${r.length === 1 ? 行の文(r[0]) : `${r.length} 行`}（準備の回で足した行ID ${s.前回の行?.行ID}）`);
-  expect.soft(r.length, `商品規格ID 〔商品規格ID-B0201-${s.番号}〕（${s.商品!.規格ID}）・支店ID 〔支店ID-B0201-${s.番号}〕（${s.支店ID}）の販売数集計データの行が残っている`).toBe(1);
-  expect.soft(r[0] ? r[0].値.slice(1) : [], `${理由}、昨日から365日間までの各販売数が前回の9のまま残る`).toEqual([9, 9, 9, 9, 9, 9, 9]);
+  return [
+    { 実際: r.length, 期待: 1, 名: `商品規格ID 〔商品規格ID-B0201-${s.番号}〕（${s.商品!.規格ID}）・支店ID 〔支店ID-B0201-${s.番号}〕（${s.支店ID}）の販売数集計データの行が残っている` },
+    { 実際: r[0] ? r[0].値.slice(1) : [], 期待: [9, 9, 9, 9, 9, 9, 9], 名: `${理由}、昨日から365日間までの各販売数が前回の9のまま残る` },
+  ];
 }
 /** 行が足されないケース（022・031） */
-function 行が無い(S: string, rows: B0201の行[], 理由: string): void {
+function 行が無い(S: string, rows: B0201の行[], 理由: string): 確かめ[] {
   const s = B0201受注の準備(S).記録;
   note(`商品規格ID ${s.商品!.規格ID} の行: ${rows.length ? rows.map((r) => `支店ID ${r.支店ID}・${r.販売場所}・${行の文(r)}`).join("／") : "無い"}`);
-  expect.soft(行(rows, s.支店ID).length, `${理由}、商品規格ID 〔商品規格ID-B0201-${s.番号}〕（${s.商品!.規格ID}）・支店ID 〔支店ID-B0201-${s.番号}〕（${s.支店ID}）の販売数集計データの行が追加されず0件のまま`).toBe(0);
+  return [{ 実際: 行(rows, s.支店ID).length, 期待: 0, 名: `${理由}、商品規格ID 〔商品規格ID-B0201-${s.番号}〕（${s.商品!.規格ID}）・支店ID 〔支店ID-B0201-${s.番号}〕（${s.支店ID}）の販売数集計データの行が追加されず0件のまま` }];
 }
 
 caseTest("IT-B02-01-021", async (ctx) => {
@@ -169,7 +174,7 @@ caseTest("IT-B02-01-021", async (ctx) => {
   let rows: B0201の行[] = [];
   await ctx.step(1, async () => { await 起動を確かめる(ctx, B0201受注の準備(S), "021"); });
   await ctx.step(2, async () => { rows = await 販売数を出す(ctx, S); });
-  await ctx.expected(async () => { 前回が残る(S, rows, "EC受注日が集計期間外（実行日の400日前）の数量3は集計に入らず"); });
+  await ctx.expected(async () => { for (const c of 前回が残る(S, rows, "EC受注日が集計期間外（実行日の400日前）の数量3は集計に入らず")) expect.soft(c.実際, c.名).toEqual(c.期待); });
 });
 
 caseTest("IT-B02-01-022", async (ctx) => {
@@ -177,7 +182,7 @@ caseTest("IT-B02-01-022", async (ctx) => {
   let rows: B0201の行[] = [];
   await ctx.step(1, async () => { await 起動を確かめる(ctx, B0201受注の準備(S), "022"); });
   await ctx.step(2, async () => { rows = await 販売数を出す(ctx, S); });
-  await ctx.expected(async () => { 行が無い(S, rows, "EC受注日が集計期間外（実行日の400日前）の数量3は集計に入らず"); });
+  await ctx.expected(async () => { for (const c of 行が無い(S, rows, "EC受注日が集計期間外（実行日の400日前）の数量3は集計に入らず")) expect.soft(c.実際, c.名).toEqual(c.期待); });
 });
 
 caseTest("IT-B02-01-030", async (ctx) => {
@@ -187,7 +192,7 @@ caseTest("IT-B02-01-030", async (ctx) => {
   await ctx.step(2, async () => { rows = await 販売数を出す(ctx, S); });
   await ctx.expected(async () => {
     supplement("ステータス「決済処理中」は、新しいアプリのマスタで名前が「決済処理中」の番号で受注を作った");
-    前回が残る(S, rows, "ステータス注文取消しの数量7と決済処理中の数量5はどちらも集計から除外され");
+    for (const c of 前回が残る(S, rows, "ステータス注文取消しの数量7と決済処理中の数量5はどちらも集計から除外され")) expect.soft(c.実際, c.名).toEqual(c.期待);
   });
 });
 
@@ -198,6 +203,6 @@ caseTest("IT-B02-01-031", async (ctx) => {
   await ctx.step(2, async () => { rows = await 販売数を出す(ctx, S); });
   await ctx.expected(async () => {
     supplement("ステータス「決済処理中」は、新しいアプリのマスタで名前が「決済処理中」の番号で受注を作った");
-    行が無い(S, rows, "ステータス注文取消しの数量7と決済処理中の数量5はどちらも集計から除外され");
+    for (const c of 行が無い(S, rows, "ステータス注文取消しの数量7と決済処理中の数量5はどちらも集計から除外され")) expect.soft(c.実際, c.名).toEqual(c.期待);
   });
 });
