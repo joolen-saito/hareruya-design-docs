@@ -150,3 +150,53 @@ export function B0201の状態ID(名前: string): number {
   if (r.length !== 1) throw new Error(`受注の状態「${名前}」が ${r.length} 件（1件のはず）`);
   return Number(r[0].id);
 }
+
+// ---- B02-03 の在庫変動履歴（E2E の印つきの商品の商品在庫に、日時・親区分・在庫数を指定して足す） ----
+// 足す理由（シード表「画面で指定できないためDBへ直接設定する」）: 在庫変動履歴の日時（実行日の0:00・365日前など）と親区分（移動・分割の加算）は画面では指定できない。
+// 登録者・承認者・更新者・操作者は、その商品をグッズ商品CSV登録で作った E2E の管理者にする（空にすると在庫変動履歴の画面が読めなくなるおそれがある）。
+// 履歴の元（画面へのリンク）は付けない。販売価格・仕入価格・原価は0。
+
+/** 在庫変動区分（親区分の名前・子区分の名前）の番号（読むだけ） */
+export function B0203の区分詳細ID(親: string, 子: string): string {
+  const r = query(`select d.id::text as id from mtb_stock_change_type_detail d join mtb_stock_change_type t on t.id = d.stock_change_type_id where t.name = $1 and d.child_name = $2`, [親, 子]);
+  if (r.length !== 1 || !r[0].id) throw new Error(`在庫変動区分「${親}／${子}」が ${r.length} 件（1件のはず）`);
+  return r[0].id;
+}
+
+/** 商品規格・店舗・在庫場所の商品在庫の番号（読むだけ。1件に決まらなければ投げる） */
+export function B0203の商品在庫ID(規格ID: string, 支店ID: string, 在庫場所ID: string): string {
+  const r = query(`select id::text as id from dtb_product_stock where product_class_id = $1::int and base_info_id = $2::int and stock_location_id = $3::int`, [規格ID, 支店ID, 在庫場所ID]);
+  if (r.length !== 1 || !r[0].id) throw new Error(`商品規格 ${規格ID}・店舗 ${支店ID}・在庫場所 ${在庫場所ID} の商品在庫が ${r.length} 件（1件のはず）`);
+  return r[0].id;
+}
+
+/** 印つきの商品の商品在庫に、在庫変動履歴を1行足す。日時は「YYYY-MM-DD HH:MM:SS」（日本時間） */
+export function B0203の在庫履歴を足す(商品在庫ID: string, 印: string, v: { 区分詳細ID: string; 前の在庫数: number; 在庫数: number; 日時: string; 理由: string }): void {
+  if (!v.理由.includes(印)) throw new Error(`在庫変動理由 ${v.理由} に実行の印 ${印} が無い`);
+  const t = `($5::text || '+09')::timestamptz`;
+  writeTestData({
+    理由: "B02-03: 印つきの商品の商品在庫に、在庫変動履歴（日時・親区分・在庫数はシード表の値）を足す（画面では日時・親区分を指定できない）",
+    sql: `insert into dtb_stock_history (product_stock_id, member_id, stock_change_type_detail_id, approval_member_id, registered_member_id, update_member_id, base_info_id,
+            stock, old_stock, stock_change_quantity, unit_cost_price_before, unit_cost_price_after, total_cost_price_before, total_cost_price_after, sell_price, buy_price,
+            stock_change_reason, operator_member_name, approval_at, registered_at, create_date, update_date)
+          select ps.id, p.creator_id, $2::int, p.creator_id, p.creator_id, p.creator_id, ps.base_info_id,
+            $4::int, $3::int, $4::int - $3::int, 0, 0, 0, 0, 0, 0,
+            $6::text, (select m.name from dtb_member m where m.id = p.creator_id), ${t}, ${t}, ${t}, ${t}
+            from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id join dtb_product p on p.id = pc.product_id where ps.id = $1::int`,
+    params: [商品在庫ID, v.区分詳細ID, v.前の在庫数, v.在庫数, v.日時, v.理由],
+    対象の確かめ: `select ps.id as 商品在庫ID, pc.product_code as 商品コード from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id where ps.id = $1::int and pc.product_code like $2`,
+    確かめのparams: [商品在庫ID, `%${印}%`], 印, 最大行数: 1,
+  });
+}
+
+export type B0203の履歴 = { 履歴ID: string; 支店ID: string; 在庫場所ID: string; 親区分: string; 前の在庫数: number; 在庫数: number; 日時: string };
+/** 商品規格の在庫変動履歴（読むだけ。古い順） */
+export function B0203の在庫履歴(規格ID: string): B0203の履歴[] {
+  return query(
+    `select h.id::text as id, h.base_info_id::text as b, ps.stock_location_id::text as l, t.name as p, h.old_stock::text as o, h.stock::text as s,
+            to_char(h.create_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as d
+       from dtb_stock_history h join dtb_product_stock ps on ps.id = h.product_stock_id
+       join mtb_stock_change_type_detail sd on sd.id = h.stock_change_type_detail_id join mtb_stock_change_type t on t.id = sd.stock_change_type_id
+      where ps.product_class_id = $1::int order by h.create_date, h.id`, [規格ID],
+  ).map((r) => ({ 履歴ID: r.id ?? "", 支店ID: r.b ?? "", 在庫場所ID: r.l ?? "", 親区分: r.p ?? "", 前の在庫数: Number(r.o ?? 0), 在庫数: Number(r.s ?? 0), 日時: r.d ?? "" }));
+}
