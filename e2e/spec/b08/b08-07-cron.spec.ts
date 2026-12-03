@@ -28,7 +28,7 @@ import { B0807のメールテンプレート, B0807のメール送信履歴, B08
 import { 読み取った内容を出す } from "../../pages/admin/b02_07_batch";
 import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
 import { M08CustomerListPage } from "../../pages/admin/m08_customer_list";
-import { AutoMailPage } from "../../pages/admin/m10_08_automail";
+import { MallMailPage } from "../../pages/admin/m10_09_mall_mail";
 import { B0807_COMMAND, B0807_件名_会員, B0807_件名_管理者, B0807のシード, 作った会員 } from "../../seeds/b08-07-cron";
 import "../../seeds/b08-07-cron";
 
@@ -422,15 +422,20 @@ caseTest("IT-B08-07-020", async (ctx) => {
     const t = B0807のメールテンプレート();
     if (!t) throw new Error("メールテンプレート「身分証有効期限切れ通知メール」が無い");
     await loginAdmin(ctx.page, SETUP_ADMIN);
-    const p = new AutoMailPage(ctx.page);
+    // テンプレート46は自動送信の印が無い（手動送信のテンプレート）ので、自動送信メールの画面では開けない（12/04 の確かめの回で空の画面だった）。
+    // モール共有の手動送信のテンプレートの編集画面（メールテンプレート設定 /mall/mail/<ID>）で開く。
+    const p = new MallMailPage(ctx.page);
     const s = await p.開く(t.テンプレートID);
-    if (s !== 200) throw new Error(`自動送信メールの「${t.名称}」（${t.テンプレートID}）の画面を開けない（応答 ${s}）`);
-    画件名 = await p.件名.inputValue();
-    // 本文は、画面の上から順に並ぶ欄（本文の前の雛形・本文上部・本文・本文下部・本文の後の雛形）の文をつないだもの
-    const 欄 = await ctx.page.locator("form textarea").evaluateAll((els) => els.map((e) => (e as HTMLTextAreaElement).value));
-    画本文 = 欄.filter((v) => v.trim()).join("\n");
-    note(`管理画面の自動送信メール「${t.名称}」: 件名「${画件名}」・本文の欄 ${欄.length} 個（文のある欄 ${欄.filter((v) => v.trim()).length} 個）`);
-    supplement("メールテンプレート「身分証有効期限切れ通知メール」は自動送信メールなので、管理画面の自動送信メールの画面（設定 → 基本情報設定 → 自動送信メール）で開いた。"
+    if (s !== 200) throw new Error(`メールテンプレート設定の「${t.名称}」（${t.テンプレートID}）の画面を開けない（応答 ${s}）`);
+    if (!(await p.編集画面である())) throw new Error(`メールテンプレート設定の「${t.名称}」（${t.テンプレートID}）の編集画面ではない`);
+    await expect(p.名称, "開いたテンプレートの名前").toHaveValue(t.名称);
+    const v = await p.値を読む();
+    画件名 = v.件名;
+    // 本文は、画面の上から順に並ぶ欄（雛形の前文・ヘッダー・雛形の本文・フッター・雛形の後文）の文をつないだもの
+    const 欄 = await ctx.page.locator("#form1 textarea, #form1 pre").evaluateAll((els) => els.map((e) => (e.tagName === "PRE" ? e.textContent ?? "" : (e as HTMLTextAreaElement).value).replace(/\r\n/g, "\n")));
+    画本文 = 欄.filter((x) => x.trim()).join("\n");
+    note(`管理画面のメールテンプレート設定「${t.名称}」: 件名「${画件名}」・本文の欄 ${欄.length} 個（文のある欄 ${欄.filter((x) => x.trim()).length} 個）・ヘッダー ${v.ヘッダー.length} 文字・フッター ${v.フッター.length} 文字`);
+    supplement("メールテンプレート「身分証有効期限切れ通知メール」は手動送信のテンプレート（自動送信の印が無い）なので、管理画面のメールテンプレート設定（/mall/mail/<テンプレートID>）で開いた。"
       + "正本の「試験用の固定文面を登録する」は共有の設定なので行わず、今の件名・本文で比べた。本文は半角の空白・改行を除いて比べた");
   });
   await ctx.expected(async () => {
