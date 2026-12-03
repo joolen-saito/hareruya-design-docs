@@ -127,6 +127,11 @@ export const cronで待つコマンド: Readonly<Record<string, string>> = {
   "eccube:check-duplicate-point": "B05-06 ポイント重複登録チェック（毎日 4:00）",
   "eccube:customer:check-blank-required-item": "B08-04 必須項目が空欄の会員発生通知（毎日 4:05）",
   "eccube:customer:point-expire-notification": "B08-03 ポイント有効期限通知（毎日 0:05）",
+  "eccube:customer:lost-points": "B08-02 ポイント失効（毎日 0:00）",
+  "eccube:customer:id-expire-notification": "B08-07 身分証有効期限切れ通知（毎日 8:00）",
+  "eccube:customer:adjust-point-variance": "B08-05 ポイント差分発生通知（毎日 3:30）",
+  "eccube:aggregate-sales": "B02-01 期間別販売数集計（毎日 0:00）",
+  "eccube:aggregate-stock-up": "B02-03 期間別入庫数集計（毎日 0:00）",
 };
 
 function cronで待つコマンドか(コマンド: string): void {
