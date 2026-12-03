@@ -132,6 +132,7 @@ export const cronで待つコマンド: Readonly<Record<string, string>> = {
   "eccube:customer:adjust-point-variance": "B08-05 ポイント差分発生通知（毎日 3:30）",
   "eccube:aggregate-sales": "B02-01 期間別販売数集計（毎日 0:00）",
   "eccube:aggregate-stock-up": "B02-03 期間別入庫数集計（毎日 0:00）",
+  "eccube:order:truncate-waiting-number": "B05-03 店頭注文番号初期化（毎日 0:00）",
 };
 
 function cronで待つコマンドか(コマンド: string): void {
