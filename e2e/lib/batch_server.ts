@@ -114,3 +114,69 @@ export async function バッチを流す(コマンド: string, 引数: string[] 
   if (終了コード !== 0) throw new Error(`バッチ ${命令} の終了コードが ${終了コード}（124 は時間切れ）\n${本文.slice(-2000)}`);
   return { コマンド, 引数, 開始, 終了, 終了コード, 出力: 本文 };
 }
+
+/**
+ * cron で毎日流れるのを待つコマンド（コマンド名 → 機能IDと名前）。E2E からは流さない（バッチを流す() は「許すコマンド」だけ）。
+ * ここに載せたコマンドには、読むだけの確かめ（crontab の行・cron の実行の記録 /var/log/cron）だけを使う。
+ * 依頼者 2026-12-03「２はすすめて」（cron で動くバッチは手で流さず、データを作って cron のあとに確かめる）。
+ */
+export const cronで待つコマンド: Readonly<Record<string, string>> = {
+  "eccube:cancel-product-request": "B02-02 入荷通知キャンセル（毎日 3:00）",
+  "eccube:otc-buy-order:aggregate-summary": "B06-02 買取集計バッチ（毎日 3:00）",
+};
+
+function cronで待つコマンドか(コマンド: string): void {
+  if (!Object.prototype.hasOwnProperty.call(cronで待つコマンド, コマンド)) throw new Error(`バッチ ${コマンド} は「cronで待つコマンド」に無い`);
+  if (!引数の形.test(コマンド)) throw new Error(`コマンド「${コマンド}」に使えない文字がある`);
+}
+
+const 正規表現の文字 = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** バッチサーバーの crontab の、そのコマンドの行（読むだけ。コマンド名のあとが空白か行末の行だけ） */
+export function cronの予定(コマンド: string): string[] {
+  cronで待つコマンドか(コマンド);
+  const out = バッチサーバーで読む(`crontab -l 2>/dev/null | grep -F -- "bin/console ${コマンド}" || true`);
+  const re = new RegExp(`bin/console ${正規表現の文字(コマンド)}(\\s|$)`);
+  return out.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && re.test(l));
+}
+
+/** cron がそのコマンドを流した1回（/var/log/cron の CMD と CMDEND の行。時刻は日本時間の「YYYY-MM-DD HH:MM:SS」と、ミリ秒） */
+export type cronの回 = { 開始: string; 開始ms: number; 終了: string | null; 終了ms: number | null };
+
+const 月の番号: Record<string, number> = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+const 日本時間の文 = (ms: number): string => new Date(ms + 9 * 3600_000).toISOString().replace("T", " ").slice(0, 19);
+
+/**
+ * cron がそのコマンドを流した回のうち、以後（ミリ秒）より後に始まったものを古い順に返す（読むだけ）。
+ * - バッチサーバーの /var/log/cron（誰でも読める。週ごとに cron-YYYYMMDD へ回る）と、回った直近2つのファイルから、
+ *   「cd <アプリ> && bin/console <コマンド>」の CMD（始め）と CMDEND（終わり）の行を読む。終了コード・出力は記録に無い。
+ * - 記録の時刻はバッチサーバーの時刻（日本時間）で、年が無い。読んだ時点より1日以上先になる日付は前の年とみる。
+ * - CMDEND が無い回（流れている途中）は 終了 が null。
+ */
+export function cronの実行(コマンド: string, 以後ms: number): cronの回[] {
+  cronで待つコマンドか(コマンド);
+  const 本文 = `cd ${アプリ} && bin/console ${コマンド}`;
+  const out = バッチサーバーで読む(`for f in $(ls -1t /var/log/cron-* 2>/dev/null | head -2) /var/log/cron; do grep -F -- "${本文})" "$f"; done; true`, 120);
+  const re = /^([A-Z][a-z]{2})\s+(\d{1,2}) (\d{2}):(\d{2}):(\d{2}) \S+ CROND\[\d+\]: \([^)]*\) (CMD|CMDEND) \((.*)\)$/;
+  const now = Date.now();
+  const 年 = new Date(now + 9 * 3600_000).getUTCFullYear();
+  const 出来事: { ms: number; 種類: "CMD" | "CMDEND" }[] = [];
+  for (const line of out.split("\n")) {
+    const m = re.exec(line.trim());
+    if (!m || m[7] !== 本文 || !(m[1] in 月の番号)) continue;
+    const 時刻 = (y: number) => Date.UTC(y, 月の番号[m[1]], Number(m[2]), Number(m[3]) - 9, Number(m[4]), Number(m[5]));
+    let ms = 時刻(年);
+    if (ms > now + 24 * 3600_000) ms = 時刻(年 - 1);
+    出来事.push({ ms, 種類: m[6] as "CMD" | "CMDEND" });
+  }
+  出来事.sort((a, b) => a.ms - b.ms || (a.種類 === "CMD" ? -1 : 1));
+  const 回: cronの回[] = [];
+  出来事.forEach((e, i) => {
+    if (e.種類 !== "CMD") return;
+    const 次のCMD = 出来事.slice(i + 1).find((x) => x.種類 === "CMD");
+    const 終わり = 出来事.slice(i + 1).find((x) => x.種類 === "CMDEND" && (!次のCMD || x.ms <= 次のCMD.ms));
+    回.push({ 開始: 日本時間の文(e.ms), 開始ms: e.ms, 終了: 終わり ? 日本時間の文(終わり.ms) : null, 終了ms: 終わり?.ms ?? null });
+  });
+  // 同じ秒の CMD が重なって記録されることはない前提。重なれば同じ回を2つ返す（呼ぶ側で回数が合わず止まる）
+  return 回.filter((r) => r.開始ms > 以後ms);
+}
