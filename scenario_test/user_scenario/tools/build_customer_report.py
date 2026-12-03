@@ -598,7 +598,8 @@ def cmd_xlsx(path, rows, scen_rows):
     procs = link.proc_rows(scen_rows)
     outs = sum(1 for r in procs if r[2] == rb.OUT)
     cats = Counter(r[9] for r in rows if r[5] == "対象外")
-    made = sorted(p.stem for p in (US / "業務シナリオ" / "テストケース").glob("*.tsv"))  # テストケースを作った領域
+    areas = list(dict.fromkeys(r["領域"] for r in csv.DictReader(open(US / "業務シナリオ" / "領域.tsv", encoding="utf-8"), delimiter="\t")))
+    made = [a for a in areas if (US / "業務シナリオ" / "テストケース" / f"{a}.tsv").exists()]  # テストケースを作った領域（担当者の一覧などのファイルは数えない）
     ws = wb.active
     ws.title = "説明"
     lines = [
@@ -661,8 +662,10 @@ def cmd_xlsx(path, rows, scen_rows):
          f"・「シナリオの条件」のシート（{len(COND)} 行）：全部の行をご覧いただく必要はありません。気になるシナリオだけ絞り込んで、条件に不足が無いかをご覧ください\n"
          f"・「条件×テスト」のシート（{len(mx.sheets)} 枚）：全部をご覧いただく必要はありません。気になる業務のシートだけ、業務条件の値ごとに通すテストがあるかをご覧ください"],
         ["まだ対応していないもの",
-         "・テストケース（操作の手順・試験データ・合格の基準）：シナリオを合意いただいたあとに作ります。この資料には載っていません"
-         + (f"（作成済みは、領域「{'」「'.join(made)}」の分だけです）" if made else "") + "\n"
+         ("・テストケース（操作の手順・試験データ・合格の基準）：この資料には載っていません。全部の領域の分を作成済みで、シナリオを合意いただいたあとにお出しします"
+            if made and len(made) == len(areas) else
+            "・テストケース（操作の手順・試験データ・合格の基準）：シナリオを合意いただいたあとに作ります。この資料には載っていません"
+            + (f"（作成済みは、領域「{'」「'.join(made)}」の分だけです）" if made else "")) + "\n"
          "・シナリオテストの実施と結果：これからです\n"
          f"・「シナリオの条件」で「{sc.IT}」の {sum(1 for r in COND if r[4] == sc.IT)} 行：シナリオテストでは行わず、結合テストで確かめます"],
         ["この資料に入れていないもの",

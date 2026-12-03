@@ -81,7 +81,7 @@
 
 ### 例外（4件）
 
-1つずつ別のテストにする（`matrix_UKA-03/exceptions.tsv`）。元の行はT01。
+1つずつ別のテストにする（`matrix_UKA-03/exceptions.tsv`）。元の行は E1 が T01、E2 が T02、E3 が T03、E4 が T04（`matrix_UKA-03/matrix.md` のとおり）。
 
 | 例外 | 差し込む手順 | 例外の操作 | 期待値 |
 |---|---|---|---|

@@ -31,7 +31,7 @@
   - 条件が無い・同じ条件のケースがある／差分の対象の行・先に流すケース・別のケースが無い／同じ強さの差分が同じ行にぶつかる
   - ケースに {{ }} の穴、ほかの手順書への「U??-NN の手順…」、L3・マトリクス・代表の行・例外の番号・.md などの、ケースとして読めない語が残る
   - 期待値のある手順が1つも無い／そのケースに無い手順番号を指している
-  - 業務シナリオの①〜④の手順を流すケースが無い／④（フロント・次の担当での確認）まで通るケースが無い
+  - 業務シナリオの①〜④の手順を流すケースが無い（その業務シナリオにその手順書のケースが無いときは、ほかの業務シナリオ・領域のケースが流していればよい）／④（フロント・次の担当での確認）まで通るケースが無い
 
 使い方（scenario_test/user_scenario で）
   python3 -I tools/build_cases.py show UPR-04            手順書の行の名前（前1・P1・1・メ1・終1）と、要るケースを出す（差分を書くとき）
@@ -54,9 +54,9 @@ DIFF_HEAD = ["テスト", "扱い", "対象", "操作する人と操作", "期�
 KINDS = {"手順書", "条件", "行", "別のケース", "ケースでない", "先に流す", "置き換える", "足す", "除く", "終わり", "語"}
 HEAD = ["業務シナリオ", "ケースID", "条件", "手順", "操作する人と操作", "期待値", "根拠"]
 NG = [re.compile(x) for x in (
-    r"\{\{", r"L3", r"L4(?!を流すとき)", r"マトリクス", r"代表の(行|流れ|1本|手順|具体例)", r"判断待ち", r"の行だけ", r"組み合わせ表", r"scenario_list", r"\.md", r"\.tsv", r"src/",
+    r"\{\{", r"(?<![A-Z]{3}-\d\d-)L3", r"L4(?!を流すとき)", r"マトリクス", r"代表の(行|流れ|1本|手順|具体例)", r"判断待ち", r"の行だけ", r"組み合わせ表", r"scenario_list", r"\.md", r"\.tsv", r"src/",
     r"messages\.", r"\.twig", r"[UB][A-Z]{2}-\d{2}(/[A-Z0-9]+)? ?の(手順|準備|前提|終点|T\d)", r"[UB][A-Z]{2}-\d{2}/[A-Z0-9]+ ?(と同じ|のとおり)",
-    r"[UB][A-Z]{2}-\d{2} ?(と同じ|のとおり)", r"例外[EXZ]\d", r"codex", r"依頼者", r"決着", r"裁定R", r"（[TEX]\d{1,2}）", r"[TEX]\d{2}(の行|では|で通す)", r"元の行", r"この行は", r"行ごと", r"全行",
+    r"[UB][A-Z]{2}-\d{2} ?(と同じ|のとおり)", r"例外[EXZ]\d", r"codex", r"依頼者(?=の決定|決定|「|『|が決|の判断|の指示|の裁定|（?\s?20\d\d)", r"決着", r"裁定R", r"（[TEX]\d{1,2}）", r"[TEX]\d{2}(の行|では|で通す)", r"元の行", r"この行は", r"行ごと", r"全行",
 )]
 REF = re.compile(r"(?<!の)(?:準備の?|手順)(P?\d+[a-z]?(?:-\d+)?)(?:[〜・、](P?\d+[a-z]?(?:-\d+)?))?(?!以降)")
 CELL = re.compile(r"(?<!\\)\|")
@@ -135,6 +135,7 @@ class Doc:
                         continue
                     ex = next(i for i, h in enumerate(head) if h.startswith("期待値"))
                     for r in rows:
+                        r[0] = re.sub(r"^準備(?=\d)", "P", r[0])   # 準備の行の名前「準備1」は「P1」と同じに読む（UMB-07・08・10）
                         k = re.match(r"(P?\d+[a-z]?(?:-\d+)?'?)", r[0])
                         if not k and r[0] not in ("—", "-", ""):
                             raise SystemExit(f"{sid}：手順の番号が読めない：{r[0]}")
@@ -155,9 +156,11 @@ class Doc:
                         tag = "メ" if "メール" in name else "フ"
                         short = re.sub(r"（.*", "", name)
                         got = []
+                        # 同じ種類の表が2つ以上あるとき（UEV-02・UEH-01 のメールの表）は、名前が重ならないよう続き番号にする
+                        start = sum(1 for _, g in checks for x in g if x[0].startswith(tag))
                         for i, r in enumerate(rows):
                             ref = r[2] if len(r) > 2 and r[2] not in ("—", "") else ""
-                            got.append([f"{tag}{i + 1}", "確かめ", f"{re.sub('で確かめること', '', short)}：{clean(r[0])}",
+                            got.append([f"{tag}{start + i + 1}", "確かめ", f"{re.sub('で確かめること', '', short)}：{clean(r[0])}",
                                         clean(r[1]) + (f"\n（参考。記録だけ）{clean(ref)}" if ref else "")])
                         checks.append((short, got))
         # 「同：」を、前の手順の操作する人に直す（手順を抜いても読めるように）
@@ -501,13 +504,29 @@ def build(area, only=()):
                 errors.append(f"{sid}：ケースが無い {'・'.join(miss)}")
     if not only:
         # 業務シナリオの①〜④の手順が、その業務シナリオのケースで流れるか・①〜④を最後まで通るケースがあるか
+        others = {}   # ほかの領域の手順書のケース（業務シナリオの流れがほかの領域の手順書を通るとき）
+
+        def runs(sid, n, pool):
+            return any(c["id"].startswith(sid + "/") and n in {x[0] for x in c["rows"]} for c in pool)
         for r in bs:
             mine = [c for c in cases if c["bs"] == r["ID"]]
             st = bbs.parse_steps(r["手順"])
             for ph, items in st.items():
                 for sid, n in items:
-                    if not any(c["id"].startswith(sid + "/") and n in {x[0] for x in c["rows"]} for c in mine):
-                        errors.append(f"{r['ID']}：{ph} の {sid}#{n} を流すケースが無い")
+                    if runs(sid, n, mine):
+                        continue
+                    # 2026-12-02：業務シナリオの流れが、ほかの業務シナリオに割り当てたテストの手順書を通るとき（この業務シナリオに
+                    # その手順書のケースが無いとき）は、その手順を流すケースが、ほかの業務シナリオ・領域にあればよい
+                    if not any(c["id"].startswith(sid + "/") for c in mine):
+                        if runs(sid, n, cases):
+                            continue
+                        if sid not in others and diffs(sid) is not None:
+                            errs = []
+                            others[sid] = [build_case(sid, t, errs) for t, _ in wanted(sid, tests)
+                                           if ar.get(f"{sid}/{t}", ar.get(sid)) != area]
+                        if runs(sid, n, others.get(sid, [])):
+                            continue
+                    errors.append(f"{r['ID']}：{ph} の {sid}#{n} を流すケースが無い")
             goal = {s: [n for q, n in st["④"] if q == s] for s, _ in st["④"]}
             if not any(all(n in {x[0] for x in c["rows"]} for n in goal.get(c["id"].split("/")[0], ["無い"])) for c in mine):
                 errors.append(f"{r['ID']}：④（フロント・次の担当での確認）まで通るケースが無い")
