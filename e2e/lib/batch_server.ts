@@ -123,6 +123,10 @@ export async function バッチを流す(コマンド: string, 引数: string[] 
 export const cronで待つコマンド: Readonly<Record<string, string>> = {
   "eccube:cancel-product-request": "B02-02 入荷通知キャンセル（毎日 3:00）",
   "eccube:otc-buy-order:aggregate-summary": "B06-02 買取集計バッチ（毎日 3:00）",
+  "eccube:check-not-reflected-point-usage": "B05-07 ポイント利用未反映チェック（毎時10分）",
+  "eccube:check-duplicate-point": "B05-06 ポイント重複登録チェック（毎日 4:00）",
+  "eccube:customer:check-blank-required-item": "B08-04 必須項目が空欄の会員発生通知（毎日 4:05）",
+  "eccube:customer:point-expire-notification": "B08-03 ポイント有効期限通知（毎日 0:05）",
 };
 
 function cronで待つコマンドか(コマンド: string): void {
