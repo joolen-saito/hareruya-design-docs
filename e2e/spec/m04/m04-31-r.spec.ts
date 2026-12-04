@@ -784,7 +784,8 @@ function 詳細の誤り(番号: string, v: { 在庫数量?: string; 棚卸数�
       note(`欄の下の誤り: ${JSON.stringify(欄の誤り)}`);
     });
     await ctx.step(6, async () => {
-      await ctx.page.goto(url.replace(/\?.*$/, ""), { waitUntil: "load" });
+      // 入力の誤りで留まった画面の URL は登録の送信先（…/detail/<ID>/update。POST だけ）なので、棚卸在庫確認画面（…/detail/<ID>）を開き直す
+      await ctx.page.goto(url.replace(/\?.*$/, "").replace(/\/update$/, ""), { waitUntil: "load" });
       在庫 = await 詳細の欄.在庫数量(ctx.page).inputValue(); 棚卸 = await 詳細の欄.棚卸数量(ctx.page).inputValue();
       note(`開き直した画面: 在庫数量 ${在庫}・棚卸数量 ${棚卸}`);
     });

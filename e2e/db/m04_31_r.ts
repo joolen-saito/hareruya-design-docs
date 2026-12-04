@@ -41,7 +41,7 @@ export type 在庫変動履歴の行 = { 増減数: number; 在庫区分: string
 export function 在庫変動履歴(商品コード: string, 店舗ID: string, 在庫区分: 1 | 2): 在庫変動履歴の行[] {
   return query(
     `select sh.stock_change_quantity as q, ps.stock_location_id as loc, d.child_name as detail, t.name as type,
-            sh.total_cost_price_before as b, sh.total_cost_price_after as a, coalesce(sh.stock_change_reason, '') as reason, hs.name as source
+            sh.total_cost_price_before as b, sh.total_cost_price_after as a, coalesce(sh.stock_change_reason, '') as reason, hs.source_name as source
        from dtb_stock_history sh
        join dtb_product_stock ps on ps.id = sh.product_stock_id
        join dtb_product_class pc on pc.id = ps.product_class_id
