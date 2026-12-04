@@ -2,6 +2,8 @@
  * M05-18 出荷指示リスト生成のシード（001・003・004・012〜015・020〜022。2026-12-02）。正本: cases/M05-18_seed_data.tsv
  * 依頼者（2026-12-02）「実施結果が実施不可…を再度確認して開発環境でe2eテストを実施して」。
  *
+ * 019（2026-12-04 足した）: 試験会員がフロントで支払方法「銀行振込」を選んで注文する（新しいアプリは銀行振込の注文だけを対応状況「入金待ち」で受け付ける。
+ * 管理画面では注文受領から入金待ちへ変えられない）。管理者 qf-m0518-admin は作らず E2E の試験管理者で操作する。
  * 作り方: グッズ商品CSV登録＋在庫の入庫・承認で商品を作り（pages/admin/f04_setup.ts）、フロントで登録した試験会員がその商品を注文する
  * （pages/front/m05_front_order.ts。配送方法は出荷指示リストから除外しないもの）。注文番号は注文した順に大きくなる。
  * 画面で作れない状態（注文日時・発送日・購入処理中/キャンセルの対応状況）は、この実行の試験会員の受注にだけ DB で書く（依頼者決定 2026-11-10）。
@@ -16,7 +18,7 @@
 import { SETUP_ADMIN } from "../config/env";
 import { 受注IDの } from "../db/m05_09";
 import { 受注の対応状況を書き足す, 受注日時を書き足す } from "../db/m05_09";
-import { 注文タイプ, 注文番号の受注の数, 発送日を書く, 管理者の番号 } from "../db/m05_18";
+import { 受注の対応状況と出荷指示日, 注文タイプ, 注文番号の受注の数, 発送日を書く, 管理者の番号 } from "../db/m05_18";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { 商品を作って入庫する } from "../pages/admin/f04_setup";
@@ -132,4 +134,31 @@ defineSeed("S-M05-18-RE-ORD-023", async ({ browser, notes, seed }) => {
   notes.set("〔会員ID-M0518-RE001〕", r.会員ID);
   notes.set("〔注文番号-M0518-RE001〕", r.受注[0].注文番号);
   notes.setExtra("〔受注ID-M0518-RE001〕", r.受注[0].受注ID);
+});
+
+// ---- 019（2026-12-04 足した） ----
+/** 019 の試験会員（ブラウザAでログインする。メールアドレスは実行の印つき） */
+export const QF019_会員 = { 前半: "qf-m0518-001", パスワード: "Passw0rd!M0518QF" };
+defineSeed("S-M05-18-QF-ADM", async ({ seed }) => { reportSeedIssue(seed.シードID, "管理者 qf-m0518-admin は作らず、E2E の試験管理者で操作する（メンバーを増やさない。判断待ち28番）"); });
+defineSeed("S-M05-18-QF-TYPE", async ({ seed }) => {
+  const t = 注文タイプ();
+  const want = [["1", "通常"], ["2", "予約"], ["3", "大量"]];
+  const ng = want.filter(([id, n]) => !t.some((x) => x.id === id && x.名前 === n));
+  if (ng.length) throw new Error(`${seed.シードID}: 注文タイプのマスタに ${ng.map((x) => x.join("=")).join("・")} が無い`);
+  reportSeedIssue(seed.シードID, "注文タイプ 通常（1）・予約（2）・大量（3）が開発環境のマスタにあることを DB で確かめた（書き換えない）");
+});
+defineSeed("S-M05-18-QF-ORDER-019", async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const made = await 商品を作って入庫する(browser, seed.シードID, [{ 商品コード: rc("QF-M0518-001"), 商品名: rc("QF出荷指示商品-001"), 価格: "1000", 入庫数: 3 }], issue);
+  await 本会員を作る(browser, { 姓: "出荷指示", 名: "試験QF", セイ: "シュッカシジ", メイ: "シケン", 前半: QF019_会員.前半, パスワード: QF019_会員.パスワード });
+  const メール = markedMail(QF019_会員.前半);
+  const 注文番号 = await 会員が商品を注文する(browser, { メール, パスワード: QF019_会員.パスワード }, [{ 商品ID: made[0].productId, 数量: 1 }], `${seed.シードID}: 注文`, { 支払方法: ["銀行振込"] });
+  const 受注ID = 受注IDの(注文番号, メール);
+  const s = 受注の対応状況と出荷指示日(受注ID);
+  if (s.対応状況 !== "入金待ち") throw new Error(`${seed.シードID}: 銀行振込で注文した受注 ${受注ID} の対応状況が「${s.対応状況}」（入金待ちのはず）`);
+  if (s.出荷指示日) throw new Error(`${seed.シードID}: 受注 ${受注ID} に出荷指示日 ${s.出荷指示日} がある`);
+  notes.set("〔注文番号-M0518-QF001〕", 注文番号);
+  notes.setExtra("〔受注ID-M0518-QF001〕", 受注ID);
+  issue(`商品 ${made[0].商品名}（${made[0].商品コード}・数量1）を作り、試験会員 ${メール} がフロントで支払方法「銀行振込」を選んで注文した（注文番号 ${注文番号}・受注ID ${受注ID}・対応状況 入金待ち・出荷指示日なし）。` +
+    "配送方法は「QFM0518配送001」を新しく作らず、既存の出荷指示リストから除外しない配送方法を選んだ。受注サブ情報は新しいアプリに表が無く作っていない");
 });

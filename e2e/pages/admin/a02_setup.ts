@@ -22,6 +22,8 @@ export type 取込の商品 = {
   /** 取込で作る1件目の商品規格の言語（状態は NM になる） */
   言語: "日本語" | "英語";
   非公開?: boolean;
+  /** 取込の行に足す列の値（雛形の見出しの名前。例「商品説明(日)」「略称タグ(ID)」。A02-05 が使う。2026-12-04） */
+  値?: Record<string, string>;
 };
 
 /**
@@ -38,7 +40,7 @@ export async function 商品を取り込む(page: Page, seedId: string, v: 取�
     common: { "購入グループ名称": "通常商品", "買取価格": "0", "原価単価": "0", ...zeros },
     lines: [{
       code: v.商品コード, nameJp: v.商品名日, nameEn: v.商品名英, productStatus: v.非公開 ? "非公開" : undefined,
-      values: { "基準価格": v.価格, "販売価格": v.価格, ...lang },
+      values: { "基準価格": v.価格, "販売価格": v.価格, ...lang, ...(v.値 ?? {}) },
     }],
     onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 300_000,
   });
