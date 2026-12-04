@@ -26,7 +26,7 @@ import { getSeed } from "../lib/catalog";
 import { csvLine } from "../lib/csv";
 import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
-import { withAdminSession } from "../lib/session";
+import { adminUrl, withAdminSession } from "../lib/session";
 import * as price from "../db/m03_30_price";
 import * as cb from "../db/m03_31_cb";
 import { ensureMember } from "../pages/admin/member";
@@ -149,6 +149,9 @@ function CBを定める(no: string, d: CBの定め): void {
       const 商品規格ID = await addClass(page, 商品ID, {
         言語: "日本語", 状態: 状態の名前[d.状態], 商品コード: classCode, 基準価格: "20000", 販売価格: "20000", 買取価格: "500",
       }, `${seedId}: ${classCode}`, issue);
+      // 規格を足したあとは商品規格登録編集画面にいるので、商品登録編集画面を開き直してから規格一覧を読む（12/04 11:46 の回で止まった）
+      await page.goto(adminUrl(`/product/product/${商品ID}/edit`));
+      await page.waitForLoadState("load");
       const rows = await classRowsFromProductEdit(page, 商品ID);
       const hit = rows.filter((r) => r.言語 === "日本語" && r.状態 === d.状態);
       if (hit.length !== 1 || hit[0].商品規格ID !== 商品規格ID) throw new Error(`${seedId}: 商品規格一覧の言語日本語・状態${d.状態}の行が、足した規格 ${商品規格ID} の1件でない: ${JSON.stringify(rows)}`);
