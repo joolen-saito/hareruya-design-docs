@@ -1,7 +1,9 @@
 /**
  * A17-01 記事情報取得API の記事・関連付けの用意（2026-12-02）。記事は外部の投稿の連携が作る行で、画面からは作れないため、E2E の行として DB に足す
  * （依頼者決定 2026-11-10「E2E が作った行だけ書いてよい」。A17-02 の db/a17_02.ts と同じ決まり）。物理名はこのファイルの SQL の中にだけ書く。
- * - 記事の URL の欄には、正本の URL の後ろに「#e2e-a1701-<ケース>-<実行の印>-<連番>」を付けて、E2E の行と分かるようにする（URL の欄しか文字の欄が無い）。
+ * - 記事の URL の欄には、記事のホスト「https://article.hareruyamtg.com/」の後ろに「#e2e-a1701-<ケース>-<実行の印>-<連番>」を付けて、E2E の行と分かるようにする（URL の欄しか文字の欄が無い）。
+ *   URL の欄は64文字まで。正本の URL（https://article.hareruyamtg.com/article/test__trashed/ ＝53文字）に目印を付けると78文字になり入らない（12/04 18:25 の回で9件がシードで止まった）。
+ *   テストは応答の url を DB に書いた値（控えた〔記事のURL-…〕）と比べるので、確かめは弱まらない（A17-02 は URL の欄に目印だけを入れている）。
  * - 関連付ける先（カード・アーキタイプ・デッキ・イベント詳細）の行は読むだけで書き換えない。
  */
 import { query } from "../lib/db";
@@ -10,6 +12,8 @@ import { RUN_MARK } from "../lib/run_marker";
 import { 対象 } from "./a17_02";
 
 export const 正本のURL = "https://article.hareruyamtg.com/article/test__trashed/";
+/** 足す記事の URL の頭（64文字までの欄に目印と実行の印が入るよう、正本の URL のホストまでにする） */
+const URLの頭 = "https://article.hareruyamtg.com/";
 const 目印 = (ケース: string) => `#e2e-a1701-${ケース}-`;
 const 持ち主 = { sql: `select a.id from dtb_article a where a.url like '%#e2e-a1701-%'` };
 const 関連の表: Record<対象, { 関連: string; 列: string }> = {
@@ -40,7 +44,8 @@ const 日時 = "2018-11-02 15:29:49+09:00";
 
 /** 記事を並べた順に足し（作成・更新日時は正本の 2018/11/02 15:29:49+09:00・WP種別ID 1）、連番IDとURLを返す */
 export function 記事を足す(ケース: string, 記事: 足す記事[]): { id: string; url: string }[] {
-  const urls = 記事.map((_, i) => `${正本のURL}${目印(ケース)}${RUN_MARK}-${i}`);
+  const urls = 記事.map((_, i) => `${URLの頭}${目印(ケース)}${RUN_MARK}-${i}`);
+  for (const u of urls) if (u.length > 64) throw new Error(`足す記事の URL が ${u.length} 文字（64文字までの欄）: ${u}`);
   insertMarkedRows(`A17-01 ケース${ケース}: 記事を足す`, {
     table: "dtb_article", key: "id", markColumn: "url",
     rows: 記事.map((x, i) => ({ wp_post_id: String(x.投稿ID), wp_type_id: "1", url: urls[i], update_date: 日時, create_date: 日時, deleted_at: x.削除日時 ?? null })),
