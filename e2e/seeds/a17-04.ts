@@ -19,8 +19,9 @@ import { SETUP_ADMIN } from "../config/env";
 import { 商品と規格の数, 状態のマスタ, 規格に画像を足す, 週間販売数を書く, 販売価格を書く, 販売制限数を書く } from "../db/a17_04";
 import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
-import { withAdminSession } from "../lib/session";
+import { adminUrl, withAdminSession } from "../lib/session";
 import { カードを紐付ける, 商品を削除する } from "../pages/admin/a02_setup";
+import { 規格の高額コードと公開を直す } from "../pages/admin/m03_10_x";
 import { カテゴリを用意する04, カードセットを用意する04, 商品を取り込む04, 規格を足す04, 足す規格04 } from "../pages/admin/a17_04_setup";
 import { 入庫して承認する, 決まった入庫の管理者, 規格を削除する, 規格を書き換える } from "../pages/admin/a17_05_setup";
 import { カード入力, カードを登録する, カード詳細IDs, 詳細入力 } from "../pages/admin/m14_card";
@@ -206,8 +207,15 @@ defineSeed("S-A17-04-EXCLUDED-CLASS", async ({ browser, notes, seed }) => {
   notes.set("〔商品ID-A1704-共有規格削除〕", a.商品ID); notes.set("〔商品規格ID-A1704-共有規格削除〕", a.規格[0]);
   notes.set("〔商品ID-A1704-共有価格0〕", b.商品ID); notes.set("〔商品規格ID-A1704-共有価格0〕", b.規格[0]);
   notes.set("〔商品ID-A1704-共有価格負〕", c.商品ID); notes.set("〔商品規格ID-A1704-共有価格負〕", c.規格[0]);
-  await withAdminSession(browser, SETUP_ADMIN, (page) => 規格を削除する(page, a.商品ID, a.規格[0], `${seed.シードID}: 規格 ${a.規格[0]} の削除`, issue));
+  // 削除済みの規格は、画面の「廃止」で作る。新しいアプリは、廃止でない規格が2件以上あるときだけ「商品規格を削除」を出す（ProductClassRepository::isDeletable。11/19 の変更）ので、
+  // ただ1つの規格は画面で消せない（12/04 19:10 の回でリンクが無く止まった）。廃止はアプリ自身が「論理削除」と呼ぶ状態で、在庫が無くスマレジ商品IDが空なのでスマレジへは送られない。
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const res = await page.goto(adminUrl(`/product/product/class/${a.商品ID}/edit/${a.規格[0]}`), { timeout: 60_000 });
+    if (res?.status() !== 200) throw new Error(`${seed.シードID}: 規格 ${a.規格[0]} の商品規格登録編集画面の応答が ${res?.status()}`);
+    await page.waitForLoadState("load");
+    await 規格の高額コードと公開を直す(page, { 高額商品コード: null, 公開ステータス: "廃止" }, `${seed.シードID}: 規格 ${a.規格[0]} の廃止`, issue);
+  });
   販売価格を書く(`${seed.シードID}: 規格 ${c.規格[0]} の販売価格-1`, c.規格[0], -1);
-  issue(`商品 ${a.商品ID} のただ1つの規格 ${a.規格[0]} を商品規格登録の「商品規格を削除」で消した（新しいアプリは行ごと消す。削除済みの印の列が無いので読み替え）。商品 ${c.商品ID} の規格 ${c.規格[0]} の販売価格 -1 は DB で書いた`);
+  issue(`商品 ${a.商品ID} のただ1つの規格 ${a.規格[0]} を、商品規格登録編集の公開ステータス「廃止」にした（シード表の「削除済みの商品規格」の読み替え。新しいアプリは廃止でない規格が1件だけのとき「商品規格を削除」を出さず、廃止がアプリの論理削除）。規格 ${c.規格[0]} の販売価格-1 は画面で入れられないので DB で書いた（E2E の規格だけ）`);
 });
 

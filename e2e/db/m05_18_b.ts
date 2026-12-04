@@ -19,6 +19,7 @@ export function 受注の配送先と除外(受注ID: string): { 配送先ID: st
 
 /** 受注のスマレジ取引IDと店舗の番号 */
 export function 受注の取引と店舗(受注ID: string): { スマレジ取引ID: string; 店舗ID: string } {
-  const r = query(`select coalesce(smaregi_transaction_id, '') as t, coalesce(base_info_id::text, '') as b from dtb_order where id = $1::int`, [受注ID])[0];
-  return { スマレジ取引ID: String(r?.t ?? ""), 店舗ID: String(r?.b ?? "") };
+  // 別名を t にしない（lib/db.ts の query は row_to_json(t) で包むので、列の t とぶつかってエラーになる。12/04 19:09 の回）
+  const r = query(`select coalesce(smaregi_transaction_id, '') as tr, coalesce(base_info_id::text, '') as bi from dtb_order where id = $1::int`, [受注ID])[0];
+  return { スマレジ取引ID: String(r?.tr ?? ""), 店舗ID: String(r?.bi ?? "") };
 }
