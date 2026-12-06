@@ -73,13 +73,4 @@ caseTest("IT-A17-02-007", async ({ page, step, expected }) => {
 });
 
 // ---- 009: 関連記事なし ----
-caseTest("IT-A17-02-009", async ({ page, step, expected }) => {
-  let r!: 関連記事の応答;
-  await step(1, async () => { r = await 記事IDで関連記事を開く(page, 1300); });
-  await step(2, async () => { note(`応答: 状態 ${r.状態}・本文 ${r.文字.slice(0, 600)}`); });
-  await expected(async () => {
-    expect.soft(r.状態, "HTTP ステータス").toBe(404);
-    expect.soft(r.JSONか, "応答がJSONとして読める").toBe(true);
-    expect.soft(r.文字, "応答JSONに「Not Found」を含む").toContain("Not Found");
-  });
-});
+// （齋藤さん側に同じケースがあるため、ここでは定義しない。2026-12-07 の取り込みで二重になったので外した）
