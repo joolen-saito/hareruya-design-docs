@@ -549,6 +549,9 @@ def conditions(rows, errors):
         for x in (r[7] or "").split("・"):
             if x and x not in have:
                 errors.append(f"{r[1]} {r[2]} {r[3]}：テスト {x} が「シナリオの条件」のシートに無い")
+    # 試験の環境で作れない条件（網羅マトリクス/流せないテスト.tsv）は、確かめには使い、お客様の資料には出さない
+    # （2026-12-02 依頼者「Aで進めて」。行わない条件は別のシートにも出さない決まり 11/20・11/25 と同じ）
+    COND[:] = [r for r in COND if r[4] != sc.CANT]
 
 
 def report(rows, scen_rows, errors):
@@ -595,7 +598,8 @@ def cmd_xlsx(path, rows, scen_rows):
     procs = link.proc_rows(scen_rows)
     outs = sum(1 for r in procs if r[2] == rb.OUT)
     cats = Counter(r[9] for r in rows if r[5] == "対象外")
-    made = sorted(p.stem for p in (US / "業務シナリオ" / "テストケース").glob("*.tsv"))  # テストケースを作った領域
+    areas = list(dict.fromkeys(r["領域"] for r in csv.DictReader(open(US / "業務シナリオ" / "領域.tsv", encoding="utf-8"), delimiter="\t")))
+    made = [a for a in areas if (US / "業務シナリオ" / "テストケース" / f"{a}.tsv").exists()]  # テストケースを作った領域（担当者の一覧などのファイルは数えない）
     ws = wb.active
     ws.title = "説明"
     lines = [
@@ -625,7 +629,6 @@ def cmd_xlsx(path, rows, scen_rows):
         ["シナリオの条件", f"シナリオごとに、どの条件を変えて試すかを載せました（{len(COND)} 行）。「変える条件」は、値を変えて試す条件（支払方法・配送方法など）の名前か、"
          f"「{sc.BASE}」「{sc.EXC}」（止まる・失敗するときの確かめ）「{sc.VAR}」（条件を1つ変えた確かめ）です。対応表の「テスト」のIDは、このシートの「テスト」の列で引けます。"
          f"「テスト」が「{sc.IT}」の行は、同じ確かめを結合テストで行うため、シナリオテストでは行いません（{sum(1 for r in COND if r[4] == sc.IT)} 行）。"
-         f"「{sc.CANT.split('（')[0]}」の行は、試験の環境でその条件を作れないため、行えません（{sum(1 for r in COND if r[4] == sc.CANT)} 行）。"
          "1つのテストは、条件の値を1つずつ選んだ組み合わせなので、同じテストのIDが複数の行に出ます。"],
         ["条件×テスト", f"業務ごとに、業務条件の値（{mx.values} 件）を、どのテスト（{len(mx.tests)} 件）で通すかを〇で示しました（{len(mx.sheets)} 枚）。〇が1つも無い値は0件です。"
          "対応表の「シナリオでの確かめ方」に「業務条件「…」」とある行は、同じ言葉の列に、その行のテストの〇があります（例外のテストを除く）。"
@@ -659,8 +662,10 @@ def cmd_xlsx(path, rows, scen_rows):
          f"・「シナリオの条件」のシート（{len(COND)} 行）：全部の行をご覧いただく必要はありません。気になるシナリオだけ絞り込んで、条件に不足が無いかをご覧ください\n"
          f"・「条件×テスト」のシート（{len(mx.sheets)} 枚）：全部をご覧いただく必要はありません。気になる業務のシートだけ、業務条件の値ごとに通すテストがあるかをご覧ください"],
         ["まだ対応していないもの",
-         "・テストケース（操作の手順・試験データ・合格の基準）：シナリオを合意いただいたあとに作ります。この資料には載っていません"
-         + (f"（作成済みは、領域「{'」「'.join(made)}」の分だけです）" if made else "") + "\n"
+         ("・テストケース（操作の手順・試験データ・合格の基準）：この資料には載っていません。全部の領域の分を作成済みで、シナリオを合意いただいたあとにお出しします"
+            if made and len(made) == len(areas) else
+            "・テストケース（操作の手順・試験データ・合格の基準）：シナリオを合意いただいたあとに作ります。この資料には載っていません"
+            + (f"（作成済みは、領域「{'」「'.join(made)}」の分だけです）" if made else "")) + "\n"
          "・シナリオテストの実施と結果：これからです\n"
          f"・「シナリオの条件」で「{sc.IT}」の {sum(1 for r in COND if r[4] == sc.IT)} 行：シナリオテストでは行わず、結合テストで確かめます"],
         ["この資料に入れていないもの",

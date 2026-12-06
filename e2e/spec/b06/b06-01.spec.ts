@@ -34,7 +34,7 @@ async function バッチの手順(ctx: CaseCtx, n1: number, n2: number, seedIds:
     for (const [id, p] of Object.entries(r.準備)) note(`${id}: ${p.作った日時} に準備した（査定ID ${p.査定ID}・商品コード ${p.商品コード}）`);
   });
   await ctx.step(n2, async () => {
-    supplement("バッチの実行一覧の画面は無い。実行の時刻は、バッチが書いた在庫履歴の行の登録日時で見た（ほかの方の買取の分も含む）");
+    supplement("バッチの実行一覧の画面は無い。実行の回は、バッチサーバーの cron の記録（/var/log/cron の開始・終了の行。読むだけ）で数えた");
     note(`準備のあとの買取自動入庫バッチの実行${何回目}: ${実行.join("・")}`);
     expect(実行.length, "準備のあとに買取自動入庫バッチが流れた回数").toBeGreaterThanOrEqual(1);
   });

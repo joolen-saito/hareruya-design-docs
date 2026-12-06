@@ -12,7 +12,6 @@ import { Browser, expect, Page } from "@playwright/test";
 import { BASE_URL, ENV_NAME, MAIL_URL, SETUP_ADMIN } from "../../config/env";
 import { 販売中の商品ID } from "../../db/m05_front_order";
 import { hideDebugToolbar, withAdminSession } from "../../lib/session";
-import { withCreateOnceLock } from "../../lib/create_once_lock";
 import { customerStateByEmail } from "../admin/customer";
 import { clearCart, frontLogin } from "../admin/m04_19_order_shortage";
 import { FrontMember, registerFrontMember } from "./member_entry";
@@ -90,51 +89,17 @@ async function 代金引換を選べる配送にする(page: Page, what: string)
     label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
   })));
   const tried: string[] = [];
-  for (const d of 先に選ぶ順(ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e))))) {
-    // 前の選び直しで画面が組み直され、この配送方法の選択肢がもう無いことがある（2026-11-17 M05-26 010）。無ければ次へ進む
-    if (await page.locator(`${dsel}[value="${d.value}"]`).count() === 0) continue;
+  for (const d of ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e)))) {
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator(`${dsel}[value="${d.value}"]`).check({ force: true })]);
+    await page.waitForLoadState("load");
     tried.push(d.label);
-    if (!(await 配送方法を押す(page, d.value, what, d.label))) continue;
     if ((await pays()).includes("代金引換")) return;
   }
   throw new Error(`${what}: 支払方法に「代金引換」を出す配送方法が無い（試した配送方法: ${tried.join("、") || "なし"}。ある配送方法: ${ds.map((d) => d.label).join("、")}）`);
 }
 
-/** 先に選ぶ配送方法（もとからある配送方法）。ほかの試験が作った配送方法は、選ぶと画面が選び直しを受け付けないことがある */
-const PREFERRED_DELIVERIES = ["ゆうパック", "宅配便", "ゆうパケット"];
-/** 選択肢を、もとからある配送方法を先にして並べ替える（それ以外は元の順のまま後ろへ） */
-function 先に選ぶ順<T extends { label: string }>(ds: T[]): T[] {
-  const rank = (d: T) => { const i = PREFERRED_DELIVERIES.findIndex((p) => d.label === p || d.label.startsWith(`${p} `)); return i < 0 ? PREFERRED_DELIVERIES.length : i; };
-  return ds.map((d, i) => ({ d, i })).sort((a, b) => rank(a.d) - rank(b.d) || a.i - b.i).map((x) => x.d);
-}
-
-/**
- * 配送方法の選択肢を押して、画面の組み直し（選んだときの送信）を待ち、その配送方法が選ばれたかを返す。
- * check() は「選ばれた状態になる」まで待ち続けるので、画面が選び直しを受け付けない配送方法（ほかの試験が作ったもの）で
- * 60秒の時間切れになっていた（2026-11-28〜30 の M05-01・M05-20・M05-26・M12-08）。押して、組み直し後の画面で確かめる。
- */
-async function 配送方法を押す(page: Page, value: string, what: string, label: string): Promise<boolean> {
-  const dsel = 'input[name="_shopping_order[Shippings][0][Delivery]"]';
-  const radio = page.locator(`${dsel}[value="${value}"]`);
-  if (await radio.count() === 0) return false;
-  const nav = page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 });
-  nav.catch(() => undefined);
-  await radio.click({ force: true, noWaitAfter: true, timeout: 20_000 });
-  await nav.catch(() => undefined);
-  await page.waitForLoadState("load");
-  await 購入エラー画面なら止める(page, what, `配送方法「${label}」を選んだ`);
-  return page.locator(`${dsel}[value="${value}"]`).isChecked().catch(() => false);
-}
-
-/** 配送方法を選び直した直後に、購入エラー画面（/shopping/error）へ移ったら、その旨で止める（支払方法の選択肢が空に見えて「支払方法が無い」と誤って読まれていた） */
-async function 購入エラー画面なら止める(page: Page, what: string, 直前の操作: string): Promise<void> {
-  if (!/\/shopping\/error/.test(page.url())) return;
-  const msgs = (await page.locator(".p-hareruya-message-box, .ec-alert-warning, .alert, [role=alert], h1").allTextContents()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
-  throw new Error(`${what}: ${直前の操作}の直後に購入エラー画面（/shopping/error）へ移った（${msgs.join(" / ") || "画面にお知らせなし"}）`);
-}
-
 /** カートからご注文手続きへ進み、配送方法（除外されないもの）と支払方法を選んで注文を確定する。注文番号を返す */
-async function checkout(page: Page, what: string, 除外されない配送: boolean, 代金引換で = false): Promise<string> {
+async function checkout(page: Page, what: string, 除外されない配送: boolean, 代金引換で = false, 支払い: string[] = PAYMENTS): Promise<string> {
   await page.goto(front("/cart"));
   await page.waitForLoadState("load");
   const toShopping = page.locator("a.p-hareruya-cart__checkout-btn");
@@ -165,15 +130,10 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
       })));
       const okNow = ds.find((d) => d.checked && !EXCLUDED_DELIVERIES.some((e) => d.label.includes(e)));
       if (!okNow) {
-        const picks = 先に選ぶ順(ds.filter((d) => !EXCLUDED_DELIVERIES.some((e) => d.label.includes(e))));
-        if (picks.length === 0) throw new Error(`${what}: 出荷指示リストから除外されない配送方法が無い（ある選択肢: ${ds.map((d) => d.label).join("、")}）`);
-        const tried: string[] = [];
-        let ok = false;
-        for (const pick of picks) {
-          tried.push(pick.label);
-          if (await 配送方法を押す(page, pick.value, what, pick.label)) { ok = true; break; }
-        }
-        if (!ok) throw new Error(`${what}: 出荷指示リストから除外されない配送方法を選べない（押しても選ばれなかった: ${tried.join("、")}）`);
+        const pick = ds.find((d) => !EXCLUDED_DELIVERIES.some((e) => d.label.includes(e)));
+        if (!pick) throw new Error(`${what}: 出荷指示リストから除外されない配送方法が無い（ある選択肢: ${ds.map((d) => d.label).join("、")}）`);
+        await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator(`${dsel}[value="${pick.value}"]`).check({ force: true })]);
+        await page.waitForLoadState("load");
       }
     }
   }
@@ -187,7 +147,7 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
     checked: (n as HTMLInputElement).checked,
   })));
   let choices = await readChoices();
-  let pick = PAYMENTS.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+  let pick = 支払い.map((p) => choices.find((c) => c.label === p)).find(Boolean);
   // 支払方法は配送方法ごとに決まる。いまの配送方法（ほかの試験が作った配送方法のことがある）に選びたい支払方法が無いときは、
   // 除外されない配送方法を、最初からあった配送方法のほう（一覧の後ろ）から順に選び直して探す
   if (!pick) {
@@ -196,15 +156,15 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
       value: (n as HTMLInputElement).value, checked: (n as HTMLInputElement).checked,
       label: ((n as HTMLInputElement).closest("label")?.textContent ?? "").replace(/\s+/g, " ").trim(),
     })));
-    for (const d of 先に選ぶ順(ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e))).reverse())) {
-      if (await page.locator(`${dsel}[value="${d.value}"]`).count() === 0) continue;
-      if (!(await 配送方法を押す(page, d.value, what, d.label))) continue;
+    for (const d of ds.filter((x) => !x.checked && !EXCLUDED_DELIVERIES.some((e) => x.label.includes(e))).reverse()) {
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.locator(`${dsel}[value="${d.value}"]`).check({ force: true })]);
+      await page.waitForLoadState("load");
       choices = await readChoices();
-      pick = PAYMENTS.map((p) => choices.find((c) => c.label === p)).find(Boolean);
+      pick = 支払い.map((p) => choices.find((c) => c.label === p)).find(Boolean);
       if (pick) break;
     }
   }
-  if (!pick) throw new Error(`${what}: 支払方法に ${PAYMENTS.join("・")} のどれも無い（ある選択肢: ${choices.map((c) => c.label).join("、")}）`);
+  if (!pick) throw new Error(`${what}: 支払方法に ${支払い.join("・")} のどれも無い（ある選択肢: ${choices.map((c) => c.label).join("、")}）`);
   if (!pick.checked) {
     await Promise.all([
       page.waitForNavigation({ waitUntil: "domcontentloaded" }),
@@ -233,23 +193,18 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
 
 /** 会員でフロントにログインして、販売中の商品1点を注文し、ご注文番号を返す */
 export async function 会員が注文する(browser: Browser, m: { メール: string; パスワード: string }, what: string, opt: { 出荷指示リストに載る配送?: boolean; 商品ID?: string; 代金引換で?: boolean } = {}): Promise<string> {
-  // 会員のカートは会員ごとに1つ。並べて流している回が同じ試験会員で同時に注文すると、ほかの回のカートを空にする操作と重なり、
-  // ご注文手続きがシステムエラー（500）になる・支払方法の選択肢が空になる（2026-11-28 M05-19-004・2026-12-01 F06-25-001）。
-  // 同じ会員の注文は、pages/admin/m05_01_orders.ts と同じ鍵の名前で、同じ機械では1回ずつにする（2026-12-02）
-  return withCreateOnceLock(`front-buyer-${m.メール}`, async () => {
-    const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
-    try {
-      await hideDebugToolbar(context);
-      const page = await context.newPage();
-      page.setDefaultTimeout(60_000);
-      await frontLogin(page, m);
-      await clearCart(page, () => undefined);
-      await addFirstAvailable(page, opt.商品ID ?? 販売中の商品ID(), `${what}: 商品をカートに入れる`);
-      return await checkout(page, `${what}: 注文`, opt.出荷指示リストに載る配送 ?? false, opt.代金引換で ?? false);
-    } finally {
-      await context.close();
-    }
-  }, 20 * 60_000);
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    await frontLogin(page, m);
+    await clearCart(page, () => undefined);
+    await addFirstAvailable(page, opt.商品ID ?? 販売中の商品ID(), `${what}: 商品をカートに入れる`);
+    return await checkout(page, `${what}: 注文`, opt.出荷指示リストに載る配送 ?? false, opt.代金引換で ?? false);
+  } finally {
+    await context.close();
+  }
 }
 
 /** 商品詳細の画面で、数量を入れられる先頭の規格の行に指定の数を入れて「カートに入れる」を押す（M05-21 が足した。addFirstAvailable の数量つき） */
@@ -278,21 +233,20 @@ async function addProductQuantity(page: Page, 商品ID: string, 数量: number, 
 /**
  * 会員でフロントにログインし、指定の商品を指定の数ずつ（並べた順に）カートに入れて注文し、ご注文番号を返す（M05-21 が足した）。
  * 配送方法は出荷指示リストから除外されないもの、支払方法は外部の決済画面へ移らないもの（checkout と同じ）。
+ * opt.支払方法 を渡すと、その名前の支払方法を並べた順に探して選ぶ（M05-18 019 の「銀行振込」。2026-12-04 足した）。
  */
-export async function 会員が商品を注文する(browser: Browser, m: { メール: string; パスワード: string }, 明細: { 商品ID: string; 数量: number }[], what: string): Promise<string> {
-  // 同じ会員の注文は同じ機械では1回ずつ（会員が注文する と同じ鍵。2026-12-02）
-  return withCreateOnceLock(`front-buyer-${m.メール}`, async () => {
-    const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
-    try {
-      await hideDebugToolbar(context);
-      const page = await context.newPage();
-      page.setDefaultTimeout(60_000);
-      await frontLogin(page, m);
-      await clearCart(page, () => undefined);
-      for (const [i, x] of 明細.entries()) await addProductQuantity(page, x.商品ID, x.数量, `${what}: ${i + 1}件目の商品をカートに入れる`);
-      return await checkout(page, `${what}: 注文`, true);
-    } finally {
-      await context.close();
-    }
-  }, 20 * 60_000);
+export async function 会員が商品を注文する(browser: Browser, m: { メール: string; パスワード: string }, 明細: { 商品ID: string; 数量: number }[], what: string,
+  opt: { 支払方法?: string[] } = {}): Promise<string> {
+  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(context);
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    await frontLogin(page, m);
+    await clearCart(page, () => undefined);
+    for (const [i, x] of 明細.entries()) await addProductQuantity(page, x.商品ID, x.数量, `${what}: ${i + 1}件目の商品をカートに入れる`);
+    return await checkout(page, `${what}: 注文`, true, false, opt.支払方法 ?? PAYMENTS);
+  } finally {
+    await context.close();
+  }
 }

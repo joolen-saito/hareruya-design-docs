@@ -105,7 +105,8 @@ export function 受注のステータスと金額を書く(受注ID: string, 印
 }
 
 /** 申込者の姓（実行の印つき）の店頭買取の受注（受注ID・査定ID）。申込の完了画面の番号は受付の通し番号で、査定IDではないため、姓で引く */
-export function 姓の受注(姓: string): { 受注ID: string; 査定ID: string }[] {
-  return query("select id::text as id, assessment_id as a from dtb_otc_buy_order where last_name = $1 order by id", [姓])
+export function 姓の受注(姓: string, 名?: string): { 受注ID: string; 査定ID: string }[] {
+  // 同じケースの2つのシード（A・B）は姓（実行の印つき）が同じで名だけが違うので、名も合わせて引く
+  return query("select id::text as id, assessment_id as a from dtb_otc_buy_order where last_name = $1 and ($2::text = '' or first_name = $2) order by id", [姓, 名 ?? ""])
     .map((r) => ({ 受注ID: String(r.id), 査定ID: String(r.a) }));
 }

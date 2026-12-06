@@ -64,6 +64,8 @@ export type 商品の定め = {
   商品を消す?: boolean;
   /** 入庫のあと、商品を廃止にする（在庫のある商品は画面で廃止にできないので DB。E2E の商品だけ） */
   DBで廃止?: boolean;
+  /** 取込の行に足す列の値（雛形の見出しの名前。A02-05 の商品説明・略称タグ。2026-12-04） */
+  取込の値?: Record<string, string>;
 };
 
 export type 作った商品 = { 商品ID: string; 規格ID: Record<string, string> };
@@ -88,7 +90,7 @@ export async function 商品を作る(browser: Browser, seedId: string, 呼び�
   let 商品ID = "";
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    const r = await 商品を取り込む(page, seedId, { 商品コード: コード(取込.印), 商品名日: d.商品名日, 商品名英: d.商品名英, 価格: 取込.価格, 言語: 取込.言語, 非公開: d.非公開 }, issue);
+    const r = await 商品を取り込む(page, seedId, { 商品コード: コード(取込.印), 商品名日: d.商品名日, 商品名英: d.商品名英, 価格: 取込.価格, 言語: 取込.言語, 非公開: d.非公開, 値: d.取込の値 }, issue);
     商品ID = r.商品ID;
     規格ID[取込.印] = r.規格ID;
     if (d.カード) await カードを紐付ける(page, 商品ID, d, d.カード, issue);
