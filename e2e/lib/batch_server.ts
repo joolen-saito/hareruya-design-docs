@@ -134,6 +134,8 @@ export const cronで待つコマンド: Readonly<Record<string, string>> = {
   "eccube:aggregate-stock-up": "B02-03 期間別入庫数集計（毎日 0:00）",
   "eccube:order:truncate-waiting-number": "B05-03 店頭注文番号初期化（毎日 0:00）",
   "eccube:favorite-sale-notification": "B02-05 お気に入り商品セール通知（毎週水曜 17:30）",
+  // 処理する買取が無い回は在庫履歴を書かないので、回数は cron の記録で数える（12/05 の回を在庫履歴で数え漏らした。2026-12-06）
+  "eccube:buy-order:auto-stock": "B06-01 買取自動入庫バッチ（毎日 15:00）",
 };
 
 function cronで待つコマンドか(コマンド: string): void {
