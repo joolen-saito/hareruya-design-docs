@@ -52,7 +52,7 @@ async function 値を書き換える(page: Page, 番号: string, 値: string): P
     c.value = v;
     return 1;
   }, [番号, 値] as const);
-  expect(n, `買取番号 ${番} のチェックボックス`).toBe(1);
+  expect(n, `買取番号 ${番号} のチェックボックス`).toBe(1);
 }
 
 /** 開発者ツールのConsoleで、入金CSVの送信先を指定して送信する（チェックボックスのチェックはそのまま） */

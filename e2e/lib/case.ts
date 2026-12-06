@@ -103,7 +103,7 @@ export function caseTest(testId: string, body: CaseBody): void {
     const destructive = SHARED_ENV ? destructiveSeeds(seedIdsOf(c)) : [];
     test.skip(destructive.length > 0, `E2E_ENV=${ENV_NAME} は複数人が使う環境。データを消すシード（${destructive.join("、")}）を使うケースは実行しない`);
     const allowShared = process.env.E2E_ALLOW_SHARED === "1"; // 共有の書き換えを1本だけで流す回（tools/run_shared_solo.sh）だけ
-    test.skip(allowShared && fs.existsSync(STOP_FILE), `共有の設定を元に戻せなかった記録がある（${STOP_FILE}）。確かめて消すまで共有の書き換えは流さない`);
+    test.skip(allowShared && process.env.SHARED_STOP_STRICT === "1" && fs.existsSync(STOP_FILE), `共有の設定を元に戻せなかった記録がある（${STOP_FILE}）。確かめて消すまで共有の書き換えは流さない`);
     const soloWhy = SHARED_ENV && !allowShared ? soloReason(c.テストID) : "";
     test.skip(!!soloWhy, `E2E_ENV=${ENV_NAME} は複数人が使う環境。共有のデータを書き換える・全体を数えるケース（config/solo_cases.tsv: ${soloWhy}）は実行しない`);
     const sharedSetting = SHARED_ENV && !allowShared ? sharedSettingSeeds(seedIdsOf(c)) : [];

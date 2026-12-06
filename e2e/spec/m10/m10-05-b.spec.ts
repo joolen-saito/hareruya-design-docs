@@ -4,7 +4,7 @@
  */
 import { test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
-import { loginAdmin } from "../../lib/session";
+import { adminUrl, loginAdmin } from "../../lib/session";
 import { お届け先の配送料 } from "../../db/m10_05_order";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { OrderItemsEdit, メールで受注を開く } from "../../pages/admin/m05_11_order_edit";
@@ -13,6 +13,21 @@ import { M1005L_ADMIN } from "../../seeds/m10-05";
 import { 使う配送方法, 組合せの会員の, 組合せの店名 } from "../../seeds/m10-05-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+// シードが共有の送料表（開発環境は 564 行）を書き換え、ケースの終わりに戻す。書き換え・戻し・会員と商品の準備で10分の制限を超えた
+// （2026-12-03 の 006・007 が600秒で時間切れ）。シードの前に制限を30分にする（beforeEach はケースの事前準備より先に動く。M07-11 と同じ書き方）
+test.beforeEach(async ({}, testInfo) => { testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000)); });
+
+/** 管理画面を開き、ログイン画面に移されたとき（セッションが切れたとき）だけログインし直す。
+ * ログイン済みのまま loginAdmin を呼ぶとログイン画面が出ず、ログインIDの欄を60秒待って止まった（2026-12-03 の 008〜011） */
+async function 管理画面にログイン済みにする(page: import("@playwright/test").Page): Promise<void> {
+  await page.goto(adminUrl("/"), { timeout: 60_000 });
+  await page.waitForLoadState("load");
+  if (/\/login/.test(new URL(page.url()).pathname)) {
+    note("管理画面のセッションが切れていたので、事前準備①の管理者でログインし直した");
+    await loginAdmin(page, M1005L_ADMIN);
+  }
+}
 
 function 注文の送料(番号: string, 期待: number) {
   return async ({ page, notes, step, expected }: CaseCtx): Promise<void> => {
@@ -31,7 +46,7 @@ function 注文の送料(番号: string, 期待: number) {
       if (r.配送方法 !== 宅配便) throw new Error(`ご注文手続きの配送方法に「${宅配便}」が無く、「${r.配送方法}」が選ばれた（正本の手順どおりに注文できない）`);
     });
     await step(4, async () => {
-      await loginAdmin(page, M1005L_ADMIN);
+      await 管理画面にログイン済みにする(page); // 事前準備①でログイン済み（フロントの操作の間に切れていればログインし直す）
       受注ID = (await メールで受注を開く(page, m.メール, 組合せの店名(番号), `IT-M10-05-${番号}`)).受注ID;
     });
     await step(5, async () => {

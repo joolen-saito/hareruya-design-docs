@@ -335,7 +335,7 @@ caseTest("IT-F06-17-023", async ({ page, step, expected }) => {
   await expected(async () => { expect.soft(new URL(page.url()).pathname, "遷移先（イベント・大会のトップページ）").toMatch(/^\/ja\/events\/?$/); });
 });
 
-caseTest("IT-F06-17-024", async ({ page, step, expected }) => {
+caseTest("IT-F06-17-024", async ({ page, notes, step, expected }) => {
   await ログイン(page, "024");
   const c = new DeckCheckPage(page);
   const d = 大会("024");
@@ -346,7 +346,8 @@ caseTest("IT-F06-17-024", async ({ page, step, expected }) => {
     expect.soft(await new DeckEditPage(page).表示されている(), "デッキ編集画面が表示される").toBe(true);
     // 提出済みのデッキの内容（フォーマット・メイン・サイド）が編集画面に入っている
     const 編集 = new DeckEditPage(page);
-    await expect.soft(編集.大会名, "デッキ編集画面の大会名（フォーマット）").toContainText("スタンダード試験");
+    // デッキ編集画面の見出しは大会名だけ（フォーマットは添えない）。遷移先のフォーマットは、フォーマット選択の選択中の値（選択欄が無いときは隠し項目）で確かめる（2026-12-02）
+    expect.soft(await 編集.選択中のフォーマットID(), "デッキ編集画面で選択中のフォーマット（〔フォーマットID-F0617-共有A〕）").toBe(notes.get("〔フォーマットID-F0617-共有A〕"));
     await expect.soft(編集.メイン, "メインボードの入力内容").toHaveValue(`1 ${A()}`);
     await expect.soft(編集.サイド, "サイドボードの入力内容").toHaveValue(`1 ${B()}`);
   });

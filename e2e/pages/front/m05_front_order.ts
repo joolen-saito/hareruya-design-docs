@@ -12,6 +12,7 @@ import { Browser, expect, Page } from "@playwright/test";
 import { BASE_URL, ENV_NAME, MAIL_URL, SETUP_ADMIN } from "../../config/env";
 import { 販売中の商品ID } from "../../db/m05_front_order";
 import { hideDebugToolbar, withAdminSession } from "../../lib/session";
+import { withCreateOnceLock } from "../../lib/create_once_lock";
 import { customerStateByEmail } from "../admin/customer";
 import { clearCart, frontLogin } from "../admin/m04_19_order_shortage";
 import { FrontMember, registerFrontMember } from "./member_entry";
@@ -232,18 +233,23 @@ async function checkout(page: Page, what: string, 除外されない配送: bool
 
 /** 会員でフロントにログインして、販売中の商品1点を注文し、ご注文番号を返す */
 export async function 会員が注文する(browser: Browser, m: { メール: string; パスワード: string }, what: string, opt: { 出荷指示リストに載る配送?: boolean; 商品ID?: string; 代金引換で?: boolean } = {}): Promise<string> {
-  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
-  try {
-    await hideDebugToolbar(context);
-    const page = await context.newPage();
-    page.setDefaultTimeout(60_000);
-    await frontLogin(page, m);
-    await clearCart(page, () => undefined);
-    await addFirstAvailable(page, opt.商品ID ?? 販売中の商品ID(), `${what}: 商品をカートに入れる`);
-    return await checkout(page, `${what}: 注文`, opt.出荷指示リストに載る配送 ?? false, opt.代金引換で ?? false);
-  } finally {
-    await context.close();
-  }
+  // 会員のカートは会員ごとに1つ。並べて流している回が同じ試験会員で同時に注文すると、ほかの回のカートを空にする操作と重なり、
+  // ご注文手続きがシステムエラー（500）になる・支払方法の選択肢が空になる（2026-11-28 M05-19-004・2026-12-01 F06-25-001）。
+  // 同じ会員の注文は、pages/admin/m05_01_orders.ts と同じ鍵の名前で、同じ機械では1回ずつにする（2026-12-02）
+  return withCreateOnceLock(`front-buyer-${m.メール}`, async () => {
+    const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+    try {
+      await hideDebugToolbar(context);
+      const page = await context.newPage();
+      page.setDefaultTimeout(60_000);
+      await frontLogin(page, m);
+      await clearCart(page, () => undefined);
+      await addFirstAvailable(page, opt.商品ID ?? 販売中の商品ID(), `${what}: 商品をカートに入れる`);
+      return await checkout(page, `${what}: 注文`, opt.出荷指示リストに載る配送 ?? false, opt.代金引換で ?? false);
+    } finally {
+      await context.close();
+    }
+  }, 20 * 60_000);
 }
 
 /** 商品詳細の画面で、数量を入れられる先頭の規格の行に指定の数を入れて「カートに入れる」を押す（M05-21 が足した。addFirstAvailable の数量つき） */
@@ -274,16 +280,19 @@ async function addProductQuantity(page: Page, 商品ID: string, 数量: number, 
  * 配送方法は出荷指示リストから除外されないもの、支払方法は外部の決済画面へ移らないもの（checkout と同じ）。
  */
 export async function 会員が商品を注文する(browser: Browser, m: { メール: string; パスワード: string }, 明細: { 商品ID: string; 数量: number }[], what: string): Promise<string> {
-  const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
-  try {
-    await hideDebugToolbar(context);
-    const page = await context.newPage();
-    page.setDefaultTimeout(60_000);
-    await frontLogin(page, m);
-    await clearCart(page, () => undefined);
-    for (const [i, x] of 明細.entries()) await addProductQuantity(page, x.商品ID, x.数量, `${what}: ${i + 1}件目の商品をカートに入れる`);
-    return await checkout(page, `${what}: 注文`, true);
-  } finally {
-    await context.close();
-  }
+  // 同じ会員の注文は同じ機械では1回ずつ（会員が注文する と同じ鍵。2026-12-02）
+  return withCreateOnceLock(`front-buyer-${m.メール}`, async () => {
+    const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+    try {
+      await hideDebugToolbar(context);
+      const page = await context.newPage();
+      page.setDefaultTimeout(60_000);
+      await frontLogin(page, m);
+      await clearCart(page, () => undefined);
+      for (const [i, x] of 明細.entries()) await addProductQuantity(page, x.商品ID, x.数量, `${what}: ${i + 1}件目の商品をカートに入れる`);
+      return await checkout(page, `${what}: 注文`, true);
+    } finally {
+      await context.close();
+    }
+  }, 20 * 60_000);
 }

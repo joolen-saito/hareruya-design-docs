@@ -29,7 +29,9 @@ const num = (t: string) => t.replace(/[,\s]/g, "");
 
 /** 画面の日時（YYYY/MM/DD hh:mm:ss）を、日時入力欄の値（YYYY-MM-DDThh:mm:ss）にする。年は指定の年に読み替える */
 export function 入力欄の日時(日時: string, 年: number): string {
-  return 日時.replace(/^\d{4}/, String(年)).replace(/\//g, "-").replace(" ", "T");
+  // 日時入力欄（datetime-local）は、秒が0の値を「hh:mm」に正規化して持つ。「hh:mm:00」のまま fill すると
+  // 入れた値と欄の値が違うため Playwright が「Malformed value」で止める（2026-11-27〜29 の M12-04 の流し）。秒が0なら省いて入れる
+  return 日時.replace(/^\d{4}/, String(年)).replace(/\//g, "-").replace(" ", "T").replace(/(T\d{2}:\d{2}):00$/, "$1");
 }
 /** 日時入力欄の値は、秒が0だと省かれることがある。比べるために秒を揃える */
 export function 日時を揃える(v: string): string {

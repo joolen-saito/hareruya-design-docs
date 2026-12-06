@@ -87,7 +87,13 @@ caseTest("IT-M13-04-043", async ({ page, notes, step, expected }) => {
   await step(1, async () => { r = await 繰返日程追加画面を開く(page, id); });
   await step(2, async () => { await r.入力する({ 期間From: "2026/09/09", 期間To: "2026/09/11", 曜日: ["木曜日"], 開始時間: "" }); });
   await step(3, async () => { await r.入力する(すべてオフ); });
-  await step(4, async () => { await 送信先のイベントIDを書き換える(page, "999999"); });
+  await step(4, async () => {
+    await 送信先のイベントIDを書き換える(page, "999999");
+    // 開始時間の欄はブラウザの必須チェック（required）を持ち、空のままでは送信自体が止まる（2026-11-27 の流しはここで止まった。ECCUBE_HARERUYA-3924 の修正後も required は残る）。
+    // ケースは「開始時間が空のままでも、イベントが無いことの判定（404）が先に効く」ことを見るので、送信先の書き換えと同じく開発者ツールの操作に当たるスクリプトで必須の印を外して送る
+    const 外した = await page.locator('[name="admin_repeat_schedule[startTime]"]').evaluateAll((els) => els.filter((e) => e.hasAttribute("required")).map((e) => { e.removeAttribute("required"); return 1; }).length);
+    test.info().annotations.push({ type: "手順の注記", description: `開始時間の欄のブラウザの必須チェック（required）を、開発者ツールの操作の代わりにスクリプトで外した（外した欄: ${外した}件）` });
+  });
   await step(5, async () => { status = await 登録を押して応答を読む(page, r); });
   await expected(async () => {
     expect.soft(status, "未登録のイベントID（999999）への登録の送信の応答（HTTP 404のエラー画面）").toBe(404);

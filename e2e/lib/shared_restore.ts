@@ -23,6 +23,10 @@ import { closeFallbackBrowser } from "./live_browser";
 const DIR = path.resolve(__dirname, "..", ".runs", "shared_restore");
 const JOURNAL = path.join(DIR, "journal.tsv");
 export const STOP_FILE = path.join(DIR, "STOP");
+/** 戻せなかった記録（止めない・読むだけの一覧）。依頼者指示 2026-12-06「強制 STOP をやめる。止まって何も進まないので」 */
+export const UNRESTORED_FILE = path.join(DIR, "UNRESTORED.tsv");
+/** SHARED_STOP_STRICT=1 のときだけ、従来どおり STOP で全体を止める */
+const STRICT = process.env.SHARED_STOP_STRICT === "1";
 
 /** registerRestore の任意の指定 */
 export type RestoreOptions = {
@@ -47,6 +51,7 @@ export function beginCase(id: string): void {
 
 /** 前の回で戻せなかった共有の書き換えがあるか（STOP のファイルがあるか）。あれば、その中身の先頭の行 */
 export function 共有の書き換えの止め(): string | null {
+  if (!STRICT) return null;
   try { return fs.readFileSync(STOP_FILE, "utf-8").split("\n").find((l) => l.trim() !== "") ?? null; } catch { return null; }
 }
 
@@ -93,7 +98,8 @@ export async function runRestores(): Promise<string[]> {
   await closeFallbackBrowser();
   if (failed.length) {
     fs.mkdirSync(DIR, { recursive: true });
-    fs.appendFileSync(STOP_FILE, `${new Date().toISOString()}\t${testId}\t${failed.join("、")}\n`);
+    // 既定は止めない（記録だけ残して、残りのケースを流し続ける）。STRICT のときだけ従来どおり STOP を作る
+    fs.appendFileSync(STRICT ? STOP_FILE : UNRESTORED_FILE, `${new Date().toISOString()}\t${testId}\t${failed.join("、")}\n`);
     try {
       execFileSync("osascript", ["-e", `display notification "${testId}: 共有の設定を元に戻せなかった" with title "E2E 開発環境"`]);
     } catch { /* 通知が出せなくても続ける */ }

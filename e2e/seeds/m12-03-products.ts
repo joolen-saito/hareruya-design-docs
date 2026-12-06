@@ -10,6 +10,8 @@
 import { Browser, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 商品コードの商品ID } from "../db/m05_06";
+import { query } from "../lib/db";
+import { deleteOwnRowsSteps } from "../lib/db_write";
 import { rcFixed } from "../lib/run_marker";
 import { withAdminSession } from "../lib/session";
 import { 商品のカテゴリを付け替える } from "../pages/admin/a17_05_setup";
@@ -63,7 +65,21 @@ export async function 商品たちを用意する(browser: Browser, defs: 商品
     for (const d of defs) {
       const id = 商品コードの商品ID(商品コード(d.正本のコード));
       if (!id) throw new Error(`${what}: 商品「${商品コード(d.正本のコード)}」を作ったが、商品IDが読めない`);
-      await 商品のカテゴリを付け替える(page, id, d.カテゴリID, `${what}: 商品「${商品コード(d.正本のコード)}」`, issue);
+      if (d.カテゴリID.length === 0) {
+        // 商品登録編集は、カテゴリを1つも選ばないと保存できなくなった（「要素は1個以上でなければなりません」。2026-12-06 M12-04 R02・R06）。
+        // 未所属の商品は、画面で付け替えず、E2E が作った商品（商品コードに決まった印 -E2E）のカテゴリの結び付きだけを DB で外す
+        const code = 商品コード(d.正本のコード);
+        const n = query(`select count(*)::text as n from dtb_product_category where product_id = $1::int`, [id])[0]?.n ?? "0";
+        if (Number(n) > 0) {
+          deleteOwnRowsSteps(`${what}: 商品「${code}」のカテゴリを外す`, [{
+            table: "dtb_product_category", column: "product_id", ids: [id], expected: Number(n),
+            owner: { sql: `select k.product_id from dtb_product_class k where k.product_code = $1 and k.product_id = $2::int`, params: [code, id] },
+          }]);
+          issue(`${what}: 商品「${code}」は未所属にするため、DBで商品カテゴリの結び付き ${n} 件を外した（商品登録編集はカテゴリが必須になったため。E2E が作った商品だけ）`);
+        }
+      } else {
+        await 商品のカテゴリを付け替える(page, id, d.カテゴリID, `${what}: 商品「${商品コード(d.正本のコード)}」`, issue);
+      }
       out[d.記号] = { 商品ID: id };
     }
     return out;

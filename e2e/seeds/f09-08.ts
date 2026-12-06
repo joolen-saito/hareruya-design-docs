@@ -316,6 +316,7 @@ defineStockSeed("S-F09-08-STOCK-055");
 defineStockSeed("S-F09-08-STOCK-056");
 defineStockSeed("S-F09-08-STOCK-057");
 defineStockSeed("S-F09-08-STOCK-058");
+defineStockSeed("S-F09-08-STOCK-059"); // 作り方は上の 9.（デッキ・更新日時）。登録が抜けていた（2026-12-02）
 defineStockSeed("S-F09-08-STOCK-060");
 defineStockSeed("S-F09-08-STOCK-061");
 defineStockSeed("S-F09-08-STOCK-065");

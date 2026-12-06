@@ -402,3 +402,64 @@ export function deleteMarkedTreeInChunks(what: string, a: MarkedTree & { total: 
   }
   return { parents: done, children: sums };
 }
+
+/**
+ * 実行の印を書ける列を持たない表（番号と数だけの共有マスタ。買取価格対応表など）に、画面に登録の手段が無い行を足す（依頼者了承 2026-12-02）。
+ * - 表に印の列が無いので、足した行の主キーを、この実行の印（RUN_MARK）とともに .runs/db_kept_keys.tsv に控える。これをその行の印とする。
+ * - absent は「足す前に、重なる行が無いこと」を確かめる SELECT 1文（1行でも返せば足さない＝もとからある行と重ねない・変えない）。
+ * - 足した件数が rows と違えば取り消す。足した行の主キーを返す。消すのは deleteKeptRows（控えた主キーだけ）。
+ */
+const KEPT = path.resolve(__dirname, "..", ".runs", "db_kept_keys.tsv");
+
+function keptLog(state: string, what: string, table: string, key: string, ids: string[]): void {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  fs.mkdirSync(path.dirname(KEPT), { recursive: true });
+  if (!fs.existsSync(KEPT)) fs.writeFileSync(KEPT, "時刻\t環境\t実行の印\t状態\t表\t主キーの列\t主キー\t何のため\n");
+  for (const id of ids) fs.appendFileSync(KEPT, [new Date().toISOString(), ENV_NAME, RUN_MARK, state, table, key, id, what.replace(/[\t\n]/g, " ")].join("\t") + "\n");
+}
+
+export function insertKeptRows(what: string, a: { table: string; key: string; rows: Record<string, Val>[]; absent: Owner }): string[] {
+  assertEnabled(what);
+  if (a.rows.length === 0) throw new Error(`${what}: 足す行が無い`);
+  const t = ident(a.table), k = ident(a.key);
+  const cols = Object.keys(a.rows[0]).map(ident);
+  if (cols.includes(k)) throw new Error(`${what}: 主キー ${k} は DB に採番させる（値を渡さない）`);
+  for (const r of a.rows) if (Object.keys(r).length !== cols.length || cols.some((c) => !(c in r))) throw new Error(`${what}: 行ごとに列がそろっていない`);
+  const json = JSON.stringify(a.rows.map((r) => Object.fromEntries(cols.map((c) => [c, r[c] === null ? null : String(r[c])]))));
+  const o = ownerSelect(a.absent, 0);
+  const vars: string[] = ["-v", `rows=${json}`, ...o.vars];
+  const body = `with v as (select ${cols.join(", ")} from json_populate_recordset(null::${t}, :'rows'::json)),\n` +
+    `ins as (insert into ${t} (${cols.join(", ")}) select * from v where not exists (select 1 from (${o.sql}) x) returning ${k}::text as k)\n` +
+    `select count(*) as n, count(*) = ${a.rows.length} as ok, coalesce(string_agg(k, ','), '') as keys from ins \\gset\n\\echo E2E_KEYS :keys`;
+  const out = runTxOut(what, body, vars, JSON.stringify({ table: t, key: k, rows: a.rows, absent: a.absent }));
+  const m = /E2E_KEYS (\S+)/.exec(out);
+  const keys = m ? m[1].split(",") : [];
+  if (keys.length !== a.rows.length) throw new Error(`${what}: 足した行の主キーを読めない（${out.trim()}）`);
+  keptLog("足した", what, t, k, keys);
+  return keys;
+}
+
+/** この実行で insertKeptRows が足した（.runs/db_kept_keys.tsv に、この実行の印で控えた）主キーか */
+export function isKeptKey(table: string, key: string, id: string | number): boolean {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!fs.existsSync(KEPT)) return false;
+  return fs.readFileSync(KEPT, "utf-8").split("\n").some((l) => {
+    const c = l.split("\t");
+    return c[2] === RUN_MARK && c[3] === "足した" && c[4] === table && c[5] === key && c[6] === String(id);
+  });
+}
+
+/**
+ * insertKeptRows で足した行を消す。ids がすべて、この実行の印で控えた主キーでなければ消さない（投げる）。
+ * さらに owner（足したときの値と同じ行だけを返す SELECT）に当たる行だけ・件数が合うときだけ確定する（deleteOwnRows）。
+ */
+export function deleteKeptRows(what: string, a: { table: string; key: string; ids: (string | number)[]; owner: Owner }): void {
+  assertEnabled(what);
+  const t = ident(a.table), k = ident(a.key);
+  const ng = a.ids.filter((id) => !isKeptKey(t, k, id));
+  if (ng.length) throw new Error(`${what}: 主キー ${ng.join(",")} は、この実行で足した行と控えていない（消さない）`);
+  deleteOwnRows(what, { table: t, key: k, ids: a.ids, owner: a.owner });
+  keptLog("消した", what, t, k, a.ids.map(String));
+}

@@ -8,6 +8,7 @@ import { 印店名 } from "../../pages/admin/m13_marked_shop";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
+import { 別のウィンドウの画面を撮る } from "../../lib/evidence_other";
 import { 申込の申込履歴の件数, 申込の申込状況 } from "../../db/m13_07";
 import { EntryListPage, 結果の行 } from "../../pages/admin/m13_06_entry_list";
 import { BulkEditPage } from "../../pages/admin/m13_07_bulk_edit";
@@ -155,14 +156,22 @@ caseTest("IT-M13-06-031", async ({ page, notes, step, expected }) => {
   const list = await ログインして開く(page);
   const id = notes.get("〔申込ID-M1306-031〕");
   const 氏名 = `${晴屋031.姓()} ${晴屋031.名}`;
-  let 申込側 = { 押せた: false, 遷移先: "" };
-  let デッキ側 = { 押せた: false, 遷移先: "" };
-  const デッキ表示を押す = async (row: 結果の行 | undefined): Promise<{ 押せた: boolean; 遷移先: string }> => {
-    if (!row) return { 押せた: false, 遷移先: "（行が無い）" };
-    const btn = row.行.getByRole("link", { name: "デッキ表示", exact: true }).or(row.行.getByRole("button", { name: "デッキ表示", exact: true }));
-    if ((await btn.count()) === 0) return { 押せた: false, 遷移先: new URL(page.url()).pathname };
-    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), btn.first().click({ timeout: 30_000, noWaitAfter: true })]);
-    return { 押せた: true, 遷移先: new URL(page.url()).pathname };
+  let 申込側 = { 押せた: false, 遷移先: "", 晴屋のデッキ: false };
+  let デッキ側 = { 押せた: false, 遷移先: "", 晴屋のデッキ: false };
+  // 「デッキ表示」ボタンは一覧の行ごとでなく、検索結果の一覧の上に1つある（ee admin/Event/Entry/index.twig の #decklist）。
+  // 押すと、検索結果のデッキ登録のデッキ表示画面（/event/entry/decklist）を別のウィンドウで開く。
+  // 2026-11-28 は行の中を探してボタンが無いと数えた（2026-12-02 直す: 一覧の上のボタンを押し、開いた画面に晴屋太郎のデッキが出ることを確かめる）
+  const デッキ表示を押す = async (row: 結果の行 | undefined): Promise<{ 押せた: boolean; 遷移先: string; 晴屋のデッキ: boolean }> => {
+    if (!row) return { 押せた: false, 遷移先: "（行が無い）", 晴屋のデッキ: false };
+    const btn = page.locator("#decklist");
+    if ((await btn.count()) === 0 || !(await btn.isEnabled())) return { 押せた: false, 遷移先: new URL(page.url()).pathname, 晴屋のデッキ: false };
+    const [win] = await Promise.all([page.waitForEvent("popup", { timeout: 60_000 }), btn.click({ timeout: 30_000 })]);
+    await win.waitForLoadState("load", { timeout: 120_000 });
+    const 遷移先 = new URL(win.url()).pathname;
+    const 文字 = (await win.locator("body").innerText({ timeout: 30_000 }).catch(() => "")).replace(/\s+/g, " ");
+    await 別のウィンドウの画面を撮る(win, `デッキ表示の画面（${遷移先}）`).catch(() => undefined);
+    await win.close().catch(() => undefined);
+    return { 押せた: true, 遷移先, 晴屋のデッキ: 文字.includes(晴屋031.姓()) };
   };
   await step(1, async () => { await 名前で検索する(list, 晴大会("031"), "イベント申込を検索"); });
   await step(2, async () => { 申込側 = await デッキ表示を押す(申込IDの行(await list.行を読む(), id)[0]); });
@@ -178,11 +187,13 @@ caseTest("IT-M13-06-031", async ({ page, notes, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(申込側.押せた, "イベント申込検索の結果の「デッキ表示」ボタンを押せる").toBe(true);
-    expect.soft(申込側.遷移先, "イベント申込検索の結果から遷移した画面（デッキ表示）").toMatch(/\/deck\/\d+/);
+    expect.soft(申込側.遷移先, "イベント申込検索の結果から開いた画面（デッキ表示）").toMatch(/\/deck/);
+    expect.soft(申込側.晴屋のデッキ, "イベント申込検索の結果から開いたデッキ表示に、晴屋太郎のデッキが出る").toBe(true);
     expect.soft(デッキ側.押せた, "デッキ登録検索の結果の「デッキ表示」ボタンを押せる").toBe(true);
-    expect.soft(デッキ側.遷移先, "デッキ登録検索の結果から遷移した画面（デッキ表示）").toMatch(/\/deck\/\d+/);
+    expect.soft(デッキ側.遷移先, "デッキ登録検索の結果から開いた画面（デッキ表示）").toMatch(/\/deck/);
+    expect.soft(デッキ側.晴屋のデッキ, "デッキ登録検索の結果から開いたデッキ表示に、晴屋太郎のデッキが出る").toBe(true);
   });
-  note("手順の検索語「晴大会」は印つきの「晴大会031」、プレイヤー名「晴屋太郎」は姓に印をつけた会員で代えた。「デッキ表示」ボタンが一覧の行にあるかを名前で探して押した（ボタンが無ければ押せずに終わり、期待結果で落ちる）");
+  note("手順の検索語「晴大会」は印つきの「晴大会031」、プレイヤー名「晴屋太郎」は姓に印をつけた会員で代えた。「デッキ表示」は検索結果の一覧の上のボタンで、押すと別のウィンドウでデッキ表示の画面が開く。開いた画面に晴屋太郎（印つきの姓）のデッキが出ることを確かめた");
 });
 
 // ================= 一括更新 =================

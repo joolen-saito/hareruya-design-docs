@@ -422,6 +422,16 @@ export async function 商品規格を登録する(
     });
     await select.selectOption(values, { force: true });
   }
+  // シード表の商品は公開中。カード商品CSVで取り込んだ規格は、NM 以外が非公開のことがあり、非公開の規格はネット買取商品詳細に出ない（2026-12-02 IT-F05-04-013・015・041・059）。
+  // 登録する規格の公開ステータスを「公開」にする
+  const 公開 = form.locator("#admin_product_class_Status");
+  if ((await 公開.count()) === 1) {
+    const 今 = ((await 公開.locator("option:checked").textContent().catch(() => "")) ?? "").trim();
+    if (今 !== "公開") {
+      await 公開.selectOption({ label: "公開" });
+      issue(`${what}: 商品規格ID ${classId} の公開ステータスが「${今 || "未選択"}」だったので「公開」にした（シード表の商品は公開中）`);
+    }
+  }
   const section = form.locator("#admin_product_class_Section");
   if ((await section.count()) === 1 && !(await section.inputValue())) {
     const first = (await options(section))[0];

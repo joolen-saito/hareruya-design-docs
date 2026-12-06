@@ -110,8 +110,8 @@ caseTest("IT-M15-01-005", async ({ page, step, expected, notes }) => {
     const 名前 = await l.表示されたデッキ名();
     const 並び = 名前.map((n) => (n === "-" ? "" : n));
     expect.soft(並び.every((n, i) => i === 0 || 並び[i - 1].localeCompare(n, "ja") <= 0), "検索結果がデッキ名の昇順で表示されている").toBe(true);
-    expect.soft(await l.並べ替え項目.locator("option:checked").innerText(), "並べ替え項目が、初期表示前に選んだデッキ名のまま").toBe("デッキ名");
-    expect.soft(await l.並び順.locator("option:checked").innerText(), "並び順が、初期表示前に選んだ昇順のまま").toBe("昇順");
+    expect.soft((await l.並べ替え項目.locator("option:checked").innerText()).trim(), "並べ替え項目が、初期表示前に選んだデッキ名のまま").toBe("デッキ名");
+    expect.soft((await l.並び順.locator("option:checked").innerText()).trim(), "並び順が、初期表示前に選んだ昇順のまま").toBe("昇順");
     note(`手順2のあとの先頭のデッキ名: ${名前1.slice(0, 3).join(" / ")}。今回作ったデッキ ${[notes.get("〔デッキID-M1501-005A〕")].join("")} ほか4件のデッキ名は先頭側に出るとは限らない（開発用のデッキが多数ある）`);
   });
 });
@@ -250,7 +250,7 @@ caseTest("IT-M15-01-036", async ({ page, step, expected }) => {
     expect.soft(不正後.結果あり === false, "並び順が不正のとき、検索結果が出ない初期画面になる（結果の表示なし）").toBe(true);
     const 並び = (await l.表示されたデッキ名()).map((n) => (n === "-" ? "" : n));
     expect.soft(並び.every((n, i) => i === 0 || 並び[i - 1].localeCompare(n, "ja") <= 0), "再検索した一覧が、保持されているデッキ名の昇順で表示されている").toBe(true);
-    expect.soft(await l.並べ替え項目.locator("option:checked").innerText(), "並べ替え項目が保持されている").toBe("デッキ名");
+    expect.soft((await l.並べ替え項目.locator("option:checked").innerText()).trim(), "並べ替え項目が保持されている").toBe("デッキ名");
   });
 });
 

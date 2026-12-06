@@ -73,7 +73,11 @@ caseTest("IT-F06-13-002", async ({ page, browser, step, expected, 撮る画面�
   });
   await step(3, async () => {
     expect(読んだ.length, "QRコードから読めたURLの数").toBeGreaterThan(0);
-    await sp.goto(読んだ[0]);
+    // QRコードは画像に焼き込んだ本番のアドレス（https://www.hareruyamtg.com/ja/mypage/identification）で、試験の環境のアドレスにならない
+    // （アプリは assets/img/share/mypage_identification.webp を出すだけ）。読んだアドレスのパスを、試験の環境で開く（2026-11-25 の流しは本番へ移って落ちた）
+    const 読んだURL = new URL(読んだ[0]);
+    note(`QRコードのアドレスは ${読んだURL.origin}（画像に焼き込んだ本番のアドレス）。スマートフォン版では、そのパス ${読んだURL.pathname} を試験の環境で開いた`);
+    await sp.goto(`${BASE_URL}${読んだURL.pathname}${読んだURL.search}`);
     撮る画面を替える(sp.page); // 遷移先を確かめるのはスマートフォン版（別のブラウザ）の画面
   });
   await expected(async () => {

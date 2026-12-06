@@ -245,7 +245,9 @@ caseTest("IT-M12-06-016", async ({ page, step, notes, expected }) => {
 async function 十行を確かめる(page: Page, rows: 行[], v: { base: string; ラベル: string; 通知待ち: string; 削除: string }, notes: { get(k: string): string }): Promise<void> {
   expect.soft(rows.length, "データ行の数").toBe(10);
   await expect.soft(CSVの枠の列(page, 0, "通知待ち"), `CSVの10行のすべてで通知待ちが「${v.通知待ち}」`).toHaveText(Array(10).fill(v.通知待ち));
-  await expect.soft(CSVの枠の列(page, 0, "通知済み/削除"), `CSVの10行のすべてで通知済み/削除が「${v.削除}」`).toHaveText(Array(10).fill(v.削除));
+  // 5列目はアプリの見出し（「削除」）で引く。設計の名前「通知済み/削除」で引くと列が見つからず0件になっていた（2026-12-02 IT-M12-06-017・019）
+  const 削除列 = await 枠の削除列名(page, 0);
+  await expect.soft(CSVの枠の列(page, 0, 削除列), `CSVの10行のすべてで通知済み/削除（5列目「${削除列}」）が「${v.削除}」`).toHaveText(Array(10).fill(v.削除));
   const all = Array.from({ length: 11 }, (_, i) => String(i + 1).padStart(2, "0"));
   const names = new Set(all.map((n) => 商品名(v.base, n)));
   const ids = new Set(all.map((n) => notes.get(`〔商品ID-M1206-${v.ラベル}-${n}〕`)));

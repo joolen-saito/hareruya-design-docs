@@ -71,6 +71,19 @@ export function 更新前の状態にする(受注ID: string, v: { コメント?
   if (v.最終更新者のログインID) ログインIDのメンバーID(v.最終更新者のログインID);
 }
 
+/**
+ * 買取のステータス変更履歴を全部消す（シードが日時つきの履歴だけを持たせるため。画面・処理で買取を作ると、作った時刻の「査定前」の履歴が自動で1件できる。
+ * 2026-11-25 の M06-03-003 は、その1件が先頭に出て「12:00・11:00・10:00 の3件だけ」にならなかった。2026-12-02 足す）。消した行数を返す
+ */
+export function ステータス履歴を消す(受注ID: string): number {
+  return writeTestData({
+    理由: `買取 ${受注ID} のステータス変更履歴を消す（日時つきの履歴だけにする）`,
+    sql: "delete from dtb_otc_buy_order_status_history where otc_buy_order_id = $1::int",
+    params: [数字(受注ID)],
+    対象の確かめ: 親の確かめ, 確かめのparams: [数字(受注ID)], 印, 最大行数: 20,
+  });
+}
+
 /** ステータス変更履歴を、日本時間の日時・既存のメンバー名で1件足す */
 export function ステータス履歴を日時つきで足す(受注ID: string, 状態の番号: number, 管理者名: string, 日時: string): void {
   一件(writeTestData({

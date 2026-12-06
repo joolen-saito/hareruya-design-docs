@@ -12,19 +12,19 @@ import { RUN_MARK } from "../lib/run_marker";
 const 印 = `%${RUN_MARK}%`;
 /** 商品の持ち主の確かめ（その商品の規格の商品コードが実行の印を含む） */
 const 商品の持ち主 = (商品ID: string): Owner => ({
-  sql: `select distinct pc.product_id from dtb_product_class pc where pc.product_id = $1::int and pc.code like $2`,
+  sql: `select distinct pc.product_id from dtb_product_class pc where pc.product_id = $1::int and pc.product_code like $2`,
   params: [商品ID, 印],
 });
 /** 税率の持ち主の確かめ（紐づく商品の規格の商品コードが実行の印を含む） */
 const 税率の持ち主: Owner = {
-  sql: `select distinct t.id from dtb_tax_rule t join dtb_product_class pc on pc.product_id = t.product_id where t.product_id is not null and pc.code like $1`,
+  sql: `select distinct t.id from dtb_tax_rule t join dtb_product_class pc on pc.product_id = t.product_id where t.product_id is not null and pc.product_code like $1`,
   params: [印],
 };
 
 /** 商品コードの商品ID・商品規格ID（実行の印を含む商品コードだけ） */
 export function 商品と規格の番号(商品コード: string): { 商品ID: string; 規格ID: string } {
   if (!商品コード.includes(RUN_MARK)) throw new Error(`商品コード ${商品コード} が実行の印を含まない`);
-  const r = query(`select pc.product_id::text as p, pc.id::text as c from dtb_product_class pc where pc.code = $1 order by pc.id`, [商品コード]);
+  const r = query(`select pc.product_id::text as p, pc.id::text as c from dtb_product_class pc where pc.product_code = $1 order by pc.id`, [商品コード]);
   if (r.length !== 1) throw new Error(`商品コード ${商品コード} の商品規格が ${r.length} 件（1件のはず）`);
   return { 商品ID: String(r[0].p), 規格ID: String(r[0].c) };
 }

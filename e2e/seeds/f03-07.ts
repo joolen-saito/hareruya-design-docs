@@ -20,7 +20,7 @@
  * - 部門が未選択のときは、選択肢の先頭を選んだ（正本: 任意の部門）。
  * - 入荷通知完了モーダルの「OK」を押す手順（055・056・051・052）は、アプリに「OK」が無いので、通知の閉じるボタンで閉じた（記録に書く）。
  */
-import { Browser, BrowserContext, Page, expect } from "@playwright/test";
+import { Browser, BrowserContext, Page, expect, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { プレイヤーID, 規格の依頼ID, 商品単位の依頼ID } from "../db/f03_07";
 import { 依頼に削除日時を設定する } from "../db/f03_07_write";
@@ -447,6 +447,9 @@ async function limitSeed(a: {
   seedId: string; sfx: string; targetCode: string; targetName: string; fillerCount: number; bulkCount?: number; includeTargetRequest?: boolean;
 }, browser: Browser, notes: Notes): Promise<void> {
   const issue = (m: string) => reportSeedIssue(a.seedId, m);
+  // 商品20件の登録と19件の依頼で、開発環境では10分を超える（2026-11-30 の 014・019 は商品の登録に約7分、依頼の途中で10分の制限に掛かった）。
+  // 制限時間をこのシードの分だけ延ばす（ほかのシードと同じ書き方。テストの外では変えない）
+  try { test.info().setTimeout(Math.max(test.info().timeout, 1_800_000)); } catch { /* テストの外では変えない */ }
   const m = await createMember(browser, `f0307-a-${a.sfx}`, passwordOf(`f0307-a-${a.sfx}`), issue);
   const defs: 商品の定義[] = [{ name: a.targetName, classes: [S(a.targetCode)] }];
   for (let i = 1; i <= a.fillerCount; i++) {
@@ -466,21 +469,31 @@ defineSeed("S-F03-07-CASE-019", { needs: ["S-F03-07-ARRIVAL-LIMIT"] }, ({ browse
   seedId: "S-F03-07-CASE-019", sfx: "019", targetCode: "LIMIT-EXIST-001-019", targetName: "上限内既存依頼商品", fillerCount: 19, includeTargetRequest: true,
 }, browser, notes));
 
-// 015: 商品・日本語単位10件と規格単位10件。グッズ商品の詳細に「まとめて入荷通知」が無いので、商品単位の依頼を画面で作れず止まる
-defineSeed("S-F03-07-CASE-015", { needs: ["S-F03-07-ARRIVAL-LIMIT"] }, async ({ browser }) => {
+// 015: 商品・日本語単位10件と規格単位10件。商品・日本語単位の依頼（まとめて入荷通知）のボタンはカードを指定した商品の詳細にだけ出る
+// （アプリの Product/detail.twig。011 と同じ）ので、埋め草19件のうち10件は既存のカードを指定したカード商品にして「まとめて入荷通知」を押す。
+// 残り9件と LIMIT-EXIST-001-015 はグッズ商品のまま「入荷時に通知」を押す。LIMIT-NEW-001-015 には依頼しない（2026-12-02）
+defineSeed("S-F03-07-CASE-015", { needs: ["S-F03-07-ARRIVAL-LIMIT"] }, async ({ browser, notes }) => {
   const seedId = "S-F03-07-CASE-015";
   const issue = (m: string) => reportSeedIssue(seedId, m);
+  try { test.info().setTimeout(Math.max(test.info().timeout, 1_800_000)); } catch { /* テストの外では変えない（014・019 と同じ理由） */ }
   const m = await createMember(browser, "f0307-a-015", passwordOf("f0307-a-015"), issue);
   const defs: 商品の定義[] = [{ name: "上限超過商品", classes: [S("LIMIT-NEW-001-015")] }, { name: "既存の上限内商品-015", classes: [S("LIMIT-EXIST-001-015")] }];
   for (let i = 1; i <= 19; i++) {
     const nn = String(i).padStart(2, "0");
-    defs.push({ name: `上限充足商品-${nn}-015`, classes: [S(`LIMIT-FILL-${nn}-015`)] });
+    defs.push({ name: `上限充足商品-${nn}-015`, classes: [S(`LIMIT-FILL-${nn}-015`)], card: i <= 10 });
   }
-  // 先に1商品だけで「まとめて入荷通知」の有無を確かめる（無ければ、残りの商品を作らずに止める）
-  const first = await createProducts(browser, `${seedId}-first`, [defs[2]], issue);
+  const ps = await createProducts(browser, seedId, defs, issue);
   await setArrivalMaxAtStart(browser, "20");
-  await requestAs(browser, m, [{ product: first[0], bulk: true }], seedId, issue);
-  throw new Error(`${seedId}: 想定外。商品単位の依頼を作れたが、残りの19件の作り方は実装していない`);
+  const fillers = ps.slice(2);
+  const reqs: 依頼の定義[] = [
+    ...fillers.slice(0, 10).map((p) => ({ product: p, bulk: true as const })),
+    ...fillers.slice(10).map((p) => ({ product: p, classIndex: 0 })),
+    { product: ps[1], classIndex: 0 },
+  ];
+  if (reqs.length !== 20) throw new Error(`${seedId}: 依頼の数が20件でない（${reqs.length}）`);
+  await requestAs(browser, m, reqs, seedId, issue);
+  issue("シード作成時の問題（読み替え）: 商品・日本語単位の依頼（まとめて入荷通知）のボタンはカードを指定した商品の詳細にだけ出るので、上限充足商品-01〜10-015 は既存のカードを指定したカード商品にして「まとめて入荷通知」を押した。上限充足商品-11〜19-015 と LIMIT-EXIST-001-015 は「入荷時に通知」を押した（シード表は商品の種類を決めていない）");
+  noteLabels(seedId, notes, { members: [m], products: [ps[0]], requests: [reqs[0]] });
 });
 
 // ---- 連携の確認に使う管理者（共有可。あれば内容を確かめて使い、無ければ登録する） ----

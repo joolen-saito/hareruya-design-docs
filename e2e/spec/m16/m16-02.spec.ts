@@ -20,7 +20,8 @@ test.describe.configure({ timeout: 1_800_000 });
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 追加分 = (前: string[], 後: string[]) => 後.filter((u) => !前.includes(u));
-const 配下 = (略称: string) => new RegExp(`/banner/top/${略称}/[^/]+$`);
+// 保管先のフォルダは店舗の略称を小文字にした名前（略称「RDV」の店舗は /banner/top/rdv/）。大文字と小文字を区別せずに比べる（2026-11-30 の 006 はこれで落ちた。2026-12-02）
+const 配下 = (略称: string) => new RegExp(`/banner/top/${略称}/[^/]+$`, "i");
 
 async function 開く(page: Page): Promise<TopBannerPage> {
   await loginAdmin(page, M1602_ADMIN);

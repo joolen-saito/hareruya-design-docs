@@ -62,7 +62,7 @@ caseTest("IT-M05-11-078", async ({ page, browser, notes, step, expected }) => {
   });
 });
 
-// 079 は状態EXの商品を作れず落ちる見込み。落ちるとワーカーが作り直されて共有シードを作り直すので、落ちる見込みのもの（078・079）を後ろに置く
+// 079 の状態EXは、商品名の【日/EX】から出る状態アイコン（ラベルの文字が EX）で確かめる（アプリは class を規格の状態コードで付け、文字だけを商品名の状態部分にする）。落ちるとワーカーが作り直されて共有シードを作り直すので、落ちる見込みのもの（078・079）を後ろに置く
 caseTest("IT-M05-11-079", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   const n: Record<string, { foil: number; frame: number; ex: number }> = {};
@@ -70,7 +70,7 @@ caseTest("IT-M05-11-079", async ({ page, browser, notes, step, expected }) => {
   await step(2, async () => {
     for (const c of 明細のコード) {
       const row = 明細行(page, rc(c));
-      n[c] = { foil: await row.locator(".foil-badge").count(), frame: await row.locator(".frame-badge").count(), ex: await row.locator(".condition-badge-EX").count() };
+      n[c] = { foil: await row.locator(".foil-badge").count(), frame: await row.locator(".frame-badge").count(), ex: await row.locator('.badge[class*="condition-badge-"]').filter({ hasText: /^\s*EX\s*$/ }).count() };
     }
   });
   await expected(async () => {

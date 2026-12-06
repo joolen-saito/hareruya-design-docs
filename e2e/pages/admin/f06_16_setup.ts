@@ -77,9 +77,20 @@ export async function フォーマットを用意する(page: Page, f: フォー
     const 実 = { ランキング表示: await page.locator('[name="admin_format[rankingFlg]"]').isChecked().catch(() => null), メタ分布簡易化: await page.locator('[name="admin_format[OtherMetaFlg]"]').isChecked().catch(() => null) };
     const 正 = { ランキング表示: !!f.チェック.rankingFlg, メタ分布簡易化: !!f.チェック.OtherMetaFlg };
     const 文 = (x: { ランキング表示: boolean | null; メタ分布簡易化: boolean | null }) => `ランキング表示=${x.ランキング表示 === null ? "読めない" : x.ランキング表示 ? "オン" : "オフ"}・メタ分布簡易化=${x.メタ分布簡易化 === null ? "読めない" : x.メタ分布簡易化 ? "オン" : "オフ"}`;
-    issue?.(`既存のフォーマット「${f.名}」（ID ${found}）のフラグを実行時に確かめた: ${文(実)}（正本: ${文(正)}）${実.ランキング表示 === 正.ランキング表示 && 実.メタ分布簡易化 === 正.メタ分布簡易化 ? "。正本どおり" : "。正本と違う"}`);
+    const 正本どおり = 実.ランキング表示 === 正.ランキング表示 && 実.メタ分布簡易化 === 正.メタ分布簡易化;
+    let 変える = false;
+    if (!正本どおり) {
+      // 大会デッキ登録編集で選べるフォーマットは「ランキング表示 または メタ分布簡易化」がオンのもの（ee DeckEntryController.php:166）。
+      // ほかの流しがフラグを外すと、フォーマットの選択欄が出ず手順を実行できない（2026-12-01 の IT-F06-16-049・062・074 で Standard・Modern が両方オフ）。
+      // 正本（S-F06-16-REF）のフラグへ戻してから使う
+      await page.locator('[name="admin_format[rankingFlg]"]').setChecked(正.ランキング表示);
+      await page.locator('[name="admin_format[OtherMetaFlg]"]').setChecked(正.メタ分布簡易化);
+      変える = true;
+    }
+    issue?.(`既存のフォーマット「${f.名}」（ID ${found}）のフラグを実行時に確かめた: ${文(実)}（正本: ${文(正)}）${正本どおり ? "。正本どおり" : "。正本と違うので、正本のフラグへ戻して保存した"}`);
     const box = page.locator('[name="admin_format[DeckbuilderFlg]"]');
-    if (!(await box.isChecked())) { await box.setChecked(true); await 登録を押す(page); await expectSaved(page, `フォーマット ${f.名} の更新`); }
+    if (!(await box.isChecked())) { await box.setChecked(true); 変える = true; }
+    if (変える) { await 登録を押す(page); await expectSaved(page, `フォーマット ${f.名} の更新`); }
     return found;
   }
   return フォーマットを登録する(page, { 名日: f.名, 名英: f.名, 並び順: f.並び順, コード: f.コード, チェック: { ...f.チェック, DeckbuilderFlg: true } }, `F06-16 参照フォーマット ${f.名}`);

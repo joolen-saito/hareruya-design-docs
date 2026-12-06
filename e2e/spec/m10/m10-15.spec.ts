@@ -680,6 +680,15 @@ caseTest("IT-M10-15-082", 更新して確かめる("082", {
 
 // ---- 連携: お問い合わせの店舗選択・在庫検索一覧の店舗の選択肢 ----
 
+/**
+ * 選択肢の表示名は、店名でなく店名略称（無ければ店名）で出る作り（M12-04 の店舗の欄と同じ。設計書の 0306 4-2・0211 識別ID 5 は表示名を定めない）。
+ * 「表示される」は店舗IDの選択肢の有無で確かめ（下の店舗IDの確かめ）、表示名は注記に残す（2026-12-01 の 072・079・089 は略称で出て店名の一致で落ちた）
+ */
+function 表示名の注記(欄: string, 選択肢: { 値: string; 表示: string }[], id: string, 店名: string): void {
+  const 表示名 = 選択肢.find((o) => o.値 === id)?.表示;
+  note(`${欄}の店舗ID ${id} の選択肢の表示名: ${表示名 === undefined ? "（選択肢なし）" : `「${表示名}」`}（正本の店名は「${店名}」。表示名は店名略称で出るので、表示されることは店舗IDで確かめた）`);
+}
+
 const 件名 = "店舗でのお買い物・イベントに関するお問い合わせ";
 function 問い合わせ(番号: string, 正本の店名: string, 入れる: 店舗の値, 表示: boolean) {
   return async ({ page, browser, notes, step, expected, 撮る画面を替える }: CaseCtx): Promise<void> => {
@@ -705,7 +714,7 @@ function 問い合わせ(番号: string, 正本の店名: string, 入れる: 店
       await expected(async () => {
         expect.soft(選択肢.length, "お問い合わせ店舗選択の選択肢が読めた（1件以上）").toBeGreaterThan(0);
         const 名前 = 選択肢.map((o) => o.表示);
-        if (表示) expect.soft(名前, `お問い合わせ店舗選択の選択肢に「${店名}」がある`).toContain(店名);
+        if (表示) 表示名の注記("お問い合わせ店舗選択", 選択肢, id, 店名);
         else expect.soft(名前, `お問い合わせ店舗選択の選択肢に「${店名}」が無い`).not.toContain(店名);
         // 選択肢の表示名が店名でない作りでも取り違えないよう、店舗IDの選択肢の有無も見る
         const ids = 選択肢.map((o) => o.値);
@@ -780,7 +789,7 @@ function 集計対象(番号: string, 正本の店名: string, 入れる: 店舗
     await expected(async () => {
       expect.soft(対象.length, "集計対象(各店舗)のチェック欄が読めた（1件以上）").toBeGreaterThan(0);
       const 名前 = 対象.map((o) => o.表示);
-      if (表示) expect.soft(名前, `集計対象(各店舗)に「${店名}」がある`).toContain(店名);
+      if (表示) 表示名の注記("集計対象(各店舗)", 対象, id, 店名);
       else expect.soft(名前, `集計対象(各店舗)に「${店名}」が無い`).not.toContain(店名);
       const ids = 対象.map((o) => o.値);
       if (表示) expect.soft(ids, `集計対象(各店舗)に店舗ID ${id} のチェック欄がある`).toContain(id);

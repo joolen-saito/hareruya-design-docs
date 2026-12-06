@@ -28,6 +28,7 @@ import { mailIds, waitForMailTo } from "../lib/mail";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { 会員の住所3を書く } from "../db/f05_06_member";
 import { adminUrl, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
 import { resultCustomerId, searchCustomer } from "../pages/admin/f06_customer";
@@ -170,6 +171,7 @@ const 会員の定義: 会員定義[] = [
 /** 会員を登録し、本会員にして、管理画面の会員一覧から会員IDを読む */
 async function 会員を作る(browser: Browser, m: 会員定義): Promise<F0506会員> {
   const メール = markedMail(m.前半);
+  let 住所3はDBで = false;
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);
@@ -182,7 +184,7 @@ async function 会員を作る(browser: Browser, m: 会員定義): Promise<F0506
     });
     const addr3 = e.f("address][addr03");
     if ((await addr3.count()) > 0) await addr3.fill(m.住所3);
-    else reportSeedIssue(m.seed, "シード作成時の問題（読み替え）: 日本の会員情報登録画面に住所3の入力欄が無い（住所3を入れていない）");
+    else 住所3はDBで = true;
     if (!(await e.同意する()).sent) throw new Error(`${m.seed}: 会員 ${メール} の「同意して確認画面へ」で確認画面へ進めない（${(await e.エラー文()).join(" / ")}）`);
     const before = await mailIds();
     await e.登録する();
@@ -207,6 +209,11 @@ async function 会員を作る(browser: Browser, m: 会員定義): Promise<F0506
     }
   });
   if (!会員ID) throw new Error(`${m.seed}: 登録した会員 ${メール} を会員一覧で探せない`);
+  if (住所3はDBで) {
+    // 日本の会員情報登録画面に住所3の入力欄が無い。シード表の住所3（ご注文主の住所・買取依頼者情報に出る値）は、E2E が作った会員へ DB で書く（依頼者の方針: E2E のコードからの DB 直接書き込みOK。2026-12-02 IT-F05-06-009・055）
+    会員の住所3を書く(`${m.seed}: 会員の住所3`, 会員ID, メール, m.住所3);
+    reportSeedIssue(m.seed, `シード作成時の問題（読み替え）: 日本の会員情報登録画面に住所3の入力欄が無いので、住所3「${m.住所3}」は登録した会員へDBで書いた`);
+  }
   if (m.生年月日なし) await 生年月日を未選択に戻す(browser, m.seed, 会員ID);
   return { メール, パスワード: m.パスワード, 姓: m.姓, 名: m.名, 会員ID };
 }

@@ -211,7 +211,9 @@ caseTest("IT-F03-04-011", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(r.最新, "「最新セット」の子カテゴリが最新セットカテゴリの枠に表示される").toEqual(expect.arrayContaining([試験名(名.A), 試験名(名.F)]));
-    expect.soft(r.形式, "フォーマット別カテゴリの枠に「スタンダード」「パイオニア」「モダン」「レガシー」「統率者」が表示される").toEqual(expect.arrayContaining(フォーマット));
+    // 正本の「統率者」は、シードの読み替えどおり既存のカテゴリ「コマンダー」で確かめる（名称は共有のカテゴリなので書き換えない。2026-12-02 IT-F03-04-011）
+    note("正本の「統率者」は、既存のカテゴリ「コマンダー」（シード作成時の問題の読み替え）として確かめた");
+    expect.soft(r.形式, "フォーマット別カテゴリの枠に「スタンダード」「パイオニア」「モダン」「レガシー」「統率者（既存のカテゴリ「コマンダー」）」が表示される").toEqual(expect.arrayContaining(フォーマット.map((f) => (f === "統率者" ? "コマンダー" : f))));
     expect.soft(r.その他, "「サプライ」と「ヴィンテージ」がその他カテゴリの枠に表示される").toEqual(expect.arrayContaining([試験名(名.J), 試験名(名.L)]));
     expect.soft(r.並び, "その他カテゴリの枠がフォーマット別カテゴリの枠の下にある（画面の上からの並び）").toEqual(["latest-set", "formats", "others"]);
   });

@@ -93,6 +93,18 @@ export function 使う売上分析タグ(n: number): { id: string; 名称: strin
 }
 
 /** カード詳細を持つ商品（シードが画面で作ったカード商品）の商品ID（読むだけ） */
+/**
+ * カード商品以外（カード詳細を持たない商品）の商品ID（読むだけ）。基の受注の商品がカード詳細を持たなければそれを使い、持っていればカード詳細を持たない既存の商品を使う
+ * （基の受注はフロントの購入で作るので、商品がカード商品のことがある。カード商品の明細は「その他(カード)」に入り、「その他」に入らない。2026-12-02 IT-M12-08-008）
+ */
+export function 非カード商品ID(基の受注ID: string): string {
+  const base = query(`select p.id as id from dtb_order_item oi join dtb_product p on p.id = oi.product_id where oi.order_id = $1::int and p.card_detail_id is null order by oi.id limit 1`, [基の受注ID]);
+  if (base.length) return String(base[0].id);
+  const r = query(`select p.id as id from dtb_product p where p.card_detail_id is null order by p.id desc limit 1`, []);
+  if (r.length === 0) throw new Error("カード詳細を持たない商品が無い");
+  return String(r[0].id);
+}
+
 export function カード商品ID(カード詳細ID: string): string {
   const r = query(`select p.id as id from dtb_product p where p.card_detail_id = $1::int order by p.id desc limit 1`, [カード詳細ID]);
   if (r.length === 0) throw new Error(`カード詳細ID ${カード詳細ID} を指す商品が無い（S-M12-08-REF が作る）`);
@@ -185,6 +197,7 @@ export function 明細を追加する(受注ID: string, v: { 単価: number; 数
  */
 export function 受注群を作る(基の受注ID: string, ケース番号: string, 定め: 受注の定め[], ctx: { タグID: string[]; カード商品ID: string }): 作った受注[] {
   const out: 作った受注[] = [];
+  const 非カード = 非カード商品ID(基の受注ID);
   for (const [i, d] of 定め.entries()) {
     const 注文番号 = `H${TOKEN}${ケース番号}${pad(i + 1)}`;
     const id = 受注を複製する(基の受注ID, 注文番号);
@@ -197,7 +210,7 @@ export function 受注群を作る(基の受注ID: string, ケース番号: stri
     const 明細: 作った明細[] = [];
     for (const [j, m] of d.明細.entries()) {
       const mid = j < ids.length ? ids[j] : 明細を足す(id);
-      明細を整える(mid, { 単価: m.単価, 数量: m.数量, ...(m.カード ? { 商品ID: ctx.カード商品ID } : {}) });
+      明細を整える(mid, { 単価: m.単価, 数量: m.数量, 商品ID: m.カード ? ctx.カード商品ID : 非カード });
       if (m.タグ) タグを紐づける(mid, ctx.タグID[m.タグ - 1]);
       明細.push({ 明細ID: mid, 単価: m.単価, 数量: m.数量 });
     }

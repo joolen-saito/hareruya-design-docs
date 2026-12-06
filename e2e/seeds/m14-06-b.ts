@@ -140,9 +140,24 @@ for (const n of ["044", "045", "047", "049"]) {
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
       for (let k = 1; k <= 60; k++) {
-        const r = await カードセットを新規登録する(page, {
-          名日: rc(`セット${二桁(k)}-M1406-CB${n}`), 名英: 六十件の英名(n, k), 略称: rc(`M1406-CB${n}-${二桁(k)}`), リリース日: 日付(k),
-        }, id);
+        const v = { 名日: rc(`セット${二桁(k)}-M1406-CB${n}`), 名英: 六十件の英名(n, k), 略称: rc(`M1406-CB${n}-${二桁(k)}`), リリース日: 日付(k) };
+        // 登録のあと保存の結果が出ないことがある（2026-11-17 IT-M14-06-047 の45件目。044・045・049 は同じ作りで通った）。
+        // そのときは、同じ英名（実行の印つき）のカードセットが登録されたかを DB で見て、1件あればその番号を使い、無ければ1回だけ登録し直す（2026-12-02）
+        const 登録済み = () => 前の実行の残りのカードセット(v.名英).filter((x) => x.名英 === v.名英);
+        let r: { id: string; 警告: string[] };
+        try {
+          r = await カードセットを新規登録する(page, v, id);
+        } catch (e) {
+          const hit = 登録済み();
+          if (hit.length > 1) throw e;
+          if (hit.length === 1) {
+            r = { id: hit[0].id, 警告: [] };
+            reportSeedIssue(id, `カードセット「${v.名日}」は登録の結果の表示が出なかったが、登録されていた（ID ${hit[0].id}）ので、その番号を使った`);
+          } else {
+            r = await カードセットを新規登録する(page, v, id);
+            reportSeedIssue(id, `カードセット「${v.名日}」は1回目の登録で保存の結果が出ず、登録もされていなかったので、登録し直した`);
+          }
+        }
         ids.push(r.id);
         for (const w of r.警告) reportSeedIssue(id, w);
       }

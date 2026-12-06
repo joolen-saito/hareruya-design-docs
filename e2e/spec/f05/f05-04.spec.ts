@@ -129,6 +129,13 @@ caseTest("IT-F05-04-010", async ({ page, notes, step, expected }) => {
 
 /** 共有の文から取り出したアドレス */
 const 文の中のアドレス = (text: string): string[] => text.match(/https?:\/\/\S+/g) ?? [];
+/**
+ * 共有の文のアドレスを、同じ画面を指すかで比べられる形にする（2026-12-02 IT-F05-04-011・012）。
+ * アプリは開いている画面の言語・商品クラスの指定（lang・class）をアドレスに足して共有する。同じ画面のアドレスなので、その2つの指定だけを外して比べる
+ */
+const 画面のアドレス = (u: string): string => {
+  try { const x = new URL(u); x.searchParams.delete("lang"); x.searchParams.delete("class"); return x.toString().replace(/\?$/, ""); } catch { return u; }
+};
 
 caseTest("IT-F05-04-011", async ({ page, notes, step, expected }) => {
   let d!: NetBuyDetailPage;
@@ -141,7 +148,8 @@ caseTest("IT-F05-04-011", async ({ page, notes, step, expected }) => {
     note(`Xのアイコンで開いた共有の画面: ${opened}（外部のXへは繋がず、開いたアドレスだけを読んだ）。共有の文: ${共有の文}`);
   });
   await expected(async () => {
-    expect(文の中のアドレス(共有の文), "Xで共有する対象のページURL").toContain(記録したURL);
+    note(`共有の文のアドレス: ${文の中のアドレス(共有の文).join(" ")}（言語・商品クラスの指定 lang・class を外して、記録した画面のURLと比べた）`);
+    expect(文の中のアドレス(共有の文).map(画面のアドレス), "Xで共有する対象のページURL（言語・商品クラスの指定を除く）").toContain(画面のアドレス(記録したURL));
   });
 });
 
@@ -157,7 +165,8 @@ caseTest("IT-F05-04-012", async ({ page, notes, step, expected }) => {
     note(`LINEのアイコンで開いた共有の画面: ${opened}（外部のLINEへは繋がず、開いたアドレスだけを読んだ）。共有の文: ${共有の文}`);
   });
   await expected(async () => {
-    expect(文の中のアドレス(共有の文), "LINEで共有する対象のページURL").toContain(記録したURL);
+    note(`共有の文のアドレス: ${文の中のアドレス(共有の文).join(" ")}（言語・商品クラスの指定 lang・class を外して、記録した画面のURLと比べた）`);
+    expect(文の中のアドレス(共有の文).map(画面のアドレス), "LINEで共有する対象のページURL（言語・商品クラスの指定を除く）").toContain(画面のアドレス(記録したURL));
   });
 });
 

@@ -316,8 +316,10 @@ export class OtcInputPage {
     const onDialog = (d: Dialog) => { 知らせ = d.message(); void d.dismiss(); };
     this.page.on("dialog", onDialog);
     try {
-      const nav = this.page.waitForEvent("framenavigated", { timeout: 10_000 }).catch(() => undefined);
-      await this.会員登録フォーム().locator("a#otcBuyOrderApply").click({ timeout: T });
+      // 移る前のパスを読まないよう、会員登録フォーム（register_customer）から別の画面へ移るまで待つ。
+      // 入力を求める知らせが出て移らないときは、待ち切ってそのままのパスを返す（2026-12-02 IT-F08-04-019: 確認画面に移っていたのに移る前のパスを読んでいた）
+      const nav = this.page.waitForURL((u) => !/\/register_customer$/.test(u.pathname), { timeout: 15_000 }).catch(() => undefined);
+      await this.会員登録フォーム().locator("a#otcBuyOrderApply").click({ timeout: T, noWaitAfter: true });
       await nav;
       await this.page.waitForLoadState("load");
       await this.page.waitForTimeout(500);

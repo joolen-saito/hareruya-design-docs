@@ -180,7 +180,10 @@ caseTest("IT-M10-06-001", async ({ page, step, expected }) => {
   await step(4, async () => { note(全国一律の注記); await d.全都道府県の送料を足す("800"); });
   await step(5, async () => {
     await d.登録を押す();
-    expect.soft(await 保存メッセージ(page), "一覧画面の完了メッセージ").toContain("保存しました");
+    expect.soft(await 保存メッセージ(page), "設定後の完了メッセージ").toContain("保存しました");
+    // 「設定」のあとは、新規登録でも保存した配送方法の編集画面に戻る（一覧画面には移らない）。一覧に出たことは一覧画面を開き直して確かめる（2026-11-25 は設定直後の画面で数えて0件だった。2026-12-02 直す）
+    note(`「設定」を押したあとの画面: ${new URL(page.url()).pathname}`);
+    await d.openList();
     expect.soft(await d.行(配送名.d001()).count(), "一覧に表示される行の数").toBe(1);
   });
   await step(6, async () => { await g.openNew(); });

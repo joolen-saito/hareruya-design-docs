@@ -1136,7 +1136,7 @@ caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected, capture
 
 // 入荷通知の上限のシード（埋め草の商品19件と依頼）が10分の制限を超えていた（2026-11-30 の 014・017・019）。
 // これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
-const 準備が長いケース = ["IT-F03-07-014", "IT-F03-07-017", "IT-F03-07-019"];
+const 準備が長いケース = ["IT-F03-07-014", "IT-F03-07-015", "IT-F03-07-017", "IT-F03-07-019"];
 準備の時間.beforeEach(async ({}, testInfo) => {
   if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

@@ -2,18 +2,25 @@
  * M16-07 買取価格対応表（編集）の更新を伴うケース（2026-11-16 追加）。正本: cases/M16-07_test_cases.tsv
  * 試験用の行は足せないので、共有の既存の行（NM価格1000）を使い、買取価格をシード表の値にしてから始める（seeds/m16-07-b.ts）。
  * ケースの終わりに、基盤が画面で元の買取価格へ戻して確かめる。一人で流す（config/solo_cases.tsv）。
+ * 開発環境に無い行（NM価格1000・カード状態NM。001・002・017）は、シードが DB に試験の行として足す（依頼者了承 2026-12-02）。ケースの終わりに消す。
  * 識別IDは、正本の 1607xxxxx ではなく、読み替えた既存の行のID。
  */
 import { test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { BuyPriceEditPage } from "../../pages/admin/m16_07_buy_price";
-import { 買取価格の行の値, 買取価格の行 } from "../../db/m16_07_buy_price";
+import { 買取価格の行の値, 買取価格の行, 足した試験の行か } from "../../db/m16_07_buy_price";
 import { M1607_ADMIN } from "../../seeds/m16-07";
 import { 行のID, 行の指定, 行_001, 行_002, 行_SP } from "../../seeds/m16-07-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
-const 読み替えの注記 = (ids: number[]) => `正本の識別ID（1607xxxxx）は、NM価格1000・カード状態・Foil or Promotion Card? が同じ既存の行（識別ID ${ids.join("・")}）に読み替えた（買取価格はシードでシード表の値にした）`;
+const 読み替えの注記 = (ids: number[]) => {
+  const 足した = ids.filter(足した試験の行か);
+  const 既存 = ids.filter((id) => !足した.includes(id));
+  return `正本の識別ID（1607xxxxx）は、NM価格1000・カード状態・Foil or Promotion Card? が同じ行（識別ID ${ids.join("・")}）に読み替えた。` +
+    (既存.length ? `識別ID ${既存.join("・")} は既存の行で、買取価格はシードでシード表の値にした（ケースの終わりに元へ戻す）。` : "") +
+    (足した.length ? `識別ID ${足した.join("・")} は開発環境に無く画面に登録の手段も無いため、シードで DB に足した試験の行（買取価格はシード表の値。ケースの終わりに消す）。` : "");
+};
 const 数字 = (s: string) => s.replace(/[^\d]/g, "");
 
 function 四行を確かめる(行: 行の指定[], foil: string): Parameters<typeof caseTest>[1] {

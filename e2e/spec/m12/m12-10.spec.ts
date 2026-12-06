@@ -224,7 +224,8 @@ caseTest("IT-M12-10-011", async ({ page, notes, step, expected }) => {
     expect.soft(csv !== null, "検索条件を指定して押したときは、CSVがダウンロードされた").toBe(true);
     expect.soft(後.ダウンロード, "トークンの値を変えたアドレスを開いて、CSVがダウンロードされた").toBe(true);
     expect.soft(後.見出しあり, "ダウンロードされたCSVに見出し「商品ID」がある").toBe(true);
-    await expect.soft(page.getByText(/なりすまし|CSRF|トークン/), "なりすまし対策トークンのエラーの表示の数").toHaveCount(0);
+    // 画面のフォーマットの選択肢に「トークン確認フォーマット-…」（ほかのケースの試験データ）があるので、文字だけで探さず、エラーの帯（.alert）の中の文に限る（2026-12-02）
+    await expect.soft(page.locator(".alert").filter({ hasText: /なりすまし|CSRF|トークン/ }), "なりすまし対策トークンのエラーの表示の数（エラーの帯）").toHaveCount(0);
   });
 });
 

@@ -5,6 +5,8 @@
  * 1. 部門登録/編集画面の部門一覧で、シード表が挙げた部門名・部門コード（・ID）の行を、削除ボタンと確認ダイアログで消す（無くなるまで）。
  * 2. 既存の部門が要るものは、準備用のファイル（見出し行の下に、ID列を空にした行）を部門登録CSVアップロード画面で取り込み、
  *    登録完了のメッセージを確かめてから、部門一覧の部門名の行のID欄の番号を控える。
+ *    アプリは数字だけの部門コードしか受け付けないので、正本の文字の部門コードは仮の数字で取り込み、部門コードだけを DB で正本の値に
+ *    書き換える（lib/db_write.ts。E2E が直前に作った1行だけ）。作った部門の番号は e2e/.state/m03-20/ に控え、次の実行で当たれば消す。
  * 3. ケースが選ぶファイルを、試験用端末（e2e/.state/m03-20/）に作る。控えた番号を書くファイルは、ID列に控えた番号を書く。
  * 作るファイルは UTF-8（026 だけ Shift_JIS）、改行は LF、末尾に改行1個、先頭の印（BOM）なし。準備用のファイルの名前は正本に無いので
  * 「prep-<シードの番号>.csv」とした（解釈）。
@@ -22,7 +24,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { expect, Page } from "@playwright/test";
-import { REPO_ROOT, SETUP_ADMIN, STATE_DIR } from "../config/env";
+import { ENV_NAME, REPO_ROOT, SETUP_ADMIN, STATE_DIR } from "../config/env";
+import { 部門, 部門コードを書き換える } from "../db/m03_20_department";
 import { CSV入出力設定 } from "../lib/app_config";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
@@ -226,12 +229,28 @@ defineSeed("S-M03-20-CONFIG", async () => {
 /**
  * 部門を消さないシード（依頼者方針 2026-11-30「消さなくていい」）。正本の部門名は印・番号の無い一般的な名前で、ほかの方の部門を消しうる。
  * 部門コードはアプリが数字だけを受け付ける（部門登録CSV取込・部門登録/編集画面とも）。これらのシードの部門コードは正本どおり文字を含み、
- * E2E の取込でこの値の部門が登録されることは無いので、前の実行の残りとぶつからない。当たる行が無いことを確かめるだけにする。
+ * ケースの取込でこの値の部門が登録されることは無い。準備（prepare）で E2E が作った部門（DB で部門コードを正本の値にしたもの）は
+ * 番号を控えておき、次の実行で当たればそれだけを消す。ほかに当たる行が無いことを確かめる（あれば止める）。
  */
 const 消さないシード = new Set([
   "001", "002", "003", "004", "005", "006", "009", "010", "013", "014", "015", "016", "017", "018", "019", "022", "024", "025", "026", "027",
   "031", "033", "034", "035", "036", "037", "038", "039", "040", "045",
 ].map((n) => `S-M03-20-CASE-${n}`));
+
+/**
+ * E2E が準備（prepare）で作った部門の記録（試験用端末の e2e/.state/m03-20/。環境ごと）。
+ * 次の実行で、正本の「当たる行があれば削除する」に当たったとき、ここに控えた番号の部門だけを E2E のものとして消す。
+ */
+const 控えの記録 = path.join(RUNTIME_DIR, `own-departments-${ENV_NAME}.tsv`);
+function 部門を控える(seedId: string, id: string, 部門名: string): void {
+  fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+  if (!fs.existsSync(控えの記録)) fs.writeFileSync(控えの記録, "時刻\t部門ID\t部門名\tシードID\n");
+  fs.appendFileSync(控えの記録, [new Date().toISOString(), id, 部門名, seedId].join("\t") + "\n");
+}
+function 控えた部門の番号(): Set<string> {
+  if (!fs.existsSync(控えの記録)) return new Set();
+  return new Set(fs.readFileSync(控えの記録, "utf-8").split("\n").slice(1).map((l) => l.split("\t")[1]).filter((id) => /^\d+$/.test(id ?? "")));
+}
 
 /** シードを作る管理者のセッションで、正本の作り方の操作をする */
 class SeedOps {
@@ -251,12 +270,20 @@ class SeedOps {
     await this.s.openNew();
     const hit = (r: DepartmentRow) => (t.部門名 ?? []).includes(r.部門名) || (t.部門コード ?? []).includes(r.部門コード) || (t.ID ?? []).includes(r.ID);
     if (消さないシード.has(this.seedId)) {
+      // E2E が前の実行の準備（prepare）で作って控えた部門だけは消す（E2E が作ったデータ。ほかの部門は消さない）
+      const own = 控えた部門の番号();
+      for (;;) {
+        const mine = (await this.s.allRows()).find((r) => hit(r) && own.has(r.ID));
+        if (!mine) break;
+        await this.s.deleteRow(this.s.rowById(mine.ID), `${this.seedId}: 前の実行で E2E が作った部門（ID ${mine.ID}・部門名「${mine.部門名}」）の削除`);
+        this.warn(`前の実行で E2E が準備用に作った部門（ID ${mine.ID}・部門名「${mine.部門名}」）を削除した`);
+      }
       const left = (await this.s.allRows()).filter(hit);
       if (left.length) {
         throw new Error(`${this.seedId}: 正本が「あれば削除する」とした部門が一覧にある（${left.map((r) => `ID ${r.ID}・部門名「${r.部門名}」・部門コード ${r.部門コード}`).join("／")}）。`
           + "ほかの方の部門かもしれないので、共有の開発環境では消さずに止めた（依頼者方針 2026-11-30）");
       }
-      this.warn("正本の「部門一覧に当たる行があれば削除する」は、当たる行が無いことを部門一覧で確かめるだけにした（共有の開発環境ではほかの方の部門を消さない）");
+      this.warn("正本の「部門一覧に当たる行があれば削除する」は、E2E が前の実行で作った部門だけを消し、ほかに当たる行が無いことを部門一覧で確かめた（共有の開発環境ではほかの方の部門を消さない）");
       return;
     }
     for (;;) {
@@ -274,13 +301,43 @@ class SeedOps {
   async prepare(rows: [label: string, line: string][]): Promise<void> {
     const s = getSeed(this.seedId);
     for (const [, l] of rows) if (!s.投入方法.includes(`「${l}」`)) throw new Error(`${this.seedId}: シード表の投入方法に準備用の行「${l}」が無い（書き写しの誤り）`);
+    // アプリは数字だけの部門コードしか受け付けない（部門登録CSV取込・部門登録/編集画面とも）。正本の準備用の行の部門コードは文字を含むので、
+    // 取込は仮の数字の部門コードで行い、取り込んだ部門の部門コードだけを DB で正本の値に書き換える（ほかの列は画面で入れた値のまま）
+    await this.s.openNew();
+    const used = new Set((await this.s.allRows()).map((r) => r.部門コード));
+    const parsed = rows.map(([label, l], i) => {
+      const [id, 部門名, 部門コード, 免税区分, 表示フラグ] = l.split(",");
+      let 仮 = 部門コード;
+      if (!/^\d+$/.test(部門コード)) {
+        for (let k = 0; ; k++) {
+          仮 = `9${String((Date.now() + k * 7919) % 1e7).padStart(7, "0")}${i}`;
+          if (!used.has(仮)) break;
+        }
+        used.add(仮);
+      }
+      return { label, 部門名, 部門コード, 仮, line: [id, 部門名, 仮, 免税区分, 表示フラグ].join(",") };
+    });
     const name = `prep-${this.seedId.replace(/^S-M03-20-(CASE|DP)-/, "")}.csv`;
-    const buffer = Buffer.from([STD_HEADER, ...rows.map(([, l]) => l)].join("\n") + "\n", "utf-8");
+    const buffer = Buffer.from([STD_HEADER, ...parsed.map((p) => p.line)].join("\n") + "\n", "utf-8");
     fs.mkdirSync(RUNTIME_DIR, { recursive: true });
     fs.writeFileSync(path.join(RUNTIME_DIR, name), buffer);
     await importAndExpectComplete(this.page, m0320File(name), `${this.seedId}: 準備用のファイル ${name} の取込`);
     await this.s.openNew();
-    for (const [label, l] of rows) this.notes.set(label, await this.s.idOfName(l.split(",")[1]));
+    for (const p of parsed) {
+      const id = await this.s.idOfName(p.部門名);
+      部門を控える(this.seedId, id, p.部門名);
+      if (p.仮 !== p.部門コード) {
+        部門コードを書き換える(`${this.seedId}: 準備用の部門の部門コード`, { 部門ID: id, 部門名: p.部門名, 仮の部門コード: p.仮, 部門コード: p.部門コード });
+        this.warn(`準備用の部門「${p.部門名}」は、アプリが数字だけの部門コードしか受け付けないので仮の部門コード ${p.仮} で取り込み、部門コードだけをDBで正本の値「${p.部門コード}」に書き換えた（ID ${id}）`);
+      }
+      this.notes.set(p.label, id);
+    }
+    for (const p of parsed) {
+      const got = 部門(this.notes.get(p.label));
+      if (got?.部門名 !== p.部門名 || got?.部門コード !== p.部門コード) {
+        throw new Error(`${this.seedId}: ID ${this.notes.get(p.label)} の部門が部門名「${got?.部門名 ?? "（無い）"}」・部門コード「${got?.部門コード ?? "（無い）"}」（「${p.部門名}」・「${p.部門コード}」のはず）`);
+      }
+    }
   }
 
   file(spec: FileSpec): void {

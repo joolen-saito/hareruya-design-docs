@@ -18,6 +18,7 @@ import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { 商品の公開状態, 商品名で検索して編集を開く, 商品規格の表 } from "../../pages/admin/f10_03_setup";
+import { 商品規格をDBで読む } from "../../db/f10_03";
 import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
 import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import {
@@ -65,6 +66,24 @@ async function かごを開く(page: Page, 店: 入口 = 入口.日本語): Prom
   await 買い物かごを開く(page, 店);
   const rows = await 買い物かごの明細(page);
   note(`買い物かごの明細（上から）: ${rows.map((r) => `${r.商品名}×${r.数量}`).join("、") || "なし"}`);
+  return rows;
+}
+
+/**
+ * 買い物かごの明細を「商品名×数量」の文にする。かごの商品名の欄は商品名のあとに規格の表示（例「F1003-051-MX40RL1E NM」）が続くので、
+ * 末尾の空白区切りの規格の表示（英大文字・数字だけの語）を除いた商品名で比べる（2026-12-02 IT-F10-03-051: 規格の表示まで含めて比べて落ちていた）
+ */
+const 明細の商品名と数量 = (rows: { 商品名: string; 数量: string }[]): string =>
+  rows.map((r) => `${r.商品名.replace(/(\s+[A-Z0-9]{1,4})+$/, "")}×${r.数量}`).join("、");
+
+/**
+ * 商品登録編集画面の商品規格の表を読む。グッズ商品（規格を持たない商品）は画面に表が出ないので、そのときは DB の商品規格から読む（db/f10_03.ts）。
+ * どちらで読んだかと中身を注記に残す（2026-12-02 IT-F10-03-052・053）
+ */
+async function 規格の表を読む(page: Page, 商品ID: string): Promise<Awaited<ReturnType<typeof 商品規格の表>>> {
+  const 画面 = await 商品規格の表(page);
+  const rows = 画面.length > 0 ? 画面 : 商品規格をDBで読む(商品ID);
+  note(`商品規格の表${画面.length > 0 ? "" : "（商品登録編集画面に表が出ない商品なので、DB の商品規格で読んだ。在庫は店舗ごとの在庫の合計、価格は販売価格）"}: ${rows.map((r) => `${r.言語}・${r.状態}・${r.商品コード}・在庫${r.在庫}・${r.価格}`).join(" / ") || "なし"}`);
   return rows;
 }
 
@@ -450,12 +469,13 @@ caseTest("IT-F10-03-051", async ({ page, notes, step, expected }) => {
   await step(4, async () => { 後 = await かごを開く(page); });
   await expected(async () => {
     const 文 = (rows: { 商品名: string; 数量: string }[]) => rows.map((r) => `${r.商品名}×${r.数量}`).join("、");
-    expect.soft(文(後), "手順4の買い物かごの明細（商品名×数量）").toBe(`${商品名("F1003-051")}×2`);
+    expect.soft(明細の商品名と数量(後), "手順4の買い物かごの明細（商品名×数量。商品名のあとの規格の表示（NM など）は除く）").toBe(`${商品名("F1003-051")}×2`);
     expect.soft(文(後), "手順4の明細が手順2の表示から変わっていない").toBe(文(前));
   });
 });
 
 caseTest("IT-F10-03-052", async ({ page, notes, step, expected }) => {
+  let 編集の商品ID = "";
   const A = notes.get("〔商品ID-F1003-052〕");
   await step(1, async () => { 商品ID注記("F1003-052", A); await 詳細でカートに入れる(page, 入口.日本語, A, { 数量: 1 }, "商品A"); });
   await step(2, async () => { await かごを開く(page); });
@@ -463,12 +483,12 @@ caseTest("IT-F10-03-052", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await loginAdmin(page, F1003_GF_ADMIN); });
   await step(5, async () => {
     const id = await 商品名で検索して編集を開く(page, 商品名("F1003-052"));
+    編集の商品ID = id;
     note(`商品マスターを商品名 ${商品名("F1003-052")} で検索し、商品ID ${id} の商品登録編集画面を開いた`);
   });
   await expected(async () => {
     expect.soft(await 商品の公開状態(page), "商品の公開状態").toBe("公開");
-    const rows = await 商品規格の表(page);
-    note(`商品規格の表: ${rows.map((r) => `${r.言語}・${r.状態}・${r.商品コード}・在庫${r.在庫}・${r.価格}`).join(" / ")}`);
+    const rows = await 規格の表を読む(page, 編集の商品ID);
     const nm = rows.filter((r) => /^(日本語|JP)$/.test(r.言語) && /^(NM|ニアミント)$/.test(r.状態));
     expect.soft(nm.length, "日本語版の商品規格NMの行の数").toBe(1);
     expect.soft(nm[0]?.在庫 ?? "", "日本語版の商品規格NMの在庫").toBe("10");
@@ -630,6 +650,7 @@ caseTest("IT-F10-03-038", async ({ page, notes, step, expected }) => {
 });
 
 caseTest("IT-F10-03-053", async ({ page, notes, step, expected }) => {
+  let 編集の商品ID = "";
   const list = new FrontProductList(page);
   const A = notes.get("〔商品ID-F1003-053〕");
   await step(1, async () => { await list.open(店舗の入口.本店); });
@@ -640,12 +661,12 @@ caseTest("IT-F10-03-053", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await loginAdmin(page, F1003_GF_ADMIN); });
   await step(4, async () => {
     const id = await 商品名で検索して編集を開く(page, 一覧の商品名("F1003-053"));
+    編集の商品ID = id;
     note(`商品マスターを商品名 ${一覧の商品名("F1003-053")} で検索し、商品ID ${id} の商品登録編集画面を開いた`);
   });
   await expected(async () => {
     expect.soft(await 商品の公開状態(page), "商品の公開状態").toBe("公開");
-    const rows = await 商品規格の表(page);
-    note(`商品規格の表: ${rows.map((r) => `${r.言語}・${r.状態}・${r.商品コード}・在庫${r.在庫}・${r.価格}`).join(" / ")}`);
+    const rows = await 規格の表を読む(page, 編集の商品ID);
     const nm = rows.filter((r) => /^(日本語|JP)$/.test(r.言語) && /^(NM|ニアミント)$/.test(r.状態));
     expect.soft(nm.length, "日本語版の商品規格NMの行の数").toBe(1);
     expect.soft(nm[0]?.在庫 ?? "", "日本語版の商品規格NMの在庫").toBe("10");
@@ -741,22 +762,23 @@ caseTest("IT-F10-03-054", async ({ page, notes, step, expected }) => {
   await step(4, async () => { 後 = await かごを開く(page); });
   await expected(async () => {
     const 文 = (rows: { 商品名: string; 数量: string }[]) => rows.map((r) => `${r.商品名}×${r.数量}`).join("、");
-    expect.soft(文(後), "手順4の買い物かごの明細（商品名×数量）").toBe(`${商品名("F1003-054")}×2`);
+    expect.soft(明細の商品名と数量(後), "手順4の買い物かごの明細（商品名×数量。商品名のあとの規格の表示（NM など）は除く）").toBe(`${商品名("F1003-054")}×2`);
     expect.soft(文(後), "手順4の明細が手順2の表示から変わっていない").toBe(文(前));
   });
 });
 
 caseTest("IT-F10-03-055", async ({ page, notes, step, expected }) => {
+  let 編集の商品ID = "";
   await step(1, async () => { note(TOPの注記); await 本店ECTOPを開く(page); });
   await step(2, async () => { await loginAdmin(page, F1003_GF_ADMIN); });
   await step(3, async () => {
     const id = await 商品名で検索して編集を開く(page, 商品名("F1003-055"));
+    編集の商品ID = id;
     note(`商品マスターを商品名 ${商品名("F1003-055")} で検索し、商品ID ${id}（シードが控えた ${notes.get("〔商品ID-F1003-055〕")}）の商品登録編集画面を開いた`);
   });
   await expected(async () => {
     expect.soft(await 商品の公開状態(page), "商品の公開状態").toBe("公開");
-    const rows = await 商品規格の表(page);
-    note(`商品規格の表: ${rows.map((r) => `${r.言語}・${r.状態}・${r.商品コード}・在庫${r.在庫}・${r.価格}`).join(" / ")}`);
+    const rows = await 規格の表を読む(page, 編集の商品ID);
     const nm = rows.filter((r) => /^(日本語|JP)$/.test(r.言語) && /^(NM|ニアミント)$/.test(r.状態));
     expect.soft(nm.length, "日本語版の商品規格NMの行の数").toBe(1);
     expect.soft(nm[0]?.在庫 ?? "", "日本語版の商品規格NMの在庫").toBe("10");

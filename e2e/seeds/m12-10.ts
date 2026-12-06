@@ -6,7 +6,7 @@
  * - カード・商品・アーキタイプ・デッキ: M12-09 と同じ流れ（seeds/m12-data.ts）。
  * 作らないシード: ONE-RESULT-011・VALUES-014（在庫の入庫と承認・価格・Foilの指定を含む）、NOPERM-007（分析・集計管理を許可しない権限が要る）。
  * ONE-RESULT-001・002・005（2026-11-24）: 在庫の入庫と承認は行わない（これらのケースは在庫数を確かめない）。商品は価格などを指定せず作った。
- * 2026-11-26: ONE-RESULT-011・VALUES-014（本店ECの在庫は入庫して承認する）、NOPERM-007（権限管理の表から、分析・集計管理を許可していない権限を探して使う）を足した。
+ * 2026-11-26: ONE-RESULT-011・VALUES-014（本店ECの在庫は入庫して承認する）、NOPERM-007（権限管理の表から、分析・集計管理を許可していない権限を探して使う。無ければ止める。権限を保存して作らない）を足した。
  * 作らないシード: ONE-RESULT-001・002・005。
  */
 import { defineSeed } from "../lib/seeds";
@@ -21,7 +21,7 @@ import { registerFormat } from "../pages/admin/m12_09_used_card";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { rcFixed } from "../lib/run_marker";
-import { 分析を許可していない権限, 分析を許可しない試験権限を用意する } from "../pages/admin/m11_03_authority";
+import { 分析を許可していない権限 } from "../pages/admin/m11_03_authority";
 
 export const M1210_ADMIN: Account = { loginId: "m1210_admin", password: "Passw0rd!M1210" };
 
@@ -123,8 +123,10 @@ defineSeed("S-M12-10-NOPERM-007", async ({ browser, seed }) => {
   const shop = await 本店の店名(browser);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    // 表に無ければ、試験用の権限を新しく足して使う（既存の権限は書き換えない。2026-11-28）
-    const 権限 = (await 分析を許可していない権限(page)) ?? (await 分析を許可しない試験権限を用意する(page, "M12-10分析不可試験権限"));
+    // 権限管理の表で、分析・集計管理を許可していない権限を探して使う。無ければ止める（権限管理で権限を保存するシードは作らない。依頼者 2026-12-02。
+    // 以前は試験用の権限を足して権限管理で保存していた。2026-12-01 の IT-M12-10-007 はその途中の読み込みの誤りで止まった）
+    const 権限 = await 分析を許可していない権限(page);
+    if (!権限) throw new Error("権限管理の表に、分析・集計管理を許可していない権限が無い（権限管理で権限を保存して作ることはしない。依頼者 2026-12-02）");
     await ensureMember(page, {
       名前: rcFixed("M12-10権限なし管理者"), 所属店舗: shop, ログインID: M1210_NOPERM.loginId, メールアドレス: `${M1210_NOPERM.loginId}@example.test`,
       パスワード: M1210_NOPERM.password, 権限, デフォルト検索表示店舗: shop, 編集可能店舗: [shop],

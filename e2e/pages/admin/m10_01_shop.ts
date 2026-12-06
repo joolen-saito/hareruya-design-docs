@@ -83,6 +83,23 @@ export class ShopBasicPage {
     if (項目 === "都道府県") return (await l.locator("option:checked").innerText()).trim();
     return l.inputValue();
   }
+  /**
+   * 開き直して、項目の値が求める値になるのを待つ（なれば ""、ならなければ最後に読んだ値を「 / 」でつないで返す）。
+   * 保存して「保存しました」が出たあと、すぐ開き直した画面が保存の前の値を出すことがある（2026-11-18 M08-02 013 ほか。
+   * 落ちたときの画面は保存した値を出していた）。値は求める値と同じことを求めるまま、開き直しを数回待つ。
+   */
+  async 開き直して値を待つ(求める: [string, string][], 待つ秒 = 60): Promise<string> {
+    const 期限 = Date.now() + 待つ秒 * 1000;
+    let 今: string[] = [];
+    for (let i = 0; ; i++) {
+      await this.open();
+      今 = [];
+      for (const [項目] of 求める) 今.push(await this.値(項目));
+      if (今.every((v, k) => v === 求める[k][1])) return "";
+      if (Date.now() > 期限) return 今.join(" / ");
+      await this.page.waitForTimeout([2_000, 5_000, 10_000][Math.min(i, 2)]);
+    }
+  }
   async トグルを(項目: string, 有効: boolean): Promise<void> {
     const l = this.スイッチ(項目);
     if ((await l.isChecked()) === 有効) return;

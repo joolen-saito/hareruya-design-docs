@@ -1,5 +1,6 @@
 /** M05-26 の確認で使う、フロントのマイページの購入履歴・購入履歴詳細（出荷日の表示） */
 import { expect, Page } from "@playwright/test";
+import { BASE_URL } from "../../config/env";
 import { frontLogin } from "../admin/m04_19_order_shortage";
 
 export class 購入履歴の出荷日Page {
@@ -8,6 +9,9 @@ export class 購入履歴の出荷日Page {
   /** フロントにログインし、マイページの「購入履歴」を押して購入履歴一覧画面を開く */
   async ログインして購入履歴を開く(m: { メール: string; パスワード: string }): Promise<void> {
     await frontLogin(this.page, m);
+    // frontLogin はログイン後のトップへの移動を止める（画面は空のまま）。マイページを開いてから「購入履歴」を押す（2026-12-02 IT-M05-11-199・200）
+    await this.page.goto(`${BASE_URL}/ja/mypage`, { timeout: 120_000 });
+    await this.page.waitForLoadState("load");
     const link = this.page.locator('a[href$="/mypage/shopping_history"]:visible').first();
     await expect(link, "マイページの「購入履歴」").toBeVisible();
     await Promise.all([this.page.waitForURL(/\/mypage\/shopping_history/), link.click({ noWaitAfter: true })]);

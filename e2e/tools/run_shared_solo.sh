@@ -28,7 +28,7 @@ while IFS=$'\t' read -r fid nums; do
     # 21時台に M10-07 がほかの流しの終わりを40分待ち、そのあいだ全体が止まった）
     if [ "$ex" = 1 ]; then h=$((10#$(date +%H))); if [ $h -lt ${SOLO_EXCL_FROM:-3} ] || [ $h -ge ${SOLO_EXCL_TO:-6} ]; then retry=1; continue; fi; fi
     [ "$ex" = 1 ] && echo $$ > "$D/PAUSE" || rm -f "$D/PAUSE"
-    if [ -s "$D/STOP" ]; then echo "[$(date '+%F %T')] STOP があるので止める: $(tail -1 "$D/STOP")" >> "$D/run.log"; exit 2; fi
+    if [ "${SHARED_STOP_STRICT:-0}" = "1" ] && [ -s "$D/STOP" ]; then echo "[$(date '+%F %T')] STOP があるので止める: $(tail -1 "$D/STOP")" >> "$D/run.log"; exit 2; fi
     echo "[$(date '+%F %T')] $id 始め" >> "$D/run.log"
     # 15分たってもほかの回が空かなければ（ユニサーチの反映待ちの長いケースなど）諦めて PAUSE を外し、並べる回を20分流させてから取り直す（2026-11-12）
     out=$(E2E_ALLOW_SHARED=1 PW_SOLO_SHARED=$([ "$ex" = 1 ] && echo 0 || echo 1) PW_SLOTS=1 PW_BUDGET_SEC=${SOLO_WAIT_SEC:-900} tools/dev_env.sh tools/run_evidence.sh "$fid" "$n" 2>&1)

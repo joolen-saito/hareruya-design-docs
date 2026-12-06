@@ -419,7 +419,8 @@ caseTest("IT-M16-04-040", async ({ page, notes, step, expected, capture }) => {
     await expect.soft(m.一覧の領域, "お問い合わせ件名の一覧の領域").toBeVisible();
     expect.soft(await m.選ばれている表示名(), "選ばれている種別").toBe("お問い合わせ件名");
     await expect.soft(m.番号の行(id), `番号 ${id} の行の数`).toHaveCount(1);
-    await expect.soft(m.一覧の領域.locator(`input[value="${件名}"]`), `件名「${件名}」の入力欄の数（この件名の行が1行）`).toHaveCount(1);
+    // 試験の件名は件名(日)・件名(英)に同じ値を入れたので、入力欄ではなく、その値の入力欄を持つ行の数で数える（2026-12-02。入力欄で数えると1行に2つ）
+    await expect.soft(m.登録済みの行.filter({ has: page.locator(`input[value="${件名}"]`) }), `件名「${件名}」の入力欄を持つ行の数（この件名の行が1行）`).toHaveCount(1);
     await 行を撮る(m, id, capture, "試験の件名の行");
   });
 });

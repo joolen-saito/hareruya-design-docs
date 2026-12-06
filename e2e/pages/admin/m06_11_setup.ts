@@ -159,11 +159,18 @@ export async function 実在庫に商品を追加する(page: Page, 追加: 実�
     await expect(rows.first(), `商品検索の結果（${a.商品名}）`).toBeVisible({ timeout: 30_000 });
     const row = rows.first();
     // 規格が複数ある商品は、行の中の選択欄で状態の規格を選ぶ（選択肢の表示は「商品コード/言語/状態/基準価格」）
-    for (const s of await row.locator("select").all()) {
-      const opts = await s.locator("option").evaluateAll((os) => os.map((o) => ({ v: (o as HTMLOptionElement).value, t: (o.textContent ?? "").trim() })));
-      const hit = opts.find((o) => o.t.split("/").map((x) => x.trim()).includes(a.状態));
-      if (hit) { await s.selectOption(hit.v, { timeout: OPEN }); break; }
+    // 状態は選択肢の文（「/」区切り）か、選択肢の data-card-condition（状態のコード）で探す。
+    // 見つからないまま既定の選択肢で足すと、別の状態の規格（例 OT。基準価格が割引率で1/10）の実在庫になる（2026-12-02 IT-M06-10-002 ほか: 戻しリストCSVが JP/OT・基準価格120 になった）ので止める
+    const selects = await row.locator("select").all();
+    let 選んだ = selects.length === 0;
+    const 見た: string[] = [];
+    for (const s of selects) {
+      const opts = await s.locator("option").evaluateAll((os) => os.map((o) => ({ v: (o as HTMLOptionElement).value, t: (o.textContent ?? "").trim(), c: (o.getAttribute("data-card-condition") ?? "").trim() })));
+      見た.push(...opts.map((o) => `${o.t}${o.c ? `（${o.c}）` : ""}`));
+      const hit = opts.find((o) => o.c === a.状態) ?? opts.find((o) => o.t.split("/").map((x) => x.trim()).includes(a.状態));
+      if (hit) { await s.selectOption(hit.v, { timeout: OPEN }); 選んだ = true; break; }
     }
+    if (!選んだ) throw new Error(`${what}: 商品「${a.商品名}」の規格の選択欄に、状態「${a.状態}」の選択肢が無い（選択肢: ${見た.join(" , ") || "なし"}）`);
     await row.locator("button.add-order-item").click({ timeout: OPEN });
     await expect(modal, "商品検索モーダルが閉じる").toBeHidden({ timeout: 30_000 });
     const added = page.locator("#detail_stock_edit tr.js-added-stock-row");
@@ -181,6 +188,12 @@ export async function 実在庫に商品を追加する(page: Page, 追加: 実�
 
 /** 買取一覧(検索入力)の査定申込日時の開始・終了を入れる（日時の入力欄） */
 export async function 査定申込日時を入れる(page: Page, 開始: string, 終了: string): Promise<void> {
-  await page.locator("#otc_buy_order_application_date_from").fill(開始, { timeout: OPEN });
-  await page.locator("#otc_buy_order_application_date_to").fill(終了, { timeout: OPEN });
+  // 入力欄は日時の入力欄（type=datetime-local）で、「YYYY-MM-DD HH:MM:SS」は受け付けない（2026-11-30 の 025 は「Malformed value」で止まった）。
+  // 日付と時刻の間を「T」にして入れる（2026-12-02 直す）
+  const 欄の形 = (v: string): string => v.trim().replace(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/, "$1T$2");
+  for (const [id, v] of [["#otc_buy_order_application_date_from", 開始], ["#otc_buy_order_application_date_to", 終了]] as const) {
+    const el = page.locator(id);
+    const type = (await el.getAttribute("type", { timeout: OPEN })) ?? "";
+    await el.fill(type === "datetime-local" ? 欄の形(v) : v, { timeout: OPEN });
+  }
 }

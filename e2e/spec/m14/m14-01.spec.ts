@@ -178,7 +178,9 @@ caseTest("IT-M14-01-030", async ({ page, step, expected }) => {
   });
 });
 
-const 他ケースの印 = /^M\d{4}-\d{3}-/;
+// ほかのケースのシードが共有のカラーマスタに入れた行: 印つき（「M1404-049-A」など）、印 -E2E 付きの並びの行（M16-04 の「並びA-E2E」など）、
+// A15-08 の決まった名前の色（「マスタ色赤」など。seeds/a15-08.ts）。2026-11-26 の実施はあとの2つを除けずに落ちた（2026-12-02 に足した）
+const 他ケースの印 = /^M\d{4}-\d{3}-|-E2E$|^マスタ色/;
 function 選択肢を確かめる(欄: string, 見出し: string, 期待: string[], 試験データを除く = false): CaseBody {
   return async ({ page, step, expected }) => {
     await loginAdmin(page, M1401_ADMIN);
@@ -189,7 +191,7 @@ function 選択肢を確かめる(欄: string, 見出し: string, 期待: string
     await step(3, async () => {
       選択肢 = (await 展開式の選択肢(page, 欄)).map((x) => x.ラベル);
       if (試験データを除く) {
-        // カラーは共有のマスタから出る。ほかのケースのシードが入れた印つきの行（「M1404-049-A」など）は除いて、固定の6色を確かめる
+        // カラーは共有のマスタから出る。ほかのケースのシードが入れた行（他ケースの印）は除いて、固定の6色を確かめる
         const 除いた = 選択肢.filter((x) => 他ケースの印.test(x));
         選択肢 = 選択肢.filter((x) => !他ケースの印.test(x));
         test.info().annotations.push({ type: "手順の注記", description: `${見出し}の選択肢から、ほかのケースのシードが共有のカラーマスタに入れた印つきの行${除いた.length}件を除いて確かめた: ${JSON.stringify(除いた)}` });

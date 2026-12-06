@@ -146,7 +146,13 @@ export class MainNavPage {
     await l.scrollIntoViewIfNeeded({ timeout: T });
     const box = await l.boundingBox({ timeout: T });
     if (!box) throw new Error("マウスを動かす先の要素が表示されていない");
-    await this.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+    // 左上から斜めに動かすと、途中でヘッダ左端のメニューのアイコンに触れてメニューが開き、カテゴリバーの左端（「カテゴリ」）を覆う（2026-12-02 IT-F02-01-039）。
+    // カテゴリバーのボタンへは、目標の真下（ヘッダから離れた所）へ一度動かし、そこから真上へ動かす。開いた木の中の項目へは、木を閉じないようにそのまま動かす
+    const vp = this.page.viewportSize() ?? { width: 1280, height: 720 };
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const バーのボタン = await l.evaluate((e) => e.classList.contains("p-hareruya-header__category-btn")).catch(() => false);
+    if (バーのボタン) await this.page.mouse.move(x, Math.max(y + 1, vp.height - 40), { steps: 1 });
+    await this.page.mouse.move(x, y, { steps: 5 });
     await this.page.waitForTimeout(800);
   }
   /** マウスを画面の中ほど（ヘッダから離れた所）へ外す */

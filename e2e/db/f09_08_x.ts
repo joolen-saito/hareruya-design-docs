@@ -43,10 +43,13 @@ export function 更新日時を書く(what: string, v: { 商品ID: string; 規�
 }
 
 export type 永続化の値 = { 在庫: string; 販売価格: string; 規格の更新日時: string; 商品名: string; 商品の更新日時: string; デッキの更新日時: string };
-/** 規格・商品・デッキの、在庫数・販売価格・更新日時・商品名（日本時間「YYYY-MM-DD HH24:MI:SS」） */
+/**
+ * 規格・商品・デッキの、在庫数・販売価格・更新日時・商品名（日本時間「YYYY-MM-DD HH24:MI:SS」）。
+ * 在庫数は、その規格の在庫の行（店舗ごと）を合計した数（2026-12-02: 先頭の1行だけを読み、在庫を入れた店舗でない行の 0 を読んでいた。IT-F09-08-059）
+ */
 export function 永続化の値(規格ID: string, 商品ID: string, デッキID: string): 永続化の値 {
   const t = (c: string) => `to_char(${c} at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS')`;
-  const pc = query(`select pc.price02::text as p, ${t("pc.update_date")} as u, (select ps.stock::text from dtb_product_stock ps where ps.product_class_id = pc.id order by ps.id limit 1) as s from dtb_product_class pc where pc.id = $1::int`, [規格ID])[0] ?? {};
+  const pc = query(`select pc.price02::text as p, ${t("pc.update_date")} as u, (select coalesce(sum(ps.stock), 0)::text from dtb_product_stock ps where ps.product_class_id = pc.id) as s from dtb_product_class pc where pc.id = $1::int`, [規格ID])[0] ?? {};
   const pr = query(`select p.name as n, ${t("p.update_date")} as u from dtb_product p where p.id = $1::int`, [商品ID])[0] ?? {};
   const dk = query(`select ${t("d.update_date")} as u from dtb_deck d where d.id = $1::int`, [デッキID])[0] ?? {};
   return { 在庫: String(pc.s ?? ""), 販売価格: String(pc.p ?? ""), 規格の更新日時: String(pc.u ?? ""), 商品名: String(pr.n ?? ""), 商品の更新日時: String(pr.u ?? ""), デッキの更新日時: String(dk.u ?? "") };

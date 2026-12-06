@@ -14,7 +14,9 @@ import { writeTestData } from "./write_adapter";
 export function 商品名を更新する(商品ID: string, 新しい商品名: string): number {
   return writeTestData({
     理由: "入荷通知依頼 CSV出力のケースの手順4: 検索後に商品名を更新して、CSV抽出時の対象を0件にする",
-    sql: `update dtb_product set name = $1::text where id = $2::int`,
+    // 一覧のキーワード検索は商品名（日）と商品名（英）の両方を見る（ec-cube-enterprise DtbProductRequestRepository の p.name / p.name_en）。
+    // 日本語の商品名だけを変えると英語の商品名で当たり続け、CSV にデータ行が残る（2026-12-02 IT-M12-06-009）ので、両方を変える
+    sql: `update dtb_product set name = $1::text, name_en = $1::text where id = $2::int`,
     params: [新しい商品名, 商品ID],
     対象の確かめ: `select id, upper(name) as 商品名 from dtb_product where id = $1::int`,
     確かめのparams: [商品ID],

@@ -86,7 +86,8 @@ export async function 日程に関する表示(page: Page): Promise<{ 日程一�
   return {
     日程一覧の表: await page.locator("#form_schedule_bulk, table:has(tr[id^='ex-schedule-'])").count(),
     日程の行: await page.locator("tr[id^='ex-schedule-']").count(),
-    申込一覧リンク: await page.getByRole("link", { name: "申込一覧" }).count(),
+    // 名前の部分一致だと、左のメニューの「イベント申込一覧」も数える（2026-11-28 の 010 は1件と数えた）。日程の行の「申込一覧」の完全一致で数える（2026-12-02 直す）
+    申込一覧リンク: await page.getByRole("link", { name: "申込一覧", exact: true }).count(),
     日程追加: await page.getByRole("link", { name: "日程追加", exact: true }).count(),
     繰返日程追加: await page.getByRole("link", { name: "繰返日程追加", exact: true }).count(),
     チェックした日程削除: await page.getByRole("button", { name: "チェックした日程削除", exact: true }).count(),

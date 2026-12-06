@@ -38,7 +38,7 @@ import { findTenantId } from "../pages/admin/tenant";
 import { 元からある店舗 } from "../lib/store_create_ban";
 import { 読み替えの文, 店舗で表す, 試験支店, 店名を読む, 支店URLを読む } from "../lib/store_pick";
 import { 索引の束, 束の注記 } from "./unisearch_batch";
-import { カードセットのいちばん先の日付, 日前, 発売日つきのカードセットを登録する, 索引の商品を作る, 作った索引の商品 } from "../pages/admin/unisearch_products";
+import { 日前, 発売日つきのカードセットを登録する, 索引の商品を作る, 作った索引の商品 } from "../pages/admin/unisearch_products";
 import { 在庫の店舗, 店舗の在庫を入れる } from "../pages/admin/f02_02_setup";
 import { FrontProductList } from "../pages/front/f03_01_product_list";
 import { 店舗の画像と値をケースの間だけ設定する } from "../pages/admin/store_setting_restore";
@@ -267,6 +267,12 @@ export const 検索の名前 = () => ({
 type 検索の試験データ = { セットA: { ID: string; 名: string }; セットB: { ID: string; 名: string }; 対象: 作った索引の商品; 対象外: 作った索引の商品; 別セット: 作った索引の商品 };
 let 検索の結果: 検索の試験データ | null = null;
 /** 検索の試験データ（S-F02-03-SEARCH・S-F02-03-UNISEARCH のシードが作ったもの） */
+/** カードセット選択メニューに出る発売日（昨日の日本時間の0時。メニューは発売日の1時間前を過ぎたカードセットだけを出す） */
+function 発売済みの日付(): Date {
+  const jst = new Date(Date.now() + 9 * 3_600_000);
+  return 日前(new Date(Date.UTC(jst.getUTCFullYear(), jst.getUTCMonth(), jst.getUTCDate())), 1);
+}
+
 export function 検索の試験データを読む(): 検索の試験データ {
   if (!検索の結果) throw new Error("S-F02-03-SEARCH をまだ作っていない");
   return 検索の結果;
@@ -279,8 +285,9 @@ const 検索の束 = new 索引の束<検索の試験データ>("F02-03（006 �
   await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await 在庫の店.登録者を用意する(page); });
   const made = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    // 発売日は、カードセットに入れられるいちばん先の日付（試験セットA）とその前日（試験セットB）。検索条件のカードセットの選択肢の先頭に出す
-    const 先 = await カードセットのいちばん先の日付(page);
+    // 発売日は、昨日（試験セットA）とその前日（試験セットB）。検索条件のカードセットの選択肢は、支店表示で発売日（の1時間前）を過ぎたカードセットだけを
+    // 発売日の新しい順に出す（ee MtbCardsetRepository::getBranchDisplayCardsets）。先の日付（2099年など）にすると選択肢に出ない（2026-12-02 直す）
+    const 先 = 発売済みの日付();
     const A = await 発売日つきのカードセットを登録する(page, { 名称: 名.セットA, 略称: `SA${RUN_MARK}`.slice(0, 12), 発売日: 先 }, issue);
     const B = await 発売日つきのカードセットを登録する(page, { 名称: 名.セットB, 略称: `SB${RUN_MARK}`.slice(0, 12), 発売日: 日前(先, 1) }, issue);
     const def = (記号: string, 商品名: string, セットID: string) => ({
@@ -370,8 +377,8 @@ const 連携の束 = new 索引の束<連携の試験データ>("F02-03（050 �
   await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); await 在庫の店.登録者を用意する(page); });
   const made = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    // 発売日は、カードセットに入れられるいちばん先の日付（カードセット選択メニューの先頭に出す。006 と同じ）
-    const 先 = await カードセットのいちばん先の日付(page);
+    // 発売日は昨日（カードセット選択メニューは発売済みのカードセットだけを出す。006 と同じ）
+    const 先 = 発売済みの日付();
     const セット = await 発売日つきのカードセットを登録する(page, { 名称: v.カードセット名, 略称: `SL${RUN_MARK}`.slice(0, 12), 発売日: 先 }, issue);
     const n = 印つきのカードセットの表示用HTMLを書く(セット, v.表示用HTML, `S-F02-03-L-CARDSET-050: カードセット「${v.カードセット名}」の表示用HTML（画面に入力欄が無い）`);
     if (n !== 1) throw new Error(`カードセット「${v.カードセット名}」の表示用HTMLを書いた行が ${n} 行（1行のはず）`);
