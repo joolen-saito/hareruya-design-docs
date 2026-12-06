@@ -72,3 +72,31 @@ export async function mailSource(id: number): Promise<string> {
   if (!res.ok) throw new Error(`メールの受け口 ${MAIL_URL}/messages/${id}.source の応答が ${res.status}`);
   return res.text();
 }
+
+/**
+ * メールの宛先の内訳を読む（読むだけ）。recipients は実際に送られる先（宛先・CC・BCC の全部）、to・cc は本文のヘッダー（To・Cc）の宛先。
+ * BCC は recipients から to・cc を除いたもの（ヘッダーに出ない）。退会完了メールなど、BCC の宛先を確かめるのに使う。
+ */
+export async function mailEnvelope(id: number): Promise<{ recipients: string[]; to: string[]; cc: string[]; bcc: string[] }> {
+  const j = await getJson<{ recipients?: string[] }>(`/messages/${id}.json`);
+  const res = await fetch(`${MAIL_URL}/messages/${id}.source`);
+  if (!res.ok) throw new Error(`メール ${id} の原文を読めない（応答 ${res.status}）`);
+  const head = (await res.text()).split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
+  const emails = (name: string): string[] => {
+    const m = new RegExp(`^${name}:(.*)$`, "im").exec(head);
+    return m ? (m[1].match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+/g) ?? []).map((x) => x.toLowerCase()) : [];
+  };
+  const norm = (a: string[]) => a.map((r) => r.replace(/[<>]/g, "").trim().toLowerCase());
+  const recipients = norm(j.recipients ?? []);
+  const to = emails("To"), cc = emails("Cc");
+  return { recipients, to, cc, bcc: recipients.filter((r) => !to.includes(r) && !cc.includes(r)) };
+}
+
+/** メールの原文のヘッダーから、指定のヘッダー（例: Reply-To）に書かれたメールアドレスを読む（読むだけ。小文字にそろえる） */
+export async function mailHeaderAddresses(id: number, header: string): Promise<string[]> {
+  const res = await fetch(`${MAIL_URL}/messages/${id}.source`);
+  if (!res.ok) throw new Error(`メール ${id} の原文を読めない（応答 ${res.status}）`);
+  const head = (await res.text()).split(/\r?\n\r?\n/)[0].replace(/\r?\n[ \t]+/g, " ");
+  const m = new RegExp(`^${header.replace(/[-]/g, "\\-")}:(.*)$`, "im").exec(head);
+  return m ? (m[1].match(/[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+/g) ?? []).map((x) => x.toLowerCase()) : [];
+}
