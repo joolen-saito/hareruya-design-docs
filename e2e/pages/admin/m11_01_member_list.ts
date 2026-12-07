@@ -7,6 +7,12 @@ import { Locator, Page, Response, expect } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 
 const T = 60_000;
+/**
+ * 一覧を開く待ち。一覧は全メンバーを1ページに出す作りで、開発環境では E2E のメンバーが増えて開くのに5分を超える
+ * （2026-12-07 に1回測って 323秒・6,993行）。E2E のメンバーはほかの行から参照されていてアプリの削除では消せないので、
+ * 待ちを8分に延ばして1本だけの回で流す（依頼者決定 2026-12-07「1〜4はおすすめで進めて」・判断待ち28番）。
+ */
+const 一覧の待ち = 480_000;
 export type 操作 = "上へ" | "下へ" | "削除";
 const 送り先: Record<操作, string> = { 上へ: "up", 下へ: "down", 削除: "delete" };
 const アイコン: Record<操作, string> = { 上へ: "a.action-up", 下へ: "a.action-down", 削除: "a.action-delete" };
@@ -19,9 +25,9 @@ export class MemberListPage {
 
   get パス(): string { return new URL(this.page.url()).pathname; }
   async 開く(): Promise<void> {
-    await this.page.goto(adminUrl("/setting/system/member"), { timeout: 120_000 });
-    await this.page.waitForLoadState("load");
-    await expect(this.page.locator("table tbody tr[id^='ex-member-']").first(), "メンバー管理一覧の行").toBeVisible();
+    await this.page.goto(adminUrl("/setting/system/member"), { timeout: 一覧の待ち });
+    await this.page.waitForLoadState("load", { timeout: 一覧の待ち });
+    await expect(this.page.locator("table tbody tr[id^='ex-member-']").first(), "メンバー管理一覧の行").toBeVisible({ timeout: T });
   }
   一覧画面か(): boolean { return /\/setting\/system\/member\/?$/.test(this.パス); }
 
@@ -82,7 +88,8 @@ export class MemberListPage {
   /** 確認の画面で実行し、移った先の応答を返す */
   async 実行する(ID: string, 何: 操作 | "編集"): Promise<Response | null> {
     const [res] = await Promise.all([
-      this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      // 上へ・下へ・削除のあとは一覧へ戻るので、一覧を開く待ちと同じだけ待つ
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 一覧の待ち }),
       this.実行のリンク(ID, 何).click(),
     ]);
     return res;
