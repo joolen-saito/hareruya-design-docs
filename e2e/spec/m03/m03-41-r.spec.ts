@@ -12,7 +12,7 @@ import { BASE_URL } from "../../config/env";
 import { expect, caseTest } from "../../lib/case";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
 import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
-import { カテゴリの祖先 } from "../../db/m03_41_r";
+import { カテゴリの祖先, カテゴリの名前 } from "../../db/m03_41_r";
 import { CategoryPage } from "../../pages/admin/category";
 import { キャッシュを削除する } from "../../pages/admin/f03_04_category";
 import { CategoryCsvUploadPage, describeUpload, UploadResult } from "../../pages/admin/m03_41_category_csv";
@@ -56,6 +56,35 @@ async function カテゴリページの左メニュー(list: FrontProductList, �
   }
   const links = await list.左メニューのカテゴリ(false);
   note(`フロントの親カテゴリID ${親ID} のカテゴリページ（応答 ${s}）・左メニューで開いた階層 ${JSON.stringify(開いた)}・左メニューのカテゴリ ${links.length} 件: ${JSON.stringify(links.filter((l) => /M0341|コモン|専用/.test(l.name)))}`);
+  return links;
+}
+
+function 正規表現の文字(v: string): string { return v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+/**
+ * 親カテゴリの子の一覧（左メニューで、その親の開閉のボタンが開く欄）の中のカテゴリのリンク。
+ * 最上位の下の階層は、開閉のボタンにカテゴリIDが付かず、ボタンの文（カテゴリ名）と、ボタンが開く欄（aria-controls）で結ばれる。
+ * 左メニュー全体には別の親の子も並ぶので、「親カテゴリのカテゴリページに表示される」はこの欄の中で読む。
+ */
+async function 親の欄の中のリンク(list: FrontProductList, 親ID: string): Promise<リンク[]> {
+  const 名 = カテゴリの名前(親ID);
+  const 文 = new RegExp(`^\\s*${正規表現の文字(名)}\\s*$`);
+  const toggle = list.page.locator(".p-hareruya-category-sidebar [data-category-toggle]")
+    .filter({ has: list.page.locator(".p-hareruya-category-accordion__text, .p-hareruya-category-button__text").filter({ hasText: 文 }) })
+    .filter({ visible: true }).first();
+  if ((await toggle.count()) === 0) { note(`左メニューに親カテゴリ「${名}」（ID ${親ID}）の開閉のボタンが無い（子が1件も表示されていない）`); return []; }
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    await toggle.scrollIntoViewIfNeeded();
+    await toggle.click();
+    await expect(toggle, `親カテゴリ「${名}」の開閉のボタンが開いた`).toHaveAttribute("aria-expanded", "true");
+    await list.page.waitForTimeout(1_000);
+  }
+  const 欄 = await toggle.getAttribute("aria-controls");
+  if (!欄) { note(`親カテゴリ「${名}」の開閉のボタンに、開く欄（aria-controls）が無い`); return []; }
+  const links = await list.page.locator(`.p-hareruya-category-sidebar [id="${欄}"] a[href*="/products/search/cate/"]`).evaluateAll((as) => as.map((a) => {
+    const u = new URL((a as HTMLAnchorElement).href);
+    return { id: /\/products\/search\/cate\/(\d+)/.exec(u.pathname)?.[1] ?? "", name: (a.textContent ?? "").replace(/\s+/g, " ").trim(), href: a.getAttribute("href") ?? "", query: u.search };
+  }));
+  note(`左メニューの親カテゴリ「${名}」（ID ${親ID}）の開閉のボタンが開く欄の中のカテゴリ ${links.length} 件: ${JSON.stringify(links)}`);
   return links;
 }
 
@@ -118,7 +147,11 @@ caseTest("IT-M03-41-055", async ({ page, notes, step, expected }) => {
     cの下 = (await cp.rowValues()).map((r) => r.nameJp);
     note(`管理画面のカテゴリ一覧で親カテゴリID ${c} の下: ${JSON.stringify(cの下)}`);
   });
-  await step(4, async () => { links = await カテゴリページの左メニュー(new FrontProductList(page), b); });
+  await step(4, async () => {
+    const list = new FrontProductList(page);
+    await カテゴリページの左メニュー(list, b);
+    links = await 親の欄の中のリンク(list, b);
+  });
   const 名前 = () => links.map((l) => l.name);
   await expected(async () => {
     expect.soft(cの下, `「${アンコモン}」が親カテゴリID ${c} の下に登録されている`).toContain(アンコモン);

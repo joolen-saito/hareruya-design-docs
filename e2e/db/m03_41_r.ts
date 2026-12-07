@@ -22,3 +22,9 @@ export function カテゴリの祖先(カテゴリID: string): string[] {
   }
   return out;
 }
+
+/** カテゴリの名前（日）（読むだけ） */
+export function カテゴリの名前(カテゴリID: string): string {
+  const rows: Record<string, unknown>[] = query(`select category_name as n from dtb_category where id = $1::int`, [カテゴリID]);
+  return rows[0]?.n ? String(rows[0].n) : "";
+}
