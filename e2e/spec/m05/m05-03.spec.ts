@@ -445,15 +445,18 @@ caseTest("IT-M05-03-031", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await 検索する(page, notes.get("〔注文番号-M0503-031〕")); });
   await step(2, async () => { r = await csv.ダウンロードする(定義名("M0503文字コード定義")); });
   await step(3, async () => { expect(r?.行.length, "CSVを受け取れた（行数）").toBeGreaterThan(0); });
+  supplement("読み替え（判断待ち14番・2026-12-07 依頼者「3-aはおすすめ」）: CSV出力の文字コードと変換できない文字の代替文字は開発環境の今の値のまま読む。" +
+    "開発環境の出力の文字コードは UTF-8（ec-cube-enterprise app/config/eccube/packages/eccube.yaml:173 eccube_csv_export_encoding: UTF-8）で、" +
+    "UTF-8 では「𠮷」も表せるため代替文字に置き換わらない。そのため期待値は、CSVが UTF-8 として読め、会社名が取得元と同じ「晴𠮷屋」で出ることとした（SJIS-win での代替文字「?」の置き換えは開発環境では確かめられない）");
   await expected(async () => {
     const bytes = r?.生のバイト ?? Buffer.alloc(0);
-    let utf8 = true;
-    try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { utf8 = false; }
-    const sjis = new TextDecoder("shift_jis").decode(bytes);
-    note(`CSVのバイト数 ${bytes.length}・UTF-8として読めるか ${utf8}・Shift_JIS として読んだ内容: ${sjis.slice(0, 80).replace(/\r?\n/g, "⏎")}`);
-    expect.soft(/晴.屋/.test(sjis), "CSVがSJIS-win（Shift_JIS）として読める（会社名の前後の文字が読める）").toBe(true);
-    const 会社名 = sjis.split(/\r?\n/).slice(1).filter((l) => l !== "").map((l) => l.replace(/^"|"$/g, ""));
-    expect.soft(会社名, "会社名列が代替文字「?」を用いた「晴?屋」").toEqual(["晴?屋"]);
+    let utf8 = "";
+    let utf8で読める = true;
+    try { utf8 = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { utf8で読める = false; }
+    note(`CSVのバイト数 ${bytes.length}・UTF-8として読めるか ${utf8で読める}・UTF-8 として読んだ内容: ${utf8.replace(/^\uFEFF/, "").slice(0, 80).replace(/\r?\n/g, "⏎")}`);
+    expect.soft(utf8で読める, "CSVが開発環境の出力の文字コード（UTF-8）として読める").toBe(true);
+    const 会社名 = utf8.replace(/^\uFEFF/, "").split(/\r?\n/).slice(1).filter((l) => l !== "").map((l) => l.replace(/^"|"$/g, ""));
+    expect.soft(会社名, "会社名列が取得元と同じ「晴𠮷屋」（UTF-8 では変換できない文字が無く、代替文字に置き換わらない）").toEqual(["晴𠮷屋"]);
   });
 });
 
