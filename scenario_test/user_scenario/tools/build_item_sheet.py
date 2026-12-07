@@ -122,10 +122,19 @@ def screens_in(text):
     return out
 
 
+MAIL_CHECK = re.compile(r"メール(?!アドレス|設定|テンプレート|配信設定)[^。\n「」]{0,25}?"
+                        r"(届く|届かない|届いて|届き|届いた|が来|来ない|を開|本文|のURL|のリンク|を受信|を見る|送られない|を送らない)"
+                        r"|メール」が届く|件名「|受信箱|メールボックス|(?<!ログの)受け口|メール → ")
+
+
 def methods(rows):
     text = "\n".join(r[1] for r in rows if not r[0].startswith(("前提", "終わったあと")))
     after = "\n".join(f"{r[1]}\n{r[2]}" for r in rows if r[0].startswith("終わったあと"))   # 終わったあとの確かめにも、処理を手で起動する操作がある
-    add = [x for x, hit in (("メール確認", any("（メール" in r[0] for r in rows)),
+    # メールの確かめ：「（メール」の行のほか、操作・期待値でメールが届く（届かない）・受け口や受信箱を開く・件名を確かめるもの（2026-12-07 依頼者「直して」）
+    # 終わったあとは項目表と同じ「確かめるもの → 結果」の形でつなぐ（「本人宛のメール → 増えない」）
+    mail = "\n".join(f"{r[1]} → {r[2]}" if r[0].startswith("終わったあと") else f"{r[1]}\n{r[2]}"
+                     for r in rows if not r[0].startswith("前提"))
+    add = [x for x, hit in (("メール確認", any("（メール" in r[0] for r in rows) or bool(MAIL_CHECK.search(mail))),
                             ("スマレジ", bool(re.search(r"スマレジ(の|で)(レジ|管理画面|試験環境)|スマレジのアプリ|レジで", text))),
                             ("買取端末", "買取端末" in text or "MTGバイヤー" in text),
                             # バッチ・別の処理を手で起動する、サーバのファイルやログを見る（2026-12-07 依頼者「おすすめで」）
