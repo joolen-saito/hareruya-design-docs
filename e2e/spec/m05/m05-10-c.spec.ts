@@ -9,18 +9,19 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
 import { SlipEnOrderListPage, 英語の納品書のページ, 英語の納品書を読む } from "../../pages/admin/m05_10_delivery_slips_en";
-import { M0510_ADMIN, 会員の検索語 } from "../../seeds/m05-10";
+import { M0510_ADMIN, 会員の検索語, 作ったものの } from "../../seeds/m05-10";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
 
 caseTest("IT-M05-10-008", async (ctx: CaseCtx) => {
-  const { page, step, expected, notes } = ctx;
+  const { page, step, expected } = ctx;
   await loginAdmin(page, M0510_ADMIN);
   const l = new SlipEnOrderListPage(page);
   let popup!: Page; let pages: 英語の納品書のページ[] = [];
   const 検索語 = 会員の検索語("008");
-  const 注文番号 = notes.get("〔注文番号-M0510-008〕");
+  // シード表の文に注文番号の呼び名が無いので、シードが作った受注の注文番号を読む
+  const 注文番号 = 作ったものの("S-M05-10-ITEM-RELATIONS-008").注文番号[0];
   await step(1, async () => {
     await l.会員の受注を出す(検索語);
     supplement(`事前準備の受注日での検索は、ケースの試験会員のメールアドレスに共通する先頭（${検索語}）で、全ての対応状況を選んで検索して読み替えた。正本の注文番号 EN-ITEM-001-008 は、画面が振った注文番号 ${注文番号} で読み替えた`);
