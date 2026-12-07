@@ -52,7 +52,7 @@ export type 履歴 = {
 export function 在庫変動履歴(在庫番号: string): 履歴[] {
   return query(
     `select h.id, d.child_name, h.stock_change_reason, h.stock_change_quantity, h.old_stock, h.stock,
-            h.total_cost_price_before, h.total_cost_price_after, h.buy_price, h.sell_price, st.name as source_name, h.history_source_id
+            h.total_cost_price_before, h.total_cost_price_after, h.buy_price, h.sell_price, st.source_name as source_name, h.history_source_id
        from dtb_stock_history h
        left join mtb_stock_change_type_detail d on d.id = h.stock_change_type_detail_id
        left join mtb_stock_history_source_type st on st.id = h.history_source_type
