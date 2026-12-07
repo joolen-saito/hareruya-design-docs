@@ -4,7 +4,7 @@
  * 書き足すのは、画面で作った E2E の行（試験用会員の受注・その受注だけの出荷指示リスト）の、画面で作れない状態（出荷指示リストの作成日・受注の対応状況「対応中」）だけ。
  */
 import { query } from "../lib/db";
-import { Owner, updateOwnRows } from "../lib/db_write";
+import { Owner, deleteOwnRows, updateOwnRows } from "../lib/db_write";
 
 /** 受注一覧しきい値の金額1・金額2（共有の設定。書き換えない） */
 export function 受注一覧しきい値(): { 金額1: string; 金額2: string } {
@@ -114,4 +114,22 @@ export function 受注を対応中にする(what: string, 受注IDs: string[], �
   const r = query(`select id from mtb_order_status where name = '対応中'`);
   if (r.length !== 1) throw new Error(`${what}: 対応状況「対応中」がマスタに無い`);
   updateOwnRows(what, { table: "dtb_order", key: "id", ids: 受注IDs, set: { order_status_id: Number(r[0].id) }, owner: 受注の持ち主(受注IDs, メール) });
+}
+
+/**
+ * 商品のカテゴリの紐付けを全部外す（078 の「カテゴリを持たない明細」。依頼者決定 2026-12-07・判断待ち15番）。
+ * 商品登録編集はカテゴリを1つ以上選ばないと保存できない（「要素は1個以上でなければなりません」）ので、画面では作れない。
+ * 外すのは、商品コードで持ち主を確かめた E2E の商品の紐付けだけ。外した件数を返す。
+ */
+export function 商品のカテゴリを外す(what: string, 商品ID: string, 商品コード: string): number {
+  const n = Number(query(`select count(*) as n from dtb_product_category where product_id = $1`, [商品ID])[0].n);
+  if (n > 0) {
+    deleteOwnRows(what, {
+      table: "dtb_product_category", key: "product_id", ids: Array(n).fill(商品ID),
+      owner: { sql: `select distinct pc.product_id from dtb_product_class pc where pc.product_code = $1`, params: [商品コード] },
+    });
+  }
+  const 残り = Number(query(`select count(*) as n from dtb_product_category where product_id = $1`, [商品ID])[0].n);
+  if (残り !== 0) throw new Error(`${what}: 商品 ${商品ID} のカテゴリの紐付けが ${残り} 件残っている`);
+  return n;
 }

@@ -46,7 +46,7 @@ import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { ensureBuyer, M05_BUYER, 会員が商品を注文する } from "../pages/front/m05_front_order";
 import { 並びの商品を作る, カードの定め, 規格の定め } from "./m05-09";
 import { 商品規格ID as 商品規格IDの } from "../db/m04_33";
-import { グッズのカテゴリ, 商品のカード詳細ID } from "../db/m05_21";
+import { グッズのカテゴリ, 商品のカード詳細ID, 商品のカテゴリを外す } from "../db/m05_21";
 import { カード詳細のレアリティを外す, 明細IDの, 明細の商品規格を外す } from "../db/m05_09";
 import { 明細の商品を外す } from "../db/m05_22";
 import { 商品のカテゴリを付け替える } from "../pages/admin/a17_05_setup";
@@ -460,11 +460,9 @@ async function 作る(browser: Browser, seedId: string, notes: Notes, d: 定め)
     });
     if (d.カテゴリなしの明細) {
       const x = 商品の明細.find((y) => y.コード === d.カテゴリなしの明細)!;
-      await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-        page.setDefaultTimeout(60_000);
-        await 商品のカテゴリを付け替える(page, 商品ID.get(x.コード)!, [], `${seedId}: ${x.名前} のカテゴリを外す`, issue);
-      });
-      issue(`${x.名前} の商品カテゴリを、出荷指示リストの生成のあとで、商品登録編集で全部外した（チェックを外して「商品を登録」）`);
+      // 商品登録編集はカテゴリを1つ以上選ばないと保存できない（12/07 の回で「要素は1個以上でなければなりません」）。E2E の商品の紐付けだけ DB で外す
+      const n = 商品のカテゴリを外す(`${seedId}: ${x.名前} のカテゴリを外す（画面で外せない）`, 商品ID.get(x.コード)!, rc(x.コード));
+      issue(`${x.名前} の商品カテゴリの紐付け（${n}件）を、出荷指示リストの生成のあとで DB で外した（E2E の商品だけ。商品登録編集はカテゴリを1つ以上選ばないと保存できない）`);
     }
     issue("シード表の「商品サブなし」「規格サブなし」の2明細は作らなかった。「商品サブ情報」「商品規格サブ情報」はベース実装の別の表で、新しいアプリに当たる表が無く、欠けた状態を作れない（依頼者決定 2026-12-07・判断待ち15番。正本の問題）");
   }
