@@ -35,7 +35,8 @@ export class ShippingResultImportPage {
    */
   async アップロードする(file: { 名前: string; 中身: Buffer }): Promise<アップロード結果> {
     await this.page.locator("#admin_csv_import_import_file").setInputFiles({ name: file.名前, mimeType: file.名前.endsWith(".tsv") ? "text/tsv" : "text/csv", buffer: file.中身 });
-    await expect(this.page.locator("#admin_csv_import_import_file_name"), "選んだファイル名の表示").toHaveText(file.名前).catch(() => undefined);
+    // 選んだファイル名の表示を短く待つ（出ない画面もある）。確かめ（expect）にすると、出ないときに手順が「失敗」と記録され、合格でもエビデンスの検査で誤りになる（M05-24 020・2026-12-07）
+    await this.page.locator("#admin_csv_import_import_file_name").filter({ hasText: file.名前 }).waitFor({ state: "attached", timeout: 5_000 }).catch(() => undefined);
     const posted = this.page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/order/shipping_result_csv/import"), { timeout: 120_000 });
     await this.page.locator("#upload-button").click();
     const res = await posted;
