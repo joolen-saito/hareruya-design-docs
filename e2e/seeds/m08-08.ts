@@ -1,7 +1,7 @@
 /**
  * M08-08 手動メール通知（会員）の画面シード。正本: cases/M08-08_seed_data.tsv
  * 1. 会員: ケースごとに、フロントの新規会員登録で本会員を作る（seeds/f06-member.ts の 本会員を作る。メールの前半に実行の印）。氏名はシード表のとおり。
- *    会員登録ではメールの送信履歴は残らない（開発環境の DB の参照で確かめた）ので、送信履歴は0件のまま。
+ *    会員登録の「仮会員登録が完了しました」「会員登録が完了しました」は、11/11 の時点では送信履歴に残らなかったが、12/07 の回では残った。残っていれば E2E の会員の履歴だけ DB で消して0件にする（送信履歴を0件にする）。
  * 2. 控える番号: 会員ID（会員一覧で控える）。
  *
  * シードでの解釈（正本の外の補い。記録 review/M08-08_progress_2026-11-11_dev.md にも書く）:
@@ -14,7 +14,7 @@
  * - 受信箱（S-M08-08-MAILBOX）: 開発環境のメールの受け口を使い、全削除はしない。操作の前に受け口のメールの番号を控え、そのあとに届いたものだけを数える。
  */
 import { MAIL_URL } from "../config/env";
-import { 会員IDがある, 会員の送信履歴, 自動送信のテンプレート, テンプレート, 本店の基本情報 } from "../db/m05_06";
+import { 会員IDがある, 会員の送信履歴, 会員の送信履歴を消す, 自動送信のテンプレート, テンプレート, 本店の基本情報 } from "../db/m05_06";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
 import { rc, rcFixed } from "../lib/run_marker";
@@ -87,6 +87,22 @@ export function 作った会員の(seedId: string): 作った会員 {
   return v;
 }
 
+/**
+ * 作った会員の送信履歴を0件にする（シード表の前提「送信履歴0件」）。
+ * 会員登録の「仮会員登録が完了しました」「会員登録が完了しました」の2通が送信履歴に残るようになった（2026-12-07 の回で2件。11/11 の時点では残らなかった）。
+ * 残っているのが会員登録のメール（受注・作成者の無い履歴）だけなら、E2E の会員の履歴だけ DB で消す（M05-06 と同じ。db/m05_06 の 会員の送信履歴を消す）。
+ * ほかの履歴があれば消さずに止める。
+ */
+export function 送信履歴を0件にする(seedId: string, 会員ID: string, メール: string): void {
+  const 履歴 = 会員の送信履歴(会員ID);
+  if (履歴.length === 0) return;
+  const 登録のほか = 履歴.filter((h) => h.受注ID !== "" || h.作成者ID !== "" || !/会員登録が完了しました/.test(h.件名));
+  if (登録のほか.length) throw new Error(`${seedId}: 作った会員 ${会員ID} に会員登録のメール以外の送信履歴がある（${登録のほか.map((h) => h.件名).join("・")}）`);
+  const n = 会員の送信履歴を消す(`${seedId}: 会員登録のメールの送信履歴を消す`, 会員ID, メール);
+  if (会員の送信履歴(会員ID).length !== 0) throw new Error(`${seedId}: 作った会員 ${会員ID} の送信履歴が消えていない`);
+  reportSeedIssue(seedId, `会員登録で残った送信履歴 ${n} 件（${履歴.map((h) => h.件名).join("・")}）を DB で消して0件にした（E2E の会員の行だけ。シード表の前提「送信履歴0件」のため）`);
+}
+
 for (const [k, d] of Object.entries(定めの表)) {
   const seedId = `S-M08-08-${k}`;
   const 番号 = k === "RH-DATA-025" ? "001" : /-(\d{3})$/.exec(k)![1];
@@ -94,8 +110,7 @@ for (const [k, d] of Object.entries(定めの表)) {
   defineSeed(seedId, { needs }, async ({ browser, notes }) => {
     if (k === "DATA-003" && 会員IDがある("999999")) throw new Error(`${seedId}: 会員ID 999999 の会員が開発環境にある（正本は未登録）。ほかの方の会員なので消さない`);
     const 会員ID = await 本会員を作る(browser, { 姓: d.姓, 名: d.名, セイ: d.セイ, メイ: d.メイ, 前半: d.前半, パスワード: PW });
-    const 履歴 = 会員の送信履歴(会員ID).length;
-    if (履歴 !== 0) throw new Error(`${seedId}: 作った会員 ${会員ID} の送信履歴が ${履歴} 件（0件のはず）`);
+    送信履歴を0件にする(seedId, 会員ID, markedMail(d.前半));
     if (d.テンプレ.length || d.自動送信) テンプレの注記(seedId, d.テンプレ, d.自動送信);
     作った.set(seedId, { 会員ID, メール: markedMail(d.前半), 氏名: `${d.姓} ${d.名}` });
     const s = getSeed(seedId);

@@ -7,14 +7,12 @@ import { Notes } from "../lib/notes";
 import { getSeed } from "../lib/catalog";
 import { defineSeed } from "../lib/seeds";
 import { markedMail, 本会員を作る } from "./f06-member";
-import { 会員の送信履歴 } from "../db/m05_06";
-import { PW, 作った, テンプレの注記 } from "./m08-08";
+import { PW, 作った, テンプレの注記, 送信履歴を0件にする } from "./m08-08";
 
 defineSeed("S-M08-08-DATA-005", { needs: ["S-M08-08-ADM"] }, async ({ browser, notes, seed }) => {
   const 前半 = "manual808-005";
   const 会員ID = await 本会員を作る(browser, { 姓: "山田", 名: "太郎", セイ: "ヤマダ", メイ: "タロウ", 前半, パスワード: PW });
-  const 履歴 = 会員の送信履歴(会員ID).length;
-  if (履歴 !== 0) throw new Error(`${seed.シードID}: 作った会員 ${会員ID} の送信履歴が ${履歴} 件（0件のはず）`);
+  送信履歴を0件にする(seed.シードID, 会員ID, markedMail(前半));
   テンプレの注記(seed.シードID, [], true);
   作った.set(seed.シードID, { 会員ID, メール: markedMail(前半), 氏名: "山田 太郎" });
   const s = getSeed(seed.シードID);
