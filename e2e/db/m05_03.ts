@@ -105,13 +105,12 @@ export function 受注と定義の記録(受注ID: string, 定義ID: string): st
   ].join("\n");
 }
 
-/** 受注・受注明細・配送先・定義の更新日時（読むだけ） */
+/** 受注・配送先・定義の更新日時（読むだけ。受注明細には更新日時の列が無い） */
 export function 更新日時の一覧(受注ID: string, 定義ID: string): Record<string, string[]> {
   const col = (sql: string, p: string) => query(sql, [p]).map((r) => String(r.v));
   const 形 = `to_char(update_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS')`;
   return {
     受注: col(`select ${形} as v from dtb_order where id = $1::int`, 受注ID),
-    受注明細: col(`select ${形} as v from dtb_order_item where order_id = $1::int order by id`, 受注ID),
     配送先: col(`select ${形} as v from dtb_shipping where order_id = $1::int order by id`, 受注ID),
     定義: col(`select ${形} as v from dtb_csv_extension where id = $1::int`, 定義ID),
   };
@@ -138,13 +137,13 @@ export function 定義の更新日時を設定する(定義ID: string, 定義名
   });
 }
 
-/** 受注・受注明細・配送先の更新日時を設定する（日本時間。印つきの受注だけ） */
+/** 受注・配送先の更新日時を設定する（日本時間。印つきの受注だけ）。新アプリの受注明細には更新日時の列が無いので設定しない */
 export function 受注の更新日時を設定する(受注ID: string, 日時: string): void {
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(日時)) throw new Error(`日時の形が違う: ${日時}`);
   const t = `${日時}+09:00`;
-  for (const [表, 列, 最大] of [["dtb_order", "id", 1], ["dtb_order_item", "order_id", 30], ["dtb_shipping", "order_id", 5]] as const) {
+  for (const [表, 列, 最大] of [["dtb_order", "id", 1], ["dtb_shipping", "order_id", 5]] as const) {
     writeTestData({
-      理由: `${表 === "dtb_order" ? "受注" : 表 === "dtb_order_item" ? "受注明細" : "配送先"}の更新日時を設定する`,
+      理由: `${表 === "dtb_order" ? "受注" : "配送先"}の更新日時を設定する`,
       sql: `update ${表} set update_date = $2::timestamptz where ${列} = $1::int`,
       params: [受注ID, t], ...受注の確かめ(受注ID), 最大行数: 最大,
     });
