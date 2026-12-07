@@ -9,3 +9,16 @@ import { query } from "../lib/db";
 export function 画像の保存名を持つカテゴリ(保存名: string): string[] {
   return query(`select id::text as "カテゴリID" from dtb_category where banner_image = $1 or icon_image = $1 order by id`, [保存名]).map((r) => String(r["カテゴリID"]));
 }
+
+/** カテゴリの祖先の番号（最上位から順に、そのカテゴリ自身まで。読むだけ） */
+export function カテゴリの祖先(カテゴリID: string): string[] {
+  const out: string[] = [];
+  let id: string | null = カテゴリID;
+  for (let i = 0; id && i < 10; i++) {
+    out.unshift(id);
+    const rows: Record<string, unknown>[] = query(`select parent_category_id::text as p from dtb_category where id = $1::int`, [id]);
+    const r = rows[0];
+    id = r?.p ? String(r.p) : null;
+  }
+  return out;
+}

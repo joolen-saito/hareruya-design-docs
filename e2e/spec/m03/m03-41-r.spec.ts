@@ -11,6 +11,8 @@ import { Browser, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest } from "../../lib/case";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
+import { カテゴリの祖先 } from "../../db/m03_41_r";
 import { CategoryPage } from "../../pages/admin/category";
 import { キャッシュを削除する } from "../../pages/admin/f03_04_category";
 import { CategoryCsvUploadPage, describeUpload, UploadResult } from "../../pages/admin/m03_41_category_csv";
@@ -22,7 +24,7 @@ import { 上げた画像, 名41 } from "../../seeds/m03-41-r";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
-const 読み替え = "カテゴリ名(日/英)には実行の印が付く（開発環境に手動テストの準備で同じ名前のカテゴリがあるため）。キャッシュ削除は判断待ち10番の依頼者決定（2026-12-07「3-aはおすすめ」）により1本だけで流す回で押した。「フロントのカテゴリページ」は、フロントの商品一覧（カテゴリ指定）の左メニューのカテゴリのリンクで確かめた";
+const 読み替え = "カテゴリ名(日/英)には実行の印が付く（開発環境に手動テストの準備で同じ名前のカテゴリがあるため）。キャッシュ削除は判断待ち10番の依頼者決定（2026-12-07「3-aはおすすめ」）により1本だけで流す回で押した。「フロントのカテゴリページ」は、フロントの商品一覧（カテゴリ指定）の左メニューのカテゴリのリンクで確かめた（左メニューは閉じた階層の中の子を開くまで作らないので、最上位から親カテゴリまでの開閉のボタンを押して開いてから読んだ）";
 
 async function アップロード(csv: CategoryCsvUploadPage, name: string): Promise<UploadResult> {
   const file = caseCsvFile(name);
@@ -33,10 +35,27 @@ async function アップロード(csv: CategoryCsvUploadPage, name: string): Pro
   return r;
 }
 type リンク = { id: string; name: string; href: string; query: string };
+/**
+ * フロントの親カテゴリIDのカテゴリページの左メニューのカテゴリのリンク。左メニューは閉じた階層の中の子カテゴリを開くまで画面に作らない
+ * （開閉のボタンを押すと作る）ので、最上位から親カテゴリまでの開閉のボタンを順に押して開いてから読む。
+ */
 async function カテゴリページの左メニュー(list: FrontProductList, 親ID: string): Promise<リンク[]> {
   const s = await list.openCategory("/ja", 親ID);
+  await list.左メニューのカテゴリ(false);
+  const 開いた: string[] = [];
+  for (const id of カテゴリの祖先(親ID)) {
+    const toggle = list.page.locator(`.p-hareruya-category-sidebar [data-category-toggle][data-category-id="${id}"]`).filter({ visible: true }).first();
+    if ((await toggle.count()) === 0) continue;
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+      await toggle.scrollIntoViewIfNeeded();
+      await toggle.click();
+      await expect(toggle, `カテゴリID ${id} の開閉のボタンが開いた`).toHaveAttribute("aria-expanded", "true");
+      await list.page.waitForTimeout(1_000);
+      開いた.push(id);
+    }
+  }
   const links = await list.左メニューのカテゴリ(false);
-  note(`フロントの親カテゴリID ${親ID} のカテゴリページ（応答 ${s}）・左メニューのカテゴリ ${links.length} 件: ${JSON.stringify(links.filter((l) => /M0341|コモン|専用/.test(l.name)))}`);
+  note(`フロントの親カテゴリID ${親ID} のカテゴリページ（応答 ${s}）・左メニューで開いた階層 ${JSON.stringify(開いた)}・左メニューのカテゴリ ${links.length} 件: ${JSON.stringify(links.filter((l) => /M0341|コモン|専用/.test(l.name)))}`);
   return links;
 }
 
@@ -108,7 +127,8 @@ caseTest("IT-M03-41-055", async ({ page, notes, step, expected }) => {
 });
 
 // ---- 056 ----
-async function 英語版TOPの子(browser: Browser, 親: string, when: string): Promise<string[]> {
+async function 英語版TOPの子(browser: Browser, 親: string, 手順: number): Promise<string[]> {
+  const when = `手順${手順}`;
   const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "en-US", ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });
   try {
     await hideDebugToolbar(ctx);
@@ -118,7 +138,7 @@ async function 英語版TOPの子(browser: Browser, 親: string, when: string): 
     if (数 !== 1) { note(`${when}: 英語版の本店TOP（応答 ${st}）のカテゴリ一覧に「${親}」が ${数} 件`); return [`（「${親}」がカテゴリ一覧に ${数} 件）`]; }
     await top.展開する(親);
     const 子 = await top.子の名称(親);
-    await test.info().attach(`${when}の英語版の本店TOP`, { body: await top.page.screenshot({ fullPage: false }), contentType: "image/png" });
+    await 別のブラウザの画面を撮る(top.page, scene.stepLabel(手順, "英語版の本店TOP（カテゴリ一覧を展開した画面）"));
     note(`${when}: 「${親}」の子カテゴリの名称 ${JSON.stringify(子)}`);
     return 子;
   } finally { await ctx.close(); }
@@ -128,12 +148,12 @@ caseTest("IT-M03-41-056", async ({ page, browser, step, expected }) => {
   const 親 = 名41("QDEnRoot001"), 旧 = 名41("QDEnOld001"), 新 = 名41("QDEnNew001"), 日 = 名41("QD英語名子001");
   let 前: string[] = [], 後: string[] = [];
   const csv = new CategoryCsvUploadPage(page);
-  await step(1, async () => { 前 = await 英語版TOPの子(browser, 親, "手順1"); });
+  await step(1, async () => { 前 = await 英語版TOPの子(browser, 親, 1); });
   await step(2, async () => { await loginAdmin(page, M0341_ADMIN); });
   await step(3, () => csv.open());
   await step(4, async () => { await アップロード(csv, "english-update-001.csv"); });
   await step(5, async () => { await キャッシュを削除する(page, "IT-M03-41-056 手順5", note); });
-  await step(6, async () => { 後 = await 英語版TOPの子(browser, 親, "手順6"); });
+  await step(6, async () => { 後 = await 英語版TOPの子(browser, 親, 6); });
   await expected(async () => {
     expect.soft(前, `手順1では子カテゴリの名称として英語名「${旧}」が表示される`).toContain(旧);
     expect.soft(後, `手順6では子カテゴリの名称として英語名「${新}」が表示される`).toContain(新);

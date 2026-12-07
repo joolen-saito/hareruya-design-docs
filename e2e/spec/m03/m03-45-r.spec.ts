@@ -99,8 +99,18 @@ async function カテゴリページの名称(page: Page, shop: string, 親ID: s
   await step(1, async () => { const s = await list.open(shop, ""); note(`入口 ${shop}（応答 ${s}）`); });
   await step(2, async () => {
     const s = await list.openCategory(shop, 親ID);
+    // 左メニューは、閉じた階層の中の子カテゴリを開くまで画面に作らない（開閉のボタンを押すと作る）。親カテゴリの開閉のボタンを押して開いてから読む
+    await list.左メニューのカテゴリ(false);
+    const toggle = page.locator(`.p-hareruya-category-sidebar [data-category-toggle][data-category-id="${親ID}"]`).filter({ visible: true }).first();
+    const あった = (await toggle.count()) > 0;
+    if (あった && (await toggle.getAttribute("aria-expanded")) !== "true") {
+      await toggle.scrollIntoViewIfNeeded();
+      await toggle.click();
+      await expect(toggle, "親カテゴリの開閉のボタンが開いた").toHaveAttribute("aria-expanded", "true");
+      await page.waitForTimeout(1_000);
+    }
     names = (await list.左メニューのカテゴリ(false)).map((c) => c.name);
-    note(`親カテゴリ ${親ID} のカテゴリページ（応答 ${s}）・左メニューのカテゴリ ${names.length} 件`);
+    note(`親カテゴリ ${親ID} のカテゴリページ（応答 ${s}）・左メニューの親カテゴリの開閉のボタン: ${あった ? "押して開いた" : "無い"}・左メニューのカテゴリ ${names.length} 件`);
   });
   return names;
 }
@@ -108,7 +118,7 @@ function 表示のケース(番号: string, 支店: boolean, 見えるはず: bo
   return async ({ page, notes, step, expected }) => {
     supplement(読み替え.replace("管理者 m0345qd-admin は M03-45試験管理者で読み替えた。", ""));
     if (支店) supplement(`支店（支店URL m0345cb${番号}）は、店舗を作らない決まりのため試験支店（${試験支店のページ()}）に読み替えた`);
-    supplement("「親カテゴリIDのカテゴリページ」は、フロントの商品一覧（カテゴリ指定）の左メニューのカテゴリのリンクの名称で確かめた");
+    supplement("「親カテゴリIDのカテゴリページ」は、フロントの商品一覧（カテゴリ指定）の左メニューで確かめた。左メニューは閉じた階層の中の子カテゴリを開くまで作らないので、親カテゴリの開閉のボタンを押して開き、その中のカテゴリのリンクの名称を読んだ");
     const 子 = 子の表示の名前(番号).子;
     const 親ID = notes.get(`〔カテゴリID-M0345-${番号}P〕`);
     const names = await カテゴリページの名称(page, 支店 ? 試験支店のページ() : "/ja", 親ID, step);
