@@ -10,7 +10,7 @@
   - テストデータ：前提の「・」の行（用意するデータ・登録済みのもの・先に作るもの）を1件ずつ。同じ文は1件にまとめ、使うケースを並べる
     担当者の行は、共通の担当者（担当者.tsv。D-担当-01 など）に読み替える（担当者の読み替え.tsv。手順書・差分の文は変えない）
   - 基本設計書・業務フロー：手順の根拠の欄を、重ならないように並べたもの
-  - 検証方法：ブラウザのみ／ブラウザ+メール確認（メールの確かめがあるケース）。スマレジ・買取端末を操作するケースは「+スマレジ」「+買取端末」
+  - 検証方法：ブラウザのみ／ブラウザ+メール確認（メールの確かめがあるケース）。スマレジ・買取端末を操作するケースは「+スマレジ」「+買取端末」。バッチを手で起動する・サーバのファイルやログを見るケースは「+サーバ」
 
 止まる条件（終了コード1）
   - build_cases.py が止まる
@@ -18,6 +18,7 @@
   - テストデータの一覧に、どのケースも使わない行がある／ケースが指すIDが一覧に無い
   - 前提に「用意するデータ」があるのに、テストデータの行が1つも無い
   - どの列かに社内の言葉（依頼者の決定・決着・判断待ち・裁定）が残る（根拠の欄の決定の括弧書きは外す）
+  - 画面名の対応.tsv の行が、どのケースにも出ない（全領域を指定したときだけ）
   - 担当者の文が 担当者の読み替え.tsv に無い／読み替えの表に、どのケースにも無い文がある／読み替え先のIDが 担当者.tsv に無い
 
 使い方（scenario_test/user_scenario で）
@@ -37,6 +38,7 @@ import build_cases as bc  # noqa: E402
 
 OUT = bc.DIR / "シナリオテスト項目表.xlsx"
 STAFF = bc.DIR / "担当者.tsv"            # 共通の担当者（2026-12-02 依頼者「１～３良い」：担当者のデータを数件にまとめる）
+SCREEN_MAP = bc.DIR / "画面名の対応.tsv"   # 設計書の画面名 → 新実装の表示（2026-12-07 依頼者「おすすめで」：画面名は直さず対応表を足す）
 STAFF_MAP = bc.DIR / "担当者の読み替え.tsv"  # 前提の担当者の文 → 共通の担当者のID（「・」区切り）か「そのまま」
 TSV = bc.DIR / "項目表"
 HEAD = ["テストID", "業務シナリオ", "テスト名", "条件", "基本設計書・業務フロー", "検証方法", "テストデータ", "事前準備", "手順", "期待結果",
@@ -93,11 +95,42 @@ def title_of(sid):
     return p.stem.split("_", 1)[1] if p and "_" in p.stem else sid
 
 
+def load_screens():
+    """画面名の対応.tsv：設計書の画面名・設計書・新実装の表示・手順での書き方（「・」区切り。空なら設計書の画面名）"""
+    with open(SCREEN_MAP, encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t"))
+    for r in rows:
+        r["terms"] = [t for t in (r["手順での書き方"] or r["設計書の画面名"]).split("・") if t]
+    return rows
+
+
+SCREENS = load_screens()
+SCREEN_USED = Counter()
+
+
+def screens_in(text):
+    """手順・期待結果に、設計書の画面名で書いた画面があるか。根拠の引用（「0203 受注情報編集」「設計書：…」）は数えない"""
+    out = []
+    for r in SCREENS:
+        for t in r["terms"]:
+            # 「買い物かごに入れる」「買い物かごなどの業務データ」のような、画面を指さない言い回しも数えない
+            if any(not re.search(r"0\d{3}|設計書", text[max(0, m.start() - 12):m.start()])
+                   and not re.match(r"に入れ|などの|で買えない", text[m.end():m.end() + 5])
+                   for m in re.finditer(re.escape(t), text)):
+                out.append(r)
+                break
+    return out
+
+
 def methods(rows):
     text = "\n".join(r[1] for r in rows if not r[0].startswith(("前提", "終わったあと")))
+    after = "\n".join(f"{r[1]}\n{r[2]}" for r in rows if r[0].startswith("終わったあと"))   # 終わったあとの確かめにも、処理を手で起動する操作がある
     add = [x for x, hit in (("メール確認", any("（メール" in r[0] for r in rows)),
                             ("スマレジ", bool(re.search(r"スマレジ(の|で)(レジ|管理画面|試験環境)|スマレジのアプリ|レジで", text))),
-                            ("買取端末", "買取端末" in text or "MTGバイヤー" in text)) if hit]
+                            ("買取端末", "買取端末" in text or "MTGバイヤー" in text),
+                            # バッチ・別の処理を手で起動する、サーバのファイルやログを見る（2026-12-07 依頼者「おすすめで」）
+                            ("サーバ", bool(re.search(r"手で起動|バッチ[^。\n]*?起動(?!時間)|サーバの|処理のログ|アプリケーションのログ", text)
+                                           or re.search(r"手で起動", after)))) if hit]
     return "ブラウザ+" + "+".join(add) if add else "ブラウザのみ"
 
 
@@ -190,6 +223,12 @@ def to_item(c, data, errors, staff):
     steps = [r for r in rows[1:] if not PREP.match(r[0]) and not r[0].startswith("終わったあと") and not CHECK_ROW.match(r[0])]
     checks = [r for r in rows[1:] if CHECK_ROW.match(r[0])]
     after = [r for r in rows[1:] if r[0].startswith("終わったあと")]
+    found = screens_in("\n".join(f"{r[1]}\n{r[2]}" for r in prep + steps + checks + after))
+    if found:
+        for r in found:
+            SCREEN_USED[r["設計書の画面名"]] += 1
+        lines.append("設計書の画面名で書いた画面は、新実装では次の名前で出る（「画面名の対応」のシート）："
+                     + "、".join(f"{r['設計書の画面名']} → {r['新実装の表示']}" for r in found))
     circ = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
     pre_out = [f"{circ[i] if i < len(circ) else '・'} {x}" for i, x in enumerate(lines)]
     if ids:
@@ -232,6 +271,10 @@ def build(areas):
         errors += [f"{area}：{e}" for e in err]
         for c in cases:
             items.append(to_item(c, data, errors, staff))
+    if set(areas) >= set(all_areas()):
+        for r in SCREENS:
+            if not SCREEN_USED[r["設計書の画面名"]]:
+                errors.append(f"画面名の対応.tsv：どのケースにも出ない「{r['設計書の画面名']}」")
     for k in staff[1]:
         if k not in staff_used:
             errors.append(f"担当者の読み替え.tsv：どのケースにも無い文「{k[:60]}」")
@@ -293,12 +336,13 @@ def write(items, rows, areas):
         ["テストID", "手順書のIDとテストの名前（UPR-04/T01 など）。お客様に出した「業務フローとシナリオテストの対応表」の「テスト」の列と同じ"],
         ["業務シナリオ", "そのケースが入る業務シナリオのID（対応表の「シナリオ一覧」と同じ）"],
         ["テスト名・条件", "テスト名は手順書の名前。条件は、このケースで選んだ条件の組み合わせ（例外は「例外：…」）"],
-        ["検証方法", "ブラウザのみ／ブラウザ+メール確認（メールを確かめるケース）。スマレジのレジ・管理画面を使うケースは「+スマレジ」、買取端末を使うケースは「+買取端末」"],
+        ["検証方法", "ブラウザのみ／ブラウザ+メール確認（メールを確かめるケース）。スマレジのレジ・管理画面を使うケースは「+スマレジ」、買取端末を使うケースは「+買取端末」、バッチなどの処理を手で起動するケースやサーバのファイル・ログを見るケースは「+サーバ」"],
         ["テストデータ", f"そのケースで用意するデータのID。中身は「テストデータ」のシート（{len(rows)} 件。2つ以上のケースで使うもの {shared} 件）。試験用の値で、設計書の値ではない。担当者は、権限の違う共通の担当者（D-担当-01 など）にまとめ、どのケースでも同じ人を使う"],
         ["事前準備", "①…は流す前に済んでいること。「準備1.」などは、流す前に行う操作と、その確かめ（→ のあと）"],
         ["手順・期待結果", "手順の番号は手順書のまま（手順の文の「手順5で控えた…」の番号と同じ）。期待結果は手順の番号ごと。"
          "「14（メール1）」はその手順で届くメールの確かめ、「終わったあと」は最後の手順のあとに確かめること"],
         ["試験データの名前", "名前・商品コード・メールアドレスは、後ろにテストID（UPR-04-T01 など）を付けて作る（事前準備の①に書いてある）。テストデータのシートの名前は付ける前のもの"],
+        ["画面の名前", "手順・期待結果には、設計書の画面名で書いた画面がある（受注情報検索など）。新実装での名前は「画面名の対応」のシートと、そのケースの事前準備に書いた"],
         ["実施者・実施日・実施結果・備考", "流した人が書く"],
     ]
     for ln in lines:
@@ -313,6 +357,10 @@ def write(items, rows, areas):
     table(ws, HEAD, items, [13, 11, 30, 34, 34, 14, 16, 60, 70, 70, 10, 11, 10, 24], "B2")
     ws = wb.create_sheet("テストデータ")
     table(ws, DATA_HEAD, rows, [15, 18, 24, 80, 40, 8], "B2")
+    ws = wb.create_sheet("画面名の対応")
+    table(ws, ["設計書の画面名", "設計書", "新実装の表示", "出てくるケースの数"],
+          [[r["設計書の画面名"], r["設計書"], r["新実装の表示"], SCREEN_USED[r["設計書の画面名"]]] for r in SCREENS],
+          [26, 36, 44, 12], "B2")
     wb.save(OUT)
     print(f"{OUT.relative_to(bc.US)} を作った（ケース {len(items)}・テストデータ {len(rows)}）")
 
