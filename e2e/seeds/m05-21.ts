@@ -27,12 +27,12 @@
  *   選択肢の先頭（Foil は「なし」）。
  * - 011 の「商品規格の販売価格6000」: 500円で注文したあと、商品規格登録編集で販売価格を6000に変えて登録した（受注明細の価格は500のまま）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { 受注一覧しきい値, 受注IDの, 受注の出荷指示リスト, 受注を対応中にする, 出荷指示リストの作成日を書き足す, 出荷指示リストの受注, 注文番号の範囲の受注, 予約グッズの子カテゴリ, レアリティのコード, 色があるか } from "../db/m05_21";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
-import { rc } from "../lib/run_marker";
+import { RUN_MARK, rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { 商品を作って入庫する } from "../pages/admin/f04_setup";
@@ -49,6 +49,7 @@ import { 商品規格ID as 商品規格IDの } from "../db/m04_33";
 import { グッズのカテゴリ, 商品のカード詳細ID } from "../db/m05_21";
 import { カード詳細のレアリティを外す } from "../db/m05_09";
 import { 商品のカテゴリを付け替える } from "../pages/admin/a17_05_setup";
+import { CategoryPage, createTopByCsv } from "../pages/admin/category";
 
 export const M0521_ADMIN: Account = { loginId: "m0521_admin", password: "Passw0rd!M0521" };
 export const 作成日 = "2026-09-01 10:20:30";
@@ -98,6 +99,8 @@ type 定め = {
   /** 受注ごとに別の出荷指示リストにする（003） */
   別のリスト?: boolean;
   カード?: { カラー?: string[]; レアリティ?: string; Foil?: "なし" | "通常" };
+  /** 全部の商品を、グッズ以外の最上位カテゴリ「カード（E2E M05-21）」に付け替える（071。依頼者決定 2026-12-07・判断待ち32番） */
+  カードカテゴリ?: boolean;
 };
 
 const c = (コード: string, 名前: string, 価格 = 1000, 数量 = 1, extra: Partial<明細> = {}): 明細 => ({ コード, 名前, 価格, 数量, 種類: "カード", ...extra });
@@ -221,6 +224,19 @@ function 並びの定め_SORT(): Record<string, 定め> {
       { コード: "M0521-027-A", 名: "M0521神話カード-027", カード: { レアリティ: "神話レア", 色順: "白" } },
       { コード: "M0521-027-B", 名: "M0521レアカード-027", カード: { レアリティ: "レア", 色順: "青", カラー: ["青"] } },
     ]),
+    // 026（依頼者決定 2026-12-07「3-aはおすすめ」・判断待ち23番）: レアリティなし（甲）とレアリティ R（乙）。シード表の状態・属性を正とし、甲のカード詳細のレアリティは
+    // 注文のあとで DB で外す（041 と同じ）。レアリティより後のキー（英語カード名・カード番号）は、レアリティを見ないと乙が先になる値にした（070・071 と同じ）
+    "SORT-026": 一式([
+      { コード: "M0521-026-A", 名: "M0521レアリティなしカード-026", カード: { レアリティなし: true, 英名: "Zulu-M0521-026", カード番号: "026010" } },
+      { コード: "M0521-026-B", 名: "M0521レアリティRカード-026", カード: { 英名: "Alpha-M0521-026", カード番号: "026002" } },
+    ]),
+    // 031（同上・判断待ち23番）: 言語・状態・最後のキー（カード番号）。共通は棚番号 A-01-031（並び順1）・非Foil・略称 SRT（アルファベット順）・レアリティR・色白・価格500。
+    // 状態ID 2 は、開発環境のカード状態の番号2（スライトリープレイド SP）で読む（シード表のマスタは「状態ID 2=EX」と書くが、開発環境に EX は無い。並びは番号で決まる）
+    "SORT-KEYS-031": 一式((["A", "B", "C", "D"] as const).map((k) => {
+      const v = { A: { 言語: "EN", 状態: "NM", 番号: "001" }, B: { 言語: "JP", 状態: "SP", 番号: "001" }, C: { 言語: "JP", 状態: "NM", 番号: "120" }, D: { 言語: "JP", 状態: "NM", 番号: "045" } }[k];
+      return { コード: `M0521-031-${k}`, 名: `並び確認${k}`, カード: { 英名: "Same Card", カード番号: v.番号, 色順: "白" },
+        規格: { 言語: v.言語, 状態: v.状態, 棚: { 名前: "A-01-031", 並び順: "1" }, 略称: { 名前: "SRT", 並び順: "1", アルファベット: true } } };
+    })),
     "SORT-028": 一式([
       { コード: "M0521-028-1", 名: "M0521並びカード1-028", カード: { 英名: "Zulu Card", カード番号: "028001" }, 規格: { 略称: F1, 棚: { 名前: "A-01-028", 並び順: "1" } } },
       { コード: "M0521-028-2", 名: "M0521並びカード2-028", カード: { 英名: "Alpha Card", カード番号: "028003" }, 規格: { 略称: F1, 棚: { 名前: "A-01-028", 並び順: "1" } } },
@@ -258,7 +274,7 @@ function 並びの定め(): Record<string, 定め> {
     "CBTAG-068": 二("068", { 名: "前半甲-M0521-CB068 白/R 後半甲-M0521-CB068", 略称: "M0521CB068A" }, { 名: "前半乙-M0521-CB068 白/R 後半乙-M0521-CB068", 略称: "M0521CB068B" }),
     "CBTAG-069": 二("069", { 名: "並び甲-M0521-CB069", 略称: "M0521CB069A" }, { 名: "並び乙-M0521-CB069", 略称: "M0521CB069B", 番号: "0521069002" }),
     "CBRARITY-070": 二("070", { 名: "前半甲-M0521-CB070 白/R 後半甲-M0521-CB070", カードなし: true }, { 名: "前半乙-M0521-CB070 白/R 後半乙-M0521-CB070" }),
-    "CBRARITY-071": 二("071", { 名: "並び甲-M0521-CB071", カードなし: true }, { 名: "並び乙-M0521-CB071" }),
+    "CBRARITY-071": { ...二("071", { 名: "並び甲-M0521-CB071", カードなし: true }, { 名: "並び乙-M0521-CB071" }), カードカテゴリ: true },
     "CBCOLOR-072": 二("072", { 名: "前半甲-M0521-CB072 白/R 後半甲-M0521-CB072" }, { 名: "前半乙-M0521-CB072 青/R 後半乙-M0521-CB072", 色: "青" }),
     "CBCOLOR-073": 二("073", { 名: "並び甲-M0521-CB073" }, { 名: "並び乙-M0521-CB073", 色: "青" }),
     "CBNUMBER-074": 一式("074", [
@@ -282,6 +298,19 @@ function 並びの定め(): Record<string, 定め> {
       { 名: "角括弧乙-M0521-CB077 白/R[注記乙]", 英名: "Same-M0521-CB077", 番号: "077045" },
     ]),
   };
+}
+
+/** 071 の、グッズ以外の最上位カテゴリ（決まった名前で1度だけ作って使い回す。E2E の印として名前に「E2E」を入れる） */
+const カードの最上位カテゴリ名 = "カード（E2E M05-21）";
+async function カードの最上位カテゴリ(page: Page, issue: (m: string) => void): Promise<string> {
+  const c = new CategoryPage(page);
+  await c.openTop();
+  const hit = (await c.rowValues()).filter((r) => r.nameJp === カードの最上位カテゴリ名);
+  if (hit.length > 1) throw new Error(`最上位カテゴリ「${カードの最上位カテゴリ名}」が ${hit.length} 件ある（1件のはず）`);
+  if (hit.length === 1) return hit[0].id;
+  const id = await createTopByCsv(page, { nameJp: カードの最上位カテゴリ名, nameEn: "Card (E2E M05-21)", frontHide: "1", branchHide: "1" }, `m0521-card-top-${RUN_MARK}.csv`, issue);
+  issue(`最上位カテゴリ「${カードの最上位カテゴリ名}」を、カテゴリ登録CSV画面でフロント・支店に出さないカテゴリとして登録した（ID ${id}）`);
+  return id;
 }
 
 /** シードが作ったもの（spec が使う） */
@@ -327,6 +356,17 @@ async function 作る(browser: Browser, seedId: string, notes: Notes, d: 定め)
       for (const [i, x] of カード商品.entries()) {
         await assignCardOnProductEdit(page, { productId: 商品ID.get(x.コード)!, cardNameJp: カード名, cardDetailId: 詳細[i], productNameJp: x.名前, productNameEn: x.名前 }, issue);
       }
+    });
+  }
+
+  // 071: シード表は全商品をカードカテゴリにする（甲はカード指定なし）。設計書 0203 ピッキングリストは「サプライ品として扱うのは、グッズと予約グッズのカテゴリの明細」とする。
+  // 依頼者決定 2026-12-07「3-aはおすすめ」（判断待ち32番）で、カテゴリ登録CSV画面でグッズ以外の最上位カテゴリ（印つき・フロント・支店に出さない）を作り、全商品をそこへ付け替える
+  if (d.カードカテゴリ) {
+    await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      const id = await カードの最上位カテゴリ(page, issue);
+      for (const x of 商品の明細) await 商品のカテゴリを付け替える(page, 商品ID.get(x.コード)!, [id], `${seedId}: ${x.名前} のカテゴリ`, issue);
+      issue(`全商品の商品カテゴリを、グッズ以外の最上位カテゴリ「${カードの最上位カテゴリ名}」（ID ${id}。E2E の印つき・フロント・支店に出さない）だけにした。開発環境に最上位カテゴリ「カード」が無く、カテゴリ登録画面では最上位を作れないため（依頼者決定 2026-12-07）`);
     });
   }
 

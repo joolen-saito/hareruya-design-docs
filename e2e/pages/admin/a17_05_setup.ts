@@ -11,7 +11,7 @@ import { SETUP_ADMIN } from "../../config/env";
 import { 未承認の入庫の在庫編集番号 } from "../../db/a17_05";
 import { RUN_MARK, rcFixed } from "../../lib/run_marker";
 import { adminUrl, withAdminSession } from "../../lib/session";
-import { CategoryPage } from "./category";
+import { CategoryPage, createTopByCsv } from "./category";
 import { expectSaved } from "./common";
 import { 本店の店名, 管理者 } from "./f04_setup";
 import { downloadGoodsCsvTemplate } from "./m03_01_goods_csv";
@@ -77,14 +77,20 @@ export async function 試験カテゴリを用意する(page: Page, issue: Issue
     if (hit.length === 0) {
       // カテゴリ登録の入力欄は親カテゴリを選んだときだけ出る作り（category.twig の isCategoryFormAvailable）。最上位には作れない
       if (!(await c.categoryScreenParts()).includes("カテゴリの入力欄")) {
-        throw new Error(`最上位カテゴリ「${name}」が無い。最上位のカテゴリ登録画面には入力欄が無く（親カテゴリを選んだときだけ出る作り）、シード表のとおり最上位に登録できない`);
+        // 依頼者決定 2026-12-07「3-aはおすすめ」（判断待ち32番）: カテゴリ登録CSV画面で、フロント・支店に出さない最上位カテゴリとして作る（M03-41・M04-30 と同じ画面）。
+        // 名前は期待結果（categories=[試験カテゴリA,試験カテゴリB]）が見るので印を付けず、決まった名前で1度だけ作って使い回す
+        const id = await createTopByCsv(page, { nameJp: name, nameEn: `E2E A17-05 ${name.slice(-1)}`, frontHide: "1", branchHide: "1" }, `a1705-top-${RUN_MARK}-${name.slice(-1)}.csv`, issue);
+        await c.openTop();
+        hit = (await c.rowValues()).filter((r) => r.nameJp === name);
+        issue(`最上位カテゴリ「${name}」が無かったので、カテゴリ登録CSV画面で、フロント・支店に出さない最上位カテゴリとして登録した（ID ${id}。依頼者決定 2026-12-07）`);
+      } else {
+        await c.fill({ nameJp: name });
+        await c.submitAndWait();
+        for (const w of await expectSaved(page, `最上位カテゴリ「${name}」の登録`)) issue(`最上位カテゴリ「${name}」の登録の警告「${w}」`);
+        await c.openTop();
+        hit = (await c.rowValues()).filter((r) => r.nameJp === name);
+        issue(`最上位カテゴリ「${name}」が無かったので、カテゴリ登録で登録した（ID ${hit[0]?.id ?? "読めない"}）`);
       }
-      await c.fill({ nameJp: name });
-      await c.submitAndWait();
-      for (const w of await expectSaved(page, `最上位カテゴリ「${name}」の登録`)) issue(`最上位カテゴリ「${name}」の登録の警告「${w}」`);
-      await c.openTop();
-      hit = (await c.rowValues()).filter((r) => r.nameJp === name);
-      issue(`最上位カテゴリ「${name}」が無かったので、カテゴリ登録で登録した（ID ${hit[0]?.id ?? "読めない"}）`);
     }
     if (hit.length !== 1) throw new Error(`最上位カテゴリ「${name}」が ${hit.length} 件ある（1件のはず）`);
     ids.push(hit[0].id);

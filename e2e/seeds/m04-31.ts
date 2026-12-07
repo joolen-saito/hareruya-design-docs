@@ -18,6 +18,7 @@
  *   棚卸商品CSV登録・棚卸商品数量CSV登録・差異確認を足す。商品は正本の固定の商品コードで、清掃の手順が無いので、残っていれば止める。
  */
 import { Browser, expect, Page } from "@playwright/test";
+import { E2Eの棚卸計画を消す } from "../db/m04_31_own_plans";
 import { SETUP_ADMIN } from "../config/env";
 import { openStoreCount, planCountAll, planCountByName, planCountByPrefix, planCountByStore } from "../db/m04_31_inventory_plan";
 import { rc } from "../lib/run_marker";
@@ -176,10 +177,25 @@ function defineAllZero(seedId: string): void {
   });
 }
 
+/**
+ * 026・028・029 は、店舗A・EC-CUBE に E2E のほかのケースが作った棚卸計画が残っていて0件にできなかった（11/17〜）。
+ * 依頼者決定 2026-12-07「3-aはおすすめ」（判断待ち32番）で、E2E が作った棚卸計画だけを DB で消してから0件を確かめる。ほかの方の行は消さない。
+ */
+function defineAllZeroDeletingOwn(seedId: string): void {
+  defineSeed(seedId, { needs: ["S-M04-31-BASES"] }, async () => {
+    const store = storeIdOf(STORE_A);
+    const removed = E2Eの棚卸計画を消す(seedId, store);
+    const inA = planCountByStore(store, 1);
+    if (inA > 0) throw new Error(`${seedId}: E2E の棚卸計画を消したあとも、店舗A・EC-CUBE の棚卸計画が ${inA} 件ある（E2E のものでない行）。0件にできない`);
+    reportSeedIssue(seedId, `補い: 全棚卸計画の削除の代わりに、店舗A（試験支店）・EC-CUBE の棚卸計画のうち E2E が作ったもの（計画 ${removed.計画} 件・明細 ${removed.明細} 件・明細の編集履歴 ${removed.履歴} 件）を DB で消し、` +
+      `その店舗・在庫区分の棚卸計画が0件であることを DB の参照で確かめた（ほかの店舗の棚卸計画は消していない。依頼者決定 2026-12-07）`);
+  });
+}
+
 defineAllZero("S-M04-31-EMPTY-007");
-defineAllZero("S-M04-31-REGBLANK-026");
-defineAllZero("S-M04-31-REGNAME256-028");
-defineAllZero("S-M04-31-REGMEMO1025-029");
+defineAllZeroDeletingOwn("S-M04-31-REGBLANK-026");
+defineAllZeroDeletingOwn("S-M04-31-REGNAME256-028");
+defineAllZeroDeletingOwn("S-M04-31-REGMEMO1025-029");
 
 // ---- RC-*（棚卸結果の在庫反映が他機能へ届くケース） ----
 
