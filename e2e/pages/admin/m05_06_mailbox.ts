@@ -35,14 +35,28 @@ async function text(path: string): Promise<string> {
   return res.ok ? res.text() : "";
 }
 
-/** ヘッダーの値の MIME の符号（=?utf-8?B?…?= / =?utf-8?Q?…?=）を戻す */
+/** 符号の1語（=?charset?B|Q?…?=）のバイト列 */
+function 語のバイト(enc: string, s: string): Buffer {
+  return enc.toUpperCase() === "B"
+    ? Buffer.from(s, "base64")
+    : Buffer.from(s.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (__, h: string) => String.fromCharCode(parseInt(h, 16))), "latin1");
+}
+
+/**
+ * ヘッダーの値の MIME の符号（=?utf-8?B?…?= / =?utf-8?Q?…?=）を戻す。
+ * 続けて並ぶ符号の語のあいだの空白（ヘッダーの折り返し）は、RFC 2047 の決まりどおり捨て、続く語のバイトをつないでから文字に戻す
+ * （2026-12-08: 前は語ごとに戻してから空白を消そうとしていて、折り返した差出人の店名に空白が入った。M08-08 017）。
+ */
 function 符号を戻す(v: string): string {
-  return v.replace(/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/g, (_, cs: string, enc: string, s: string) => {
-    const bytes = enc.toUpperCase() === "B"
-      ? Buffer.from(s, "base64")
-      : Buffer.from(s.replace(/_/g, " ").replace(/=([0-9A-Fa-f]{2})/g, (__, h: string) => String.fromCharCode(parseInt(h, 16))), "latin1");
-    try { return new TextDecoder(cs.toLowerCase()).decode(bytes); } catch { return bytes.toString("utf-8"); }
-  }).replace(/\?=\s+=\?/g, "");
+  const 語 = /=\?([^?]+)\?([BbQq])\?([^?]*)\?=/;
+  const 続く語 = new RegExp(`${語.source}(?:\\s+${語.source})*`, "g");
+  return v.replace(続く語, (run: string) => {
+    const 語たち = [...run.matchAll(new RegExp(語.source, "g"))];
+    const 戻す = (cs: string, bytes: Buffer): string => { try { return new TextDecoder(cs.toLowerCase()).decode(bytes); } catch { return bytes.toString("utf-8"); } };
+    const cs = 語たち[0][1].toLowerCase();
+    if (語たち.some((m) => m[1].toLowerCase() !== cs)) return 語たち.map((m) => 戻す(m[1], 語のバイト(m[2], m[3]))).join("");
+    return 戻す(cs, Buffer.concat(語たち.map((m) => 語のバイト(m[2], m[3]))));
+  });
 }
 
 /** 生のメールのヘッダー（折り返しをつないで、名前ごとに最初の値） */
