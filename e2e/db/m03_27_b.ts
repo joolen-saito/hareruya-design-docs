@@ -24,7 +24,9 @@ const 行に = (r: Record<string, string | null>): グッズの行 => ({
   規格ID: String(r.class_id), 規格コード: r.product_code, 基準価格: r.standard_price === null ? null : Number(r.standard_price),
   販売価格: r.price02 === null ? null : Number(r.price02), 買取価格: r.buy_price === null ? null : Number(r.buy_price),
   セール: r.sale_flg === "true" || r.sale_flg === "t" || r.sale_flg === "1", 発送日目安: r.delivery_duration_id,
-  スマレジ連携: r.smaregi_alignment_flg === null ? null : Number(r.smaregi_alignment_flg), スマレジ商品コード: r.smaregi_product_code, 部門: r.section_id,
+  // スマレジ連携フラグの列は真偽値（psql は t / f で返す）。Number("t") が NaN になっていた（2026-12-08 の M03-27 024・025）ので 1 / 0 に直す
+  スマレジ連携: r.smaregi_alignment_flg === null ? null : (["t", "true", "1"].includes(String(r.smaregi_alignment_flg)) ? 1 : ["f", "false", "0"].includes(String(r.smaregi_alignment_flg)) ? 0 : NaN),
+  スマレジ商品コード: r.smaregi_product_code, 部門: r.section_id,
 });
 
 /** 商品名(日)がちょうど一致する商品とその規格 */

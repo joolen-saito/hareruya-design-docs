@@ -111,7 +111,7 @@ defineSeed("S-A05-04-DASH", async ({ browser, seed }) => {
 
 // ---------------------------------------------------------------- ケース専用（会員・商品）
 
-async function スマレジ会員番号を待つ(seedId: string, メール: string): Promise<string> {
+export async function スマレジ会員番号を待つ(seedId: string, メール: string): Promise<string> {
   const start = Date.now();
   for (;;) {
     const s = a5.選手の(メール);
@@ -121,7 +121,7 @@ async function スマレジ会員番号を待つ(seedId: string, メール: stri
   }
 }
 
-async function スマレジの商品IDを待つ(seedId: string, 商品コード: string): Promise<sm.規格> {
+export async function スマレジの商品IDを待つ(seedId: string, 商品コード: string): Promise<sm.規格> {
   const start = Date.now();
   for (;;) {
     const k = sm.規格の(商品コード);
@@ -151,7 +151,7 @@ async function ポイントの送りを待つ(seedId: string, スマレジ会員
 }
 
 /** 取引からアプリが受注を作り、取引の処理が終わるまで待つ（最長5分） */
-async function 受注ができるのを待つ(seedId: string, 取引ID: string): Promise<a5.受注> {
+export async function 受注ができるのを待つ(seedId: string, 取引ID: string): Promise<a5.受注> {
   const start = Date.now();
   for (;;) {
     const tx = sm.取引の処理(取引ID);

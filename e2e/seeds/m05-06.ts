@@ -37,6 +37,7 @@ import { OrderEditPage, OrderItemsEdit } from "../pages/admin/m05_11_order_edit"
 import { 受注情報編集を開く } from "../pages/admin/m05_09_delivery_slips";
 import { 会員が商品を注文する } from "../pages/front/m05_front_order";
 import { markedMail, 本会員を作る } from "./f06-member";
+import { スマレジ受注を作る } from "./m05-06-smaregi";
 
 /** 開発環境に手動テスト用の同じログインIDのメンバーがあることがあるので、実行の印つきで作る */
 export const M0506_ADMIN: Account = { loginId: rcFixed("m0506_admin").toLowerCase(), password: "Passw0rd!M0506" };
@@ -116,6 +117,8 @@ const 定めの表: Record<string, 受注の定め[]> = {
   "ORDERS-009": [本店太郎("main-m0506-009"), 支店花子("branch-m0506-009")],
   "ORDERS-007": [本店太郎("main-m0506-007")], "ORDERS-008": [本店太郎("main-m0506-008")], "ORDERS-010": [本店太郎("main-m0506-010")],
   "ORDERS-011": [本店太郎("main-m0506-011")], "ORDERS-012": [本店太郎("main-m0506-012")], "ORDERS-013": [本店太郎("main-m0506-013")],
+  // 014（2026-12-08 依頼者「おすすめで」判断待ち10番）: 本店太郎・支店花子は画面で作り、3件目のスマレジ受注（スマレジ 次郎）は seeds/m05-06-smaregi.ts で作る
+  "ORDERS-014": [本店太郎("main-m0506-014"), 支店花子("branch-m0506-014")],
   "ORDERS-015": [本店太郎("main-m0506-015"), 支店花子("branch-m0506-015")],
   "DETAIL-017": [差込確認("detail-m0506-017")], "ORDERS-018": [本店太郎("main-m0506-018"), 支店花子("branch-m0506-018")],
   "DETAIL-020": [差込確認("detail-m0506-020")], "ORDERS-022": [本店太郎("main-m0506-022")], "ORDERS-024": [本店太郎("main-m0506-024")],
@@ -153,7 +156,7 @@ async function 受注を作る(browser: Browser, seedId: string, 商品ID: strin
     });
     issue(`${注文番号}: 受注情報編集で送料 ${o.金額.送料}・手数料 ${o.金額.手数料}・値引き ${o.金額.値引き} を入れた（配送会社・送り状番号・配送希望日は入れていない）`);
   }
-  if (["S-M05-06-ORDERS-022", "S-M05-06-ORDERS-024", "S-M05-06-ORDERS-030"].includes(seedId)) {
+  if (["S-M05-06-ORDERS-014", "S-M05-06-ORDERS-022", "S-M05-06-ORDERS-024", "S-M05-06-ORDERS-030"].includes(seedId)) {
     // 送信のあとに宛先のメールを0通と数えるケース。注文の受付メールの遅れて届く分を数えない（理由は m05_06_mailbox.ts）
     注文の受付メールを数えない();
     issue(`${注文番号}: 操作のあとの宛先のメールを数えるとき、注文の受付メール（件名「晴れる屋をご利用いただきありがとうございます。」。注文のあと1〜3分おいて同じ本文がもう1通届くことがある）は数えない`);
@@ -176,11 +179,16 @@ for (const [k, orders] of Object.entries(定めの表)) {
       const n = 受注の送信履歴を消す(seedId, m.受注ID, m.メール);
       reportSeedIssue(seedId, `${m.注文番号}: DB で書き足した（E2E の行だけ）: ${日時 ? `受注日時を ${日時}・` : ""}購入完了のときに残った送信履歴 ${n} 件を消して0件にした`);
     }
+    if (seedId === "S-M05-06-ORDERS-014") {
+      // 3件目のスマレジ受注（スマレジ 次郎）。DB に受注を足さず、スマレジ試験環境の取引でアプリに作らせる（seeds/m05-06-smaregi.ts）
+      const s = await スマレジ受注を作る(browser, seedId, { 前半: "smaregi-m0506-014", 姓: "スマレジ", 名: "次郎", セイ: "スマレジ", メイ: "ジロウ", パスワード: PW, 号: "014" }, (m) => reportSeedIssue(seedId, m));
+      made.push({ 会員ID: s.会員ID, メール: s.メール, 注文番号: s.注文番号, 受注ID: s.受注ID, 配送ID: s.配送ID, 氏名: s.氏名 });
+    }
     if (seedId.endsWith("-002")) {
       if (配送IDがある("999999") || 受注IDがある("999999")) throw new Error(`${seedId}: 受注または配送の番号 999999 が開発環境にある（正本は未登録）。ほかの方の行なので消さない`);
     }
     作った.set(seedId, made);
-    const 文字 = (i: number) => (made.length > 1 ? "AB"[i] : "");
+    const 文字 = (i: number) => (made.length > 1 ? "ABC"[i] : "");
     const v: Record<string, string> = {};
     made.forEach((m, i) => {
       v[`〔注文番号-M0506-${番号}${文字(i)}〕`] = m.注文番号;
