@@ -165,17 +165,21 @@ caseTest("IT-M05-03-008", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M05-03-009", async ({ page, step, expected }) => {
+caseTest("IT-M05-03-009", async ({ page, notes, step, expected }) => {
   page.setDefaultTimeout(60_000);
   supplement(共通の読み替え);
-  supplement("受注は会員に紐づかない状態にした（DB。印つきの受注）。受注のお名前(姓)の値は、写した基の受注の値のまま");
+  const no = notes.get("〔注文番号-M0503-009〕");
+  supplement("読み替え（2026-12-08 依頼者決定「おすすめ（案B）」）: 正本の非会員の受注（注文番号 05030014-009・受注ID 500009001）は作らず、" +
+    `A01-01 の E2E（IT-A01-01-063）がアプリ経由（スマレジの非会員取引の取り込み）で作った本店の非会員の受注（受注ID ${notes.get("〔受注ID-M0503-009〕")}・注文番号 ${no}）に読み替え、` +
+    "読むだけで使った（書き換えない・新しく作らない）。アプリは非会員の受注をスマレジの非会員取引からだけ作るため。手順1の注文番号も、この受注の注文番号に読み替えた");
   const csv = new OrderListCustomCsv(page);
-  const no = 注文番号の読み替え("05030014-009");
   let r: 受け取ったCSV | undefined;
   await step(1, async () => { await 検索する(page, no); });
   await step(2, async () => { r = await csv.ダウンロードする(定義名("M0503非会員定義")); });
   await step(3, async () => { expect(r?.行.length, "CSVを受け取れた（行数）").toBeGreaterThan(0); });
   await expected(async () => {
+    const 番号 = 列(r, "注文番号");
+    expect.soft(番号.値, `データ行が非会員受注 ${no} の行だけ`).toEqual([no]);
     const v = 列(r, "お名前(姓)");
     expect.soft(v.位置, "見出し行に「お名前(姓)」の列がある（位置）").toBeGreaterThanOrEqual(0);
     expect.soft(v.値, `非会員受注 ${no}（正本 05030014-009）のお名前(姓)列に「非会員」`).toEqual(["非会員"]);

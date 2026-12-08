@@ -72,6 +72,24 @@ export function 受注の番号(受注ID: string): { 会員ID: string | null; �
   };
 }
 
+/** 受注の中身（読むだけ。009 で、ほかの E2E がアプリ経由で作った受注を書き換えずに使うときの確かめ）。列の別名に t を使わない（query が外側を t で包むため） */
+export function 受注の中身(受注ID: string): {
+  注文番号: string; 会員ID: string | null; お名前姓: string; 店舗ID: string; スマレジ取引ID: string; 商品コード: string[]; 配送先ID: string[];
+} | undefined {
+  const o = query(`select order_number as n, customer_id::text as c, coalesce(name01, '') as s, base_info_id::text as b, coalesce(smaregi_transaction_id, '') as tx
+    from dtb_order where id = $1::int`, [受注ID])[0];
+  if (!o) return undefined;
+  return {
+    注文番号: String(o.n ?? ""),
+    会員ID: o.c ? String(o.c) : null,
+    お名前姓: String(o.s ?? ""),
+    店舗ID: String(o.b ?? ""),
+    スマレジ取引ID: String(o.tx ?? ""),
+    商品コード: query(`select coalesce(product_code, '') as p from dtb_order_item where order_id = $1::int and order_item_type_id = 1 order by id`, [受注ID]).map((r) => String(r.p)),
+    配送先ID: query(`select id::text as i from dtb_shipping where order_id = $1::int order by id`, [受注ID]).map((r) => String(r.i)),
+  };
+}
+
 /** 国のマスタの名前（読むだけ） */
 export function 国の名前(国ID: string): string {
   const r = query(`select name from mtb_country where id = $1::int`, [国ID])[0];
