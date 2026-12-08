@@ -155,6 +155,22 @@ export function スマレジ会員番号を書く(メール: string, 会員番�
  * 新しいアプリはスマレジコードを受注ごとに振るので、同じスマレジコードの受注が2件ある状態は画面で作れない。
  * 書き換えるのは、この実行の印を含む商品コードの明細を持つ受注だけ（対象の確かめ）。
  */
+/**
+ * 受注の付与ポイント（晴れる屋のポイント発生）を書き足す。店頭支払の受注はアプリが付与ポイントを0にし（PointProcessor）、スムーズ店頭受取の支払は
+ * クレジットカード決済・支払いなしだけで E2E はカード決済を通せないので、「付与ポイントのあるスムーズ店頭受取の受注」は画面で作れない。
+ * 書き換えるのは、この実行の印を含む商品コードの明細を持つ受注だけ（対象の確かめ）。
+ */
+export function 付与ポイントを書く(受注ID: string, 付与ポイント: number): number {
+  return writeTestData({
+    理由: `受注ID ${受注ID} の付与ポイントを ${付与ポイント} にする（付与ポイントのあるスムーズ店頭受取の受注は画面で作れない）`,
+    sql: "update dtb_order set gained_points = $2::int where id = $1::int",
+    params: [受注ID, String(付与ポイント)],
+    対象の確かめ: `select o.id as 受注ID, i.product_code as 商品コード from dtb_order o join dtb_order_item i on i.order_id = o.id
+                    where o.id = $1::int and i.product_code like $2`,
+    確かめのparams: [受注ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+  });
+}
+
 export function スマレジコードを書く(受注ID: string, スマレジコード: string): number {
   return writeTestData({
     理由: `受注ID ${受注ID} のスマレジコードを ${スマレジコード} にする（同じスマレジコードの受注が複数ある状態を作る。新しいアプリは受注ごとに振るので画面で作れない）`,
