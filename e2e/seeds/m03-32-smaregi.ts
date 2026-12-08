@@ -134,6 +134,9 @@ async function 登録の連携を待つ(d: 定め, 規格ID: string): Promise<sm
     const open = jobs.filter((j) => j.状態 !== "completed" && j.状態 !== "failed");
     const s = sm30.連携の状態(規格ID);
     if (jobs.length > 0 && open.length === 0 && s.スマレジ商品ID) return jobs;
+    // カードの規格の新規作成では、保存の中でスマレジの商品IDが振られ、非同期処理の記録が作られないことがある（2026-12-08 の 049〜051。
+    // 規格は保存の1秒後にスマレジの商品IDを持ち、20分たっても連携の処理の記録が無かった）。商品IDが振られて30秒たっても記録が無ければ、登録は済んだとみる
+    if (jobs.length === 0 && s.スマレジ商品ID && Date.now() - start > 30_000) return jobs;
     if (Date.now() - start > 300_000) throw new Error(`${d.seedId}: 規格 ${規格ID} のスマレジへの登録が5分たっても終わらない: ${JSON.stringify(jobs)}・${JSON.stringify(s)}`);
     await new Promise((r) => setTimeout(r, 5000));
   }
@@ -153,7 +156,7 @@ function defineM0332SmaregiSeed(seedId: string, x: Omit<定め, "seedId">): void
     let 連携の処理 = "";
     if (d.連携) {
       const jobs = await 登録の連携を待つ(d, got.商品規格ID);
-      連携の処理 = `。保存のときの連携の処理: ${JSON.stringify(jobs)}`;
+      連携の処理 = jobs.length ? `。保存のときの連携の処理: ${JSON.stringify(jobs)}` : "。保存のときにスマレジの商品IDが振られた（連携の非同期処理の記録は作られなかった）";
     }
     const 前 = sm30.連携の状態(got.商品規格ID);
     const 属性 = sm.規格の属性(got.商品規格ID);
