@@ -100,6 +100,9 @@ async function 作る(page: Page, d: 定め, issue: (m: string) => void): Promis
   }
   const NM規格ID = rows[0].商品規格ID;
   if (d.種別 === "カード") await assignFirstCardAnyName(page, { productId: 商品ID, productNameJp: 商品のコード, productNameEn: 商品のコード }, d.seedId, issue);
+  // グッズはカードの指定（商品登録編集画面へ戻る）が無いので、規格の一覧を見たあと商品登録編集画面へ開き直す
+  // （規格の登録の部品は商品登録編集画面から始める。2026-12-08 の 057 で規格の一覧のまま始めて止まった）
+  else await openProductEditByCode(page, 商品のコード);
   let 規格ID = NM規格ID;
   let スマレジ商品コード = "";
   // グッズ商品はスマレジ商品コードを自動で振らない（入力が要る。20文字まで）
