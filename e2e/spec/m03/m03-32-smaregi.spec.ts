@@ -11,12 +11,14 @@
  *   要求先そのものを確かめるケース（051・054）は、正本の要求先のまま確かめる。
  * - 「非同期処理の待機中・実行中のジョブが0件になるまで待つ」は、自分の規格の連携の処理が終わるまで待つ（共有の開発環境ではほかの方の処理がある）。
  */
-import { test } from "@playwright/test";
+import { test, Page } from "@playwright/test";
 import { expect, CaseCtx, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import * as sm30 from "../../db/m03_30_smaregi";
 import * as sm from "../../db/m03_32_smaregi";
-import { openClassEdit, openClassListByCode } from "../../pages/admin/m03_30_products";
+import { openClassEdit } from "../../pages/admin/m03_30_products";
+import { classRowsFromProductEdit } from "../../pages/admin/m03_23_seed_products";
+import { ProductSearchPage } from "../../pages/admin/product_search";
 import { HighPriceCsvUploadPage, pathOf } from "../../pages/admin/m03_32_high_price_csv";
 import { M0332_ADMIN } from "../../seeds/m03-32";
 import { 作ったものの } from "../../seeds/m03-32-smaregi";
@@ -55,6 +57,45 @@ const 正本の要求先の呼出 = (cs: sm.呼出[]) => cs.filter((c) => c.要�
 const 単価 = (c: sm.呼出): string => { try { return String((JSON.parse(c.中身) as { price?: unknown }).price ?? ""); } catch { return ""; } };
 const 呼出の文 = (c: sm.呼出) => `${c.番号} ${c.処理} ${c.送り方} ${c.要求先} 応答${c.応答} 単価${単価(c) || "なし"}`;
 
+/**
+ * 手順4「商品マスター(検索結果)で商品コードを検索し、商品登録編集画面の「規格設定」ボタンから商品規格一覧を開き」の商品マスターの検索。
+ * 商品マスターの既定の絞り込み（公開状態=公開・状態=NM・高額商品を除外する）のままでは、高額商品の規格（084・085）や状態SPの規格（086）の
+ * 商品が検索結果に出ない（2026-12-08 の回で 0 件になった）。既定の絞り込みを外し、商品コードだけで検索する（正本の手順は商品コードだけを指定する）。
+ * 検索結果は商品ごとの行で、規格が複数ある商品は2つ目以降の規格が続きの行になる。商品コードがちょうど code の規格の行を持つ商品が、準備した商品だけであることを確かめて開く。
+ */
+async function 規格のコードで商品を開く(page: Page, code: string, 準備した商品ID: string): Promise<string> {
+  const search = new ProductSearchPage(page);
+  await search.open();
+  await search.ensureDetailVisible();
+  for (const field of ["status", "card_condition", "expensive"]) {
+    for (const option of await search.choiceOptions(field)) {
+      if (option.checked) await search.setChecked(field, option.value, false);
+    }
+    await expect.poll(() => search.checkedValues(field), "商品マスターの既定の絞り込みを外す").toEqual([]);
+  }
+  await search.field("product_code").fill(code);
+  await search.submitAndWaitForResult();
+  const ids = new Set<string>();
+  let 今の商品 = "";
+  for (const tr of await page.locator("table tbody tr").all()) {
+    const id = (await tr.getAttribute("id")) ?? "";
+    if (id.startsWith("ex-product-")) 今の商品 = id.replace("ex-product-", "");
+    else if (!今の商品) continue;
+    const cells = (await tr.locator("td").allTextContents()).map((t) => t.replace(/\s+/g, " ").trim());
+    if (cells.includes(code)) ids.add(今の商品);
+  }
+  const found = [...ids];
+  if (found.length !== 1 || found[0] !== 準備した商品ID) {
+    throw new Error(`商品マスター(検索結果)で、商品コード ${code} の規格を持つ商品が ${JSON.stringify(found)}（準備した商品 ${準備した商品ID} の1件のはず）`);
+  }
+  const link = page.locator(`tr#ex-product-${found[0]} td:nth-child(3) a`);
+  await Promise.all([page.waitForURL((u) => u.pathname.endsWith(`/product/product/${found[0]}/edit`), { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+  await page.waitForLoadState("load");
+  await expect(page.locator("form#form1"), `商品コード ${code} の商品登録編集画面`).toBeVisible();
+  note(`商品マスターの既定の絞り込み（公開状態・状態・高額商品を除外する）を外し、商品コード ${code} で検索した（既定のままでは高額商品・状態NM以外の規格の商品が出ない）`);
+  return found[0];
+}
+
 type 結果 = { 後: sm30.連携の状態; 呼出: sm.呼出[]; 画面の連携フラグ?: string; メッセージ: { 成功: string[]; 警告: string[]; エラー: string[] } };
 
 /**
@@ -89,7 +130,8 @@ async function 取り込む(ctx: CaseCtx, seedId: string, o: { 呼出を見る: 
   }
   if (o.画面) {
     await step(n++, async () => {
-      const { productId, rows } = await openClassListByCode(page, s.商品コード);
+      const productId = await 規格のコードで商品を開く(page, s.商品コード, s.商品ID);
+      const rows = await classRowsFromProductEdit(page, productId);
       const row = rows.find((r) => r.商品規格ID === s.商品規格ID);
       if (!row) throw new Error(`商品規格一覧に商品規格ID ${s.商品規格ID} の行が無い: ${JSON.stringify(rows)}`);
       await openClassEdit(page, productId, s.商品規格ID);
