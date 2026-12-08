@@ -13,6 +13,8 @@ export type 新規の規格 = {
   言語: string; 状態: string; 商品コード: string; 基準価格: string; 販売価格: string; 買取価格: string;
   /** 連携するときは部門（ショーケース）を選ぶ。連携しないときは部門を選択肢の先頭にする */
   連携する: boolean;
+  /** 高額商品コード（渡されたときだけ入力する。M03-32） */
+  高額商品コード?: string;
 };
 
 async function 連携フラグを選ぶ(page: Page, 連携する: boolean, what: string): Promise<void> {
@@ -63,6 +65,7 @@ export async function 規格を新規登録する(page: Page, productId: string,
   await form.locator("#admin_product_class_standard_price").fill(v.基準価格);
   await form.locator("#admin_product_class_price02").fill(v.販売価格);
   await form.locator("#admin_product_class_buy_price").fill(v.買取価格);
+  if (v.高額商品コード !== undefined) await form.locator("#admin_product_class_high_price_code").fill(v.高額商品コード);
   if (!(await form.locator("#admin_product_class_sale_type").inputValue())) throw new Error(`${what}: 販売種別が未選択（正本に指定が無く補えない）`);
   await 部門を選ぶ(page, v.連携する, what, onIssue);
   await chooseByLabel(form.locator("#admin_product_class_Status"), "公開");
