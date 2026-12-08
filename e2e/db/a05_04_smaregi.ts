@@ -151,6 +151,21 @@ export function スマレジ会員番号を書く(メール: string, 会員番�
 }
 
 /**
+ * 印つきの会員の選手情報の保有ポイントを書く（085: EC-CUBE とスマレジの保有ポイントが食い違う状態）。
+ * スマレジで会員のポイントを変えると、スマレジがポイントの取引（取引区分6・7）を作り、アプリがそれを EC-CUBE の保有ポイントへ反映するので、
+ * EC-CUBE とスマレジで保有ポイントが違う状態は画面や API では作れない。
+ */
+export function 保有ポイントを書く(メール: string, ポイント: number): number {
+  return writeTestData({
+    理由: `会員 ${メール} の選手情報の保有ポイントを ${ポイント} にする（EC-CUBE とスマレジの保有ポイントの食い違い。スマレジでポイントを変えるとアプリが EC-CUBE へ反映するので画面や API では作れない）`,
+    sql: "update dtb_player set point = $2::int where customer_id = (select id from dtb_customer where email = $1)",
+    params: [メール, String(ポイント)],
+    対象の確かめ: "select c.id, c.email from dtb_customer c join dtb_player p on p.customer_id = c.id where c.email = $1",
+    確かめのparams: [メール], 印: メール, 最大行数: 1,
+  });
+}
+
+/**
  * 受注のスマレジコードを、別の受注（同じ会員・この実行の印つきの商品の受注）と同じ値にする（082: 商品コードに対応する注文が複数）。
  * 新しいアプリはスマレジコードを受注ごとに振るので、同じスマレジコードの受注が2件ある状態は画面で作れない。
  * 書き換えるのは、この実行の印を含む商品コードの明細を持つ受注だけ（対象の確かめ）。
