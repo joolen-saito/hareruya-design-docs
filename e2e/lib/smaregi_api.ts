@@ -156,3 +156,20 @@ export async function 商品(商品ID: string): Promise<スマレジ商品> {
   const r = await call<Record<string, string>>("pos.products:read", "GET", `/pos/products/${encodeURIComponent(商品ID)}`);
   return { 商品ID: r.productId, 商品コード: r.productCode, 在庫管理区分: r.stockControlDivision };
 }
+
+export type コードの商品 = { 商品ID: string; 商品コード: string; 商品名: string; 単価: string; 部門ID: string; 在庫管理区分: string };
+
+/** 商品コードで引いたスマレジの商品（0件・複数件もそのまま返す。B05-01 の「登録されていない／登録された」の確かめ） */
+export async function 商品コードの商品(商品コード: string): Promise<コードの商品[]> {
+  const rows = await call<Record<string, string>[]>("pos.products:read", "GET", `/pos/products?product_code=${encodeURIComponent(商品コード)}`);
+  return rows.filter((r) => r.productCode === 商品コード).map((r) => ({
+    商品ID: r.productId, 商品コード: r.productCode, 商品名: r.productName ?? "", 単価: r.price ?? "", 部門ID: r.categoryId ?? "", 在庫管理区分: r.stockControlDivision ?? "",
+  }));
+}
+
+/** スマレジの店舗の在庫数（在庫の行が無ければ null） */
+export async function 店舗の在庫数(商品ID: string, 店舗ID: string): Promise<number | null> {
+  const rows = await call<Record<string, string>[]>("pos.stock:read", "GET", `/pos/stock?product_id=${encodeURIComponent(商品ID)}&store_id=${encodeURIComponent(店舗ID)}`);
+  const hit = rows.filter((r) => r.productId === 商品ID && r.storeId === 店舗ID);
+  return hit.length === 1 ? Number(hit[0].stockAmount) : null;
+}
