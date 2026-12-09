@@ -20,6 +20,8 @@
  * 結合計画承認申請画面の欠品登録ボタンで仮登録した欠品点数も、同じくセッションにだけ置かれ、承認申請のときにそのセッションから読まれる。
  * 060B・070B・077A のシードは、この理由で正本の状態にならない。作り方は実装してあるが、裁定案6（記録の7章）が決まるまでは、
  * 何も作らずに止める（規約「正本の状態にできないと分かったら作らない」。2026-10-21、060・070・077 を規約の外で流したことのレビューの指摘で足した）。
+ * 2026-12-09: 結合元の追加・結合元在庫数は ECCUBE_HARERUYA-3798（2026-11-26 完了）で即時に DB へ保存されるようになったので、060B は止めを外し、
+ * 作ったあとに DB の明細（結合元2件・数量4と2）を確かめる。070B（欠品点数の仮登録）・077A は確かめていないので止めたまま。
  */
 import { rc } from "../lib/run_marker";
 import fs from "node:fs";
@@ -37,6 +39,7 @@ import {
   alerts, JoinApprovalPage, JoinEditPage, joinApprovalPath, joinEditPath, joinShortagePath, openJoinNew, openSplitNew,
   SplitApprovalPage, splitApprovalPath, SplitEditPage, splitEditPath, SplitJoinListPage,
 } from "../pages/admin/m04_13_split_join";
+import { 明細 } from "../db/m04_13_split_join";
 
 export const M0413_OP: Account = { loginId: "m0413t_operator", password: "Passw0rd!M0413Op" };
 export const M0413_APP: Account = { loginId: "m0413t_approver", password: "Passw0rd!M0413Ap" };
@@ -155,6 +158,8 @@ type CaseSpec = {
   gaps?: string[];
   /** 正本の状態にならないと分かっている理由。あれば、何も作らずに止める（裁定案6 が決まるまで） */
   blocked?: string;
+  /** 作り終えたあとの確かめ（正本の状態になったか。DB を読むだけ）。合わなければ投げる */
+  verify?: (notes: SeedCtx["notes"]) => void;
 };
 
 const ec = (code: string, quantity: number, unitPrice = 100): StockIn => ({ code, zone: "EC-CUBE", quantity, unitPrice });
@@ -317,6 +322,7 @@ async function buildCase(ctx: SeedCtx, spec: CaseSpec): Promise<void> {
     });
   }
   for (const g of spec.gaps ?? []) issue(g);
+  spec.verify?.(notes);
 }
 
 /** 結合元登録画面の結合元・結合計画承認申請画面の欠品点数は、ログイン中のセッションにだけ置かれる。シードの状態がケースへ持ち越せないことの文 */
@@ -556,7 +562,16 @@ defineCaseSeed("S-M04-13-CASE-060", () => {
   spec.products.push({ code: anyCode("060", "TB") }, { code: anyCode("060", "B1") }, { code: anyCode("060", "B2") });
   spec.ins.push(ec(anyCode("060", "TB"), 3), ec(anyCode("060", "B1"), 10), ec(anyCode("060", "B2"), 8));
   spec.joins!.push({ label: L("060B"), target: anyCode("060", "TB"), qty: 2, sources: [[anyCode("060", "B1"), 4], [anyCode("060", "B2"), 2]] });
-  spec.blocked = sessionOnly("060B の結合元（数量4と2。フッターの結合元商品登録ボタンは押さない）");
+  // 結合元は追加・数量の入力のたびに DB へ保存される（ECCUBE_HARERUYA-3798 の直し）。フッターのボタンを押さないままケースのセッションへ持ち越せるかを DB で確かめる
+  spec.verify = (notes) => {
+    const id = notes.get(L("060B"));
+    const rows = 明細(id).map((d) => `${d.商品コード}:${d.数量}`).sort();
+    const want = [`${anyCode("060", "B1")}:4`, `${anyCode("060", "B2")}:2`].sort();
+    if (JSON.stringify(rows) !== JSON.stringify(want)) {
+      throw new Error(`S-M04-13-CASE-060: 在庫分割結合ID ${id}（060B）の結合元が DB に ${JSON.stringify(rows)}（${JSON.stringify(want)} のはず）。正本の状態にならない`);
+    }
+    reportSeedIssue("S-M04-13-CASE-060", `060B（在庫分割結合ID ${id}）の結合元2件（数量4と2）が、フッターの結合元商品登録ボタンを押す前に DB に保存されていることを確かめた（ECCUBE_HARERUYA-3798 の直しのあと）`);
+  };
   return spec;
 });
 defineCaseSeed("S-M04-13-CASE-061", () => joins([{ label: L("061"), target: anyCode("061", "T"), sources: srcAB(anyCode("061", "A"), anyCode("061", "B")) }]));
