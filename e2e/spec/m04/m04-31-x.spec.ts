@@ -272,7 +272,8 @@ caseTest("IT-M04-31-030", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(誤り, "棚卸名の直下に「この棚卸名は既に使用されています。」").toContain("この棚卸名は既に使用されています。");
     expect.soft(msgs.エラー, "画面上部に「棚卸計画を登録できませんでした。」").toContain("棚卸計画を登録できませんでした。");
-    expect.soft(/\/product\/stock\/inventory_plan\/new(\?.*)?$/.test(url), `棚卸計画新規作成画面に留まる（${url}）`).toBe(true);
+    // 登録の送り先（…/inventory_plan）のまま新規作成画面をエラーつきで出し直す作りなので、URL でなく見出しで見る（m04-31.spec.ts の 028・029 と同じ。12/09 に URL で見て誤って落とした）
+    expect.soft(h, `棚卸計画新規作成画面に留まる（${url}）`).toContain("棚卸計画新規作成");
     expect.soft(n, "棚卸計画一覧の該当件数が1件のまま").toBe(1);
   });
 });
