@@ -18,13 +18,19 @@ import path from "node:path";
 import { 記録のファイル一覧, 記録の場所, 記録を読む, 準備の回で止める } from "../../lib/cron_wait";
 import * as api from "../../lib/smaregi_api";
 import { B0505の削除の処理の件数, B0505の削除の対象, B0505の受注, B0505の受注の削除の処理, type B0505の処理 } from "../../db/b05_05_cron";
-import { 読み取った内容を出す } from "../../pages/admin/b02_07_batch";
+import { 読み取った内容を出す as 表を出す } from "../../pages/admin/b02_07_batch";
 import { B0505_COMMAND, B0505の準備, type 作った受注 } from "../../seeds/b05-05-cron";
 import "../../seeds/b05-05-cron";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 読み取った内容の表を出す。まだ何も開いていないタブ（about:blank）はエビデンスに撮られないので、先に空の文書へ移ってから出す（12/09 の確かめの回で表が1枚も撮れなかった） */
+async function 読み取った内容を出す(...a: Parameters<typeof 表を出す>): Promise<void> {
+  if (a[0].url() === "about:blank") await a[0].goto("data:text/html;charset=utf-8,%3C!doctype%20html%3E%3Ctitle%3E%3C%2Ftitle%3E");
+  await 表を出す(...a);
+}
 
 function 未判定(理由: string): never {
   throw new Error(`未判定: ${理由}（共有の開発環境で、ほかの方の受注が同じ回に載る。合否を付けない）`);
