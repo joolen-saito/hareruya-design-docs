@@ -53,7 +53,9 @@ export function B0501の注文前(号: string): B0501の注文前 {
 }
 
 let メンバーの用意: Promise<void> | null = null;
-function 在庫のメンバーを用意する(browser: Browser): Promise<void> {
+/** 在庫の登録・承認に使う本店の試験用メンバー（B05-05 のシードも使う） */
+export const B0501の在庫のメンバー = { 登録者: B0501_REG, 承認者: B0501_APR };
+export function 在庫のメンバーを用意する(browser: Browser): Promise<void> {
   メンバーの用意 ??= (async () => {
     await ensureActor(browser, B0501_REG, { 所属店舗ID: B0501_本店ID, 編集可能店舗ID: [B0501_本店ID], email: "b0501_reg@example.test" });
     await ensureActor(browser, B0501_APR, { 所属店舗ID: B0501_本店ID, 編集可能店舗ID: [B0501_本店ID], email: "b0501_apr@example.test" });

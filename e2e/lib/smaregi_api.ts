@@ -173,3 +173,14 @@ export async function 店舗の在庫数(商品ID: string, 店舗ID: string): Pr
   const hit = rows.filter((r) => r.productId === 商品ID && r.storeId === 店舗ID);
   return hit.length === 1 ? Number(hit[0].stockAmount) : null;
 }
+
+/** 商品IDでスマレジの商品を引いた応答の状態コードと、商品コード（削除された商品の見え方を残す。B05-05） */
+export async function 商品IDの応答(商品ID: string): Promise<{ 状態: number; 商品コード: string; 本文: string }> {
+  const res = await fetch(`${API_BASE}/${env("E2E_SMAREGI_CONTRACT_ID")}/pos/products/${encodeURIComponent(商品ID)}`, {
+    method: "GET", headers: { Authorization: `Bearer ${await tokenOf("pos.products:read")}` },
+  });
+  const text = await res.text();
+  let 商品コード = "";
+  try { 商品コード = (JSON.parse(text) as { productCode?: string }).productCode ?? ""; } catch { /* 本文が JSON でない */ }
+  return { 状態: res.status, 商品コード, 本文: text.slice(0, 300) };
+}
