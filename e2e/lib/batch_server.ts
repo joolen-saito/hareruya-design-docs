@@ -37,6 +37,12 @@ export const 許すコマンド: Readonly<Record<string, string>> = {
   // 宛先へ「部門未設定商品通知メール」を1通送る（開発環境とバッチサーバーのメールは mailcatcher に届く）。cron には無い（設計書 0404 は毎日 4:00）。
   // 依頼者 2026-12-03「２はすすめて」「おすすめで」（手で流す。015 は2回流すケース）。ソース: ee BatchCheckNoSectionProductAction・MailService::sendNoSectionProductAlertMail
   "eccube:check-no-section-product": "B02-04 商品部門未設定チェック",
+  // 店頭受取注文スマレジ商品削除（cron は毎日 4:00。cron の行と同じく引数なしで流す。--order-id は対象の条件を通らないので使わない）。
+  // キャンセル・出荷完了・引渡し済みでスマレジ商品コードがあり、スマレジ削除フラグが立っていない受注を、受注IDの若い順に100件まで拾い、
+  // 受注ごとにスマレジ商品削除の非同期処理を積むだけ（毎分の messenger:consume がスマレジ試験環境の商品を論理削除し、削除フラグを立てる）。
+  // ほかの方の受注も cron の回と同じく対象になる。依頼者 2026-12-09「b05-05は今動かして」（手で流すのは頼まれたときだけ。
+  // テストからは流さず、確かめの回は手で流した回の記録 .runs/b0505_cron/manual_*.json を読む）。ソース: ee SmaregiOtcDeleteCommand・OrderRepository::getDeleteSmaregiProduct
+  "eccube:smaregi:otc:delete": "B05-05 スマレジ商品削除",
 };
 
 /** 踏み台からバッチサーバーで1行の命令を打ち、出力を返す（読むだけの確かめに使う。命令は呼ぶ側が固定の文で与える） */
