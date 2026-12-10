@@ -43,6 +43,18 @@ export const 許すコマンド: Readonly<Record<string, string>> = {
   // ほかの方の受注も cron の回と同じく対象になる。依頼者 2026-12-09「b05-05は今動かして」（手で流すのは頼まれたときだけ。
   // テストからは流さず、確かめの回は手で流した回の記録 .runs/b0505_cron/manual_*.json を読む）。ソース: ee SmaregiOtcDeleteCommand・OrderRepository::getDeleteSmaregiProduct
   "eccube:smaregi:otc:delete": "B05-05 スマレジ商品削除",
+  // 決済処理中チェック（cron は10分ごと・引数なし。cron の行と同じく引数なしで流す）。作成から30分を過ぎた「決済中」で支払番号のある申込を
+  // （ほかの方の申込も含めて）支払番号ごとに SP.LINKS の取引照会にかけ、申込済み・保留・削除（取引不成立）にする。開発環境では照会がいつも保留の
+  // 応答（K04）になり、申込の状況は変わらない（e2e/review/B13-01_batch_2026-12-06.md）。照会の結果を知らせるメールは、通知先（全員が使う設定）が
+  // 空で送られない。5分のロック（payment-status-check）があり、cron の回と重なると何もせず終わるので、cron の回が終わった直後の間（毎10分の1〜8分）に流す。
+  // 依頼者 2026-12-10「良い」（手で流す。B13-01 038・039・045 の3件に1回だけ）。ソース: ee PaymentStatusCheckCommand・PaymentStatusCheckAction
+  "eccube:payment-status-check": "B13-01 決済処理中チェック",
+  // 店頭買取集計（cron は毎日 3:00・引数なし＝前日）。引数の日（Y-m-d）について、全店舗のその日の買取集計の行を消し、その日を買取成立日に持つ
+  // 買取（ほかの方の買取も含む）から作り直す。その日に部門未設定の商品があれば部門未設定商品通知メール、失敗すれば店頭買取集計エラー通知メールを、
+  // 追加システム設定の通知先へ送る。端数調整部門（全員が使う設定）は読むだけ。ほかの方の買取・集計の行が無い過去の日だけに使う（ほかの方の集計の行を消さない）。
+  // 依頼者 2026-12-10「良い」（手で流す。B06-02 002・028）。ソース: ee OtcBuyOrderAggregateSummaryCommand・BatchAggregateSummaryAction・
+  // DtbOtcBuyOrderSummaryRepository::replaceSummary
+  "eccube:otc-buy-order:aggregate-summary": "B06-02 買取集計バッチ",
 };
 
 /** 踏み台からバッチサーバーで1行の命令を打ち、出力を返す（読むだけの確かめに使う。命令は呼ぶ側が固定の文で与える） */
@@ -82,8 +94,9 @@ function 記録する(行: string): void {
 /**
  * バッチを1回流し、終わるまで待つ（非同期。待つあいだもワーカーの時間切れ・ブラウザとの接続が動く）。終了コードが0でなければ投げる（出力の末尾つき）。
  * @param 上限秒 バッチサーバーの上で timeout に渡す秒数（既定 30分）
+ * @param 選択 終了コードが0以外でも返す: 終了コードを確かめるケースに使う（時間切れの 124 と、終了コードが読めないときは、これを付けても投げる）
  */
-export async function バッチを流す(コマンド: string, 引数: string[] = [], 上限秒 = 1800): Promise<バッチの結果> {
+export async function バッチを流す(コマンド: string, 引数: string[] = [], 上限秒 = 1800, 選択: { 終了コードが0以外でも返す?: boolean } = {}): Promise<バッチの結果> {
   if (!Object.prototype.hasOwnProperty.call(許すコマンド, コマンド)) {
     throw new Error(`バッチ ${コマンド} は lib/batch_server.ts の「許すコマンド」に無い。副作用をソースで確かめ、依頼者に確かめてから載せる`);
   }
@@ -117,7 +130,8 @@ export async function バッチを流す(コマンド: string, 引数: string[] 
   const 終了コード = m ? Number(m[1]) : -1;
   const 本文 = 出力.replace(/__rc=\d+\s*$/, "").trimEnd();
   記録する(`${終了}\t終了 rc=${終了コード}\t${命令}\n${本文}`);
-  if (終了コード !== 0) throw new Error(`バッチ ${命令} の終了コードが ${終了コード}（124 は時間切れ）\n${本文.slice(-2000)}`);
+  const 返す = 選択.終了コードが0以外でも返す === true && 終了コード !== -1 && 終了コード !== 124;
+  if (終了コード !== 0 && !返す) throw new Error(`バッチ ${命令} の終了コードが ${終了コード}（124 は時間切れ）\n${本文.slice(-2000)}`);
   return { コマンド, 引数, 開始, 終了, 終了コード, 出力: 本文 };
 }
 

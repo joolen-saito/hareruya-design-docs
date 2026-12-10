@@ -164,3 +164,18 @@ export function 部門未設定の商品がある買取(from: string, to: string
              or exists (select 1 from dtb_otc_buy_order_indivisual_input_product i where i.otc_buy_order_id = o.id and i.section_id is null))
       order by o.id`, [from, to, 除く名の先頭]).map((r) => r.id ?? "");
 }
+
+/**
+ * その日（日本時間）の、全店舗の買取集計の行と、その日を買取成立日に持つ買取（全店舗・ステータスを問わない）のうち名が 除く名の先頭 で始まらないもの
+ * （ほかの方・ほかの機能の買取）の数（読むだけ）。バッチを手で流す前に、ほかの方の集計の行を作り直したり消したりしないかを見る
+ */
+export function 日の買取と集計(日: string, 除く名の先頭: string): { ほかの買取: number; 集計: 集計の行[] } {
+  if (除く名の先頭.length < 4) throw new Error(`除く名の先頭「${除く名の先頭}」が短い`);
+  const n = Number(query(
+    `select count(*) as n from dtb_otc_buy_order o where ${日の範囲("o.complete_date", "$1")} and coalesce(o.first_name, '') not like $2 || '%'`, [日, 除く名の先頭])[0].n);
+  const 集計 = query(
+    `select s.id, to_char(s.summary_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD') as d, s.base_info_id, coalesce(s.section_id::text, '') as section_id, s.buy_price, s.sell_price
+       from dtb_otc_buy_order_summary s where (s.summary_date at time zone 'Asia/Tokyo')::date = $1::date order by s.base_info_id, s.section_id nulls first, s.id`, [日],
+  ).map((r) => ({ 集計ID: r.id ?? "", 日: r.d ?? "", 店舗ID: r.base_info_id ?? "", 部門ID: r.section_id ?? "", 買取金額: Number(r.buy_price ?? 0), 販売金額: Number(r.sell_price ?? 0) }));
+  return { ほかの買取: n, 集計 };
+}

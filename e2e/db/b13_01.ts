@@ -53,3 +53,14 @@ export function B1301のDBの今(): { 文: string; ms: number } {
   const r = query(`select to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as jst, (extract(epoch from now()) * 1000)::bigint::text as epoch_ms`)[0];
   return { 文: String(r.jst), ms: Number(r.epoch_ms) };
 }
+
+/**
+ * 決済処理中チェックの照会の対象（読むだけ。ほかの方の申込を含む）: 申込状況が決済中・作成から30分を過ぎた・支払番号がある・削除されていない申込の数と、
+ * 支払番号の数（ec-cube-enterprise DtbEventEntryRepository::getBeforeMinutesEntry と同じ条件）。番号はほかの方のものを含むので数だけ返す
+ */
+export function B1301の照会の対象(): { 申込の数: number; 支払番号の数: number } {
+  const r = query(
+    `select count(*)::text as n, count(distinct ee.payment_no)::text as p from dtb_event_entry ee
+      where ee.entry_status_id = 1 and ee.create_date <= now() - interval '30 minutes' and ee.payment_no is not null and ee.deleted_at is null`)[0];
+  return { 申込の数: Number(r.n), 支払番号の数: Number(r.p) };
+}

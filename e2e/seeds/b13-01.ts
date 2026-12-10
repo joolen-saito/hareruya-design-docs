@@ -11,9 +11,11 @@
  *   試験管理者（決まった印で1度だけ作って使い回す）で登録する。
  * - 申込の支払番号・作成日時は画面で決められないので、E2E が作った申込の行だけ DB で書く（db/b13_01.ts。依頼者決定 2026-11-10）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { cronの予定 } from "../lib/batch_server";
+import path from "node:path";
+import { 記録の場所, 記録を新しく作る, 記録を読む, 記録を書く } from "../lib/cron_wait";
 import { rc, rcFixed, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
@@ -45,20 +47,59 @@ export function B1301の準備(号: string): B1301の準備 {
 defineSeed("S-B13-01-FGENV", async ({ seed }) => {
   const 行 = cronの予定(B1301_COMMAND);
   if (行.length !== 1) throw new Error(`バッチサーバーの crontab に ${B1301_COMMAND} の行が ${行.length} 行ある（1行のはず）。cron の回を待てない`);
+  if (手で流す実行か()) {
+    reportSeedIssue(seed.シードID, `バッチ設定・実行コンソール設定・アプリケーション設定は書き換えない（共有の開発環境）。正本の「手動起動できることを確認する」は、バッチサーバー（開発環境と同じ DB）で bin/console ${B1301_COMMAND} を`
+      + `引数なしで1回だけ手で流せること（e2e/lib/batch_server.ts の許すコマンド。依頼者 2026-12-10「良い」）に読み替えた。cron の行（${行[0].split(" ").slice(0, 5).join(" ")}。10分ごと・引数なし）は読むだけで、`
+      + "cron の回が終わった直後の間に流す（5分のロックがあり、cron の回と重なると何もせず終わる）。参照先は開発環境の DB（専用試験DBではない）で、実行中件数は0にしない（ほかの方の決済中の申込も照会の対象になる）。"
+      + "SP.LINKS の取引照会の接続先は今の開発環境の設定のまま（試験環境（実物）への切り替えはしない。照会はいつも保留の応答になる。review/B13-01_batch_2026-12-06.md）");
+    return;
+  }
   reportSeedIssue(seed.シードID, `バッチ設定・実行コンソール設定・アプリケーション設定は書き換えず（共有の開発環境）、バッチは手で起動しない。バッチサーバーの cron（${行[0].split(" ").slice(0, 5).join(" ")}。10分ごと・引数なし）が流すのを待つ（依頼者 2026-12-03）。`
     + "SP.LINKS の取引照会の接続先は今の開発環境の設定のまま（照会はいつも保留の応答になる）。参照先の DB は開発環境の DB（専用試験DBではない）。実行中の件数は確かめず、cron の回の記録で回を見る");
 });
 
+/** 会員B（S-B13-01-FGMEMBER。045 の2件目の申込者）。手で流す 038・039・045 の実行でだけ作る */
+export const 会員B = { 姓: "試験", 名: rc("B1301-FGSHARE-B"), セイ: "シケン", メイ: "ビー" };
+export const 会員Bのお名前 = () => `${会員B.姓} ${会員B.名}`;
+
+/** バッチを手で流すケース（依頼者 2026-12-10「良い」）。3件の申込をまとめて作り、1回だけ流した結果を3件で使う */
+export const B1301_手で流す号 = ["038", "039", "045"] as const;
+const 今のケースの号 = (): string => /^IT-B13-01-(\d{3}) /.exec(test.info().title)?.[1] ?? "";
+const 手で流す実行か = (): boolean => (B1301_手で流す号 as readonly string[]).includes(今のケースの号());
+
+/** 同じ起動（process.ppid）・同じ実行の印で登録済みの会員（ワーカーが起こし直されると共有シードを作り直すが、同じメールアドレスは2度登録できない） */
+type 登録済みの会員 = { 起動のPID: number; 実行の印: string; 会員: string[] };
+const 会員の記録 = () => path.join(記録の場所("b1301_hand"), `members_${process.ppid}.json`);
+function 登録済み(): Set<string> {
+  const r = 記録を読む<登録済みの会員>(会員の記録());
+  return new Set(r && r.起動のPID === process.ppid && r.実行の印 === RUN_MARK ? r.会員 : []);
+}
+function 登録済みに足す(誰: string): void {
+  記録を書く(会員の記録(), { 起動のPID: process.ppid, 実行の印: RUN_MARK, 会員: [...登録済み(), 誰] } satisfies 登録済みの会員);
+}
+
 defineSeed("S-B13-01-FGMEMBER", async ({ browser, seed }) => {
+  const 会員Bも = 手で流す実行か();
+  const 済み = 登録済み();
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);
-    await registerFrontMember(await context.newPage(), { ...会員A, メール: `fgb1301-share-a-${RUN_MARK.toLowerCase()}@example.test`, パスワード: "Passw0rd-FGB1301SHAREA" });
+    if (!済み.has("A")) {
+      await registerFrontMember(await context.newPage(), { ...会員A, メール: `fgb1301-share-a-${RUN_MARK.toLowerCase()}@example.test`, パスワード: "Passw0rd-FGB1301SHAREA" });
+      登録済みに足す("A");
+    }
+    if (会員Bも && !済み.has("B")) {
+      await registerFrontMember(await context.newPage(), { ...会員B, メール: `fgb1301-share-b-${RUN_MARK.toLowerCase()}@example.test`, パスワード: "Passw0rd-FGB1301SHAREB" });
+      登録済みに足す("B");
+    }
   } finally {
     await context.close();
   }
   reportSeedIssue(seed.シードID, `会員Aのお名前は「${会員Aのお名前()}」、メールアドレスは「fgb1301-share-a-（実行の印）@example.test」（同じ値は2度登録できないので実行の印を付けた）。`
-    + "会員B（試験 B1301-FGSHARE-B）は 041〜043 が使わないので作っていない");
+    + (会員Bも
+      ? `会員Bのお名前は「${会員Bのお名前()}」、メールアドレスは「fgb1301-share-b-（実行の印）@example.test」`
+      : "会員B（試験 B1301-FGSHARE-B）は 041〜043 が使わないので作っていない")
+    + (済み.size ? `（${[...済み].map((x) => `会員${x}`).join("・")}は、同じ実行の先のケースで登録したものを使った）` : ""));
 });
 
 async function 試験管理者を用意する(browser: Browser): Promise<void> {
@@ -119,3 +160,98 @@ function 申込シード(seedId: string, d: 定め): void {
 申込シード("S-B13-01-FGRECENT-041", { 号: "041", 決済中にする: true, 支払番号: true, 作成日時を40分前にする: false });
 申込シード("S-B13-01-FGNOPAY-042", { 号: "042", 決済中にする: true, 支払番号: false, 作成日時を40分前にする: true });
 申込シード("S-B13-01-FGSTATUS-043", { 号: "043", 決済中にする: false, 支払番号: true, 作成日時を40分前にする: true });
+
+// ---------------------------------------------------------------- バッチを手で流す 038・039・045（依頼者 2026-12-10「良い」）
+
+/**
+ * 手で流すケースの申込（3件のケースで4件）。どのケースのシードが先に作られても、最初のシードが3件のケースの申込をまとめて作る
+ * （バッチは1回だけ流し、3件のケースがその結果を使う。spec/b13/b13-01-hand.spec.ts）。
+ * 作成日時はここでは書かない（cron の回が先に照会しないよう、流す直前に40分前にする）。
+ * ワーカーが起こし直されても作り直さないよう、起動（process.ppid）ごとのファイル .runs/b1301_hand/apps_<起動のPID>.json に残す。
+ */
+export type B1301の手の申込 = { 号: string; イベント名: string; イベントID: string; 日程ID: string; 申込ID: string[]; 申込者: string[]; 支払番号: string };
+export type B1301の手の準備 = { 起動のPID: number; 実行の印: string; 段階: "作成中" | "作成済み"; 作成開始: string; 作成完了?: string; 申込: B1301の手の申込[] };
+export const B1301_手の置き場 = 記録の場所("b1301_hand");
+const 手の準備のファイル = () => path.join(B1301_手の置き場, `apps_${process.ppid}.json`);
+
+export function B1301の手の準備を読む(): B1301の手の準備 | null {
+  const r = 記録を読む<B1301の手の準備>(手の準備のファイル());
+  return r && r.起動のPID === process.ppid && r.実行の印 === RUN_MARK ? r : null;
+}
+
+async function 手の申込を作る(browser: Browser, 号: string, 申込者: string[]): Promise<B1301の手の申込> {
+  const 名 = rc(`FGB1301-${号}-EVT`);
+  const 支払番号 = rc(`FGB1301-${号}-PAY`);
+  const made = await withAdminSession(browser, B1301_ADMIN, async (page) => {
+    const イベントID = await registerEvent(page, {
+      イベント名日: 名, イベント名英: `Seed B1301 ${号} ${RUN_MARK}`, 店舗: 本店の店名DB(), フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0",
+    });
+    const 日程ID = await registerSchedule(page, イベントID, {
+      開始時間: `${翌日()} 10:00`, 受付あり: true, 受付時間: { 開始: "09:00", 終了: "09:30" }, デッキ登録あり: false, 公開状態: "公開",
+      // イベント申込登録（新規申込）の検索に出るのは、オンライン受付ありの日程を持つイベントだけ（DtbEventRepository::getQueryBuilderByEntryRegistrationSearchData）
+      オンライン受付: { 開始: `${今日()} 00:00`, 終了: `${翌日()} 00:00` },
+    });
+    const 申込ID: string[] = [];
+    for (const 人 of 申込者) {
+      const id = await 申込を登録する(page, 名, 日程ID, 人);
+      await 申込状況を変える(page, id, "決済中");
+      申込ID.push(id);
+    }
+    return { イベントID, 日程ID, 申込ID };
+  });
+  for (const id of made.申込ID) {
+    B1301の支払番号を書く(id, 支払番号, RUN_MARK);
+    const 後 = B1301の申込(id);
+    if (後.申込状況 !== "決済中") throw new Error(`申込 ${id} の申込状況が「${後.申込状況}」（決済中のはず）`);
+    if (後.支払番号 !== 支払番号) throw new Error(`申込 ${id} の支払番号が「${後.支払番号}」（${支払番号} のはず）`);
+  }
+  return { 号, イベント名: 名, イベントID: made.イベントID, 日程ID: made.日程ID, 申込ID: made.申込ID, 申込者, 支払番号 };
+}
+
+/** 3件のケースの申込を用意する（同じ起動で作り済みならそれを使う） */
+async function 手の準備を用意する(browser: Browser): Promise<{ r: B1301の手の準備; 今回作った: boolean }> {
+  const 前 = B1301の手の準備を読む();
+  if (前?.段階 === "作成済み") return { r: 前, 今回作った: false };
+  if (前) throw new Error(`同じ起動の前のワーカーが、手で流すケースの申込を作る途中で止まった（${手の準備のファイル()}）。作り直すと重なるので止める`);
+  const r: B1301の手の準備 = { 起動のPID: process.ppid, 実行の印: RUN_MARK, 段階: "作成中", 作成開始: new Date().toISOString(), 申込: [] };
+  if (!記録を新しく作る(手の準備のファイル(), r)) {
+    const x = B1301の手の準備を読む();
+    if (x?.段階 === "作成済み") return { r: x, 今回作った: false };
+    throw new Error(`手で流すケースの申込の記録 ${手の準備のファイル()} がもうある（別の実行の印か、作る途中）。作り直さない`);
+  }
+  await 試験管理者を用意する(browser);
+  for (const 号 of B1301_手で流す号) {
+    r.申込.push(await 手の申込を作る(browser, 号, 号 === "045" ? [会員Aのお名前(), 会員Bのお名前()] : [会員Aのお名前()]));
+    記録を書く(手の準備のファイル(), r);
+  }
+  r.段階 = "作成済み";
+  r.作成完了 = new Date().toISOString();
+  記録を書く(手の準備のファイル(), r);
+  return { r, 今回作った: true };
+}
+
+function defineB1301HandSeed(seedId: string, 号: "038" | "039" | "045"): void {
+  defineSeed(seedId, { needs: ["S-B13-01-FGMEMBER"] }, async ({ browser, notes, seed }) => {
+    if (!手で流す実行か()) throw new Error(`${seedId} は手で流すケース（${B1301_手で流す号.join("・")}）のシード（今は ${test.info().title.split(" ")[0]}）`);
+    const { r, 今回作った } = await 手の準備を用意する(browser);
+    const a = r.申込.find((x) => x.号 === 号);
+    if (!a) throw new Error(`手で流すケースの申込の記録に ${号} が無い`);
+    notes.set(`〔イベントID-B1301-${号}〕`, a.イベントID);
+    if (号 === "045") {
+      notes.set("〔申込ID-B1301-045A〕", a.申込ID[0]);
+      notes.set("〔申込ID-B1301-045B〕", a.申込ID[1]);
+    } else notes.set(`〔申込ID-B1301-${号}〕`, a.申込ID[0]);
+    const 今 = a.申込ID.map((id) => B1301の申込(id));
+    reportSeedIssue(seed.シードID, `イベント名は「${a.イベント名}」（実行の印つき）、店舗は本店（${本店の店名DB()}）。日程の開始時間は ${翌日()} 10:00（ケース開始日の翌日）。イベント申込登録の検索に出るように、`
+      + `日程はオンライン受付あり（${今日()} 00:00〜${翌日()} 00:00）にした（正本に記載なし）。申込は本店を編集できる試験管理者で登録し、イベント申込詳細・編集画面で申込状況を「決済中」に変えた`
+      + `（${a.申込ID.map((id, i) => `申込ID ${id}・申込者「${a.申込者[i]}」`).join("、")}）。支払番号は正本の「FGB1301-${号}-PAY」に実行の印を付けた「${a.支払番号}」を、E2E が作った申込の行だけ DB で書いた。`
+      + "作成日時は、ここでは書かず、バッチを手で流す直前に DB の今の時刻の40分前にする（cron の回は10分ごとに同じ条件で照会するので、先に cron の回が照会しないように）");
+    reportSeedIssue(seed.シードID, (今回作った ? `手で流す ${B1301_手で流す号.join("・")} の3件のケースの申込（${r.申込.map((x) => `${x.号}=${x.申込ID.join("・")}`).join("、")}）を、このシードでまとめて作った`
+      : `手で流す3件のケースの申込は、同じ実行の先のケースのシードがまとめて作ったもの（${r.作成完了} に作り終えた）を使った`)
+      + `（バッチは1回だけ流し、3件のケースがその結果を使う）。今の申込: ${今.map((x) => `${x.申込ID}=${x.申込状況}・${x.支払番号 ?? "未登録"}・作成 ${x.作成日時}`).join("、")}`);
+  });
+}
+
+defineB1301HandSeed("S-B13-01-FGEXIT-038", "038");
+defineB1301HandSeed("S-B13-01-FGMSG-039", "039");
+defineB1301HandSeed("S-B13-01-FGSAMEMSG-045", "045");
