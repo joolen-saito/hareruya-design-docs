@@ -143,7 +143,9 @@ const 日本時間で = (s: string): string => {
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) throw new Error(`日時の形が違う: ${s}（YYYY-MM-DD HH:MM:SS）`);
   return `${s}+09:00`;
 };
-const ネット買取の持ち主 = `select b.id as 買取ID, c.email as メール from dtb_buy_order b join dtb_customer c on c.id = b.customer_id where b.id = $1::int and c.email ilike $2`; // 会員のメールは小文字（A07のメール）、実行の印は大文字なので大小を区別しない
+// 会員のメールは小文字で残る（A07のメール）。実行の印は大文字なので、メールを大文字にして比べる（b05_03_cron と同じ）
+const ネット買取の持ち主 = `select b.id as 買取ID, upper(c.email) as メール from dtb_buy_order b join dtb_customer c on c.id = b.customer_id where b.id = $1::int and upper(c.email) like $2`;
+const 会員の印 = RUN_MARK.toUpperCase();
 
 /** 印つきの会員のネット買取の申込日（申込日時）を設定する（画面では指定できない。遠い将来の日に置く） */
 export function ネット買取の申込日を設定する(買取ID: string, 日時: string): void {
@@ -151,7 +153,7 @@ export function ネット買取の申込日を設定する(買取ID: string, 日
     理由: "ネット買取の申込日を、読み替えた遠い将来の日にする（画面では指定できない）",
     sql: `update dtb_buy_order set order_date = $1::timestamptz where id = $2::int`,
     params: [日本時間で(日時), 番号の並び([買取ID])],
-    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${会員の印}%`], 印: 会員の印, 最大行数: 1,
   });
 }
 
@@ -161,7 +163,7 @@ export function ネット買取の合計と送料を設定する(買取ID: strin
     理由: "ネット買取の査定金額の合計と送料を、シード表の値にする（画面では指定できない）",
     sql: `update dtb_buy_order set total_price = $1::int, delivery_fee = $2::int where id = $3::int`,
     params: [合計, 送料, 番号の並び([買取ID])],
-    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${会員の印}%`], 印: 会員の印, 最大行数: 1,
   });
 }
 
@@ -181,8 +183,8 @@ export function ネット買取の明細を整える(買取ID: string, 明細: �
     理由: "ネット買取の明細（代表カード）の価格・枚数・買取するかを、シード表の値にする（査定の画面を使わずに決める）",
     sql: `update dtb_buy_main_card set price = $1::int, count = $2::int, sale_flg = $3::boolean where id = $4::int`,
     params: [first.価格, first.枚数, first.買取する ? "true" : "false", String(cards[0].id)],
-    対象の確かめ: `select m.id as 明細ID, c.email as メール from dtb_buy_main_card m join dtb_buy_order b on b.id = m.buy_order_id join dtb_customer c on c.id = b.customer_id where m.id = $1::int and c.email ilike $2`,
-    確かめのparams: [String(cards[0].id), `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+    対象の確かめ: `select m.id as 明細ID, upper(c.email) as メール from dtb_buy_main_card m join dtb_buy_order b on b.id = m.buy_order_id join dtb_customer c on c.id = b.customer_id where m.id = $1::int and upper(c.email) like $2`,
+    確かめのparams: [String(cards[0].id), `%${会員の印}%`], 印: 会員の印, 最大行数: 1,
   });
   for (const m of rest) {
     writeTestData({
@@ -190,7 +192,7 @@ export function ネット買取の明細を整える(買取ID: string, 明細: �
       sql: `insert into dtb_buy_main_card (buy_order_id, product_id, language_id, card_condition_id, count, price, foil_flg, sale_flg, purchase_category)
             select m.buy_order_id, m.product_id, m.language_id, m.card_condition_id, $2::int, $3::int, m.foil_flg, $4::boolean, m.purchase_category from dtb_buy_main_card m where m.id = $1::int`,
       params: [String(cards[0].id), m.枚数, m.価格, m.買取する ? "true" : "false"],
-      対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+      対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${会員の印}%`], 印: 会員の印, 最大行数: 1,
     });
   }
 }
@@ -209,7 +211,7 @@ export function ネット買取の状況の日時を設定する(買取ID: strin
     理由: "ネット買取の状況の履歴の日時（査定承諾日）を、読み替えた日にする（画面では指定できない）",
     sql: `update dtb_buy_order_status_histry set create_date = $1::timestamptz where buy_order_id = $2::int and buy_order_status_id = $3::int`,
     params: [日本時間で(日時), 番号の並び([買取ID]), 状況番号],
-    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${会員の印}%`], 印: 会員の印, 最大行数: 1,
   });
 }
 
