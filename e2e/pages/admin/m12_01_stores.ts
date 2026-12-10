@@ -1,13 +1,22 @@
 /**
  * M12-01・M12-02 の店舗。店舗は作らない（依頼者 2026-11-15）。lib/store_create_ban.ts の E2Eの店舗 を店舗IDで選び、
- * 正本の店舗の性質（公開・開店・売上集計の検索項目・表示順）に合わないものだけ、ケース（シード）の間だけ店舗登録画面で性質を変え、
- * ケースの終わりに必ず元へ戻す（registerRestore。戻したあと読み直して照合する）。
+ * 正本の店舗の性質（公開・開店・売上集計の検索項目・表示順）に合わないものだけ、ケース（シード）の間だけ性質を DB で変え（画面ではショップカラーが空で登録できない。
+ * 2026-12-10 親の決定 B。db/m12_01_store_props.ts）、ケースの終わりに必ず元へ戻す（registerRestore。戻したあと読み直して全部の列を照合する）。
  */
 import { 店舗の作成は禁止 } from "../../lib/store_create_ban";
 import { Page } from "@playwright/test";
 import { findTenantId as 店舗IDを探す } from "./tenant_k";
 import { E2E共用店舗 } from "../../lib/store_create_ban";
-import { TenantEditPage, 戻すことを登録する, 押して保存 } from "./m10_15_tenant";
+import { TenantEditPage } from "./m10_15_tenant";
+import { registerRestore } from "../../lib/shared_restore";
+import { 店舗の行を読む, 店舗の性質を書き換える, 店舗の性質を戻す, 控えと同じか } from "../../db/m12_01_store_props";
+import { test } from "@playwright/test";
+
+/** エビデンスの手順の注記に残す */
+function 手順の注記(m: string): void {
+  try { test.info().annotations.push({ type: "手順の注記", description: m }); } catch { /* テストの外では残さない */ }
+}
+const 日本時間の時刻 = (ms: number): string => (ms ? new Date(ms + 9 * 3600_000).toISOString().slice(11, 19) : "（書き換える前に止まった）");
 import { 店舗IDで選ぶ } from "./store_pick";
 
 export type 店舗の定め = { 名前: string; 表示順: number; 公開: "公開" | "非公開"; 開店: "開店" | "閉店"; 売上集計: "表示する" | "表示しない"; カナ: string; 英語: string };
@@ -72,17 +81,27 @@ export async function 店舗を整える(page: Page, 呼び名s: string[], onIss
     const w = want.get(d.名前)!;
     let s = now.get(d.名前)!;
     if (Object.keys(w).length > 0) {
-      const p = new TenantEditPage(page);
-      await p.直接開く(id); await p.待つ();
-      await 戻すことを登録する(page, id, `M12 ${d.名前}`);
-      if (w.公開) await p.入れる("公開", w.公開);
-      if (w.開店) await p.入れる("開店", w.開店);
-      if (w.売上集計) await p.入れる("売上集計の検索項目", w.売上集計);
-      if (w.表示順 !== undefined) { const r = await p.入れる("表示順", String(w.表示順)); if (r) throw new Error(`表示順を変えられない: ${r}`); }
-      await 押して保存(p, `店舗ID ${id} の性質の変更（${Object.entries(w).map(([k, v]) => `${k}=${v}`).join("・")}）`);
+      // 画面（店舗登録）では、E2E の店舗のショップカラーが空でブラウザの入力チェックに止められるので、DB で書き換えて DB で戻す（2026-12-10 親の決定 B。db/m12_01_store_props.ts）
+      const 控え = 店舗の行を読む(id);
+      const 何 = `店舗ID ${id}（${d.名前}）の ${Object.keys(w).join("・")}`;
+      let 始め = 0;
+      registerRestore(`M12 ${d.名前}（店舗ID ${id}）の公開・開店・売上集計の検索項目・表示順（DB）`, { 店舗ID: id, 性質: 控え.性質, 行: JSON.parse(控え.行) }, async () => {
+        店舗の性質を戻す(控え, `M12 ${d.名前} を元へ戻す（店舗ID ${id}）`);
+      }, async () => {
+        const 同じ = 控えと同じか(控え);
+        const 秒 = 始め ? Math.round((Date.now() - 始め) / 1000) : 0;
+        手順の注記(`${何}を DB で ${日本時間の時刻(始め)} から ${秒} 秒書き換え、元へ戻した。戻したあと読み直した全部の列（更新日時を含む）は、書き換える前の控えと${同じ ? "同じだった" : "違った"}`);
+        return 同じ;
+      });
+      始め = Date.now();
+      店舗の性質を書き換える(id, {
+        ...(w.公開 ? { 公開: w.公開 === "公開" } : {}), ...(w.開店 ? { 開店: w.開店 === "開店" } : {}),
+        ...(w.売上集計 ? { 売上集計: w.売上集計 === "表示する" } : {}), ...(w.表示順 !== undefined ? { 表示順: w.表示順 } : {}),
+      }, `M12 ${d.名前} の性質をケースの間だけ変える（店舗ID ${id}）`);
       const after = await 状態を読む(page, id);
       for (const [k, v] of Object.entries(w)) if ((after as Record<string, unknown>)[k] !== v) throw new Error(`店舗ID ${id} の${k}を「${v}」にしたが、読み直すと「${(after as Record<string, unknown>)[k]}」だった`);
-      onIssue(`店舗登録画面で店舗ID ${id} の ${Object.entries(w).map(([k, v]) => `${k}を「${(now.get(d.名前) as Record<string, unknown>)[k]}」から「${v}」へ`).join("・")}変えた（ケースの終わりに元へ戻して照合する）`);
+      onIssue(`DBで設定した: 店舗ID ${id} の ${Object.entries(w).map(([k, v]) => `${k}を「${(now.get(d.名前) as Record<string, unknown>)[k]}」から「${v}」へ`).join("・")}変えた` +
+        `（画面ではショップカラーが空で登録できないため。店舗登録画面で読み直して確かめた。ケースの終わりに元へ戻し、全部の列を書き換える前の控えと照合する）`);
       s = after;
     }
     out.set(d.名前, { id, 店名: s.表示名, 表示順: s.表示順 });
