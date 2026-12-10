@@ -23,8 +23,10 @@ import {
 import { caseCsvPath } from "../../seeds/m04-21";
 import {
   ファイル名の, ユーザー038, 商品コードの, 商品名の, 承認者047, 承認者A, 承認者B, 登録者047, 管理者007, 試験店舗A, 試験店舗B, 試験所属A, 試験管理者,
-  試験管理者のメンバーID, 長い商品コード, 試験管理者本店, 承認者A本店, 入荷通知の依頼者,
+  試験管理者のメンバーID, 長い商品コード, 試験管理者本店, 承認者A本店, 入荷通知の依頼者, スマレジの在庫を待つ,
 } from "../../seeds/m04-21-x";
+import * as sm from "../../db/a01_01_smaregi";
+import * as smaregi from "../../lib/smaregi_api";
 import { mailIds, mailsTo } from "../../lib/mail";
 import { 依頼が通知待ちか } from "../../db/m04_09_e";
 
@@ -924,3 +926,70 @@ function 入荷通知が届かない(番号: string, 変動区分: 区分, 理�
 caseTest("IT-M04-21-061", 入荷通知が届かない("061", "入庫/問屋仕入", "入荷通知入庫"));
 caseTest("IT-M04-21-062", 入荷通知が届かない("062", "廃棄/廃棄(破損)", "入荷通知廃棄"));
 caseTest("IT-M04-21-063", 入荷通知が届かない("063", "入庫/問屋仕入", "入荷通知エラー"));
+
+
+// ---- 059・060: スマレジ在庫区分の入庫・廃棄（2026-12-10。店舗は本店で読む。seeds/m04-21-x.ts 注記6） ----
+type スマレジの読み = { 承認情報: db.承認情報[]; 明細: db.承認待ちの明細[]; 在庫: db.在庫; 履歴: db.変動履歴[]; スマレジ: number | null };
+
+/** 事前準備①のログインと手順1〜4を流し、読んだ値を返す（期待結果はケースごとに書く） */
+async function スマレジ在庫区分を流す(ctx: CaseCtx, 番号: string, 変動区分: 区分, 理由: string, スマレジの期待: number): Promise<スマレジの読み> {
+  {
+    ctx.page.setDefaultTimeout(60_000);
+    await loginAdmin(ctx.page, 試験管理者本店.account);
+    const b = 試験店舗B();
+    const sid = sm.本店のスマレジ店舗ID();
+    note(`店舗「試験店舗A（M04-21）」は、スマレジ試験環境の店舗（スマレジの店舗ID ${sid}）に対応付けられた本店「${b.店名}」（店舗ID ${b.ID}）で読んだ（試験支店には対応付けが無い。seeds/m04-21-x.ts 注記6）`);
+    supplement(`ログインは「${試験管理者本店.名前}」、承認通知先（メンバー選択）は「${承認者A本店.名前}」で読んだ（本店の在庫編集権限・承認権限を持つメンバー）。` +
+      "スマレジ試験環境の在庫数は、管理画面でなく API（pos.stock）で読んだ。スマレジ商品コードは正本の「-SMA」付きの値でなく、実行の印つきの20文字までの値（シードの注記）");
+    const name = ファイル名の(`M0421-CB${番号}.csv`);
+    const 在庫ID = ctx.notes.get(`〔在庫ID-M0421-CB${番号}〕`);
+    const スマレジ商品ID = ctx.notes.get(`〔スマレジ商品ID-M0421-CB${番号}〕`);
+    const 前 = db.在庫の(在庫ID);
+    note(`取込前（DBの参照）: ${商品コードの(`M0421-CB${番号}-A`)} の本店・スマレジの在庫 ${前.在庫数}・総原価 ${前.総原価}。スマレジ試験環境の在庫数 ${await smaregi.店舗の在庫数(スマレジ商品ID, sid)}`);
+    const x: スマレジの読み = { 承認情報: [], 明細: [], 在庫: 前, 履歴: [], スマレジ: null };
+    await ctx.step(1, async () => {
+      await openStockChangeCsv(ctx.page);
+      await 入力する(ctx.page, { 店舗: b, 在庫区分: "スマレジ", 在庫変動区分: 変動区分, 在庫変動理由: 理由, 所属: 試験所属A, 承認者: [承認者A本店.名前] });
+    });
+    await ctx.step(2, async () => {
+      await ファイルを選ぶ(ctx.page, caseCsvPath(name));
+      const r = await 一括登録を押す(ctx.page);
+      note(`「一括登録を実行」を押したあと: ${結果の文(r)}`);
+    });
+    await ctx.step(3, async () => {
+      x.承認情報 = db.ファイルの承認情報(name);
+      x.明細 = x.承認情報.length ? db.承認の明細(x.承認情報[0].承認ID) : [];
+      x.在庫 = db.在庫の(在庫ID);
+      x.履歴 = db.在庫の変動履歴(在庫ID).filter((h) => h.ファイル名.includes(name));
+      note(`DBの参照: 在庫編集承認情報 ${JSON.stringify(x.承認情報)}・入庫承認待ち在庫情報 ${JSON.stringify(x.明細)}`);
+      note(`DBの参照: 本店・スマレジの在庫 ${x.在庫.在庫数}・総原価 ${x.在庫.総原価}・${name} の在庫変動履歴 ${JSON.stringify(x.履歴)}`);
+    });
+    await ctx.step(4, async () => {
+      // スマレジ試験環境への在庫の送りは非同期のことがあるので、期待の値になるまで最長3分待って読む（ならなくても読んだ値で判定する）
+      x.スマレジ = await スマレジの在庫を待つ(スマレジ商品ID, sid, スマレジの期待, 180_000);
+      note(`スマレジ試験環境（API pos.stock）の商品ID ${スマレジ商品ID}・店舗 ${sid} の在庫数: ${x.スマレジ}`);
+    });
+    return x;
+  }
+}
+
+caseTest("IT-M04-21-059", async (ctx) => {
+  const x = await スマレジ在庫区分を流す(ctx, "059", "入庫/問屋仕入", "スマレジ入庫", 10);
+  await ctx.expected(async () => {
+  expect.soft(x.明細.length, "入庫承認待ち在庫情報が1件").toBe(1);
+  expect.soft(x.明細[0]?.在庫区分, "入庫承認待ち在庫情報の在庫区分").toBe("スマレジ");
+  expect.soft(x.明細[0]?.在庫増減数, "入庫承認待ち在庫情報の在庫増減数").toBe(3);
+  expect.soft(x.在庫.在庫数, "本店・スマレジの在庫数が DB で10のまま").toBe(10);
+  expect.soft(x.スマレジ, "スマレジ試験環境の在庫数が10のまま").toBe(10);
+  });
+});
+
+caseTest("IT-M04-21-060", async (ctx) => {
+  const x = await スマレジ在庫区分を流す(ctx, "060", "廃棄/廃棄(破損)", "スマレジ廃棄", 7);
+  await ctx.expected(async () => {
+  expect.soft([x.在庫.在庫数, x.在庫.総原価], "本店・スマレジの在庫数・総原価（10→7・1000→700）").toEqual([7, 700]);
+  expect.soft(x.履歴.length, "在庫変動履歴が1件").toBe(1);
+  expect.soft([x.履歴[0]?.変更前在庫, x.履歴[0]?.変更後在庫], "在庫変動履歴の変更前在庫・変更後在庫").toEqual([10, 7]);
+  expect.soft(x.スマレジ, "スマレジ試験環境の在庫数が7").toBe(7);
+  });
+});

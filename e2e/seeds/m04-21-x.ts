@@ -51,6 +51,12 @@ import { customerStateByEmail } from "../pages/admin/customer";
 import { customerIdByEmail, savePublishedClass } from "../pages/admin/f03_07_restock";
 import { registerFrontMember } from "../pages/front/member_entry";
 import { 入荷通知メールを送る設定にする } from "./m04-31-gf";
+import * as sm from "../db/a01_01_smaregi";
+import * as api from "../lib/smaregi_api";
+import { RUN_MARK } from "../lib/run_marker";
+import { openClassEdit, openClassList } from "../pages/admin/m03_30_products";
+import { 連携するにして登録する } from "../pages/admin/m03_30_smaregi";
+import { スマレジの商品IDを待つ } from "./a05-04-smaregi";
 
 // ---- 店舗・所属・メンバー ----
 
@@ -190,16 +196,19 @@ function 行の値(s: シードの定め, v: string | number): string {
 }
 
 /** 試験管理者の在庫編集（入庫/問屋仕入）を承認者Aが在庫編集承認一覧で承認する（1回ずつ） */
-async function 画面で入庫して承認する(browser: Browser, seedId: string, 在庫ID: string, 店名: string, 入庫: [number, number][], issue: (m: string) => void): Promise<void> {
-  const reg = await セッションを開く(browser, 試験管理者.account);
-  const apr = await セッションを開く(browser, 承認者A.account);
+async function 画面で入庫して承認する(
+  browser: Browser, seedId: string, 在庫ID: string, 店名: string, 入庫: [number, number][], issue: (m: string) => void,
+  人: { 登録者: 管理者; 承認者: 管理者 } = { 登録者: 試験管理者, 承認者: 承認者A },
+): Promise<void> {
+  const reg = await セッションを開く(browser, 人.登録者.account);
+  const apr = await セッションを開く(browser, 人.承認者.account);
   try {
     for (const [i, [数, 単価]] of 入庫.entries()) {
       const what = `${seedId}: 在庫編集（入庫/問屋仕入・${数}・仕入単価${単価}）`;
       expect(await 在庫編集画面を開く(reg.page, 在庫ID), `${what}: 在庫編集画面の応答`).toBe(200);
-      await fillStockEdit(reg.page, { 在庫変動区分: "入庫/問屋仕入", 在庫変動理由: `試験データ${i + 1}`, 在庫増減数: String(数), 仕入単価: String(単価), 承認通知先: 承認者A.名前 });
+      await fillStockEdit(reg.page, { 在庫変動区分: "入庫/問屋仕入", 在庫変動理由: `試験データ${i + 1}`, 在庫増減数: String(数), 仕入単価: String(単価), 承認通知先: 人.承認者.名前 });
       await submitStockEdit(reg.page, what, issue);
-      await searchApprovals(apr.page, { 店舗: 店名, 登録者: 試験管理者.名前 });
+      await searchApprovals(apr.page, { 店舗: 店名, 登録者: 人.登録者.名前 });
       await approveOne(apr.page, "在庫編集", `${what}の承認`, issue);
     }
   } finally {
@@ -452,6 +461,13 @@ defineSeed("S-M04-21-CBMAIL-ENV", { needs: ["S-M04-21-MASTER"] }, async ({ brows
   if (n < 1) throw new Error(`${seed.シードID}: 【販売】在庫入荷通知のメールテンプレートが無い`);
   issue(`【販売】在庫入荷通知のメールテンプレートは登録済み（${n} 件）。試験環境のメール送信先は書き換えず、環境に設定済みの値（開発環境の mailcatcher）を使った`);
   issue("試験用メール受信環境は全員が使う受け口なので、受信メールを消さず、ケースの操作の前に控えたメールの番号より後に、そのケースの宛先へ届いたメールだけを数える（M04-31・M04-09 と同じ）");
+  const b = await 本店のメンバーを用意する(browser);
+  issue(`店舗「試験店舗A（M04-21）」は、入荷通知メールが送られる本店「${b.店名}」（店舗ID ${b.ID}）で読んだ（試験支店では送られないため。注記5）。` +
+    `本店の在庫を編集できる「${試験管理者本店.名前}」と、本店の承認権限を持つ「${承認者A本店.名前}」をメンバー登録画面で作った（所属 ${試験所属A}・権限 システム管理者）`);
+});
+
+/** 本店の在庫を編集できる試験管理者と、本店の承認権限を持つ承認者を作り、本店で承認者が承認通知先の候補に出ることを確かめる（061〜063・059・060） */
+async function 本店のメンバーを用意する(browser: Browser): Promise<{ ID: string; 店名: string }> {
   const b = 試験店舗B();
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await メンバーを用意する(page, 試験管理者本店, b.ID);
@@ -464,9 +480,8 @@ defineSeed("S-M04-21-CBMAIL-ENV", { needs: ["S-M04-21-MASTER"] }, async ({ brows
     await expect.poll(() => 承認通知先の候補(page), { message: `本店で承認通知先（メンバー選択）の候補に ${承認者A本店.名前} が出る`, timeout: 60_000 })
       .toEqual(expect.arrayContaining([承認者A本店.名前]));
   });
-  issue(`店舗「試験店舗A（M04-21）」は、入荷通知メールが送られる本店「${b.店名}」（店舗ID ${b.ID}）で読んだ（試験支店では送られないため。注記5）。` +
-    `本店の在庫を編集できる「${試験管理者本店.名前}」と、本店の承認権限を持つ「${承認者A本店.名前}」をメンバー登録画面で作った（所属 ${試験所属A}・権限 システム管理者）`);
-});
+  return b;
+}
 
 /** 会員（フロントの会員登録・本会員）と、商品規格への入荷通知依頼（通知待ち）を作る。会員と依頼はシード表のとおり DB へ直接登録するが、会員は画面で作れるので画面で作り、依頼だけ DB で足す（M04-31・M04-09 と同じ） */
 async function 依頼のある会員を作る(browser: Browser, notes: Notes, seedId: string, 番号: string): Promise<void> {
@@ -510,3 +525,88 @@ defineCaseSeed("S-M04-21-CBMAIL-063", {
   商品: [入荷通知の商品("063")], 未登録のコード: ["M0421-CB063-NONE"],
   CSV: [{ 名前: "M0421-CB063.csv", 行: [["M0421-CB063-A", 3, 200], ["M0421-CB063-NONE", 1, 200]] }],
 }, ({ browser, notes }) => 依頼のある会員を作る(browser, notes, "S-M04-21-CBMAIL-063", "063"));
+
+// ---- 059・060: スマレジ在庫区分の入庫・廃棄（2026-12-10 依頼者「残りの19件を進めて」） ----
+// 注記6（読み替え）: スマレジ試験環境の店舗に対応付けられているのは本店（店舗ID 1）だけで、試験店舗A の読み替え先の試験支店には対応付けが無い。
+// 059・060 は店舗を本店で読み、本店用の試験管理者・承認者を使う（061〜063 と同じ）。商品は M05-06 のスマレジ受注の商品と同じく、グッズ商品CSV登録で作り、
+// 商品規格登録編集画面でスマレジ連携「連携する」・スマレジ商品コード（正本の M0421-CB0xx-A-SMA を、実行の印つきの20文字までの値で）にして、
+// アプリがスマレジ試験環境へ商品を登録するのを待つ（正本は CSV のスマレジ連携フラグ1と、スマレジ試験環境の管理画面での先の登録）。
+// 本店・スマレジの在庫10・総原価1000は、本店用の試験管理者の在庫編集（入庫/問屋仕入・10・仕入単価100）と本店用の承認者の承認で作り、
+// スマレジ試験環境の在庫数は管理画面でなく API（pos.stock）で読む。10 にならなければ止める（スマレジ側の在庫は書き換えない）。
+
+const 待つ = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** スマレジ試験環境の店舗の在庫数が期待の値になるまで待つ（最長 ms）。なった・ならなかったときの値を返す */
+export async function スマレジの在庫を待つ(商品ID: string, 店舗ID: string, 期待: number, ms: number): Promise<number | null> {
+  const start = Date.now();
+  for (;;) {
+    const n = await api.店舗の在庫数(商品ID, 店舗ID);
+    if (n === 期待 || Date.now() - start > ms) return n;
+    await 待つ(5000);
+  }
+}
+
+defineSeed("S-M04-21-CBSMAREGI-ENV", { needs: ["S-M04-21-MASTER"] }, async ({ browser, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const sid = sm.本店のスマレジ店舗ID();
+  if (!sid) throw new Error(`${seed.シードID}: 本店（店舗ID 1）にスマレジの店舗IDが対応付けられていない`);
+  const none = await api.商品コードの商品(`M0421NONE${RUN_MARK}`.slice(0, 20)); // スマレジ試験環境の API が読めること
+  if (none.length) throw new Error(`${seed.シードID}: スマレジ試験環境に、無いはずの商品コードの商品がある`);
+  const b = await 本店のメンバーを用意する(browser);
+  issue(`店舗「試験店舗A（M04-21）」は、スマレジ試験環境の店舗（スマレジの店舗ID ${sid}）に対応付けられた本店「${b.店名}」（店舗ID ${b.ID}）で読んだ` +
+    `（試験支店には対応付けが無い。注記6）。ECCUBE のスマレジ接続設定と店舗の対応付けは開発環境の設定のまま（書き換えない）。スマレジ試験環境の在庫数は API（pos.stock）で読む。` +
+    `本店の在庫を編集できる「${試験管理者本店.名前}」と、本店の承認権限を持つ「${承認者A本店.名前}」を使う`);
+});
+
+async function スマレジ連携の商品を作る(browser: Browser, notes: Notes, seedId: string, 番号: string, CSV: CSVの定め): Promise<void> {
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const 正本のコード = `M0421-CB${番号}-A`;
+  const code = 商品コードの(正本のコード);
+  const 名前 = 商品名の(`M0421-CB${番号}商品`);
+  const スマレジ商品コード = `M0421CB${番号}S${RUN_MARK}`.slice(0, 20);
+  if (db.商品コードの規格の件数(code) > 0) throw new Error(`${seedId}: 商品コード ${code} の商品が既にある`);
+  if ((await api.商品コードの商品(スマレジ商品コード)).length > 0) throw new Error(`${seedId}: スマレジ試験環境に商品コード ${スマレジ商品コード} の商品が既にある`);
+  const b = 試験店舗B();
+  const sid = sm.本店のスマレジ店舗ID();
+  let 商品規格ID = "";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    const categoryId = await readExistingGoodsChildCategoryId(page);
+    const flags = Object.fromEntries((await downloadGoodsCsvTemplate(page)).headers.filter((h) => h.includes("地域") || h.includes("スマレジ連携")).map((h) => [h, "0"]));
+    await registerGoodsCsv(page, {
+      what: `${seedId} のグッズ商品CSV登録`, fileName: `${seedId.toLowerCase()}-${Date.now()}.csv`, categoryId,
+      common: { "基準価格": "100", "販売価格": "100", "買取価格": "100", "原価単価": "10", ...flags },
+      lines: [{ code, nameJp: 名前, nameEn: 名前 }],
+      onWarning: (w) => issue(`グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 180_000,
+    });
+    const 商品ID = await openProductEditByCode(page, code);
+    商品規格ID = db.商品のただ1つの規格(商品ID);
+    await openClassList(page, 商品ID);
+    await openClassEdit(page, 商品ID, 商品規格ID);
+    const 表示 = await 連携するにして登録する(page, { 商品コード: スマレジ商品コード }, `${seedId}: ${code} のスマレジ連携`, issue);
+    if (表示 !== スマレジ商品コード) throw new Error(`${seedId}: 登録後のスマレジ商品コードが「${表示}」（入れた値「${スマレジ商品コード}」）`);
+  });
+  const k = await スマレジの商品IDを待つ(seedId, code);
+  const st = db.規格の在庫(商品規格ID, b.ID, 2);
+  if (st.在庫数 !== 0) throw new Error(`${seedId}: 入庫の前の ${code} の本店・スマレジの在庫が ${st.在庫数}（0 のはず）`);
+  await 画面で入庫して承認する(browser, seedId, st.在庫ID, b.店名, [[10, 100]], issue, { 登録者: 試験管理者本店, 承認者: 承認者A本店 });
+  const 後 = db.在庫の(st.在庫ID);
+  if (後.在庫数 !== 10 || 後.総原価 !== 1000) throw new Error(`${seedId}: 承認のあとの ${code} の本店・スマレジの在庫 ${後.在庫数}・総原価 ${後.総原価}（10・1000 のはず）`);
+  const n = await スマレジの在庫を待つ(k.スマレジ商品ID, sid, 10, 180_000);
+  if (n !== 10) throw new Error(`${seedId}: スマレジ試験環境の ${スマレジ商品コード}（スマレジの商品ID ${k.スマレジ商品ID}）の店舗 ${sid} の在庫数が ${n}（10 のはず。3分待った）`);
+  notes.setExtra(`〔商品規格ID-M0421-CB${番号}〕`, 商品規格ID);
+  notes.setExtra(`〔在庫ID-M0421-CB${番号}〕`, st.在庫ID);
+  notes.setExtra(`〔スマレジ商品ID-M0421-CB${番号}〕`, k.スマレジ商品ID);
+  const s: シードの定め = { シードID: seedId, 商品: [{ コード: 正本のコード, 名前: `M0421-CB${番号}商品` }], CSV: [CSV] };
+  await withAdminSession(browser, 試験管理者本店.account, (page) => CSVを置く(page, s));
+  issue(`${code}（${名前}・商品規格ID ${商品規格ID}）をグッズ商品CSV登録で作り、商品規格登録編集画面でスマレジ連携「連携する」・スマレジ商品コード ${スマレジ商品コード} にした` +
+    `（アプリがスマレジ試験環境に登録した商品ID ${k.スマレジ商品ID}）。本店・スマレジの在庫（在庫ID ${st.在庫ID}）に ${試験管理者本店.名前} が在庫編集（入庫/問屋仕入・10・仕入単価100）を登録し、` +
+    `${承認者A本店.名前} が承認して在庫10・総原価1000にした。スマレジ試験環境の店舗 ${sid} の在庫数も 10 になったことを API で確かめた（注記6）`);
+}
+
+defineSeed("S-M04-21-CBSMA-059", { needs: ["S-M04-21-MASTER", "S-M04-21-CBSMAREGI-ENV"] }, async ({ browser, notes, seed }) => {
+  await スマレジ連携の商品を作る(browser, notes, seed.シードID, "059", { 名前: "M0421-CB059.csv", 行: 一行("M0421-CB059-A", 3, 200) });
+});
+defineSeed("S-M04-21-CBSMA-060", { needs: ["S-M04-21-MASTER", "S-M04-21-CBSMAREGI-ENV"] }, async ({ browser, notes, seed }) => {
+  await スマレジ連携の商品を作る(browser, notes, seed.シードID, "060", { 名前: "M0421-CB060.csv", 行: 一行("M0421-CB060-A", -3, 999) });
+});
