@@ -272,23 +272,80 @@ export class CardSearchPage {
     return ((await this.page.locator("#page_count_pulldown option:checked").innerText()) ?? "").trim();
   }
 
+  /*
+   * 並び順は、2026-12 に「並び順」ボタン → キーの一覧 → 昇順・降順の作りに変わった（ECCUBE_HARERUYA-3926・PR #4207）。
+   * それまでの選択欄（#sort_key_pulldown）がある画面では選択欄を使い、無ければボタンの作りを使う。
+   */
+  private 並び順の選択欄() { return this.page.locator("#sort_key_pulldown"); }
+  private 並び順のメニュー() { return this.page.locator("#result_list_main__sort_menu"); }
+  private 並び順のキーの行(キー: string) {
+    return this.並び順のメニュー().locator(":scope > ul > li.toggle-sort-key").filter({ has: this.page.locator(":scope > a.dropdown-item", { hasText: new RegExp(`^\\s*${キー.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) });
+  }
+  /** 画面の並び順の表示は「カード日名」「カード英名」（設計書は「カード名（和文）」「カード名（英文）」） */
+  private 並び順の表示名(キー: string): string {
+    return ({ "カード名（和文）": "カード日名", "カード名（英文）": "カード英名" } as Record<string, string>)[キー] ?? キー;
+  }
+
+  /** 並び順ボタン（ボタンの作りの画面だけ） */
+  get 並び順ボタン() { return this.並び順のメニュー().locator(":scope > button.dropdown-toggle"); }
+
+  /** 並び順のキーが画面に見えているか（選択欄の作りでは選択欄が見えているか） */
+  async 並び順のキーが見えている(): Promise<boolean> {
+    if (await this.並び順の選択欄().count()) return this.並び順の選択欄().isVisible();
+    const keys = this.並び順のメニュー().locator(":scope > ul > li.toggle-sort-key > a.dropdown-item");
+    for (const k of await keys.all()) if (await k.isVisible()) return true;
+    return false;
+  }
+
+  /** 並び順のキー（ボタンの作りでは、キーの一覧を開いて押す。昇順・降順が開く） */
+  async 並び順のキーを押す(キー: string): Promise<void> {
+    const row = this.並び順のキーの行(this.並び順の表示名(キー));
+    await expect(row, `並び順のキー「${キー}」`).toHaveCount(1);
+    await row.locator(":scope > a.dropdown-item").click({ timeout: 15_000 });
+  }
+
+  /** キーの下に見えている昇順・降順の文（ボタンの作りだけ） */
+  async 並び順の向きの表示(キー: string): Promise<string[]> {
+    const links = this.並び順のキーの行(this.並び順の表示名(キー)).locator("a.sort-order-link");
+    const out: string[] = [];
+    for (const l of await links.all()) if (await l.isVisible()) out.push(((await l.innerText()) ?? "").trim());
+    return out;
+  }
+
   /** 並び順の選択（キー: カードID・マナ・コスト・カード名（和文）・カード名（英文）、向き: 昇順・降順） */
   async 並び順を選ぶ(キー: string, 向き: "昇順" | "降順"): Promise<void> {
-    const select = this.page.locator("#sort_key_pulldown");
-    await expect(select, "並び順の選択欄").toBeVisible();
-    // 画面の並び順の表示は「カード日名」「カード英名」（設計書は「カード名（和文）」「カード名（英文）」）
-    const 表示 = ({ "カード名（和文）": "カード日名", "カード名（英文）": "カード英名" } as Record<string, string>)[キー] ?? キー;
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), select.selectOption({ label: `${表示}（${向き}）` })]);
+    const 表示 = this.並び順の表示名(キー);
+    if (await this.並び順の選択欄().count()) {
+      const select = this.並び順の選択欄();
+      await expect(select, "並び順の選択欄").toBeVisible();
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), select.selectOption({ label: `${表示}（${向き}）` })]);
+    } else {
+      await this.並び順ボタン.click({ timeout: 15_000 });
+      await this.並び順のキーを押す(キー);
+      const link = this.並び順のキーの行(表示).locator("a.sort-order-link", { hasText: 向き });
+      await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), link.click({ timeout: 15_000 })]);
+    }
     await this.page.waitForLoadState("load");
     await this.検索結果の文();
   }
 
+  /** いまの並び順（「キー（向き）」の形。ボタンの作りでは、ボタンの「並び順：キー | 向き」から作る） */
   async 並び順の選択値(): Promise<string> {
-    return ((await this.page.locator("#sort_key_pulldown option:checked").innerText()) ?? "").trim();
+    if (await this.並び順の選択欄().count()) return ((await this.page.locator("#sort_key_pulldown option:checked").innerText()) ?? "").trim();
+    const t = ((await this.並び順ボタン.innerText()) ?? "").replace(/\s+/g, " ").trim();
+    const m = /^並び順[：:]\s*(.+?)\s*\|\s*(昇順|降順)$/.exec(t);
+    if (!m) throw new Error(`並び順ボタンの文を読めない: ${t}`);
+    return `${m[1]}（${m[2]}）`;
   }
 
+  /** 見えている並び順のキー（選択欄の作りでは選択肢の文） */
   async 並び順の選択肢(): Promise<string[]> {
-    return (await this.page.locator("#sort_key_pulldown option").allInnerTexts()).map((t) => t.trim());
+    if (await this.並び順の選択欄().count()) return (await this.page.locator("#sort_key_pulldown option").allInnerTexts()).map((t) => t.trim());
+    const out: string[] = [];
+    for (const k of await this.並び順のメニュー().locator(":scope > ul > li.toggle-sort-key > a.dropdown-item").all()) {
+      if (await k.isVisible()) out.push(((await k.innerText()) ?? "").trim());
+    }
+    return out;
   }
 
   pager() { return this.page.locator("ul.pagination"); }

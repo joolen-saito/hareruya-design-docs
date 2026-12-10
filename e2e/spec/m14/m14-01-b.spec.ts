@@ -292,12 +292,11 @@ caseTest("IT-M14-01-068", async ({ page, step, expected }) => {
 caseTest("IT-M14-01-069", async ({ page, step, expected }) => {
   await loginAdmin(page, M1401_ADMIN);
   const l = new CardSearchPage(page);
-  const ボタン = page.getByRole("button", { name: /並び順/ });
   let 前 = true;
   await step(1, async () => { await l.open(); });
   await step(2, async () => { await l.キーワードで検索する(rc("M1401-069")); });
-  await step(3, async () => { 前 = await page.locator("#sort_key_pulldown").isVisible(); });
-  await step(4, async () => { await ボタン.click({ timeout: 15_000 }); });
+  await step(3, async () => { 前 = await l.並び順のキーが見えている(); });
+  await step(4, async () => { await l.並び順ボタン.click({ timeout: 15_000 }); });
   await expected(async () => {
     expect.soft(前, "押下前に並び順のキーが表示されている").toBe(false);
     expect.soft(await l.並び順の選択肢(), "並び順のキー").toHaveLength(4);
@@ -306,15 +305,15 @@ caseTest("IT-M14-01-069", async ({ page, step, expected }) => {
 caseTest("IT-M14-01-070", async ({ page, step, expected }) => {
   await loginAdmin(page, M1401_ADMIN);
   const l = new CardSearchPage(page);
-  const ボタン = page.getByRole("button", { name: /並び順/ });
+  let 前: string[] = [];
   await step(1, async () => { await l.open(); });
   await step(2, async () => { await l.キーワードで検索する(rc("M1401-070")); });
-  await step(3, async () => { await ボタン.click({ timeout: 15_000 }); });
-  await step(4, async () => { note(`昇順・降順の表示の有無: ${await page.getByText("昇順", { exact: true }).count()}`); });
-  await step(5, async () => { await page.getByText("マナ・コスト", { exact: true }).click({ timeout: 15_000 }); });
+  await step(3, async () => { await l.並び順ボタン.click({ timeout: 15_000 }); });
+  await step(4, async () => { 前 = await l.並び順の向きの表示("マナ・コスト"); note(`マナ・コストを押す前に見えている昇順・降順: ${前.join("・") || "なし"}`); });
+  await step(5, async () => { await l.並び順のキーを押す("マナ・コスト"); });
   await expected(async () => {
-    expect.soft(await page.getByText("昇順", { exact: true }).isVisible(), "昇順の表示").toBe(true);
-    expect.soft(await page.getByText("降順", { exact: true }).isVisible(), "降順の表示").toBe(true);
+    expect.soft(前, "押下前に昇順・降順が表示されていない").toEqual([]);
+    expect.soft(await l.並び順の向きの表示("マナ・コスト"), "マナ・コストの押下で表示された昇順・降順").toEqual(["昇順", "降順"]);
   });
 });
 caseTest("IT-M14-01-071", async ({ page, step, expected }) => {
