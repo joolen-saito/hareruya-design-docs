@@ -7,6 +7,9 @@
  *   ショップカラー・名前・更新日時などには触らない。
  * - 書き換える前の行（全部の列）を読んで控え、戻したあと読み直して全部の列（更新日時を含む）が控えと同じことを照合する。
  * - 書き込みは lib/db_write.ts の updateOwnRows（持ち主の確かめ＝E2E の店舗の店舗IDの並び）だけを通す。
+ * - 店舗はアプリの二次キャッシュ（Doctrine の second level cache）に載るので、DB で書き換えても店舗登録画面（店舗IDで1件読む）には
+ *   すぐ出ない（2026-12-10 M12-01 009 で、書き換えた直後の画面が元の値のままだった）。書き換える前・後の性質は DB で読む。
+ *   集計一覧の集計対象（各店舗）は、売上集計の検索項目で DB を検索する（キャッシュしない）ので、DB の書き換えがそのまま出る。
  */
 import { query } from "../lib/db";
 import { updateOwnRows } from "../lib/db_write";
@@ -14,7 +17,7 @@ import { E2Eの店舗 } from "../lib/store_create_ban";
 
 export type 店舗の性質 = { 公開: boolean; 開店: boolean; 売上集計: boolean; 表示順: number };
 /** 書き換える前の行（全部の列の JSON）と、そのうちの性質 */
-export type 店舗の控え = { 店舗ID: string; 行: string; 性質: 店舗の性質 };
+export type 店舗の控え = { 店舗ID: string; 行: string; 性質: 店舗の性質; 表示名: string };
 
 function E2Eの店舗か(店舗ID: string): void {
   if (!/^\d+$/.test(店舗ID) || !E2Eの店舗.some((s) => s.id === 店舗ID)) {
@@ -26,12 +29,14 @@ function E2Eの店舗か(店舗ID: string): void {
 export function 店舗の行を読む(店舗ID: string): 店舗の控え {
   E2Eの店舗か(店舗ID);
   const r = query(
-    `select row_to_json(b)::text as j, b.is_public_shop, b.is_open_shop, b.is_summary_target, b.rank from dtb_base_info b where b.id = $1::int`, [店舗ID]);
+    `select row_to_json(b)::text as j, b.is_public_shop, b.is_open_shop, b.is_summary_target, b.rank, b.short_name_jp, b.shop_name from dtb_base_info b where b.id = $1::int`, [店舗ID]);
   if (r.length !== 1) throw new Error(`店舗ID ${店舗ID} の店舗が ${r.length} 件`);
   const t = (v: unknown) => v === true || v === "t" || v === "true";
   return {
     店舗ID, 行: String(r[0].j),
     性質: { 公開: t(r[0].is_public_shop), 開店: t(r[0].is_open_shop), 売上集計: t(r[0].is_summary_target), 表示順: Number(r[0].rank) },
+    // 集計一覧の集計対象（各店舗）の表示名と同じ決め方（ショップ名略称、空なら店名）
+    表示名: String(r[0].short_name_jp ?? "").trim() !== "" ? String(r[0].short_name_jp).trim() : String(r[0].shop_name ?? "").trim(),
   };
 }
 

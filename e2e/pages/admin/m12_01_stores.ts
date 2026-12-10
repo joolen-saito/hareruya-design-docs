@@ -36,6 +36,18 @@ export type 整えた店舗 = { id: string; 店名: string; 表示順: number };
 
 type 状態 = { 公開: string; 開店: string; 売上集計: string; 表示順: number; 表示名: string };
 
+/**
+ * 店舗の性質を DB で読む（店舗登録画面はアプリの二次キャッシュの値を出すので、DB で書き換えた直後は元の値のまま。2026-12-10）。
+ * 表示名は集計一覧の集計対象（各店舗）と同じ決め方（ショップ名略称、空なら店名）。
+ */
+function 状態をDBで読む(店舗ID: string): 状態 {
+  const c = 店舗の行を読む(店舗ID);
+  return {
+    公開: c.性質.公開 ? "公開" : "非公開", 開店: c.性質.開店 ? "開店" : "閉店", 売上集計: c.性質.売上集計 ? "表示する" : "表示しない",
+    表示順: c.性質.表示順, 表示名: c.表示名,
+  };
+}
+
 async function 状態を読む(page: Page, 店舗ID: string): Promise<状態> {
   const p = new TenantEditPage(page);
   await p.直接開く(店舗ID); await p.待つ();
@@ -62,7 +74,7 @@ export async function 店舗を整える(page: Page, 呼び名s: string[], onIss
   for (const d of defs) {
     const id = M12の店舗ID[d.名前];
     await 店舗IDで選ぶ(page, id, d.名前, onIssue);
-    now.set(d.名前, await 状態を読む(page, id));
+    now.set(d.名前, 状態をDBで読む(id));
   }
   const want = new Map<string, Partial<状態>>();
   for (const d of defs) {
@@ -98,10 +110,10 @@ export async function 店舗を整える(page: Page, 呼び名s: string[], onIss
         ...(w.公開 ? { 公開: w.公開 === "公開" } : {}), ...(w.開店 ? { 開店: w.開店 === "開店" } : {}),
         ...(w.売上集計 ? { 売上集計: w.売上集計 === "表示する" } : {}), ...(w.表示順 !== undefined ? { 表示順: w.表示順 } : {}),
       }, `M12 ${d.名前} の性質をケースの間だけ変える（店舗ID ${id}）`);
-      const after = await 状態を読む(page, id);
+      const after = 状態をDBで読む(id);
       for (const [k, v] of Object.entries(w)) if ((after as Record<string, unknown>)[k] !== v) throw new Error(`店舗ID ${id} の${k}を「${v}」にしたが、読み直すと「${(after as Record<string, unknown>)[k]}」だった`);
       onIssue(`DBで設定した: 店舗ID ${id} の ${Object.entries(w).map(([k, v]) => `${k}を「${(now.get(d.名前) as Record<string, unknown>)[k]}」から「${v}」へ`).join("・")}変えた` +
-        `（画面ではショップカラーが空で登録できないため。店舗登録画面で読み直して確かめた。ケースの終わりに元へ戻し、全部の列を書き換える前の控えと照合する）`);
+        `（画面ではショップカラーが空で登録できないため。DB で読み直して確かめた。ケースの終わりに元へ戻し、全部の列を書き換える前の控えと照合する）`);
       s = after;
     }
     out.set(d.名前, { id, 店名: s.表示名, 表示順: s.表示順 });
