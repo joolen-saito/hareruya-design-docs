@@ -4,6 +4,8 @@
  */
 import { Dialog, expect, Page, Response } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
+import { available as dbAvailable } from "../../lib/db";
+import { 管理者の件数 } from "../../db/m05_20";
 import { OrderSearchPage } from "./m05_01_order_search_k";
 import { OrderCsvPage } from "./m05_05_custom_csv";
 
@@ -192,20 +194,21 @@ export class StandbyDetailPage {
 
 /** メンバー管理の一覧で、管理者IDの行を削除する（システム管理者でログインした画面。削除の確認の窓で削除を押す） */
 export async function メンバーを削除する(page: Page, 管理者ID: string): Promise<void> {
-  // メンバー一覧は全メンバーを1画面に出すので重い（開発環境 2026-12-11 04:12・04:23 に 60 秒で時間切れ。課題 4638 の画面）。読み込みは最長4分待つ
-  const res = await page.goto(adminUrl("/setting/system/member"), { timeout: 240_000 });
-  if (!res || !res.ok()) throw new Error(`メンバー一覧を開けない（応答 ${res?.status() ?? "なし"}）`);
-  const row = page.locator(`tr#ex-member-${管理者ID}`);
-  await expect(row, `メンバー一覧の管理者ID ${管理者ID} の行`).toHaveCount(1);
-  await row.locator("a.action-delete").click();
-  const ok = page.locator(`#member_delete_${管理者ID} a.btn-ec-delete[data-method="delete"]`);
-  await expect(ok).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 240_000 }), ok.click({ noWaitAfter: true })]);
-  await page.waitForLoadState("load", { timeout: 240_000 });
-  // 断られたとき（「関連するデータがあるため「…」を削除できませんでした」）は、その文で止める（成功の帯を待って時間切れにしない）
-  const refused = page.locator(".alert-danger", { hasText: "削除できません" });
-  if (await refused.count()) throw new Error(`メンバー（管理者ID ${管理者ID}）の削除を画面が断った: ${(await refused.first().innerText()).replace(/\s+/g, " ").trim()}`);
-  await expect(page.locator(".alert-success"), "メンバー削除の結果").toBeVisible();
+  // メンバー一覧は全メンバーを1画面に出すため、開発環境では応答に76秒・3.6万クエリ・1.3GBかかり、ブラウザの読み込み完了は4分待っても来ない
+  // （2026-12-11 04:44 のプロファイラー cd4e8d。課題 4638 の画面）。一覧は開かず、メンバー編集画面にある CSRF の値で、
+  // 一覧の「削除」と同じ要求（DELETE …/setting/system/member/{id}/delete）を送る。戻り先の一覧は開かず、消えたことは DB で確かめる。
+  const res = await page.goto(adminUrl(`/setting/system/member/${管理者ID}/edit`));
+  if (!res || !res.ok()) throw new Error(`メンバー編集画面を開けない（管理者ID ${管理者ID}・応答 ${res?.status() ?? "なし"}）`);
+  const token = await page.locator('meta[name="eccube-csrf-token"]').getAttribute("content");
+  if (!token) throw new Error(`メンバー編集画面（管理者ID ${管理者ID}）に CSRF の値が無い`);
+  const r = await page.request.fetch(adminUrl(`/setting/system/member/${管理者ID}/delete`), {
+    method: "DELETE", headers: { "ECCUBE-CSRF-TOKEN": token }, maxRedirects: 0, timeout: 120_000,
+  });
+  if (r.status() !== 302) throw new Error(`メンバー（管理者ID ${管理者ID}）の削除の要求の応答が ${r.status()}（302 のはず）`);
+  if (dbAvailable && 管理者の件数(管理者ID) !== 0) {
+    // アプリは関連するデータがあると削除を断り、一覧へ戻して帯で知らせる（「関連するデータがあるため…削除できませんでした」）
+    throw new Error(`メンバー（管理者ID ${管理者ID}）の削除を画面が断った（削除の要求のあとも DB に残っている。編集可能店舗などの関連するデータがあるとみられる）`);
+  }
 }
 
 /**
