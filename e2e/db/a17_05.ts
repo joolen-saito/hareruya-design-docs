@@ -17,3 +17,23 @@ export function 未承認の入庫の在庫編集番号(商品コード: string,
       order by a.id desc`,
     [商品コード, 店名, 増減数]).map((r) => String(r.src));
 }
+
+/**
+ * 商品コードごとの商品ID（参照だけ）。取込で作った商品の商品IDを控えるのに使う。
+ * 002 の101件を、商品登録編集と商品規格一覧を1件ずつ開いて読むと、開発環境では25分を超えた（2026-12-11 05:35 の回）ので、DB を読む。
+ * 1つの商品コードに規格が1件でないときは止める。
+ */
+export function 商品コードの商品ID(商品コード: string[]): Map<string, string> {
+  const rows = query(
+    `select pc.product_code, pc.product_id::text as product_id
+       from dtb_product_class pc where pc.product_code = any(string_to_array($1, ','))`,
+    [商品コード.join(",")],
+  );
+  const out = new Map<string, string>();
+  for (const code of 商品コード) {
+    const hit = rows.filter((r) => String(r.product_code) === code);
+    if (hit.length !== 1) throw new Error(`商品コード ${code} の規格が ${hit.length} 件（1件のはず）`);
+    out.set(code, String(hit[0].product_id));
+  }
+  return out;
+}

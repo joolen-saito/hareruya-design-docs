@@ -23,6 +23,8 @@
 import { getSeed } from "../lib/catalog";
 import { SETUP_ADMIN } from "../config/env";
 import { rc } from "../lib/run_marker";
+import { available as dbAvailable } from "../lib/db";
+import { 商品コードの商品ID } from "../db/a17_05";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import {
@@ -188,9 +190,17 @@ defineSeed("S-A17-05-ALL-002", async ({ browser, notes }) => {
     await グッズ商品を取り込む(page, seedId, nnn.map((n) => ({
       商品コード: rc(`A1705-ALL-002-${n}`), 商品名日: `${全件の検索語()}-${n}`, 商品名英: `All Search Product-002-${n}`, 価格: "100",
     })), issue);
-    for (const n of nnn) {
-      const { 商品ID } = await 取込の商品と規格を読む(page, rc(`A1705-ALL-002-${n}`), issue);
-      全件の商品ID.push(商品ID);
+    if (dbAvailable) {
+      // 101件を画面で1件ずつ読むと開発環境では25分を超える（2026-12-11）ので、取込で作った商品の商品IDは DB を読んで控える
+      const codes = nnn.map((n) => rc(`A1705-ALL-002-${n}`));
+      const ids = 商品コードの商品ID(codes);
+      for (const code of codes) 全件の商品ID.push(ids.get(code) as string);
+      issue(`101件の商品IDは、商品登録編集を1件ずつ開かず、取込で作った商品コードで DB を読んで控えた（参照だけ）`);
+    } else {
+      for (const n of nnn) {
+        const { 商品ID } = await 取込の商品と規格を読む(page, rc(`A1705-ALL-002-${n}`), issue);
+        全件の商品ID.push(商品ID);
+      }
     }
   });
   notes.set("〔商品ID-A1705-002〕", 全件の商品ID.join(","));
