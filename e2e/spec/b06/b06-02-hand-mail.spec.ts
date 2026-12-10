@@ -28,14 +28,14 @@ const supplement = (m: string) => { test.info().annotations.push({ type: "正本
 const 未判定 = (理由: string): never => { throw new Error(`未判定: ${理由}`); };
 const 時刻 = (iso: string) => 日本時間の文(Date.parse(iso));
 
-/** 毎日 3:00 の cron の回の前後（2:50〜3:20）は流さない（書き換えた通知先に、cron の回の通知が届かないように） */
+/** 毎日 3:00 の cron の回の前後（2:50〜3:20）は流さない（書き換えた通知先に、cron の回の通知が届かないように。その間に来たら過ぎるまで最長35分待つ） */
 const 避ける = (t: { 時: number; 分: number }) => (t.時 === 2 && t.分 >= 50) || (t.時 === 3 && t.分 < 20);
 
 const 行 = (本文: string) => 本文.split(/\r?\n/).map((l) => l.replace(/\s+$/, ""));
 
 /** 手順1・2。通知先を書き換えて対象日で流し、流した回の前後に届いた部門未設定商品通知を読む */
 async function 流して読む(ctx: CaseCtx, no: "013" | "014"): Promise<{ x: バッチの結果; 届いた: 届いたメール[]; 件名: string }> {
-  test.setTimeout(40 * 60_000);
+  test.setTimeout(75 * 60_000);
   const s = B0602の手の準備(no);
   const [d] = B0602_手の対象日[no];
   const 宛先 = no === "013" ? B0602_013の宛先() : [];
@@ -43,7 +43,7 @@ async function 流して読む(ctx: CaseCtx, no: "013" | "014"): Promise<{ x: �
   if (!件名) throw new Error("部門未設定商品通知のメールテンプレートの件名が読めない");
   let x!: バッチの結果;
   await ctx.step(1, async () => {
-    const 守り = await 流す前に確かめる(B0602_COMMAND, 避ける);
+    const 守り = await 流す前に確かめる(B0602_COMMAND, 避ける, 35);
     const 今の端数 = 端数調整部門ID();
     if (今の端数 !== s.部門.端数.部門ID) throw new Error(`追加システム設定の端数調整部門が、シードを作ったとき（${s.部門.端数.部門ID}）から ${今の端数} に変わっている。共有の設定なので書き換えずに止める`);
     const 前 = ほかの方のデータが無いことを確かめる(no, d.日, s.部門);

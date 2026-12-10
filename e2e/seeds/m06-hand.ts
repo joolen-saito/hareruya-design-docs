@@ -13,7 +13,7 @@
  * - バッチはシードの中で1回流す（正本の投入方法「その後、店頭買取集計処理を 2026-09-03 指定で実行する」）。流したあと、その日の集計の行が
  *   この店舗・部門の1行（買取金額3000・販売金額7000）だけであることを確かめる（違えば止める）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { 個別入力商品を足す, 日の買取と集計, 明細を足す, 名で買取を引く, 端数調整部門ID, 部門未設定の商品がある買取, 部門をIDで, type 集計の行 } from "../db/b06_02_cron";
 import * as prep from "../db/m06_04_prep";
 import { バッチを流す, type バッチの結果 } from "../lib/batch_server";
@@ -49,7 +49,7 @@ export function M06手の準備(キー: 手のキー): M06手の集計 {
   return r;
 }
 
-/** 毎日 3:00 の cron の回（引数なしで前日を集計）の前後（2:50〜3:20）は流さない */
+/** 毎日 3:00 の cron の回（引数なしで前日を集計）の前後（2:50〜3:20）は流さない（その間に来たら過ぎるまで最長35分待つ） */
 const 避ける = (t: { 時: number; 分: number }) => (t.時 === 2 && t.分 >= 50) || (t.時 === 3 && t.分 < 20);
 
 /** 対象日に、ほかの方の買取・集計の行・部門未設定の商品を持つ買取が無いことを確かめる（読むだけ。あれば止める） */
@@ -68,6 +68,7 @@ let 連番 = 0;
 
 /** 買取（明細1件・個別入力商品1件）を作り、対象日でバッチを1回流して、その日の集計の行を確かめる */
 async function 買取を作って集計する(browser: Browser, キー: 手のキー, issue: (m: string) => void): Promise<M06手の集計> {
+  test.info().setTimeout(Math.max(test.info().timeout, 60 * 60_000));
   const [機能, no] = [キー.slice(0, 5), キー.slice(6)];
   const 短 = 機能.replace("-", "");
   const 日 = M06手の対象日[キー];
@@ -91,7 +92,7 @@ async function 買取を作って集計する(browser: Browser, キー: 手の�
   const 個別入力商品の名前 = rc(`${短}個別商品-${no}`);
   個別入力商品を足す(受注ID, 印, { 名前: 個別入力商品の名前, 部門ID: 部門.部門ID, 単価: 2000, 数量: 1, 売価単価: 4000 });
   // バッチを対象日で1回流す（流す直前にもう一度確かめる）
-  const 守り = await 流す前に確かめる(B0602_COMMAND, 避ける);
+  const 守り = await 流す前に確かめる(B0602_COMMAND, 避ける, 35);
   const 端数 = 端数調整部門ID();
   const 直前 = ほかの方のデータが無いこと(日, 先頭, 店舗ID, 部門.部門ID);
   const 結果 = await バッチを流す(B0602_COMMAND, [日], 900);
