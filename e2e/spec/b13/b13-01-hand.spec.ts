@@ -17,7 +17,6 @@ import path from "node:path";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { cronの予定, cronの実行, アプリのログの完了の行, バッチが動いているか, バッチを流す, type バッチの結果 } from "../../lib/batch_server";
 import { 記録を新しく作る, 記録を読む, 記録を書く, 日本時間の日, 日本時間の文 } from "../../lib/cron_wait";
-import { RUN_MARK } from "../../lib/run_marker";
 import { B1301の作成日時を前にする, B1301の照会の対象, B1301の申込 } from "../../db/b13_01";
 import { 読み取った内容を出す } from "../../pages/admin/b02_07_batch";
 import { B1301_COMMAND, B1301_手で流す号, B1301_手の置き場, B1301の手の準備を読む, type B1301の手の申込 } from "../../seeds/b13-01";
@@ -30,7 +29,7 @@ const 分 = 60_000;
 
 type 申込の今 = { 申込ID: string; 申込状況: string; 支払番号: string | null; 作成日時: string; 削除: string | null };
 type 回の記録 = {
-  起動のPID: number; 実行の印: string; 流したケース: string; 段階: "流し中" | "流し済み" | "失敗"; 作成: string;
+  起動のPID: number; 流したケース: string; 段階: "流し中" | "流し済み" | "失敗"; 作成: string;
   cronの行?: string; 待った?: string[]; 前の対象?: { 申込の数: number; 支払番号の数: number }; 前の申込?: 申込の今[];
   結果?: バッチの結果; ログ?: { 時刻: string; 内訳: string; 照会した数: number; 載った: Record<string, string> } | null;
   後の申込?: 申込の今[]; 誤り?: string;
@@ -38,7 +37,8 @@ type 回の記録 = {
 const 回のファイル = () => path.join(B1301_手の置き場, `run_${process.ppid}.json`);
 function 回を読む(): 回の記録 | null {
   const r = 記録を読む<回の記録>(回のファイル());
-  return r && r.起動のPID === process.ppid && r.実行の印 === RUN_MARK ? r : null;
+  // 実行の印は見ない（ワーカーが起こし直されると変わる。同じ起動なら同じ回）
+  return r && r.起動のPID === process.ppid ? r : null;
 }
 
 const 申込の今 = (id: string): 申込の今 => { const a = B1301の申込(id); return { 申込ID: a.申込ID, 申込状況: a.申込状況, 支払番号: a.支払番号, 作成日時: a.作成日時, 削除: a.削除 }; };
@@ -102,17 +102,18 @@ async function 回を流す(ケース: string): Promise<回の記録> {
   if (前) throw new Error(`同じ起動の ${前.流したケース} で流した回が「${前.段階}」のまま（${(前.誤り ?? "").slice(0, 800)}）。二重に流さないため止める`);
   const 準備 = B1301の手の準備を読む();
   if (準備?.段階 !== "作成済み" || 準備.申込.length !== B1301_手で流す号.length) throw new Error("手で流す3件のケースの申込がそろっていない（シードが作り終えていない）");
-  const r: 回の記録 = { 起動のPID: process.ppid, 実行の印: RUN_MARK, 流したケース: ケース, 段階: "流し中", 作成: new Date().toISOString() };
-  if (!記録を新しく作る(回のファイル(), r)) throw new Error(`回の記録 ${回のファイル()} がもうある（別の実行の印か、流す途中）。二重に流さないため止める`);
+  const r: 回の記録 = { 起動のPID: process.ppid, 流したケース: ケース, 段階: "流し中", 作成: new Date().toISOString() };
+  if (!記録を新しく作る(回のファイル(), r)) throw new Error(`回の記録 ${回のファイル()} がもうある（流す途中）。二重に流さないため止める`);
   try {
     const 行 = cronの予定(B1301_COMMAND);
     if (行.length !== 1) throw new Error(`バッチサーバーの crontab に ${B1301_COMMAND} の行が ${行.length} 行（1行のはず）`);
     r.cronの行 = 行[0];
     const ids = 準備.申込.flatMap((a) => a.申込ID);
+    const 印 = new Map(準備.申込.flatMap((a) => a.申込ID.map((id) => [id, a.印] as const)));
     r.待った = [];
     for (let 回目 = 1; ; 回目++) {
       r.待った.push(...await 間を待つ());
-      for (const id of ids) B1301の作成日時を前にする(id, 40, RUN_MARK);
+      for (const id of ids) B1301の作成日時を前にする(id, 40, 印.get(id)!);
       r.前の対象 = B1301の照会の対象();
       r.前の申込 = ids.map(申込の今);
       記録を書く(回のファイル(), r);

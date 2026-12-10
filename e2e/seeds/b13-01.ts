@@ -67,39 +67,54 @@ export const B1301_手で流す号 = ["038", "039", "045"] as const;
 const 今のケースの号 = (): string => /^IT-B13-01-(\d{3}) /.exec(test.info().title)?.[1] ?? "";
 const 手で流す実行か = (): boolean => (B1301_手で流す号 as readonly string[]).includes(今のケースの号());
 
-/** 同じ起動（process.ppid）・同じ実行の印で登録済みの会員（ワーカーが起こし直されると共有シードを作り直すが、同じメールアドレスは2度登録できない） */
-type 登録済みの会員 = { 起動のPID: number; 実行の印: string; 会員: string[] };
-const 会員の記録 = () => path.join(記録の場所("b1301_hand"), `members_${process.ppid}.json`);
-function 登録済み(): Set<string> {
-  const r = 記録を読む<登録済みの会員>(会員の記録());
-  return new Set(r && r.起動のPID === process.ppid && r.実行の印 === RUN_MARK ? r.会員 : []);
-}
-function 登録済みに足す(誰: string): void {
-  記録を書く(会員の記録(), { 起動のPID: process.ppid, 実行の印: RUN_MARK, 会員: [...登録済み(), 誰] } satisfies 登録済みの会員);
+/**
+ * 手で流す実行で登録した会員（お名前とメールアドレス）。起動（process.ppid）ごとのファイル .runs/b1301_hand/hand_members_<起動のPID>.json に残す。
+ * ワーカーが起こし直されると共有シードを作り直し、実行の印も変わる（同じメールアドレスは2度登録できず、先に作った申込は前の印の会員のもの）。
+ * そのため、同じ起動で登録済みの会員は登録し直さず、残したお名前を使う。
+ */
+export type 手の会員 = { お名前: string; メール: string };
+type 手の会員の記録 = { 起動のPID: number; A?: 手の会員; B?: 手の会員 };
+const 手の会員のファイル = () => path.join(記録の場所("b1301_hand"), `hand_members_${process.ppid}.json`);
+export function B1301の手の会員(): 手の会員の記録 {
+  const r = 記録を読む<手の会員の記録>(手の会員のファイル());
+  return r && r.起動のPID === process.ppid ? r : { 起動のPID: process.ppid };
 }
 
-defineSeed("S-B13-01-FGMEMBER", async ({ browser, seed }) => {
-  const 会員Bも = 手で流す実行か();
-  const 済み = 登録済み();
+/** フロントの会員情報登録画面で1人登録する（1人ごとに別のブラウザセッション。登録するとそのセッションはログインした状態になり、次の登録画面が開かない） */
+async function 会員を登録する(browser: Browser, v: { 姓: string; 名: string; セイ: string; メイ: string }, メール: string, パスワード: string): Promise<void> {
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
     await hideDebugToolbar(context);
-    if (!済み.has("A")) {
-      await registerFrontMember(await context.newPage(), { ...会員A, メール: `fgb1301-share-a-${RUN_MARK.toLowerCase()}@example.test`, パスワード: "Passw0rd-FGB1301SHAREA" });
-      登録済みに足す("A");
-    }
-    if (会員Bも && !済み.has("B")) {
-      await registerFrontMember(await context.newPage(), { ...会員B, メール: `fgb1301-share-b-${RUN_MARK.toLowerCase()}@example.test`, パスワード: "Passw0rd-FGB1301SHAREB" });
-      登録済みに足す("B");
-    }
+    await registerFrontMember(await context.newPage(), { ...v, メール, パスワード });
   } finally {
     await context.close();
   }
-  reportSeedIssue(seed.シードID, `会員Aのお名前は「${会員Aのお名前()}」、メールアドレスは「fgb1301-share-a-（実行の印）@example.test」（同じ値は2度登録できないので実行の印を付けた）。`
-    + (会員Bも
-      ? `会員Bのお名前は「${会員Bのお名前()}」、メールアドレスは「fgb1301-share-b-（実行の印）@example.test」`
-      : "会員B（試験 B1301-FGSHARE-B）は 041〜043 が使わないので作っていない")
-    + (済み.size ? `（${[...済み].map((x) => `会員${x}`).join("・")}は、同じ実行の先のケースで登録したものを使った）` : ""));
+}
+
+defineSeed("S-B13-01-FGMEMBER", async ({ browser, seed }) => {
+  if (!手で流す実行か()) {
+    await 会員を登録する(browser, 会員A, `fgb1301-share-a-${RUN_MARK.toLowerCase()}@example.test`, "Passw0rd-FGB1301SHAREA");
+    reportSeedIssue(seed.シードID, `会員Aのお名前は「${会員Aのお名前()}」、メールアドレスは「fgb1301-share-a-（実行の印）@example.test」（同じ値は2度登録できないので実行の印を付けた）。`
+      + "会員B（試験 B1301-FGSHARE-B）は 041〜043 が使わないので作っていない");
+    return;
+  }
+  const r = B1301の手の会員();
+  const 済み = [r.A ? "会員A" : "", r.B ? "会員B" : ""].filter(Boolean);
+  if (!r.A) {
+    const m = `fgb1301-share-a-${RUN_MARK.toLowerCase()}@example.test`;
+    await 会員を登録する(browser, 会員A, m, "Passw0rd-FGB1301SHAREA");
+    r.A = { お名前: 会員Aのお名前(), メール: m };
+    記録を書く(手の会員のファイル(), r);
+  }
+  if (!r.B) {
+    const m = `fgb1301-share-b-${RUN_MARK.toLowerCase()}@example.test`;
+    await 会員を登録する(browser, 会員B, m, "Passw0rd-FGB1301SHAREB");
+    r.B = { お名前: 会員Bのお名前(), メール: m };
+    記録を書く(手の会員のファイル(), r);
+  }
+  reportSeedIssue(seed.シードID, `会員Aのお名前は「${r.A.お名前}」、会員Bのお名前は「${r.B.お名前}」。メールアドレスは「fgb1301-share-a-（実行の印）@example.test」「fgb1301-share-b-（実行の印）@example.test」`
+    + "（同じ値は2度登録できないので実行の印を付けた。1人ずつ別のブラウザセッションで登録した）"
+    + (済み.length ? `。${済み.join("・")}は、同じ実行の先のケースで登録したものを使った（ワーカーが起こし直されると実行の印が変わるので、印は先のケースのもの）` : ""));
 });
 
 async function 試験管理者を用意する(browser: Browser): Promise<void> {
@@ -169,14 +184,14 @@ function 申込シード(seedId: string, d: 定め): void {
  * 作成日時はここでは書かない（cron の回が先に照会しないよう、流す直前に40分前にする）。
  * ワーカーが起こし直されても作り直さないよう、起動（process.ppid）ごとのファイル .runs/b1301_hand/apps_<起動のPID>.json に残す。
  */
-export type B1301の手の申込 = { 号: string; イベント名: string; イベントID: string; 日程ID: string; 申込ID: string[]; 申込者: string[]; 支払番号: string };
-export type B1301の手の準備 = { 起動のPID: number; 実行の印: string; 段階: "作成中" | "作成済み"; 作成開始: string; 作成完了?: string; 申込: B1301の手の申込[] };
+export type B1301の手の申込 = { 号: string; イベント名: string; イベントID: string; 日程ID: string; 申込ID: string[]; 申込者: string[]; 支払番号: string; 印: string };
+export type B1301の手の準備 = { 起動のPID: number; 段階: "作成中" | "作成済み"; 作成開始: string; 作成完了?: string; 申込: B1301の手の申込[] };
 export const B1301_手の置き場 = 記録の場所("b1301_hand");
 const 手の準備のファイル = () => path.join(B1301_手の置き場, `apps_${process.ppid}.json`);
 
 export function B1301の手の準備を読む(): B1301の手の準備 | null {
   const r = 記録を読む<B1301の手の準備>(手の準備のファイル());
-  return r && r.起動のPID === process.ppid && r.実行の印 === RUN_MARK ? r : null;
+  return r && r.起動のPID === process.ppid ? r : null;
 }
 
 async function 手の申込を作る(browser: Browser, 号: string, 申込者: string[]): Promise<B1301の手の申込> {
@@ -205,7 +220,8 @@ async function 手の申込を作る(browser: Browser, 号: string, 申込者: s
     if (後.申込状況 !== "決済中") throw new Error(`申込 ${id} の申込状況が「${後.申込状況}」（決済中のはず）`);
     if (後.支払番号 !== 支払番号) throw new Error(`申込 ${id} の支払番号が「${後.支払番号}」（${支払番号} のはず）`);
   }
-  return { 号, イベント名: 名, イベントID: made.イベントID, 日程ID: made.日程ID, 申込ID: made.申込ID, 申込者, 支払番号 };
+  // 印: イベント名に付けた実行の印（ワーカーが起こし直されると RUN_MARK が変わるので、DB へ書くときはこの印で持ち主を確かめる）
+  return { 号, イベント名: 名, イベントID: made.イベントID, 日程ID: made.日程ID, 申込ID: made.申込ID, 申込者, 支払番号, 印: RUN_MARK };
 }
 
 /** 3件のケースの申込を用意する（同じ起動で作り済みならそれを使う） */
@@ -213,15 +229,17 @@ async function 手の準備を用意する(browser: Browser): Promise<{ r: B1301
   const 前 = B1301の手の準備を読む();
   if (前?.段階 === "作成済み") return { r: 前, 今回作った: false };
   if (前) throw new Error(`同じ起動の前のワーカーが、手で流すケースの申込を作る途中で止まった（${手の準備のファイル()}）。作り直すと重なるので止める`);
-  const r: B1301の手の準備 = { 起動のPID: process.ppid, 実行の印: RUN_MARK, 段階: "作成中", 作成開始: new Date().toISOString(), 申込: [] };
+  const 会員 = B1301の手の会員();
+  if (!会員.A || !会員.B) throw new Error("手で流すケースの会員A・会員Bが登録されていない（S-B13-01-FGMEMBER）");
+  const r: B1301の手の準備 = { 起動のPID: process.ppid, 段階: "作成中", 作成開始: new Date().toISOString(), 申込: [] };
   if (!記録を新しく作る(手の準備のファイル(), r)) {
     const x = B1301の手の準備を読む();
     if (x?.段階 === "作成済み") return { r: x, 今回作った: false };
-    throw new Error(`手で流すケースの申込の記録 ${手の準備のファイル()} がもうある（別の実行の印か、作る途中）。作り直さない`);
+    throw new Error(`手で流すケースの申込の記録 ${手の準備のファイル()} がもうある（作る途中）。作り直さない`);
   }
   await 試験管理者を用意する(browser);
   for (const 号 of B1301_手で流す号) {
-    r.申込.push(await 手の申込を作る(browser, 号, 号 === "045" ? [会員Aのお名前(), 会員Bのお名前()] : [会員Aのお名前()]));
+    r.申込.push(await 手の申込を作る(browser, 号, 号 === "045" ? [会員.A.お名前, 会員.B.お名前] : [会員.A.お名前]));
     記録を書く(手の準備のファイル(), r);
   }
   r.段階 = "作成済み";
