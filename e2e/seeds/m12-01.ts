@@ -17,11 +17,14 @@ import { withAdminSession } from "../lib/session";
 import { 店舗を整える, 店舗の定め一覧 } from "../pages/admin/m12_01_stores";
 import { ゼロ, 月次を足す, 日次を足す, 店舗を控える, 年を控える, 年を読む, 空いている集計の年, 読み替える } from "../db/m12_01";
 import { ensureAnalysisAdmin } from "./m12-common";
+import { 管理者の番号 } from "../db/m05_18";
 
 export const M1201_ADMIN: Account = { loginId: "m1201_admin", password: "Passw0rd!M1201" };
 
-defineSeed("S-M12-01-ADM", async ({ browser, seed }) => {
+// シード表が控えると定める〔管理者ID-M1201-共有〕（登録した管理者の番号）と〔店舗ID-M1201-共有B〕（S-M12-01-STORES が控える）を控える（2026-12-10 M12-01 の日次集計のケースで、控えていないため止まった）
+defineSeed("S-M12-01-ADM", { needs: ["S-M12-01-STORES"] }, async ({ browser, seed, notes }) => {
   await ensureAnalysisAdmin(browser, { 名前: "M12-01試験管理者", account: M1201_ADMIN, メール: "m1201_admin@example.test" });
+  notes.set("〔管理者ID-M1201-共有〕", 管理者の番号(M1201_ADMIN.loginId));
   reportSeedIssue(seed.シードID, "読み替え: 所属店舗は、正本の「TC東京」の代わりに本店にした（店舗は新しく作らない決まり）。権限は分析・集計管理を操作できる「システム管理者」");
 });
 
