@@ -60,15 +60,21 @@ export function m0333FilePath(file: string): string {
 /** 7つの値のデータ行を、5列の雛形に合わせて直す（3つ目の買取価格と7つ目のスマレジ連携フラグを除く）。直した行の説明を返す */
 function 五列の行に(text: string): { text: string; 直した: string[] } {
   const lines = text.split("\n");
-  if (lines[0] !== csvLine(["商品コード", "販売価格", "セールフラグ", "帯URL", "タグ(ID)"])) return { text, 直した: [] };
+  const 見出し = ["商品コード", "販売価格", "セールフラグ", "帯URL", "タグ(ID)"];
+  // カンマ区切り（引用符つき）と、タブ区切り（022 の tab_valid-022.tsv。引用符なし）
+  const タブ = lines[0] === 見出し.join("\t");
+  if (!タブ && lines[0] !== csvLine(見出し)) return { text, 直した: [] };
+  const 分ける = (l: string): string[] | null => {
+    if (タブ) return l.split("\t");
+    try { const rows = parseCsv(l); return rows.length === 1 ? rows[0] : null; } catch { return null; } // 引用符の中の改行などで1行に収まらない行はそのまま
+  };
+  const つなぐ = (v: string[]): string => (タブ ? v.join("\t") : csvLine(v));
   const 直した: string[] = [];
   for (let i = 1; i < lines.length; i++) {
     if (!lines[i]) continue;
-    let rows: string[][];
-    try { rows = parseCsv(lines[i]); } catch { continue; } // 引用符の中の改行などで1行に収まらない行はそのまま
-    if (rows.length !== 1 || rows[0].length !== 7 || csvLine(rows[0]) !== lines[i]) continue; // 7つの値でない・書き直すと形が変わる行はそのまま
-    const v = rows[0];
-    lines[i] = csvLine([v[0], v[1], v[3], v[4], v[5]]);
+    const v = 分ける(lines[i]);
+    if (!v || v.length !== 7 || つなぐ(v) !== lines[i]) continue; // 7つの値でない・書き直すと形が変わる行はそのまま
+    lines[i] = つなぐ([v[0], v[1], v[3], v[4], v[5]]);
     直した.push(`${i + 1}行目の買取価格「${v[2]}」・スマレジ連携フラグ「${v[6]}」`);
   }
   return { text: lines.join("\n"), 直した };
