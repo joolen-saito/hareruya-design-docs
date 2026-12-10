@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { 日次集計の前の確かめ, 自分の行, 前の確かめ } from "../db/m12_01_batch";
 
 const 踏み台 = process.env.E2E_BATCH_BASTION ?? "ec2-user@52.194.113.163";
 const 踏み台の鍵 = process.env.E2E_BATCH_BASTION_KEY ?? path.join(homedir(), ".ssh", "hareruya_stg");
@@ -55,7 +56,17 @@ export const 許すコマンド: Readonly<Record<string, string>> = {
   // 依頼者 2026-12-10「良い」（手で流す。B06-02 002・028）。ソース: ee OtcBuyOrderAggregateSummaryCommand・BatchAggregateSummaryAction・
   // DtbOtcBuyOrderSummaryRepository::replaceSummary
   "eccube:otc-buy-order:aggregate-summary": "B06-02 買取集計バッチ",
+  // 日次集計テーブル更新（cron は毎日 0:00・引数なし＝前日に更新された行から対象日を割り出して全部やり直す。**引数なしでは流さない**）。
+  // 引数の日（Y-m-d）について、その日の受注（出荷完了）・ネット買取（査定承諾済み）・店頭買取（買取成立日あり）・廃棄・欠品を全店舗で集計し、
+  // トランザクションの中で「その日の日次集計の行を全店舗ぶん消して」から、全店舗ぶん（値0の店も）入れ直す。ロックあり（重なると失敗で終わる）。
+  // メール・外部への送信は無い。ソース: ee DailySummaryAggregateCommand・BatchAggregateDailySummaryAction・DtbDailySummaryRepository。
+  // バッチを流す() からは流せない（下の 日次集計を流す() だけ）。日は年 2100 以上の1つだけで、その日にほかの方の集計行（値のある行）・元の行が無いことを
+  // 流す直前に DB で確かめる（db/m12_01_batch.ts）。依頼者 2026-12-10「あなたが安全かつ慎重に確実に開発環境のバッチサーバーで実行して」（M12-01）。
+  "eccube:analysis:aggregate-daily-summary": "M12-01 日次集計テーブル更新",
 };
+
+/** 守りつきの関数（日次集計を流す）からしか流さないコマンド */
+const 守りつきでだけ流すコマンド = new Set<string>(["eccube:analysis:aggregate-daily-summary"]);
 
 /** 踏み台からバッチサーバーで1行の命令を打ち、出力を返す（読むだけの確かめに使う。命令は呼ぶ側が固定の文で与える） */
 function バッチサーバーで読む(命令: string, 上限秒 = 60): string {
@@ -97,6 +108,11 @@ function 記録する(行: string): void {
  * @param 選択 終了コードが0以外でも返す: 終了コードを確かめるケースに使う（時間切れの 124 と、終了コードが読めないときは、これを付けても投げる）
  */
 export async function バッチを流す(コマンド: string, 引数: string[] = [], 上限秒 = 1800, 選択: { 終了コードが0以外でも返す?: boolean } = {}): Promise<バッチの結果> {
+  if (守りつきでだけ流すコマンド.has(コマンド)) throw new Error(`バッチ ${コマンド} は バッチを流す() から流さない（守りつきの関数を使う）`);
+  return 流す本体(コマンド, 引数, 上限秒, 選択);
+}
+
+async function 流す本体(コマンド: string, 引数: string[], 上限秒: number, 選択: { 終了コードが0以外でも返す?: boolean }): Promise<バッチの結果> {
   if (!Object.prototype.hasOwnProperty.call(許すコマンド, コマンド)) {
     throw new Error(`バッチ ${コマンド} は lib/batch_server.ts の「許すコマンド」に無い。副作用をソースで確かめ、依頼者に確かめてから載せる`);
   }
@@ -167,6 +183,8 @@ export const cronで待つコマンド: Readonly<Record<string, string>> = {
   // 作成から30分を過ぎた「決済中」で支払番号のある申込を、支払番号ごとに SP.LINKS の取引照会にかけ、申込済み・保留・削除（キャンセル）にする。
   // ほかの方の申込も同じ回に載る（開発環境では照会がいつも保留になる。e2e/review/B13-01_batch_2026-12-06.md。E2E からは流さない。2026-12-10 B13-01 041〜043）
   "eccube:payment-status-check": "B13-01 決済処理中チェック（10分ごと）",
+  // 引数なし（前日に更新された行の集計日を全部やり直す）。E2E の行（遠い将来の日）も翌日の回で同じ値に作り直される。手で流すのは 日次集計を流す() だけ
+  "eccube:analysis:aggregate-daily-summary": "M12-01 日次集計テーブル更新（毎日 0:00）",
 };
 
 /**
@@ -255,4 +273,48 @@ export function cronの実行(コマンド: string, 以後ms: number): cronの�
   });
   // 同じ秒の CMD が重なって記録されることはない前提。重なれば同じ回を2つ返す（呼ぶ側で回数が合わず止まる）
   return 回.filter((r) => r.開始ms > 以後ms);
+}
+
+// ---------------------------------------------------------------- 日次集計テーブル更新（M12-01）を守りつきで流す
+
+const 日次集計 = "eccube:analysis:aggregate-daily-summary";
+
+export type 日次集計の記録 = { 日: string; 前: 前の確かめ; cronの行: string[]; 結果: バッチの結果 };
+
+/**
+ * 日次集計の更新コマンドを、日を1つ指定して1回流す（依頼者 2026-12-10「あなたが安全かつ慎重に確実に開発環境のバッチサーバーで実行して」）。
+ * 流す前に毎回、次を確かめて1つでも外れれば流さずに投げる（理由・読んだ件数は .runs/batch_server/ の記録に残す）:
+ *  - 日は「YYYY-MM-DD」の1つで、年が 2100 以上（ほかの方の集計日に触れない遠い将来の日だけ）。
+ *  - 日本時間 23:50〜00:30 でない（毎日 0:00 の cron の回と重ねない。重なるとロックで失敗する）。
+ *  - その日の日次集計の行のうち、E2E の店舗でない店舗の行に0でない値が無い（消して作り直すので、ほかの方の集計を消さない）。
+ *  - その日を集計日に持つ受注・ネット買取・店頭買取・在庫変動履歴が、自分の行（控えた番号）だけ（ほかの方の行を集計しない）。
+ *  - バッチサーバーの crontab に、このコマンドの行がある（読むだけ）。このコマンドが動いていない（cron の回・ほかの方が流した回）。
+ */
+export async function 日次集計を流す(日: string, 自分: 自分の行, 上限秒 = 900): Promise<日次集計の記録> {
+  const 止める = (理由: string): never => {
+    記録する(`${new Date().toISOString()}\t流さない\t${日次集計} ${日}\t${理由}`);
+    throw new Error(`日次集計の更新コマンドを流さない（${日}）: ${理由}`);
+  };
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(日);
+  if (!m) 止める("日の形が YYYY-MM-DD でない");
+  if (Number(m![1]) < 2100) 止める("年が 2100 より前（ほかの方の集計日に触れるおそれ）");
+  if (Number.isNaN(Date.parse(`${日}T00:00:00+09:00`)) || new Date(Date.parse(`${日}T00:00:00+09:00`) + 9 * 3600_000).toISOString().slice(0, 10) !== 日) 止める("実在しない日");
+  const 今 = new Date(Date.now() + 9 * 3600_000);
+  const 分 = 今.getUTCHours() * 60 + 今.getUTCMinutes();
+  if (分 >= 23 * 60 + 50 || 分 < 30) 止める(`日本時間 ${今.toISOString().slice(11, 16)}（毎日 0:00 の cron の回の前後 23:50〜00:30 は流さない）`);
+  const 前 = 日次集計の前の確かめ(日, 自分);
+  記録する(`${new Date().toISOString()}\t確かめ\t${日次集計} ${日}\t${JSON.stringify(前)}`);
+  if (前.ほかの店の値のある集計行 > 0) 止める(`その日の日次集計に、E2E の店舗でない店舗の値のある行が ${前.ほかの店の値のある集計行} 行ある`);
+  const ほか = 前.ほかの受注 + 前.ほかのネット買取 + 前.ほかの店頭買取 + 前.ほかの在庫履歴;
+  if (ほか > 0) 止める(`その日を集計日に持つ、自分の行でない元の行がある（受注 ${前.ほかの受注}・ネット買取 ${前.ほかのネット買取}・店頭買取 ${前.ほかの店頭買取}・在庫変動履歴 ${前.ほかの在庫履歴}）`);
+  const 自分の数 = 前.自分の受注 + 前.自分のネット買取 + 前.自分の店頭買取 + 前.自分の在庫履歴;
+  const 控えた数 = 自分.受注ID.length + 自分.ネット買取ID.length + 自分.店頭買取ID.length + 自分.在庫履歴ID.length;
+  if (自分の数 === 0 && 控えた数 > 0) 止める("控えた自分の行が、その日に1件も無い（日の読み替えか控えの誤り）");
+  const cronの行 = cronの予定(日次集計);
+  記録する(`${new Date().toISOString()}\tcrontab\t${日次集計}\t${cronの行.join(" / ") || "（行なし）"}`);
+  if (cronの行.length === 0) 止める("バッチサーバーの crontab にこのコマンドの行が無い（環境が違うおそれ）");
+  const 動いている = バッチが動いているか(日次集計);
+  if (動いている.length > 0) 止める(`このコマンドが動いている（${動いている.join(" / ")}）`);
+  const 結果 = await 流す本体(日次集計, [日], 上限秒, {});
+  return { 日, 前, cronの行, 結果 };
 }
