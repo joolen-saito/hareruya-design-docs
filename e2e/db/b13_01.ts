@@ -49,6 +49,7 @@ export function B1301の申込(申込ID: string): B1301の申込 {
 
 /** 日本時間の「YYYY-MM-DD HH:MM:SS」での DB の今の時刻と、そのミリ秒 */
 export function B1301のDBの今(): { 文: string; ms: number } {
-  const r = query(`select to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as t, (extract(epoch from now()) * 1000)::bigint::text as ms`)[0];
-  return { 文: String(r.t), ms: Number(r.ms) };
+  // 列の名前を「t」にしない（lib/db.ts は結果を「select row_to_json(t) from (…) t」で包む）
+  const r = query(`select to_char(now() at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as jst, (extract(epoch from now()) * 1000)::bigint::text as epoch_ms`)[0];
+  return { 文: String(r.jst), ms: Number(r.epoch_ms) };
 }
