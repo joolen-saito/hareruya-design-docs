@@ -136,3 +136,148 @@ export function 受注の店舗と配送方法(受注ID: string): { 店舗ID: st
   if (r.length === 0) throw new Error(`受注ID ${受注ID} が無い`);
   return { 店舗ID: String(r[0].base_info_id ?? ""), 配送方法ID: String(r[0].delivery_id ?? ""), 対応状況ID: String(r[0].order_status_id ?? "") };
 }
+
+// ---------------------------------------------------------------- 買取・在庫変動履歴（2026-12-11。012・036・037・039〜041・049〜059）
+
+const 日本時間で = (s: string): string => {
+  if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) throw new Error(`日時の形が違う: ${s}（YYYY-MM-DD HH:MM:SS）`);
+  return `${s}+09:00`;
+};
+const ネット買取の持ち主 = `select b.id as 買取ID, c.email as メール from dtb_buy_order b join dtb_customer c on c.id = b.customer_id where b.id = $1::int and c.email like $2`;
+
+/** 印つきの会員のネット買取の申込日（申込日時）を設定する（画面では指定できない。遠い将来の日に置く） */
+export function ネット買取の申込日を設定する(買取ID: string, 日時: string): void {
+  writeTestData({
+    理由: "ネット買取の申込日を、読み替えた遠い将来の日にする（画面では指定できない）",
+    sql: `update dtb_buy_order set order_date = $1::timestamptz where id = $2::int`,
+    params: [日本時間で(日時), 番号の並び([買取ID])],
+    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+  });
+}
+
+/** 印つきの会員のネット買取の、査定金額の合計・送料を設定する（買取金額の集計は明細の買取する分だけで、これらは使わないことの確かめに使う） */
+export function ネット買取の合計と送料を設定する(買取ID: string, 合計: number, 送料: number): void {
+  writeTestData({
+    理由: "ネット買取の査定金額の合計と送料を、シード表の値にする（画面では指定できない）",
+    sql: `update dtb_buy_order set total_price = $1::int, delivery_fee = $2::int where id = $3::int`,
+    params: [合計, 送料, 番号の並び([買取ID])],
+    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+  });
+}
+
+export type ネット買取の明細 = { 価格: number; 枚数: number; 買取する: boolean };
+/**
+ * 印つきの会員のネット買取の明細（代表カード）を整える。申込みで作られた明細は1行のはずで、その行を1つめの値にし、2つめ以降は同じ商品で足す。
+ * 個別入力商品の行があれば止める（集計の買取金額に入るため）。
+ */
+export function ネット買取の明細を整える(買取ID: string, 明細: ネット買取の明細[]): void {
+  const cards = query(`select id from dtb_buy_main_card where buy_order_id = $1::int order by id`, [番号の並び([買取ID])]);
+  if (cards.length !== 1) throw new Error(`ネット買取 ${買取ID} の明細が ${cards.length} 行（申込みで作られた1行のはず）`);
+  const indiv = query(`select count(*) as n from dtb_buy_order_indivisual_input_product where buy_order_id = $1::int`, [番号の並び([買取ID])]);
+  if (Number(indiv[0].n) !== 0) throw new Error(`ネット買取 ${買取ID} に個別入力商品の行がある（集計の買取金額に入る）`);
+  const [first, ...rest] = 明細;
+  if (!first) throw new Error("明細が無い");
+  writeTestData({
+    理由: "ネット買取の明細（代表カード）の価格・枚数・買取するかを、シード表の値にする（査定の画面を使わずに決める）",
+    sql: `update dtb_buy_main_card set price = $1::int, count = $2::int, sale_flg = $3::boolean where id = $4::int`,
+    params: [first.価格, first.枚数, first.買取する ? "true" : "false", String(cards[0].id)],
+    対象の確かめ: `select m.id as 明細ID, c.email as メール from dtb_buy_main_card m join dtb_buy_order b on b.id = m.buy_order_id join dtb_customer c on c.id = b.customer_id where m.id = $1::int and c.email like $2`,
+    確かめのparams: [String(cards[0].id), `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+  });
+  for (const m of rest) {
+    writeTestData({
+      理由: "ネット買取に明細（代表カード）を足す（同じ商品。シード表の査定金額の合計にするため）",
+      sql: `insert into dtb_buy_main_card (buy_order_id, product_id, language_id, card_condition_id, count, price, foil_flg, sale_flg, purchase_category)
+            select m.buy_order_id, m.product_id, m.language_id, m.card_condition_id, $2::int, $3::int, m.foil_flg, $4::boolean, m.purchase_category from dtb_buy_main_card m where m.id = $1::int`,
+      params: [String(cards[0].id), m.枚数, m.価格, m.買取する ? "true" : "false"],
+      対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+    });
+  }
+}
+
+/** ネット買取の今の買取状況と、状況の履歴（古い順の状況の番号）。読むだけ */
+export function ネット買取の状況(買取ID: string): { 現在: number; 履歴: number[] } {
+  const b = query(`select buy_order_status_id from dtb_buy_order where id = $1::int`, [番号の並び([買取ID])]);
+  if (b.length !== 1) throw new Error(`ネット買取 ${買取ID} が無い`);
+  const h = query(`select buy_order_status_id from dtb_buy_order_status_histry where buy_order_id = $1::int order by create_date, id`, [番号の並び([買取ID])]);
+  return { 現在: Number(b[0].buy_order_status_id), 履歴: h.map((x) => Number(x.buy_order_status_id)) };
+}
+
+/** ネット買取の、ある状況の履歴の日時を設定する（査定承諾日を正本の日にする。集計には使わない） */
+export function ネット買取の状況の日時を設定する(買取ID: string, 状況番号: number, 日時: string): void {
+  writeTestData({
+    理由: "ネット買取の状況の履歴の日時（査定承諾日）を、読み替えた日にする（画面では指定できない）",
+    sql: `update dtb_buy_order_status_histry set create_date = $1::timestamptz where buy_order_id = $2::int and buy_order_status_id = $3::int`,
+    params: [日本時間で(日時), 番号の並び([買取ID]), 状況番号],
+    対象の確かめ: ネット買取の持ち主, 確かめのparams: [買取ID, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+  });
+}
+
+export type 店頭買取の値 = { 査定ID: string; 名: string; 状態番号: number; 店舗ID: string; 申込日時: string; 成立日時: string | null; 合計金額: number };
+/**
+ * 印つきのひな形の店頭買取（フロントで申し込んだもの。名に実行の印）の申込者情報を写して、店頭買取を1件足す。
+ * 申込日は読み替えた遠い将来の日で入れる（写したあとに申込日を書き換えない。申込日の件数で振る査定番号に触れないため）。店頭買取の受注IDを返す。
+ */
+export function 店頭買取を足す(ひな形ID: string, 印: string, v: 店頭買取の値): string {
+  if (!v.名.includes(印)) throw new Error(`名 ${v.名} に印 ${印} が無い`);
+  writeTestData({
+    理由: `店頭買取 ${ひな形ID} の申込者情報を写して、店頭買取（店舗 ${v.店舗ID}・状態 ${v.状態番号}・申込日 ${v.申込日時}・成立日 ${v.成立日時 ?? "空"}・合計 ${v.合計金額}）を足す`,
+    sql: `insert into dtb_otc_buy_order (otc_buy_order_status_id, assessment_id, last_name, first_name, last_name_kana, first_name_kana,
+            addr01, addr02, addr03, zipcode, birth, tel_no, base_info_id, total_price, apply_date, complete_date, country_id, pref_id, job_id, update_date)
+          select $2::int, $3, o.last_name, $4, o.last_name_kana, o.first_name_kana,
+                 o.addr01, o.addr02, o.addr03, o.zipcode, o.birth, o.tel_no, $5::int, $6::int,
+                 $7::timestamptz, nullif($8, '')::timestamptz, o.country_id, o.pref_id, o.job_id, now()
+            from dtb_otc_buy_order o where o.id = $1::int`,
+    params: [番号の並び([ひな形ID]), v.状態番号, v.査定ID, v.名, 番号の並び([v.店舗ID]), v.合計金額, 日本時間で(v.申込日時), v.成立日時 ? 日本時間で(v.成立日時) : ""],
+    対象の確かめ: "select o.id, o.first_name, o.last_name from dtb_otc_buy_order o where o.id = $1::int", 確かめのparams: [番号の並び([ひな形ID])], 印, 最大行数: 1,
+  });
+  const r = query("select id from dtb_otc_buy_order where assessment_id = $1", [v.査定ID]);
+  if (r.length !== 1) throw new Error(`足した店頭買取（査定ID ${v.査定ID}）が ${r.length} 件`);
+  return String(r[0].id);
+}
+
+/** 受注の、印つきの商品の明細の商品規格ID（受注明細の商品コードに実行の印）。読むだけ */
+export function 受注の印つき商品規格(受注ID: string): string {
+  const r = query(`select distinct oi.product_class_id from dtb_order_item oi where oi.order_id = $1::int and oi.product_code like $2 and oi.product_class_id is not null`,
+    [番号の並び([受注ID]), `%${RUN_MARK}%`]);
+  if (r.length < 1) throw new Error(`受注 ${受注ID} に実行の印つきの商品の明細が無い`);
+  return String(r[0].product_class_id);
+}
+
+/** 在庫変動区分の詳細の番号（区分の名前・詳細の名前）。読むだけ */
+export function 在庫変動区分詳細ID(区分: string, 詳細: string): string {
+  const r = query(`select d.id from mtb_stock_change_type_detail d join mtb_stock_change_type t on t.id = d.stock_change_type_id where t.name = $1 and d.child_name = $2`, [区分, 詳細]);
+  if (r.length !== 1) throw new Error(`在庫変動区分「${区分}／${詳細}」が ${r.length} 件（1件のはず）`);
+  return String(r[0].id);
+}
+
+export type 在庫変動履歴の値 = { 店舗ID: string; 在庫場所: "EC" | "スマレジ"; 区分詳細ID: string; 数量: number; 前の総原価: number; 後の総原価: number; 日時: string; 理由: string };
+/**
+ * 印つきの商品の、店舗・在庫場所の商品在庫に、在庫変動履歴を1行足す（日時・区分・総原価は画面では指定できない）。履歴IDを返す。
+ * 在庫数は変更前 100 から数量だけ動かした値にする（集計は総原価の差だけを使う）。商品在庫の在庫数は変えない。
+ */
+export function 在庫変動履歴を足す(商品規格ID: string, v: 在庫変動履歴の値): string {
+  if (!v.理由.includes(RUN_MARK)) throw new Error(`在庫変動理由 ${v.理由} に実行の印が無い`);
+  const loc = v.在庫場所 === "EC" ? 1 : 2;
+  const ps = query(`select id from dtb_product_stock where product_class_id = $1::int and base_info_id = $2::int and stock_location_id = $3::int`,
+    [番号の並び([商品規格ID]), 番号の並び([v.店舗ID]), loc]);
+  if (ps.length !== 1) throw new Error(`商品規格 ${商品規格ID}・店舗 ${v.店舗ID}・在庫場所 ${v.在庫場所} の商品在庫が ${ps.length} 件（1件のはず）`);
+  const psId = String(ps[0].id);
+  const t = `$7::timestamptz`;
+  writeTestData({
+    理由: "印つきの商品の商品在庫に、在庫変動履歴（日時・区分・総原価はシード表の値）を足す（画面では日時・区分・総原価を指定できない）",
+    sql: `insert into dtb_stock_history (product_stock_id, member_id, stock_change_type_detail_id, approval_member_id, registered_member_id, update_member_id, base_info_id,
+            stock, old_stock, stock_change_quantity, unit_cost_price_before, unit_cost_price_after, total_cost_price_before, total_cost_price_after, sell_price, buy_price,
+            stock_change_reason, operator_member_name, approval_at, registered_at, create_date, update_date)
+          select ps.id, p.creator_id, $2::int, p.creator_id, p.creator_id, p.creator_id, ps.base_info_id,
+            100 + $3::int, 100, $3::int, 0, 0, $4::numeric, $5::numeric, 0, 0,
+            $6::text, (select m.name from dtb_member m where m.id = p.creator_id), ${t}, ${t}, ${t}, ${t}
+            from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id join dtb_product p on p.id = pc.product_id where ps.id = $1::int`,
+    params: [psId, v.区分詳細ID, v.数量, v.前の総原価, v.後の総原価, v.理由, 日本時間で(v.日時)],
+    対象の確かめ: `select ps.id as 商品在庫ID, pc.product_code as 商品コード from dtb_product_stock ps join dtb_product_class pc on pc.id = ps.product_class_id where ps.id = $1::int and pc.product_code like $2`,
+    確かめのparams: [psId, `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
+  });
+  const r = query(`select max(id) as id from dtb_stock_history where product_stock_id = $1::int and stock_change_reason = $2`, [psId, v.理由]);
+  if (!r[0]?.id) throw new Error(`足した在庫変動履歴が見つからない（商品在庫 ${psId}）`);
+  return String(r[0].id);
+}
