@@ -16,6 +16,7 @@ import { Account, loginAdmin } from "../../lib/session";
 import { DepartmentPage } from "../../pages/admin/m03_18_department";
 import { SectionUpdateCsvPage, sectionUpdateCsvPath, UploadResult } from "../../pages/admin/m03_35_section_update_csv";
 import { M0335_ADMIN, M0335L_ADMIN, m0335File } from "../../seeds/m03-35";
+import { rc } from "../../lib/run_marker";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -188,9 +189,9 @@ async function assignThenDelete(ctx: CaseCtx, fileName: string, 削除する部�
 
 caseTest("IT-M03-35-045", async (ctx) => {
   const id = ctx.notes.get("〔部門ID-M0335-045A〕");
-  const s = await assignThenDelete(ctx, "m0335l_assign-001.csv", "連携削除確認部門-001");
+  const s = await assignThenDelete(ctx, "m0335l_assign-001.csv", rc("連携削除確認部門-001"));
   await ctx.expected(async () => {
-    const rows = (await s.allRows()).filter((r) => r.部門名 === "連携削除確認部門-001");
+    const rows = (await s.allRows()).filter((r) => r.部門名 === rc("連携削除確認部門-001"));
     expect(rows.map((r) => r.ID), "遷移後の部門一覧の「連携削除確認部門-001」の行（削除されず残る）").toEqual([id]);
   });
 });
@@ -198,10 +199,10 @@ caseTest("IT-M03-35-045", async (ctx) => {
 caseTest("IT-M03-35-046", async (ctx) => {
   const idA = ctx.notes.get("〔部門ID-M0335-046A〕");
   const idB = ctx.notes.get("〔部門ID-M0335-046B〕");
-  const s = await assignThenDelete(ctx, "m0335l_assign-002.csv", "連携解放部門-002");
+  const s = await assignThenDelete(ctx, "m0335l_assign-002.csv", rc("連携解放部門-002"));
   await ctx.expected(async () => {
     const rows = await s.allRows();
-    expect.soft(rows.filter((r) => r.部門名 === "連携解放部門-002" || r.ID === idA).map((r) => `${r.ID}:${r.部門名}`), "遷移後の部門一覧に「連携解放部門-002」が無い").toEqual([]);
-    expect.soft(rows.filter((r) => r.部門名 === "連携移行先部門-002").map((r) => r.ID), "遷移後の部門一覧に「連携移行先部門-002」が残る").toEqual([idB]);
+    expect.soft(rows.filter((r) => r.部門名 === rc("連携解放部門-002") || r.ID === idA).map((r) => `${r.ID}:${r.部門名}`), "遷移後の部門一覧に「連携解放部門-002」が無い").toEqual([]);
+    expect.soft(rows.filter((r) => r.部門名 === rc("連携移行先部門-002")).map((r) => r.ID), "遷移後の部門一覧に「連携移行先部門-002」が残る").toEqual([idB]);
   });
 });

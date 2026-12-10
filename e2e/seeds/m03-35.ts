@@ -33,7 +33,7 @@ import { Page } from "@playwright/test";
 import { CASEGEN_DIR, REPO_ROOT, SETUP_ADMIN, STATE_DIR } from "../config/env";
 import { CSV入出力設定 } from "../lib/app_config";
 import { getSeed } from "../lib/catalog";
-import { rc, rcFixed } from "../lib/run_marker";
+import { rc, rcFixed, RUN_MARK } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { DepartmentPage } from "../pages/admin/m03_18_department";
@@ -56,6 +56,19 @@ const RUNTIME_DIR = path.join(STATE_DIR, "m03-35");
 const FIXTURES = new Set(["m0335_empty-027.csv", "m0335l_assign-001.csv", "m0335l_assign-002.csv"]);
 /** シードが用意したファイル（ケースが選んでよいもの） */
 const PREPARED = new Set<string>();
+
+/**
+ * 045・046 の部門・商品・取込ファイルは、正本の決め打ちの値に実行の印を付けて作る（依頼者決定 2026-10-28「案Aで進めて」・2026-12-10「実行不可分はすべて巻き取って」）。
+ * 前の回（10/21）の E2E が同じ名前・コードの部門（4件）と商品（2件）を残し、同じ名前の取込ファイルが取込履歴に残っていて、流し直せないため。
+ * 部門コードは数字しか受け付けない（部門登録の入力チェックが数字だけ）ので、正本のコードの後ろに実行の印から作った6桁の数字を足す。
+ */
+export const 部門コードの印 = String(parseInt(RUN_MARK, 36) % 1_000_000).padStart(6, "0");
+/** 045・046 の部門コード（正本のコードに数字の印を足したもの） */
+export function m0335l部門コード(code: string): string {
+  return `${code}${部門コードの印}`;
+}
+/** 045・046 の取込ファイル（正本の名前 → 実行の印つきの名前。中身の商品コード・部門コードも印つき） */
+const MARKED_FILES = new Map<string, string>();
 
 /** 送るときの形式種別（ブラウザがファイルの拡張子から決めるものと同じ） */
 const MIME: Record<string, string> = { csv: "text/csv", png: "image/png" };
@@ -82,7 +95,8 @@ export const 五MB = 5 * 1024 * 1024;
 const PNG_1x1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
 
 /** ケースが選ぶファイル（シードが用意したもの） */
-export function m0335File(name: string): 取込ファイル {
+export function m0335File(canonical: string): 取込ファイル {
+  const name = MARKED_FILES.get(canonical) ?? canonical;
   if (!PREPARED.has(name)) throw new Error(`${name} は M03-35 のシードが用意したファイルでない（シードを作っていないか、名前の誤り）`);
   const file = FIXTURES.has(name) ? path.join(FIXTURE_DIR, name) : path.join(RUNTIME_DIR, name);
   if (!fs.existsSync(file)) throw new Error(`${name} が無い（${file}）`);
@@ -217,9 +231,12 @@ function defineDepartmentSeed(seedId: string, d: 部門の指定): void {
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       const s = new DepartmentPage(page);
       await s.openNew();
-      const left = (await s.rowsByName(d.部門名).count()) + (await s.rowsByCode(d.部門コード).count());
-      if (left > 0) throw new Error(`${seedId}: 部門名「${d.部門名}」または部門コード ${d.部門コード} の部門が前の実行で残っている。正本に清掃の手順が無いので、同じDBでは流し直さない`);
-      const id = await s.register({ 部門名: d.部門名, 部門コード: d.部門コード, 免税区分: "一般品", MTGBuyer表示フラグ: true }, `${seedId}: 部門「${d.部門名}」の登録`);
+      const 部門名 = rc(d.部門名);
+      const 部門コード = m0335l部門コード(d.部門コード);
+      reportSeedIssue(seedId, `部門名・部門コードは、正本の「${d.部門名}」・${d.部門コード} に実行の印を付けた「${部門名}」・${部門コード} にした（前の回の E2E が正本の値の部門を残しているため。部門コードは数字だけなので数字の印）`);
+      const left = (await s.rowsByName(部門名).count()) + (await s.rowsByCode(部門コード).count());
+      if (left > 0) throw new Error(`${seedId}: 部門名「${部門名}」または部門コード ${部門コード} の部門が前の実行で残っている。正本に清掃の手順が無いので、同じDBでは流し直さない`);
+      const id = await s.register({ 部門名, 部門コード, 免税区分: "一般品", MTGBuyer表示フラグ: true }, `${seedId}: 部門「${部門名}」の登録`);
       notes.set(d.label, id);
     });
   });
@@ -236,9 +253,11 @@ defineDepartmentSeed("S-M03-35-L-DEPTB-046", { label: "〔部門ID-M0335-046B〕
  * 商品カテゴリはサプライ・グッズ・購入グループは既存の先頭・基準価格100・販売価格100・買取価格10・原価単価10）にした。
  * そのあと商品一覧で商品コードを検索して商品IDを、商品規格一覧から開いた商品規格の編集画面で商品規格IDを控える。
  */
-function defineItemSeed(seedId: string, needs: string, n: string, code: string, 部門: string): void {
+function defineItemSeed(seedId: string, needs: string, n: string, 正本のコード: string, 部門: string): void {
+  const code = rc(正本のコード);
   defineSeed(seedId, { needs: [needs] }, async ({ browser, notes, seed }) => {
-    expectInSeed(seed.シードID, [code, 部門, "商品公開ステータス=1（公開）", "スマレジ連携フラグ=0"]);
+    expectInSeed(seed.シードID, [正本のコード, 部門, "商品公開ステータス=1（公開）", "スマレジ連携フラグ=0"]);
+    reportSeedIssue(seedId, `商品コードは、正本の ${正本のコード} に実行の印を付けた ${code} にした（前の回の E2E が正本の値の商品を残しているため）`);
     const warn = (m: string) => reportSeedIssue(seedId, m);
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       const before = await productIdsByCode(page, code);
@@ -261,13 +280,25 @@ function defineItemSeed(seedId: string, needs: string, n: string, code: string, 
 defineItemSeed("S-M03-35-L-ITEM-045", "S-M03-35-L-DEPTB-045", "045", "M0335L-PC-001", "〔部門ID-M0335-045B〕");
 defineItemSeed("S-M03-35-L-ITEM-046", "S-M03-35-L-DEPT-046", "046", "M0335L-PC-002", "〔部門ID-M0335-046A〕");
 
-/** 取込ファイル（e2e/fixtures/m03-35/ の正本で確定したもの）を使えるようにし、取込履歴に同名の行が無いことを確かめる */
-function defineAssignCsvSeed(seedId: string, name: string): void {
+/**
+ * 取込ファイル（e2e/fixtures/m03-35/ の正本で確定したもの）から、商品コード・部門コードを実行の印つきの値に置き換え、
+ * 名前にも実行の印を付けたファイルを作る。取込履歴に同名の行が無いことを確かめる（取込履歴を消す画面は無い）。
+ */
+function defineAssignCsvSeed(seedId: string, name: string, 置き換え: [string, string][]): void {
+  const actual = name.replace(/\.csv$/, `-${RUN_MARK.toLowerCase()}.csv`);
+  MARKED_FILES.set(name, actual);
   defineSeed(seedId, async ({ browser, seed }) => {
     expectInSeed(seed.シードID, [name]);
     useFixture(seedId, name);
-    await withAdminSession(browser, SETUP_ADMIN, (page) => expectNoHistory(page, seedId, [name]));
+    let text = fs.readFileSync(path.join(FIXTURE_DIR, name), "utf-8");
+    for (const [from, to] of 置き換え) {
+      if (text.split(from).length !== 2) throw new Error(`${seedId}: ${name} に「${from}」がちょうど1か所でない`);
+      text = text.split(from).join(to);
+    }
+    writeRuntime(seedId, actual, Buffer.from(text, "utf-8"));
+    reportSeedIssue(seedId, `取込ファイルは、正本の ${name} の ${置き換え.map(([a, b]) => `${a}→${b}`).join("・")} を置き換え、名前を ${actual} にした（前の回の E2E が同じ名前のファイルを取込履歴に残し、正本の値の部門・商品も残しているため）`);
+    await withAdminSession(browser, SETUP_ADMIN, (page) => expectNoHistory(page, seedId, [actual]));
   });
 }
-defineAssignCsvSeed("S-M03-35-L-CSV-045", "m0335l_assign-001.csv");
-defineAssignCsvSeed("S-M03-35-L-CSV-046", "m0335l_assign-002.csv");
+defineAssignCsvSeed("S-M03-35-L-CSV-045", "m0335l_assign-001.csv", [["M0335L-PC-001", rc("M0335L-PC-001")], ["33510001", m0335l部門コード("33510001")]]);
+defineAssignCsvSeed("S-M03-35-L-CSV-046", "m0335l_assign-002.csv", [["M0335L-PC-002", rc("M0335L-PC-002")], ["33520002", m0335l部門コード("33520002")]]);
