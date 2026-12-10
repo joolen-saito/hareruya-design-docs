@@ -102,8 +102,9 @@ caseTest("IT-B06-02-002", async (ctx) => {
 type 画面の行 = { 部門コード: string; 部門: string; 買取金額: number; 販売金額: number };
 const コード順 = <T extends { 部門コード: string }>(xs: T[]) => [...xs].sort((a, b) => a.部門コード.localeCompare(b.部門コード));
 
-async function 画面で検索する(ctx: CaseCtx, 日: string): Promise<SummaryPage> {
-  await loginAdmin(ctx.page, B0602_L_ADM);
+/** 買取集計データ(検索入力)画面を開いて検索する。ログインは最初の1回だけ（ログインした画面でもう一度ログイン画面を開くと、入力欄が出ない） */
+async function 画面で検索する(ctx: CaseCtx, 日: string, ログインする: boolean): Promise<SummaryPage> {
+  if (ログインする) await loginAdmin(ctx.page, B0602_L_ADM);
   const 店名 = (await 試験店舗の名前を読む(ctx.page)).試験支店;
   const s = new SummaryPage(ctx.page);
   await s.open();
@@ -130,11 +131,11 @@ caseTest("IT-B06-02-028", async (ctx) => {
   let 二回目: Awaited<ReturnType<typeof 画面を読む>> = { 集計: [], 日別: [] };
   await ctx.step(1, async () => { x1 = await 対象日で流す(ctx, "028", d.正本, d.日, "1回目"); });
   await ctx.step(2, async () => { 成功で完了したか(x1!); });
-  await ctx.step(3, async () => { s = await 画面で検索する(ctx, d.日); });
+  await ctx.step(3, async () => { s = await 画面で検索する(ctx, d.日, true); });
   await ctx.step(4, async () => { 一回目 = await 画面を読む(ctx, s!, "1回目実行後"); });
   await ctx.step(5, async () => { x2 = await 対象日で流す(ctx, "028", d.正本, d.日, "2回目"); });
   await ctx.step(6, async () => { 成功で完了したか(x2!); });
-  await ctx.step(7, async () => { s = await 画面で検索する(ctx, d.日); });
+  await ctx.step(7, async () => { s = await 画面で検索する(ctx, d.日, false); });
   await ctx.step(8, async () => {
     二回目 = await 画面を読む(ctx, s!, "2回目実行後");
     supplement("対象日にほかの方の買取・集計の行が無いことを流す直前ごとに確かめたので、「集計」「日別」の全部の行を見た（ケースの部門の行に絞っていない）");
