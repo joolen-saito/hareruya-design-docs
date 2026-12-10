@@ -14,7 +14,7 @@
  *   パスワードは、正本の「M0608a001!」（10文字）が管理者のパスワードの規則（12文字以上）に合わないので、「Passw0rd-M0608NNN」（027・028 は正本の値）に代える。
  *   デフォルト検索表示店舗は東京店の役の店舗。003 は「全店」＝デフォルト検索表示店舗を未選択にする。
  * - ブラウザ（BROWSER）: サイトデータの消去・独立した2つのセッション・ダウンロードはテストの基盤が行う。
- * - 作らないシード（ケースを実装しない）: SUMMARY-CONFIG・PRICE-SOURCE-006・014（共有の追加システム設定を書き換え、買取集計バッチの実行が要る）。
+ * - SUMMARY-CONFIG・PRICE-SOURCE-006・014 は seeds/m06-hand.ts（買取集計バッチを手で流す。依頼者 2026-12-11「すべておすすめで」）。
  *   FILTER-009・010・012 は全店舗・全部門を未選択で数えるので、ほかの実データが混ざる（ケースを実装しない）。
  */
 import { Browser } from "@playwright/test";
@@ -87,8 +87,8 @@ defineSeed("S-M06-08-MASTER", async ({ seed, notes }) => {
 const 集 = (日時: string, 部門ID: string | null, 買取金額: number, 販売金額: number): 集計行 => ({ 日時, 部門ID, 買取金額, 販売金額 });
 type 行の定め = { 役: "A" | "B"; 行: 集計行 };
 
-/** 管理者（と試験店舗・買取集計データ）のシード。デフォルト検索表示店舗は A（全店なら未選択） */
-function adminSeed(no: string, o: { 役?: ("A" | "B")[]; 全店?: boolean; 期間?: [string, string]; 行?: (s: { カード: string; サプライ: string; 三つ目: string }) => 行の定め[] } = {}): SeedBuilder {
+/** 管理者（と試験店舗・買取集計データ）のシード。デフォルト検索表示店舗は A（全店なら未選択）。seeds/m06-hand.ts（006・014）も使う */
+export function adminSeed(no: string, o: { 役?: ("A" | "B")[]; 全店?: boolean; 期間?: [string, string]; 行?: (s: { カード: string; サプライ: string; 三つ目: string }) => 行の定め[] } = {}): SeedBuilder {
   return async ({ browser, notes, seed }) => {
     const issue = (m: string) => reportSeedIssue(seed.シードID, m);
     const 役一覧 = o.役 ?? ["A"];
