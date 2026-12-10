@@ -27,7 +27,7 @@ export function B0507の手の準備(番号: string): B0507の手の準備 {
 const 宛先 = (番号: string): string[] => (番号 === "005" ? [`${rc("admin-b0507-a-005")}@example.test`.toLowerCase(), `${rc("admin-b0507-b-005")}@example.test`.toLowerCase()] : []);
 
 function defineB0507HandBaseSeed(シードID: string, 番号: string, 正本の注文ID: string, 正本の注文番号: string): void {
-  defineSeed(シードID, async ({ browser, notes }) => {
+  defineSeed(シードID, async ({ browser }) => {
     const issue = (m: string) => reportSeedIssue(シードID, m);
     const m = await 会員を作る(browser, `b0507-${番号}`, issue);
     const 注文番号 = `7${番号.slice(-2)}${RUN_MARK}`.slice(0, 11);
@@ -46,7 +46,6 @@ function defineB0507HandBaseSeed(シードID: string, 番号: string, 正本の�
     const 違い = want.filter(([, v, w]) => v !== w).map(([k, v, w]) => `${k}が「${v}」（「${w}」のはず）`);
     if (違い.length) throw new Error(`${シードID}: 足した受注 ${受注ID} がシード表と違う: ${違い.join("／")}`);
     準備.set(番号, { 番号, 会員: { メール: m.mail, 会員ID: m.id }, 受注ID, 注文番号, 印: RUN_MARK, 宛先: 宛先(番号) });
-    notes.set(`〔注文ID-B0507-${番号}〕`, 受注ID);
     issue(`正本の注文ID ${正本の注文ID}・注文番号 ${正本の注文番号} は決め打ちにせず、印つきの会員の本店の入金済みの受注を DB で足した（受注ID ${受注ID}・注文番号 ${注文番号}。`
       + "購入金額合計 10000・支払合計 9000・備考なし・購入金額割引 500・欠品履歴なし・未削除・決済状態の金額 10000。受注の新規登録の画面が無い）。"
       + "文の「同じ専用IDの受注…を削除してから登録」は行わない（何も消さない）。支払日時は、足すときは3時間前（抽出の範囲の外）にし、手順1でバッチを手で流す直前に「その時点の30分前」へ書き直す。"
