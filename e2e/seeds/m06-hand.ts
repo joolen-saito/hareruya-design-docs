@@ -69,7 +69,7 @@ let 連番 = 0;
 /** 買取（明細1件・個別入力商品1件）を作り、対象日でバッチを1回流して、その日の集計の行を確かめる */
 async function 買取を作って集計する(browser: Browser, キー: 手のキー, issue: (m: string) => void): Promise<M06手の集計> {
   test.info().setTimeout(Math.max(test.info().timeout, 60 * 60_000));
-  const [機能, no] = [キー.slice(0, 5), キー.slice(6)];
+  const [機能, no] = [キー.slice(0, 6), キー.slice(7)];
   const 短 = 機能.replace("-", "");
   const 日 = M06手の対象日[キー];
   const 店舗ID = M06手の店舗ID;
