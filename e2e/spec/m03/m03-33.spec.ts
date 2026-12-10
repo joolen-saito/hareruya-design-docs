@@ -294,6 +294,7 @@ function historyCase(n: string, file: string, check: (rows: ReturnType<typeof �
       note(`取込後の価格履歴（DBの参照・古い順）: ${JSON.stringify(rows)}`);
     });
     await expected(async () => {
+      test.info().annotations.push({ type: "正本の外の補い", description: "取込ファイルは、シード表のデータ行（7列）から買取価格とスマレジ連携フラグを除いた5列（商品コード・販売価格・セールフラグ・帯URL・タグ(ID)）で作った。ECCUBE_HARERUYA-4071 の回答（2026-12-02）：正しいフォーマットは5列で、設計書の買取価格・スマレジ連携フラグの記述は ECCUBE_HARERUYA-3720 で削除済み" });
       expect.soft(前, "取込前の価格履歴の件数（シード表の0件）").toBe(0);
       check(rows, メンバーID(M0333_ADMIN.loginId));
     });

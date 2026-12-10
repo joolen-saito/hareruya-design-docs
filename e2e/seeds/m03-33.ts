@@ -178,6 +178,25 @@ defineSeed("S-M03-33-BRANCH-048", { needs: ["S-M03-33-ADM"] }, async ({ browser,
 
 const histCode = (kind: string, n: string): string => rc(`HP-HIST-${kind}-${n}`);
 
+/** 価格履歴のケースの取込ファイルの見出し（画面の雛形と同じ5列） */
+const 五列の見出し = ["商品コード", "販売価格", "セールフラグ", "帯URL", "タグ(ID)"];
+
+/**
+ * 価格履歴のケース（009〜012）の取込ファイル。シード表のデータ行は7列（商品コード・販売価格・買取価格・セールフラグ・帯URL・タグ(ID)・スマレジ連携フラグ）で、
+ * 画面の雛形の5列と合わず取り込めなかった（ECCUBE_HARERUYA-4071）。4071 の回答（2026-12-02）は「正しいフォーマットは5列（商品コード・販売価格・
+ * セールフラグ・帯URL・タグ(ID)）。設計書の買取価格・スマレジ連携フラグの記述は ECCUBE_HARERUYA-3720 で削除済み。5列にした形で再確認を」。
+ * そこで、雛形が5列のときだけ、データ行から買取価格（3列目）とスマレジ連携フラグ（7列目）を除いた5列で作る（依頼者 2026-12-10「残りの19件を進めて」）。
+ */
+async function historyFile(page: Page, seedId: string, file: string, row7: string): Promise<void> {
+  const header = await templateHeader(page, seedId);
+  if (header.join(",") !== 五列の見出し.join(",")) throw new Error(`${seedId}: 雛形の見出し行が5列（${五列の見出し.join(",")}）でない: ${header.join(",")}`);
+  const v = row7.split(",");
+  if (v.length !== 7) throw new Error(`${seedId}: シード表の ${file} のデータ行が7列でない: ${row7}`);
+  const row5 = [v[0], v[1], v[3], v[4], v[5]];
+  writeRuntime(file, `${csvLine(header)}\n${csvLine(row5)}\n`);
+  reportSeedIssue(seedId, `${file} は、シード表のデータ行（7列）から買取価格「${v[2]}」・スマレジ連携フラグ「${v[6]}」を除いた5列（${row5.join(",")}）で作った（ECCUBE_HARERUYA-4071 の回答 2026-12-02：正しいフォーマットは5列）`);
+}
+
 async function historySeed(browser: Browser, seedId: string, kind: string, n: string, notes: Notes, sale: boolean): Promise<void> {
   const file = `history_${{ S: "sell", B: "buy", BOTH: "both", NONE: "none" }[kind]}-${n}.csv`;
   const row = dataRowInSeed(seedId, file);
@@ -185,7 +204,7 @@ async function historySeed(browser: Browser, seedId: string, kind: string, n: st
   const 販売価格 = sale ? "1000" : "1500";
   expectInSeed(seedId, [`商品コード=HP-HIST-${kind}-${n}`, "基準価格1500", `販売価格${販売価格}`, "買取価格600", sale ? "セール有効" : "セール無効", "価格履歴0件"]);
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
-    await headerPlusRow(file, row.replace(`HP-HIST-${kind}-${n}`, code).replace(/空/g, ""))(page, seedId);
+    await historyFile(page, seedId, file, row.replace(`HP-HIST-${kind}-${n}`, code).replace(/空/g, ""));
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
     await createHighPriceGoods(page, seedId, {
       商品コード: code, 商品名: `M0333-${n}`,
@@ -195,7 +214,7 @@ async function historySeed(browser: Browser, seedId: string, kind: string, n: st
   });
   const n消 = 価格履歴を消す(seedId, [{ 商品規格ID: notes.get(`〔商品規格ID-M0333-${n}〕`), 商品コード: code }]);
   reportSeedIssue(seedId, `価格履歴0件: 商品規格を画面で登録するとできる価格履歴（${n消} 件）を、E2E が作ったこの商品規格の分だけ DB で消した（lib/db_write.ts）。` +
-    `取込ファイルは画面の雛形の見出し行の下に、シード表のデータ行（「空」は空の値・商品コードは実行の印つき）を入れた。同名取込履歴0件は画面のCSVインポート履歴で確かめた`);
+    `取込ファイルは画面の雛形の見出し行の下に、シード表のデータ行（「空」は空の値・商品コードは実行の印つき）から買取価格・スマレジ連携フラグを除いた5列を入れた（ECCUBE_HARERUYA-4071 の回答）。同名取込履歴0件は画面のCSVインポート履歴で確かめた`);
 }
 
 defineSeed("S-M03-33-HISTORY-PRODUCTS-009", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await historySeed(browser, seed.シードID, "S", "009", notes, true); });
