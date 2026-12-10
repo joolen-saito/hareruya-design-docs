@@ -192,15 +192,16 @@ export class StandbyDetailPage {
 
 /** メンバー管理の一覧で、管理者IDの行を削除する（システム管理者でログインした画面。削除の確認の窓で削除を押す） */
 export async function メンバーを削除する(page: Page, 管理者ID: string): Promise<void> {
-  const res = await page.goto(adminUrl("/setting/system/member"));
+  // メンバー一覧は全メンバーを1画面に出すので重い（開発環境 2026-12-11 04:12・04:23 に 60 秒で時間切れ。課題 4638 の画面）。読み込みは最長4分待つ
+  const res = await page.goto(adminUrl("/setting/system/member"), { timeout: 240_000 });
   if (!res || !res.ok()) throw new Error(`メンバー一覧を開けない（応答 ${res?.status() ?? "なし"}）`);
   const row = page.locator(`tr#ex-member-${管理者ID}`);
   await expect(row, `メンバー一覧の管理者ID ${管理者ID} の行`).toHaveCount(1);
   await row.locator("a.action-delete").click();
   const ok = page.locator(`#member_delete_${管理者ID} a.btn-ec-delete[data-method="delete"]`);
   await expect(ok).toBeVisible();
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), ok.click({ noWaitAfter: true })]);
-  await page.waitForLoadState("load");
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 240_000 }), ok.click({ noWaitAfter: true })]);
+  await page.waitForLoadState("load", { timeout: 240_000 });
   // 断られたとき（「関連するデータがあるため「…」を削除できませんでした」）は、その文で止める（成功の帯を待って時間切れにしない）
   const refused = page.locator(".alert-danger", { hasText: "削除できません" });
   if (await refused.count()) throw new Error(`メンバー（管理者ID ${管理者ID}）の削除を画面が断った: ${(await refused.first().innerText()).replace(/\s+/g, " ").trim()}`);
