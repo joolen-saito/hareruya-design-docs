@@ -201,18 +201,21 @@ export type アプリのログの行 = { 時刻: string; 時刻ms: number; 本�
 /**
  * バッチサーバーのアプリのログから、そのコマンドの完了の行（完了の行の文を含む行）を、日本時間の日（YYYY-MM-DD）のファイルから読む（読むだけ）。
  * 行の頭の「[2026-12-10T14:50:21.013713+09:00]」を時刻として読む。
+ * ファイルの日付は UTC の日（日本時間 0:00〜9:00 の行は前の日のファイルにある。2026-12-11 00:23 の回で確かめた）ので、
+ * その日と前の日のファイルを読み、行の時刻の日本時間の日がその日の行だけ返す。
  */
 export function アプリのログの完了の行(コマンド: string, 日: string): アプリのログの行[] {
   cronで待つコマンドか(コマンド);
   const 文 = 完了の行の文[コマンド];
   if (!文) throw new Error(`コマンド ${コマンド} の完了の行の文が決まっていない`);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(日)) throw new Error(`日「${日}」の形が違う（YYYY-MM-DD）`);
-  const out = バッチサーバーで読む(`grep -h -F -- "${文}" ${アプリ}/var/log/*/site-${日}.log 2>/dev/null; true`, 120);
+  const 前の日 = new Date(Date.parse(`${日}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const out = バッチサーバーで読む(`grep -h -F -- "${文}" ${アプリ}/var/log/*/site-${前の日}.log ${アプリ}/var/log/*/site-${日}.log 2>/dev/null; true`, 120);
   const re = /^\[(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?\+09:00\]/;
   const 行: アプリのログの行[] = [];
   for (const line of out.split("\n")) {
     const m = re.exec(line.trim());
-    if (!m) continue;
+    if (!m || m[1] !== 日) continue;
     const ms = Date.parse(`${m[1]}T${m[2]}+09:00`);
     行.push({ 時刻: `${m[1]} ${m[2]}`, 時刻ms: ms, 本文: line.trim() });
   }

@@ -20,7 +20,7 @@ import { loginAdmin } from "../../lib/session";
 import { B1301の申込 } from "../../db/b13_01";
 import { 読み取った内容を出す } from "../../pages/admin/b02_07_batch";
 import { EntryListPage, type 結果の行 } from "../../pages/admin/m13_06_entry_list";
-import { B1301_ADMIN, B1301_COMMAND, B1301の準備, type B1301の準備 as 準備 } from "../../seeds/b13-01";
+import { B1301_ADMIN, B1301_COMMAND, B1301の準備, B1301の申込を申込済みに戻す, type B1301の準備 as 準備 } from "../../seeds/b13-01";
 import "../../seeds/b13-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -123,25 +123,40 @@ async function 手順(ctx: CaseCtx, no: string): Promise<{ s: 準備; x: 回の�
   return { s, x, rows };
 }
 
+/** このケースの決済中の申込を「申込済み」に戻す（確かめのあと・落ちたときも。シードが無ければ何もしない） */
+async function 片付ける(ctx: CaseCtx, no: string): Promise<void> {
+  let s: 準備;
+  try { s = B1301の準備(no); } catch { return; }
+  note(await B1301の申込を申込済みに戻す(ctx.browser, [s.申込ID]));
+}
+
 const 載っているか = (x: 回の結果, 支払番号: string) => (x.保留の支払番号.includes(支払番号) ? "載っている" : "載っていない");
 
 caseTest("IT-B13-01-041", async (ctx) => {
-  const { s, x, rows } = await 手順(ctx, "041");
-  await ctx.expected(async () => {
-    expect.soft(rows.length, `イベント名「${s.イベント名}」の検索結果の件数`).toBe(1);
-    expect.soft(rows[0]?.申込ID ?? "", "検索結果の申込ID").toBe(s.申込ID);
-    expect.soft(申込状況の欄(rows[0]), `申込ID ${s.申込ID} の申込状況が決済中のまま`).toBe("決済中");
-    expect.soft(載っているか(x, s.支払番号 ?? ""), `（開発環境の補い）cron の回 ${x.回.開始} のアプリのログで、支払番号 ${s.支払番号} が照会の対象に載っていない`).toBe("載っていない");
-  });
+  try {
+    const { s, x, rows } = await 手順(ctx, "041");
+    await ctx.expected(async () => {
+      expect.soft(rows.length, `イベント名「${s.イベント名}」の検索結果の件数`).toBe(1);
+      expect.soft(rows[0]?.申込ID ?? "", "検索結果の申込ID").toBe(s.申込ID);
+      expect.soft(申込状況の欄(rows[0]), `申込ID ${s.申込ID} の申込状況が決済中のまま`).toBe("決済中");
+      expect.soft(載っているか(x, s.支払番号 ?? ""), `（開発環境の補い）cron の回 ${x.回.開始} のアプリのログで、支払番号 ${s.支払番号} が照会の対象に載っていない`).toBe("載っていない");
+    });
+  } finally {
+    await 片付ける(ctx, "041");
+  }
 });
 
 caseTest("IT-B13-01-042", async (ctx) => {
-  const { s, rows } = await 手順(ctx, "042");
-  await ctx.expected(async () => {
-    expect.soft(rows.length, `イベント名「${s.イベント名}」の検索結果の件数`).toBe(1);
-    expect.soft(rows[0]?.申込ID ?? "", "検索結果の申込ID").toBe(s.申込ID);
-    expect.soft(申込状況の欄(rows[0]), `申込ID ${s.申込ID} の申込状況が決済中のまま`).toBe("決済中");
-  });
+  try {
+    const { s, rows } = await 手順(ctx, "042");
+    await ctx.expected(async () => {
+      expect.soft(rows.length, `イベント名「${s.イベント名}」の検索結果の件数`).toBe(1);
+      expect.soft(rows[0]?.申込ID ?? "", "検索結果の申込ID").toBe(s.申込ID);
+      expect.soft(申込状況の欄(rows[0]), `申込ID ${s.申込ID} の申込状況が決済中のまま`).toBe("決済中");
+    });
+  } finally {
+    await 片付ける(ctx, "042");
+  }
 });
 
 caseTest("IT-B13-01-043", async (ctx) => {

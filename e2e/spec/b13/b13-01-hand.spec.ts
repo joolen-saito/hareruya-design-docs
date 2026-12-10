@@ -19,7 +19,7 @@ import { cronの予定, cronの実行, アプリのログの完了の行, バッ
 import { 記録を新しく作る, 記録を読む, 記録を書く, 日本時間の日, 日本時間の文 } from "../../lib/cron_wait";
 import { B1301の作成日時を前にする, B1301の照会の対象, B1301の申込 } from "../../db/b13_01";
 import { 読み取った内容を出す } from "../../pages/admin/b02_07_batch";
-import { B1301_COMMAND, B1301_手で流す号, B1301_手の置き場, B1301の手の準備を読む, type B1301の手の申込 } from "../../seeds/b13-01";
+import { B1301_COMMAND, B1301_手で流す号, B1301_手の置き場, B1301の手の準備を読む, B1301の申込を申込済みに戻す, type B1301の手の申込 } from "../../seeds/b13-01";
 import "../../seeds/b13-01";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -204,28 +204,47 @@ async function 手順(ctx: CaseCtx, no: string): Promise<{ a: B1301の手の申�
   return { a, r };
 }
 
+/** このケースの申込を「申込済み」に戻す（確かめのあと・落ちたときも） */
+async function 片付ける(ctx: CaseCtx, no: string): Promise<void> {
+  const a = B1301の手の準備を読む()?.申込.find((x) => x.号 === no);
+  if (!a) return;
+  note(await B1301の申込を申込済みに戻す(ctx.browser, a.申込ID));
+}
+
 const 行の数 = (出力: string, 支払番号: string) => 出力.split("\n").filter((l) => l.includes(支払番号)).length;
 const 現れた数 = (出力: string, 支払番号: string) => 出力.split(支払番号).length - 1;
 
 caseTest("IT-B13-01-038", async (ctx) => {
-  const { r } = await 手順(ctx, "038");
-  await ctx.expected(async () => {
-    expect.soft(r.結果!.終了コード, "バッチの終了コードが異常（0以外）").not.toBe(0);
-  });
+  try {
+    const { r } = await 手順(ctx, "038");
+    await ctx.expected(async () => {
+      expect.soft(r.結果!.終了コード, "バッチの終了コードが異常（0以外）").not.toBe(0);
+    });
+  } finally {
+    await 片付ける(ctx, "038");
+  }
 });
 
 caseTest("IT-B13-01-039", async (ctx) => {
-  const { a, r } = await 手順(ctx, "039");
-  await ctx.expected(async () => {
-    const 出力 = 結果メッセージ(r.結果!.出力);
-    expect.soft(行の数(出力, a.支払番号), `結果メッセージに決済番号 ${a.支払番号} を添えた行が列挙される`).toBeGreaterThanOrEqual(1);
-    expect.soft(/^\[\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}\]/.test(出力.trimStart()), "結果メッセージの先頭に実行日時（[YYYY/MM/DD HH:MM]）が付いている").toBe(true);
-  });
+  try {
+    const { a, r } = await 手順(ctx, "039");
+    await ctx.expected(async () => {
+      const 出力 = 結果メッセージ(r.結果!.出力);
+      expect.soft(行の数(出力, a.支払番号), `結果メッセージに決済番号 ${a.支払番号} を添えた行が列挙される`).toBeGreaterThanOrEqual(1);
+      expect.soft(/^\[\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}\]/.test(出力.trimStart()), "結果メッセージの先頭に実行日時（[YYYY/MM/DD HH:MM]）が付いている").toBe(true);
+    });
+  } finally {
+    await 片付ける(ctx, "039");
+  }
 });
 
 caseTest("IT-B13-01-045", async (ctx) => {
-  const { a, r } = await 手順(ctx, "045");
-  await ctx.expected(async () => {
-    expect.soft(現れた数(結果メッセージ(r.結果!.出力), a.支払番号), `結果メッセージに決済番号 ${a.支払番号} が1回だけ列挙される`).toBe(1);
-  });
+  try {
+    const { a, r } = await 手順(ctx, "045");
+    await ctx.expected(async () => {
+      expect.soft(現れた数(結果メッセージ(r.結果!.出力), a.支払番号), `結果メッセージに決済番号 ${a.支払番号} が1回だけ列挙される`).toBe(1);
+    });
+  } finally {
+    await 片付ける(ctx, "045");
+  }
 });
