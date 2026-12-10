@@ -90,7 +90,8 @@ export class MemberListPage {
     const [res] = await Promise.all([
       // 上へ・下へ・削除のあとは一覧へ戻るので、一覧を開く待ちと同じだけ待つ
       this.page.waitForNavigation({ waitUntil: "load", timeout: 一覧の待ち }),
-      this.実行のリンク(ID, 何).click(),
+      // 押したあとの移動の待ちは上の waitForNavigation に任せる（click の既定の待ちは操作の時間切れ 60 秒で、約5,600人の一覧の表示に足りない。12/10）
+      this.実行のリンク(ID, 何).click({ noWaitAfter: true }),
     ]);
     return res;
   }
