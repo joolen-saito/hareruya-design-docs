@@ -143,7 +143,7 @@ const 日本時間で = (s: string): string => {
   if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) throw new Error(`日時の形が違う: ${s}（YYYY-MM-DD HH:MM:SS）`);
   return `${s}+09:00`;
 };
-const ネット買取の持ち主 = `select b.id as 買取ID, c.email as メール from dtb_buy_order b join dtb_customer c on c.id = b.customer_id where b.id = $1::int and c.email like $2`;
+const ネット買取の持ち主 = `select b.id as 買取ID, c.email as メール from dtb_buy_order b join dtb_customer c on c.id = b.customer_id where b.id = $1::int and c.email ilike $2`; // 会員のメールは小文字（A07のメール）、実行の印は大文字なので大小を区別しない
 
 /** 印つきの会員のネット買取の申込日（申込日時）を設定する（画面では指定できない。遠い将来の日に置く） */
 export function ネット買取の申込日を設定する(買取ID: string, 日時: string): void {
@@ -181,7 +181,7 @@ export function ネット買取の明細を整える(買取ID: string, 明細: �
     理由: "ネット買取の明細（代表カード）の価格・枚数・買取するかを、シード表の値にする（査定の画面を使わずに決める）",
     sql: `update dtb_buy_main_card set price = $1::int, count = $2::int, sale_flg = $3::boolean where id = $4::int`,
     params: [first.価格, first.枚数, first.買取する ? "true" : "false", String(cards[0].id)],
-    対象の確かめ: `select m.id as 明細ID, c.email as メール from dtb_buy_main_card m join dtb_buy_order b on b.id = m.buy_order_id join dtb_customer c on c.id = b.customer_id where m.id = $1::int and c.email like $2`,
+    対象の確かめ: `select m.id as 明細ID, c.email as メール from dtb_buy_main_card m join dtb_buy_order b on b.id = m.buy_order_id join dtb_customer c on c.id = b.customer_id where m.id = $1::int and c.email ilike $2`,
     確かめのparams: [String(cards[0].id), `%${RUN_MARK}%`], 印: RUN_MARK, 最大行数: 1,
   });
   for (const m of rest) {
