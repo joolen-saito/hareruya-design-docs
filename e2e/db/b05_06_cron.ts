@@ -97,6 +97,20 @@ export function B0506の重複の条件を満たす受注(受注IDs: string[], m
       order by 1`, [受注IDs.join(","), String(ms)]).map((r) => r.id ?? "");
 }
 
+/**
+ * その時刻（ms）に流すとバッチが重複として拾う受注の数（ほかの方の受注を含む。番号は出さず数だけ。読むだけ）。
+ * ee DtbPointHistoryRepository::findDuplicatePoint と同じ条件（発行日時が1日前から実行まで・増減量がマイナス・受注と増減量ごとに2件以上）
+ */
+export function B0506の重複の受注の数(ms: number): number {
+  const r = query(
+    `select count(distinct x.order_id)::text as n from (
+       select h.order_id from dtb_point_history h
+        where h.order_id is not null and h.point_change < 0
+          and h.issue_date >= to_timestamp($1::bigint / 1000.0) - interval '1 day' and h.issue_date < to_timestamp($1::bigint / 1000.0)
+        group by h.order_id, h.point_change having count(distinct h.id) > 1) x`, [String(ms)])[0];
+  return Number(r?.n ?? "0");
+}
+
 /** 追加システム設定「スマレジ通信エラー送信メールアドレス」（アプリは値をそのまま1つの宛先にする）。画面・記録には出さない */
 export function B0506の通知先(): string {
   return (query(`select option_value from mtb_option where option_key = 'smaregi_error_mail_address'`)[0]?.option_value ?? "").trim();

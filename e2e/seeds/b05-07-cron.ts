@@ -40,6 +40,13 @@ import { defineSeed } from "./current_seed";
 
 export const B0507_COMMAND = "eccube:check-not-reflected-point-usage";
 export const B0507_件名 = "ポイント利用が反映されない決済を通知するメール";
+/** バッチサーバーで手で流すケース（依頼者 2026-12-11「すべておすすめで」。spec/b05/b05-07-hand.spec.ts・seeds/b05-07-hand.ts） */
+export const B0507_手で流す番号 = ["005", "006"] as const;
+/** いま流しているケースが手で流すケースか（共有のシード S-B05-07-ENV・CONFIG の作り方を分ける） */
+export function B0507を手で流す実行か(): boolean {
+  const t = test.info().title;
+  return B0507_手で流す番号.some((n) => t.includes(`IT-B05-07-${n}`));
+}
 const 置き場 = 記録の場所("b0507_cron");
 /** 記録を使い回す日数 */
 const 使い回す日数 = 2;
@@ -179,7 +186,7 @@ function 使える記録(d: 定め, issue: (m: string) => void): { ファイル:
 }
 
 /** フロント本店の会員登録で会員を作り、本会員になったことを確かめて会員IDを控える（seeds/b02-02-cron.ts と同じ） */
-async function 会員を作る(browser: Browser, 前半: string, issue: (m: string) => void): Promise<{ mail: string; id: string }> {
+export async function 会員を作る(browser: Browser, 前半: string, issue: (m: string) => void): Promise<{ mail: string; id: string }> {
   const mail = `${rc(前半)}@example.test`;
   const password = `Passw0rd!${前半}`;
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
@@ -305,12 +312,23 @@ defineSeed("S-B05-07-ENV", async ({ seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   const 予定 = cronの予定(B0507_COMMAND);
   if (予定.length !== 1) throw new Error(`バッチサーバーの crontab にポイント利用未反映チェック（${B0507_COMMAND}）の行が ${予定.length} 行（1行のはず）: ${予定.join(" / ")}`);
+  if (B0507を手で流す実行か()) {
+    issue(`正本の「B05-07の定期起動を停止し、テスト用SMTPサービスを起動する」は、共有の開発環境で定期起動（crontab の行「${予定[0]}」。読むだけ）を止めず、`
+      + "cron の回（毎時10分）の前後（毎時5〜15分）を避けて、バッチサーバーで引数なしで1回手で流すことに読み替えた（依頼者 2026-12-11「すべておすすめで」）。メールはバッチサーバーから開発環境のメールの受け口（mailcatcher）に届く");
+    return;
+  }
   issue(`正本の「定期起動を停止し、テスト用SMTPサービスを起動する」は、共有の開発環境で定期起動を止めず、バッチサーバーの cron（crontab の行「${予定[0]}」。読むだけ）が流すのを待つことに読み替えた`
     + "（依頼者 2026-12-03）。E2E からはバッチを流さない。メールはバッチサーバーから開発環境のメールの受け口（mailcatcher）に届く");
 });
 
 defineSeed("S-B05-07-CONFIG", async ({ seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  if (B0507を手で流す実行か()) {
+    issue("≪共有の設定≫ 正本の「開始時にポイント利用が反映されない決済の送信先メールアドレスを設定する（005 は2件のカンマ区切り・006 は空）」は、手順1でバッチを手で流す直前に、"
+      + "追加システム設定のその1行の値だけを DB で書き換え、流し終えたらすぐ元の値へ戻すことに読み替えた（依頼者 2026-12-10「DB直接操作…実行可能」・12/11「すべておすすめで」。e2e/db/option_rewrite.ts）。"
+      + "005 の2件の宛先は、正本のアドレスに実行の印を付けた example.test のアドレスにした");
+    return;
+  }
   const 宛先 = B0507の通知先();
   if (宛先.length === 0) throw new Error("追加システム設定の「ポイント利用が反映されない決済の送信先メールアドレス」が空（通知メールが送られない）。共有の設定は書き換えないので流せない");
   issue(`≪共有の設定≫ 追加システム設定の「ポイント利用が反映されない決済の送信先メールアドレス」は書き換えず、今の値（宛先 ${宛先.length} 件。アドレスは出さない）に読み替えた`

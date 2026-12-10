@@ -73,6 +73,32 @@ export function B0507の受注を足す(会員ID: string, v: B0507の受注の�
   return 受注ID;
 }
 
+/** 手で流すケース（005・006）: 足した受注の支払日時を書く（流す直前に「その時点の30分前」へ、ケースの終わりに抽出の範囲の外へ）。E2E の受注だけ */
+export function B0507の手の支払日時を書く(受注ID: string, 印: string, 支払日時: string, 理由: string): void {
+  const n = writeTestData({
+    理由: `B05-07 手で流すケース: ${理由}`,
+    sql: `update dtb_order set payment_date = $2::timestamptz where id = $1::int`,
+    params: [受注ID, 支払日時],
+    ...受注の確かめ(受注ID, 印), 最大行数: 1,
+  });
+  if (n !== 1) throw new Error(`受注ID ${受注ID} の支払日時を書けなかった（${n} 行）`);
+}
+
+/** その時刻（ms）に流すとバッチが拾う受注の数（ほかの方の受注を含む。番号は出さず数だけ。読むだけ。ee OrderRepository::getNotReflectedPointsUsage と同じ条件） */
+export function B0507の抽出の条件を満たす受注の数(ms: number): number {
+  const r = query(
+    `select count(*)::text as n
+       from dtb_order o
+       join plg_sln_order_payment_status sln on sln.order_id = o.id
+       left join dtb_stockout_history soh on soh.order_id = o.id
+      where o.total != o.payment_total and o.order_number is not null and o.note is null and o.discount > 0 and soh.order_id is null
+        and greatest(o.total, o.payment_total) != (o.discount + least(o.total, o.payment_total))
+        and sln.amount::numeric = greatest(o.total, o.payment_total)
+        and o.payment_date between to_timestamp($1::bigint / 1000.0) - interval '1 hour' and to_timestamp($1::bigint / 1000.0)
+        and o.deleted_at is null`, [String(ms)])[0];
+  return Number(r?.n ?? "0");
+}
+
 /** 016 の2回目のために、足した受注の支払日時を書き直す（2回目の cron の回でも抽出の条件を満たすように。印は準備の回の印） */
 export function B0507の支払日時を書き直す(受注ID: string, 印: string, 支払日時: string): void {
   const n = writeTestData({

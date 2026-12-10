@@ -39,6 +39,13 @@ import { defineSeed } from "./current_seed";
 
 export const B0506_COMMAND = "eccube:check-duplicate-point";
 export const B0506_件名 = "ポイント重複登録通知メール";
+/** バッチサーバーで手で流すケース（依頼者 2026-12-11「すべておすすめで」。spec/b05/b05-06-hand.spec.ts・seeds/b05-06-hand.ts） */
+export const B0506_手で流す番号 = ["006"] as const;
+/** いま流しているケースが手で流すケースか（共有のシード S-B05-06-CONFIG の作り方を分ける） */
+export function B0506を手で流す実行か(): boolean {
+  const t = test.info().title;
+  return B0506_手で流す番号.some((n) => t.includes(`IT-B05-06-${n}`));
+}
 const 置き場 = 記録の場所("b0506_cron");
 const 使い回す日数 = 4;
 const 予定までの最短ms = 10 * 60_000;
@@ -140,7 +147,7 @@ function 使える記録(d: 定め, issue: (m: string) => void): { ファイル:
   return 済み[0] ?? null;
 }
 
-async function 会員を作る(browser: Browser, 前半: string, issue: (m: string) => void): Promise<{ mail: string; id: string }> {
+export async function 会員を作る(browser: Browser, 前半: string, issue: (m: string) => void): Promise<{ mail: string; id: string }> {
   const mail = `${rc(前半)}@example.test`;
   const password = `Passw0rd!${前半}`;
   const context = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
@@ -292,6 +299,11 @@ defineSeed("S-B05-06-MAIL-ENV", async ({ seed }) => {
 
 defineSeed("S-B05-06-CONFIG", async ({ seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  if (B0506を手で流す実行か()) {
+    issue("≪共有の設定≫ 正本の「開始時にスマレジ通信エラー送信メールアドレスを空に設定する」は、手順1でバッチを手で流す直前に、追加システム設定のその1行の値だけを DB で空にし、"
+      + "流し終えたらすぐ元の値へ戻すことに読み替えた（依頼者 2026-12-10「DB直接操作…実行可能」・12/11「すべておすすめで」。e2e/db/option_rewrite.ts。空にしている間はほかの方のスマレジ通信エラーの通知も送られない）");
+    return;
+  }
   if (!B0506の通知先()) throw new Error("追加システム設定の「スマレジ通信エラー送信メールアドレス」が空（通知メールが送られない）。共有の設定は書き換えないので流せない");
   issue("≪共有の設定≫ 追加システム設定の「スマレジ通信エラー送信メールアドレス」は書き換えず、今の値（アドレスは出さない）に読み替えた（正本の admin-b0506-…@example.test の代わり）");
 });

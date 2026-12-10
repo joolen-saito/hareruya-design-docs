@@ -53,9 +53,22 @@ export const 許すコマンド: Readonly<Record<string, string>> = {
   // 店頭買取集計（cron は毎日 3:00・引数なし＝前日）。引数の日（Y-m-d）について、全店舗のその日の買取集計の行を消し、その日を買取成立日に持つ
   // 買取（ほかの方の買取も含む）から作り直す。その日に部門未設定の商品があれば部門未設定商品通知メール、失敗すれば店頭買取集計エラー通知メールを、
   // 追加システム設定の通知先へ送る。端数調整部門（全員が使う設定）は読むだけ。ほかの方の買取・集計の行が無い過去の日だけに使う（ほかの方の集計の行を消さない）。
-  // 依頼者 2026-12-10「良い」（手で流す。B06-02 002・028）。ソース: ee OtcBuyOrderAggregateSummaryCommand・BatchAggregateSummaryAction・
+  // 依頼者 2026-12-10「良い」（手で流す。B06-02 002・028）・2026-12-11「すべておすすめで」（B06-02 013・014、M06-08 006・014、M06-09 007。日は 2100 年以降の、
+  // ほかの方の買取・集計の行が無い日。013・014 は買取集計通知先を書き換えて流し、すぐ戻す。db/option_rewrite.ts）。ソース: ee OtcBuyOrderAggregateSummaryCommand・BatchAggregateSummaryAction・
   // DtbOtcBuyOrderSummaryRepository::replaceSummary
   "eccube:otc-buy-order:aggregate-summary": "B06-02 買取集計バッチ",
+  // ポイント重複登録チェック（cron は毎日 4:00・引数なし。cron の行と同じく引数なしで流す）。ポイント発行日時が実行の1日前から実行までの、
+  // 増減量がマイナスのポイント履歴を（ほかの方の会員も含めて）受注・増減量ごとに数え、2件以上ある受注の注文番号を、スマレジ通信エラー送信メールアドレス
+  // （追加システム設定。全員が使う設定）あてに「ポイント重複登録通知メール」1通で知らせる。DB は読むだけ（書き込み・外部への送信は無い）。
+  // 宛先が空なら送らない。依頼者 2026-12-11「すべておすすめで」（B05-06 006。宛先を空にして流し、すぐ戻す。db/option_rewrite.ts）。
+  // 毎日 3:50〜4:10 には流さない（cron の回と重ねない）。ソース: ee CheckDuplicatePointCommand・CheckDuplicatePointAction・DtbPointHistoryRepository::findDuplicatePoint
+  "eccube:check-duplicate-point": "B05-06 ポイント重複登録チェック",
+  // ポイント利用未反映チェック（cron は毎時10分・引数なし。cron の行と同じく引数なしで流す）。支払日時が直近1時間の受注のうち、支払合計と合計の差が
+  // 割引と合わない受注（ほかの方の受注も含む）の受注IDを、ポイント利用が反映されない決済の送信先メールアドレス（追加システム設定。カンマ区切り）あてに
+  // 「ポイント利用が反映されない決済を通知するメール」1通で知らせる。DB は読むだけ（書き込み・外部への送信は無い）。宛先が空なら送らない。
+  // 依頼者 2026-12-11「すべておすすめで」（B05-07 005・006。宛先を書き換えて流し、すぐ戻す。db/option_rewrite.ts）。毎時 5〜15分には流さない（cron の回と重ねない）。
+  // ソース: ee CheckNotReflectedPointUsageCommand・CheckNotReflectedPointUsageAction・OrderRepository::getNotReflectedPointsUsage
+  "eccube:check-not-reflected-point-usage": "B05-07 ポイント利用未反映チェック",
   // 日次集計テーブル更新（cron は毎日 0:00・引数なし＝前日に更新された行から対象日を割り出して全部やり直す。**引数なしでは流さない**）。
   // 引数の日（Y-m-d）について、その日の受注（出荷完了）・ネット買取（査定承諾済み）・店頭買取（買取成立日あり）・廃棄・欠品を全店舗で集計し、
   // トランザクションの中で「その日の日次集計の行を全店舗ぶん消して」から、全店舗ぶん（値0の店も）入れ直す。ロックあり（重なると失敗で終わる）。

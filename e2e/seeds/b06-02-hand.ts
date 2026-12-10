@@ -9,6 +9,8 @@
  * - 買取: 試験支店のフロントで1件申し込み（申込者の名に実行の印。査定前のまま）、その申込者情報を写して、ケースの買取を DB で足す（db/m06_04_prep.ts）。
  *   明細・個別入力商品も DB で足す（依頼者 2026-11-10「E2E が作った行だけ DB に書いてよい」）。前の実行で同じ日に足した印つきの買取は、買取成立日を空にして集計から外す。
  * - 「既存の店頭買取と集計データを退避して0件にし、終了後に戻す」は行わない（共有のデータは消さない。ほかの方のデータが無い日を選ぶ）。
+ * - 013・014（依頼者 2026-12-11「すべておすすめで」）: 部門未設定の商品の通知のケース。対象日は 2100 年の日（cron の回の対象日と重ならない）。
+ *   部門未設定の商品 A〜D はグッズ商品CSV登録で作り（商品名・商品コードに実行の印）、明細の部門を空にして DB で足す。個別入力商品 E も部門なし。
  */
 import { Browser } from "@playwright/test";
 import { 個別入力商品を足す, 日の買取と集計, 明細を足す, 名で買取を引く } from "../db/b06_02_cron";
@@ -17,20 +19,25 @@ import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { 試験支店 } from "../pages/admin/reuse_store";
 import { 試験支店ID } from "../pages/admin/test_store";
+import { createProducts } from "./f03-07";
 import { B0602_名の先頭, ケースの部門, 今のケース, type ケースの部門 as ケースの部門の型, type 部門 } from "./b06-02-cron";
 import { defineSeed } from "./current_seed";
 import { 申込を行う, 申込者の } from "./m06-common";
 
 /** ケースの対象日（正本の日 → 開発環境で使う日） */
-export const B0602_手の対象日: Readonly<Record<"002" | "028", { 正本: string; 日: string }[]>> = {
+export type 手のケース = "002" | "028" | "013" | "014";
+export const B0602_手の対象日: Readonly<Record<手のケース, { 正本: string; 日: string }[]>> = {
   "002": [{ 正本: "2026-09-02", 日: "2026-09-12" }, { 正本: "2026-09-03", 日: "2026-09-13" }],
   "028": [{ 正本: "2026-09-15", 日: "2026-09-16" }],
+  "013": [{ 正本: "2026-09-03", 日: "2100-09-13" }],
+  "014": [{ 正本: "2026-09-03", 日: "2100-09-14" }],
 };
 
-export type 手の買取 = { 呼び名: string; 受注ID: string; 査定ID: string; 名: string; 店舗ID: string; 成立日時: string; 合計: number };
-export type B0602の手の準備 = { ケース: "002" | "028"; 部門: ケースの部門の型; 日: string[]; ひな形: { 受注ID: string; 名: string }; 買取: 手の買取[]; 前の実行から外した: number };
+export type 手の買取 = { 呼び名: string; 受注ID: string; 査定ID: string; 名: string; 店舗ID: string; 状態: string; 成立日時: string; 合計: number };
+export type 手の商品 = { 呼び名: string; 商品名: string; 商品コード: string };
+export type B0602の手の準備 = { ケース: 手のケース; 部門: ケースの部門の型; 日: string[]; ひな形: { 受注ID: string; 名: string }; 買取: 手の買取[]; 前の実行から外した: number; 商品: 手の商品[]; 個別入力商品の名前: string[] };
 const 準備 = new Map<string, B0602の手の準備>();
-export function B0602の手の準備(no: "002" | "028"): B0602の手の準備 {
+export function B0602の手の準備(no: 手のケース): B0602の手の準備 {
   const s = 準備.get(no);
   if (!s) throw new Error(`IT-B06-02-${no} のデータのシードをまだ作っていない`);
   return s;
@@ -54,46 +61,50 @@ export function ほかの方のデータが無いことを確かめる(no: strin
   return { ほかの買取: x.ほかの買取, 集計の行: x.集計.length, ほかの集計の行: ほかの集計.length };
 }
 
-type 明細 = { 部門: 部門; 単価: number; 数量: number; 売価単価: number };
-type 個別 = { 部門: 部門; 単価: number; 数量: number; 売価単価: number };
-type 買取の定め = { 呼び名: string; 店舗ID: string; 成立日時: string; 合計: number; 明細: 明細[]; 個別?: 個別[] };
+type 明細 = { 部門: 部門 | null; 単価: number; 数量: number; 売価単価: number; 商品コード?: string };
+type 個別 = { 部門: 部門 | null; 単価: number; 数量: number; 売価単価: number; 名前?: string };
+type 買取の定め = { 呼び名: string; 店舗ID: string; 成立日時: string; 合計: number; 状態?: string; 明細: 明細[]; 個別?: 個別[] };
 
 let 連番 = 0;
 
 /** 試験支店のフロントで申し込んだ印つきの買取を写して、ケースの買取（全件 買取成立）を足す */
-async function 買取を作る(browser: Browser, no: "002" | "028", 部門: ケースの部門の型, 日: string[], 定め: 買取の定め[]): Promise<B0602の手の準備> {
+async function 買取を作る(browser: Browser, no: 手のケース, 部門: ケースの部門の型, 日: string[], 定め: 買取の定め[], 商品: 手の商品[] = []): Promise<B0602の手の準備> {
   const 印 = rc(`${B0602_名の先頭}${no}`);
   await 申込を行う(browser, 試験支店.支店URL, [申込者の("B0602集計", 印, "シケン", "シュウケイ")]);
   const ひな形 = 名で買取を引く(印, 試験支店ID);
   let 外した = 0;
   for (const d of 日) 外した += prep.前の買取を集計から外す(d, [`${B0602_名の先頭}${no}-`], [ひな形.受注ID]);
   const 買取: 手の買取[] = [];
+  const 個別入力商品の名前: string[] = [];
   let k = 0;
   for (const b of 定め) {
     k += 1;
     連番 += 1;
     const 査定ID = `B0602H${RUN_MARK}${Date.now().toString(36)}${連番}`.slice(0, 32).toUpperCase();
     const 名 = `${印}-${k}`;
-    const id = prep.買取を写して足す(ひな形.受注ID, 印, { 査定ID, 名, 状態: "買取成立", 成立日: b.成立日時, 合計金額: b.合計, 店舗ID: b.店舗ID });
-    for (const m of b.明細) 明細を足す(id, 印, { 部門ID: m.部門.部門ID, 単価: m.単価, 数量: m.数量, 売価単価: m.売価単価 });
+    const 状態 = b.状態 ?? "買取成立";
+    const id = prep.買取を写して足す(ひな形.受注ID, 印, { 査定ID, 名, 状態, 成立日: b.成立日時, 合計金額: b.合計, 店舗ID: b.店舗ID });
+    for (const m of b.明細) 明細を足す(id, 印, { 部門ID: m.部門?.部門ID ?? null, 単価: m.単価, 数量: m.数量, 売価単価: m.売価単価, 商品コード: m.商品コード });
     let j = 0;
     for (const v of b.個別 ?? []) {
       j += 1;
-      個別入力商品を足す(id, 印, { 名前: rc(`B0602個別商品-${no}-${b.呼び名}-${j}`), 部門ID: v.部門.部門ID, 単価: v.単価, 数量: v.数量, 売価単価: v.売価単価 });
+      const 名前 = rc(v.名前 ?? `B0602個別商品-${no}-${b.呼び名}-${j}`);
+      個別入力商品を足す(id, 印, { 名前, 部門ID: v.部門?.部門ID ?? null, 単価: v.単価, 数量: v.数量, 売価単価: v.売価単価 });
+      個別入力商品の名前.push(名前);
     }
-    買取.push({ 呼び名: b.呼び名, 受注ID: id, 査定ID, 名, 店舗ID: b.店舗ID, 成立日時: b.成立日時, 合計: b.合計 });
+    買取.push({ 呼び名: b.呼び名, 受注ID: id, 査定ID, 名, 店舗ID: b.店舗ID, 状態, 成立日時: b.成立日時, 合計: b.合計 });
   }
-  const r: B0602の手の準備 = { ケース: no, 部門, 日, ひな形: { 受注ID: ひな形.受注ID, 名: 印 }, 買取, 前の実行から外した: 外した };
+  const r: B0602の手の準備 = { ケース: no, 部門, 日, ひな形: { 受注ID: ひな形.受注ID, 名: 印 }, 買取, 前の実行から外した: 外した, 商品, 個別入力商品の名前 };
   準備.set(no, r);
   return r;
 }
 
-function 共通の注記(seedId: string, no: "002" | "028", r: B0602の手の準備, 数: { 日: string; ほかの買取: number; 集計の行: number }[]): void {
+function 共通の注記(seedId: string, no: 手のケース, r: B0602の手の準備, 数: { 日: string; ほかの買取: number; 集計の行: number }[]): void {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   issue(`対象日は、正本の ${B0602_手の対象日[no].map((x) => x.正本).join("・")} を、開発環境でほかの方の買取・集計の行が無い過去の日 ${B0602_手の対象日[no].map((x) => x.日).join("・")} に読み替えた`
     + `（バッチはその日の全店舗の集計の行を作り直すので、ほかの方のデータがある日には流さない。作ったときの全店舗の数: ${数.map((x) => `${x.日}＝ほかの方の買取 ${x.ほかの買取} 件・集計の行 ${x.集計の行} 行（このケースの前の実行の行を含む）`).join("、")}）`);
   issue(`店頭買取は、試験支店のフロントで1件申し込み（申込者の名「${r.ひな形.名}」。査定前のまま・買取成立日は空なので集計に入らない）、その申込者情報を写して DB で足した`
-    + `（${r.買取.map((x) => `${x.呼び名}=受注ID ${x.受注ID}・店舗ID ${x.店舗ID}・成立 ${x.成立日時}・合計 ${x.合計}`).join("／")}）。明細${no === "028" ? "・個別入力商品" : ""}も DB で足した（画面で作れない）。`
+    + `（${r.買取.map((x) => `${x.呼び名}=受注ID ${x.受注ID}・店舗ID ${x.店舗ID}・${x.状態}・成立 ${x.成立日時}・合計 ${x.合計}`).join("／")}）。明細${no === "002" ? "" : "・個別入力商品"}も DB で足した（画面で作れない）。`
     + "店頭買取ID・明細ID・個別入力商品IDの決め打ちの番号は、DB が振った番号に読み替えた");
   if (r.前の実行から外した) issue(`前の実行で同じ対象日に足した印つきの買取 ${r.前の実行から外した} 件を、DB で買取成立日を空にして集計から外した（消さない）`);
   issue("正本の「対象日の既存の店頭買取と集計データを退避して0件にし、終了後に戻す」は行わない（共有のデータは消さない）。ほかの方の買取・集計の行が無い日を選び、バッチを流す直前にももう一度確かめる");
@@ -126,4 +137,49 @@ defineSeed("S-B06-02-DP-TWICE-028", { needs: ["S-B06-02-L-MASTERS"] }, async ({ 
   ]);
   共通の注記(seed.シードID, "028", r, 数);
   reportSeedIssue(seed.シードID, `査定ID「DPB0602-028-A」は、DB に重ならない印つきの値「${r.買取[0].査定ID}」に読み替えた`);
+});
+
+// ---------------------------------------------------------------- 013・014（部門未設定の商品の通知。2026-12-11）
+
+/** 013・014: 部門未設定の商品 A〜D（明細・ステータス違い）と個別入力商品 E、カード部門の明細の、6件の買取（正本のシード表の値） */
+function defineB0602HandNoSectionSeed(シードID: string, no: "013" | "014"): void {
+  defineSeed(シードID, { needs: ["S-B06-02-MASTERS"] }, async ({ browser, seed }) => {
+    const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+    if (今のケース() !== no) throw new Error(`${seed.シードID} は IT-B06-02-${no} のシード（今は IT-B06-02-${今のケース()}）`);
+    const p = ケースの部門();
+    const [日] = B0602_手の対象日[no].map((x) => x.日);
+    const 数 = [{ 日, ...ほかの方のデータが無いことを確かめる(no, 日, p) }];
+    // 部門未設定の商品（グッズ商品CSV登録。商品名・商品コードに実行の印）
+    const 定め = ["A", "B", "C", "D"].map((x, i) => ({ 呼び名: x, 名前: `部門未設定商品${x}`, コード: `B0602-NS-00${i + 1}-${no}` }));
+    const made = await createProducts(browser, `B0602-${no}-${RUN_MARK}`, 定め.map((d) => ({ name: d.名前, classes: [{ code: d.コード }] })), issue);
+    const 商品: 手の商品[] = 定め.map((d) => ({ 呼び名: d.呼び名, 商品名: rc(d.名前), 商品コード: rc(d.コード) }));
+    void made;
+    const 状態 = ["買取成立", "入庫済み", "未登録在庫あり", "入庫待ち"];
+    const 時 = (i: number) => `${日} ${String(10 + i).padStart(2, "0")}:00:00`;
+    const r = await 買取を作る(browser, no, p, [日], [
+      ...商品.map((x, i) => ({ 呼び名: `部門未設定商品${x.呼び名}`, 店舗ID: p.店舗ID, 成立日時: 時(i), 合計: 10, 状態: 状態[i],
+        明細: [{ 部門: null, 単価: 10, 数量: 1, 売価単価: 20, 商品コード: x.商品コード }] })),
+      { 呼び名: "部門未設定個別商品E", 店舗ID: p.店舗ID, 成立日時: 時(4), 合計: 10, 明細: [], 個別: [{ 部門: null, 単価: 10, 数量: 1, 売価単価: 20, 名前: "部門未設定個別商品E" }] },
+      { 呼び名: "カード部門", 店舗ID: p.店舗ID, 成立日時: 時(5), 合計: 100, 明細: [{ 部門: p.カード!, 単価: 100, 数量: 1, 売価単価: 150 }] },
+    ], 商品);
+    共通の注記(seed.シードID, no, r, 数);
+    issue(`部門未設定の商品は、グッズ商品CSV登録で作った（商品名・商品コードに実行の印）: ${商品.map((x) => `${x.呼び名}=${x.商品名}（${x.商品コード}）`).join("・")}。`
+      + `買取明細の部門は空にした（明細の部門が空の行が部門未設定の商品として通知に載る）。個別入力商品 E の名は「${r.個別入力商品の名前.join("・")}」（部門なし・商品コードなし）。`
+      + "商品ID・商品規格IDの決め打ちの番号は、登録で振られた番号に読み替えた");
+  });
+}
+defineB0602HandNoSectionSeed("S-B06-02-NO-SECTION-013", "013");
+defineB0602HandNoSectionSeed("S-B06-02-NO-SECTION-014", "014");
+
+/** 013 の2件の宛先（正本のアドレスに実行の印を付けた example.test のアドレス） */
+export const B0602_013の宛先 = (): string[] => [`${rc("b0602-admin-a-013")}@example.test`.toLowerCase(), `${rc("b0602-admin-b-013")}@example.test`.toLowerCase()];
+
+defineSeed("S-B06-02-MAIL-MULTI-013", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "メールの受け口（mailcatcher）は全員の共有なので、受信箱を作らず、既存のメールも消さない。正本の宛先 b0602-admin-a-013@example.test・b0602-admin-b-013@example.test は、"
+    + `実行の印を付けた ${B0602_013の宛先().join("・")} にし、手で流した回の開始の5秒前〜終了の60秒後に届いたメールだけを見る`);
+});
+
+defineSeed("S-B06-02-MAIL-UNSET-014", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "メールの受け口（mailcatcher）は全員の共有なので、受信履歴を消さない。正本の「受信履歴を消去し0件にする」は、手で流した回の開始の5秒前〜終了の60秒後に届いた"
+    + "部門未設定商品通知のメールを、宛先を問わず数えることに読み替えた（通知先を未設定にして流すので、どの宛先にも届かないことを見る）");
 });
