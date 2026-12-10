@@ -150,7 +150,42 @@ export const cronで待つコマンド: Readonly<Record<string, string>> = {
   // 受注ごとの非同期処理に積む。処理はスマレジ試験環境の受注の商品を削除し、受注のスマレジ削除フラグを立てる。
   // ほかの方の受注も同じ回に載る（E2E からは流さない。2026-12-09 B05-05 001・002・014・015）
   "eccube:smaregi:otc:delete": "B05-05 スマレジ商品削除（毎日 4:00）",
+  // 作成から30分を過ぎた「決済中」で支払番号のある申込を、支払番号ごとに SP.LINKS の取引照会にかけ、申込済み・保留・削除（キャンセル）にする。
+  // ほかの方の申込も同じ回に載る（開発環境では照会がいつも保留になる。e2e/review/B13-01_batch_2026-12-06.md。E2E からは流さない。2026-12-10 B13-01 041〜043）
+  "eccube:payment-status-check": "B13-01 決済処理中チェック（10分ごと）",
 };
+
+/**
+ * cron の回の結果を、バッチサーバーのアプリのログ（var/log/<環境>/site-<日>.log）から読むときの、完了の行の決まった文（コマンド → 文）。
+ * cron の行は出力を残さないので、処理の内訳はアプリのログで見る。読むだけ。
+ */
+const 完了の行の文: Readonly<Record<string, string>> = {
+  "eccube:payment-status-check": "決済処理中チェックが完了しました",
+};
+
+/** アプリのログの1行（時刻はアプリが書いた日本時間の「YYYY-MM-DD HH:MM:SS」と、ミリ秒） */
+export type アプリのログの行 = { 時刻: string; 時刻ms: number; 本文: string };
+
+/**
+ * バッチサーバーのアプリのログから、そのコマンドの完了の行（完了の行の文を含む行）を、日本時間の日（YYYY-MM-DD）のファイルから読む（読むだけ）。
+ * 行の頭の「[2026-12-10T14:50:21.013713+09:00]」を時刻として読む。
+ */
+export function アプリのログの完了の行(コマンド: string, 日: string): アプリのログの行[] {
+  cronで待つコマンドか(コマンド);
+  const 文 = 完了の行の文[コマンド];
+  if (!文) throw new Error(`コマンド ${コマンド} の完了の行の文が決まっていない`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(日)) throw new Error(`日「${日}」の形が違う（YYYY-MM-DD）`);
+  const out = バッチサーバーで読む(`grep -h -F -- "${文}" ${アプリ}/var/log/*/site-${日}.log 2>/dev/null; true`, 120);
+  const re = /^\[(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d+)?\+09:00\]/;
+  const 行: アプリのログの行[] = [];
+  for (const line of out.split("\n")) {
+    const m = re.exec(line.trim());
+    if (!m) continue;
+    const ms = Date.parse(`${m[1]}T${m[2]}+09:00`);
+    行.push({ 時刻: `${m[1]} ${m[2]}`, 時刻ms: ms, 本文: line.trim() });
+  }
+  return 行.sort((a, b) => a.時刻ms - b.時刻ms);
+}
 
 function cronで待つコマンドか(コマンド: string): void {
   if (!Object.prototype.hasOwnProperty.call(cronで待つコマンド, コマンド)) throw new Error(`バッチ ${コマンド} は「cronで待つコマンド」に無い`);
