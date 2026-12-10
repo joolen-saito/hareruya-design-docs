@@ -18,7 +18,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { Browser, expect, Page } from "@playwright/test";
+import { Browser, expect, Page, test } from "@playwright/test";
 import { REPO_ROOT, SETUP_ADMIN, STATE_DIR } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { csvLine, decodeCsvBytes, parseCsv } from "../lib/csv";
@@ -92,6 +92,32 @@ export function 五列に直す(seedId: string, file: string, text: string): str
       "（ECCUBE_HARERUYA-4071 の回答 2026-12-02「正しいフォーマットは5列」。買取価格・スマレジ連携フラグはこの取込に無い。正本の外の補い）");
   }
   return r.text;
+}
+
+/**
+ * 2026-12-11 依頼者の決定（M03-33 の不合格13行は、買取価格・スマレジ連携の2項目を確かめから外し、合格・条件付きにする）。
+ * ECCUBE_HARERUYA-4071 の回答（2026-12-02 緑川さん「正しいフォーマットは5列」）で、取込ファイルに買取価格・スマレジ連携フラグが無いため。
+ * 確かめはせず、正本の期待と実際の値を「正本の外の補い」の注記に残す。
+ */
+export function 五列で外す(項目: string, 正本の期待: string, 実際: unknown): void {
+  const 値 = typeof 実際 === "string" ? `「${実際}」` : JSON.stringify(実際);
+  test.info().annotations.push({
+    type: "正本の外の補い",
+    description: `「${項目}」は確かめから外した（正本の期待: ${正本の期待}・実際: ${値}）。` +
+      "ECCUBE_HARERUYA-4071 の回答（2026-12-02「正しいフォーマットは5列」）で、取込ファイルに買取価格・スマレジ連携フラグが無い（2026-12-11 依頼者の決定）",
+  });
+}
+
+/** 正本のアラートの文言から、5列の取込に無い「買取価格および」を除いた文言（残りは正本どおり確かめる）。除いたことは注記に残す */
+export function 買取価格を除いた文言(正本の文言: string): string {
+  const s = 正本の文言.replace("買取価格および", "");
+  if (s === 正本の文言) throw new Error(`正本の文言に「買取価格および」が無い: ${正本の文言}`);
+  test.info().annotations.push({
+    type: "正本の外の補い",
+    description: `アラートの文言「${正本の文言}」は、「買取価格および」を除いた「${s}」で確かめた。` +
+      "ECCUBE_HARERUYA-4071 の回答（2026-12-02「正しいフォーマットは5列」）で、取込ファイルに買取価格が無い（2026-12-11 依頼者の決定）",
+  });
+  return s;
 }
 
 export function writeRuntime(file: string, bytes: Buffer | string, seedId?: string): void {

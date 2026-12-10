@@ -11,7 +11,7 @@ import { ファイル名の取込履歴 } from "../../db/m03_33_b";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { HighPriceCsvUploadPage } from "../../pages/admin/m03_32_high_price_csv";
-import { M0333_ADMIN, m0333FilePath } from "../../seeds/m03-33";
+import { M0333_ADMIN, m0333FilePath, 五列で外す, 買取価格を除いた文言 } from "../../seeds/m03-33";
 import "../../seeds/m03-33-c";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -52,7 +52,7 @@ caseTest("IT-M03-33-024", async ({ page, notes, step, expected }) => {
   await step(2, async () => { after = stateOf(id); note(`取込後（DBの参照）: 販売価格 ${after.販売価格}・買取価格 ${after.買取価格}・セール ${after.セール}・帯URL ${after.帯URL ?? "なし"}`); });
   await expected(async () => {
     expect.soft(after.販売価格, "CSVの値で更新された販売価格").toBe("1200");
-    expect.soft(after.買取価格, "CSVの値で更新された買取価格").toBe("700");
+    五列で外す("CSVの値で更新された買取価格", "「700」", after.買取価格);
     expect.soft(after.セール, "セール").toBe(true);
     expect.soft(after.帯URL, "帯URL（日本語の「帯」を含む）").toBe(`${URL_BASE}/帯`);
   });
@@ -119,7 +119,7 @@ caseTest("IT-M03-33-055", async ({ page, step, expected }) => {
   await step(1, async () => { u = await open(page); });
   await step(2, async () => { msg = await importFile(u, "m0333-055-on-off.csv"); });
   await expected(async () => {
-    expect.soft(msg, "CSVの販売価格9999が反映されていない旨のアラート").toContain("セール外のため、買取価格および販売価格はデータベースにある基準価格で更新してます。");
+    expect.soft(msg, "CSVの販売価格9999が反映されていない旨のアラート").toContain(買取価格を除いた文言("セール外のため、買取価格および販売価格はデータベースにある基準価格で更新してます。"));
   });
 });
 
@@ -129,8 +129,10 @@ caseTest("IT-M03-33-056", async ({ page, step, expected }) => {
   await step(2, async () => { msg = await importFile(u, "m0333-056-off-off.csv"); });
   await expected(async () => {
     expect.soft(msg, "通常商品の販売価格、買取価格は変更できない旨のアラート（通常商品）").toContain("通常商品");
-    expect.soft(msg, "通常商品の販売価格、買取価格は変更できない旨のアラート（販売価格・買取価格）").toMatch(/販売価格.*買取価格|買取価格.*販売価格/);
-    expect.soft(msg, "通常商品の販売価格、買取価格は変更できない旨のアラート（変更できない）").toContain("変更できない");
+    expect.soft(msg, "通常商品の販売価格、買取価格は変更できない旨のアラート（販売価格）").toContain("販売価格");
+    五列で外す("通常商品の販売価格、買取価格は変更できない旨のアラート（買取価格）", "販売価格と買取価格の両方に触れる", msg);
+    // 期待結果は「変更できない旨」（趣旨）。「変更できない」の字句どおりでなく、「変更できませんでした」も同じ趣旨として受ける（2026-12-11 字句に寄りすぎた確かめを直した）
+    expect.soft(msg, "通常商品の販売価格、買取価格は変更できない旨のアラート（変更できない旨）").toMatch(/変更できない|変更できませんでした/);
   });
 });
 
@@ -154,13 +156,13 @@ caseTest("IT-M03-33-066", async ({ page, notes, step, expected }) => {
   await step(4, async () => { sa = stateOf(a); sb = stateOf(b); note(`取込後（DBの参照）A: ${sa.販売価格}/${sa.買取価格}/${sa.セール}・B: ${sb.販売価格}/${sb.買取価格}/${sb.セール}`); });
   await expected(async () => {
     expect.soft(sa.販売価格, "Aの販売価格（基準価格の2000）").toBe("2000");
-    expect.soft(sa.買取価格, "Aの買取価格").toBe("700");
+    五列で外す("Aの買取価格", "「700」", sa.買取価格);
     expect.soft(sa.セール, "Aのセールフラグが無効").toBe(false);
     expect.soft(sb.販売価格, "Bの販売価格が2000のまま").toBe("2000");
-    expect.soft(sb.買取価格, "Bの買取価格").toBe("700");
+    五列で外す("Bの買取価格", "「700」", sb.買取価格);
     expect.soft(sb.セール, "Bのセールフラグが無効のまま").toBe(false);
-    expect.soft(msg, "2行目のアラート").toContain("2行目: セール外のため、買取価格および販売価格はデータベースにある基準価格で更新してます。");
-    expect.soft(msg, "3行目のアラート").toContain("3行目: 通常商品のため、買取価格はCSVの値で更新しました。");
+    expect.soft(msg, "2行目のアラート").toContain(買取価格を除いた文言("2行目: セール外のため、買取価格および販売価格はデータベースにある基準価格で更新してます。"));
+    五列で外す("3行目のアラート", "「3行目: 通常商品のため、買取価格はCSVの値で更新しました。」を含む", msg);
   });
 });
 
@@ -175,8 +177,8 @@ caseTest("IT-M03-33-069", async ({ page, notes, step, expected }) => {
   await step(5, async () => { s = stateOf(id); note(`取込後（DBの参照）: 販売価格 ${s.販売価格}・買取価格 ${s.買取価格}・セール ${s.セール}`); });
   await expected(async () => {
     expect.soft(s.販売価格, "販売価格が1500のまま").toBe("1500");
-    expect.soft(s.買取価格, "買取価格").toBe("650");
+    五列で外す("買取価格", "「650」", s.買取価格);
     expect.soft(s.セール, "セールフラグが無効のまま").toBe(false);
-    expect.soft(msg, "2回目の取込後のアラート").toContain("2行目: 通常商品のため、買取価格はCSVの値で更新しました。");
+    五列で外す("2回目の取込後のアラート", "「2行目: 通常商品のため、買取価格はCSVの値で更新しました。」を含む", msg);
   });
 });

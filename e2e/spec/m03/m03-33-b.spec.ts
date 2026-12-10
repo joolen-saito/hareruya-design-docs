@@ -5,6 +5,8 @@
  * 取込ファイルの列: 画面の雛形と設計書の項目定義は5列（商品コード・販売価格・セールフラグ・帯URL・タグ(ID)）で、正本のデータ行は7列
  * （買取価格・スマレジ連携フラグを含む）。正本どおり、雛形の見出し行の下に正本のデータ行をそのまま入れて取り込む（既存の 006・009〜012 と同じ。
  * ECCUBE_HARERUYA-4071）。期待結果は正本どおり書き、アプリの動きに合わせて弱めない。
+ * ただし 4071 の回答（2026-12-02「正しいフォーマットは5列」）で取込ファイルを5列で作るので、取込に無い買取価格・スマレジ連携は
+ * 確かめから外し、正本の期待と実際の値を「正本の外の補い」の注記に残す（2026-12-11 依頼者の決定。五列で外す）。
  */
 import { Page, test } from "@playwright/test";
 import { 商品規格の状態, 取込種別 } from "../../db/m03_32_high_price";
@@ -14,7 +16,7 @@ import { expect, CaseCtx, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { HighPriceCsvUploadPage, pathOf, SubmitResult, uploadPath } from "../../pages/admin/m03_32_high_price_csv";
-import { M0333_ADMIN, m0333FilePath } from "../../seeds/m03-33";
+import { M0333_ADMIN, m0333FilePath, 五列で外す } from "../../seeds/m03-33";
 import { readState } from "../../seeds/m03-33-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -78,10 +80,10 @@ caseTest("IT-M03-33-001", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("1200");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("700");
+    五列で外す("取込後の買取価格", "「700」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(true);
     expect.soft(t.after!.帯URL, "取込後の帯URL").toBe(`${URL_BASE}/new`);
-    expect.soft(t.after!.スマレジ連携, "取込後のスマレジ連携").toBe("1");
+    五列で外す("取込後のスマレジ連携", "「1」", t.after!.スマレジ連携);
     expect.soft(t.after!.基準価格, "取込後の基準価格").toBe("1500");
     expect.soft(t.after!.更新日時, "更新日時が取込時点に変わる").not.toBe(t.before.更新日時);
   });
@@ -97,10 +99,10 @@ caseTest("IT-M03-33-002", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("1100");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("650");
+    五列で外す("取込後の買取価格", "「650」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(true);
     expect.soft(t.after!.帯URL, "取込後の帯URL").toBe(`${URL_BASE}/on`);
-    expect.soft(t.after!.スマレジ連携, "取込後のスマレジ連携").toBe("1");
+    五列で外す("取込後のスマレジ連携", "「1」", t.after!.スマレジ連携);
     expect.soft(t.after!.基準価格, "取込後の基準価格").toBe("1600");
   });
 });
@@ -115,7 +117,7 @@ caseTest("IT-M03-33-003", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("1500");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("650");
+    五列で外す("取込後の買取価格", "「650」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(false);
     expect.soft(t.after!.基準価格, "取込後の基準価格").toBe("1500");
     expect.soft(t.after!.販売価格, "CSVの販売価格900が保存されない").not.toBe("900");
@@ -132,7 +134,7 @@ caseTest("IT-M03-33-004", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("1500");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("650");
+    五列で外す("取込後の買取価格", "「650」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(false);
     expect.soft(t.after!.基準価格, "取込後の基準価格").toBe("1500");
   });
@@ -185,7 +187,7 @@ caseTest("IT-M03-33-022", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("1200");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("700");
+    五列で外す("取込後の買取価格", "「700」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(true);
   });
 });
@@ -199,7 +201,7 @@ caseTest("IT-M03-33-023", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("1200");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("700");
+    五列で外す("取込後の買取価格", "「700」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(true);
   });
 });
@@ -213,7 +215,7 @@ caseTest("IT-M03-33-025", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("1200");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("700");
+    五列で外す("取込後の買取価格", "「700」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(true);
   });
 });
@@ -227,9 +229,9 @@ caseTest("IT-M03-33-035", async (ctx) => {
     expect(t.after, "取込後の商品規格").not.toBeNull();
     expect.soft(t.after!.商品コード, "商品規格の商品コード").toBe(t.code);
     expect.soft(t.after!.販売価格, "取込後の販売価格").toBe("999999999");
-    expect.soft(t.after!.買取価格, "取込後の買取価格").toBe("999999999");
+    五列で外す("取込後の買取価格", "「999999999」", t.after!.買取価格);
     expect.soft(t.after!.セール, "取込後のセール").toBe(true);
-    expect.soft(t.after!.スマレジ連携, "取込後のスマレジ連携").toBe("1");
+    五列で外す("取込後のスマレジ連携", "「1」", t.after!.スマレジ連携);
   });
 });
 
