@@ -15,7 +15,7 @@ import { topMessages } from "../../pages/admin/m03_21_shelf_number";
 import { CsvUploadPage, SubmitResult } from "../../pages/admin/m03_26_card_csv_upload";
 import { M0327_ADMIN } from "../../seeds/m03-27";
 import { ファイル名, ファイルの場所 } from "../../seeds/m03-27-b";
-import { 作った商品の, 取込前の価格履歴 } from "../../seeds/m03-27-smaregi";
+import { 作った商品の, 取込前の価格履歴, 変更先のスマレジ商品コード } from "../../seeds/m03-27-smaregi";
 import { グッズの取込履歴, 規格コードのグッズ, 商品IDのグッズ } from "../../db/m03_27_b";
 import * as db from "../../db/m03_27_smaregi";
 
@@ -57,6 +57,34 @@ async function 規格の処理を待つ(規格ID: string): Promise<string> {
   }
 }
 const 規格の = (号: string) => 商品IDのグッズ(作った商品の(号).商品ID)[0];
+
+// ---- 023: スマレジ試験環境に無いスマレジ商品コードへ変える更新（4つの手順。2026-12-10 依頼者「残りの19件を進めて」） ----
+caseTest("IT-M03-27-023", async (ctx) => {
+  supplement(印の補い); supplement(部門の補い); supplement(履歴の補い);
+  supplement("「スマレジ試験環境の管理画面で変更先コードの商品を検索し、あれば削除する」は行わず、実行の印つきの変更先のスマレジ商品コードの商品がスマレジ試験環境に無いことを API（pos.products）で確かめた（シードの注記）");
+  const up = await signIn(ctx.page);
+  const p = 作った商品の("023");
+  const 変更先 = 変更先のスマレジ商品コード("023");
+  const 見る = (g: ReturnType<typeof 規格の>) => g && { 商品名日: g.商品名日, 規格コード: g.規格コード, 基準価格: g.基準価格, 販売価格: g.販売価格, 買取価格: g.買取価格, スマレジ連携: g.スマレジ連携, スマレジ商品コード: g.スマレジ商品コード, 部門: g.部門 };
+  const 前 = 見る(規格の("023"));
+  note(`取込の前（DB）: 商品ID ${p.商品ID} の規格 ${JSON.stringify(前)}。変更先のスマレジ商品コード「${変更先}」（正本 900000000003）`);
+  let x!: 取込の結果; let 後: ReturnType<typeof 見る> | undefined; let 履歴 = -1;
+  await ctx.step(1, async () => { await up.open(); });
+  await ctx.step(2, async () => { x = await 選んで押す(ctx.page, up, "smart-update-missing-023.csv"); });
+  await ctx.step(3, async () => { await モーダルを確かめる(ctx.page); });
+  await ctx.step(4, async () => {
+    note(`スマレジ連携の非同期処理: ${await 規格の処理を待つ(p.規格ID)}`);
+    後 = 見る(規格の("023"));
+    履歴 = グッズの取込履歴(ファイル名("smart-update-missing-023.csv"));
+    note(`DB: 商品ID ${p.商品ID} の規格 ${JSON.stringify(後)}・${ファイル名("smart-update-missing-023.csv")} の取込履歴 ${履歴} 件`);
+  });
+  await ctx.expected(async () => {
+    expect.soft(x.r !== null && x.r.sent, "取込の要求が送られた").toBe(true);
+    expect.soft(後?.スマレジ商品コード ?? null, `スマレジ商品コード（${p.スマレジ商品コード} のまま。${変更先} にならない）`).toBe(p.スマレジ商品コード);
+    expect.soft(後, "商品・規格が更新されない（取込の前と同じ）").toEqual(前);
+    expect.soft(履歴, "この回のファイルの取込履歴の件数（増えない）").toBe(0);
+  });
+});
 
 // ---- 024・025: 連携フラグを0にする取込（4つの手順） ----
 function 連携解除のケース(号: string, ファイル: string, 確かめる: (x: 取込の結果) => void, 補い: string[]) {
