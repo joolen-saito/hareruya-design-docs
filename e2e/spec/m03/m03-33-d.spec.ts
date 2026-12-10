@@ -10,7 +10,7 @@ import { 商品のタグ } from "../../db/m03_13_x";
 import { caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { HighPriceCsvUploadPage } from "../../pages/admin/m03_32_high_price_csv";
-import { M0333_ADMIN, m0333FilePath } from "../../seeds/m03-33";
+import { M0333_ADMIN, m0333FilePath, m0333印 } from "../../seeds/m03-33";
 import "../../seeds/m03-33-d";
 
 /** 取込がファイルの形で拒まれず受け付けられたこと（拒まれた理由がデータの中身であることを確かめる前提） */
@@ -27,7 +27,7 @@ async function open(page: Page): Promise<HighPriceCsvUploadPage> {
 /** ファイルを選んで「CSVファイルのアップロード」を押し、画面上部のメッセージを返す */
 async function importFile(u: HighPriceCsvUploadPage, file: string): Promise<string> {
   await u.choose(m0333FilePath(file));
-  expect(await u.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([file]);
+  expect(await u.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([m0333印(file)]);
   const r = await u.submit();
   if (!r.sent) note(`「CSVファイルをアップロード」を押すと、ブラウザの入力チェックが送信を止めた（${r.止めた項目.join(" / ")}）`);
   const m = await u.messages();

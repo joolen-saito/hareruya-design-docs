@@ -17,7 +17,7 @@ import { withAdminSession } from "../lib/session";
 import { expectSaved } from "../pages/admin/common";
 import { addClass, openClassEdit, openClassList } from "../pages/admin/m03_30_products";
 import { createHighPriceGoods, expectNoSameNameHistory } from "./m03-32";
-import { dataRowInSeed, expectInSeed, M0333_ADMIN, templateHeader, writeRuntime } from "./m03-33";
+import { dataRowInSeed, expectInSeed, M0333_ADMIN, templateHeader, writeRuntime, m0333印 } from "./m03-33";
 import "./m03-33-b"; // S-M03-33-TAGS（参照だけのタグのマスタ）はここで定める
 
 const 空 = (row: string): string => row.replace(/空/g, "");
@@ -34,7 +34,7 @@ function multiSeed(n: string, file: string): void {
     await withAdminSession(browser, M0333_ADMIN, async (page) => {
       const header = await templateHeader(page, seedId);
       writeRuntime(file, csvRow(header, row), seedId);
-      await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
+      await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, m0333印(file));
       await createHighPriceGoods(page, seedId, {
         商品コード: a, 商品名: `M0333-${n}`, タグ: "1",
         CSV: { 基準価格: "1500", 販売価格: "1500", 買取価格: "600" },
@@ -54,7 +54,7 @@ function multiSeed(n: string, file: string): void {
       const tags = 商品のタグ(productId);
       if (JSON.stringify(tags) !== JSON.stringify(["1"])) throw new Error(`${seedId}: 商品のタグが ${tags.join(",") || "なし"}（シード表は取込前タグだけ＝タグID 1）`);
     });
-    reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${file} の行が無いことを確かめた。取込ファイルは画面の雛形の見出し行の下にシード表のデータ行を入れた`);
+    reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${m0333印(file)}（正本の ${file} に実行の印を付けた名前）の行が無いことを確かめた。取込ファイルは画面の雛形の見出し行の下にシード表のデータ行を入れた`);
     reportSeedIssue(seedId, "規格Bは、商品規格一覧の「新規作成」で言語日本語・状態SPとして登録した（正本の手順どおり）。商品コードは実行の印つき");
   });
 }
@@ -70,7 +70,7 @@ defineSeed("S-M03-33-TARGETS-044", { needs: ["S-M03-33-ADM"] }, async ({ browser
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seedId);
     writeRuntime(file, csvRow(header, `${code},1200,700,1,,,0`), seedId);
-    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
+    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, m0333印(file));
     for (const [x, c] of [["A", code], ["B", second]] as const) {
       await createHighPriceGoods(page, seedId, {
         商品コード: c, 商品名: `M0333-044${x}`,
@@ -94,6 +94,6 @@ defineSeed("S-M03-33-TARGETS-044", { needs: ["S-M03-33-ADM"] }, async ({ browser
       if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${seedId}: 商品${x}の商品規格が ${JSON.stringify(got)}（シード表は ${JSON.stringify(want)}）`);
     }
   });
-  reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${file} の行が無いことを確かめた。商品Bは商品コード ${second} で作り、商品規格登録編集画面で ${code} に直した（正本の手順どおり）`);
+  reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${m0333印(file)}（正本の ${file} に実行の印を付けた名前）の行が無いことを確かめた。商品Bは商品コード ${second} で作り、商品規格登録編集画面で ${code} に直した（正本の手順どおり）`);
   reportSeedIssue(seedId, "044 のデータ行はシード表に無いので、価格1200・700、セール1、帯URL・タグは空、スマレジ連携0とした（041・042 と同じ）");
 });

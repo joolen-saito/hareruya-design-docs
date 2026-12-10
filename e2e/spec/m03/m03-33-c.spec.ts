@@ -11,7 +11,7 @@ import { ファイル名の取込履歴 } from "../../db/m03_33_b";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { HighPriceCsvUploadPage } from "../../pages/admin/m03_32_high_price_csv";
-import { M0333_ADMIN, m0333FilePath, 五列で外す, 買取価格を除いた文言 } from "../../seeds/m03-33";
+import { M0333_ADMIN, m0333FilePath, m0333印, 五列で外す, 買取価格を除いた文言 } from "../../seeds/m03-33";
 import "../../seeds/m03-33-c";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -29,7 +29,7 @@ async function open(page: Page): Promise<HighPriceCsvUploadPage> {
 /** ファイルを選んで「CSVファイルのアップロード」を押し、画面上部のメッセージを返す */
 async function importFile(u: HighPriceCsvUploadPage, file: string): Promise<string> {
   await u.choose(m0333FilePath(file));
-  expect(await u.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([file]);
+  expect(await u.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([m0333印(file)]);
   const r = await u.submit();
   if (!r.sent) note(`「CSVファイルをアップロード」を押すと、ブラウザの入力チェックが送信を止めた（${r.止めた項目.join(" / ")}）`);
   const m = await u.messages();
@@ -87,11 +87,11 @@ caseTest("IT-M03-33-061", notUpdatedWithTag("061", "m0333-061-tag.csv", 3));
 
 caseTest("IT-M03-33-041", async ({ page, step, expected }) => {
   const file = "unknown_product-041.csv";
-  const before = ファイル名の取込履歴(file).length;
+  const before = ファイル名の取込履歴(m0333印(file)).length;
   let u!: HighPriceCsvUploadPage; let msg = "";
   await step(1, async () => { u = await open(page); msg = await importFile(u, file); });
   let after = -1;
-  await step(2, async () => { after = ファイル名の取込履歴(file).length; note(`取込履歴（同名）の件数: 取込前 ${before}・取込後 ${after}`); });
+  await step(2, async () => { after = ファイル名の取込履歴(m0333印(file)).length; note(`取込履歴（同名）の件数: 取込前 ${before}・取込後 ${after}`); });
   await expected(async () => {
     受付済み(msg, "取込が受け付けられている");
     expect.soft(after, "取込履歴が増えない").toBe(before);

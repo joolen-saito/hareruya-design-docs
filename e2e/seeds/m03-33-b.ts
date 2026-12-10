@@ -15,7 +15,7 @@ import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { expectNoSameNameHistory, createHighPriceGoods } from "./m03-32";
-import { dataRowInSeed, M0333_ADMIN, templateHeader, writeRuntime } from "./m03-33";
+import { dataRowInSeed, M0333_ADMIN, templateHeader, writeRuntime, m0333印 } from "./m03-33";
 
 defineSeed("S-M03-33-TAGS", async ({ seed }) => {
   const rows = query(`select id, name from dtb_tag where id in (1, 2, 3, 999) order by id`);
@@ -51,13 +51,13 @@ async function productSeed(browser: Browser, seedId: string, n: string, notes: N
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seedId);
     writeRuntime(file, text(header), seedId);
-    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
+    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, m0333印(file));
     await createHighPriceGoods(page, seedId, {
       商品コード: code, 商品名: `M0333-${n}`,
       CSV: { 基準価格: st.基準, 販売価格: st.販売, 買取価格: st.買取 },
       規格: { 高額商品コード: code, セール: st.セール, 基準価格: st.基準, 販売価格: st.販売, 買取価格: st.買取, ...(st.帯URL ? { 帯URL: st.帯URL } : {}) },
     }, { 商品ID: `〔商品ID-M0333-${n}〕`, 商品規格ID: `〔商品規格ID-M0333-${n}〕` }, notes);
-    reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${file} の行が無いことを確かめた。取込ファイルは画面の雛形の見出し行（${header.length}列）の下にシード表のデータ行を入れた`);
+    reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${m0333印(file)}（正本の ${file} に実行の印を付けた名前）の行が無いことを確かめた。取込ファイルは画面の雛形の見出し行（${header.length}列）の下にシード表のデータ行を入れた`);
   });
 }
 

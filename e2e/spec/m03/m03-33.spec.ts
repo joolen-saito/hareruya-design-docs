@@ -20,7 +20,7 @@ import { rc } from "../../lib/run_marker";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { loginAdmin } from "../../lib/session";
 import { HighPriceCsvUploadPage, pathOf, SubmitResult, uploadPath } from "../../pages/admin/m03_32_high_price_csv";
-import { M0333_ADMIN, m0333FilePath } from "../../seeds/m03-33";
+import { M0333_ADMIN, m0333FilePath, m0333印 } from "../../seeds/m03-33";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const list = (xs: string[]) => xs.join(" / ") || "なし";
@@ -52,7 +52,7 @@ async function expectOnUploadScreen(page: Page, upload: HighPriceCsvUploadPage, 
 
 async function chooseFile(upload: HighPriceCsvUploadPage, file: string): Promise<void> {
   await upload.choose(m0333FilePath(file));
-  expect(await upload.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([file]);
+  expect(await upload.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([m0333印(file)]);
 }
 
 /** 取込の前の商品規格と、種別の取込履歴の件数（DBの参照）。シード表の状態（基準1500・販売1500・買取600・セールなし）であることも確かめる */

@@ -16,7 +16,7 @@ import { expect, CaseCtx, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { HighPriceCsvUploadPage, pathOf, SubmitResult, uploadPath } from "../../pages/admin/m03_32_high_price_csv";
-import { M0333_ADMIN, m0333FilePath, 五列で外す } from "../../seeds/m03-33";
+import { M0333_ADMIN, m0333FilePath, m0333印, 五列で外す } from "../../seeds/m03-33";
 import { readState } from "../../seeds/m03-33-b";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -50,7 +50,7 @@ async function prepare(ctx: CaseCtx, n: string, file: string, seedId = `S-M03-33
     open: async () => { await upload.open(); },
     importFile: async () => {
       await upload.choose(m0333FilePath(file));
-      expect(await upload.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([file]);
+      expect(await upload.chosenNames(), "取込ファイルの欄で選ばれているファイル").toEqual([m0333印(file)]);
       const r: SubmitResult = await upload.submit();
       t.sent = r.sent;
       if (!r.sent) note(`「CSVファイルをアップロード」を押すと、ブラウザの入力チェックが送信を止めた（${r.止めた項目.join(" / ")}）`);
@@ -146,10 +146,10 @@ caseTest("IT-M03-33-013", async (ctx) => {
   await step(1, async () => { await t.open(); await t.importFile(); });
   await step(2, async () => { await t.readDb(); });
   await expected(async () => {
-    const rows = ファイル名の取込履歴("off_on-013.csv");
-    note(`取込履歴（DBの参照。ファイル名 off_on-013.csv）: ${JSON.stringify(rows)}`);
+    const rows = ファイル名の取込履歴(m0333印("off_on-013.csv"));
+    note(`取込履歴（DBの参照。ファイル名 ${m0333印("off_on-013.csv")}＝正本の off_on-013.csv に実行の印）: ${JSON.stringify(rows)}`);
     expect.soft(rows.length, "取込履歴が1件追加される（ファイル名 off_on-013.csv）").toBe(1);
-    expect.soft(rows[0]?.ファイル名, "取込履歴のファイル名").toBe("off_on-013.csv");
+    expect.soft(rows[0]?.ファイル名, "取込履歴のファイル名（正本の off_on-013.csv に実行の印）").toBe(m0333印("off_on-013.csv"));
     expect.soft(rows[0]?.利用者ID, "取込履歴の登録者がM03-33試験管理者").toBe(メンバーID(M0333_ADMIN.loginId));
   });
 });

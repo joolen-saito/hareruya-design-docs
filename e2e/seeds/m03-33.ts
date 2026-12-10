@@ -23,7 +23,7 @@ import { REPO_ROOT, SETUP_ADMIN, STATE_DIR } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { csvLine, decodeCsvBytes, parseCsv } from "../lib/csv";
 import { Notes } from "../lib/notes";
-import { rc, rcFixed } from "../lib/run_marker";
+import { rc, rcFixed, RUN_MARK } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { downloadedBytes } from "../pages/admin/m03_21_shelf_number";
@@ -51,10 +51,32 @@ defineSeed("S-M03-33-ADM", async ({ browser, seed }) => {
 const FIXTURE_DIR = path.join(REPO_ROOT, "e2e", "fixtures", "m03-33");
 const RUNTIME_DIR = path.join(STATE_DIR, "m03-33");
 
-/** 取込ファイルの場所（シードが用意したもの） */
+/**
+ * 取込ファイルの名前（正本のファイル名の拡張子の前に、実行の印を小文字で付ける）。
+ * 前の回の E2E が同じ名前の取込ファイルを CSVインポート履歴に残すので（正本の「同名取込履歴0件」は DB で消すと定めるが、履歴は消さない）、
+ * 実行ごとに名前を変えて「同じ名前の行が無い」状態を作る（M03-35 と同じ形。依頼者 2026-12-11「すべておすすめで」の流し直し）。
+ */
+export function m0333印(file: string): string {
+  const dot = file.lastIndexOf(".");
+  const mark = RUN_MARK.toLowerCase();
+  return dot < 0 ? `${file}-${mark}` : `${file.slice(0, dot)}-${mark}${file.slice(dot)}`;
+}
+
+/** 取込ファイルの場所（シードが用意したもの。名前は実行の印つき。fixtures のファイルは印つきの名前で写す） */
 export function m0333FilePath(file: string): string {
+  const out = path.join(RUNTIME_DIR, m0333印(file));
   const inFixture = path.join(FIXTURE_DIR, file);
-  return fs.existsSync(inFixture) ? inFixture : path.join(RUNTIME_DIR, file);
+  if (fs.existsSync(inFixture)) {
+    fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+    fs.copyFileSync(inFixture, out);
+  }
+  if (!fs.existsSync(out)) throw new Error(`${file}（${m0333印(file)}）がまだ用意されていない`);
+  const 注記 = `取込ファイルの名前は、正本の ${file} に実行の印を付けた ${m0333印(file)} にした（前の回の E2E が同じ名前の取込ファイルをCSVインポート履歴に残すため。中身は変えていない）`;
+  try {
+    const a = test.info().annotations;
+    if (!a.some((x) => x.description === 注記)) a.push({ type: "正本の外の補い", description: 注記 });
+  } catch { /* テストの外（シード）から呼ばれたときは注記しない */ }
+  return out;
 }
 
 /** 7つの値のデータ行を、5列の雛形に合わせて直す（3つ目の買取価格と7つ目のスマレジ連携フラグを除く）。直した行の説明を返す */
@@ -128,7 +150,7 @@ export function writeRuntime(file: string, bytes: Buffer | string, seedId?: stri
     out = 五列に直す(seedId, file, bytes);
   }
   fs.mkdirSync(RUNTIME_DIR, { recursive: true });
-  fs.writeFileSync(path.join(RUNTIME_DIR, file), out);
+  fs.writeFileSync(path.join(RUNTIME_DIR, m0333印(file)), out);
 }
 
 /** 画面の「雛形ファイルダウンロード」で得た雛形の見出し行（列名の並び） */
@@ -179,9 +201,9 @@ export type FileMaker = (page: Page, seedId: string) => Promise<string>;
 export async function branchSeed(browser: Browser, seedId: string, n: string, notes: Notes, makeFile: FileMaker, 帯URL?: string): Promise<void> {
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const file = await makeFile(page, seedId);
-    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
+    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, m0333印(file));
     await offProduct(page, seedId, n, notes, 帯URL);
-    reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${file} の行が無いことを確かめた`);
+    reportSeedIssue(seedId, `同名取込履歴0件: 画面のCSVインポート履歴に ${m0333印(file)}（正本の ${file} に実行の印を付けた名前）の行が無いことを確かめた`);
   });
 }
 
@@ -273,7 +295,7 @@ async function historySeed(browser: Browser, seedId: string, kind: string, n: st
   expectInSeed(seedId, [`商品コード=HP-HIST-${kind}-${n}`, "基準価格1500", `販売価格${販売価格}`, "買取価格600", sale ? "セール有効" : "セール無効", "価格履歴0件"]);
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     await historyFile(page, seedId, file, row.replace(`HP-HIST-${kind}-${n}`, code).replace(/空/g, ""));
-    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
+    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, m0333印(file));
     await createHighPriceGoods(page, seedId, {
       商品コード: code, 商品名: `M0333-${n}`,
       CSV: { 基準価格: "1500", 販売価格: 販売価格, 買取価格: "600" },
@@ -282,7 +304,7 @@ async function historySeed(browser: Browser, seedId: string, kind: string, n: st
   });
   const n消 = 価格履歴を消す(seedId, [{ 商品規格ID: notes.get(`〔商品規格ID-M0333-${n}〕`), 商品コード: code }]);
   reportSeedIssue(seedId, `価格履歴0件: 商品規格を画面で登録するとできる価格履歴（${n消} 件）を、E2E が作ったこの商品規格の分だけ DB で消した（lib/db_write.ts）。` +
-    `取込ファイルは画面の雛形の見出し行の下に、シード表のデータ行（「空」は空の値・商品コードは実行の印つき）から買取価格・スマレジ連携フラグを除いた5列を入れた（ECCUBE_HARERUYA-4071 の回答）。同名取込履歴0件は画面のCSVインポート履歴で確かめた`);
+    `取込ファイルは画面の雛形の見出し行の下に、シード表のデータ行（「空」は空の値・商品コードは実行の印つき）から買取価格・スマレジ連携フラグを除いた5列を入れた（ECCUBE_HARERUYA-4071 の回答）。同名取込履歴0件は、実行の印を付けたファイル名（${m0333印(file)}）で画面のCSVインポート履歴で確かめた`);
 }
 
 defineSeed("S-M03-33-HISTORY-PRODUCTS-009", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await historySeed(browser, seed.シードID, "S", "009", notes, true); });
