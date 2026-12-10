@@ -96,3 +96,8 @@ defineSeed("S-M12-01-TOTALM-045", { needs: ["S-M12-01-STORES"] }, async ({ seed 
   reportSeedIssue(seed.シードID, 同期間(y));
 });
 defineSeed("S-M12-01-DOWNLOAD-021", async () => { /* ダウンロードは Playwright が受け取る1ファイルを使う（保存先の設定は要らない） */ });
+// 月別検索枠の確かめ（033・034）：保持された検索条件はブラウザセッションごとに持たれる。ケースは新しいブラウザセッション（Playwright のケースごとの文脈）で
+// 〔管理者ID-M1201-共有〕の管理者としてログインし、検索ボタンを押さずに画面を見るので、作るものは無い（ログインは事前準備①・S-M12-01-ADM が受け持つ）
+for (const id of ["S-M12-01-SEARCHUI-033", "S-M12-01-SEARCHUI-034"]) {
+  defineSeed(id, { needs: ["S-M12-01-ADM"] }, async () => { /* 新しいブラウザセッションで、検索ボタンを押していない状態はケース側で作られる */ });
+}
