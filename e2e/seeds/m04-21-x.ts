@@ -45,6 +45,12 @@ import { downloadBytes, downloadStockChangeTemplate, ensureMemberWithDept, histo
 import { ファイルを選ぶ, 一括登録を押す, 入力する, 承認通知先の候補, 規格の商品コードを変える } from "../pages/admin/m04_21_x_csv";
 import { caseCsvPath } from "./m04-21";
 import { 試験支店, 試験支店の店舗ID, 本店の店舗ID, 本店の店名DB } from "../pages/admin/reuse_store";
+import { mailIds } from "../lib/mail";
+import { 会員の状態, 入荷通知のテンプレートの件数, 規格の入荷通知依頼を足す, 規格の番号, 依頼が通知待ちか } from "../db/m04_09_e";
+import { customerStateByEmail } from "../pages/admin/customer";
+import { customerIdByEmail, savePublishedClass } from "../pages/admin/f03_07_restock";
+import { registerFrontMember } from "../pages/front/member_entry";
+import { 入荷通知メールを送る設定にする } from "./m04-31-gf";
 
 // ---- 店舗・所属・メンバー ----
 
@@ -424,3 +430,83 @@ defineSeed("S-M04-21-APPRV-047", { needs: ["S-M04-21-MASTER", "S-M04-21-APPROVER
   expect(db.在庫の変動履歴(在庫ID).length, `${seed.シードID}: M0421-047-A の在庫変動履歴は無い`).toBe(0);
   expect(db.登録者の承認情報と在庫変更履歴の件数(notes.get("〔メンバーID-M0421-047A〕")).承認情報, `${seed.シードID}: 登録者 M0421-047-登録者 の在庫編集承認情報は無い`).toBe(0);
 });
+
+// ---- 061〜063: 入荷通知メール（2026-12-10 依頼者「残りの19件を進めて」） ----
+// 注記5（読み替え）: 入荷通知メールは、環境設定の本店（店舗ID 1）の EC-CUBE 在庫が 0 から 1 以上になった在庫の変動のときだけ、その要求の中で送られる
+// （RestockNotificationOnStockHistoryEntityListener・RestockNotificationDeterminer）。試験店舗A の読み替え先の試験支店では、どの操作でも送られず、
+// 「届かない」の確かめが当たり前に通ってしまう。そこで 061〜063 は、店舗を本店（038 の試験店舗B と同じ）で読む。
+// 本店の在庫を編集できる試験管理者と、本店の承認権限を持つ承認者を、名前に「（本店）」を付けて作る（承認通知先（メンバー選択）の候補は、
+// 選んだ店舗の承認権限を持つメンバーに絞られる。StockChangeCsvController::members）。所属は試験所属A。
+// 本店・EC-CUBE の在庫5・総原価500（シード表は在庫編集の入庫と承認で作る）は、038 と同じく E2E の商品の在庫の行だけ DB で整える（本店の承認一覧は件数が多い）。
+
+export const 試験管理者本店 = 人の("M04-21試験管理者（本店）", "m0421_admin_hq", PASSWORD);
+export const 承認者A本店 = 人の("M04-21承認者A（本店）", "m0421_apr_a_hq", PASSWORD);
+/** 入荷通知依頼を持つ会員のメールアドレス（cbm0421-061@example.test などに実行の印） */
+export const 入荷通知の依頼者 = (番号: string): string => `${rc(`cbm0421-${番号}`).toLowerCase()}@example.test`;
+
+defineSeed("S-M04-21-CBMAIL-ENV", { needs: ["S-M04-21-MASTER"] }, async ({ browser, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  await mailIds(); // 受信環境が読めること
+  issue(await 入荷通知メールを送る設定にする(browser, seed.シードID));
+  const n = 入荷通知のテンプレートの件数();
+  if (n < 1) throw new Error(`${seed.シードID}: 【販売】在庫入荷通知のメールテンプレートが無い`);
+  issue(`【販売】在庫入荷通知のメールテンプレートは登録済み（${n} 件）。試験環境のメール送信先は書き換えず、環境に設定済みの値（開発環境の mailcatcher）を使った`);
+  issue("試験用メール受信環境は全員が使う受け口なので、受信メールを消さず、ケースの操作の前に控えたメールの番号より後に、そのケースの宛先へ届いたメールだけを数える（M04-31・M04-09 と同じ）");
+  const b = 試験店舗B();
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    await メンバーを用意する(page, 試験管理者本店, b.ID);
+    await メンバーを用意する(page, 承認者A本店, b.ID);
+  });
+  for (const m of [試験管理者本店, 承認者A本店]) await withAdminSession(browser, m.account, async () => undefined);
+  await withAdminSession(browser, 試験管理者本店.account, async (page) => {
+    await openStockChangeCsv(page);
+    await 入力する(page, { 店舗: b, 所属: 試験所属A, 承認者: [] });
+    await expect.poll(() => 承認通知先の候補(page), { message: `本店で承認通知先（メンバー選択）の候補に ${承認者A本店.名前} が出る`, timeout: 60_000 })
+      .toEqual(expect.arrayContaining([承認者A本店.名前]));
+  });
+  issue(`店舗「試験店舗A（M04-21）」は、入荷通知メールが送られる本店「${b.店名}」（店舗ID ${b.ID}）で読んだ（試験支店では送られないため。注記5）。` +
+    `本店の在庫を編集できる「${試験管理者本店.名前}」と、本店の承認権限を持つ「${承認者A本店.名前}」をメンバー登録画面で作った（所属 ${試験所属A}・権限 システム管理者）`);
+});
+
+/** 会員（フロントの会員登録・本会員）と、商品規格への入荷通知依頼（通知待ち）を作る。会員と依頼はシード表のとおり DB へ直接登録するが、会員は画面で作れるので画面で作り、依頼だけ DB で足す（M04-31・M04-09 と同じ） */
+async function 依頼のある会員を作る(browser: Browser, notes: Notes, seedId: string, 番号: string): Promise<void> {
+  const issue = (m: string) => reportSeedIssue(seedId, m);
+  const code = 商品コードの(`M0421-CB${番号}-A`);
+  const k = 規格の番号(code);
+  if (k.商品の公開 !== "公開") throw new Error(`${seedId}: ${code} の商品公開ステータスが「${k.商品の公開}」（公開のはず）`);
+  if (k.規格の公開 !== "公開") {
+    await withAdminSession(browser, SETUP_ADMIN, (page) => savePublishedClass(page, { productId: k.商品ID, classId: k.商品規格ID }, `${seedId}: ${code}`, issue));
+    const k2 = 規格の番号(code);
+    if (k2.規格の公開 !== "公開") throw new Error(`${seedId}: ${code} の商品規格を公開にして保存したが「${k2.規格の公開}」`);
+    issue(`${code}: グッズ商品CSVで「${k.規格の公開}」で作られた商品規格を、商品規格登録編集画面で公開にした（入荷通知は商品と商品規格の両方が公開の依頼だけに送られる。M04-31・M04-09 と同じ）`);
+  }
+  const mail = 入荷通知の依頼者(番号);
+  const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(ctx);
+    await registerFrontMember(await ctx.newPage(), { 姓: "試験会員", 名: "入荷通知", セイ: "シケンカイイン", メイ: "ニュウカツウチ", メール: mail, パスワード: `Passw0rd!m0421${番号}` });
+  } finally { await ctx.close(); }
+  const 会員ID = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const st = await customerStateByEmail(page, mail);
+    if (st !== "本会員") throw new Error(`${seedId}: 会員 ${mail} を登録したが、会員一覧で ${st ?? "見つからない"}（本会員のはず）`);
+    return customerIdByEmail(page, mail);
+  });
+  const 状態 = 会員の状態(会員ID);
+  if (状態 !== "本会員") throw new Error(`${seedId}: 会員ID ${会員ID} の会員種別が「${状態}」（本会員のはず）`);
+  const r = 規格の入荷通知依頼を足す(会員ID, k.商品規格ID, false);
+  if (!依頼が通知待ちか(r.依頼ID)) throw new Error(`${seedId}: 足した入荷通知依頼 ${r.依頼ID} が通知待ちでない`);
+  notes.setExtra(`〔依頼ID-M0421-CB${番号}〕`, r.依頼ID);
+  notes.setExtra(`〔商品規格ID-M0421-CB${番号}〕`, k.商品規格ID);
+  issue(`会員 ${mail}（会員ID ${会員ID}）をフロントの会員登録で作り（本会員）、商品規格 ${k.商品規格ID}（${code}）への入荷通知依頼（依頼ID ${r.依頼ID}・通知待ち）を DB で足した（E2E の会員の行だけ）。` +
+    "受信メールは消さず、ケースで操作の前に控えた番号より後のものだけを数える");
+}
+
+const 入荷通知の商品 = (番号: string, 在庫?: 在庫の作り方): 商品の定め => ({ コード: `M0421-CB${番号}-A`, 名前: `M0421-CB${番号}商品`, 店舗: "B", ...(在庫 ? { 在庫 } : {}) });
+defineCaseSeed("S-M04-21-CBMAIL-061", { 商品: [入荷通知の商品("061", { DB: [5, 500] })], CSV: [{ 名前: "M0421-CB061.csv", 行: 一行("M0421-CB061-A", 3, 200) }] },
+  ({ browser, notes }) => 依頼のある会員を作る(browser, notes, "S-M04-21-CBMAIL-061", "061"));
+defineCaseSeed("S-M04-21-CBMAIL-062", { 商品: [入荷通知の商品("062", { DB: [5, 500] })], CSV: [{ 名前: "M0421-CB062.csv", 行: 一行("M0421-CB062-A", -2, 999) }] },
+  ({ browser, notes }) => 依頼のある会員を作る(browser, notes, "S-M04-21-CBMAIL-062", "062"));
+defineCaseSeed("S-M04-21-CBMAIL-063", {
+  商品: [入荷通知の商品("063")], 未登録のコード: ["M0421-CB063-NONE"],
+  CSV: [{ 名前: "M0421-CB063.csv", 行: [["M0421-CB063-A", 3, 200], ["M0421-CB063-NONE", 1, 200]] }],
+}, ({ browser, notes }) => 依頼のある会員を作る(browser, notes, "S-M04-21-CBMAIL-063", "063"));

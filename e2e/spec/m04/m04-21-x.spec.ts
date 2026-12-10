@@ -23,8 +23,10 @@ import {
 import { caseCsvPath } from "../../seeds/m04-21";
 import {
   ファイル名の, ユーザー038, 商品コードの, 商品名の, 承認者047, 承認者A, 承認者B, 登録者047, 管理者007, 試験店舗A, 試験店舗B, 試験所属A, 試験管理者,
-  試験管理者のメンバーID, 長い商品コード,
+  試験管理者のメンバーID, 長い商品コード, 試験管理者本店, 承認者A本店, 入荷通知の依頼者,
 } from "../../seeds/m04-21-x";
+import { mailIds, mailsTo } from "../../lib/mail";
+import { 依頼が通知待ちか } from "../../db/m04_09_e";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -878,3 +880,47 @@ caseTest("IT-M04-21-056", async (ctx) => {
     }
   });
 });
+
+// ---- 061〜063: 入荷通知メールが届かない（2026-12-10。店舗は本店で読む。seeds/m04-21-x.ts 注記5） ----
+function 入荷通知が届かない(番号: string, 変動区分: 区分, 理由: string) {
+  return async (ctx: CaseCtx): Promise<void> => {
+    ctx.page.setDefaultTimeout(60_000);
+    await loginAdmin(ctx.page, 試験管理者本店.account);
+    const b = 試験店舗B();
+    note(`店舗「試験店舗A（M04-21）」は、入荷通知メールが送られる本店「${b.店名}」（店舗ID ${b.ID}）で読んだ。入荷通知メールは本店の EC-CUBE 在庫が 0 から 1 以上になったときだけ送られ、試験支店では送られないので、試験支店では届かないことの確かめが当たり前に通るため（seeds/m04-21-x.ts 注記5）`);
+    supplement(`ログインは「${試験管理者本店.名前}」、承認通知先（メンバー選択）は「${承認者A本店.名前}」で読んだ（本店の在庫編集権限・承認権限を持つメンバー。正本の M04-21試験管理者・M04-21承認者A は試験店舗A（試験支店）だけを扱う）`);
+    const mail = 入荷通知の依頼者(番号);
+    const 依頼ID = ctx.notes.get(`〔依頼ID-M0421-CB${番号}〕`);
+    const 規格ID = ctx.notes.get(`〔商品規格ID-M0421-CB${番号}〕`);
+    const 前 = db.規格の在庫(規格ID, b.ID);
+    note(`取込前（DBの参照）: ${商品コードの(`M0421-CB${番号}-A`)} の本店・EC-CUBE の在庫 ${前.在庫数}・総原価 ${前.総原価}。入荷通知依頼 ${依頼ID} は${依頼が通知待ちか(依頼ID) ? "通知待ち" : "通知済み"}`);
+    let before = new Set<number>();
+    let r: 押した結果 = { 結果: "押せない" };
+    let 届いた: { id: number; subject: string }[] = [];
+    await ctx.step(1, async () => {
+      await openStockChangeCsv(ctx.page);
+      await 入力する(ctx.page, { 店舗: b, 在庫区分: "EC-CUBE", 在庫変動区分: 変動区分, 在庫変動理由: 理由, 所属: 試験所属A, 承認者: [承認者A本店.名前] });
+    });
+    await ctx.step(2, async () => {
+      before = await mailIds();
+      await ファイルを選ぶ(ctx.page, caseCsvPath(ファイル名の(`M0421-CB${番号}.csv`)));
+      r = await 一括登録を押す(ctx.page);
+      note(`「一括登録を実行」を押したあと: ${結果の文(r)}`);
+    });
+    await ctx.step(3, async () => {
+      // 入荷通知メールは在庫の変動と同じ要求の中で送られる。受け口に届くまでの余裕を取ってから数える
+      await ctx.page.waitForTimeout(20_000);
+      届いた = await mailsTo(mail, before);
+      const 後 = db.規格の在庫(規格ID, b.ID);
+      note(`${mail} 宛の受信メール（操作の前に控えたメールの番号より後。会員登録のときのメールは数えない）: ${届いた.length} 件 ${JSON.stringify(届いた)}`);
+      note(`取込後（DBの参照）: 本店・EC-CUBE の在庫 ${後.在庫数}・総原価 ${後.総原価}。入荷通知依頼 ${依頼ID} は${依頼が通知待ちか(依頼ID) ? "通知待ちのまま" : "通知済み"}`);
+    });
+    await ctx.expected(async () => {
+      expect.soft(届いた.length, `${mail} 宛の受信メールが0件のまま（入荷通知メールが届かない）`).toBe(0);
+    });
+  };
+}
+
+caseTest("IT-M04-21-061", 入荷通知が届かない("061", "入庫/問屋仕入", "入荷通知入庫"));
+caseTest("IT-M04-21-062", 入荷通知が届かない("062", "廃棄/廃棄(破損)", "入荷通知廃棄"));
+caseTest("IT-M04-21-063", 入荷通知が届かない("063", "入庫/問屋仕入", "入荷通知エラー"));

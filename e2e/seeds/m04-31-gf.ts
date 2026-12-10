@@ -83,15 +83,16 @@ defineSeed("S-M04-31-GF-STORETC", { needs: ["S-M04-31-BASES"] }, async ({ seed }
 
 // ---------------------------------------------------------------- 入荷通知メールの許可と受信環境
 
-async function 入荷通知メールを送る設定にする(browser: Browser): Promise<string> {
+/** 追加システム設定の入荷通知メールの許可を「送信する」にする（すでにそうなら書き換えない）。誰の = 控えと単独の回の確かめに出す名前（M04-21 も使う） */
+export async function 入荷通知メールを送る設定にする(browser: Browser, 誰の = "S-M04-31-GF-MAIL"): Promise<string> {
   const db前 = 入荷通知メールの許可のDBの値();
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const now = await 入荷通知メールの許可を読む(page);
     if (now === "送信する") return `追加システム設定の入荷通知メールの許可は、すでに「送信する」（DB の値 ${db前}）だったので書き換えなかった`;
-    単独の回か("S-M04-31-GF-MAIL（追加システム設定の入荷通知メールの許可の書き換え）");
+    単独の回か(`${誰の}（追加システム設定の入荷通知メールの許可の書き換え）`);
     const 控え = await 追加システム設定を全部読む(page);
-    registerRestore("追加システム設定（全項目。M04-31 の入荷通知メールの許可を書き換える前）", { 画面: 控え, DB: db前 },
+    registerRestore(`追加システム設定（全項目。${誰の} が入荷通知メールの許可を書き換える前）`, { 画面: 控え, DB: db前 },
       async () => { await withAdminSession(browser, SETUP_ADMIN, async (p) => { p.setDefaultTimeout(60_000); await 追加システム設定を控えへ戻す(p, 控え, "追加システム設定を元の値へ戻す"); }); },
       async () => withAdminSession(browser, SETUP_ADMIN, async (p) => {
         p.setDefaultTimeout(60_000);
