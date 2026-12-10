@@ -16,7 +16,7 @@ import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { createHighPriceGoods, expectNoSameNameHistory } from "./m03-32";
-import { dataRowInSeed, expectInSeed, M0333_ADMIN, templateHeader, writeRuntime } from "./m03-33";
+import { dataRowInSeed, expectInSeed, M0333_ADMIN, templateHeader, writeRuntime, 五列に直す } from "./m03-33";
 import { readState } from "./m03-33-b";
 
 const URL_BASE = "https://replace-dev.hareruyamtg.com:8443";
@@ -53,7 +53,7 @@ async function singleProduct(browser: Browser, seedId: string, n: string, notes:
   const code = rc(st.code);
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seedId);
-    writeRuntime(o.file, o.make(header, code));
+    writeRuntime(o.file, o.make(header, code), seedId);
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, o.file);
     await createHighPriceGoods(page, seedId, {
       商品コード: code, 商品名: `M0333-${n}`, ...(o.タグ ? { タグ: o.タグ } : {}),
@@ -72,7 +72,7 @@ defineSeed("S-M03-33-FORMAT-PRODUCTS-024", { needs: NEED }, async ({ browser, se
   expectInSeed(seed.シードID, ["shift_jis-024.csv=SJIS-001-024,1200,700,1,https://replace-dev.hareruyamtg.com:8443/帯,空,0をUTF-8以外で保存"]);
   await singleProduct(browser, seed.シードID, "024", notes, {
     file: "shift_jis-024.csv",
-    make: (h, code) => sjisBytes(csvRow(h, 価格行(code, `${URL_BASE}/帯`))),
+    make: (h, code) => sjisBytes(五列に直す(seed.シードID, "shift_jis-024.csv", csvRow(h, 価格行(code, `${URL_BASE}/帯`)))),
   });
   reportSeedIssue(seed.シードID, "shift_jis-024.csv: 見出し行・データ行とも Shift_JIS で保存した（正本は「UTF-8以外で保存」）");
 });
@@ -87,7 +87,7 @@ defineSeed("S-M03-33-TARGETS-041", { needs: NEED }, async ({ browser, seed }) =>
   const file = "unknown_product-041.csv";
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seed.シードID);
-    writeRuntime(file, csvRow(header, 価格行(rc("UNKNOWN-001-041"))));
+    writeRuntime(file, csvRow(header, 価格行(rc("UNKNOWN-001-041"))), seed.シードID);
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seed.シードID, file);
   });
   reportSeedIssue(seed.シードID, "商品コード UNKNOWN-001-041 は、実行の印を付けた存在しない商品コードにした（商品・商品規格は作らない＝0件。ほかの方の同名の商品と混ざらないため）");
@@ -113,7 +113,7 @@ defineSeed("S-M03-33-NOMSG-057", { needs: NEED_TAG }, async ({ browser, seed }) 
   const row = 空(dataRowInSeed(seed.シードID, file)).replace("M0333-057-NONE", rc("M0333-057-NONE"));
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seed.シードID);
-    writeRuntime(file, csvRow(header, row));
+    writeRuntime(file, csvRow(header, row), seed.シードID);
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seed.シードID, file);
   });
   reportSeedIssue(seed.シードID, "商品コード M0333-057-NONE は、実行の印を付けた存在しない商品コードにした（商品規格は作らない＝0件）");
@@ -145,7 +145,7 @@ defineSeed("S-M03-33-MIX-066", { needs: NEED_TAG }, async ({ browser, seed, note
   const a = rc("M0333-066-A"), b = rc("M0333-066-B");
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seed.シードID);
-    writeRuntime(file, `${csvLine(header)}\n${a},9999,700,0,${URL_BASE}/m0333-066-a,2,0\n${b},9999,700,0,${URL_BASE}/m0333-066-b,2,0\n`);
+    writeRuntime(file, `${csvLine(header)}\n${a},9999,700,0,${URL_BASE}/m0333-066-a,2,0\n${b},9999,700,0,${URL_BASE}/m0333-066-b,2,0\n`, seed.シードID);
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seed.シードID, file);
     for (const [x, code, 販売, セール] of [["A", a, "1500", true], ["B", b, "2000", false]] as const) {
       await createHighPriceGoods(page, seed.シードID, {

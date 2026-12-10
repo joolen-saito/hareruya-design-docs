@@ -57,10 +57,46 @@ export function m0333FilePath(file: string): string {
   return fs.existsSync(inFixture) ? inFixture : path.join(RUNTIME_DIR, file);
 }
 
-export function writeRuntime(file: string, bytes: Buffer | string): void {
+/** 7つの値のデータ行を、5列の雛形に合わせて直す（3つ目の買取価格と7つ目のスマレジ連携フラグを除く）。直した行の説明を返す */
+function 五列の行に(text: string): { text: string; 直した: string[] } {
+  const lines = text.split("\n");
+  if (lines[0] !== csvLine(["商品コード", "販売価格", "セールフラグ", "帯URL", "タグ(ID)"])) return { text, 直した: [] };
+  const 直した: string[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    if (!lines[i]) continue;
+    let rows: string[][];
+    try { rows = parseCsv(lines[i]); } catch { continue; } // 引用符の中の改行などで1行に収まらない行はそのまま
+    if (rows.length !== 1 || rows[0].length !== 7 || csvLine(rows[0]) !== lines[i]) continue; // 7つの値でない・書き直すと形が変わる行はそのまま
+    const v = rows[0];
+    lines[i] = csvLine([v[0], v[1], v[3], v[4], v[5]]);
+    直した.push(`${i + 1}行目の買取価格「${v[2]}」・スマレジ連携フラグ「${v[6]}」`);
+  }
+  return { text: lines.join("\n"), 直した };
+}
+
+/**
+ * 取込ファイルを ECCUBE_HARERUYA-4071 の回答（2026-12-02 緑川さん「正しいフォーマットは5列。設計書の記述は 3720 で削除済み。5列で再確認を」）に合わせる。
+ * 見出しが雛形の5列で、データ行の値がちょうど7つ（シード表の 商品コード・販売価格・買取価格・セールフラグ・帯URL・タグ(ID)・スマレジ連携フラグ）のときだけ、
+ * 買取価格とスマレジ連携フラグを除いた5列にして、シードの注記に残す（2026-12-10 依頼者「よい」・4071 を理由に不合格にした行の流し直し）。
+ */
+export function 五列に直す(seedId: string, file: string, text: string): string {
+  const r = 五列の行に(text);
+  if (r.直した.length) {
+    reportSeedIssue(seedId, `${file} は、シード表のデータ行（7つの値）から ${r.直した.join("・")} を除いた5列で作った` +
+      "（ECCUBE_HARERUYA-4071 の回答 2026-12-02「正しいフォーマットは5列」。買取価格・スマレジ連携フラグはこの取込に無い。正本の外の補い）");
+  }
+  return r.text;
+}
+
+export function writeRuntime(file: string, bytes: Buffer | string, seedId?: string): void {
   if (fs.existsSync(path.join(FIXTURE_DIR, file))) throw new Error(`${file} は fixtures にもある（どちらを使うか決まらない）`);
+  let out = bytes;
+  if (typeof bytes === "string" && 五列の行に(bytes).直した.length) {
+    if (!seedId) throw new Error(`${file}: 7つの値のデータ行を5列に直すが、注記を残すシードIDが渡されていない`);
+    out = 五列に直す(seedId, file, bytes);
+  }
   fs.mkdirSync(RUNTIME_DIR, { recursive: true });
-  fs.writeFileSync(path.join(RUNTIME_DIR, file), bytes);
+  fs.writeFileSync(path.join(RUNTIME_DIR, file), out);
 }
 
 /** 画面の「雛形ファイルダウンロード」で得た雛形の見出し行（列名の並び） */
@@ -121,7 +157,7 @@ export async function branchSeed(browser: Browser, seedId: string, n: string, no
 export function headerPlusRow(file: string, row: string): FileMaker {
   return async (page, seedId) => {
     const header = await templateHeader(page, seedId);
-    writeRuntime(file, `${csvLine(header)}\n${row}\n`);
+    writeRuntime(file, `${csvLine(header)}\n${row}\n`, seedId);
     return file;
   };
 }

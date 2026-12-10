@@ -33,7 +33,7 @@ function multiSeed(n: string, file: string): void {
     const row = 空(dataRowInSeed(seedId, file)).replace(`HP-MULTI-A-${n}`, a);
     await withAdminSession(browser, M0333_ADMIN, async (page) => {
       const header = await templateHeader(page, seedId);
-      writeRuntime(file, csvRow(header, row));
+      writeRuntime(file, csvRow(header, row), seedId);
       await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
       await createHighPriceGoods(page, seedId, {
         商品コード: a, 商品名: `M0333-${n}`, タグ: "1",
@@ -69,7 +69,7 @@ defineSeed("S-M03-33-TARGETS-044", { needs: ["S-M03-33-ADM"] }, async ({ browser
   expectInSeed(seedId, ["duplicate_product_code-044.csvは価格1200・700、セール1を指定", "2件とも商品コード=DUP-001-044"]);
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seedId);
-    writeRuntime(file, csvRow(header, `${code},1200,700,1,,,0`));
+    writeRuntime(file, csvRow(header, `${code},1200,700,1,,,0`), seedId);
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
     for (const [x, c] of [["A", code], ["B", second]] as const) {
       await createHighPriceGoods(page, seedId, {

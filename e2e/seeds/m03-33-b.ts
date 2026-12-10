@@ -50,7 +50,7 @@ async function productSeed(browser: Browser, seedId: string, n: string, notes: N
   const { file, text } = make(st.code, code);
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const header = await templateHeader(page, seedId);
-    writeRuntime(file, text(header));
+    writeRuntime(file, text(header), seedId);
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
     await createHighPriceGoods(page, seedId, {
       商品コード: code, 商品名: `M0333-${n}`,
