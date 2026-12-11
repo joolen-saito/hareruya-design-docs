@@ -56,8 +56,6 @@
 
 ## ECCUBE_HARERUYA-3911（担当 澤村 建次郎・処理済み・12/08 に齋藤さんへ確認依頼）
 
-（未投稿。依頼者の了承待ち）
-開発環境で再確認しました（2026-12-11 09:58）。
-英語版のスマホ版メニューの選手一覧の項目名は「Sponsored Players」になり、リンク先は https://pros.hareruyamtg.com/?lang=en でした。
-ただ、項目表 IT-F02-02-059 のケースと設計書 0302 の現行仕様（英語版のスマホ版ナビの項目名「Shop / Article / Sponsored Player / …」）は単数の「Sponsored Player」です。現行のスマホ版ナビ（base_sp_navigator.en.twig）も「Sponsored Player」で、複数形の「Sponsored Players」は現行のヘッダー（base_header.en.twig）の表記です。
-スマホ版ナビの項目名を「Sponsored Player」にそろえるか、「Sponsored Players」のままとするか、ご確認いただけますでしょうか。
+（未投稿。依頼者の了承待ち。12/11 依頼者「下書きを端的に書いて」で書き直し）
+開発環境で確認したところ、英語版のスマホ版メニューの項目名が「Sponsored Players」になっていました。
+設計書に英語の表記の記載は無く現行踏襲のため、現行のスマホ版メニューと同じ「Sponsored Player」に直していただけますでしょうか。
