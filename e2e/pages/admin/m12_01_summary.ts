@@ -108,6 +108,21 @@ export class SummaryPage {
     return { fileName: d.suggestedFilename(), 見出し: csv.見出し, 行: csv.行 };
   }
 
+  /** 結果の一覧の上の CSVダウンロードのリンク（検索の結果の行があるときだけ表示される） */
+  get CSVリンク(): Locator { return this.page.locator("#result_list_main__csv_menu"); }
+
+  /** CSVダウンロードのリンクを押し、ダウンロードが始まったか（ファイル名）と、押したあとの画面のアドレス・案内の文字を返す（ダウンロードは押してから 15 秒待つ） */
+  async CSVリンクを押して結果を見る(): Promise<{ ダウンロード: string | null; url: string; 案内: string[] }> {
+    const download = this.page.waitForEvent("download", { timeout: 15_000 }).catch(() => null);
+    await Promise.all([
+      this.page.waitForNavigation({ waitUntil: "load", timeout: 60_000 }).catch(() => null),
+      this.CSVリンク.click({ timeout: 20_000, noWaitAfter: true }),
+    ]);
+    const d = await download;
+    const 案内 = (await this.page.locator(".alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    return { ダウンロード: d ? d.suggestedFilename() : null, url: this.page.url(), 案内 };
+  }
+
   /** 各店舗のチェック状態 */
   async 各店舗の状態(): Promise<boolean[]> { return this.各店舗.evaluateAll((ns) => ns.map((n) => (n as HTMLInputElement).checked)); }
 }

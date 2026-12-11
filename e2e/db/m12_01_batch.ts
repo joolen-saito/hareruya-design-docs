@@ -41,6 +41,30 @@ export function 日の行の数(日: string): 日の行の数 {
   return { 集計: Number(r[0].s), 受注: Number(r[0].o), ネット買取: Number(r[0].b), 店頭買取: Number(r[0].c), 在庫履歴: Number(r[0].h) };
 }
 
+/** 日本時間の月（YYYY-MM）の範囲の条件 */
+const 月の範囲 = (col: string, p: string) =>
+  `${col} >= ((${p} || '-01')::date)::timestamp at time zone 'Asia/Tokyo' and ${col} < (((${p} || '-01')::date) + interval '1 month')::timestamp at time zone 'Asia/Tokyo'`;
+const 月の形 = /^\d{4}-\d{2}$/;
+function 月を確かめる(月: string): string {
+  if (!月の形.test(月)) throw new Error(`月の形が違う: ${月}（YYYY-MM）`);
+  return 月;
+}
+
+export type 月の行の数 = { 月次集計: number; 日次集計: number; 受注: number; ネット買取: number; 店頭買取: number; 在庫履歴: number };
+
+/** その月（日本時間）の、月次集計の行・日次集計の行（全店舗）と、集計の元になる行の数（読むだけ） */
+export function 月の行の数(月: string): 月の行の数 {
+  const m = 月を確かめる(月);
+  const r = query(
+    `select (select count(*) from dtb_monthly_summary where summary_month = ($1 || '-01')::date) as ms,
+            (select count(*) from dtb_daily_summary where summary_date >= ($1 || '-01')::date and summary_date < (($1 || '-01')::date + interval '1 month')) as s,
+            (select count(*) from dtb_order where ${月の範囲("order_date", "$1")}) as o,
+            (select count(*) from dtb_buy_order where ${月の範囲("order_date", "$1")}) as b,
+            (select count(*) from dtb_otc_buy_order where ${月の範囲("apply_date", "$1")}) as c,
+            (select count(*) from dtb_stock_history where ${月の範囲("registered_at", "$1")}) as h`, [m]);
+  return { 月次集計: Number(r[0].ms), 日次集計: Number(r[0].s), 受注: Number(r[0].o), ネット買取: Number(r[0].b), 店頭買取: Number(r[0].c), 在庫履歴: Number(r[0].h) };
+}
+
 const reserved = new Set<number>();
 /** 正本の日付（2026年）を年 y に読み替える（2025年は y-1） */
 export function 読み替える(y: number, 正本の日付: string): string {
@@ -50,14 +74,17 @@ export function 読み替える(y: number, 正本の日付: string): string {
 /**
  * 正本の日付（2026年の日の並び）を読み替えた日のどれにも、日次集計の行（全店舗）も集計の元になる行（受注・ネット買取・店頭買取・在庫変動履歴）も
  * 1行も無い年を探す（2102〜2499。同じ処理の中で重ねない）。見つからなければ止める。
+ * 正本の月（YYYY-MM）を渡したときは、読み替えた月の全部の日にも、月次集計の行・日次集計の行・元の行が1行も無い年に限る。
  */
-export function 空いている年(キー: string, 正本の日付: string[]): number {
+export function 空いている年(キー: string, 正本の日付: string[], 正本の月: string[] = []): number {
   const hash = [...キー].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 100000, 7);
   const start = 2102 + ((parseInt(RUN_MARK.slice(-3), 36) || 0) * 31 + hash) % 398;
   for (let i = 0; i < 398; i++) {
     const y = 2102 + ((start - 2102 + i) % 398);
     if (reserved.has(y)) continue;
-    const 空き = 正本の日付.every((d) => Object.values(日の行の数(読み替える(y, d))).every((n) => n === 0));
+    const 空き = 正本の日付.every((d) => Object.values(日の行の数(読み替える(y, d))).every((n) => n === 0)) &&
+      // 月次集計を流す月は、月の全部の日に、日次集計の行も元の行も無く、月次集計の行も無いこと（月次集計はその月の日次集計の行を全部足すため）
+      正本の月.every((m) => Object.values(月の行の数(読み替える(y, m))).every((n) => n === 0));
     if (!空き) continue;
     reserved.add(y);
     return y;
@@ -111,6 +138,63 @@ export function 日次集計の行(日: string, 店舗ID: string[]): { 店舗ID:
     `select base_info_id, summary_sales_channel, sale_quantity, sale_count, total_cost, purchase_count, purchase_amount, waste_cost, shortage_cost
        from dtb_daily_summary where summary_date = $1::date and base_info_id = any (string_to_array($2, ',')::int[]) order by base_info_id, summary_sales_channel`,
     [d, 番号の並び(店舗ID)]).map((x) => ({
+    店舗ID: String(x.base_info_id), 区分: Number(x.summary_sales_channel), 販売点数: Number(x.sale_quantity), 取引数: Number(x.sale_count), 原価: Number(x.total_cost),
+    買取件数: Number(x.purchase_count), 買取金額: Number(x.purchase_amount), 廃棄: Number(x.waste_cost), 欠品: Number(x.shortage_cost),
+  }));
+}
+
+export type 月の前の確かめ = {
+  月: string;
+  /** その月の月次集計の行（全店舗）と、そのうち E2E の店舗でない店舗の値のある行 */
+  月次行: number; ほかの店の値のある月次行: number;
+  /**
+   * その月の日次集計の行のうち、自分が日次集計を流した日でない日の、E2E の店舗でない店舗の値のある行（ほかの方の集計）と、店舗を問わない値のある行。
+   * 自分が流した日の行は、流す前に「その日の元の行は自分の行だけ」を確かめて作ったもの（本店の行を含む）なので数えない
+   */
+  ほかの店の値のある日次行: number; 集計した日でない値のある日次行: number;
+  ほかの受注: number; ほかのネット買取: number; ほかの店頭買取: number; ほかの在庫履歴: number;
+  自分の受注: number; 自分のネット買取: number; 自分の店頭買取: number; 自分の在庫履歴: number;
+};
+
+/**
+ * 月次集計の更新コマンドを流す前の確かめ（読むだけ）。lib/batch_server.ts の「月次集計を流す」だけが使う。
+ * 月次集計はその月の月次集計の行を全店舗ぶん消して、その月の日次集計の行を足し合わせて入れ直すので、ほかの方の値が混ざらないことを数える。
+ */
+export function 月次集計の前の確かめ(月: string, 自分: 自分の行, 集計した日: string[]): 月の前の確かめ {
+  const m = 月を確かめる(月);
+  for (const d of 集計した日) 日を確かめる(d);
+  const o = 番号の並び(自分.受注ID), b = 番号の並び(自分.ネット買取ID), c = 番号の並び(自分.店頭買取ID), h = 番号の並び(自分.在庫履歴ID);
+  const 値のある = "(gross_sales <> 0 or total_cost <> 0 or sale_quantity <> 0 or sale_count <> 0 or purchase_count <> 0 or purchase_amount <> 0 or waste_cost <> 0 or shortage_cost <> 0)";
+  const 月の日次 = "summary_date >= ($1 || '-01')::date and summary_date < (($1 || '-01')::date + interval '1 month')";
+  const r = query(
+    `select (select count(*) from dtb_monthly_summary where summary_month = ($1 || '-01')::date) as ms,
+            (select count(*) from dtb_monthly_summary where summary_month = ($1 || '-01')::date and base_info_id <> all (string_to_array($2, ',')::int[]) and ${値のある}) as fms,
+            (select count(*) from dtb_daily_summary where ${月の日次} and summary_date <> all (string_to_array($7, ',')::date[]) and base_info_id <> all (string_to_array($2, ',')::int[]) and ${値のある}) as fds,
+            (select count(*) from dtb_daily_summary where ${月の日次} and summary_date <> all (string_to_array($7, ',')::date[]) and ${値のある}) as nds,
+            (select count(*) from dtb_order where ${月の範囲("order_date", "$1")} and id <> all (string_to_array($3, ',')::int[])) as fo,
+            (select count(*) from dtb_buy_order where ${月の範囲("order_date", "$1")} and id <> all (string_to_array($4, ',')::int[])) as fb,
+            (select count(*) from dtb_otc_buy_order where ${月の範囲("apply_date", "$1")} and id <> all (string_to_array($5, ',')::int[])) as fc,
+            (select count(*) from dtb_stock_history where ${月の範囲("registered_at", "$1")} and id <> all (string_to_array($6, ',')::int[])) as fh,
+            (select count(*) from dtb_order where ${月の範囲("order_date", "$1")} and id = any (string_to_array($3, ',')::int[])) as mo,
+            (select count(*) from dtb_buy_order where ${月の範囲("order_date", "$1")} and id = any (string_to_array($4, ',')::int[])) as mb,
+            (select count(*) from dtb_otc_buy_order where ${月の範囲("apply_date", "$1")} and id = any (string_to_array($5, ',')::int[])) as mc,
+            (select count(*) from dtb_stock_history where ${月の範囲("registered_at", "$1")} and id = any (string_to_array($6, ',')::int[])) as mh`,
+    [m, E2E店舗ID.join(","), o, b, c, h, 集計した日.join(",")]);
+  const n = (k: string) => Number(r[0][k]);
+  return {
+    月: m, 月次行: n("ms"), ほかの店の値のある月次行: n("fms"), ほかの店の値のある日次行: n("fds"), 集計した日でない値のある日次行: n("nds"),
+    ほかの受注: n("fo"), ほかのネット買取: n("fb"), ほかの店頭買取: n("fc"), ほかの在庫履歴: n("fh"),
+    自分の受注: n("mo"), 自分のネット買取: n("mb"), 自分の店頭買取: n("mc"), 自分の在庫履歴: n("mh"),
+  };
+}
+
+/** その月の月次集計の行（店舗ID・集計区分〔1=通販・2=店舗〕・値）。読むだけ（確かめと記録に使う） */
+export function 月次集計の行(月: string, 店舗ID: string[]): { 店舗ID: string; 区分: number; 販売点数: number; 取引数: number; 原価: number; 買取件数: number; 買取金額: number; 廃棄: number; 欠品: number }[] {
+  const m = 月を確かめる(月);
+  return query(
+    `select base_info_id, summary_sales_channel, sale_quantity, sale_count, total_cost, purchase_count, purchase_amount, waste_cost, shortage_cost
+       from dtb_monthly_summary where summary_month = ($1 || '-01')::date and base_info_id = any (string_to_array($2, ',')::int[]) order by base_info_id, summary_sales_channel`,
+    [m, 番号の並び(店舗ID)]).map((x) => ({
     店舗ID: String(x.base_info_id), 区分: Number(x.summary_sales_channel), 販売点数: Number(x.sale_quantity), 取引数: Number(x.sale_count), 原価: Number(x.total_cost),
     買取件数: Number(x.purchase_count), 買取金額: Number(x.purchase_amount), 廃棄: Number(x.waste_cost), 欠品: Number(x.shortage_cost),
   }));

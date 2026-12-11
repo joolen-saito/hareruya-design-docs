@@ -1,5 +1,6 @@
 /**
- * M12-01 日別・月別集計 集計一覧表示 のうち、日次集計の更新コマンドで集計行を作るケース（IT-M12-01-009〜012・031・032・036〜041・047〜050・053〜059）。
+ * M12-01 日別・月別集計 集計一覧表示 のうち、日次集計の更新コマンドで集計行を作るケース（IT-M12-01-009〜012・031・032・036〜041・047〜050・053〜059）と、
+ * そのあと月次集計の更新コマンドで月の集計行を作るケース（IT-M12-01-042・043・051・052）。
  * ケースの正本: integration_test/casegen/cases/M12-01_test_cases.tsv。シード: seeds/m12-01-batch.ts。
  *
  * 読み替え（シードの注記にも残す）:
@@ -8,6 +9,7 @@
  *   店頭買取はフロントで申し込んだ印つきのひな形を写して DB で足し、在庫変動履歴は基の受注の印つきの商品の商品在庫に DB で足した（シードの注記）。
  * - 正本の「本店」と「TC東京」は、どちらも本店（店舗ID 1）。
  * - 集計行は、バッチサーバーで日次集計の更新コマンドを、読み替えた日を指定して手で流して作った（依頼者 2026-12-10）。
+ *   月の集計行は、そのあと月次集計の更新コマンドを、読み替えた月を指定して手で流して作った（親 2026-12-11。依頼者 2026-12-10 の決定の範囲）。
  * - 正本の「TC東京」は本店（店舗ID 1。日次集計は本店だけ通販と店舗に分ける）。「休業店」は S-M12-01-STORES の E2E の店舗（ケースの間だけ閉店・売上集計の検索項目を表示する）。
  */
 import { test } from "@playwright/test";
@@ -42,21 +44,22 @@ async function 表示名(p: SummaryPage, 店舗ID: string): Promise<string> {
 
 const 読み替えの注記 = (キー: string) => {
   const c = 集計日の控えを読む(キー);
-  return `集計日は正本の年（2026）を ${c.年} 年に読み替えた（月日は正本のとおり）。集計行は、バッチサーバーで日次集計の更新コマンドを ${c.集計した日.join("・")} で手で流して作った。` +
-    "正本の「TC東京」は本店（店舗ID 1。日次集計は本店だけ通販と店舗に分ける）";
+  return `集計日は正本の年（2026。2025 はその前の年）を ${c.年} 年に読み替えた（月日は正本のとおり）。集計行は、バッチサーバーで日次集計の更新コマンドを ${c.集計した日.join("・")} で手で流して作った` +
+    (c.集計した月 ? `。月の集計行は、そのあと月次集計の更新コマンドを ${c.集計した月} で手で流して作った（月を省略した起動は使っていない）` : "") +
+    "。正本の「TC東京」は本店（店舗ID 1。日次集計は本店だけ通販と店舗に分ける）";
 };
 
-/** 日別検索枠を開き、日（正本の日付）を入れ、集計対象を選んで検索する。手順1〜3 */
+/** 日別検索枠（月別のときは月別検索枠）を開き、日（月別のときは月。正本の日付）を入れ、集計対象を選んで検索する。手順1〜3 */
 async function 日別で検索する(
   page: import("@playwright/test").Page, step: (n: number, f: () => Promise<void>) => Promise<void>,
-  キー: string, 正本の日: string, 通販: boolean, 店舗ID: string[], 正本の終わりの日 = 正本の日,
+  キー: string, 正本の日: string, 通販: boolean, 店舗ID: string[], 正本の終わりの日 = 正本の日, 種類: "daily" | "monthly" = "daily",
 ): Promise<{ p: SummaryPage; 行: 行[]; 日: string }> {
   await loginAdmin(page, M1201_ADMIN);
   const p = new SummaryPage(page);
   const 日 = 読み替える(集計日の控えを読む(キー).年, 正本の日);
   const 終わり = 読み替える(集計日の控えを読む(キー).年, 正本の終わりの日);
   let 行: 行[] = [];
-  await step(1, async () => { await p.open("daily"); });
+  await step(1, async () => { await p.open(種類); });
   await step(2, async () => { note(読み替えの注記(キー)); await p.期間を入れる(日, 終わり); });
   await step(3, async () => { await p.集計対象を店舗IDで選ぶ(通販, 店舗ID); await p.検索する(); 行 = await p.結果の行(); });
   return { p, 行, 日 };
@@ -235,10 +238,10 @@ caseTest("IT-M12-01-041", async ({ page, step, expected }) => {
 });
 
 /** 通販と店舗（本店または大阪店）の行の6つの値を確かめる組合せのケース */
-function 組合せ(キー: string, 正本の日: string, 通販: boolean, 店: "TC東京" | "大阪店" | null, 期待: { 通販?: number[]; 店?: number[] }, 出ない: string[]) {
+function 組合せ(キー: string, 正本の日: string, 通販: boolean, 店: "TC東京" | "大阪店" | null, 期待: { 通販?: number[]; 店?: number[] }, 出ない: string[], 種類: "daily" | "monthly" = "daily") {
   return async ({ page, step, expected }: CaseCtx): Promise<void> => {
     const 店ID = 店 === "TC東京" ? 本店ID : 店 === "大阪店" ? 店舗("大阪店").id : null;
-    const { p, 行 } = await 日別で検索する(page, step, キー, 正本の日, 通販, 店ID ? [店ID] : []);
+    const { p, 行 } = await 日別で検索する(page, step, キー, 正本の日, 通販, 店ID ? [店ID] : [], 正本の日, 種類);
     const 名 = 店ID ? await 表示名(p, 店ID) : "";
     const 大阪 = await 表示名(p, 店舗("大阪店").id);
     const 本店 = await 表示名(p, 本店ID);
@@ -271,3 +274,35 @@ caseTest("IT-M12-01-056", 組合せ("056", "2026-07-08", true, "大阪店", { �
 caseTest("IT-M12-01-057", 組合せ("057", "2026-07-09", true, null, { 通販: [0, 0, 1, 500, 55, 0] }, ["TC東京", "大阪店"]));
 caseTest("IT-M12-01-058", 組合せ("058", "2026-07-10", true, null, { 通販: [2, 1, 0, 0, 0, 65] }, ["TC東京", "大阪店"]));
 caseTest("IT-M12-01-059", 組合せ("059", "2026-07-12", true, null, { 通販: [0, 0, 0, 0, 0, 0] }, []));
+
+// 042・043・051・052: 月別検索（日次集計を流したあと、月次集計の更新コマンドを読み替えた月で流して作った月の集計行）
+/** 月別の結果の集計月の表示（「YYYY/M」など）を「YYYY-MM」にそろえる */
+const 月の見た目 = (t: string) => t.replace(/^(\d{4})[/-](\d{1,2})$/, (_, y, m) => `${y}-${String(m).padStart(2, "0")}`);
+
+caseTest("IT-M12-01-042", async ({ page, step, expected }) => {
+  const { p, 行, 日: 月 } = await 日別で検索する(page, step, "042", "2026-02", false, [本店ID], "2026-02", "monthly");
+  const 名 = await 表示名(p, 本店ID);
+  await expected(async () => {
+    const rows = 明細の行(行).filter((r) => r.店舗 === 名);
+    expect.soft(rows.length, `「TC東京」（本店・表示名「${名}」）の行の数`).toBe(1);
+    expect.soft(rows[0] ? 月の見た目(rows[0].日) : "", "「TC東京」の行の集計月").toBe(月);
+    const v = 値(rows[0]);
+    expect.soft(v.販売点数, "「TC東京」の販売点数（出荷完了の受注だけ。新規受付の数量9は数えない）").toBe(3);
+    expect.soft(v.取引数, "「TC東京」の取引数").toBe(1);
+  });
+});
+
+caseTest("IT-M12-01-043", async ({ page, step, expected }) => {
+  const { p, 行, 日: 月 } = await 日別で検索する(page, step, "043", "2026-03", false, [本店ID], "2026-03", "monthly");
+  const 名 = await 表示名(p, 本店ID);
+  await expected(async () => {
+    const rows = 明細の行(行).filter((r) => r.店舗 === 名);
+    expect.soft(rows.length, `「TC東京」（本店・表示名「${名}」）の行の数`).toBe(1);
+    expect.soft(rows[0] ? 月の見た目(rows[0].日) : "", "「TC東京」の行の集計月").toBe(月);
+    const v = 値(rows[0]);
+    expect.soft([v.買取件数, v.買取金額], "「TC東京」の買取件数・買取金額（買取成立済みで管理者取消でない店頭買取だけ）").toEqual([1, 600]);
+  });
+});
+
+caseTest("IT-M12-01-051", 組合せ("051", "2025-12", true, null, { 通販: [0, 0, 1, 900, 0, 0] }, ["TC東京", "大阪店"], "monthly"));
+caseTest("IT-M12-01-052", 組合せ("052", "2026-01", false, "TC東京", { 店: [2, 1, 0, 0, 0, 0] }, ["通販"], "monthly"));
