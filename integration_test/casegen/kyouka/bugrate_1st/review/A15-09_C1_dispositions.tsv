@@ -1,0 +1,5 @@
+テストID	判定	処置	理由	根拠
+IT-A15-09-064	NG	外した（根拠なし）	指摘は事実。format_idもアーキタイプも無い登録は、DeckService.php:189でformatがnull、isRegulationViolation(363-374)でnullにgetUseCommandFlg()を呼びErrorとなり、DeckController.php:204-209のcatch(\Exception)に捕えられずHTTP 500。例外で異常終了する動きは期待値にしないため外す	deck-api/src/Service/DeckService.php:189,363-374／src/Controller/DeckController.php:204-209
+IT-A15-09-065	NG	外した（根拠なし）	064と同じ（format_idとアーキタイプが無いので500）。画像ID 15932の保存まで到達しない	deck-api/src/Service/DeckService.php:189,363-374
+IT-A15-09-066	NG	外した（根拠なし）	064と同じ（format_idとアーキタイプが無いので500）。統率領域の画像設定(DeckService.php:151)より後で500になる	deck-api/src/Service/DeckService.php:151,189,363-374
+IT-A15-09-067	NG	直した	指摘は事実。アーキタイプ指定・format無しは isRegulationViolation(366-368)で違反trueの早期return、続く validate(DtbDeck.php:218 NotNull「Specify the format.」)で BadRequestHttpException(DeckService.php:200前後)、DeckController.php:197-202でHTTP 400。期待結果を400・メッセージ・未保存に直し、DB確認用にデッキ名を足した	deck-api/src/Service/DeckService.php:363-368／src/Entity/DtbDeck.php:218／src/Controller/DeckController.php:197-202／BaseController.php:97-105

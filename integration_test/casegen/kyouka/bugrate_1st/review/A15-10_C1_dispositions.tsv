@@ -1,0 +1,9 @@
+テストID	判定	処置	理由	根拠
+IT-A15-10-038	要確認	外した（判断待ち）	下書き保存の応答の閲覧用トークンは更新前デッキの保存済みの値で、シードのデッキは管理画面登録でトークンを持たない可能性があり値が決まらない（scope_idが整数でないとキー自体が付かない点も確かめた）	deck-api src/Controller/DeckController.php:290-296,309-317、pf-eccube3 app/Plugin/HareruyaEc/Controller/DeckController.php（トークンを作る処理が無い）
+IT-A15-10-039	NG	直した	指摘は事実。確定保存は既存の採用カードを全削除し要求のcardsだけ保存する。期待を採用カード0件に直した	deck-api src/Service/DeckService.php:87,92-94（initDeckCardAndMaybeCard。src/Repository/DtbDeckRepository.php:770-780）
+IT-A15-10-040	NG	直した	指摘は事実。既存のキャンペーンタグを消し、指定が無ければ再設定しない。期待をタグ0件に直した	deck-api src/Service/DeckService.php:173-189
+IT-A15-10-041	NG	直した	指摘は事実。setDeckName($params[deck_name] ?? null)でnull保存。デッキ名の必須検証は無く（src/Entity/DtbDeck.php:78は255文字以内のみ・列はnullable）200で保存される。期待を空（未設定）に直した	deck-api src/Service/DeckService.php:194、src/Entity/DtbDeck.php:78、src/Resources/config/doctrine/DtbDeck.orm.yml:76-83
+IT-A15-10-042	NG	直した	指摘は事実。アーキタイプは未指定ならnullで保存される（フォーマットがあるので500にならない）。期待をなし（未設定）に直した	deck-api src/Service/DeckService.php:162-164,193
+IT-A15-10-043	NG	直した	指摘は事実。画像未指定でアーキタイプ指定ありだとアーキタイプの画像になるが、共有シードのアーキタイプBが画像を持つか不明で値が決まらない。要求からアーキタイプも外し、期待を代表カード画像なし（未設定）に直した（指定なし・アーキタイプなしならnull）	deck-api src/Service/DeckService.php:166-170,195
+IT-A15-10-044	NG	直した	指摘は事実。未指定のデッキ名・代表カード画像・アーキタイプはnull、採用カードは0件になる。更新前にアーキタイプが無いのでアーキタイプはなしのまま。期待を直した	deck-api src/Service/DeckService.php:87,162-170,193-195
+IT-A15-10-045	NG	外した（根拠なし）	指摘は事実。公開範囲だけの更新はフォーマット未指定でisRegulationViolationが$format->getUseCommandFlg()をnullに呼びError（catchは\Exceptionだけ）になり異常終了（HTTP 500）。その動きは期待値にせず観点を外した（Excelに期待値となる記述も無い）	deck-api src/Service/DeckService.php:189,363-374（isRegulationViolation）、deck-api src/Controller/DeckController.php:287-299
