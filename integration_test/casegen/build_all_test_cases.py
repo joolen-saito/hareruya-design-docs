@@ -38,6 +38,9 @@ E2E（Playwright）で合否が出たケース（playwright_cases.tsv）は、�
 無ければ記録のファイル名の日付（記録を書いた日。夜をまたいで流した分は流した日と1日ずれることがある）。
 人が書いた値（実施者・実施日・実施結果のどれかがあり、実施者が「E2E（Playwright）」でない行）は上書きしない。
 E2E が書いた値は、playwright_cases.tsv に合わせて書き直し、載っていないケースからは消す（備考は残す）。
+強化テスト（kyouka/<機能ID>_cases.tsv に載せたケース。kyouka/merge.py で cases/ へ合流する）は、機能の並びから抜いて一覧の末尾に
+kyouka/ の表の順で置く（依頼者決定 2026-12-14「ファイルの末尾に強化テストであることがわかるように追加して」）。一覧のテストIDは
+ほかのケースと同じく機能ごとの連番（cases/ の並びで数える）なので、末尾の強化テストはその機能の最後の番号の続きになる。
 """
 import csv, glob, io, pathlib, re
 
@@ -48,6 +51,7 @@ RESULTS = ("合格", "不合格")   # playwright_cases.tsv の結果の値
 ORDER = ("テストID", "観点ID", "出典", "実行区分", "使用シード", "事前準備", "手順", "期待結果")  # 一覧の列の並び
 RENAME = {"出典": "基本設計書", "実行区分": "検証方法", "使用シード": "テストデータ"}  # 一覧での見出し（cases/ の見出しは変えない）
 ID_MAP = "all_test_cases_id_map.tsv"   # 一覧のテストID と cases/ のテストID の対応表
+KYOUKA = CG / "kyouka"                 # 強化テストの表（一覧の末尾に置くケース。依頼者決定 2026-12-14）
 ID_RE = re.compile(r"IT-([A-Z]\d\d-\d\d)-\d{3}")
 RECORD = ("実施者", "実施日", "実施結果", "備考")   # 一覧の末尾の手で書き込む列（依頼者決定 2026-10-26）
 ORPHANS = "all_test_cases_record_orphans.tsv"      # 引き継ぎ先のケースが無くなった書き込み
@@ -223,6 +227,15 @@ def main():
     for x in rows:
         x[0] = renum[x[0]]
         x[1:] = [ID_RE.sub(lambda m: renum[m.group(0)], v) for v in x[1:]]
+    # 強化テストを機能の並びから抜いて末尾へ（kyouka/ の表の順）
+    kyouka = [ln.split("\t", 1)[0] for p in sorted(KYOUKA.glob("*_cases.tsv"))
+              for ln in open(p, encoding="utf-8").read().splitlines()[1:] if ln.strip()]
+    assert len(kyouka) == len(set(kyouka)), "kyouka/ の表にテストIDの重複がある"
+    missing = sorted(set(kyouka) - set(ids))
+    assert not missing, f"kyouka/ の強化テストが cases/ に無い（kyouka/merge.py を流していない）: {missing[:5]}"
+    at = {t: i for i, t in enumerate(ids)}
+    order = [i for i, t in enumerate(ids) if t not in set(kyouka)] + [at[t] for t in kyouka]
+    ids, rows = [ids[i] for i in order], [rows[i] for i in order]
     keep = [hdr.index(h) for h in ORDER]
     brk = [BREAK.get(h, lambda v: v) for h in ORDER]
     b = io.StringIO()
