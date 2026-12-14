@@ -167,30 +167,16 @@ ECCUBE_HARERUYA-3840 も同じ原因のため、3840 とあわせて TAM へ修�
 
 ## ECCUBE_HARERUYA-4941（担当 塙 千代子・処理中・結合テスト課題・起票 栗野さん（E2E）12/02。12/09 緑川さんが TOP 画面の扱い2点を塙さんへ質問）
 
-（未投稿。依頼者が判断する。12/14 依頼者「確認して」「事実確認して、下書きを端的に書いて」）
-1. TOP 画面でも積んでいただけますでしょうか。設計書 0310 は TOP 画面を「商品の並びを差し込む画面（商品一覧・TOP画面・商品詳細）」に挙げており、現行も TOP の商品リストごとに積んでいます。
-2. 新着・値下げ・おすすめは、TOP の「最新入荷アイテム」「値下げしました！」「補充しました！」です。SALE開催中・ランキングは現行に無いため対象外です。
+（未投稿。依頼者が判断する。12/14 依頼者「確認して」→「事実確認して、下書きを端的に書いて」→「現行踏襲であることを確実に確認して下書きを端的に書いて」）
+1. TOP 画面でも積んでいただけますでしょうか。設計書 0301 の「最新入荷アイテム」「値下げしました！」「補充しました！」は「カスタマイズ要件に記載の内容以外は現行踏襲とする」で、GA の記載はありません。現行はこの3つの商品リストごとに gtm_search_ids を積んでいます。
+2. 0310 の「新着・値下げ・おすすめ」はこの3つです。SALE開催中・デッキ採用枚数ランキング・売れ筋アイテムランキングは 0301 で新規追加の欄で、GA の記載が無いため積みません。
 並び替え・絞り込み・ページ送りのたびに積む点は、現行どおりで問題ありません。
 
 調べたこと（投稿しない）:
-- 設計書 0310 F10-03（HTML 348・361行目。現行から起こした設計書。GA の記述は 0310 だけ）: 画面ごとの値「商品の並びを差し込む画面（商品一覧・TOP画面・商品詳細）｜gtm_search_ids」。商品一覧の節「商品の並びを画面の表示後に取得して差し込む箇所では、差し込む商品の並び1つにつき1件積む」、TOP画面「画面に配置した商品リスト（新着・値下げ・おすすめ）ごとの商品の並び」、お気に入り一覧・入荷通知一覧「商品の並びを後から差し込まないため、積まない」。
-- 現行 TOP（pf-eccube3 origin/master 81b18bf28f）: EcTopProductController 17〜43行目の新着（タグ1）・おすすめ（タグ2）・値下げ（タグ4）。日本語の見出しは message.ja.yml 321〜323行目「最新入荷アイテム」「値下げしました！」「補充しました！」。ブロック名は EC新着商品・EC値下げ商品・ECおすすめ商品で、Version20190131015000 が TOP（page_id 1）に配置。本番の今の配置は見ていない（本番ダンプは読んでいない）。
-- 現行 TOP の積み方: ec_top_product.twig 14行目の空の一覧を、表示後に product_js.twig 43〜53行目が読み込んで差し込む → ProductController 472・485行目 → Block/product_list.twig 5行目が retargeting_product_list_js.twig を読み込み積む。商品リストごとに1件。gtm_search_ids を積むのは product_list.twig（日本語・英語）だけで、TOP のレコメンド枠（recommend_detail.twig）は積まない。
-- 現行の商品一覧: 検索はフォーム送信（GET。読み込み直し）。並び替えは href の無い span（product_list_unisearch.twig 270〜282行目）で、product_unisearch_js.twig 95〜112行目 → changeUnisearchQuery（734行目）→ createProductList（717行目）→ ProductController 531・552行目 → product_list.twig と、読み込み直さずに差し込み直し、そのたびに積む。絞り込み（52〜92行目）・ページ送り（115〜120行目）も同じ。検索のあと並び替えると2件。
-- リニューアル後 TOP（ec-cube-enterprise origin/develop 5331b9cef9）: NewItemsBlockListener などがトップページの要求のときに一覧を作って Twig に渡す（サーバー側で描画。緑川さんの説明どおり）。最新入荷（NewItemsBlockPayloadBuilder 63行目 タグ1）・値下げ（PriceDownBlockPayloadBuilder 53行目 タグ4）・補充しました（RestockedBlockPayloadBuilder 53行目 タグ2）は現行と同じタグ。SALE開催中（SaleBlockPayloadBuilder・タグ8）とランキング（messages.ja.yaml 1178・1188行目）は現行の TOP に無い。retargeting_product_list_js.twig を読み込むテンプレートはまだ無く、4941 のブランチも origin に無い。
-- 項目表 IT-F10-03-022・023・035・036（cases/ 025・026・038・039）は、価格(低い順)を選んだあとに「gtm_search_ids を持つ要素が1件」を期待する。現行どおりなら2件。項目表 037・038（cases/ 040・041）は TOP（新着1つで1件／3つで3件）。
-
-## ECCUBE_HARERUYA-4147（担当 塙 千代子・処理中・結合テスト課題・起票 加島さん 11/16。12/06 緑川さんが修正の範囲（1／2）を塙さんへ質問）
-
-（未投稿。依頼者が判断する。12/14 依頼者「確認して」で調べた）
-現行踏襲のため「1」とします。
-
-事実確認（投稿しない）:
-- 0304 最新（共有ドライブ 12/09 16:39 版）決済~購入完了: 処理概要「画面遷移時の処理」（★なし）の E68〜E71 が商品公開ステータス・購入制限数・在庫数のチェック、E72「エラーの場合、カート内の商品そのままの状態でシステムエラーの画面へ遷移する」。カスタマイズ要件は E61 の原価・在庫履歴だけ。課題の本文が引く「AA 列」の注記（勝手にカート内在庫が減らされる…）は、12/09 版にも手元の 10/14 版にも無い。
-- 0304 買い物かご: C56「カスタマイズ要件に記載の内容以外は現行踏襲とする」。カートを開いたときに商品を消す・数量を減らすことの記載は無し。在庫まわりの★は D95 の数量変更（「カートに遷移した時点での在庫数で、+ボタン、数量入力を制御する」）だけ。
-- 修正記録（実装中の設計書修正確認）: 0304 は No.175〜178（8/6）・249（9/30）・271（10/14）だけで、決済~購入完了・買い物かごの修正は無し。
-- 現行（pf-eccube3 origin/master 81b18bf28f）の「注文する」: ShoppingService::processPurchase（src/Eccube/Service/ShoppingService.php 1175〜1177行目）が isOrderProduct（HareruyaEc/Service/ShoppingService.php 581行目〜。非公開・購入制限数・在庫）で失敗すると ShoppingException を投げ、ShoppingController::confirm（HareruyaEc 277〜285行目）が購入エラー画面（shopping_error）へ移す。この流れでカートには触れない。
-- 現行のカート画面: CartController::index（src/Eccube/Controller/CartController.php 44行目）が CartService::getCart を呼び、非公開の商品をカートから消し（641〜650行目）、数量を在庫数・購入制限数まで減らす（665行目〜。在庫0なら消す）。HareruyaEc の CartController::index（26〜36行目）は購入グループの確認を足して親を呼ぶだけ。
-- リニューアル後（ec-cube-enterprise origin/develop 5331b9cef9）のカート画面: Front/CartController::index（85行目〜）が execPurchaseFlow（103・186行目〜）でカートの検証を流し、保存する（215行目）。ProductStatusValidator は数量0（81行目）、StockValidator は在庫数（65行目）、SaleLimitValidator は購入制限数（62行目）に変える。現行と同じ動き。
-- 緑川さんの修正（「注文する」でカートを変えずに購入エラー画面へ）は、12/14 時点で GitHub に PR・ブランチが無い。
-- テストケース: 項目表 IT-F04-04-012・014・016・042（cases/ 013・015・017・048）は、「注文する」のあとカート画面を開いて「数量のまま残る」ことを期待結果にしている。出典はどれも 0304 決済~購入完了「画面遷移時の処理」（E72）。
+- 0310 は Excel が無い。現行から起こした functions/pf-eccube3/f10-03 を build_orphan_group_html.py で HTML にしたもの（data-excel-sheet なし）。共有ドライブの設計書フォルダにも 0310 は無い。
+- 0301 ECTOP（Drive 最新 11/18 17:06 版。手元の写しと大きさ 12,096,080 バイト・時刻が一致）: 処理概要の一覧で 2 最新入荷アイテム・8 値下げしました！・9 補充しました！ は「※カスタマイズ対応、〜欄に記載」、3 SALE開催中・10 デッキ採用枚数ランキング・11 売れ筋アイテムランキング は「※カスタマイズ対応、新規追加」。最新入荷アイテムのカスタマイズ要件は「お気に入り機能の追加」だけ、値下げしました！・補充しました！は空欄。3欄とも備考「カスタマイズ要件に記載の内容以外は現行踏襲とする」。7 おすすめ特集はバナーのブロックで、0310 の「おすすめ」とは別。
+- GA の記載: 手元の Excel 38本（sharedStrings・図形・コメント。取り消し線の文字も含む）を アナリティクス・タグマネージャ・GTM・gtm・dataLayer・Analytics・GA・リターゲティング 等で検索して0件。Drive の全文検索は 0213・9901・テーブル定義書 を返したが、0213 は手元の写しが Drive と同じ版で0件、9901 は全文を読んで0件。テーブル定義書は表紙のシートしか読めていない（DB の定義書）。
+- 現行（pf-eccube3 origin/master 81b18bf28f）: EcTopProductController 17〜43行目の新着（タグ1）・おすすめ（タグ2）・値下げ（タグ4）。見出しは message.ja.yml 321〜323行目「最新入荷アイテム」「値下げしました！」「補充しました！」。表示後に product_js.twig 43〜53行目が差し込み、ProductController 472・485行目 → Block/product_list.twig 5行目 → retargeting_product_list_js.twig で積む。並び替えは href の無い span（product_list_unisearch.twig 270〜282行目）で、changeUnisearchQuery（product_unisearch_js.twig 734行目）で読み込み直さずに差し込み直し、そのたびに積む。
+- 現行の本番（12/14 公開ページを読むだけ）: https://www.hareruyamtg.com/ja/ の TOP に商品リストは3つ（newArrSp「最新入荷アイテム」・topSaleSp「値下げしました！」・recommendItemSp「補充しました！」）。最初の HTML に gtm_search_ids は無く、ブラウザと同じ形で /ja/products/search/lazy へ新着の2件を送ると応答に dataLayer.push({'gtm_search_ids': [201843, 201844]})。商品一覧の並び替えも span（sort_link）。
+- リニューアル後（ec-cube-enterprise origin/develop 5331b9cef9）: TOP はトップページの要求のときに一覧を作り Twig に渡す（NewItemsBlockListener ほか。サーバー側で描画）。最新入荷（タグ1）・値下げ（タグ4）・補充しました（RestockedBlockPayloadBuilder 53行目 タグ2）は現行と同じタグ。retargeting_product_list_js.twig を読み込むテンプレートはまだ無く、4941 のブランチも origin に無い。
+- 項目表 IT-F10-03-022・023・035・036（cases/ 025・026・038・039）は、価格(低い順)を選んだあとに「1件」を期待する。現行どおりなら2件。
