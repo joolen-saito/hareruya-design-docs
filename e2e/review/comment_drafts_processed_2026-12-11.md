@@ -164,3 +164,18 @@ ECCUBE_HARERUYA-3840 も同じ原因のため、3840 とあわせて TAM へ修�
 - リニューアル後（ec-cube-enterprise origin/develop 5331b9cef9）: CardsetDownloadAction.php は固定の var/tmp/download/card_image を毎回消して作り直す（87〜91行目）。コメントに「当機能の同時実行は運用上避ける前提とする」（52行目）。セット別はリンク切れの印を画像ごとに保存・flush（184・239〜244行目）、言語別は最後にまとめて保存（208〜217行目）。リクエスト全体が1つのトランザクション（TransactionListener.php 69行目で開始・119行目で確定）。想定外の例外はすべて「ZIP ファイルの作成に失敗しました。」になる（CardsetController.php 515〜524行目）。
 - 対象件数（開発環境 DB 12/14 読むだけ。アプリの絞り込み＝カードセット未設定・画像あり・プロモーションあり）: 33,779件（うち M1401 Test Promo 16,000件、10月より前に作られたもの10件）。画像 33,799件のうちリンク切れ 33,673件。緑川さんの「約3.4万件・16,000件・33,677件」と合う。
 - 確かめていないこと: 11/30 のログ（3セッションの並行・デッドロック・ZipArchive::close のエラー）と「1回だけの実行で失敗した記録は無い」。AWS のログインが切れていて、開発環境のプロファイラーにも 11 月以降のカードセットの要求の記録が残っていない。項目表 IT-M14-06-030 の 11/28 の不合格（エラーの文言なし）も、並行だったかは分からない。
+
+## ECCUBE_HARERUYA-4941（担当 塙 千代子・処理中・結合テスト課題・起票 栗野さん（E2E）12/02。12/09 緑川さんが TOP 画面の扱い2点を塙さんへ質問）
+
+（未投稿。依頼者が判断する。12/14 依頼者「確認して」「事実確認して、下書きを端的に書いて」）
+1. TOP 画面でも積んでいただけますでしょうか。設計書 0310 は TOP 画面を「商品の並びを差し込む画面（商品一覧・TOP画面・商品詳細）」に挙げており、現行も TOP の商品リストごとに積んでいます。
+2. 新着・値下げ・おすすめは、TOP の「最新入荷アイテム」「値下げしました！」「補充しました！」です。SALE開催中・ランキングは現行に無いため対象外です。
+並び替え・絞り込み・ページ送りのたびに積む点は、現行どおりで問題ありません。
+
+調べたこと（投稿しない）:
+- 設計書 0310 F10-03（HTML 348・361行目。現行から起こした設計書。GA の記述は 0310 だけ）: 画面ごとの値「商品の並びを差し込む画面（商品一覧・TOP画面・商品詳細）｜gtm_search_ids」。商品一覧の節「商品の並びを画面の表示後に取得して差し込む箇所では、差し込む商品の並び1つにつき1件積む」、TOP画面「画面に配置した商品リスト（新着・値下げ・おすすめ）ごとの商品の並び」、お気に入り一覧・入荷通知一覧「商品の並びを後から差し込まないため、積まない」。
+- 現行 TOP（pf-eccube3 origin/master 81b18bf28f）: EcTopProductController 17〜43行目の新着（タグ1）・おすすめ（タグ2）・値下げ（タグ4）。日本語の見出しは message.ja.yml 321〜323行目「最新入荷アイテム」「値下げしました！」「補充しました！」。ブロック名は EC新着商品・EC値下げ商品・ECおすすめ商品で、Version20190131015000 が TOP（page_id 1）に配置。本番の今の配置は見ていない（本番ダンプは読んでいない）。
+- 現行 TOP の積み方: ec_top_product.twig 14行目の空の一覧を、表示後に product_js.twig 43〜53行目が読み込んで差し込む → ProductController 472・485行目 → Block/product_list.twig 5行目が retargeting_product_list_js.twig を読み込み積む。商品リストごとに1件。gtm_search_ids を積むのは product_list.twig（日本語・英語）だけで、TOP のレコメンド枠（recommend_detail.twig）は積まない。
+- 現行の商品一覧: 検索はフォーム送信（GET。読み込み直し）。並び替えは href の無い span（product_list_unisearch.twig 270〜282行目）で、product_unisearch_js.twig 95〜112行目 → changeUnisearchQuery（734行目）→ createProductList（717行目）→ ProductController 531・552行目 → product_list.twig と、読み込み直さずに差し込み直し、そのたびに積む。絞り込み（52〜92行目）・ページ送り（115〜120行目）も同じ。検索のあと並び替えると2件。
+- リニューアル後 TOP（ec-cube-enterprise origin/develop 5331b9cef9）: NewItemsBlockListener などがトップページの要求のときに一覧を作って Twig に渡す（サーバー側で描画。緑川さんの説明どおり）。最新入荷（NewItemsBlockPayloadBuilder 63行目 タグ1）・値下げ（PriceDownBlockPayloadBuilder 53行目 タグ4）・補充しました（RestockedBlockPayloadBuilder 53行目 タグ2）は現行と同じタグ。SALE開催中（SaleBlockPayloadBuilder・タグ8）とランキング（messages.ja.yaml 1178・1188行目）は現行の TOP に無い。retargeting_product_list_js.twig を読み込むテンプレートはまだ無く、4941 のブランチも origin に無い。
+- 項目表 IT-F10-03-022・023・035・036（cases/ 025・026・038・039）は、価格(低い順)を選んだあとに「gtm_search_ids を持つ要素が1件」を期待する。現行どおりなら2件。項目表 037・038（cases/ 040・041）は TOP（新着1つで1件／3つで3件）。
