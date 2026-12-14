@@ -165,3 +165,17 @@ ECCUBE_HARERUYA-3840 も同じ原因のため、3840 とあわせて TAM へ修�
 - 緑川さんが引いた 11/30 のログ（3セッションの並行）は見ていない（AWS のログインが切れていた）。こちらの列の記録に 11/30 の M14-06・M14-07 の流しは無い（M14-07 の履歴は 003・004 の 11/03・11/11 だけ）。M14-07 のテストは栗野さんの実装（7e5b90e77 ほか）。
 - 項目表（Drive 12/14 9:15 の版）: IT-M14-07-022（行11519）は 栗野・11/30・不合格（「ZIP ファイルの作成に失敗しました。」）。IT-M14-06-030（行11479）は 栗野・11/28・不合格（エラーの文言なし。11/28 も並行だったかは分からない）。同じ「カードセット未選択のダウンロード」の齋藤の行 IT-M14-07-005・006・027（行11502・11503・11524）は、12/11 に依頼者決定で実施不可（項目表はまだ保留のまま。書き戻し待ち）。
 - 開発環境 DB（12/14 10:05 読むだけ）: カードセット未設定のカード詳細は 41,348件（10月より前に作られたのは27件）。プロモーション別は M1401 Test Promo 22,857・Non Promotion 18,199 ほか。画像 33,800件のうちリンク切れ 33,674件。11/28〜29 の2日で約16,600件増えた。1件ずつ流しても、この全件の画像の取り寄せとリンク切れの印の書き換えになる。
+
+## ECCUBE_HARERUYA-4941（担当 塙 千代子・処理中・結合テスト課題・起票 栗野さん（E2E）12/02。12/09 緑川さんが TOP 画面の扱い2点を塙さんへ質問）
+
+（未投稿。依頼者の了承待ち。12/14 依頼者「確認して」で調べた）
+1. TOP 画面でも積んでいただけますでしょうか。設計書 0310（F10-03）は現行から起こしたもので、画面ごとの値で gtm_search_ids を積む画面に TOP 画面を挙げています。現行も TOP の商品リストごとに積んでいます。
+2. 「新着・値下げ・おすすめ」は、現行の TOP の「最新入荷アイテム」「値下げしました！」「補充しました！」です。リニューアル後も同じ3つの商品リストで積んでいただけますでしょうか。SALE開催中・ランキングは現行の TOP に無い商品リストのため、積みません。
+並び替え・絞り込み・ページ送りのたびに積む点は、現行どおりで問題ありません。IT-F10-03-022・023・035・036 の期待結果はこちらで直します。
+
+調べたこと（投稿しない）:
+- 0310 F10-03（functions/pf-eccube3/f10-03_front_analytics_retargeting.md。HTML 348・361行目）: 画面ごとの値「商品の並びを差し込む画面（商品一覧・TOP画面・商品詳細）｜gtm_search_ids」。商品一覧の節「商品の並びを画面の表示後に取得して差し込む箇所では、差し込む商品の並び1つにつき1件積む」、TOP画面「画面に配置した商品リスト（新着・値下げ・おすすめ）ごとの商品の並び」、お気に入り一覧・入荷通知一覧「商品の並びを後から差し込まないため、積まない」。「表示後に取得して差し込む」は現行の作り（遅延読込）を書いたもので、緑川さんの読み方にも文面上の根拠がある。F10 は依頼者決定（10/06）で期待値の正＝現行どおり。GA の記述は 0310 にしか無い（excel_to_html/output を gtm_search_ids・dataLayer・タグマネージャで検索）。
+- 現行（pf-eccube3 origin/master 81b18bf28f）TOP: EcTopProductController の newProduct（Tag 1）・recommendProduct（Tag 2）・priceDownProduct（Tag 4）（17〜43行目）。日本語の見出しは message.ja.yml 321〜323行目 new「最新入荷アイテム」・price_down「値下げしました！」・recommend「補充しました！」（設計書の「おすすめ」は recommend の内部名）。英語サイトは new→Trending Now（Tag オプション）、recommend→Price Down!、price_down→New Arrival。ec_top_product.twig 14行目は空の一覧に data-product を持たせ、product_js.twig 43〜53行目が product_search_lazy_load へ送って差し込む → ProductController::getProductClassesForLazyLoad（472行目）が Block/product_list.twig を描画 → 5行目で retargeting_product_list_js.twig を読み込み、gtm_search_ids を積む。TOP のレコメンド枠（RecommendController・recommend_detail.twig）は積まない。retargeting_product_list_js を読み込むのは product_list.twig（日本語・英語）だけ。
+- 現行の商品一覧: 検索はフォームの送信（画面の読み込み直し）。並び替え（product_unisearch_js.twig 95〜112行目）・絞り込み（52〜92行目）・ページ送り（115〜120行目）は changeUnisearchQuery（734行目）で読み込み直さずに一覧を取り直し、createProductList（717行目）→ ProductController::getProductClassesForLazyLoadByUnisearch（531行目）→ Block/product_list.twig で、そのたびに積む。よって「検索→価格(低い順)を選ぶ」では2件になる（緑川さんの説明と一致）。
+- リニューアル後（ec-cube-enterprise origin/develop 5331b9cef9）TOP: 最新入荷 NewItemsBlockPayloadBuilder（63行目 Tag::NEW_ITEMS_ID）・値下げ PriceDownBlockPayloadBuilder（53行目 Tag::PRICE_DOWN_ID）・補充 RestockedBlockPayloadBuilder（53行目 Tag::RECOMMEND_ID）は現行と同じタグ。SALE開催中（SaleBlockPayloadBuilder・Tag::SALE_ID、messages.ja.yaml 1178行目）とランキング（1188行目）は現行の TOP に無い。
+- 項目表とケースの対応（all_test_cases_id_map.tsv）: 項目表 IT-F10-03-022・023・035・036 ＝ cases/ IT-F10-03-025・026・038・039。4件とも手順3「並び順で価格(低い順)を選択する」のあとに「gtm_search_ids を持つ要素が1件」を期待しており、現行どおりなら2件になる＝正本（ケース）の誤り。項目表 037・038 ＝ cases/ 040・041（TOP の新着1つ／新着・値下げ・おすすめの3つで3件）。修正後の TOP は3つの商品リストが積み、SALE開催中・ランキングは積まないので、038 の「3件」は開発環境の今の配置（5つ）のままでも合う。
