@@ -148,5 +148,7 @@ python3 analyze.py <作業場所>/it_sheet_bugrate.xlsx [--fetch]
 
 ## 合流するとき
 
+- **12/15 に合流した**（機能間のCRUDの強化テストと一緒に。手順と確かめは ../crud/README.md の「合流と項目表への記入」）。一覧は作り直さず末尾に足し、並べ方は build_all_test_cases.py の KYOUKA_SHEET（この置き場の sheet_append_id_map.tsv の順）。
+
 - `merge_kb.py` が出典の先頭に `【強化テスト】1週目バグ率 ECCUBE_HARERUYA-<課題>（<種類>）｜` を付けて `cases/` へ足し、`kb_map.tsv`・`kb_seeds.tsv` を書く。そのあと exclude_open → exclude_scope → exclude_dup → exclude_ut → build_all の順（`gate_dry_kb.sh` と同じ）。
 - 一覧と項目表の末尾に【強化テスト】として置くには `../merge.py` を使うが、これは 4721 決め打ち（DATE・ORIGIN、出典の「No.」から課題を取る）なので、出典の先頭から由来を作る形に直してから使う（4721 の22件は同じ結果のままにする）。
