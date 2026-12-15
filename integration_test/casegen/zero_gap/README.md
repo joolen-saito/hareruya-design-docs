@@ -65,16 +65,14 @@ B05-02 は、著者が手元で確かめていない画面の文言（ポイン�
 - 直したもの: IT-B05-02-058・059（項目表 IT-B05-02-012・013）の販売数の欄の名前。「当日」「昨日販売数」を、0204 商品規格登録編集 E192〜E199 の「本日販売数」「前日販売数」「3日間販売数」…に合わせた（手順4・期待結果・シードの論理名）。項目表の2行（12541・12542）も、依頼者の了承（12/14「よい」）で 20:07 に直した。共有文字列の4つだけを書き換えた（patch_label.py。写した版から変わっていなければ中身だけを書き換える方法）。
 - 参考（期待値には影響しない）: 現行の処理対象の注文は「6分前〜1分前」（OrderRepository.php:1443）で、Excel は「5分前〜1分前」。ケースは Excel の範囲に入る待ち方。
 
-## 本物の cases/ への合流（まだしていない）
+## 本物の cases/ への合流（12/14 依頼者「cases/ と一覧へ合流して」で済み）
 
-いまは zero_gap/cases/ に置いたままで、cases/・一覧・precond/ には入れていない。同じ日に別のセッションが kyouka/ の合流と一覧の作り直しをしていて、まだコミットされていないため。合流するときは次の順で流す（`gate_dry_zg.sh` が写しで流している順と同じ）。
+12/14 22時ごろに合流した。cases/ の A01-02・A06-16・B05-02 のケース20件・シード、precond/added_cases.tsv、zg_map.tsv・zg_seeds.tsv、一覧と対応表。
 
-1. `python3 zero_gap/merge_zg.py`（cases/・precond/added_cases.tsv・open_preconditions.tsv・zg_map.tsv・zg_seeds.tsv）
-2. exclude_open.py → exclude_scope.py → exclude_dup.py → exclude_ut.py
-3. build_all_test_cases.py
-4. precond/gate_precond.py --all
-
-fp_gap・revive・kyouka の分は cases/ に入っているので、merge_zg.py だけを足せばよい。
+- 一覧での置き場所: 項目表と同じ並び（強化テスト 4721 の M11-03 22件の後ろ、項目表の 12525〜12544 行と同じ行）。build_all_test_cases.py に、kyouka/ の後ろへ zero_gap/sheet_append_id_map.tsv の順で置く処理と、一覧のテストIDが項目表に書いたテストIDと同じかの確かめを足した。
+- 一覧の作り方: 写しで合流から一覧・前提条件の検査（合計 OK）まで流し、いまの一覧の後ろに写しの末尾の20行だけを足した。写しで一覧を作り直すと、E2E の判定の表が無いので実施日などが変わる（1,439行）。本物の一覧を作り直さなかったのはそのため。足した20行は、項目表に書いた中身（販売数の2行の直しを含む）と同じ。
+- 流した順（写しの上）: merge_zg.py → exclude_open → exclude_scope → exclude_dup → exclude_ut → build_all_test_cases.py → precond/gate_precond.py --all。外れたケースは無し。cases/・precond/ の変わり方は行を足すだけ。
+- バグ率の強化テスト107件（kyouka/bugrate_1st/）は、合流するときにこの後ろ（12545〜）に置く（そのセッションに伝えた）。
 
 ## ファイル
 

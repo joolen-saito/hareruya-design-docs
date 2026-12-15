@@ -41,6 +41,8 @@ E2E が書いた値は、playwright_cases.tsv に合わせて書き直し、載�
 強化テスト（kyouka/<機能ID>_cases.tsv に載せたケース。kyouka/merge.py で cases/ へ合流する）は、機能の並びから抜いて一覧の末尾に
 kyouka/ の表の順で置く（依頼者決定 2026-12-14「ファイルの末尾に強化テストであることがわかるように追加して」）。一覧のテストIDは
 ほかのケースと同じく機能ごとの連番（cases/ の並びで数える）なので、末尾の強化テストはその機能の最後の番号の続きになる。
+消化0件の機能へ足したケース（zero_gap/。依頼者 2026-12-14）も、項目表「テストケース」の 12525〜12544 行に書いた順
+（zero_gap/sheet_append_id_map.tsv の順）で強化テストの後ろに置く。項目表に書いたテストIDと一覧のテストIDが同じであることを確かめる。
 """
 import csv, glob, io, pathlib, re
 
@@ -52,6 +54,7 @@ ORDER = ("テストID", "観点ID", "出典", "実行区分", "使用シード",
 RENAME = {"出典": "基本設計書", "実行区分": "検証方法", "使用シード": "テストデータ"}  # 一覧での見出し（cases/ の見出しは変えない）
 ID_MAP = "all_test_cases_id_map.tsv"   # 一覧のテストID と cases/ のテストID の対応表
 KYOUKA = CG / "kyouka"                 # 強化テストの表（一覧の末尾に置くケース。依頼者決定 2026-12-14）
+ZERO_GAP = CG / "zero_gap" / "sheet_append_id_map.tsv"   # 消化0件の機能へ足したケース（項目表のテストID・cases/ のテストID。強化テストの後ろに置く）
 ID_RE = re.compile(r"IT-([A-Z]\d\d-\d\d)-\d{3}")
 RECORD = ("実施者", "実施日", "実施結果", "備考")   # 一覧の末尾の手で書き込む列（依頼者決定 2026-10-26）
 ORPHANS = "all_test_cases_record_orphans.tsv"      # 引き継ぎ先のケースが無くなった書き込み
@@ -233,8 +236,15 @@ def main():
     assert len(kyouka) == len(set(kyouka)), "kyouka/ の表にテストIDの重複がある"
     missing = sorted(set(kyouka) - set(ids))
     assert not missing, f"kyouka/ の強化テストが cases/ に無い（kyouka/merge.py を流していない）: {missing[:5]}"
+    zg = {r["cases/のテストID"]: r["項目表のテストID"] for r in csv.DictReader(open(ZERO_GAP, encoding="utf-8"), delimiter="\t")} if ZERO_GAP.exists() else {}
+    missing = sorted(set(zg) - set(ids))
+    assert not missing, f"zero_gap/ のケースが cases/ に無い（zero_gap/merge_zg.py を流していない）: {missing[:5]}"
+    assert not set(zg) & set(kyouka), "zero_gap/ と kyouka/ に同じテストIDがある"
+    off = [(t, s, renum[t]) for t, s in zg.items() if renum[t] != s]
+    assert not off, f"zero_gap/ のケースの一覧のテストIDが項目表に書いたテストIDと違う: {off[:5]}"
+    tail = kyouka + list(zg)
     at = {t: i for i, t in enumerate(ids)}
-    order = [i for i, t in enumerate(ids) if t not in set(kyouka)] + [at[t] for t in kyouka]
+    order = [i for i, t in enumerate(ids) if t not in set(tail)] + [at[t] for t in tail]
     ids, rows = [ids[i] for i in order], [rows[i] for i in order]
     keep = [hdr.index(h) for h in ORDER]
     brk = [BREAK.get(h, lambda v: v) for h in ORDER]
