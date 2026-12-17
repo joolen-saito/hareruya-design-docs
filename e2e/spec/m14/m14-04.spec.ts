@@ -99,23 +99,27 @@ caseTest("IT-M14-04-003", async ({ page, notes, step, expected }) => {
 caseTest("IT-M14-04-004", async ({ page, step, expected }) => {
   await loginAdmin(page, M1404_ADMIN);
   const e = new CardEditPage(page);
-  const r = { 行: -1, 詳細: -1, フォーマット: "", 使用可: false, カードセット: "" };
+  const r = { 行: -1, 詳細: -1, フォーマット: "未取得", 使用可: false, カードセット: "未取得" };
   await step(1, async () => { await e.openNew(); });
-  await step(2, async () => {
+  await step(2, async () => { await e.リーガリティを追加する(); });
+  await step(3, async () => { await e.詳細情報を追加する(); });
+  await step(4, async () => {
+    const 行 = e.リーガリティ行.last();
+    const 詳細 = e.詳細一覧.last();
     r.行 = await e.リーガリティ行.count();
     r.詳細 = await e.詳細一覧.count();
-    if (r.行 > 0) {
-      r.フォーマット = await e.リーガリティ行.first().locator('select[name$="[format]"]').evaluate((s) => (s as HTMLSelectElement).value);
-      r.使用可 = (await e.リーガリティ行の値(e.リーガリティ行.first())).リーガリティ === "使用可";
-    }
-    if (r.詳細 > 0) r.カードセット = await e.詳細一覧.first().locator('select[name$="[cardset]"]').evaluate((s) => (s as HTMLSelectElement).value);
+    r.フォーマット = await 行.locator('select[name$="[format]"]').evaluate((s) => (s as HTMLSelectElement).value);
+    r.使用可 = (await e.リーガリティ行の値(行)).リーガリティ === "使用可";
+    r.カードセット = await 詳細.locator('select[name$="[cardset]"]').evaluate((s) => (s as HTMLSelectElement).value);
+    // 画面下の固定のバーが追加された詳細情報のカードセットに重ならないよう、画面の中央に出してから撮る
+    await 詳細.locator('select[name$="[cardset]"]').evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => undefined);
   });
   await expected(async () => {
-    expect.soft(r.行, "初期表示のリーガリティ行の数（フォーマット選択とリーガリティの入力行）").toBeGreaterThan(0);
-    expect.soft(r.フォーマット, "フォーマット選択が未選択").toBe("");
-    expect.soft(r.使用可, "リーガリティが「使用可」の選択状態").toBe(true);
-    expect.soft(r.詳細, "初期表示の詳細情報の数（カードセットの入力欄を持つ）").toBeGreaterThan(0);
-    expect.soft(r.カードセット, "カードセットが未選択").toBe("");
+    expect.soft(r.行, "追加されたリーガリティの行の数（新規登録は行が無い状態から1件追加）").toBe(1);
+    expect.soft(r.フォーマット, "追加された行のフォーマット選択が未選択").toBe("");
+    expect.soft(r.使用可, "追加された行のリーガリティが「使用可」の選択状態").toBe(true);
+    expect.soft(r.詳細, "追加された詳細情報の数（新規登録は詳細情報が無い状態から1件追加）").toBe(1);
+    expect.soft(r.カードセット, "追加された詳細情報のカードセットが未選択").toBe("");
   });
 });
 
