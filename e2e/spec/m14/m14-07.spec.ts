@@ -1,7 +1,8 @@
 /**
  * M14-07 カードセット管理(画像ダウンロード)。正本: cases/M14-07_test_cases.tsv（003・004 は spec/m14/m14-06.spec.ts）
  * 画像の実体は、既存のカードが使っている画像URLへの読み替え（seeds/m14-07.ts）。ZIP は OS の unzip で展開して中のファイルを調べる。
- * 実装しないケース: 005・006・027・032・034（カードセット未選択のダウンロードは、共有の全データの「カードセット未設定のカード」が対象になり、件数を制御できない）
+ * 005・006・027・032・034（カードセット未選択のダウンロード）は 2026-11-28 に足した。共有の全データの「カードセット未設定のカード」が対象になるので、
+ *   このケースのカード詳細のファイルの場所と有無だけを確かめる（ほかのカードのファイルが入ることは期待結果に反しない）。
  */
 import { Download, test } from "@playwright/test";
 import { createHash } from "node:crypto";
@@ -148,9 +149,18 @@ caseTest("IT-M14-07-012", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await L.open(); });
   await step(2, async () => { note(`カードセットは控えたIDで探した。${注記_固定の番号}${注記_画像}取得できない日本語画像は実体の無い画像URL。`); await セットを選ぶ(L, [s]); });
   await step(3, async () => { d = await L.画像ダウンロードを押す("セット別"); });
-  await step(4, async () => { z = await ZIPを受け取る(d); });
+  let 英語の画像 = "";
+  await step(4, async () => {
+    z = await ZIPを受け取る(d);
+    note("中身が英語画像かは、同じカードセットの言語別ダウンロードで得た英語の画像の内容（ハッシュ）と照らして確かめた（取得した画像は既存のカードの画像で、内容を正本の画像と比べられないため）");
+    await L.open();
+    await セットを選ぶ(L, [s]);
+    const zl = await ZIPを受け取る(await L.画像ダウンロードを押す("言語別"));
+    英語の画像 = 内容(zl, `download/EN/${詳細ID}.jpg`);
+  });
   await expected(async () => {
     expect.soft(z.ファイル, "ZIPのファイル（取得できない日本語画像の次にある英語画像が、カード詳細ID.jpg として入る）").toEqual([`download/${略称("LANG-FALLBACK-012")}/${詳細ID}.jpg`]);
+    if (z.ファイル.length === 1) expect.soft(内容(z, z.ファイル[0]) === 英語の画像, "カード詳細ID.jpg の内容が、言語別ZIPの英語画像（ハッシュ）と一致する（英語画像の内容になっている）").toBe(true);
   });
 });
 
@@ -189,8 +199,8 @@ caseTest("IT-M14-07-016", async ({ page, notes, step, expected }) => {
   await step(4, async () => { z = await ZIPを受け取る(d); });
   await expected(async () => {
     // 登録された拡張子が .jpg だと「拡張子によらず .jpg になる」を確かめたことにならないので、前提として確かめる
-    expect.soft(["jpg", "jpeg", ""].includes(登録.ホイル), `前提: ホイル相当の画像の登録された保存先の拡張子が .jpg 以外（.${登録.ホイル}）`).toBe(false);
-    expect.soft(["jpg", "jpeg", ""].includes(登録.非ホイル), `前提: ホイル相当ではない画像の登録された保存先の拡張子が .jpg 以外（.${登録.非ホイル}）`).toBe(false);
+    expect.soft(!["jpg", "jpeg", ""].includes(登録.ホイル), `前提: ホイル相当の画像の登録された保存先の拡張子が .jpg 以外（.${登録.ホイル}）`).toBe(true);
+    expect.soft(!["jpg", "jpeg", ""].includes(登録.非ホイル), `前提: ホイル相当ではない画像の登録された保存先の拡張子が .jpg 以外（.${登録.非ホイル}）`).toBe(true);
     expect.soft(z.ファイル.map((f) => f.split("/").pop()).filter((n) => n === `F${ホイル}.jpg`).length, "ホイル相当のカード詳細の F+カード詳細ID.jpg の数").toBeGreaterThan(0);
     expect.soft(z.ファイル.map((f) => f.split("/").pop()).filter((n) => n === `${非ホイル}.jpg`).length, "ホイル相当ではないカード詳細の カード詳細ID.jpg の数").toBeGreaterThan(0);
     expect.soft(z.ファイル.filter((f) => !f.endsWith(".jpg")), "拡張子が .jpg ではないファイル").toEqual([]);
@@ -531,6 +541,105 @@ caseTest("IT-M14-07-039", async ({ page, notes, step, expected }) => {
     expect.soft(z.ファイル, "展開結果のファイル（1件だけ）").toEqual([`download/${略称("M1407-CB039-A")}/${詳細ID}.jpg`]);
     expect.soft(z.ファイル.filter((f) => f.includes(`${画像なし}.jpg`)), "画像0件のカード詳細のファイル").toEqual([]);
     expect.soft(値, "カード詳細の日本語画像のデッドリンク（偽）").toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// カードセット未選択のダウンロード（005・006・027・032・034。2026-11-28 に足した）
+// 未選択のダウンロードは、共有のDBのカードセット未設定のカードすべてを扱う（ZIP にほかのカードのファイルも入る）。
+// 確かめるのは、このケースのカード詳細のファイル（ファイル名がカード詳細ID か「F」＋カード詳細ID の .jpg）の場所と有無だけ。
+// ---------------------------------------------------------------------------
+const 注記_未選択 = "カードセット未選択のダウンロードは、共有のDBのカードセット未設定のカードすべてが対象になる（ほかのカードのファイルも同じZIPに入る）。このケースのカード詳細のファイルの場所と有無だけを確かめた。ダウンロードの待ちは最長15分にした。";
+
+/** ZIP の中で、ファイル名がこのカード詳細の画像（「<ID>.jpg」か「F<ID>.jpg」）であるもの */
+const のファイル = (z: 展開結果, 詳細ID: string): string[] => z.ファイル.filter((f) => {
+  const name = f.split("/").pop() ?? "";
+  return name === `${詳細ID}.jpg` || name === `F${詳細ID}.jpg`;
+});
+
+type 未選択の結果 = { 文: string; 外した後: number; d: ダウンロードの結果 | null; z: 展開結果 };
+
+/** 手順1〜5（一覧を開く・選択を外す・押す・OK・展開）。6番目以降は呼ぶ側 */
+async function 未選択で落とす(
+  L: CardsetListPage, step: (n: number, fn: () => Promise<void>) => Promise<void>, 種類: "セット別" | "言語別", r: 未選択の結果,
+): Promise<void> {
+  let ok: (() => Promise<ダウンロードの結果>) | null = null;
+  await step(1, async () => { note(`${注記_固定の番号}${注記_画像}${注記_未選択}`); await L.open(); await 一覧を整える(L, 100); });
+  await step(2, async () => { r.外した後 = await L.選択をすべて外す(); expect(r.外した後, "チェックの付いたカードセットの選択欄").toBe(0); });
+  await step(3, async () => { const x = await L.押して確認を待つ(種類); r.文 = x.文; ok = x.OKを押す; });
+  await step(4, async () => { if (!ok) throw new Error("確認ダイアログが出なかった"); r.d = await ok(); });
+  await step(5, async () => { if (!r.d) throw new Error("ダウンロードの結果が無い"); r.z = await ZIPを受け取る(r.d); });
+}
+const 未選択の初期 = (): 未選択の結果 => ({ 文: "", 外した後: -1, d: null, z: { ファイル: [], dir: "" } });
+
+caseTest("IT-M14-07-005", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1407_ADMIN);
+  const L = new CardsetListPage(page);
+  const A = 詳細("714101005"), B = 詳細("714102005");
+  const r = 未選択の初期();
+  await 未選択で落とす(L, step, "セット別", r);
+  await expected(async () => {
+    expect.soft(のファイル(r.z, A), "Non Promotion の日本語画像のカード詳細のファイル（download/Non Promotion に F＋ID.jpg）").toEqual([`download/Non Promotion/F${A}.jpg`]);
+    expect.soft(のファイル(r.z, B), "Judge Rewards の英語画像のカード詳細のファイル（download/Judge Rewards に F＋ID.jpg）").toEqual([`download/Judge Rewards/F${B}.jpg`]);
+  });
+});
+
+caseTest("IT-M14-07-006", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1407_ADMIN);
+  const L = new CardsetListPage(page);
+  const A = 詳細("714101006"), B = 詳細("714102006");
+  const r = 未選択の初期();
+  await 未選択で落とす(L, step, "言語別", r);
+  await expected(async () => {
+    expect.soft(のファイル(r.z, A), "日本語画像のカード詳細のファイル（download/JP に F＋ID.jpg）").toEqual([`download/JP/F${A}.jpg`]);
+    expect.soft(のファイル(r.z, B), "英語画像のカード詳細のファイル（download/EN に F＋ID.jpg）").toEqual([`download/EN/F${B}.jpg`]);
+  });
+});
+
+caseTest("IT-M14-07-027", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1407_ADMIN);
+  const L = new CardsetListPage(page);
+  notes.get("〔カードセットID-M1407-027〕");
+  const 登録済み = 詳細("727101027"), 未設定 = 詳細("727102027");
+  const r = 未選択の初期();
+  await 未選択で落とす(L, step, "セット別", r);
+  await expected(async () => {
+    expect.soft(のファイル(r.z, 未設定), "カードセット未設定のカード詳細のファイル（download/Non Promotion に ID.jpg）").toEqual([`download/Non Promotion/${未設定}.jpg`]);
+    expect.soft(のファイル(r.z, 登録済み), "カードセット登録済みのカード詳細のファイル（ZIPのどこにも含まれない）").toEqual([]);
+  });
+});
+
+caseTest("IT-M14-07-032", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1407_ADMIN);
+  const L = new CardsetListPage(page);
+  const 実体あり = 詳細("74110032"), 実体なし = 詳細("74120032"), プロモなし = 詳細("74130032");
+  const r = 未選択の初期();
+  const 値 = { 実体あり: null as boolean | null, 実体なし: null as boolean | null, プロモなし: null as boolean | null };
+  await 未選択で落とす(L, step, "言語別", r);
+  await step(6, async () => { 値.実体あり = 画像のデッドリンク(実体あり, 日本語); 値.実体なし = 画像のデッドリンク(実体なし, 日本語); 値.プロモなし = 画像のデッドリンク(プロモなし, 日本語); });
+  await expected(async () => {
+    expect.soft(のファイル(r.z, 実体あり), "日本語画像の実体があるカード詳細のファイル（download/JP に ID.jpg）").toEqual([`download/JP/${実体あり}.jpg`]);
+    expect.soft(のファイル(r.z, 実体なし), "日本語画像の実体がないカード詳細のファイル（ZIPのどこにも含まれない）").toEqual([]);
+    expect.soft(のファイル(r.z, プロモなし), "プロモーション未設定のカード詳細のファイル（ZIPのどこにも含まれない）").toEqual([]);
+    expect.soft(値.実体あり, "日本語画像の実体があるカード詳細の日本語画像のデッドリンク（偽）").toBe(false);
+    expect.soft(値.実体なし, "日本語画像の実体がないカード詳細の日本語画像のデッドリンク（真）").toBe(true);
+    expect.soft(値.プロモなし, "プロモーション未設定のカード詳細の日本語画像のデッドリンク（真のまま）").toBe(true);
+  });
+});
+
+caseTest("IT-M14-07-034", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1407_ADMIN);
+  const L = new CardsetListPage(page);
+  const 画像なし = notes.get("〔カード詳細ID-M1407-034〕");
+  const 実体あり = 詳細("74110034");
+  const r = 未選択の初期();
+  let 値: boolean | null = null;
+  await 未選択で落とす(L, step, "セット別", r);
+  await step(6, async () => { 値 = 画像のデッドリンク(実体あり, 日本語); });
+  await expected(async () => {
+    expect.soft(のファイル(r.z, 実体あり), "日本語画像のあるカード詳細のファイル（download/Non Promotion に ID.jpg）").toEqual([`download/Non Promotion/${実体あり}.jpg`]);
+    expect.soft(のファイル(r.z, 画像なし), "画像0件のカード詳細のファイル（ZIPのどこにも含まれない）").toEqual([]);
+    expect.soft(値, "日本語画像のデッドリンク（偽のまま）").toBe(false);
   });
 });
 

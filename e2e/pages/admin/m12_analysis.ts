@@ -53,6 +53,21 @@ export class FormatSalesPage {
     return { 見出し, 行 };
   }
 
+  /**
+   * 日別の売上表の、確かめる列の見出しと、指定の日のセルを画面の真ん中に出して返す（横にも縦にも長い表なので、
+   * 動かさないと確かめる列・日が画像に写らない）。列が無ければ null
+   */
+  async 列と日のセルを出す(列名: string, 日: number): Promise<{ 見出し: Locator; セル: Locator } | null> {
+    const { 見出し } = await this.日別の売上表();
+    const i = 見出し.indexOf(列名);
+    if (i < 0) return null;
+    const table = this.集計結果.locator("table").first();
+    const セル = table.locator(`tbody tr:nth-child(${日}) td:nth-child(${i + 1})`);
+    const th = table.locator(`thead th:nth-child(${i + 1})`);
+    await セル.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center" }));
+    return { 見出し: th, セル };
+  }
+
   /** 折れ線グラフ */
   get グラフ(): Locator { return this.page.locator("#formatSalesChart"); }
 

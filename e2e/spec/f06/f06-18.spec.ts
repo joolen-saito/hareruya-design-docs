@@ -14,6 +14,7 @@ import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { ChangePage, 会員としてログインする, 完了画面のパス, 変更画面のパス, 自動ログイン用Cookieだけを入れる } from "../../pages/front/f06_18_change";
 import { PC_ADMIN, ブラックリストの値, 会員, 印つきメール, 既定でない配送先, 自動ログインのCookie } from "../../seeds/f06-18";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 送信の注記 = (sent: boolean) => { if (!sent) note("「変更する」を押したが、ブラウザ側の入力チェックが送信を止めた（画面は送り直されていない）"); };
@@ -393,7 +394,11 @@ caseTest("IT-F06-18-025", async ({ page, step, expected }) => {
     await c.入れる("address][addr01", v.住所); await c.入れる("address][addr02", v.住所);
     await c.入れる("company_name", v.会社); await c.MTG登録名を入れる(v.MTG, v.MTG);
   });
-  await step(3, async () => { 送信の注記((await c.変更するを押す()).sent); });
+  await step(3, async () => {
+    送信の注記((await c.変更するを押す()).sent);
+    const 文言 = await page.locator('.invalid-feedback, .is-invalid ~ *, [class*="error-message"], [class*="errorMessage"]').evaluateAll((els) => els.map((e) => (e.textContent ?? "").trim()).filter(Boolean)).catch(() => [] as string[]);
+    if (文言.length) note(`画面に出たエラー文言: ${[...new Set(文言)].join(" / ")}`);
+  });
   await step(4, async () => { r = 会員の値(m.会員ID); p = 選手の値(m.会員ID); });
   await expected(async () => {
     expect.soft(r?.姓, "お名前(姓)（「あ」16文字）").toBe(v.名);
@@ -525,13 +530,13 @@ caseTest("IT-F06-18-052", async ({ page, step, expected }) => {
   const c = await ログインする(page, "S-F06-18-JP");
   await step(1, async () => { await c.開いて待つ(); });
   await step(2, async () => { await c.リンクを押す(c.戻るボタン); });
-  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（ECTOP）").toBe("/ja"); });
+  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（ECTOP）").toBe("/ja"); expect.soft(await 本店ECTOPの画面か(c.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-18-053", async ({ page, step, expected }) => {
   const c = await ログインする(page, "S-F06-18-JP");
   await step(1, async () => { await c.開いて待つ(); });
   await step(2, async () => { await c.リンクを押す(c.パンくずホーム); });
-  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（本店ECTOP）").toBe("/ja"); });
+  await expected(async () => { expect.soft(c.path.replace(/\/$/, ""), "遷移した画面のアドレス（本店ECTOP）").toBe("/ja"); expect.soft(await 本店ECTOPの画面か(c.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-18-054", async ({ page, step, expected }) => {
   const c = await ログインする(page, "S-F06-18-JP");
@@ -602,9 +607,10 @@ async function 連携の手順1から6(ctx: CaseCtx, o: 連携): Promise<{ page:
       送信の注記((await c.変更するを押す()).sent);
       expect(c.path, "会員情報変更完了画面が表示された").toBe(完了画面のパス);
     });
+    ctx.撮る画面を替える(b.page); // 手順5以降は管理画面（ブラウザB）の操作と確かめ。赤枠・帯はブラウザBの画面に付ける
     await step(5, async () => { await loginAdmin(b.page, PC_ADMIN); });
     await step(6, async () => { await searchCustomer(b.page, o.検索語); });
-  } catch (e) { await b.close(); throw e; }
+  } catch (e) { await b.close(); ctx.撮る画面を替える(page); throw e; }
   return b;
 }
 const 住所の変更 = async (c: ChangePage) => {

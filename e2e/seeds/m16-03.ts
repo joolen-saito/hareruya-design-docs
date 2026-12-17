@@ -1,6 +1,6 @@
 /**
  * M16-03 祝日追加・削除 のシード（画面操作）。正本: cases/M16-03_seed_data.tsv
- * 作るシード: S-M16-03-ADM（管理者）と、祝日・イベントの各シード（IT-M16-03-046・047 の QN 系シードは作らない）。
+ * 作るシード: S-M16-03-ADM（管理者）と、祝日・イベントの各シード（IT-M16-03-046・047 の QN 系シードは 2026-11-28 に足した。ファイルの末尾）。
  * - 管理者: 権限は、データ管理を操作できる「システム管理者」にした。所属店舗は、画面の選択肢の店舗ID 1（無ければ先頭の店舗）。
  * - 祝日は共有のマスタで、手元の祝日（本来の祝日）が正本の日付（2025年など）にあるため、ケースごとに専用の遠い将来の日付
  *   （2030年以降。下の D）に読み替える。専用の日付に前の実行の残りがあれば画面で消してから始める。手元の祝日は消さない・書き換えない。
@@ -13,7 +13,10 @@ import { defineSeed } from "./current_seed";
 import { query } from "../lib/db";
 import { writeTestData } from "../db/write_adapter";
 import { ensureM05Admin } from "../pages/admin/m05_admin_member";
-import { イベントと日程を足す, 期間の祝日を消す, 祝日の管理者で, 祝日を足す, 斜線 } from "../pages/admin/m16_03_setup";
+import { イベントと日程を足す, 期間の祝日を消す, 祝日の管理者で, 祝日を足す, 斜線, 翌月の祝日でない火曜日, 名前の祝日の数, 印つきの祝日を足す, 本店の店舗, 公開のイベントと日程を足す } from "../pages/admin/m16_03_setup";
+import { SETUP_ADMIN } from "../config/env";
+import { withAdminSession } from "../lib/session";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 
 export const M1603_ADMIN: Account = { loginId: "m1603_admin", password: "Passw0rd!M1603" };
 
@@ -25,13 +28,13 @@ defineSeed("S-M16-03-ADM", async ({ browser }) => {
 export const D = {
   c001: ["2056-01-01", "2056-02-11", "2056-05-05"],
   c004: "2040-04-15", c005: "2041-04-15", c006: "2042-04-16", c010: "2043-02-11", c011: "2044-02-11",
-  c012: ["2045-04-15", "2045-04-16"],
+  c012: ["2045-04-18", "2045-04-19"],
   c022: ["2031-01-01", "2031-01-13"],
   c024: ["2032-02-11", "2032-02-24"],
   c025: "2036-05-05", c026: "2037-05-05",
   c027: ["2038-11-03", "2038-11-04"],
   c029: "2046-03-20", c030: "2047-03-20", c031: "2048-03-20", c032: "2049-03-20",
-  c033: ["2050-03-20", "2050-03-21"],
+  c033: ["2050-03-24", "2050-03-25"],
   c035: "2051-04-18", c036: "2052-03-20", c037: "2053-03-20",
   c042: ["2054-03-24", "2054-03-25"], c043: ["2055-03-26", "2055-03-27"],
   c048: "2033-02-23",
@@ -82,7 +85,7 @@ for (const [n, d] of [["029", D.c029], ["030", D.c030], ["031", D.c031], ["032",
 export const イベント名 = { c012: "祝日反映確認イベントM1603-012", c027: "祝日反映確認イベントM1603-027", c033: "祝日反映確認イベントM1603-033" } as const;
 
 defineSeed("S-M16-03-EVENT-ADD-012", { needs: ["S-M16-03-ADM"] }, async ({ browser, notes, seed }) => {
-  reportSeedIssue(seed.シードID, 読み替え("2025-04-15・2025-04-16", `${D.c012[0]}・${D.c012[1]}`));
+  reportSeedIssue(seed.シードID, 読み替え("2025-04-15・2025-04-16", `${D.c012[0]}・${D.c012[1]}` + "（火・水。土日はアプリが祝日扱いにするので、土日の日付にすると祝日フラグの前提が成り立たないため平日にした）"));
   await 祝日の管理者で(browser, (page) => 期間の祝日を消す(page, 斜線(D.c012[0]), 斜線(D.c012[1])));
   const [a, b, c] = await イベントと日程を足す(browser, M1603_ADMIN, イベント名.c012, [`${D.c012[0]} 13:00`, `${D.c012[0]} 14:00`, `${D.c012[1]} 13:00`]);
   notes.set("〔イベント詳細ID-M1603-012A〕", a);
@@ -101,7 +104,7 @@ defineSeed("S-M16-03-BULK-EVENT-027", { needs: ["S-M16-03-ADM"] }, async ({ brow
 });
 
 defineSeed("S-M16-03-DELETE-033", { needs: ["S-M16-03-ADM"] }, async ({ browser, notes, seed }) => {
-  reportSeedIssue(seed.シードID, 読み替え("2025-03-20・2025-03-21", `${D.c033[0]}・${D.c033[1]}`));
+  reportSeedIssue(seed.シードID, 読み替え("2025-03-20・2025-03-21", `${D.c033[0]}・${D.c033[1]}` + "（木・金。土日はアプリが祝日扱いにするので、土日の日付にすると祝日を消してもフラグが残るため平日にした）"));
   const id = await 祝日の管理者で(browser, async (page) => {
     await 期間の祝日を消す(page, 斜線(D.c033[0]), 斜線(D.c033[1]));
     return 祝日を足す(page, "削除対象祝日-033", D.c033[0]);
@@ -130,3 +133,58 @@ defineSeed("S-M16-03-DELETE-033", { needs: ["S-M16-03-ADM"] }, async ({ browser,
     throw new Error(`シードの状態が正本と違う（祝日フラグ A=${flag(a)} B=${flag(b)} C=${flag(c)}。3件ともオンのはず）`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// 祝日の公開側への連携（046・047。2026-11-28 に足した）
+// - 店舗は作らない（依頼者 2026-11-15）。「東京試験店-M1603QN00N」は、元からある本店（店舗ID 1）に読み替える（店舗の設定は変えない）。
+// - 管理者 m1603qn00N はシステム管理者（データ管理・イベント管理を使える）で、所属・デフォルト検索表示・編集可能店舗は本店だけ。
+// - 祝日は共有のマスタ。実施日の翌月の、祝日の載っていない火曜日を選び、名前に実行の印を付けた祝日だけを足す・消す（手元の祝日には触れない）。
+//   ケースの終わりに、印つきの祝日とイベントを消す（spec）。
+// - イベント名は実行の印つき。日程は2件とも公開。
+// ---------------------------------------------------------------------------
+export const QN = (n: "001" | "002") => ({
+  account: { loginId: `m1603qn${n}`, password: `Passw0rd-QN${n}` } as Account,
+  名前: `M16-03 連携試験${n}`, 祝日名: rc(`M1603QN${n}祝日`), イベント名: rc(`M1603QN${n}イベント`),
+  店舗: `〔店舗ID-M16-03-${n}〕`, 管理者: `〔管理者ID-M16-03-${n}〕`, 開催日: `〔開催日-M16-03-${n}〕`, 対照日: `〔対照日-M16-03-${n}〕`,
+});
+const QNの店名 = new Map<string, string>();
+export const QNの店舗名 = (n: "001" | "002"): string => {
+  const v = QNの店名.get(n);
+  if (!v) throw new Error(`M16-03 ${n}: 店舗の名前を持っていない（シードが作っていない）`);
+  return v;
+};
+
+for (const [n, c] of [["001", "046"], ["002", "047"]] as const) {
+  const q = QN(n);
+  defineSeed(`S-M16-03-QN-SHOP-${c}`, async ({ browser, notes, seed }) => {
+    const s = await 本店の店舗(browser);
+    notes.set(q.店舗, s.id);
+    QNの店名.set(n, s.店名);
+    reportSeedIssue(seed.シードID, `店舗は作らない決まり（2026-11-15）のため、「東京試験店-M1603QN${n}」は元からある本店（店舗ID ${s.id}・${s.店名}）に読み替えた。店舗の設定は変えない`);
+  });
+  defineSeed(`S-M16-03-QN-ADM-${c}`, { needs: [`S-M16-03-QN-SHOP-${c}`] }, async ({ browser, notes, seed }) => {
+    const shop = QNの店舗名(n);
+    const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMember(page, {
+      名前: q.名前, 所属店舗: shop, ログインID: q.account.loginId, メールアドレス: `${q.account.loginId}@example.test`, パスワード: q.account.password,
+      権限: "システム管理者", デフォルト検索表示店舗: shop, 編集可能店舗: [shop],
+    }));
+    notes.set(q.管理者, id);
+    reportSeedIssue(seed.シードID, "権限は、データ管理とイベント管理のメニューを使える「システム管理者」にした。店舗は本店の読み替え");
+  });
+  defineSeed(`S-M16-03-QN-HOLIDAY-${c}`, { needs: [`S-M16-03-QN-ADM-${c}`] }, async ({ browser, notes, seed }) => {
+    const [開催日, 対照日] = await withAdminSession(browser, q.account, async (page) => {
+      const d = await 翌月の祝日でない火曜日(page);
+      if ((await 名前の祝日の数(page, q.祝日名)) !== 0) throw new Error(`${seed.シードID}: 祝日「${q.祝日名}」が既にある`);
+      if (c === "047") await 印つきの祝日を足す(page, q.祝日名, d[0]);
+      return d;
+    });
+    notes.set(q.開催日, 開催日);
+    notes.set(q.対照日, 対照日);
+    reportSeedIssue(seed.シードID, `翌月の祝日の載っていない火曜日 ${開催日}（開催日）・${対照日}（対照日）を選んだ。祝日の名称は実行の印つき（${q.祝日名}）。`
+      + (c === "047" ? `開催日に祝日「${q.祝日名}」を画面で足した。` : "") + "ケースの終わりに、印つきの祝日を消す");
+  });
+  defineSeed(`S-M16-03-QN-EVENT-${c}`, { needs: [`S-M16-03-QN-ADM-${c}`, `S-M16-03-QN-HOLIDAY-${c}`] }, async ({ browser, notes, seed }) => {
+    const id = await 公開のイベントと日程を足す(browser, q.account, QNの店舗名(n), q.イベント名, [`${notes.get(q.開催日)} 10:00`, `${notes.get(q.対照日)} 10:00`]);
+    reportSeedIssue(seed.シードID, `イベント（イベントID ${id}・名前は実行の印つき）と公開の日程2件を、管理者 ${q.account.loginId} で画面から登録した。ケースの終わりに消す`);
+  });
+}

@@ -23,7 +23,11 @@ export type カード入力 = {
   /** 点数で見たマナ・コスト */
   点数で見たマナ: string;
   マナ・コスト?: string;
+  /** パワー・タフネス・忠誠度。省略すると入れない（A14-01 のカード情報取得のケースが使う。2026-11-24） */
+  パワー?: string; タフネス?: string; 忠誠度?: string;
   カラー?: string[]; 固有色?: string[];
+  /** 色順（色の並び順のマスタ。選択肢の名前）。省略すると選ばない（M04-33 の色の並び順のケースが使う。2026-11-14） */
+  色順?: string;
   カードタイプ?: string[]; サブタイプ?: string[]; 特殊タイプ?: string[];
   /** リーガリティの行（フォーマット名・リーガリティ名） */
   リーガリティ?: { フォーマット: string; リーガリティ: string }[];
@@ -32,6 +36,15 @@ export type カード入力 = {
 };
 export type 詳細入力 = {
   カードセット?: string; レアリティ?: string; レイアウト?: string; イラストレーター?: string; プロモ種別?: string; Foil?: string; フレーム?: string;
+  /** カード番号（コレクター番号）。省略すると入れない（M05-09 の並び順のケースが使う。2026-11-14） */
+  カード番号?: string;
+  /**
+   * 詳細情報の欄: フレーバーテキスト・効果テキスト（日・英）・パワー・タフネス・裏面カード詳細ID。省略すると入れない（A14-02 のカード詳細情報取得のケースが使う。2026-11-24）。
+   * ルールテキスト日 は 効果テキスト日 と同じ欄（ルールテキスト(日)。F03-05 などが使う。効果テキスト日 があればそちらを使う）
+   */
+  フレーバー日?: string; フレーバー英?: string; 効果テキスト日?: string; 効果テキスト英?: string; ルールテキスト日?: string; パワー?: string; タフネス?: string; 裏面カード詳細ID?: string;
+  /** 選択肢を表示名でなく値（マスターのID）で選ぶ。指定があれば表示名の指定より先に使う（A14-02。表示名が日本語名か英語名かに左右されない。2026-11-24） */
+  ID?: { カードセット?: string; レアリティ?: string; レイアウト?: string; イラストレーター?: string; プロモ種別?: string };
   /** 名前を指定せず「この名前以外の選択肢」から選ぶ（先頭から探す。無ければ止める。マスターには足さない） */
   以外?: { レアリティ?: string[]; レイアウト?: string[]; プロモ種別?: string[] };
 };
@@ -70,6 +83,14 @@ async function firstOption(select: Locator, what: string, 除く: string[] = [])
   return first;
 }
 
+/** 選択欄で、表示名が name の選択肢を選ぶ（「英語名 / 日本語名」の形の表示も、どちらかの名前が一致すれば許す） */
+async function 表示名で選ぶ(select: Locator, name: string, what: string): Promise<void> {
+  const options = await select.locator("option").evaluateAll((ns) => ns.map((n) => ({ value: (n as HTMLOptionElement).value, label: (n.textContent ?? "").trim() })));
+  const hit = options.find((o) => o.label === name) ?? options.find((o) => o.label.split(" / ").map((t) => t.trim()).includes(name));
+  if (!hit) throw new Error(`${what}に「${name}」の選択肢が無い`);
+  await select.selectOption(hit.value);
+}
+
 /**
  * カード詳細(登録)画面で、入力を入れて「登録」を押す。登録後のカードID（編集画面のアドレスの番号）を返す。
  * 指定の無い必須欄（レアリティ・レイアウト・プロモ種別）は選択肢の先頭を選ぶ（正本は「選択肢から任意の1つ（全件で同じもの）」）。
@@ -88,8 +109,12 @@ export async function カードを登録する(page: Page, v: カード入力, w
   await t("textEn", v.ルールテキスト英);
   await t("cmc", v.点数で見たマナ);
   await t("manaCost", v.マナ・コスト);
+  await t("power", v.パワー);
+  await t("toughness", v.タフネス);
+  await t("loyalty", v.忠誠度);
   for (const c of v.カラー ?? []) await checkByLabel(page, "admin_card_colors_", c, `${what}: カラー`);
   for (const c of v.固有色 ?? []) await checkByLabel(page, "admin_card_colorIdentities_", c, `${what}: 固有色`);
+  if (v.色順) await form.locator("#admin_card_colorSequence").selectOption({ label: v.色順 });
   if (v.カードタイプ?.length) await addSelect(form.locator('select[name="admin_card[cardtypes][]"]'), v.カードタイプ, `${what}: カードタイプ`);
   if (v.サブタイプ?.length) await addSelect(form.locator('select[name="admin_card[subtypes][]"]'), v.サブタイプ, `${what}: サブタイプ`);
   if (v.特殊タイプ?.length) await addSelect(form.locator('select[name="admin_card[specialtypes][]"]'), v.特殊タイプ, `${what}: 特殊タイプ`);
@@ -111,12 +136,20 @@ export async function カードを登録する(page: Page, v: カード入力, w
       await expect(details, `${what}: 「詳細情報を追加」で詳細情報が増える`).toHaveCount(before + 1);
       const det = details.last();
       const sel = (f: string) => det.locator(`select[name$="[${f}]"]`);
-      if (d.カードセット) await sel("cardset").selectOption({ label: d.カードセット });
-      for (const [f, label, want, 除く] of [["rarity", "レアリティ", d.レアリティ, d.以外?.レアリティ], ["cardLayout", "レイアウト", d.レイアウト, d.以外?.レイアウト], ["promotion", "プロモ種別", d.プロモ種別, d.以外?.プロモ種別]] as const) {
-        if (want) await sel(f).selectOption({ label: want });
+      if (d.ID?.カードセット) await sel("cardset").selectOption(d.ID.カードセット);
+      else if (d.カードセット) await sel("cardset").selectOption({ label: d.カードセット });
+      for (const [f, label, want, 除く, id] of [["rarity", "レアリティ", d.レアリティ, d.以外?.レアリティ, d.ID?.レアリティ], ["cardLayout", "レイアウト", d.レイアウト, d.以外?.レイアウト, d.ID?.レイアウト], ["promotion", "プロモ種別", d.プロモ種別, d.以外?.プロモ種別, d.ID?.プロモ種別]] as const) {
+        if (id) await sel(f).selectOption(id);
+        else if (want) await sel(f).selectOption({ label: want });
         else await sel(f).selectOption((await firstOption(sel(f), `${what}: 詳細情報の${label}`, 除く ?? [])).value);
       }
-      if (d.イラストレーター) await sel("illustrator").selectOption({ label: d.イラストレーター });
+      if (d.ID?.イラストレーター) await sel("illustrator").selectOption(d.ID.イラストレーター);
+      else if (d.イラストレーター) await 表示名で選ぶ(sel("illustrator"), d.イラストレーター, `${what}: 詳細情報のイラストレーター`);
+      if (d.カード番号 !== undefined) await det.locator('input[name$="[cardNo]"]').fill(d.カード番号);
+      for (const [f, val] of [["flavorJp", d.フレーバー日], ["flavorEn", d.フレーバー英], ["textJp", d.効果テキスト日 ?? d.ルールテキスト日], ["textEn", d.効果テキスト英],
+        ["power", d.パワー], ["toughness", d.タフネス], ["backCardDetailId", d.裏面カード詳細ID]] as const) {
+        if (val !== undefined) await det.locator(`[name$="[${f}]"]:not(select)`).first().fill(val);
+      }
       await sel("foilFlg").selectOption({ label: d.Foil ?? "なし" });
       await sel("frameFlg").selectOption({ label: d.フレーム ?? "通常" });
     }
@@ -352,7 +385,7 @@ export class CardSearchPage {
 // ---------------------------------------------------------------------------
 
 /** MTGマスターデータ管理で選べる種別の表示名 */
-export type マスター種別 = "カードタイプ" | "サブタイプ" | "特殊タイプ" | "イラストレーター" | "プロモーション" | "レアリティ" | "カードレイアウト" | "特殊サジェスト";
+export type マスター種別 = "カードタイプ" | "サブタイプ" | "特殊タイプ" | "イラストレーター" | "プロモーション" | "レアリティ" | "カードレイアウト" | "特殊サジェスト" | "カードセットブロック";
 
 async function openMaster(page: Page, 種別: マスター種別): Promise<void> {
   await page.goto(adminUrl("/data/mtg_master_data"));
@@ -402,6 +435,34 @@ export async function ensureMaster(page: Page, 種別: マスター種別, 日�
   ]);
   await page.waitForLoadState("load");
   await expectSaved(page, `${what}: ${種別}「${日本語名}」の登録`);
+  return true;
+}
+
+/**
+ * 既にあるマスターの行の英語名を、指定の値に直す（同じなら何もしない）。直したら true。
+ * 選択欄の候補が英語名で出る種別（イラストレーター）で、日本語名を入れて候補が出るようにするための、E2E が作った「試験」の行だけに使う。
+ */
+export async function ensureMasterEnglishName(page: Page, 種別: マスター種別, 日本語名: string, 英語名: string, what: string): Promise<boolean> {
+  await openMaster(page, 種別);
+  const cur = await page.locator("form#edit_form table.mtg-master-table tbody tr").evaluateAll((trs, jp) => {
+    for (const tr of trs) {
+      const first = tr.querySelector("input[name], select[name]") as HTMLInputElement | null;
+      const m = /^rows\[(.+?)\]\[/.exec(first?.getAttribute("name") ?? "");
+      if (!m || m[1] === "new") continue;
+      const v = (f: string) => ((tr.querySelector(`[name="rows[${m[1]}][${f}]"]`) as HTMLInputElement | null)?.value ?? "");
+      if (v("name_jp") === jp) return { id: m[1], 英: v("name_en") };
+    }
+    return null;
+  }, 日本語名);
+  if (!cur) throw new Error(`${what}: ${種別}「${日本語名}」の行が無い`);
+  if (cur.英 === 英語名) return false;
+  await page.locator(`[name="rows[${cur.id}][name_en]"]`).fill(英語名);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="edit_form"]').click({ noWaitAfter: true }),
+  ]);
+  await page.waitForLoadState("load");
+  await expectSaved(page, `${what}: ${種別}「${日本語名}」の英語名の更新`);
   return true;
 }
 
@@ -460,7 +521,7 @@ export const 検索欄 = {
 } as const;
 
 /** select2 の欄に語を入れ、候補（表示された選択肢の文）を返す。選ぶなら pick=true で語に一致する候補を押す */
-export async function select2に入れる(page: Page, 欄ID: string, 語: string, pick: boolean): Promise<string[]> {
+export async function select2に入れる(page: Page, 欄ID: string, 語: string, pick: boolean, 候補が出た状態で?: () => Promise<void>): Promise<string[]> {
   const container = page.locator(`#${欄ID} + span.select2`);
   await expect(container, `${欄ID} の入力欄`).toBeVisible();
   await container.click();
@@ -477,6 +538,8 @@ export async function select2に入れる(page: Page, 欄ID: string, 語: string
   await page.waitForTimeout(300);
   await expect(options.first(), `${語} の候補`).toBeVisible();
   const texts = (await options.allInnerTexts()).map((t) => t.trim());
+  // 候補が開いている間に撮る（閉じてからだと、サジェストが写らない）
+  if (候補が出た状態で) await 候補が出た状態で().catch(() => undefined);
   if (pick) {
     await options.filter({ hasText: 語 }).first().click();
   } else {

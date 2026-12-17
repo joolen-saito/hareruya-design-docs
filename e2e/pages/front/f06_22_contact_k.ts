@@ -42,8 +42,18 @@ export class ContactPage {
     for (const e of await l.all()) if (await e.isVisible()) n++;
     return n;
   }
-  async 電話番号欄の種類(): Promise<string | null> {
-    return this.電話番号の1欄.first().evaluate((e) => (e as HTMLInputElement).type).catch(() => null);
+  /**
+   * 英語ページの電話番号の1欄に値を入れて「確認画面へ」を押し、その欄の直下に出た入力チェックのエラー文を返す（出なければ null）。
+   * 設計の「数値を入力する1欄」は入力チェックの書式（数字以外はエラー）。画面の input の type 属性ではなく、入力チェックの結果で確かめる。
+   */
+  async 電話番号の1欄に入れて確認へ(値: string): Promise<string | null> {
+    const f = this.電話番号の1欄.first();
+    await f.fill(値, { timeout: T });
+    await this.確認画面へを押す();
+    const 枠 = this.電話番号の1欄.first().locator("xpath=ancestor::div[contains(@class,'c-hareruya-form-input')][1]");
+    const e = 枠.locator(".c-hareruya-text--error, .invalid-feedback, .errors, ul li");
+    if ((await e.count()) === 0) return null;
+    return ((await e.first().innerText()) ?? "").trim() || null;
   }
 
   async 押して遷移する(l: Locator): Promise<void> {

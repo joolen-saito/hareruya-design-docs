@@ -32,10 +32,19 @@ export function メンバーID(ログインID: string): string {
 
 /** 受注の担当者を、指定のメンバーにする（印つきの受注だけ。画面に担当者を指定する欄が無い） */
 export function 担当者を設定(受注ID: string, メンバーID: string): void {
-  writeTestData({
+  const n = writeTestData({
     理由: "受注の担当者を開始時の値（更新前担当者）にする（受注情報編集画面に担当者を指定する欄が無い）",
     sql: `update dtb_order set operator_id = $2::int where id = $1::int`, params: [受注ID, メンバーID], ...受注の確かめ(受注ID), 最大行数: 1,
   });
+  // 書けた行数と、書いたあとの値を確かめる（0行でも書いたことになっていた。前提が成り立たないまま流さない）
+  const 実際 = 受注の担当者(受注ID);
+  if (n !== 1 || 実際 !== String(メンバーID)) throw new Error(`受注 ${受注ID} の担当者を ${メンバーID} にしたが、書けた行数 ${n}・書いたあとの担当者「${実際}」で前提が成り立っていない`);
+}
+
+/** 受注の担当者（メンバーID。無ければ空文字）。読むだけ */
+export function 受注の担当者(受注ID: string): string {
+  const r = query(`select operator_id from dtb_order where id = $1::int`, [受注ID]);
+  return r[0]?.operator_id === null || r[0]?.operator_id === undefined ? "" : String(r[0].operator_id);
 }
 
 /** 受注の注文番号を未採番（NULL）にする（印つきの受注だけ。画面で未採番の受注は作れない） */
@@ -100,7 +109,7 @@ export type 印刷後の受注 = {
 export function 受注の印刷状態(受注ID: string): 印刷後の受注 {
   const rows = query(
     `select s.name as 対応状況, o.browser_print_flg::text as フラグ,
-            to_char(o.confirm_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as 確定日, o.operator_id::text as 担当者ID, m.name as 担当者名
+            to_char(o.confirm_date at time zone 'Asia/Tokyo', 'YYYY-MM-DD HH24:MI:SS') as 確定日, o.operator_id::text as "担当者ID", m.name as 担当者名
        from dtb_order o
        left join mtb_order_status s on s.id = o.order_status_id
        left join dtb_member m on m.id = o.operator_id

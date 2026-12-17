@@ -26,19 +26,22 @@ caseTest("IT-M06-01-020", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M0601_ADMIN_ALL);
   const list = new OtcListPage(page);
   const a = notes.get("〔査定ID-M0601-020A〕"), b = notes.get("〔査定ID-M0601-020B〕");
+  // 正本の 2026 年にほかの方の買取があれば、シードはほかの買取が無い年の同じ月日に読み替えている（seeds/m06-01-db.ts）
+  const 年 = notes.get("〔査定申込日時の年-M0601-020〕");
+  if (年 !== "2026") note(`正本の 2026/08/10〜2026/08/20 には、ほかの方の買取がある（共有の開発環境なので消さない）。シードがほかの買取の無い ${年} 年の同じ月日に A・B を置いたので、検索の範囲も ${年}/08/10〜${年}/08/20 に読み替えた`);
   let rows: 一覧の行[] = [];
   await step(1, async () => { await list.open(); });
   await step(2, async () => {
     await list.日時を空にする();
-    await list.日時の範囲を入れる("査定申込日時", "2026/08/10", "2026/08/20");
+    await list.日時の範囲を入れる("査定申込日時", `${年}/08/10`, `${年}/08/20`);
     note(`${日時の注記}（入れた値: From「${await list.欄の値("査定申込日時From")}」・To「${await list.欄の値("査定申込日時To")}」。買取日時は空）`);
     await list.検索する();
     rows = await 結果を読む(list, [a]);
   });
   await expected(async () => {
     const ids = rows.map((r) => r.査定ID);
-    expect.soft(ids, `査定申込日時が範囲内（2026-08-15）の査定ID ${a} が表示される`).toContain(a);
-    expect.soft(ids, `査定申込日時が範囲外（2026-08-09）の査定ID ${b} は表示されない`).not.toContain(b);
+    expect.soft(ids, `査定申込日時が範囲内（${年}-08-15）の査定ID ${a} が表示される`).toContain(a);
+    expect.soft(ids, `査定申込日時が範囲外（${年}-08-09）の査定ID ${b} は表示されない`).not.toContain(b);
     expect.soft(ids, `一覧に表示された査定ID（${a} だけ）`).toEqual([a]);
   });
 });

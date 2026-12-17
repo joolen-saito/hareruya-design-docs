@@ -1,7 +1,7 @@
 /**
  * M05-27 店頭注文番号札管理。正本: cases/M05-27_test_cases.tsv
- * 実装したのは 001・003〜007・009・015〜021・025〜029。002 は実装しない（店舗ID=1のTC東京＝共有の店舗の番号札を全件退避する準備で、
- * 共有のデータに触れるため）。ハイフン・数字つきの番号札は、画面で英字だけの値で登録してから、シードが DB で書き換えて作る（seeds/m05-27.ts）。
+ * 実装したのは 001・003〜007・009・015〜021・025〜029。002 は spec/m05/m05-27-tc.spec.ts（2026-12-02。TC東京のほかの方の番号札は消さず、
+ * この実行の番号札を足して終わりに消す読み替え）。ハイフン・数字つきの番号札は、画面で英字だけの値で登録してから、シードが DB で書き換えて作る（seeds/m05-27.ts）。
  */
 import { Browser, Page, test } from "@playwright/test";
 import { 店頭注文番号札の一覧, 店頭注文番号札の件数 } from "../../db/m05_27";
@@ -90,18 +90,19 @@ caseTest("IT-M05-27-026", async ({ page, browser, notes, step, expected, capture
 });
 
 /** 事前準備の「開始時に管理者のデフォルト検索表示店舗・編集可能店舗を設定し、同管理者でログインする」 */
-async function 開始する(page: Page, browser: Browser, 既定: string, 編集可能: string[]): Promise<WaitingTagPage> {
+/** 事前準備（編集可能店舗の設定・ログイン）。画面の部品は呼び出し側で作る（画面から読んだ値を、準備のDB書き込みと取り違えて「DB で確認」と書かないため） */
+async function 開始する(page: Page, browser: Browser, 既定: string, 編集可能: string[]): Promise<void> {
   await 編集可能店舗を設定する(browser, 既定, 編集可能);
   page.setDefaultTimeout(60_000);
   await loginAdmin(page, M0527_LIMIT);
-  return new WaitingTagPage(page);
 }
 const 並べ替え = (a: string[]) => [...a].sort();
 const 十一件 = (n: string) => "ABCDEFGHIJK".split("").map((c) => `TAG${c}-${n}`);
 
 caseTest("IT-M05-27-001", async ({ page, browser, step, expected }) => {
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]);
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page);
   let 店名 = "", 一覧: string[] = [];
   await step(1, async () => { await w.open(); 店名 = await w.検索店舗の店名(); 一覧 = await w.一覧の番号札(); });
   await expected(async () => {
@@ -112,7 +113,8 @@ caseTest("IT-M05-27-001", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-003", async ({ page, browser, step, expected }) => {
   const A = 本店, B = 支店;
-  const w = await 開始する(page, browser, A, [A, B]);
+  await 開始する(page, browser, A, [A, B]);
+  const w = new WaitingTagPage(page);
   let 店名 = "", 一覧: string[] = [];
   await step(1, async () => { await w.open(); });
   await step(2, async () => { await w.検索店舗を選ぶ(B); 店名 = await w.検索店舗の店名(); 一覧 = await w.一覧の番号札(); });
@@ -124,8 +126,9 @@ caseTest("IT-M05-27-003", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-004", async ({ page, browser, step, expected, capture }) => {
   const A = 本店, B = 支店;
-  const w = await 開始する(page, browser, A, [A, B]);
-  note("フロント表示用英字名は、画面の入力規則（半角英数字と空白だけ）のため、正本の m0527-b-004 ではなく、試験用の支店の固定の値（m0527p2）にした。店舗はシード表の店名ごとに作らず、M05-27専用の試験用店舗（本店・支店・権限外店舗）を使い回す");
+  await 開始する(page, browser, A, [A, B]);
+  const w = new WaitingTagPage(page);
+  note("フロント表示用英字名は、画面の入力規則（半角英数字と空白だけ）のため、正本の m0527-b-004 ではなく、M05-27専用の試験用の支店に設定済みの値で開いた（開いた先のアドレスは期待結果の注記に出す）。店舗はシード表の店名ごとに作らず、M05-27専用の試験用店舗（本店・支店・権限外店舗）を使い回す");
   let front: Page | null = null;
   await step(1, async () => { await w.open(); });
   await step(2, async () => { await w.検索店舗を選ぶ(B); });
@@ -133,12 +136,15 @@ caseTest("IT-M05-27-004", async ({ page, browser, step, expected, capture }) => 
   await expected(async () => {
     expect.soft(front, "別タブが開いた").not.toBeNull();
     await expect.poll(async () => (await front!.locator("body").innerText()).includes("BRAVO-004"), { timeout: 30_000, message: "フロント側の一覧に「BRAVO-004」が含まれる" }).toBe(true);
+    await expect.soft(front!.getByText("BRAVO-004").first(), "開いたフロント側の一覧に、試験支店の番号札「BRAVO-004」が表示される").toBeVisible();
+    note(`別タブで開いたフロント側の一覧のアドレス: ${front!.url()}`);
   });
 });
 
 caseTest("IT-M05-27-005", async ({ page, browser, step, expected }) => {
   const A = 本店, C = 権限外;
-  const w = await 開始する(page, browser, A, [A]); // 事前準備②: 編集可能店舗を試験本店だけにして、権限外店舗を外す
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page); // 事前準備②: 編集可能店舗を試験本店だけにして、権限外店舗を外す
   let 編集可 = -1, 編集不可 = -1, 不可の一覧: string[] = [];
   await step(1, async () => { await w.open(); 編集可 = await w.削除ボタン("ALPHA-005").count(); });
   await step(2, async () => { await w.検索店舗を選ぶ(C); 不可の一覧 = await w.一覧の番号札(); 編集不可 = await w.削除ボタン("CHARLIE").count(); });
@@ -151,7 +157,8 @@ caseTest("IT-M05-27-005", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-006", async ({ page, browser, notes, step, expected }) => {
   const A = 本店, B = 支店;
-  const w = await 開始する(page, browser, A, [A, B]);
+  await 開始する(page, browser, A, [A, B]);
+  const w = new WaitingTagPage(page);
   const 店舗B = notes.get("〔店舗ID-M0527-006B〕");
   let 前: string[] = [], 後: string[] = [];
   await step(1, async () => { await w.open(); });
@@ -171,7 +178,8 @@ caseTest("IT-M05-27-006", async ({ page, browser, notes, step, expected }) => {
 
 caseTest("IT-M05-27-007", async ({ page, browser, step, expected }) => {
   const A = 本店, B = 支店;
-  const w = await 開始する(page, browser, A, [A, B]);
+  await 開始する(page, browser, A, [A, B]);
+  const w = new WaitingTagPage(page);
   let 画面か = false, 成功 = false;
   await step(1, async () => { await w.open(); });
   await step(2, async () => { await w.検索店舗を選ぶ(B); });
@@ -188,7 +196,8 @@ caseTest("IT-M05-27-007", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-009", async ({ page, browser, notes, step, expected }) => {
   const A = 本店, B = 支店;
-  const w = await 開始する(page, browser, A, [A, B]);
+  await 開始する(page, browser, A, [A, B]);
+  const w = new WaitingTagPage(page);
   const 店舗B = notes.get("〔店舗ID-M0527-009B〕");
   let 件数 = -1, 全件: string[] = [];
   await step(1, async () => { await w.open(); });
@@ -206,7 +215,8 @@ caseTest("IT-M05-27-009", async ({ page, browser, notes, step, expected }) => {
 
 caseTest("IT-M05-27-016", async ({ page, browser, step, expected }) => {
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]);
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page);
   let 一覧: string[] = [], ページ分割 = -1;
   await step(1, async () => { await w.open(); 一覧 = await w.一覧の番号札(); ページ分割 = await page.locator(".pagination, [class*='pager']").count(); });
   await expected(async () => {
@@ -217,7 +227,8 @@ caseTest("IT-M05-27-016", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-017", async ({ page, browser, step, expected }) => {
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]);
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page);
   let 項目 = -1, 一覧: string[] = [];
   await step(1, async () => { await w.open(); });
   await step(2, async () => { 項目 = await w.並び順の項目の数(); 一覧 = await w.一覧の番号札(); });
@@ -229,7 +240,8 @@ caseTest("IT-M05-27-017", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-018", async ({ page, browser, step, expected }) => {
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]);
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page);
   let 閉じた = false, 画面か = false, 一覧: string[] = [];
   await step(1, async () => { await w.open(); });
   await step(2, async () => { await w.削除確認を開く("DELETE-018"); });
@@ -248,7 +260,8 @@ caseTest("IT-M05-27-018", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-019", async ({ page, browser, notes, step, expected }) => {
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]);
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page);
   const 店舗 = notes.get("〔店舗ID-M0527-019〕");
   let 件数 = -1;
   await step(1, async () => { await w.open(); });
@@ -262,7 +275,8 @@ caseTest("IT-M05-27-019", async ({ page, browser, notes, step, expected }) => {
 
 caseTest("IT-M05-27-020", async ({ page, browser, step, expected }) => {
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]);
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page);
   let 閉じた = false, 画面か = false;
   await step(1, async () => { await w.open(); });
   await step(2, async () => { await w.削除確認を開く("DELETE-020"); });
@@ -277,7 +291,8 @@ caseTest("IT-M05-27-020", async ({ page, browser, step, expected }) => {
 
 caseTest("IT-M05-27-021", async ({ page, browser, step, expected, capture }) => {
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]); // ブラウザA（この page）。ブラウザBは手順2で独立したセッションを作る
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page); // ブラウザA（この page）。ブラウザBは手順2で独立したセッションを作る
   let メッセージ: string[] = [], 一覧: string[] = [];
   await step(1, async () => { await w.open(); await w.削除確認を開く("STALE-021"); });
   await step(2, async () => {
@@ -289,54 +304,65 @@ caseTest("IT-M05-27-021", async ({ page, browser, step, expected, capture }) => 
       expect(await b.一覧の番号札(), "ブラウザBで「STALE-021」が削除された").not.toContain("STALE-021");
     });
   });
+  let 応答 = 0, 本文 = "";
   await step(3, async () => {
-    await w.削除確認で削除する();
+    応答 = await w.削除確認で削除して応答を見る();
+    本文 = (await page.locator("body").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
     メッセージ = await w.メッセージ();
     一覧 = await w.一覧の番号札();
     await capture("ブラウザAで削除を押した後の画面");
   });
   await expected(async () => {
-    expect.soft(メッセージ.join(" / "), "ブラウザAに削除対象が見つからない（既に削除されている）旨のメッセージが表示された").toContain("既に削除されています");
-    expect.soft(一覧, "ブラウザAの一覧にも「STALE-021」は無い").not.toContain("STALE-021");
+    note("正本の「削除対象が見つからない旨のエラー画面」は、別のエラー画面（応答404など）と読んだ。通常の番号札一覧に戻る画面（警告の帯つき）は「エラー画面ではない」と読んだ");
+    // 正本の期待は「削除対象が見つからない旨のエラー画面」。一覧に戻って警告の帯が出るだけの画面はエラー画面ではないので、エラー画面（404）かで確かめる
+    expect.soft(応答, "ブラウザAで削除を押した後の応答がエラー画面（404：削除対象が見つからない）").toBe(404);
+    expect.soft(w.一覧の画面か() && (await w.登録ボタン.count()) > 0, "削除を押した後の画面が、通常の番号札一覧に戻っていない（エラー画面である）").toBe(false);
   });
+  note(`ブラウザAで削除を押した後の応答は ${応答}。画面の文: ${本文.slice(0, 120)}／一覧の帯: ${メッセージ.join(" / ") || "なし"}／一覧に「STALE-021」: ${一覧.includes("STALE-021") ? "ある" : "ない"}`);
 });
 
 caseTest("IT-M05-27-027", async ({ page, browser, step, expected }) => {
+  note("シード表の番号札の値（例「TAG-M0527-027-A1」）は16文字で、アプリの番号札の値は10文字までのため作れない。同じ区別がつく10文字以内の値（例「T027A1」）に代えた");
   const A = 本店, B = 支店;
-  const w = await 開始する(page, browser, A, [A, B]);
+  await 開始する(page, browser, A, [A, B]);
+  const w = new WaitingTagPage(page);
   let 店名 = "", 一覧: string[] = [];
   await step(1, async () => { await w.open(); });
   await step(2, async () => { 店名 = await w.検索店舗の店名(); 一覧 = await w.一覧の番号札(); });
   await expected(async () => {
     expect.soft(店名, "検索店舗が試験本店").toBe(A);
-    expect.soft(並べ替え(一覧), "一覧は「TAG-M0527-027-A1」「TAG-M0527-027-A2」の2件だけ（支店の「TAG-M0527-027-B1」は無い）").toEqual(["TAG-M0527-027-A1", "TAG-M0527-027-A2"]);
+    expect.soft(並べ替え(一覧), "一覧は「T027A1」「T027A2」の2件だけ（支店の「T027B1」は無い）").toEqual(["T027A1", "T027A2"]);
   });
 });
 
 caseTest("IT-M05-27-028", async ({ page, browser, step, expected }) => {
+  note("シード表の番号札の値（例「TAG-M0527-028-A1」）は16文字で、アプリの番号札の値は10文字までのため作れない。同じ区別がつく10文字以内の値（例「T028A1」）に代えた");
   const A = 本店, B = 支店;
-  const w = await 開始する(page, browser, A, [A, B]);
+  await 開始する(page, browser, A, [A, B]);
+  const w = new WaitingTagPage(page);
   let 店名 = "", 一覧: string[] = [];
   await step(1, async () => { await w.open(); });
   await step(2, async () => { await w.検索店舗を選ぶ(B); 店名 = await w.検索店舗の店名(); 一覧 = await w.一覧の番号札(); });
   await expected(async () => {
     expect.soft(店名, "検索店舗が試験支店").toBe(B);
-    expect.soft(並べ替え(一覧), "一覧は試験支店の「TAG-M0527-028-B1」の1件だけ（本店の2件は無い）").toEqual(["TAG-M0527-028-B1"]);
+    expect.soft(並べ替え(一覧), "一覧は試験支店の「T028B1」の1件だけ（本店の2件は無い）").toEqual(["T028B1"]);
   });
 });
 
 caseTest("IT-M05-27-029", async ({ page, browser, notes, step, expected }) => {
+  note("シード表の番号札の値（例「TAG-M0527-029-A1」）は16文字で、アプリの番号札の値は10文字までのため作れない。同じ区別がつく10文字以内の値（例「T029A1」）に代えた");
   const A = 本店;
-  const w = await 開始する(page, browser, A, [A]);
+  await 開始する(page, browser, A, [A]);
+  const w = new WaitingTagPage(page);
   const 店舗 = notes.get("〔店舗ID-M0527-029〕");
   let 一覧: string[] = [], DB: string[] = [];
   await step(1, async () => { await w.open(); });
-  await step(2, async () => { await w.削除確認を開く("TAG-M0527-029-A2"); });
+  await step(2, async () => { await w.削除確認を開く("T029A2"); });
   await step(3, async () => { await w.削除確認で削除する(); });
   await step(4, async () => { 一覧 = await w.一覧の番号札(); });
   await step(5, async () => { DB = 店頭注文番号札の一覧(店舗); });
   await expected(async () => {
-    expect.soft(並べ替え(一覧), "画面の一覧が「TAG-M0527-029-A1」「TAG-M0527-029-A3」の2件").toEqual(["TAG-M0527-029-A1", "TAG-M0527-029-A3"]);
-    expect.soft(並べ替え(DB), "DBの番号札が同じ2件（「TAG-M0527-029-A2」は含まれない）").toEqual(["TAG-M0527-029-A1", "TAG-M0527-029-A3"]);
+    expect.soft(並べ替え(一覧), "画面の一覧が「T029A1」「T029A3」の2件").toEqual(["T029A1", "T029A3"]);
+    expect.soft(並べ替え(DB), "DBの番号札が同じ2件（「T029A2」は含まれない）").toEqual(["T029A1", "T029A3"]);
   });
 });

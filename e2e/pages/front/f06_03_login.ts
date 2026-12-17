@@ -31,18 +31,30 @@ export class LoginPage {
   async ログインを押す(): Promise<void> {
     // 押す操作だけを click で行い（noWaitAfter）、移るのは waitForNavigation で待つ。ログイン後に移るトップページは開発環境で30秒を超えることがあり、
     // click の待ち（30秒）が先に切れて、押せているのに止まっていた（2026-11-12〜13 の IT-F02-03-009・055・060、F06-11-018/019、M08-04-080/081 など）
-    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.ログインボタン.click({ timeout: T, noWaitAfter: true })]);
+    const [res] = await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), this.ログインボタン.click({ timeout: T, noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
+    // サーバーのエラー（HTTP 5xx）で終わったときは、アプリの不合格ではなく環境のエラー。集計側（evidence_reporter）が「未判定」にする（2026-11-17 IT-F06-06-018）
+    if (res && res.status() >= 500) throw new Error(`環境のエラー: ログインの応答が HTTP ${res.status()}（サーバー側のエラー。アプリの動きは確かめられていない）`);
   }
   async ログインする(メール: string, パスワード: string): Promise<void> {
     await this.入力する(メール, パスワード);
     await this.ログインを押す();
   }
-  /** 認証エラーの文（無ければ空） */
+  /**
+   * ログイン画面のログインフォームに、画面に見えて出ている認証エラーの文（無ければ空）。
+   * ヘッダーには、お気に入りのログインモーダルの誤りの文（「ログイン試行回数が多すぎます。…」など）が見えない形で常に置かれている。
+   * 以前はこれも読んでいたため、ログイン画面に認証エラーが出ていなくても「出ている」と読んでいた（2026-11-14 の IT-F06-03-006）。
+   * ログインフォームの中で、見えているものだけを読む。
+   */
   async 認証エラー(): Promise<string> {
-    const l = this.page.locator("#login_mypage [role=alert], .p-hareruya-login__form-error, .c-hareruya-form-input__field-error--server");
-    await l.first().waitFor({ state: "attached", timeout: 10_000 }).catch(() => undefined);
-    const texts = (await l.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const l = this.page.locator("form#login_mypage [role=alert], form#login_mypage .c-hareruya-form-input__field-error--server");
+    await l.first().waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+    const texts: string[] = [];
+    for (const e of await l.all()) {
+      if (!(await e.isVisible().catch(() => false))) continue;
+      const t = (await e.innerText().catch(() => "")).replace(/\s+/g, " ").trim();
+      if (t) texts.push(t);
+    }
     return [...new Set(texts)].join(" / ");
   }
 
@@ -73,7 +85,9 @@ export class LoginPage {
   get パンくずホーム(): Locator { return this.page.locator("a.p-hareruya-breadcrumb__link").first(); }
   async 押して遷移する(l: Locator): Promise<void> {
     // 押す操作だけを行い、移るのを待つ（押せているのに click の待ちが時間切れになり、移った先で押し直してしまうのを防ぐ。pages/front/nav_click.ts）
-    await 押して移るのを待つ(this.page, l, { 直接送るときの注記: "正本の外の補い" });
+    // 操作を要素へ直接送ることはしない。ほかの表示（モーダルなど）が押す位置を覆っていれば、閉じ切るまで普通のクリックで待ち、押せなければ止める
+    // （直接送ると、覆われて人が押せない状態でも通ってしまう。2026-11-14 の IT-F06-03-011 の見直し）
+    await 押して移るのを待つ(this.page, l, { 押す時間: 30_000 });
   }
 
   get パスワード再発行リンク(): Locator { return this.page.getByRole("link", { name: "パスワードをお忘れの方はこちら" }); }

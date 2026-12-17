@@ -12,7 +12,7 @@
  * - 送信のボタンの表示名は「CSVから登録」。正本の「登録」ボタンはこれ。
  * - 送信すると、登録の処理のあと在庫分割結合検索/一覧へ戻る（誤りのときは前回の検索条件の一覧へ戻り、上部にメッセージが出る）。
  */
-import { expect, Locator, Page } from "@playwright/test";
+import { expect, Locator, Page, test } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, withoutEnvBanners } from "./common";
 
@@ -130,9 +130,12 @@ export class SplitJoinCsvModal {
   }
 
   async chooseZone(name: "EC-CUBE" | "スマレジ"): Promise<void> {
-    const radio = this.在庫区分.and(this.page.getByLabel(name, { exact: true }));
-    await expect(radio, `在庫区分「${name}」の選択肢は1つ`).toHaveCount(1);
-    await radio.check();
+    // getByLabel は画面全体の要素のラベルを計算する。承認通知先（メンバー選択）の選択肢が数千件ある画面では応答しなくなる
+    // （IT-M04-23-074 2026-11-27〜28 の5回とも、この確かめで10分の上限まで止まった）。在庫区分の入力欄のラベルだけを読んで選ぶ
+    const names = (await this.zoneChoices()).map((c) => c.名前);
+    const hits = names.flatMap((n, i) => (n === name ? [i] : []));
+    expect(hits.length, `在庫区分「${name}」の選択肢は1つ（選択肢: ${names.join("・")}）`).toBe(1);
+    await this.在庫区分.nth(hits[0]).check();
   }
 
   /** 承認通知先（所属選択）の選択肢の表示名（「指定なし」を除く。並びは画面のまま） */
@@ -152,15 +155,55 @@ export class SplitJoinCsvModal {
       .map((o) => ({ 名前: (o.textContent ?? "").trim(), 選べる: !(o as HTMLOptionElement).disabled, 選択: (o as HTMLOptionElement).selected })));
   }
 
+  /** 承認通知先（メンバー選択）の選択肢の状態（名前・選べるか・選択済みか・画面が持つ所属の名前。並びは画面のまま） */
+  async memberChoicesDetail(): Promise<(MemberOption & { 所属: string })[]> {
+    return this.メンバー.locator("option").evaluateAll((os) => os
+      .filter((o) => (o as HTMLOptionElement).value !== "")
+      .map((o) => ({
+        名前: (o.textContent ?? "").trim(), 選べる: !(o as HTMLOptionElement).disabled, 選択: (o as HTMLOptionElement).selected,
+        所属: o.getAttribute("data-department") ?? "（所属の属性なし）",
+      })));
+  }
+
+  /**
+   * 承認通知先（メンバー選択）の候補の一覧を開き直す。所属を変えたあとの一覧の状態（選べない候補は薄く表示される）を画像に写すため、
+   * 開いたままの古い一覧（開いた時点の表示のまま残る）を閉じて、いまの状態で開く
+   */
+  async memberListReopen(): Promise<void> {
+    if ((await this.page.locator(".select2-container--open").count()) > 0) await this.page.keyboard.press("Escape");
+    const box = this.メンバー.locator("xpath=following-sibling::span[contains(@class,'select2')]").last();
+    await expect(box, "承認通知先（メンバー選択）の欄").toBeVisible();
+    await box.locator(".select2-selection").click();
+    await expect(this.page.locator(".select2-container--open .select2-dropdown").first(), "承認通知先（メンバー選択）の候補の一覧").toBeVisible(); // 開いている印は欄と一覧の両方に付くので、一覧の1つに絞る
+  }
+
   /** 承認通知先（メンバー選択）で、名前の候補を1つずつ選ぶ（select2 の欄を開いて候補を押す） */
   async chooseMembers(names: string[]): Promise<void> {
-    const box = this.メンバー.locator("xpath=following-sibling::span[contains(@class,'select2')][1]");
+    // 承認通知先の所属を選ぶと、画面のスクリプトが select2 を作り直す。古い欄が残ることがあるので、いちばん後ろ（いま使われている）欄を使う（2026-11-14 083・084 で候補を押す操作が戻らなかった）
+    const box = this.メンバー.locator("xpath=following-sibling::span[contains(@class,'select2')]").last();
     await expect(box, "承認通知先（メンバー選択）の欄").toBeVisible();
     for (const name of names) {
       await box.locator(".select2-selection").click();
       const option = this.page.locator(".select2-container--open .select2-results__option").filter({ hasText: exactText(name) });
+      // 2人目以降は、選んだ名前の札が並んだ欄を押しても候補が開かないことがあるので、開いていなければ検索欄に名前を入れて絞り込む
+      if ((await option.count()) === 0) {
+        const search = box.locator(".select2-search__field");
+        if (await search.count()) {
+          await search.first().click();
+          await search.first().fill(name);
+          await this.page.waitForTimeout(500);
+        }
+      }
       await expect(option, `承認通知先（メンバー選択）の候補「${name}」は1件`).toHaveCount(1);
-      await option.click();
+      // 所属を選んだあとは、画面のスクリプトが select2 を作り直し、候補を押す操作が戻らないことがある（2026-11-14 083・084。押す操作が戻らず420秒の時間切れ）。
+      // 押せないときは、検索の入力欄に名前を入れて Enter で選ぶ（キーボードで選ぶ利用者の操作）。そうしたことは注記に残す
+      const pressed = await option.click({ timeout: 20_000 }).then(() => true, () => false);
+      if (!pressed) {
+        test.info().annotations.push({ type: "手順の注記", description: `承認通知先（メンバー選択）の候補「${name}」を押す操作が20秒で完了しなかったので、検索の入力欄に名前を入れて Enter で選んだ（所属を選んだあとの select2）` });
+        const search = this.page.locator(".select2-container--open .select2-search__field, .select2-container--focus .select2-search__field").first();
+        await search.fill(name);
+        await this.page.keyboard.press("Enter");
+      }
       await this.page.keyboard.press("Escape");
     }
     const chosen = (await this.memberChoices()).filter((o) => o.選択).map((o) => o.名前);
@@ -253,14 +296,24 @@ export async function searchSplitJoinByStore(page: Page, storeName: string): Pro
   ]);
 }
 
-/** 在庫分割結合検索/一覧の検索結果の行（点数は、分割数・結合数の欄の1段目） */
-export async function splitJoinListRows(page: Page): Promise<SplitJoinListRow[]> {
-  return page.locator("#stock_split_join_list tbody tr").filter({ has: page.locator("td:first-child a") }).evaluateAll((trs) => trs.map((tr) => {
+const SPLIT_JOIN_ROW_READ = (trs: Element[]): SplitJoinListRow[] => trs.map((tr) => {
     const tds = tr.querySelectorAll(":scope > td");
     const td = (i: number) => (tds[i]?.textContent ?? "").replace(/\s+/g, " ").trim();
     const first = (tds[5]?.querySelector("div")?.textContent ?? tds[5]?.textContent ?? "").replace(/\s+/g, " ").trim();
     return { ID: td(0), 種別: td(1), 店舗: td(2), 在庫区分: td(3), 商品名: td(4), 点数: first, ステータス: td(8) };
-  }));
+});
+
+/** 在庫分割結合検索/一覧の検索結果の行（点数は、分割数・結合数の欄の1段目） */
+export async function splitJoinListRows(page: Page): Promise<SplitJoinListRow[]> {
+  return page.locator("#stock_split_join_list tbody tr").filter({ has: page.locator("td:first-child a") }).evaluateAll(SPLIT_JOIN_ROW_READ);
+}
+
+/** 商品名が指定の文字で始まる行の1行目だけを読む（エビデンスの赤枠が、その行だけを囲むように、行を絞って読む） */
+export async function splitJoinListRowByName(page: Page, namePrefix: string): Promise<SplitJoinListRow | undefined> {
+  const tr = page.locator("#stock_split_join_list tbody tr").filter({ has: page.locator("td:first-child a") }).filter({ hasText: namePrefix }).first();
+  if ((await tr.count()) === 0) return undefined;
+  const [row] = await tr.evaluateAll(SPLIT_JOIN_ROW_READ);
+  return row;
 }
 
 // ---- 店舗一覧（店舗IDの有無） ----
@@ -295,17 +348,25 @@ export async function readDepartmentNames(page: Page): Promise<string[]> {
   return names;
 }
 
-/** 権限管理の表で、「承認権限」のチェックが外れている権限の名前（画面の並び順） */
+/** 権限管理の表で、「承認権限」のチェックが外れていて、在庫の画面はすべて許可している権限の名前（画面の並び順） */
 export async function authoritiesWithoutApproval(page: Page): Promise<string[]> {
   const res = await page.goto(adminUrl("/setting/system/authority"));
   expect(res?.status(), "権限管理の応答").toBe(200);
   await expect(page.locator("#table-authority"), "権限管理の表").toBeVisible();
   await page.waitForLoadState("load");
-  return page.locator("#table-authority tbody tr").evaluateAll((trs) => trs.flatMap((tr) => {
-    const box = tr.querySelector('input.permission-checkbox[data-url="/approval_authority"]') as HTMLInputElement | null;
-    const name = (tr.querySelector("th")?.textContent ?? "").trim();
-    return box && !box.checked && name ? [name] : [];
-  }));
+  // 画面の表は読み込み後の仕組みで承認権限を「チェック済み・操作不可」に見せることがあるので、保存されている状態を、サーバーが返した表そのものから読む
+  const html = await (await page.request.get(adminUrl("/setting/system/authority"))).text();
+  const names: string[] = [];
+  for (const m of html.matchAll(/<tr>\s*<th>([^<]*)<\/th>([\s\S]*?)<\/tr>/g)) {
+    const tag = /<input\b[^>]*data-url="\/approval_authority"[^>]*>/.exec(m[2]);
+    const name = m[1].trim();
+    // 在庫の画面（在庫検索一覧・分割/結合 など）を拒否している権限は、承認権限なしの作業者に使えない（開くと 403）。
+    // 権限管理の保存で、表の後ろの権限がすべて拒否になることがある（2026-11-28 開発環境）。そういう権限を選ばない
+    const 在庫 = [...m[2].matchAll(/<input\b[^>]*data-url="\/product\/stock[^"]*"[^>]*>/g)].map((t) => t[0]);
+    const 在庫を開ける = 在庫.length > 0 && 在庫.every((t) => /\schecked(\s|=|>|\/)/.test(t));
+    if (tag && name && !/\schecked(\s|=|>|\/)/.test(tag[0]) && 在庫を開ける) names.push(name);
+  }
+  return names;
 }
 
 /** 在庫変更CSV登録画面を開き、在庫区分の選択肢の表示名を読む */

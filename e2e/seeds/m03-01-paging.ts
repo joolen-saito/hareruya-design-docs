@@ -5,10 +5,13 @@ import { withAdminSession } from "../lib/session";
 import { GoodsLine, goodsCategoryFromSharedMaster, registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { countGoodsByName, readGoodsProductIdByName, removeProductsMatchingName } from "../pages/admin/m03_01_goods_list_seed";
 import { M0301_ADMIN } from "./m03-01";
+import { RUN_MARK, rc } from "../lib/run_marker";
 
 type PagingSeed = {
   /** 登録前に商品名(日/英)で検索し、あれば完全に削除する語 */
   cleanupName: string;
+  /** 消さない（依頼者 2026-11-30）。cleanupName は実行の印つきの語で、登録前に該当0件を確かめるだけ */
+  keep?: string;
   /** 商品コードは「M0301S-0xx-」に行番号を続けた値 */
   codePrefix: string;
   /** n 行目（1始まり）の商品名(日)・商品名(英) */
@@ -31,7 +34,10 @@ function definePagingSeed(seedId: string, s: PagingSeed): void {
     const uploadWaitMs = s.rows > 1000 ? 1_200_000 : undefined;
     if (uploadWaitMs) test.info().setTimeout(test.info().timeout + files.length * uploadWaitMs);
     await withAdminSession(browser, M0301_ADMIN, async (page) => {
-      await removeProductsMatchingName(page, s.cleanupName, true);
+      if (s.keep) {
+        expect(await countGoodsByName(page, s.cleanupName), `${seed.シードID}: 登録前の「${s.cleanupName}」の該当件数`).toBe(0);
+        reportSeedIssue(seed.シードID, s.keep);
+      } else await removeProductsMatchingName(page, s.cleanupName, true);
       const lines: GoodsLine[] = [];
       for (let n = 1; n <= s.rows; n++) lines.push({ code: `${s.codePrefix}${n}`, nameJp: s.nameOf(n), nameEn: s.nameOf(n) });
       let from = 0;
@@ -57,8 +63,12 @@ function definePagingSeed(seedId: string, s: PagingSeed): void {
 
 const two = (n: number) => String(n).padStart(2, "0");
 
+/** 035 の「終端商品」に実行の印を付けた語（共有の開発環境では前の実行・ほかの方の「終端商品」を消さないため） */
+export const 終端商品の語 = rc("終端商品");
 definePagingSeed("S-M03-01-PAGING-035", {
-  cleanupName: "終端商品", codePrefix: "M0301S-035-", nameOf: (n) => `終端商品${two(n)}`, rows: 11,
+  cleanupName: 終端商品の語, codePrefix: `M0301S-035-${RUN_MARK}-`, nameOf: (n) => `${終端商品の語}${two(n)}`, rows: 11,
+  verifyCountBy: 終端商品の語,
+  keep: `シード作成時の問題（読み替え）: 正本の「終端商品」を含む商品を消す代わりに、実行の印を付けた「${終端商品の語}」（商品名は「${終端商品の語}01」〜「${終端商品の語}11」、商品コードは「M0301S-035-${RUN_MARK}-」に行番号）で作り、登録前に該当0件・登録後に11件を確かめた。ケースの「終端商品」「終端商品11」はこの名前に読み替える（共有の開発環境では前の実行・ほかの方の商品を消さない。依頼者 2026-11-30）`,
   notes: [{ row: 1, label: "〔商品ID-M0301-035A〕" }, { row: 11, label: "〔商品ID-M0301-035K〕" }],
 });
 definePagingSeed("S-M03-01-PAGING-036", {

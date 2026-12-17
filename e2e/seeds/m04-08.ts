@@ -13,7 +13,7 @@
  * - 第三の店舗（S-M04-08-INSTRUCTION-INVALID-010）: 「入庫先店舗の選択肢にある任意の1店舗」を、在庫検索一覧の店舗の選択肢
  *   （開店中の店舗）のうち、試験店舗A・B 以外で店名が重ならない先頭の店舗にする。
  */
-import { Page } from "@playwright/test";
+import { Page, test } from "@playwright/test";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { adminUrl } from "../lib/session";
 import { 所属B, 入庫担当者名, 在庫区分, 店A, 店B } from "../pages/admin/m04_09_move";
@@ -81,6 +81,9 @@ async function thirdStore(page: Page): Promise<string> {
 }
 
 defineSeed("S-M04-08-INSTRUCTION-INVALID-010", { needs: ["S-M04-08-OP-A"] }, async (ctx) => {
+  // 在庫移動・振替を7件（商品3件の入庫・承認つき）画面で作り、ケースでも一覧を5回開いて全店舗で検索する。開発環境では
+  // 2026-11-27〜28 の3回とも共通の上限（10分）で切れた（シードの途中・手順2・手順5のあと）。このケースだけ30分にする
+  test.info().setTimeout(Math.max(test.info().timeout, 1_800_000));
   const third = await session(ctx.browser, M0409_OP, thirdStore);
   reportSeedIssue(ctx.seed.シードID, `第三の店舗は「${third}」（在庫検索一覧の店舗の選択肢のうち、試験店舗A・B 以外で店名が重ならない先頭の店舗）`);
   const A = { store: 店A, zone: EC } as const;

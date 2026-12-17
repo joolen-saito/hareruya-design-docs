@@ -5,7 +5,7 @@
  */
 import { devices, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
-import { rc } from "../../lib/run_marker";
+import { rc, RUN_MARK } from "../../lib/run_marker";
 import { NetBuyDetailPage } from "../../pages/front/f05_04_net_detail";
 import { ネット買取の検索結果, 一覧の行 } from "../../pages/front/f05_purchase_results";
 import { F0504カテゴリ } from "../../seeds/f05-04";
@@ -39,6 +39,10 @@ caseTest("IT-F05-04-004", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     await expect.soft(page.locator("body.purchase_search"), "ネット買取商品一覧の画面へ遷移した").toHaveCount(1);
     expect.soft(new URL(page.url()).pathname, "遷移先はカテゴリで検索した一覧").toMatch(/\/purchase\/search\/cate\/\d+/);
-    expect.soft(rows.map((x) => x.商品ID).sort(), "商品ID 〔商品ID-F0504-004A〕と〔商品ID-F0504-004B〕が表示された").toEqual([notes.get("〔商品ID-F0504-004A〕"), notes.get("〔商品ID-F0504-004B〕")].sort());
+    const A = notes.get("〔商品ID-F0504-004A〕"), B = notes.get("〔商品ID-F0504-004B〕");
+    // 実行の印つきのカテゴリ（正本の「タルキール：龍嵐録」の代わり）は、同じ実行のほかのケースのシードの商品も属する（2026-11-16: 021 の商品が並んだ）。
+    // 004A・004B が表示され、ほかに並ぶ商品はこの実行の印つきの商品（ほかのケースの商品）だけであることを確かめる（印のない商品が混ざれば不合格）
+    expect.soft(rows.map((x) => x.商品ID), "商品ID 〔商品ID-F0504-004A〕と〔商品ID-F0504-004B〕が表示された").toEqual(expect.arrayContaining([A, B]));
+    expect.soft(rows.filter((x) => x.商品ID !== A && x.商品ID !== B && !x.商品名.includes(RUN_MARK)).map((x) => x.商品名), "004A・004B のほかに並んだ商品のうち、この実行の印のない商品").toEqual([]);
   });
 });

@@ -93,17 +93,18 @@ for (const [id, t, label] of [["S-M14-02-FGBLANKS-018", "M1402-FG018", "018"], [
 }
 
 /** カードCSVで登録するカード（カード詳細IDは正本の固定値）。先に検索語で絞った一覧から1件ずつ削除する */
-async function CSVで登録する(browser: import("@playwright/test").Browser, seedId: string, token: string, 行: { name: string; detailId: string; backId?: string }[], 期待件数 = 行.length): Promise<void> {
+async function CSVで登録する(browser: import("@playwright/test").Browser, seedId: string, token: string, 行: { name: string; detailId?: string; backId?: string }[], 期待件数 = 行.length): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     const issue = (m: string) => reportSeedIssue(seedId, m);
     const 消した = await 検索結果を1件ずつ削除する(page, token);
     if (消した) issue(`前の実行で作ったカード ${消した} 件を、正本の手順（検索して1件ずつ削除）で消してから取り込んだ`);
-    issue("カード詳細IDは、正本の値（2402…）がIDの上限を超えて保存できないため、先頭の「24」を「14」にした番号で取り込んだ");
+    if (行.some((r) => r.detailId)) issue("カード詳細IDは、正本の値（2402…）がIDの上限を超えて保存できないため、先頭の「24」を「14」にした番号で取り込んだ");
+    else issue("カード詳細IDは空で取り込み、画面が振る番号にした（正本の番号を「14」始まりにした番号は、開発環境ではほかのカードがすでに使っていて取り込めない。ケースはカード詳細IDを確かめない）");
     const headers = await downloadCardCsvTemplate(page);
     const csv = buildCardCsv(headers, 行.map((r) => ({
       name_en: r.name, set: セット, rarity: レアリティ, layout: レイアウト, image_en: `img/goods/${token.toLowerCase()}.jpg`,
-      card_detail_id: r.detailId, ...(r.backId ? { back_card_detail_id: r.backId } : {}),
+      ...(r.detailId ? { card_detail_id: r.detailId } : {}), ...(r.backId ? { back_card_detail_id: r.backId } : {}),
     })));
     await uploadCardCsv(page, csv, `${token.toLowerCase()}-cards.csv`, `${seedId} のカードCSV登録`, issue);
     const l = new CardSearchPage(page);
@@ -125,5 +126,8 @@ defineSeed("S-M14-02-FGPARTIAL-024", { needs: ["S-M14-02-FGMASTER"] }, async ({ 
   await CSVで登録する(browser, seed.シードID, "M1402-FG024", [{ name: "M1402-FG024-Card-A", detailId: 詳細ID("2402024001") }, { name: "M1402-FG024-Card-B", detailId: 詳細ID("2402024002") }]);
 });
 defineSeed("S-M14-02-FGALLGONE-025", { needs: ["S-M14-02-FGMASTER"] }, async ({ browser, seed }) => {
-  await CSVで登録する(browser, seed.シードID, "M1402-FG025", [{ name: "M1402-FG025-Card-A", detailId: 詳細ID("2402025001") }, { name: "M1402-FG025-Card-B", detailId: 詳細ID("2402025002") }]);
+  // 「14」始まりに置き換えた 1402025002 は、開発環境でほかのカード（F03-03 の試験のカード）がすでに使っていて、取り込みが
+  // 「カード詳細ID : 1402025002 がマスターから取得できません」で止まる（2026-11-14〜11-28 の9回。番号の続きが E2E の番号の範囲に入った）。
+  // ケースはカード詳細IDを確かめない（2件を選び、別のタブで消してから CSV 出力を押す）ので、カード詳細IDは空で取り込み、画面が振る番号にする
+  await CSVで登録する(browser, seed.シードID, "M1402-FG025", [{ name: "M1402-FG025-Card-A" }, { name: "M1402-FG025-Card-B" }]);
 });

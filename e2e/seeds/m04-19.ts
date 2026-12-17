@@ -28,9 +28,10 @@
  * 実装しないシード（使うケースも実装しない）: DBでの準備が要るもの（FILTER-003・FILTER-004・SORT-005・DATE-016・DATE-017・
  * PAGING-025 は使うケースの手順がDBの書き換え）、画面で指定できない日時をDBへ直接設定するもの（DISPLAY-006・EDIT-012・EDIT-013・EDIT-037）。
  */
-import { Browser, expect } from "@playwright/test";
+import { Browser, expect, Page } from "@playwright/test";
 import { BASE_URL, ENV_NAME, MAIL_URL, SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
+import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { customerStateByEmail } from "../pages/admin/customer";
@@ -39,8 +40,11 @@ import {
   classMemo, ensurePageCounts, goodsCategoryIdForCsv, idsByExactCode, openClassEdit, productRowsByCode, setClassMemo, setClassPrices, stockEditValue,
   storeNameById,
 } from "../pages/admin/m04_19_masters";
-import { addToCart, checkout, clearCart, frontLogin, openOrderEditByProductCode, registerShortages, 購入会員 } from "../pages/admin/m04_19_order_shortage";
+import { addToCart, checkoutWithDeliveryChoice, clearCart, frontLogin, openOrderEditByProductCode, registerShortages, 購入会員 } from "../pages/admin/m04_19_order_shortage";
 import { ShortageHistoryPage } from "../pages/admin/m04_19_shortage_history";
+import { カードを紐付ける, 試験用のカードセットを用意する } from "../pages/admin/a02_setup";
+import { カードを登録する, カード詳細IDs } from "../pages/admin/m14_card";
+import * as dbx19 from "../db/m04_19_x";
 import { 語を含む欠品履歴の数 } from "../db/m04_19_shortage";
 import { available as dbAvailable } from "../lib/db";
 import { registerStockChangeCsv } from "../pages/admin/m04_19_stock_change_csv";
@@ -70,10 +74,10 @@ const BUYER: FrontMember = {
 };
 /**
  * 購入する試験会員がいないとき、フロントの新規会員登録（本登録のメールを読む）で作るかどうか。
- * 依頼者の決まり「メールが要るシードを使うケースは実装しない」により、判断が出るまで作らない（false）。
- * 判断が出たら、メールでの登録を認めるならここを true に、既存の本会員を使うなら BUYER をその会員の資格情報に変える。
+ * 依頼者の決定（2026-10-31）「E2E の試験会員はフロントの会員登録で作り、本登録のメールは受け口（E2E_MAIL_URL）で読んでよい」により、
+ * 作る（true）。受け口が無い環境（E2E_MAIL_URL が空）では、下で止まる。
  */
-const 購入会員をメールで登録する = false;
+const 購入会員をメールで登録する = true;
 
 /** 支払方法: 銀行振込以外で、決済代行（外部の画面）へ移らないもの。上から順に、ご注文手続きの画面にあるものを選ぶ */
 const PAYMENTS = ["代金引換", "郵便振替", "現金書留"];
@@ -240,7 +244,7 @@ async function frontOrder(browser: Browser, seedId: string, items: { 商品ID: s
     await frontLogin(page, buyer);
     await clearCart(page, (m) => issue(`カートに前の実行の商品が残っていたので、カート一括削除のダイアログを受け入れた: ${m}`));
     for (const it of items) await addToCart(page, it.商品ID, it.数量, `${seedId} の「${it.商品コード}」をカートに入れる`);
-    const { 注文番号, 支払方法 } = await checkout(page, PAYMENTS, `${seedId} の注文`);
+    const { 注文番号, 支払方法 } = await checkoutWithDeliveryChoice(page, PAYMENTS, `${seedId} の注文`);
     if (支払方法 !== PAYMENTS[0]) issue(`支払方法に「${PAYMENTS[0]}」が無く、「${支払方法}」を選んだ`);
     return 注文番号;
   } finally {
@@ -288,7 +292,7 @@ async function moveShortage(browser: Browser, seedId: string, 語: string, item:
   const shown = await withAdminSession(browser, M0419_ADMIN, (page) => approveOutbound(page, moveId, `${seedId} の在庫移動`, issue));
   if (shown !== moveId) throw new Error(`${seedId}: 出庫承認の画面に表示された在庫移動・振替ID ${shown} が、登録した在庫移動 ${moveId} と違う`);
   await withAdminSession(browser, REGISTRANT, async (page) => {
-    await createMoveInstruction(page, moveId, `${seedId} の在庫移動`, issue);
+    await createMoveInstruction(page, moveId, { 出庫元店舗: shop, 入庫先店舗: BRANCH.店名 }, `${seedId} の在庫移動`, issue);
     await registerTrackingNo(page, moveId, item.送状No, { 出庫元店舗: shop, 入庫先店舗: BRANCH.店名 }, `${seedId} の在庫移動`, issue);
   });
   return shown;
@@ -326,19 +330,19 @@ const NEEDS = ["S-M04-19-ADM", "S-M04-19-MASTER"];
 // ---- 受注の欠品 ----
 
 defineSeed("S-M04-19-FILTER-002", { needs: NEEDS }, async ({ browser, seed }) => {
-  await orderShortage(browser, seed.シードID, "FILTER-HQ-002", [
-    { 商品コード: "FILTER-HQ-002", 商品名: "M04-19試験商品(002)", 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
+  await orderShortage(browser, seed.シードID, rc("FILTER-HQ-002"), [
+    { 商品コード: rc("FILTER-HQ-002"), 商品名: "M04-19試験商品(002)", 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
   ]);
 });
 
 defineSeed("S-M04-19-DISPLAY-007", { needs: NEEDS }, async ({ browser, notes, seed }) => {
-  noteOrder(notes, "007", await orderShortage(browser, seed.シードID, "M419-DISPLAY-007", [
-    { 商品コード: "M419-DISPLAY-007", 商品名: "M04-19試験商品(007)", 価格: "1980", 入庫数: 3, 注文数: 3, 欠品数: 2 },
+  noteOrder(notes, "007", await orderShortage(browser, seed.シードID, rc("M419-DISPLAY-007"), [
+    { 商品コード: rc("M419-DISPLAY-007"), 商品名: "M04-19試験商品(007)", 価格: "1980", 入庫数: 3, 注文数: 3, 欠品数: 2 },
   ]));
 });
 
 defineSeed("S-M04-19-DISPLAY-009", { needs: NEEDS }, async ({ browser, notes, seed }) => {
-  const code = "M419-DISPLAY-009";
+  const code = rc("M419-DISPLAY-009");
   noteOrder(notes, "009", await orderShortage(browser, seed.シードID, code, [
     { 商品コード: code, 商品名: "欠品表示商品", 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
   ]));
@@ -355,7 +359,7 @@ defineSeed("S-M04-19-DISPLAY-009", { needs: NEEDS }, async ({ browser, notes, se
 });
 
 defineSeed("S-M04-19-DISPLAY-010", { needs: NEEDS }, async ({ browser, notes, seed }) => {
-  const code = "M419-DISPLAY-010";
+  const code = rc("M419-DISPLAY-010");
   noteOrder(notes, "010", await orderShortage(browser, seed.シードID, code, [
     { 商品コード: code, 商品名: "M04-19試験商品(010)", 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
   ]));
@@ -363,7 +367,7 @@ defineSeed("S-M04-19-DISPLAY-010", { needs: NEEDS }, async ({ browser, notes, se
 });
 
 defineSeed("S-M04-19-STATE-014", { needs: NEEDS }, async ({ browser, seed }) => {
-  const code = "M419-STATE-MEMO-014";
+  const code = rc("M419-STATE-MEMO-014");
   await orderShortage(browser, seed.シードID, code, [
     { 商品コード: code, 商品名: "M04-19試験商品(014)", 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
   ]);
@@ -376,7 +380,7 @@ defineSeed("S-M04-19-STATE-014", { needs: NEEDS }, async ({ browser, seed }) => 
 });
 
 defineSeed("S-M04-19-STATE-015", { needs: NEEDS }, async ({ browser, seed }) => {
-  const code = "M419-STATE-NOMEMO-015";
+  const code = rc("M419-STATE-NOMEMO-015");
   await orderShortage(browser, seed.シードID, code, [
     { 商品コード: code, 商品名: "M04-19試験商品(015)", 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
   ]);
@@ -389,7 +393,7 @@ defineSeed("S-M04-19-STATE-015", { needs: NEEDS }, async ({ browser, seed }) => 
 });
 
 defineSeed("S-M04-19-CALC-027", { needs: NEEDS }, async ({ browser, notes, seed }) => {
-  const code = "M419-CALC-027";
+  const code = rc("M419-CALC-027");
   await orderShortage(browser, seed.シードID, code, [
     { 商品コード: code, 商品名: "M04-19試験商品(027)", 価格: "1300", 入庫数: 13, 注文数: 3, 欠品数: 2 },
   ]);
@@ -403,7 +407,7 @@ defineSeed("S-M04-19-CALC-027", { needs: NEEDS }, async ({ browser, notes, seed 
 });
 
 defineSeed("S-M04-19-DISPLAY-028", { needs: NEEDS }, async ({ browser, notes, seed }) => {
-  const code = "M419-DISPLAY-028";
+  const code = rc("M419-DISPLAY-028");
   noteOrder(notes, "028", await orderShortage(browser, seed.シードID, code, [
     { 商品コード: code, 商品名: "M04-19試験商品(028)", 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
   ]));
@@ -414,10 +418,11 @@ defineSeed("S-M04-19-DISPLAY-028", { needs: NEEDS }, async ({ browser, notes, se
 /** 033・034・035: 商品コード「M0419-0NN-A」の受注の欠品1件。語「M0419-0NN」の欠品履歴が1件だけ */
 function defineSingleShortageSeed(seedId: string, n: string): void {
   defineSeed(seedId, { needs: NEEDS }, async ({ browser, seed }) => {
-    await orderShortage(browser, seed.シードID, `M0419-${n}`, [
-      { 商品コード: `M0419-${n}-A`, 商品名: `M04-19試験商品(${n})`, 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
+    const 語 = rc(`M0419-${n}`);
+    await orderShortage(browser, seed.シードID, 語, [
+      { 商品コード: `${語}-A`, 商品名: `M04-19試験商品(${n})`, 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 },
     ]);
-    await expectShortageCount(browser, seed.シードID, `M0419-${n}`, 1);
+    await expectShortageCount(browser, seed.シードID, 語, 1);
   });
 }
 defineSingleShortageSeed("S-M04-19-NOCOND-033", "033");
@@ -427,7 +432,7 @@ defineSingleShortageSeed("S-M04-19-BADSORT-B-035", "035");
 /** 019〜024・026: 商品コード M419-PAGE-0NN-001〜051 の51商品を1回の注文で買い、51行それぞれ欠品1。語「M419-PAGE-0NN」の欠品履歴が51件だけ */
 function definePagingSeed(seedId: string, n: string): void {
   defineSeed(seedId, { needs: NEEDS }, async ({ browser, seed }) => {
-    const 語 = `M419-PAGE-${n}`;
+    const 語 = rc(`M419-PAGE-${n}`);
     const items = Array.from({ length: 51 }, (_, i) => {
       const code = `${語}-${String(i + 1).padStart(3, "0")}`;
       return { 商品コード: code, 商品名: code, 価格: "1000", 入庫数: 2, 注文数: 2, 欠品数: 1 };
@@ -447,13 +452,13 @@ definePagingSeed("S-M04-19-PAGING-026", "026");
 // ---- 移動の欠品 ----
 
 defineSeed("S-M04-19-MOVE-008", { needs: NEEDS }, async ({ browser, notes, seed }) => {
-  notes.set("〔在庫移動振替ID-M0419-008〕", await moveShortage(browser, seed.シードID, "M419-MOVE-008", {
-    商品コード: "M419-MOVE-008", 商品名: "M04-19試験商品(008)", 価格: "2500", 入庫数: 3, 移動点数: 3, 欠品点数: 2, 送状No: "M0419008",
+  notes.set("〔在庫移動振替ID-M0419-008〕", await moveShortage(browser, seed.シードID, rc("M419-MOVE-008"), {
+    商品コード: rc("M419-MOVE-008"), 商品名: "M04-19試験商品(008)", 価格: "2500", 入庫数: 3, 移動点数: 3, 欠品点数: 2, 送状No: "M0419008",
   }));
 });
 
 defineSeed("S-M04-19-MOVE-011", { needs: NEEDS }, async ({ browser, notes, seed }) => {
-  const code = "M419-MOVE-011";
+  const code = rc("M419-MOVE-011");
   notes.set("〔在庫移動振替ID-M0419-011〕", await moveShortage(browser, seed.シードID, code, {
     商品コード: code, 商品名: "M04-19試験商品(011)", 価格: "1000", 入庫数: 2, 移動点数: 2, 欠品点数: 1, 送状No: "M0419011",
   }));
@@ -463,12 +468,13 @@ defineSeed("S-M04-19-MOVE-011", { needs: NEEDS }, async ({ browser, notes, seed 
 defineSeed("S-M04-19-MIX-036", { needs: NEEDS }, async ({ browser, notes, seed }) => {
   // 購入する会員が用意できることと、語「M0419-MIX-036」を含む商品が無いことを先に確かめる（2つの商品のどちらかが残っていれば止める）
   await ensureBuyer(browser);
-  await expectNoProducts(browser, seed.シードID, "M0419-MIX-036");
-  noteOrder(notes, "036", await orderShortage(browser, seed.シードID, "M0419-MIX-036-ORD", [
-    { 商品コード: "M0419-MIX-036-ORD", 商品名: "M04-19試験商品(036-ORD)", 価格: "1980", 入庫数: 3, 注文数: 3, 欠品数: 2 },
+  const 混在の語 = rc("M0419-MIX-036");
+  await expectNoProducts(browser, seed.シードID, 混在の語);
+  noteOrder(notes, "036", await orderShortage(browser, seed.シードID, `${混在の語}-ORD`, [
+    { 商品コード: `${混在の語}-ORD`, 商品名: "M04-19試験商品(036-ORD)", 価格: "1980", 入庫数: 3, 注文数: 3, 欠品数: 2 },
   ]));
-  notes.set("〔在庫移動振替ID-M0419-036M〕", await moveShortage(browser, seed.シードID, "M0419-MIX-036-MOV", {
-    商品コード: "M0419-MIX-036-MOV", 商品名: "M04-19試験商品(036-MOV)", 価格: "2500", 入庫数: 3, 移動点数: 3, 欠品点数: 2, 送状No: "M0419036",
+  notes.set("〔在庫移動振替ID-M0419-036M〕", await moveShortage(browser, seed.シードID, `${混在の語}-MOV`, {
+    商品コード: `${混在の語}-MOV`, 商品名: "M04-19試験商品(036-MOV)", 価格: "2500", 入庫数: 3, 移動点数: 3, 欠品点数: 2, 送状No: "M0419036",
   }));
 });
 
@@ -492,4 +498,61 @@ defineSeed("S-M04-19-ABSENT-018", async ({ browser, seed }) => {
     const n = await h.件数();
     if (n !== 0) throw new Error(`${seed.シードID}: 在庫履歴一覧の欠品検索で「${語}」の欠品履歴が ${n ?? "（件数の表示なし）"} 件（0件のはず。消さずに止める）`);
   });
+});
+
+// ---- 表示の続き（2026-11-23 依頼者「DB の直接の設定は E2E の行だけなら流してよい」） ----
+
+/**
+ * 欠品履歴検索一覧(検索結果)の行の欠品理由を、ペンのアイコンで編集して保存する（正本: 「欠品理由のペンアイコンを押し、
+ * テキストエリアに入れてペンアイコンを再度押す」）。保存すると在庫履歴一覧へ戻る。
+ */
+async function editShortageReason(page: Page, h: ShortageHistoryPage, code: string, text: string, what: string): Promise<void> {
+  const row = h.rowByCode(code);
+  await expect(row, `${what}: 欠品履歴の「${code}」の行`).toHaveCount(1);
+  const form = row.locator("form.js-disposal-reason-form");
+  await form.locator(".edit-icon").click();
+  const area = form.locator("textarea.edit-area");
+  await expect(area, `${what}: 欠品理由のテキストエリア`).toBeVisible({ timeout: 30_000 });
+  await area.fill(text);
+  const nav = page.waitForNavigation({ timeout: 120_000 });
+  await form.locator("button.icon-submit").click();
+  await nav;
+  await page.waitForLoadState("load");
+}
+
+defineSeed("S-M04-19-DISPLAY-006", { needs: NEEDS }, async ({ browser, notes, seed }) => {
+  const seedId = seed.シードID;
+  const issue = issueOf(seedId);
+  const code = rc("M419-DISPLAY-006");
+  const item = { 商品コード: code, 商品名: "欠品表示商品", 価格: "1980", 入庫数: 3, 注文数: 3, 欠品数: 2 };
+  await ensureBuyer(browser);
+  await expectNoProducts(browser, seedId, code);
+  // シード表はカード商品CSV登録で作り、商品規格の商品コード・価格を商品規格登録編集で入れる。グッズ商品CSV登録で
+  // 商品コード・商品名・基準価格・販売価格を入れて作り（M04-19 のほかのシードと同じ）、商品登録編集の「カード指定」で、
+  // カード詳細(登録)画面で登録した Foil「通常」のカード詳細を紐付けた（依頼者決定 2026-11-14「マスタは作ってよい」。カード名に実行の印）
+  const ids = await createGoods(browser, seedId, code, [item]);
+  const カード名 = rc("M0419欠品表示カード006");
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const セット名 = await 試験用のカードセットを用意する(page, `${seedId} のカードセット`, issue);
+    await カードを登録する(page, { カード名日: カード名, カード名英: rc("M0419 Display Card 006"), 点数で見たマナ: "0", 詳細: [{ カードセット: セット名, Foil: "通常" }] }, `${seedId} のカード`, issue);
+    const 詳細 = await カード詳細IDs(page);
+    if (詳細.length !== 1) throw new Error(`${seedId}: 登録したカードのカード詳細が ${詳細.length} 件（1件のはず）`);
+    await カードを紐付ける(page, ids.get(code)!, { 商品名日: item.商品名, 商品名英: item.商品名 }, { カード詳細ID: 詳細[0], カード名 }, issue);
+  });
+  issue("商品はグッズ商品CSV登録で作り、商品登録編集の「カード指定」で、カード詳細(登録)画面で登録した Foil「通常」のカード詳細を紐付けた（シード表はカード商品CSV登録）");
+  await stockIn(browser, seedId, [item]);
+  const 注文番号 = await frontOrder(browser, seedId, [{ 商品ID: ids.get(code)!, 商品コード: code, 数量: item.注文数 }]);
+  noteOrder(notes, "006", await registerOrderShortage(browser, seedId, 注文番号, [item]));
+  const 履歴ID = await readHistoryId(browser, code);
+  // M04-19更新者でログインし、欠品理由のペンアイコンで「棚卸差異」を入れて保存する（最終更新者が M04-19更新者になる）
+  await withAdminSession(browser, UPDATER, async (page) => {
+    const h = new ShortageHistoryPage(page);
+    await h.searchShortage(code);
+    await editShortageReason(page, h, code, "棚卸差異", `${seedId} の欠品理由`);
+  });
+  const 保存後 = dbx19.欠品履歴(履歴ID);
+  if (保存後?.欠品理由 !== "棚卸差異" || 保存後?.最終更新者 !== UPDATER_NAME) throw new Error(`${seedId}: 欠品理由の保存のあとの欠品の履歴 ${履歴ID}: ${JSON.stringify(保存後)}`);
+  // 登録日時・最終更新日時・登録者は画面で指定できない（シード表「DBへ直接設定する」）。E2E の履歴の行だけ書く
+  dbx19.欠品履歴の日時と登録者を整える(`${seedId}: 登録日時・登録者・最終更新日時`, 履歴ID, { 登録日時: "2026-04-10 09:30:00+09", 登録者: REGISTRANT_NAME, 最終更新日時: "2026-04-11 10:45:00+09" });
+  issue(`欠品の履歴 ${履歴ID} の登録日時（2026/04/10 09:30）・登録者（${REGISTRANT_NAME}）・最終更新日時（2026/04/11 10:45）を、E2E の行だけ DB で書いた。書いたあと: ${JSON.stringify(dbx19.欠品履歴(履歴ID))}`);
 });

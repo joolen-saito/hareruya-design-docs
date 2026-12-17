@@ -128,9 +128,9 @@ function listCase(n: "117" | "118" | "119", 出る: string, 出ない: string): 
     await expected(async () => {
       expect.soft(翌日あり, `カレンダーの${ymd(1)}（ケース実行日の翌日）にイベントあり`).toBe(true);
       expect.soft(二日後あり, `カレンダーの${ymd(2)}（2日後）にイベントあり`).toBe(false);
-      const names = await top.定番イベントの名前();
-      expect.soft(names.includes(rc(出る)), `定番イベントに ${出る} が表示される`).toBe(true);
-      expect.soft(names.includes(rc(出ない)), `定番イベントに ${出ない} が表示されない`).toBe(false);
+      // 赤枠は今回の印の行（出るはずのイベント）だけに付ける。前の回の同名イベントが残っていても、それらには付かない
+      await expect.soft(top.定番イベントの行(rc(出る)), `定番イベントに ${出る} が表示される`).toHaveCount(1);
+      await expect.soft(top.定番イベントの行(rc(出ない)), `定番イベントに ${出ない} が表示されない`).toHaveCount(0);
     });
   };
 }

@@ -33,6 +33,7 @@ import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { ページの先頭部へ試験用ブロックを置く } from "../pages/admin/f10_marker_layout";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { 言語IDの一覧, 規格を足す, 入庫して承認する } from "../pages/admin/f03_02_seed_ops";
@@ -47,6 +48,10 @@ import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { markedMail, 本会員を作る } from "./f06-member";
 import { ensureAnalysisAdmin } from "./m12-common";
 import { 索引の束, 束の注記 } from "./unisearch_batch";
+import { カード商品を作る } from "./f03-02";
+import { カードを作る, カード名 } from "./m14-07";
+import { カード名英の詳細IDs, レアリティIDの英語名 } from "../db/m14_07";
+import { 商品にカード詳細を指定する } from "../db/f03_05_orders";
 
 const ENV_SEED = "S-F10-03-ENV";
 
@@ -165,8 +170,11 @@ async function グッズを作る(browser: Browser, seedId: string, notes: Notes
       入庫する.push({ 商品コード: base.商品コード, 数: 在庫 ?? 0 });
       for (const a of d.足す ?? []) {
         const c = rc(a.コード);
-        const classId = await 規格を足す(page, productId, { 言語: a.言語, 状態: a.状態, 商品コード: c, 基準価格: a.価格, 買取価格: a.買取 ?? "10" },
-          `${seedId}: ${code} の ${言語の名前[a.言語]}・${a.状態} の商品規格の新規作成`, issue);
+        // 正本の状態「PL」は、アプリの状態のマスタ（NM・SP・MP・HP・OT）に無い。ほかの規格と重ならない状態（同じシード表の057が使う MP）に読み替える
+        const 状態 = a.状態 === "PL" ? "MP" : a.状態;
+        if (状態 !== a.状態) issue(`正本の状態「${a.状態}」は、アプリの状態のマスタ（NM・SP・MP・HP・OT）に無いので、「${状態}」に読み替えた（${言語の名前[a.言語]}の規格。価格は正本のまま）`);
+        const classId = await 規格を足す(page, productId, { 言語: a.言語, 状態, 商品コード: c, 基準価格: a.価格, 買取価格: a.買取 ?? "10" },
+          `${seedId}: ${code} の ${言語の名前[a.言語]}・${状態} の商品規格の新規作成`, issue);
         規格IDの表.set(`${key(seedId, d.記号)}/${a.言語}-${a.状態}`, classId);
         if (a.控え) notes.set(a.控え, classId);
         入庫する.push({ 商品コード: c, 数: 在庫 ?? 0 });
@@ -211,6 +219,59 @@ defineGoodsSeed("S-F10-03-CART-LANGDUP-049", [
 defineGoodsSeed("S-F10-03-NOUPD-CART-051", [一つ("051")], 10);
 defineGoodsSeed("S-F10-03-NOUPD-PROD-052", [一つ("052")], 10);
 
+/**
+ * MARKER-046（2026-11-16）: 商品A（商品名F1003-046-A・本店公開・在庫10・日本語版NM・税込550円）と、買い物かご画面（ページ管理の URL が「cart」のページ）の
+ * PCのレイアウトの先頭部の最後に置く試験用ブロック（項目名 marker・値 F1003-046 の要素を1件積む）。共有のレイアウトなので、書き換える前の並びを控え、
+ * ケースの終わりに戻す（このシードを使うケースは1本だけで流す）。
+ */
+defineSeed("S-F10-03-MARKER-046", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [一つ("046", { コード: "F1003-046-A" })], 10);
+  await ページの先頭部へ試験用ブロックを置く(browser, {
+    ページのURL: "cart", ブロック名: rc("試験用ブロックF1003-046"), ファイル名: "f1003_046_marker_", 項目名: "marker", 値: "F1003-046", what: seed.シードID,
+  }, (m) => reportSeedIssue(seed.シードID, m));
+});
+
+// TOP画面（商品リストの配置と対象タグは共有の設定なので用意せず、本店公開・在庫10の商品だけを作る）
+const TOPの注記 = "本店のTOP画面の商品リストの配置・リストの対象タグ（共有のレイアウト・共有のタグ）は書き換えず、用意していない。商品は本店公開・在庫10・日本語版の商品規格NMだけで作った";
+defineSeed("S-F10-03-TOP-ONE-040", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [{ 記号: "X", コード: "F1003-040-X", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-040〕" }], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+defineSeed("S-F10-03-TOP-THREE-041", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [
+    { 記号: "X", コード: "F1003-041-X", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-041X〕" },
+    { 記号: "Y", コード: "F1003-041-Y", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-041Y〕" },
+    { 記号: "Z", コード: "F1003-041-Z", 言語: "JP", 価格: "500", 控え: "〔商品ID-F1003-041Z〕" },
+  ], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+defineSeed("S-F10-03-NOUPD-TOPCART-054", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [一つ("054")], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+defineSeed("S-F10-03-NOUPD-TOPPROD-055", async ({ browser, notes, seed }) => {
+  await グッズを作る(browser, seed.シードID, notes, [一つ("055")], 10);
+  reportSeedIssue(seed.シードID, TOPの注記);
+});
+
+// 商品詳細の同名の商品（同じカードに紐付く2商品）。カードは画面（カードCSV）で作り、商品へのカードの指定だけ DB で書く
+async function 同じカードの商品を作る(browser: Browser, notes: Notes, seedId: string, 番号: string, 基本土地: boolean): Promise<void> {
+  await グッズを作る(browser, seedId, notes, [
+    { 記号: "X", コード: `F1003-${番号}-X`, 言語: "JP", 価格: "500", 控え: `〔商品ID-F1003-${番号}X〕` },
+    { 記号: "Y", コード: `F1003-${番号}-Y`, 言語: "JP", 価格: "500", 控え: `〔商品ID-F1003-${番号}Y〕` },
+  ], 10);
+  const 土地 = 基本土地 ? レアリティIDの英語名(基本土地のレアリティID) : undefined;
+  if (基本土地 && !土地) throw new Error(`${seedId}: 基本土地のレアリティ（ID ${基本土地のレアリティID}）の英語名を引けない`);
+  const カード番号 = `9100${番号}9`;
+  await カードを作る(browser, seedId, [{ 番号: カード番号, ...(土地 ? { レアリティ名: 土地 } : {}) }]);
+  const 詳細 = カード名英の詳細IDs(カード名(カード番号));
+  if (詳細.length !== 1) throw new Error(`${seedId}: 作ったカードの詳細が ${詳細.length} 件（1件のはず）`);
+  for (const 記号 of ["X", "Y"]) 商品にカード詳細を指定する(notes.get(`〔商品ID-F1003-${番号}${記号}〕`), 詳細[0]);
+  reportSeedIssue(seedId, `カードは画面（カードCSV登録）で作り、2つの商品へのカードの指定だけを DB で書いた（実行の印つきの商品だけ）。${基本土地 ? "カードのレアリティは基本土地" : "カードのレアリティは既存のレアリティの先頭（基本土地ではない）"}。ユニサーチの索引へは反映していない（同名の商品の並びを検索基盤から取る画面の作りに合わせる準備はしていない）。カード・商品のID（正本の91003042x）は固定せず、画面が振った番号を使った`);
+}
+defineSeed("S-F10-03-DETSAME-CARD-042", { needs: ["S-M14-07-MASTER"] }, async ({ browser, notes, seed }) => { await 同じカードの商品を作る(browser, notes, seed.シードID, "042", false); });
+defineSeed("S-F10-03-DETSAME-LAND-043", { needs: ["S-M14-07-MASTER"] }, async ({ browser, notes, seed }) => { await 同じカードの商品を作る(browser, notes, seed.シードID, "043", true); });
+
 // 商品詳細
 defineGoodsSeed("S-F10-03-DET-ID-011", [一つ("011")]);
 defineGoodsSeed("S-F10-03-DET-VALUE-012", [一つ("012", { 足す: [SP("012")] })]);
@@ -224,13 +285,52 @@ defineGoodsSeed("S-F10-03-DET-NOSPEC-017", [一つ("017", {
 defineGoodsSeed("S-F10-03-DET-EN-018", [一つ("018", { 足す: [EN_NM("018")] })]);
 defineGoodsSeed("S-F10-03-DET-SWSPECN-019", [一つ("019", { 足す: [SP("019")] })]);
 defineGoodsSeed("S-F10-03-DET-SWSPECV-020", [一つ("020", { 足す: [SP("020")] })]);
-defineGoodsSeed("S-F10-03-DET-SWLANGN-021", [一つ("021", { 足す: [EN_NM("021")] })]);
-defineGoodsSeed("S-F10-03-DET-SWLANGV-022", [一つ("022", { 足す: [EN_NM("022")] })]);
+/**
+ * 言語の切替（DET-SWLANGN-021・DET-SWLANGV-022）: 商品詳細の言語のボタン（言語タブ）は、カードの商品にだけ出る作り（アプリの商品詳細のテンプレート）。
+ * シード表の投入方法はグッズ商品CSV登録だが、グッズ商品の画面には言語のボタンが無く、手順2「画面上で商品の表示言語を英語へ切り替える」を行えない。
+ * 日本語版NM（500円）と英語版NM（700円）を持つ商品という事前準備の内容は変えず、カードの商品（カード登録→カード商品CSV登録）で作る読み替えをした。
+ */
+function 言語切替のカード商品(seedId: string, n: string): void {
+  defineSeed(seedId, async ({ browser, notes }) => {
+    const p = await カード商品を作る(browser, seedId, {
+      name: `F1003-${n}`,
+      読み替え: [`シード作成時の問題: 商品詳細の言語のボタンはカードの商品にだけ出るので、シード表のグッズ商品CSV登録の代わりに、カードの商品（カード登録→カード商品CSV登録）で作った。日本語版NM（500円）・英語版NM（700円）の規格は事前準備のとおり`],
+      csv: { 言語: "JP", 支店: "公開", 価格: "200", 正本の価格: "500", 買取: "10" },
+      規格: { NM: { 基準価格: "500", 販売価格: "500", 買取価格: "10" } }, 残す: ["NM"],
+      足す: [{ 言語: "EN", 状態: "NM", 商品コード: rc(`F1003-${n}-EN`), 基準価格: "700", 買取価格: "10" }],
+    });
+    notes.set(`〔商品ID-F1003-${n}〕`, p.productId);
+  });
+}
+言語切替のカード商品("S-F10-03-DET-SWLANGN-021", "021");
+言語切替のカード商品("S-F10-03-DET-SWLANGV-022", "022");
 defineGoodsSeed("S-F10-03-DET-PRIVATE-023", [一つ("023", { 公開: "非公開" })]);
 defineGoodsSeed("S-F10-03-STRUCT-DETNEST-035", [一つ("035")]);
 defineGoodsSeed("S-F10-03-STRUCT-DETID-036", [一つ("036")]);
 defineGoodsSeed("S-F10-03-STRUCT-DETVAL-037", [一つ("037")]);
-defineGoodsSeed("S-F10-03-DET-SWSPECID-050", [一つ("050", { 足す: [SP("050")] })]);
+/**
+ * 商品規格の切替（DET-SWSPECID-050）: 商品詳細の状態の欄の切替リンクは、カードの商品にだけ出る作り（アプリの商品詳細のテンプレート）。
+ * シード表の投入方法はグッズ商品CSV登録だが、グッズ商品の画面には切替リンクが無く、手順2「画面上で商品規格をNMからSPへ切り替える」を行えない。
+ * 日本語版NM（500円）とSPの規格を持つ商品という事前準備の内容は変えず、カードの商品（カード登録→カード商品CSV登録）で作る読み替えをした。
+ */
+defineSeed("S-F10-03-DET-SWSPECID-050", async ({ browser, notes }) => {
+  const seedId = "S-F10-03-DET-SWSPECID-050";
+  const p = await カード商品を作る(browser, seedId, {
+    name: "F1003-050",
+    読み替え: [
+      "シード作成時の問題: 商品詳細の状態の欄の切替リンクはカードの商品にだけ出るので、シード表のグッズ商品CSV登録の代わりに、カードの商品（カード登録→カード商品CSV登録）で作った。日本語版NM（500円）とSPの規格を持つ",
+      "SPの規格の販売価格は、正本の400円でなく200円にした（300円以上のNM以外の規格はスマレジ連携の対象になり外部へ送られるため）。このケースは商品IDだけを見るので価格は結果に関わらない",
+    ],
+    csv: { 言語: "JP", 支店: "公開", 価格: "200", 正本の価格: "500", 買取: "10" },
+    規格: { NM: { 基準価格: "500", 販売価格: "500", 買取価格: "10" } }, 残す: ["NM"],
+    足す: [{ 言語: "JP", 状態: "SP", 商品コード: rc("F1003-050-SP"), 基準価格: "200", 買取価格: "10" }],
+  });
+  notes.set("〔商品ID-F1003-050〕", p.productId);
+  const sp = p.classes.filter((c) => c.商品コード === rc("F1003-050-SP"));
+  if (sp.length !== 1) throw new Error(`${seedId}: SPの商品規格が ${sp.length} 件（1件のはず）`);
+  商品IDの表.set(key(seedId, "A"), p.productId);
+  規格IDの表.set(`${key(seedId, "A")}/JP-SP`, sp[0].商品規格ID);
+});
 // 044: カード以外の商品（雑貨＝グッズ）。シード表の控える呼び名は〔商品ID-F1003-044〕、商品名は F1003-044-X
 defineGoodsSeed("S-F10-03-DETSAME-OTHER-044", [一つ("044", { コード: "F1003-044-X", 控え: "〔商品ID-F1003-044〕" })], 10);
 
@@ -503,3 +603,5 @@ for (const g of 一覧の商品たち) {
     if (g.seedId === "S-F10-03-LIST-MEMBER-029") notes.set("〔会員ID-F1003-029〕", await 会員を作る(browser, g.seedId, "連携F1003-029"));
   });
 }
+
+const 基本土地のレアリティID = 5;

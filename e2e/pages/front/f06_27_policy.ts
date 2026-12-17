@@ -48,7 +48,7 @@ export class PolicyPage {
     await this.変更するボタン.click();
     const 送った = (await nav) || this.page.url() !== before;
     await this.page.waitForLoadState("load");
-    const 誤りの文 = (await this.page.locator("form#password-change-form [role=alert], form#password-change-form .c-hareruya-form-input__field-error--server, form#password-change-form .form-error-message")
+    const 誤りの文 = (await this.page.locator("form#password-change-form [role=alert], form#password-change-form .c-hareruya-form-input__field-error--server, form#password-change-form .form-error-message, form#password-change-form .ec-errorMessage")
       .allInnerTexts().catch(() => [] as string[])).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
     const 止めた項目 = (await this.フォーム.count()) > 0
       ? await this.フォーム.locator("input[type=password]").evaluateAll((els) => els.filter((e) => !(e as HTMLInputElement).checkValidity())

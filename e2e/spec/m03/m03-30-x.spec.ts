@@ -13,7 +13,7 @@ import * as x from "../../db/m03_30_x";
 import { PriceCsvUploadPage, priceCsvUploadPath, 画面上部のメッセージ, 画面の見出し } from "../../pages/admin/m03_30_price_csv";
 import { PriceHistoryPage } from "../../pages/admin/m03_23_price_history";
 import { searchStockByCode } from "../../pages/admin/m04_02_rc_stock";
-import { トークンを書き換える, トークンを消す, 在庫の行の価格, 項目を足す } from "../../pages/admin/m03_30_x";
+import { トークンを書き換える, トークンを消す, 在庫の行の価格, フォームの項目を足す } from "../../pages/admin/m03_30_x";
 import { M0330_ADMIN } from "../../seeds/m03-30";
 import { RB_ADMIN, RB_ADMIN_NAME, RBの, 作ったものの, 本店の店名 } from "../../seeds/m03-30-x";
 
@@ -88,8 +88,8 @@ caseTest("IT-M03-30-035", async (ctx) => {
   await step(1, async () => { await upload.open(); });
   await step(2, async () => { await upload.choose(s.ファイル); });
   await step(3, async () => {
-    await 項目を足す(page, "unexpected_field", "1");
-    note("開発者ツールの代わりに、画面の取込のフォームへ隠し項目 unexpected_field（値1）をスクリプトで足して送信した");
+    const 名前 = await フォームの項目を足す(page, "unexpected_field", "1");
+    note(`開発者ツールの代わりに、画面の取込のフォームへ隠し項目 ${名前}（値1。フォームの名前つき）をスクリプトで足して送信した`);
     const r = await upload.submit();
     note(`送信の結果: ${r.sent ? `応答 ${r.status}・移った画面 ${new URL(page.url()).pathname}` : "送られない"}`);
   });
@@ -172,10 +172,10 @@ caseTest("IT-M03-30-022", async ({ page, step, expected }) => {
 });
 
 // ---- 価格履歴（027・028・029・086・089） ----
-function 履歴を見る(seedId: string, 期待: Partial<x.価格履歴> | null) {
+function 履歴を見る(seedId: string, 期待: Partial<x.価格履歴> | null, 規格の順 = 0) {
   return async ({ page, step, expected }: CaseCtx): Promise<void> => {
     const s = 作ったものの(seedId);
-    const k = s.商品[0].規格[0];
+    const k = s.商品[0].規格[規格の順];
     const upload = await 開く(page);
     let rows: x.価格履歴[] = [];
     await step(1, async () => { await upload.open(); });
@@ -196,6 +196,22 @@ function 履歴を見る(seedId: string, 期待: Partial<x.価格履歴> | null)
 caseTest("IT-M03-30-027", 履歴を見る("S-M03-30-DATA-027", { 変更前買取価格: "400", 買取価格: "500", 基準価格: "1000" }));
 caseTest("IT-M03-30-028", 履歴を見る("S-M03-30-DATA-028", { 変更前販売価格: "900", 販売価格: "1000", 基準価格: "1000" }));
 caseTest("IT-M03-30-029", 履歴を見る("S-M03-30-DATA-029", null));
+// 販売割引率・買取減額率が設定された商品（割引後・減額後の端数のある保存値。割引率・減額率の行はシードがDBで足す）
+caseTest("IT-M03-30-080", 価格を見る("S-M03-30-DISC-080", 更新(1234, 1180, 600, "割引率（NMの率95%）が設定された規格")));
+caseTest("IT-M03-30-081", 履歴を見る("S-M03-30-DISC-081", { 変更前販売価格: "1000", 販売価格: "1180", 基準価格: "1234" }));
+caseTest("IT-M03-30-083", async ({ page, step, expected }) => {
+  const s = 作ったものの("S-M03-30-BUYDISC-083");
+  const k = s.商品[0].規格[1];
+  const upload = await 開く(page);
+  let got = "";
+  await step(1, async () => { await upload.open(); });
+  await step(2, async () => { await upload.choose(s.ファイル); note(`取込ファイル: ${s.ファイル名}`); });
+  await step(3, async () => { await 取り込む(page, upload, s.ファイル); });
+  await step(4, async () => { const v = 値(k.商品規格ID); got = v.買取価格; note(`取込のあとの SP 規格の価格: ${JSON.stringify(v)}`); });
+  await expected(async () => { expect.soft(got, "SP規格の買取価格（1234に買取減額率85%を掛けた値）").toBe("1100"); });
+  supplement("シード表の「割引率は未設定」は、商品登録編集画面で割引率が必須のため作れず、選択肢の先頭の割引率を選んだ（買取価格は割引率に影響されない）");
+});
+caseTest("IT-M03-30-084", 履歴を見る("S-M03-30-BUYDISC-084", { 変更前買取価格: "1000", 買取価格: "1100" }, 1));
 caseTest("IT-M03-30-086", 履歴を見る("S-M03-30-BOTH-086", { 変更前販売価格: "900", 販売価格: "1300", 変更前買取価格: "400", 買取価格: "600", 基準価格: "1300" }));
 caseTest("IT-M03-30-089", async ({ page, step, expected }) => {
   const s = 作ったものの("S-M03-30-AGAIN-089");
@@ -294,10 +310,10 @@ caseTest("IT-M03-30-036", async ({ page, step, expected }) => {
   });
   await step(4, async () => {
     await upload.open(); await upload.choose(s.ファイル);
-    await 項目を足す(page, "unexpected_field", "1");
+    const 足した名前 = await フォームの項目を足す(page, "unexpected_field", "1");
     const r = await upload.submit();
     行き先.push(new URL(page.url()).pathname);
-    note(`未対応の項目 unexpected_field（値1）を足して送信: ${r.sent ? `応答 ${r.status}` : "送られない"}・移った画面 ${行き先[1]}`);
+    note(`未対応の項目 ${足した名前}（値1。フォームの名前つき）を足して送信: ${r.sent ? `応答 ${r.status}` : "送られない"}・移った画面 ${行き先[1]}`);
   });
   await expected(async () => {
     expect.soft(行き先[0], "1回目の送信のあとの画面（商品価格CSVアップロード画面）").toBe(セール用の画面);

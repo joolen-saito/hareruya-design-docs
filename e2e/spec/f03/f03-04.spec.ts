@@ -29,9 +29,20 @@ caseTest("IT-F03-04-012", async ({ page, step, expected, capture }) => {
   let 子: string[] = [];
   await step(1, async () => { expect(await list.ECTOPを開く(入口.本店), "本店ECTOPの応答").toBeLessThan(400); });
   await step(2, async () => {
-    第一階層 = await list.その他の第一階層の名称();
-    await list.展開する(tops[0]);
-    子 = await list.子の名称(tops[0]);
+    // シードで更新した表示順が公開側へ反映されるまで時間がかかることがある。正本の並びになるまで、開き直して読み直す（最長3分。ならなければ、見えた並びのまま不合格にする）
+    const 期限 = Date.now() + 180_000;
+    let 読み直し = 0;
+    for (;;) {
+      第一階層 = await list.その他の第一階層の名称();
+      await list.展開する(tops[0]);
+      子 = await list.子の名称(tops[0]);
+      const 揃った = JSON.stringify(only(第一階層, tops)) === JSON.stringify(tops) && JSON.stringify(only(子, kids)) === JSON.stringify(kids);
+      if (揃った || Date.now() > 期限) break;
+      読み直し++;
+      await page.waitForTimeout(10_000);
+      expect(await list.ECTOPを開く(入口.本店), "本店ECTOPの応答（読み直し）").toBeLessThan(400);
+    }
+    if (読み直し > 0) note(`表示順の反映を待って、一覧を ${読み直し} 回開き直してから読んだ`);
     await capture("「並び順30カテゴリ」を展開した一覧");
   });
   await expected(async () => {

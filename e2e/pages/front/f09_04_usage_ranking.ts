@@ -167,6 +167,14 @@ export class UsageRankingPage {
     await this.カートに追加.click();
     await expect(this.ポップアップ.locator(".cartSuccess"), "「商品をカートに入れました」").toBeVisible({ timeout: 30_000 });
   }
+  /** 商品ポップアップの「同名商品検索」（カード名で商品一覧を検索するボタン） */
+  get 同名商品検索(): Locator { return this.ポップアップ.locator("button.popup_same_card_search_input"); }
+  /** 「同名商品検索」を押し、商品一覧（検索結果）の画面へ移るのを待つ */
+  async 同名商品検索を押す(): Promise<void> {
+    await expect(this.同名商品検索, "商品ポップアップの「同名商品検索」").toBeVisible();
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), this.同名商品検索.click({ noWaitAfter: true })]);
+    await this.page.waitForLoadState("load");
+  }
   /** 「買い物かごを見る」（画像のリンク。別のタブで開く）を押し、開いたタブを返す */
   async 買い物かごを見るを押す(): Promise<Page> {
     const a = this.ポップアップ.locator(".cart_to_order_ a").filter({ has: this.page.locator('img[alt="買い物かごを見る"]') });

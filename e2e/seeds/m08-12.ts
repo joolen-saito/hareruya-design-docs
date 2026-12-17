@@ -39,6 +39,17 @@ async function グループを作る(browser: Browser, 名称の値: string, 還
   });
 }
 
+async function 名称が無いことを確かめる(browser: Browser, 名称の値: string): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const g = new M08CustomerGroupPage(page);
+    await g.open();
+    const n = await g.rowByName(名称の値).count();
+    if (n !== 0) throw new Error(`名称「${名称の値}」の顧客グループが一覧に ${n} 件ある（実行の印つきの名称なのに残っている。消さずに止める）`);
+  });
+  reportCurrentSeedIssue(`顧客グループ管理の一覧に、名称「${名称の値}」（正本の名称に実行の印を付けたもの）の顧客グループが無いことを確かめた。共有の環境なので、正本の名称（印なし）の顧客グループは探しも消しもしない`);
+}
+
 async function 名称で消す(browser: Browser, 名称の値: string): Promise<void> {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
@@ -46,9 +57,10 @@ async function 名称で消す(browser: Browser, 名称の値: string): Promise<
   });
 }
 
-// 名称が「ない」状態にするシード（正本の名称のまま。消すのはこの名称の顧客グループだけ）
-defineSeed("S-M08-12-NEW-007", async ({ browser }) => { await 名称で消す(browser, "新規遷移確認グループ"); });
-defineSeed("S-M08-12-NEW-028", async ({ browser }) => { await 名称で消す(browser, "トークン不正追加"); });
+// 名称が「ない」状態にするシード。共有の環境では正本の名称（印なし）の顧客グループはほかの方のものかもしれないので消さない。
+// ケースの手順で入れる名称に実行の印を付け（spec/m08/m08-12.spec.ts）、その名称の顧客グループが無いことを確かめるだけにする（あれば止める）
+defineSeed("S-M08-12-NEW-007", async ({ browser }) => { await 名称が無いことを確かめる(browser, 名称("新規遷移確認グループ")); });
+defineSeed("S-M08-12-NEW-028", async ({ browser }) => { await 名称が無いことを確かめる(browser, 名称("トークン不正追加")); });
 
 for (const k of ["023", "024", "031", "032"]) {
   defineSeed(`S-M08-12-DELETE-FREE-${k}`, async ({ browser, notes }) => {

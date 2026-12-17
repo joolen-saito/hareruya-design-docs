@@ -3,7 +3,7 @@ import { Browser, Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
-import { 受注のポイント } from "../../db/m05_11_n";
+import { 受注のポイント, 受注のポイント履歴 } from "../../db/m05_11_n";
 import { StockHistoryPage, HistoryRow, numberOf } from "../../pages/admin/m04_17_stock_history";
 import { chooseHistoryShopAndZone } from "../../pages/admin/m04_02_rc_stock";
 import { OrderEditPage, OrderItemsEdit, 明細行 } from "../../pages/admin/m05_11_order_edit";
@@ -49,15 +49,19 @@ caseTest("IT-M05-11-023", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   const no = notes.get(key("023"));
   let 前 = { 使用: -1, 付与: -1, 会員の保持: -1 }, 後 = { 使用: -1, 付与: -1, 会員の保持: -1 };
+  let 前履歴 = { 保持: -1, 履歴の件数: -1, 履歴の増減合計: 0 }, 後履歴 = { 保持: -1, 履歴の件数: -1, 履歴の増減合計: 0 };
   let p!: OrderEditPage;
-  await step(1, async () => { p = await 開く(browser, page, no); 前 = 受注のポイント(no); });
+  await step(1, async () => { p = await 開く(browser, page, no); 前 = 受注のポイント(no); 前履歴 = 受注のポイント履歴(no); });
   await step(2, async () => { await p.ステータスを選ぶ("キャンセル"); });
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
-  await step(4, async () => { 後 = 受注のポイント(no); });
+  await step(4, async () => { 後 = 受注のポイント(no); 後履歴 = 受注のポイント履歴(no); });
   await expected(async () => {
-    注記(`期待は「キャンセル前の状態へ戻る」。設計書は「在庫・使用ポイント・付与ポイントを戻す」で、受注の使用ポイント・付与ポイントが取り消されて0になることと読んだ（解釈）。操作前は使用${前.使用}・付与${前.付与}・会員の保持ポイント${前.会員の保持}`);
-    expect.soft(後.使用, "キャンセル後の受注の使用ポイント（戻って0）").toBe(0);
-    expect.soft(後.付与, "キャンセル後の受注の付与ポイント（戻って0）").toBe(0);
+    // 設計書（受注情報編集）: キャンセルは「在庫・使用ポイント・付与ポイントを戻す。ポイント履歴を削除する」。会員の保持ポイントは、削除したポイント履歴の変動量の合計の分だけ更新する。
+    // 戻る先は会員の保持ポイントとポイント履歴。受注の使用ポイントの欄は記録として残ってよい（以前は欄が0になることと読み替えていたが、設計と合わないので改めた）
+    注記(`期待は「キャンセル前の状態へ戻る」。設計書は「在庫・使用ポイント・付与ポイントを戻す。ポイント履歴を削除する」で、戻る先は会員の保持ポイントとポイント履歴と読んだ。操作前は受注の使用${前.使用}・付与${前.付与}、会員の保持ポイント${前履歴.保持}、この受注のポイント履歴${前履歴.履歴の件数}件（増減の合計${前履歴.履歴の増減合計}）。操作後の受注の使用${後.使用}・付与${後.付与}`);
+    expect.soft(前履歴.履歴の件数, "キャンセル前にこの受注のポイント履歴がある（確かめる対象）").toBeGreaterThan(0);
+    expect.soft(後履歴.履歴の件数, "キャンセル後のこの受注のポイント履歴の件数（削除されて0件）").toBe(0);
+    expect.soft(後履歴.保持, "キャンセル後の会員の保持ポイント（削除したポイント履歴の増減の合計の分だけ戻る）").toBe(前履歴.保持 - 前履歴.履歴の増減合計);
   });
 });
 
@@ -72,12 +76,12 @@ caseTest("IT-M05-11-104", async ({ page, browser, notes, step, expected }) => {
     expect.soft(表示?.リンク ?? false, "店頭販売用整理番号がリンクとして表示される").toBe(true);
   });
 });
-caseTest("IT-M05-11-141", async ({ page, browser, notes, step, expected }) => {
+caseTest("IT-M05-11-141", async ({ page, browser, notes, step, expected, 撮る画面を替える }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage, h!: OrderEditPage;
   let 表示: { 文字: string; リンク: boolean } | null = null;
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("141"))); });
-  await step(2, async () => { h = await p.履歴を開く(0); });
+  await step(2, async () => { h = await p.履歴を開く(0); 撮る画面を替える(h.page); });
   await step(3, async () => { await h.status.waitFor({ state: "attached", timeout: 30_000 }); 表示 = await 整理番号の表示(h.page); });
   await expected(async () => {
     expect.soft(表示?.文字 ?? "（表示なし）", "履歴画面の店頭販売用整理番号の表示").toBe(notes.get("〔店頭販売用整理番号-M0511-141〕"));

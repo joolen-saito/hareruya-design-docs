@@ -84,6 +84,11 @@ export class RepeatScheduleFormPage {
     return { sent, 止めた項目: [] };
   }
 
+  /** 開発者ツールで行うのと同じに、登録ボタンの無効状態（disabled）を外す。外す前に無効だったかを返す（M13-04 の 027・028 で足した） */
+  async 登録ボタンの無効状態を解除する(): Promise<boolean> {
+    return this.登録ボタン.evaluate((b) => { const was = (b as HTMLButtonElement).disabled; (b as HTMLButtonElement).disabled = false; b.removeAttribute("disabled"); return was; });
+  }
+
   async なりすまし対策トークンを書き換える(値: string): Promise<void> {
     await this.page.locator('form#repeat_schedule_form input[name$="[_token]"]').evaluate((e, v) => { (e as HTMLInputElement).value = v; }, 値);
   }

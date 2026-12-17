@@ -3,6 +3,7 @@
  * セレクタはここだけに書く。本店のスマホ版と共通の部分（カードセット選択・詳細検索・押す・行き先）は SpNavPage を引き継ぐ。
  * 画面の作り: Block/branch_header.twig・branch_footer.twig・bottom_nav.twig・category_modal.twig・cart.twig
  */
+import { 新しいタブの描画を待つ } from "../../lib/evidence_other";
 import { Locator, Page, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { SpNavPage } from "./f02_02_sp_nav";
@@ -133,6 +134,7 @@ export class BranchSpPage extends SpNavPage {
     const popup = await popupP;
     await popup.waitForLoadState("domcontentloaded", { timeout: 45_000 }).catch(() => undefined);
     await popup.waitForURL((u) => u.toString() !== "about:blank", { timeout: 15_000 }).catch(() => undefined);
+    await 新しいタブの描画を待つ(popup); // 画像に写る前に外のサイトの画面が描かれるのを待つ
     return { タブ: popup, タブの数: this.page.context().pages().length, 開いた先: popup.url() };
   }
 

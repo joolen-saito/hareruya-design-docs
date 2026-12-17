@@ -282,12 +282,17 @@ caseTest("IT-F01-01-083", async ({ page, step, expected }) => {
 });
 
 /** 欄の商品のお気に入りボタンを押し、選択状態（♡）が変わるのを待つ */
-async function お気に入りを押す(top: F0101TopPage, 欄名: string, 商品名: string, 押した後: boolean): Promise<void> {
+async function お気に入りを押す(top: F0101TopPage, 欄名: string, 商品名: string, 押した後: boolean, ボタンが無ければ押さない = false): Promise<boolean> {
   const 欄 = top.欄(欄名);
   await 欄.scrollIntoViewIfNeeded();
-  const btn = top.カードのお気に入りボタン(top.商品のカード(欄, 商品名));
+  const card = top.商品のカード(欄, 商品名);
+  await card.first().waitFor({ state: "attached", timeout: 30_000 });
+  const btn = top.カードのお気に入りボタン(card);
+  // 現行のアプリは「あなたのお気に入り」欄のカードにお気に入りの追加/解除ボタンを出さない。ボタンが無いときは30秒待たず、押せなかったことを期待結果の確かめで落とす
+  if (ボタンが無ければ押さない && (await btn.count()) === 0) return false;
   await btn.click();
   await expect.poll(async () => (await btn.getAttribute("aria-pressed")) ?? "", { message: "お気に入りボタンの選択状態が変わる", timeout: 20_000 }).toBe(String(押した後));
+  return true;
 }
 const お気に入りの件数 = (会員ID: string, 商品ID: string): number => { const n = 言語別のお気に入り件数(会員ID, 商品ID); return n.JP + n.EN + n.そのほか; };
 
@@ -311,10 +316,12 @@ caseTest("IT-F01-01-026", async ({ page, notes, step, expected }) => {
   let 前 = -1; let 件数 = -1;
   await step(1, async () => { await ログインする(page, "026"); });
   await step(2, async () => { await top.本店TOPを開く("ja"); 前 = お気に入りの件数(会員ID, 商品ID); });
-  await step(3, async () => { await お気に入りを押す(top, "あなたのお気に入り", 名("FAV-01-026"), false); });
+  let 押せた = false;
+  await step(3, async () => { 押せた = await お気に入りを押す(top, "あなたのお気に入り", 名("FAV-01-026"), false, true); });
   await step(4, async () => { 件数 = お気に入りの件数(会員ID, 商品ID); });
-  note(`登録済みの商品のボタンは、本店TOPのあなたのお気に入り欄の商品 FAV-01-026 のものを押した。DBで、会員 ${会員ID} と商品 ${商品ID} のお気に入りの件数を数えた（押す前 ${前} 件、押したあと ${件数} 件）`);
+  note(`登録済みの商品のボタンは、本店TOPのあなたのお気に入り欄の商品 FAV-01-026 のものを押そうとした（押せたか: ${押せた ? "押した" : "カードにお気に入りの追加/解除ボタンが無く押せなかった"}）。DBで、会員 ${会員ID} と商品 ${商品ID} のお気に入りの件数を数えた（押す前 ${前} 件、押したあと ${件数} 件）`);
   await expected(async () => {
+    expect.soft(押せた, "あなたのお気に入り欄の商品 FAV-01-026 に、お気に入りの追加/解除ボタンがあり押せる").toBe(true);
     expect.soft(前, `DB: 押す前の、会員 ${会員ID} と商品 ${商品ID} のお気に入りの件数（登録済みであること）`).toBe(1);
     expect.soft(件数, `DB: 押したあとの、会員 ${会員ID}（F01-01試験会員）と商品 ${商品ID}（FAV-01-026）のお気に入りの件数`).toBe(0);
   });

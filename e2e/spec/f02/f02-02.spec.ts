@@ -267,7 +267,7 @@ caseTest("IT-F02-02-048", async (ctx) => {
     note(`${行き先の文(r)}・画面の見出し「${見出し}」`);
   });
   await ctx.expected(async () => {
-    expect.soft(r.新しいタブ, "同じタブで移った").toBe(false);
+    expect.soft(!r.新しいタブ, "同じタブで移った").toBe(true);
     expect.soft(見出し, "会員規約画面へ遷移した（画面の見出し）").toContain("会員規約");
   });
 });
@@ -411,8 +411,8 @@ caseTest("IT-F02-02-006", async (ctx) => {
     note(`候補リストの取得要求を ${遮断.止めた()} 回遮断した（取得要求は失敗で完了）`);
   });
   await ctx.expected(async () => {
-    expect.soft(遮断.止めた(), "候補リストの取得要求が送られた（遮断した回数）").toBeGreaterThan(0);
-    expect.soft(見えた, "商品検索の候補リストが表示されない").toBe(false);
+    expect.soft(遮断.止めた(), `候補リストの取得要求が送られた（遮断した回数 ${遮断.止めた()} 回）`).toBeGreaterThan(0);
+    expect.soft(!見えた, "商品検索の候補リストが表示されない").toBe(true);
     expect.soft((await n.候補の文()).length, "候補リストの項目の数").toBe(0);
   });
 });
@@ -452,7 +452,7 @@ caseTest("IT-F02-02-008", async (ctx) => {
 
 async function カテゴリを開く(ctx: CaseCtx, n: SpNavPage): Promise<void> {
   await n.押す(n.カテゴリアイコン(), "カテゴリアイコン");
-  for (let i = 0; i < 20 && !(await n.モーダルが開いているか(n.カテゴリモーダル())); i++) await ctx.page.waitForTimeout(250);
+  for (let i = 0; i < 20 && !(await n.カテゴリモーダルが開いているか()); i++) await ctx.page.waitForTimeout(250);
 }
 
 caseTest("IT-F02-02-036", async (ctx) => {
@@ -463,7 +463,7 @@ caseTest("IT-F02-02-036", async (ctx) => {
     await n.カテゴリの第一階層の項目().first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
   });
   await ctx.expected(async () => {
-    expect.soft(await n.モーダルが開いているか(n.カテゴリモーダル()), "カテゴリのモーダルが開いている").toBe(true);
+    expect.soft(await n.カテゴリモーダルが開いているか(), "カテゴリのモーダルが開いている").toBe(true);
     await expect.soft(n.カテゴリモーダル(), "カテゴリのモーダル").toBeVisible();
     expect.soft(await n.カテゴリの第一階層の項目().count(), "モーダルにカテゴリ第一階層の項目が表示されている（数）").toBeGreaterThan(0);
   });
@@ -477,7 +477,7 @@ function 閉じるケース(閉じ方: "アイコン" | "閉じるボタン" | "
     await ctx.step(1, async () => { await n.トップを開く(); });
     await ctx.step(2, async () => {
       await カテゴリを開く(ctx, n);
-      開いた = await n.モーダルが開いているか(n.カテゴリモーダル());
+      開いた = await n.カテゴリモーダルが開いているか();
       expect(開いた, "カテゴリのモーダルが開いた").toBe(true);
     });
     await ctx.step(3, async () => {
@@ -486,16 +486,20 @@ function 閉じるケース(閉じ方: "アイコン" | "閉じるボタン" | "
       else {
         const box = await n.カテゴリモーダル().boundingBox();
         const vp = ctx.page.viewportSize()!;
-        // モーダルの中身の外側（画面の端）を押す
-        const x = 3, y = Math.min(vp.height - 3, (box?.y ?? 0) + (box?.height ?? vp.height) - 3);
-        note(`枠外として、画面の座標 (${x}, ${Math.round(y)}) を押した（モーダルの範囲 ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}×${Math.round(box.height)}` : "読めない"}）`);
+        // モーダルの箱の外側（暗くなった背景）を押す。SP ではモーダルが画面の下から高さの95%を覆うので、箱の上の余白（暗くなったヘッダー部分）の真ん中を押す。
+        // 箱の内側（下端の3px上など）は枠外ではない（2026-11-16 検証で指摘）
+        const x = Math.round(vp.width / 2);
+        const 上の余白 = box ? box.y : 0;
+        const y = 上の余白 >= 8 ? Math.round(上の余白 / 2) : 2;
+        if (!box || 上の余白 < 8) note("モーダルの上に余白が無いため、画面の最上端を押した");
+        note(`枠外として、モーダルの箱の外（暗くなった背景）の画面の座標 (${x}, ${y}) を押した（モーダルの範囲 ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}×${Math.round(box.height)}` : "読めない"}）`);
         await ctx.page.mouse.click(x, y);
       }
       await ctx.page.waitForTimeout(800);
     });
     await ctx.expected(async () => {
       expect.soft(開いた, "閉じる前にモーダルが開いていた").toBe(true);
-      expect.soft(await n.モーダルが開いているか(n.カテゴリモーダル()), "カテゴリのモーダルが閉じている").toBe(false);
+      expect.soft(!(await n.カテゴリモーダルが開いているか()), "カテゴリのモーダルが閉じている").toBe(true);
     });
   };
 }

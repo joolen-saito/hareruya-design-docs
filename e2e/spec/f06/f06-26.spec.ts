@@ -3,13 +3,13 @@
  * 実装するのは 016（条件付き: お気に入り商品機能は保存せず有効であることを確かめるだけ）と、2026-11-12 に足した 020・022〜025（下）。
  * 実装しないもの:
  * - 014・017・018・019: 実行コンソールでセール通知のバッチを起動し、メール試験サーバーの受信履歴（≪共有の設定≫）を消して確かめる。画面の操作で行えない。
- * - 021: 支店店内アカウントの会員の所属店舗の設定と支店の店頭用アカウントIPアドレス（報告で判断待ち）。
+ * 021 は 2026-12-01 に実装（支店＝使い回す店舗 5006 の店頭用アカウントIPアドレスをケースの間だけ書き換える。所属店舗の列はアプリに無い）。
  */
 import { test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
-import { mailOf, productOf, 本店の店頭用IPを画面で入れる } from "../../seeds/f06-26";
+import { mailOf, productOf, 本店の店頭用IPを画面で入れる, 支店URL_021 } from "../../seeds/f06-26";
 import { Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
 import { loginAdmin } from "../../lib/session";
@@ -42,7 +42,7 @@ caseTest("IT-F06-26-016", async ({ page, step, expected }) => {
 
 // =====================================================================================
 // 020・022〜025 店頭用アカウント（店内アカウント）（2026-11-12 追加）。本店の店頭用アカウントIPアドレスは共有の設定で、
-// シードが全項目を控えて書き換え、ケースの終わりに画面で戻して確かめる（seeds/f06-26.ts）。021 は実装しない（報告）。
+// シードが全項目を控えて書き換え、ケースの終わりに画面で戻して確かめる（seeds/f06-26.ts）。021 は 2026-12-01 に実装（下）。
 // =====================================================================================
 
 const 店内 = (n: string) => ({ メール: mailOf(`fgf0626-${n}`), パスワード: `Passw0rd-FGF0626${n}` });
@@ -66,6 +66,25 @@ caseTest("IT-F06-26-020", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(await f.購入履歴一覧である(), "購入履歴一覧画面は表示されない").toBe(false);
     await expect.soft(f.エラーの見出し, "共通エラー画面のタイトル").toHaveText(/^\s*店頭用アカウントでは利用できません。\s*$/);
+    expect.soft(((await f.エラーの本文.textContent().catch(() => null)) ?? "（本文の欄なし）").trim(), "共通エラー画面の本文が空").toBe("");
+  });
+});
+
+caseTest("IT-F06-26-021", async ({ page, step, expected }) => {
+  const f = new F0626Front(page);
+  const 支店 = 支店URL_021();
+  let 応答 = 0;
+  await step(1, async () => {
+    await f.支店のログイン画面を開く(支店);
+    await new LoginPage(page).ログインする(店内("021").メール, 店内("021").パスワード);
+    note(`支店（支店URL ${支店}）の会員ログイン画面でログインした。ログインのあとの画面: ${f.path}`);
+    expect(await f.ログイン中か(), "支店店内アカウントでログインできている（ログアウトのリンクがある）").toBe(true);
+  });
+  await step(2, async () => { 応答 = await f.支店の購入履歴一覧を開く(支店); note(`支店の購入履歴一覧のアドレスの応答 ${応答}・表示された画面 ${f.path}`); });
+  note("店名「FG0626支店」の支店は、使い回す店舗 5006 で表した（店舗は作らない）。シード表の会員の所属店舗の設定は、アプリに所属店舗の列が無いので行っていない");
+  await expected(async () => {
+    expect.soft(await f.購入履歴一覧である(), "購入履歴一覧画面は表示されない").toBe(false);
+    await expect.soft(f.エラーの見出し, "共通エラー画面のタイトル").toHaveText(/^\s*支店店頭用アカウントでは利用できません。\s*$/);
     expect.soft(((await f.エラーの本文.textContent().catch(() => null)) ?? "（本文の欄なし）").trim(), "共通エラー画面の本文が空").toBe("");
   });
 });

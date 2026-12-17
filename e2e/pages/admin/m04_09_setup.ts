@@ -13,6 +13,8 @@
  *   新しい権限は、承認権限のほかはすべて許可（権限管理の表のほかの列は商品管理の画面だけ）なので、在庫の画面は操作できる。
  */
 import { expect, Page } from "@playwright/test";
+import { ENV_NAME } from "../../config/env";
+import { 承認権限だけを拒否しているか } from "../../db/m04_09_authority";
 import { adminUrl } from "../../lib/session";
 import { denyApprovalForAuthority, ensureAuthorityMasterRow } from "./m04_22_move_transfer_csv";
 
@@ -83,9 +85,15 @@ export async function ensureM0409Store(page: Page, v: M0409Store, _onIssue: (m: 
 /** 正本の「承認権限なし」の管理者に使う権限の名前（正本は名前を決めていない） */
 export const M0409_NO_APPROVAL_AUTHORITY = "M04-09試験権限（承認なし）";
 
-/** 権限のマスターに試験用の権限を足し、権限管理でその権限の「承認権限」のチェックを外す（済んでいれば何もしない） */
+/**
+ * 権限のマスターに試験用の権限を足し、権限管理でその権限の「承認権限」のチェックを外す（済んでいれば何もしない）。
+ * 済んでいるかは保存済みの設定で見る。権限管理の画面は、在庫管理の全権にチェックがあると、拒否が保存されていても承認権限にチェックを付けて見せる。
+ * 開発環境では権限管理の「登録」を押さない（全部の権限の表を送って作り直すので、ほかの権限の設定が変わる。2026-11-30）。
+ */
 export async function ensureNoApprovalAuthority(page: Page): Promise<void> {
   page.setDefaultTimeout(120_000);
   await ensureAuthorityMasterRow(page, M0409_NO_APPROVAL_AUTHORITY);
+  if (承認権限だけを拒否しているか(M0409_NO_APPROVAL_AUTHORITY)) return;
+  if (ENV_NAME === "dev") throw new Error(`権限「${M0409_NO_APPROVAL_AUTHORITY}」の保存済みの設定が「承認権限だけ拒否」でない。開発環境では権限管理の登録を押さないので止める`);
   await denyApprovalForAuthority(page, M0409_NO_APPROVAL_AUTHORITY);
 }

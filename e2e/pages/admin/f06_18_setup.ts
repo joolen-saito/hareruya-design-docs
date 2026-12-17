@@ -18,6 +18,17 @@ export async function 配送先の番号(page: Page, 会員ID: string): Promise<
   return [...new Set(hrefs.map((h) => /\/delivery\/(\d+)\/edit/.exec(h)?.[1] ?? "").filter(Boolean))];
 }
 
+/**
+ * 会員登録/編集画面の配送先一覧の行数（既定の配送先も1行に数える）。
+ * 既定の配送先の行には編集リンクが付かない（既定でない配送先の行だけに付く）ので、リンクの有無でなく行で数える
+ */
+export async function 配送先の行数(page: Page, 会員ID: string): Promise<number> {
+  const ed = new M08CustomerEditPage(page);
+  const st = await ed.open(会員ID);
+  if (st !== 200) throw new Error(`会員ID ${会員ID} の会員登録/編集画面を開けない（応答 ${st}）`);
+  return page.locator("#delivery table tbody tr").count();
+}
+
 /** 会員登録/編集画面のスマレジIDの欄の値 */
 export async function スマレジIDを読む(page: Page, 会員ID: string): Promise<string> {
   const ed = new M08CustomerEditPage(page);

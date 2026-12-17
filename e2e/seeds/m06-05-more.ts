@@ -9,8 +9,8 @@
  * - ステータス・買取日時・買取キャンセル日・実在庫情報・実在庫履歴（変更前後の個数・作業者・作成日時）・買取明細・個別入力商品・査定担当者・会員・更新日時は画面で作れないので、
  *   実行の印つきの買取にだけ、DBで設定する／足す（db/m06_05.ts・db/m06_04_prep.ts。db/write_adapter.ts の writeTestData（lib/db_write.ts の窓口を通す） を通す）。
  * - 会員ID（6501・65010・605047501 など）は画面で指定できないので、本会員を画面で登録し、その会員を買取に紐づける。会員IDは画面が振った値になる。
- * - 買取店舗は、買取店舗A（M06-01 の試験店舗）で申込み、正本が東京店・大阪店とするものだけ、DBで既存の店舗（東京店・大阪店）を指すようにした（店舗は書き換えない）。
- * - 作らないシード: DELETED（削除済みの商品・規格・作業者は、外部キー制約などで作れない）・MAX-PAGING（12001件の大量データ）。
+ * - 買取店舗は、買取店舗A（M06-01 の試験店舗）で申込み、正本が東京店・大阪店とするものだけ、DBで買取店舗を、東京店を表す店舗（店舗ID 4973）・大阪店を表す店舗（店舗ID 5006）にした（東京店は 4973、大阪店は 5006 で表した。店舗は作らず、書き換えない）。
+ * - 作らないシード: MAX-PAGING（12001件の大量データ）。DELETED は 2026-11-28 に足した（画面で商品・作業者を消す。消せなければケースの期待結果で落ちる。ファイルの末尾）。
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
@@ -21,15 +21,19 @@ import { Notes } from "../lib/notes";
 import { withAdminSession } from "../lib/session";
 import {
   申込者を設定する, 会員を設定する, 査定担当者を設定する, 申込日時と更新日時を設定する, 買取店舗を設定する, 実在庫と履歴を足す, 買取明細を足す,
-  実在庫に紐づく個別入力商品を足す, 商品規格を整える, 受注ID,
+  実在庫に紐づく個別入力商品を足す, 商品規格を整える, 受注ID, 査定IDを一意にする,
 } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
 import { 一件ずつ申込む, 支店URL } from "./m06-01";
 import { 本会員を作る } from "./f06-member";
-import { 東京店のID, 大阪店のID } from "./m06-05";
+import { 東京店のID, 大阪店のID, 東京店の店名, 大阪店の店名 } from "./m06-05";
+import { 商品IDをコードから } from "../db/m07";
+import { 商品を削除する } from "../pages/admin/a02_setup";
+import { MemberListPage } from "../pages/admin/m11_01_member_list";
+import { findMemberId } from "../pages/admin/member";
 
 const NEEDS = ["S-M06-01-SHOPS", "S-M06-05-SHOPS"];
 const L_A = "〔店舗ID-M0601-共有A〕";
@@ -115,7 +119,7 @@ const 名の元 = "M0605太郎";
 /** 申込んだ買取（査定ID）に、DBで値を設定し、実在庫と履歴を足す。履歴IDを返す */
 function 買取に書く(査定ID: string, p: 注文の指定): string {
   買取を整える(受注ID(査定ID), RUN_MARK, { 状態: p.状態 ?? "買取成立", 成立日: p.買取日時 ?? 既定の買取日時, 合計金額: null, キャンセル日: p.キャンセル日 ?? null });
-  if (p.店) 買取店舗を設定する(査定ID, p.店 === "東京店" ? 東京店のID() : 大阪店のID(), p.店);
+  if (p.店) 買取店舗を設定する(査定ID, p.店 === "東京店" ? 東京店のID() : 大阪店のID(), p.店 === "東京店" ? 東京店の店名() : 大阪店の店名());
   const s = p.在庫 ?? {};
   const 数量 = s.数量 ?? 1;
   const 履歴ID = 実在庫と履歴を足す(査定ID, p.商品, {
@@ -133,7 +137,8 @@ function 買取に書く(査定ID: string, p: 注文の指定): string {
 
 /** 1件ずつ申込んでDBで整える。{ 査定ID, 履歴ID } を返す */
 async function 作る(browser: Browser, p: 注文の指定): Promise<{ 査定ID: string; 履歴ID: string }> {
-  const 査定ID = await 一件ずつ申込む(browser, "A", rc(p.姓), rc(名の元), "カイトリシケン", "イチロウ");
+  // 申込日時を過去へ動かすと、あとの申込に同じ査定IDが振られて買取一覧で別々の買取が同じ査定IDで並ぶので、動かす前に重ならない番号へ付け替える
+  const 査定ID = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc(p.姓), rc(名の元), "カイトリシケン", "イチロウ"));
   return { 査定ID, 履歴ID: 買取に書く(査定ID, p) };
 }
 
@@ -141,7 +146,7 @@ async function 作る(browser: Browser, p: 注文の指定): Promise<{ 査定ID:
 async function 同じ姓で作る(browser: Browser, 姓: string, 件数: number, 指定: (i: number) => Omit<注文の指定, "姓">): Promise<{ 査定ID: string; 履歴ID: string }[]> {
   const 印つきの姓 = rc(姓);
   await 申込を行う(browser, 支店URL("A"), Array.from({ length: 件数 }, () => 申込者の(印つきの姓, rc(名の元), "カイトリシケン", "イチロウ")));
-  const ids = await 査定IDを読む(browser, 印つきの姓, 件数);
+  const ids = (await 査定IDを読む(browser, 印つきの姓, 件数)).map((x) => 査定IDを一意にする(x)); // 申込日時を動かす前に重ならない番号へ
   return ids.map((査定ID, i) => ({ 査定ID, 履歴ID: 買取に書く(査定ID, { 姓, ...指定(i) }) }));
 }
 
@@ -177,19 +182,19 @@ defineSeed("S-M06-05-BASE", { needs: NEEDS }, async ({ browser, notes, seed }) =
   ], issue);
   const 会員1 = await 会員を作る(browser, "m0605-base-a", "会員甲");
   const 会員2 = await 会員を作る(browser, "m0605-base-b", "会員乙");
-  const o1 = await 一件ずつ申込む(browser, "A", rc("M0605-BASE-1"), rc(名の元), "カイトリシケン", "イチロウ");
+  const o1 = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc("M0605-BASE-1"), rc(名の元), "カイトリシケン", "イチロウ"));
   // 商品M6501-A-NM: 実際の買取単価1,000円（数量2・小計2,000円）、買取数2、変更前在庫5・変更後在庫8
   買取に書く(o1, { 姓: "M0605-BASE-1", 店: "東京店", 会員ID: 会員1, 査定担当者: "試験佐藤一郎", 商品: A, 在庫: { 数量: 2, 小計: 2000, 変更前: 5, 変更後: 8 }, 買取明細: [2] });
   // 商品M6501-B-SP: 実際の買取単価3,000円
   const 履歴B = 実在庫と履歴を足す(o1, B, { 数量: 1, 小計: 3000, 変更前: 0, 変更後: 1, 作業者: 既定の作業者 });
   void 履歴B;
   // 比較の履歴（会員65010・査定担当者試験鈴木次郎）
-  const o2 = await 一件ずつ申込む(browser, "A", rc("M0605-BASE-2"), rc(名の元), "カイトリシケン", "イチロウ");
+  const o2 = 査定IDを一意にする(await 一件ずつ申込む(browser, "A", rc("M0605-BASE-2"), rc(名の元), "カイトリシケン", "イチロウ"));
   買取に書く(o2, { 姓: "M0605-BASE-2", 店: "東京店", 会員ID: 会員2, 査定担当者: "試験鈴木次郎", 商品: C, 申込者: ["鈴木", "次郎"] });
   // 申込者「山田 太郎」は最後に設定する（姓・名から実行の印が消えるため）
   申込者を設定する(o1, "山田", "太郎");
   notes.set("〔査定番号-M0605-共有BASE〕", o1);
-  注記する(issue, 会員の注記, "査定番号〔…共有BASE〕の買取は買取店舗A（M06-01 の試験店舗）で申込み、DBで既存の店舗「東京店」を指すようにした。商品M6501-B-SP の規格は、グッズ商品CSV登録で作った1件の言語・状態をDBで英語・SPにした（規格を2件にして削除する操作はしていない）。商品名は商品コードと同じ値にした");
+  注記する(issue, 会員の注記, "査定番号〔…共有BASE〕の買取は買取店舗A（M06-01 の試験店舗）で申込み、DBで買取店舗を、正本の「東京店」を表す E2E の店舗（店舗ID 4973）にした（東京店は 4973 で表した。店舗は作っていない）。商品M6501-B-SP の規格は、グッズ商品CSV登録で作った1件の言語・状態をDBで英語・SPにした（規格を2件にして削除する操作はしていない）。商品名は商品コードと同じ値にした");
 });
 
 // STATUSES: 商品コード1件、6つのステータスの買取
@@ -273,7 +278,7 @@ defineSeed("S-M06-05-PAGING", { needs: NEEDS }, async ({ browser, notes, seed })
   await 商品を作る(browser, [{ コード: P, 基準価格: 1000 }], issue);
   const rs = await 同じ姓で作る(browser, "M0605-PG", 11, (i) => ({ 商品: P, 店: "東京店", 買取日時: `2026-08-28 10:${String(i).padStart(2, "0")}:00` }));
   notes.set("〔履歴ID-M0605-共有PAGING〕", rs.map((r) => r.履歴ID).join("、"));
-  注記する(issue, "履歴は同じ姓（実行の印つき）の11件の買取に1件ずつ足した。買取店舗はDBで既存の店舗「東京店」を指すようにした（東京店が既定の検索店舗の管理者でも検索に出るため）。買取日時は 10:00〜10:10 とした。履歴IDは画面（買取商品履歴の一覧）の行の値で、DBで足した履歴の画面での値");
+  注記する(issue, "履歴は同じ姓（実行の印つき）の11件の買取に1件ずつ足した。買取店舗はDBで買取店舗を、正本の「東京店」を表す E2E の店舗（店舗ID 4973）にした（東京店は 4973 で表した。店舗は作っていない）（東京店が既定の検索店舗の管理者でも検索に出るため）。買取日時は 10:00〜10:10 とした。履歴IDは画面（買取商品履歴の一覧）の行の値で、DBで足した履歴の画面での値");
 });
 
 // CSV: 3件
@@ -298,7 +303,7 @@ defineSeed("S-M06-05-PAGING-028", { needs: NEEDS }, async ({ browser, notes, see
   const P = rc("PG-M0605-028");
   await 商品を作る(browser, [{ コード: P, 基準価格: 1000 }], issue);
   await 同じ姓で作る(browser, "M0605-PG028", 11, (i) => ({ 商品: P, 店: "東京店", 買取日時: `2026-08-28 10:${String(i).padStart(2, "0")}:00` }));
-  注記する(issue, "正本の決め打ちの値（注文ID・実在庫ID・履歴ID・商品ID・会員ID・査定番号）は画面が振る値に読み替えた。買取日時は、1件目（最も古い）が 10:00、ほかが 10:01〜10:10 で、降順の11件目が10:00の履歴になる。買取店舗はDBで既存の店舗「東京店」を指すようにした");
+  注記する(issue, "正本の決め打ちの値（注文ID・実在庫ID・履歴ID・商品ID・会員ID・査定番号）は画面が振る値に読み替えた。買取日時は、1件目（最も古い）が 10:00、ほかが 10:01〜10:10 で、降順の11件目が10:00の履歴になる。買取店舗はDBで買取店舗を、正本の「東京店」を表す E2E の店舗（店舗ID 4973）にした（東京店は 4973 で表した。店舗は作っていない）");
 });
 
 // COUNT-043: 商品コードPが3件、Qが1件
@@ -320,7 +325,7 @@ defineSeed("S-M06-05-SHOP-044", { needs: NEEDS }, async ({ browser, notes, seed 
   const P = rc("M0605-044-P");
   await 商品を作る(browser, [{ コード: P, 基準価格: 1000 }], issue);
   notes.set("〔査定番号-M0605-044〕", (await 作る(browser, { 姓: "M0605-044", 商品: P, 店: "大阪店" })).査定ID);
-  注記する(issue, "買取は買取店舗Aで申込み、DBで既存の店舗「大阪店」を指すようにした");
+  注記する(issue, "買取は買取店舗Aで申込み、DBで買取店舗を、大阪店を表す E2E の店舗（店舗ID 5006。大阪店は 5006 で表した）にした");
 });
 
 // WORKER-045: 作業者と査定担当者
@@ -383,3 +388,47 @@ for (const [id, 商品, 前, 呼び名の元, 注] of [
     注記する(issue, 注);
   });
 }
+
+// ---- DELETED（038・039。2026-11-28 に足した）: 削除済みの商品・商品規格・作業者に紐づく履歴
+// 作業者「削除済み作業者」（名前に実行の印）を画面で登録し、商品「削除済み履歴商品」（商品コード DEL-M0605-NM に実行の印）をグッズ商品CSV登録で作り、
+// 買取（申込）・実在庫・実在庫履歴（作業者＝削除済み作業者）を作ったあと、商品は商品登録編集の「削除」で、作業者はメンバー管理一覧の「削除」で消す。
+// アプリが消すのを拒む（履歴から参照されている。以前の記録「外部キー制約で作れない」）ときは、シードの注記に残し、
+// ケースが期待結果で「削除済み」も確かめる（満たさなければ不合格）。
+export const 削除済み作業者 = rc("削除済み作業者");
+export const 削除済みの商品コード = rc("DEL-M0605-NM");
+/** 査定番号650571は画面で決められない。シード表に呼び名が無いので、画面が振った査定番号を、このプロセスの中だけで持ち回す */
+export const 削除済みの控え = new Map<string, string>();
+/** 削除の結果（商品・作業者） */
+export const 削除の結果0605 = { 商品: { 削除済み: false, 表示: "" }, 作業者: { 削除済み: false, 表示: "" } };
+defineSeed("S-M06-05-DELETED", { needs: NEEDS }, async ({ browser, notes, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  const ログインID = `m0605del${RUN_MARK.toLowerCase()}`;
+  await メンバーを用意する(browser, notes, 削除済み作業者, ログインID);
+  await 商品を作る(browser, [{ コード: 削除済みの商品コード, 名前: rc("削除済み履歴商品"), 基準価格: 1000 }], issue);
+  const r = await 作る(browser, { 姓: "M0605-DELETED", 商品: 削除済みの商品コード, 在庫: { 作業者: 削除済み作業者 } });
+  削除済みの控え.set("査定番号", r.査定ID);
+  const 商品ID = 商品IDをコードから(削除済みの商品コード) ?? "";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    try {
+      await 商品を削除する(page, 商品ID, `${seed.シードID}: 商品 ${削除済みの商品コード}`);
+      削除の結果0605.商品 = { 削除済み: true, 表示: "" };
+    } catch (e) {
+      削除の結果0605.商品 = { 削除済み: false, 表示: String(e).slice(0, 300) };
+    }
+    const 作業者ID = await findMemberId(page, 削除済み作業者);
+    if (作業者ID) {
+      const L = new MemberListPage(page);
+      await L.開く();
+      await L.確認を開く(作業者ID, "削除");
+      await L.実行する(作業者ID, "削除");
+      const 帯 = await L.帯();
+      const 残る = (await findMemberId(page, 削除済み作業者)) !== null;
+      削除の結果0605.作業者 = { 削除済み: !残る, 表示: [...帯.誤り, ...帯.警告].join(" / ") };
+    }
+  });
+  注記する(issue,
+    `査定番号650571は画面が振った ${r.査定ID} に読み替えた。作業者・商品名・商品コードは実行の印つき`,
+    `商品の削除: ${削除の結果0605.商品.削除済み ? "消せた" : `消せなかった（${削除の結果0605.商品.表示}）`}。作業者の削除: ${削除の結果0605.作業者.削除済み ? "消せた" : `消せなかった（${削除の結果0605.作業者.表示 || "画面の表示なし"}）`}。`
+    + "消せなかったものは、ケースの期待結果の「削除済み」の確かめで落ちる");
+});

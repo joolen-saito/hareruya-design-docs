@@ -34,14 +34,16 @@ import { defineSeed } from "./current_seed";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { chooseByLabel, expectSaved } from "../pages/admin/common";
 import { findMemberId } from "../pages/admin/member";
-import { ensureTenant, TenantInput } from "../pages/admin/tenant";
-import { expectMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { findTenantId } from "../pages/admin/tenant";
+import { 店名を読む, 読み替えの文 } from "../lib/store_pick";
+import { 店舗の付け替えを許して確かめる } from "../pages/admin/m04_24_member";
 import { ensureMemberWithDept } from "../pages/admin/m04_21_stock_change_csv";
 import { countProductsByCode } from "../pages/admin/m04_13_setup";
 import { SplitJoinListPage } from "../pages/admin/m04_13_split_join";
 import { approveRows, readSupplyGoodsCategoryId, uploadGoodsLines } from "../pages/admin/m04_17_seed_ops";
 import { approvalRows, fillStockEdit, searchApprovals, searchStockByCode, stockInRow, submitStockEdit } from "../pages/admin/m04_02_rc_stock";
 import { 印つき商品の在庫数を書き換える } from "../db/m04_23_split_join_csv";
+import { ensureNoApprovalAuthority } from "../pages/admin/m04_09_setup";
 import { authoritiesWithoutApproval, readDepartmentNames, stockChangeCsvZoneLabels, tenantIdExists } from "../pages/admin/m04_23_split_join_csv";
 import { StockListPage } from "../pages/admin/stock_edit";
 import { savePublishedClass } from "../pages/admin/f03_07_restock";
@@ -50,10 +52,23 @@ import { classRowsFromProductEdit, openProductEditByCode } from "../pages/admin/
 // ================================================================ 共有のシード
 
 /** 正本の店名（裁定 E09） */
-const 試験店舗A = "試験店舗A（M04-23）";
-const 試験店舗B = "試験店舗B（M04-23）";
-const STORE_A: TenantInput = { 店名: 試験店舗A, 店名カナ: "シケンテンポエー", 店名英語: "Test Store A", 支店URL: "m0423a", 店名略称3文字: "Q3A", ショップ名略称: 試験店舗A };
-const STORE_B: TenantInput = { 店名: 試験店舗B, 店名カナ: "シケンテンポビー", 店名英語: "Test Store B", 支店URL: "m0423b", 店名略称3文字: "Q3B", ショップ名略称: 試験店舗B };
+/**
+ * 店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。試験店舗A（M04-23）・試験店舗B（M04-23）は、使い回す E2E の店舗で表す:
+ * A=店舗ID 4973（管理者が編集できる店）・B=店舗ID 5007（編集できない店。009・010）。店名は店舗のいまの値。
+ */
+const 試験店舗A = 店名を読む("4973");
+const 試験店舗B = 店名を読む("5007");
+const STORE_A = { id: "4973", 店名: 試験店舗A, 正本の店名: "試験店舗A（M04-23）" };
+const STORE_B = { id: "5007", 店名: 試験店舗B, 正本の店名: "試験店舗B（M04-23）" };
+/** 使い回す店舗が店舗一覧にあることを確かめて店舗IDを返す（作らない） */
+async function ensureTenant(page: Page, v: { id: string; 店名: string; 正本の店名: string }, issue: (m: string) => void): Promise<string> {
+  const id = await findTenantId(page, v.店名);
+  if (id !== v.id) throw new Error(`使い回す店舗「${v.店名}」（店舗ID ${v.id}）が店舗一覧に無い（${id ?? "なし"}）`);
+  issue(読み替えの文(v.正本の店名, { id, 店名: v.店名 }));
+  return id;
+}
+/** 管理者の所属・編集可能店舗が、前の店舗のままなら付け替えて使う（E2E の管理者） */
+const 付け替えて用意する = (page: Page, v: Parameters<typeof ensureMemberWithDept>[1]) => ensureMemberWithDept(page, { ...v, 店舗は付け替える: true });
 
 const NAME = "M04-23試験管理者";
 const LOGIN_ID = "m0423_admin";
@@ -118,7 +133,7 @@ defineSeed("S-M04-23-AUTH", async ({ browser, seed }) => {
         password = SUBSTITUTE_PASSWORD;
       }
     }
-    await expectMemberByStoreIds(page, id, {
+    await 店舗の付け替えを許して確かめる(page, id, {
       名前: NAME, ログインID: LOGIN_ID, メールアドレス: "m0423_admin@example.test", パスワード: "", 権限: "システム管理者",
       所属店舗ID: storeId, デフォルト検索表示店舗ID: storeId, 編集可能店舗ID: [storeId],
     });
@@ -150,6 +165,9 @@ export function m0423Master(): M0423Master {
 export const 承認一郎 = "承認一郎";
 export const 承認次郎 = "承認次郎";
 export const 一般三郎 = "一般三郎";
+/** 他店舗部（試験店舗Bにだけ編集可能で承認権限のあるメンバーの所属）の承認者。004「他店舗部が出ない」を、条件を作って確かめるためのメンバー */
+export const 承認四郎 = "承認四郎";
+const M0423_APR4: Account = { loginId: "m0423_apr4", password: "Passw0rd!M0423Ap4" };
 export const M0423_APR1: Account = { loginId: "m0423_apr1", password: "Passw0rd!M0423Ap1" };
 export const M0423_APR2: Account = { loginId: "m0423_apr2", password: "Passw0rd!M0423Ap2" };
 const M0423_GEN3: Account = { loginId: "m0423_gen3", password: "Passw0rd!M0423Gn3" };
@@ -163,7 +181,14 @@ defineSeed("S-M04-23-MASTER", async ({ browser, seed, notes }) => {
     const b = await ensureTenant(page, STORE_B, issue);
     const depts = await readDepartmentNames(page);
     if (depts.length < 3) throw new Error(`所属のマスタの既存の名称が3つ未満（${depts.join("、")}）。在庫部・承認部・他店舗部に読み替えられない（共有のマスタに足すかは判断待ち）`);
-    const noApproval = await authoritiesWithoutApproval(page);
+    let noApproval = await authoritiesWithoutApproval(page);
+    if (noApproval.length === 0) {
+      // 承認権限が外れている権限が1つも無い（2026-11-26 から。以前は M04-09 の試験用の権限があった）。M04-09・M04-02・M04-03 の
+      // シードが共有している試験用の権限を、同じ部品で整える（行があれば承認権限のチェックを外すだけ。無いときだけ、マスターへ同じ1行を足す）
+      await ensureNoApprovalAuthority(page);
+      noApproval = await authoritiesWithoutApproval(page);
+      issue(`権限管理に承認権限のチェックが外れている権限が1つも無かったので、M04-09 のシードと同じ試験用の権限「${PREFERRED_NO_APPROVAL}」の承認権限のチェックを外して使う（行が無いときは M04-09 と同じ部品で権限のマスターに1行足す。ほかの権限は変えない）`);
+    }
     if (noApproval.length === 0) throw new Error("権限管理に「承認権限」のチェックが外れている既存の権限が無い。一般三郎（承認権限なし）を作れない（権限を足すかは判断待ち）");
     const noAuth = noApproval.includes(PREFERRED_NO_APPROVAL) ? PREFERRED_NO_APPROVAL : noApproval[0];
     master = {
@@ -177,14 +202,18 @@ defineSeed("S-M04-23-MASTER", async ({ browser, seed, notes }) => {
       [承認一郎, M0423_APR1, depts[0], "approver1@example.test", [a, b], "システム管理者"],
       [承認次郎, M0423_APR2, depts[1], "approver2@example.test", [a, b], "システム管理者"],
       [一般三郎, M0423_GEN3, depts[0], "m0423_gen3@example.test", [a], noAuth],
+      // 4人目: 他店舗部の所属・承認権限あり・編集可能店舗は試験店舗Bだけ（所属店舗もB）。店舗Aを選んだときの承認通知先に、この所属が出ないことを確かめるため
+      [承認四郎, M0423_APR4, depts[2], "approver4@example.test", [b], "システム管理者"],
     ];
     const ids: string[] = [];
     for (const [名前, acc, 所属, email, editable, 権限] of members) {
-      ids.push(await ensureMemberWithDept(page, {
+      ids.push(await 付け替えて用意する(page, {
         名前, ログインID: acc.loginId, メールアドレス: email, パスワード: acc.password, 権限,
-        所属店舗ID: a, 所属, デフォルト検索表示店舗ID: a, 編集可能店舗ID: editable,
+        所属店舗ID: 名前 === 承認四郎 ? b : a, 所属, デフォルト検索表示店舗ID: 名前 === 承認四郎 ? b : a, 編集可能店舗ID: editable,
       }));
     }
+    issue(`004「他店舗部が出ない」の条件として、4人目の承認者「${承認四郎}」を、所属「${depts[2]}」（他店舗部の読み替え）・システム管理者・編集可能店舗は試験店舗Bだけで用意した（店舗Aを選んだときの承認通知先の所属に、この所属が出ないことを確かめる）`);
+    issue(`承認一郎の所属は「${depts[0]}」（在庫部の読み替え）、承認次郎の所属は「${depts[1]}」（承認部の読み替え）。メンバー編集画面で読み戻して、登録した所属のとおりであることを確かめた（ids: ${ids.slice(0, 2).join("・")}）`);
     // ⑦ 在庫区分1・2はシステムに固定で用意されている。在庫変更CSV登録の在庫区分の選択肢で確かめる
     expect(await stockChangeCsvZoneLabels(page), "在庫変更CSV登録の在庫区分の選択肢").toEqual(["EC-CUBE", "スマレジ"]);
     notes.set("〔店舗ID-M0423-共有A〕", a);
@@ -338,7 +367,7 @@ function defineCase(seedId: string, spec: CaseSpec): void {
       });
       for (const ap of [spec.approver, spec.approver2]) {
         if (!ap) continue;
-        await ensureMemberWithDept(page, {
+        await 付け替えて用意する(page, {
           名前: ap.名前, ログインID: ap.login, メールアドレス: ap.email, パスワード: "Passw0rd!M0423Nt",
           権限: "システム管理者", 所属店舗ID: m.A.id, 所属: m.在庫部, デフォルト検索表示店舗ID: m.A.id, 編集可能店舗ID: [m.A.id],
         });
@@ -347,7 +376,7 @@ function defineCase(seedId: string, spec: CaseSpec): void {
       if (spec.admin) {
         const password = passwordOk(spec.admin.canonPassword) ? spec.admin.canonPassword : spec.admin.substitute;
         if (password !== spec.admin.canonPassword) issue(`正本のパスワード「${spec.admin.canonPassword}」は画面の入力規則に合わないので、代わりの値「${password}」で登録した`);
-        const id = await ensureMemberWithDept(page, {
+        const id = await 付け替えて用意する(page, {
           名前: `M04-23試験管理者${spec.caseNo}`, ログインID: spec.admin.login, メールアドレス: `${spec.admin.login.replace(/_/g, "-")}@example.test`, パスワード: password,
           権限: "システム管理者", 所属店舗ID: m.A.id, 所属: m.在庫部, デフォルト検索表示店舗ID: m.A.id, 編集可能店舗ID: [m.A.id],
         });
@@ -533,7 +562,7 @@ export const L_ADMIN_NAME = "M04-23連携管理者";
 defineSeed("S-M04-23-L-ADM", { needs: ["S-M04-23-MASTER"] }, async ({ browser, seed }) => {
   const m = m0423Master();
   reportSeedIssue(seed.シードID, `各ケース専用店舗（連携分割店舗001・連携結合店舗002）は ${m.A.店名} に読み替えたので、編集可能店舗は ${m.A.店名}。名前・メールアドレス・所属・権限（システム管理者）は正本に無いのでE2Eで決めた`);
-  await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberWithDept(page, {
+  await withAdminSession(browser, SETUP_ADMIN, (page) => 付け替えて用意する(page, {
     名前: L_ADMIN_NAME, ログインID: M0423L_ADMIN.loginId, メールアドレス: "m0423-ladmin@example.test", パスワード: M0423L_ADMIN.password,
     権限: "システム管理者", 所属店舗ID: m.A.id, 所属: m.在庫部, デフォルト検索表示店舗ID: m.A.id, 編集可能店舗ID: [m.A.id],
   }));
@@ -577,7 +606,7 @@ defineSeed("S-M04-23-RD-STORES", { needs: ["S-M04-23-MASTER"] }, async ({ seed }
 
 async function ensureRdMember(browser: Browser, seedId: string, who: Actor, email: string, 権限: string): Promise<void> {
   const m = m0423Master();
-  await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberWithDept(page, {
+  await withAdminSession(browser, SETUP_ADMIN, (page) => 付け替えて用意する(page, {
     名前: who.名前, ログインID: who.account.loginId, メールアドレス: email, パスワード: who.account.password, 権限,
     所属店舗ID: m.A.id, 所属: m.在庫部, デフォルト検索表示店舗ID: m.A.id, 編集可能店舗ID: [m.A.id, m.B.id],
   }));
@@ -635,7 +664,7 @@ defineSeed("S-M04-23-QE-DETAIL-074", async ({ browser, seed, notes }) => {
     if (depts.length === 0) throw new Error("所属のマスタに既存の名称が無い（所属を足すかは判断待ち）");
     所属 = depts[0];
     for (const [who, mail] of [[ap, "qe0423-001-ap@example.test"], [ar, "qe0423-001-ar@example.test"]] as const) {
-      await ensureMemberWithDept(page, {
+      await 付け替えて用意する(page, {
         名前: who.名前, ログインID: who.account.loginId, メールアドレス: mail, パスワード: who.account.password, 権限: "システム管理者",
         所属店舗ID: "1", 所属, デフォルト検索表示店舗ID: "1", 編集可能店舗ID: ["1"],
       });

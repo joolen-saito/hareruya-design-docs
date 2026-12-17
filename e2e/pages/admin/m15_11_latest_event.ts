@@ -112,6 +112,11 @@ export class LatestEventDeckPage {
     return { 送った: true, 応答: res.status(), 止めた項目: [] };
   }
 
+  /** フォームのブラウザの入力チェックを外す（開発者ツールでの書き換えに当たる）。サーバ側の入力の検証まで届かせるため */
+  async 入力チェックを外す(): Promise<void> {
+    await this.フォーム.evaluate((f) => { (f as HTMLFormElement).noValidate = true; });
+  }
+
   /** 画面上部のメッセージ（開発用の設定のときに常に出る帯は除く） */
   async 上部のメッセージ(): Promise<string[]> {
     const read = async (l: Locator) => (await l.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t && !t.includes("デバッグモードが有効"));
@@ -145,12 +150,14 @@ export async function 直近の大会を空にしてから入れる(page: Page, 
   await p.開く();
   for (let i = 0; i < rows.length; i++) {
     const got = await p.読む(i);
-    if (JSON.stringify(got) !== JSON.stringify(rows[i])) throw new Error(`${what}: ${i + 1}行目が入れた値と違う（入れた ${JSON.stringify(rows[i])} / 画面 ${JSON.stringify(got)}）`);
+    // 値の比べ合い（項目を書く順は問わない）
+    const 並べる = (o: object) => JSON.stringify(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+    if (並べる(got) !== 並べる(rows[i])) throw new Error(`${what}: ${i + 1}行目が入れた値と違う（入れた ${JSON.stringify(rows[i])} / 画面 ${JSON.stringify(got)}）`);
   }
 }
 
 /** シード: フォーマット管理の新規登録（名(日)・名(英)・並び順・メタゲーム分析日数を入れ、ランキング表示・メタ分布簡易化は付けない）。番号を返す */
-export async function フォーマットを新規登録する(page: Page, v: { 名日: string; 名英: string; 並び順: string; メタ日数: string }, issue: Issue): Promise<string> {
+export async function フォーマットを新規登録する(page: Page, v: { 名日: string; 名英: string; 並び順: string; メタ日数: string; コード?: string }, issue: Issue): Promise<string> {
   await page.goto(adminUrl("/format/new"));
   await page.waitForLoadState("load");
   const f = (n: string) => page.locator(`[name="admin_format[${n}]"]`);
@@ -158,6 +165,7 @@ export async function フォーマットを新規登録する(page: Page, v: { �
   await f("nameEn").fill(v.名英);
   await f("rank").fill(v.並び順);
   await f("MetaRange").fill(v.メタ日数);
+  if (v.コード) await f("code").fill(v.コード);
   await setChecked(f("rankingFlg"), false);
   await setChecked(f("OtherMetaFlg"), false);
   await page.locator('button[type="submit"]').filter({ hasText: /^\s*登録\s*$/ }).first().click();

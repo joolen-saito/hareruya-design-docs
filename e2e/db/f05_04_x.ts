@@ -53,3 +53,9 @@ export function 本店ECの1週間販売数(規格ID: string): number | null {
   const r = query(`select sales_quantity_04 as n from dtb_sales_quantity where product_class_id = $1::int and base_info_id = 1 and sales_location = 1`, [規格ID])[0];
   return r ? Number(r.n) : null;
 }
+
+/** 商品（商品ID）の全規格の、本店ECの1週間販売数の合計（ケースが前提の値を記録に出すための参照。行が無ければ null） */
+export function 商品の本店ECの1週間販売数(商品ID: string): number | null {
+  const r = query(`select sum(s.sales_quantity_04) as n, count(*) as c from dtb_sales_quantity s join dtb_product_class c on c.id = s.product_class_id where c.product_id = $1::int and s.base_info_id = 1 and s.sales_location = 1`, [商品ID])[0];
+  return r && Number(r.c) > 0 ? Number(r.n) : null;
+}

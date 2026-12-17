@@ -95,7 +95,7 @@ export async function ランキング表示か(page: Page, id: string): Promise<
   return フォーマットの欄(page, "rankingFlg").isChecked();
 }
 
-export type 試験フォーマット = { 名: string; メタ日数: string };
+export type 試験フォーマット = { 名: string; メタ日数: string; /** 並び順（省略時 9000） */ 並び順?: string };
 
 /**
  * 試験のフォーマットを「ランキング表示」なしで登録し、番号を返す。登録したらすぐ、ケースの終わりにそのフォーマットのデッキを消して
@@ -104,7 +104,7 @@ export type 試験フォーマット = { 名: string; メタ日数: string };
 export async function 試験フォーマットを登録する(browser: Browser, seedId: string, v: 試験フォーマット, issue: Issue): Promise<string> {
   const 名 = rc(v.名);
   const id = await 管理画面(browser, (page) => フォーマットを登録する(page, {
-    名日: 名, 名英: 名, 並び順: "9000", コード: フォーマットコード(名), メタ日数: v.メタ日数, チェック: { rankingFlg: false },
+    名日: 名, 名英: 名, 並び順: v.並び順 ?? "9000", コード: フォーマットコード(名), メタ日数: v.メタ日数, チェック: { rankingFlg: false },
   }, seedId));
   registerRestore(
     `試験のフォーマット「${名}」(ID ${id})の「ランキング表示」とデッキ`,
@@ -130,7 +130,25 @@ export async function ほかのフォーマットのランキング表示を外�
     const list = new FormatListPage(page);
     await list.open();
     const ids = (await list.行のフォーマットID()).filter((x) => !除く.includes(x));
-    for (const id of ids) {
+    // 1件ずつ画面で開くと、フォーマットが1400件を超えた開発環境では30分でも終わらない（2026-11-18 の 057・059 の時間切れ。F09-05 と同じ原因）。
+    // まず、ログイン中のブラウザから8件ずつまとめて編集画面を読み、「ランキング表示」にチェックのあるものだけを絞る（読むだけ）。控えは絞ったものだけ画面で取る
+    const 付き = await page.evaluate(async (all: string[]) => {
+      const flags: boolean[] = new Array(all.length).fill(false);
+      let next = 0;
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        while (next < all.length) {
+          const i = next++;
+          const res = await fetch(`/admin/format/${all[i]}/edit`, { credentials: "same-origin" });
+          if (!res.ok) throw new Error(`フォーマット ${all[i]} の編集画面を読めない（応答 ${res.status}）`);
+          const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+          const box = doc.querySelector<HTMLInputElement>('[name="admin_format[rankingFlg]"]');
+          if (!box) throw new Error(`フォーマット ${all[i]} の編集画面に「ランキング表示」の欄が無い`);
+          flags[i] = box.checked;
+        }
+      }));
+      return all.filter((_, i) => flags[i]);
+    }, ids);
+    for (const id of 付き) {
       const all = await フォーマットの全項目(page, id);
       if (all["admin_format[rankingFlg]=1"] === "1") 控え.set(id, all);
     }
@@ -261,7 +279,12 @@ export async function 試験イベントを登録する(browser: Browser, seedId
   registerRestore(
     `試験のイベント「${名}」(ID ${id})`,
     { 作ったイベント: 名, 番号: id },
-    async () => { await 管理画面(browser, (page) => deleteEvent(page, id), イベント登録者.account); },
+    // E2E が足した非公開のイベントで、もとからあるデータではない（共有のデータは増やしてよい）。消せなかったときは残して進む
+    // （2026-11-30 055: 削除の確認の「削除」が押せず60秒の時間切れになり、「共有の設定を元に戻せなかった」で止まっていた）
+    async () => {
+      await 管理画面(browser, (page) => deleteEvent(page, id), イベント登録者.account)
+        .catch((e) => { console.warn(`試験のイベント「${名}」(ID ${id}) を消せなかったので残した（E2E が足した非公開のイベント）: ${String(e).slice(0, 200)}`); });
+    },
   );
   return id;
 }

@@ -5,8 +5,12 @@ import { rc } from "../../lib/run_marker";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { カードセットの値 } from "../../db/m14_08_cardset";
 import { カードセットの件数, セットの画像, 略称のカードセットID } from "../../db/m14_06_cardset";
-import { CardsetListPage } from "../../pages/admin/m14_06_cardset_list";
+import { CardsetListPage, ダウンロードの結果 } from "../../pages/admin/m14_06_cardset_list";
 import { M1406_ADMIN, M1407_ADMIN } from "../../seeds/m14-06";
+import { 大量のカードセットを消す, 大量のカードセットを足す, 大量の件数, 大量の印 } from "../../db/m14_06_large";
+import { カード名英の詳細IDs } from "../../db/m14_07";
+import { ZIPを展開する, 展開結果 } from "../../pages/admin/m14_07_zip";
+import { カード名 } from "../../seeds/m14-07";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 function 日付(s: string): string {
@@ -97,7 +101,7 @@ async function 探す(L: CardsetListPage, 行: () => Locator, 方向: "先頭か
   return n;
 }
 
-caseTest("IT-M14-06-002", async ({ page, notes, step, expected }) => {
+caseTest("IT-M14-06-002", async ({ page, notes, step, expected, capture }) => {
   await loginAdmin(page, M1406_ADMIN);
   const L = new CardsetListPage(page);
   const ids = ["A", "B", "C", "D"].map((s) => notes.get(`〔カードセットID-M1406-002${s}〕`));
@@ -117,6 +121,9 @@ caseTest("IT-M14-06-002", async ({ page, notes, step, expected }) => {
         名: (await td.nth(4).innerText()).split("\n").map((t) => t.trim()).filter(Boolean),
       };
       結果.push({ id, db: カードセットの値(id), 表示 });
+      // 4件はページが違うことがあるので、行ごとに、その行が載ったページを画像に残す（この行だけに赤い枠を付ける）
+      await expect.soft(L.行(id), `カードセット ${id}（略称 ${表示.略称}）の行`).toBeVisible();
+      await capture(`カードセット ${id} の行（${await L.現在のページ番号()}ページ目）`);
     }
   });
   await expected(async () => {
@@ -148,25 +155,33 @@ caseTest("IT-M14-06-003", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await L.open(); });
   await step(2, async () => { note(共有の一覧の注記 + "（探しやすいよう、はじめに表示件数を100件にした）"); r = await 特殊セットの欄(page, notes, "〔カードセットID-M1406-003〕", true); });
   await expected(async () => {
-    expect.soft(r.行, "特殊セットのカードセットの行").toBe(1);
-    expect.soft(r.アイコン, "特殊セット欄のアイコン").toBeGreaterThan(0);
+    const id = notes.get("〔カードセットID-M1406-003〕");
+    await expect.soft(L.行(id), "特殊セットのカードセットの行").toHaveCount(1);
+    await expect.soft(L.行(id).locator("td i.fa-tag").first(), "特殊セット欄のアイコン").toBeVisible();
+    expect.soft(r.アイコン > 0, `特殊セット欄のアイコン（${r.アイコン}個）`).toBe(true);
   });
 });
 
-caseTest("IT-M14-06-042", async ({ page, notes, step, expected }) => {
+caseTest("IT-M14-06-042", async ({ page, notes, step, expected, capture }) => {
   await loginAdmin(page, M1406_ADMIN);
   const L = new CardsetListPage(page);
   let a = { 行: 0, アイコン: 0 }, b = { 行: 0, アイコン: 0 };
   await step(1, async () => { await L.open(); });
   await step(2, async () => {
     note(共有の一覧の注記 + "（探しやすいよう、はじめに表示件数を100件にした）。特殊セットの比較のため、フラグを真にした側の行も見た");
+    const idA = notes.get("〔カードセットID-M1406-042A〕"), idB = notes.get("〔カードセットID-M1406-042B〕");
     a = await 特殊セットの欄(page, notes, "〔カードセットID-M1406-042A〕", true);
+    // 比較用の、フラグを真にした側（A）の行は、そのページを画像に残す（Bの行とページが違うため）
+    await expect.soft(L.行(idA).locator("td i.fa-tag").first(), "特殊セットフラグを真にした側（比較用）の行の特殊セット欄のアイコン").toBeVisible();
+    await capture(`比較用：特殊セットフラグを真にした側の行（カードセット ${idA}）`);
     b = await 特殊セットの欄(page, notes, "〔カードセットID-M1406-042B〕", false);
+    void idB;
   });
   await expected(async () => {
-    expect.soft(a.アイコン, "特殊セットフラグを真にした側の行のアイコン（比較用）").toBeGreaterThan(0);
-    expect.soft(b.行, "特殊セットフラグが設定されていないカードセットの行").toBe(1);
-    expect.soft(b.アイコン, "特殊セットフラグが設定されていないカードセットの特殊セット欄のアイコン").toBe(0);
+    const idB = notes.get("〔カードセットID-M1406-042B〕");
+    expect.soft(a.アイコン > 0, `特殊セットフラグを真にした側の行のアイコン（比較用。${a.アイコン}個）`).toBe(true);
+    await expect.soft(L.行(idB), "特殊セットフラグが設定されていないカードセットの行").toHaveCount(1);
+    await expect.soft(L.行(idB).locator("td i.fa-tag"), "特殊セットフラグが設定されていないカードセットの特殊セット欄のアイコンが無い").toHaveCount(0);
   });
 });
 
@@ -223,13 +238,13 @@ caseTest("IT-M14-06-010", async ({ page, notes, step, expected }) => {
   });
 });
 
-caseTest("IT-M14-06-012", async ({ page, step, expected }) => {
+caseTest("IT-M14-06-012", async ({ page, step, expected, capture }) => {
   await loginAdmin(page, M1406_ADMIN);
   const L = new CardsetListPage(page);
   const 名 = ["Alpha-012", "Bravo-012", "Charlie-012", "Delta-012"].map((n) => rc(n));
   const 並び選択: { 表示: string; 読み込み: boolean; 並び: string[] }[] = [];
   /** 4件の行を一覧のページをたどって集め、現れた順に並べる */
-  async function 並びを読む(): Promise<string[]> {
+  async function 並びを読む(表示: string): Promise<string[]> {
     const found: { 名: string; 位置: number }[] = [];
     await L.ページを開く(1);
     const total = await L.総ページ数();
@@ -237,6 +252,10 @@ caseTest("IT-M14-06-012", async ({ page, step, expected }) => {
       if (n > 1) await L.ページを開く(n);
       const rows = await L.行すべて.allInnerTexts();
       rows.forEach((t, i) => { for (const x of 名) if (t.includes(x) && !found.some((f) => f.名 === x)) found.push({ 名: x, 位置: n * 1000 + i }); });
+      // 並び順ごとに、4件の行が載ったページを画像に残す（4件のうちこのページにある行だけに赤い枠を付ける）
+      const ここ = 名.filter((x) => rows.some((t) => t.includes(x)));
+      for (const x of ここ) await expect.soft(L.行すべて.filter({ hasText: x }).first(), `並び順「${表示}」の${n}ページ目の行「${x.replace(/-[0-9A-Z]+$/, "")}」`).toBeVisible();
+      if (ここ.length) await capture(`並び順「${表示}」の${n}ページ目（4件のうち ${ここ.map((x) => x.replace(/-[0-9A-Z]+$/, "")).join("・")}）`);
     }
     return found.sort((p, q) => p.位置 - q.位置).map((f) => f.名);
   }
@@ -247,7 +266,7 @@ caseTest("IT-M14-06-012", async ({ page, step, expected }) => {
     for (const 表示 of ["リリース日（降順）", "リリース日（昇順）", "セット英名（降順）", "セット英名（昇順）"]) {
       const 読み込み = await L.並び順を選ぶ(表示);
       await expect(L.並び順欄.locator("option:checked"), `選んだ並び順「${表示}」`).toHaveText(new RegExp(表示.replace(/[（）]/g, "\\$&")));
-      並び選択.push({ 表示, 読み込み, 並び: await 並びを読む() });
+      並び選択.push({ 表示, 読み込み, 並び: await 並びを読む(表示) });
     }
   });
   await expected(async () => {
@@ -487,7 +506,8 @@ caseTest("IT-M14-06-036", async ({ page, step, expected }) => {
   let 後: boolean[] = [];
   await step(1, async () => { await L.open(); });
   await step(2, async () => {
-    note(画像の注記 + "。正本は3件のカード詳細のうち2件が取得可能な画像だが、取得可能な画像は用意できないので、実体の無い画像1件のカード詳細だけにした");
+    note(画像の注記 + "。正本の前提は、3件のカード詳細のうち2件（6101036・6102036）が取得できる画像、1件（6105036）が実体の無い画像という混在。取得できる画像の実体は、画面からは置けない（オブジェクトストレージへ直接置く必要がある）ので、この前提は作れない");
+    throw new Error("正本の前提（取得できる画像2件と実体の無い画像1件の混在）を画面から用意できない。実体の無い画像だけでは、ダウンロードできる画像が1件も無い経路（全件取得失敗のエラー）になり、正本の「ZIPを返しながら取得できなかった画像だけデッドリンクを真にする」経路を通らないので、確かめずに未判定で止めた（共有のマスタに印の無いデータは足さない）");
     await L.件数を選ぶ(100);
     await 探す(L, () => L.略称の行(code), "先頭から", "SET-A-036");
     await L.略称の行(code).locator('input[name="cardsetIds[]"]').check();
@@ -556,3 +576,134 @@ caseTest("IT-M14-06-043", async ({ page, step, expected }) => {
 caseTest("IT-M14-06-030", ダイアログで取り消す(M1406_ADMIN, "#admin_cardset_download_by_set", false, false));
 caseTest("IT-M14-07-003", ダイアログで取り消す(M1407_ADMIN, "#admin_cardset_download_by_set", true, false));
 caseTest("IT-M14-07-004", ダイアログで取り消す(M1407_ADMIN, "#admin_cardset_download_by_set", true, true));
+
+// ---------------------------------------------------------------------------
+// 12001件の一覧（大量データ。シードで足した印つきの行を、ケースの最後に消す）
+// ---------------------------------------------------------------------------
+const 大量の注記 = "12001件のカードセットは、実行の印つきの名称・略称で DB に足した（画面から1件ずつ登録できない件数）。一覧は共有でほかのカードセットも並ぶので、このケースの行は印つきの略称で数えた。足した行はケースの最後に消した";
+const 後片付け = (キー: string) => 大量のカードセットを消す(`IT-M14-06-${キー} の後片付け（印つきの12001件）`, キー);
+const 数字 = (n: number) => String(n).padStart(5, "0");
+
+caseTest("IT-M14-06-011", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1406_ADMIN);
+  const L = new CardsetListPage(page);
+  const 件数列 = [10, 50, 100, 300, 500, 1000, 2000, 10000, 12000];
+  const 結果: { 件数: number; 読み込み: boolean; 行: number }[] = [];
+  let 既定 = 0;
+  try {
+    await step(1, async () => { await L.open(); 既定 = await L.選択中の表示件数(); });
+    await step(2, async () => {
+      note(大量の注記 + "。最初から選ばれている件数を選び直しても読み込みは起きないので、その件数だけは読み込みの有無を問わない");
+      for (const n of 件数列) { const 読み込み = await L.件数を選ぶ(n); 結果.push({ 件数: n, 読み込み, 行: await L.表示行数() }); }
+    });
+    await expected(async () => {
+      expect.soft(結果.map((x) => x.行), "各選択後に一覧へ表示された件数（10・50・100・300・500・1000・2000・10000・12000）").toEqual(件数列);
+      expect.soft(結果.filter((x) => !x.読み込み && x.件数 !== 既定).map((x) => x.件数), "選択しても読み込みが起きなかった件数（最初から選ばれていた件数を除く）").toEqual([]);
+    });
+  } finally { 後片付け("011"); }
+});
+
+caseTest("IT-M14-06-019", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1406_ADMIN);
+  const L = new CardsetListPage(page);
+  const r = { 前の次へ: -1, 前のページ: 0, 後のページ: 0, 後のURL: "" };
+  try {
+    await step(1, async () => { await L.open(); });
+    await step(2, async () => { note(大量の注記); await L.件数を選ぶ(12000); r.前の次へ = await L.次へ().count(); r.前のページ = await L.現在のページ番号(); });
+    await step(3, async () => { await L.次へを押す(); r.後のページ = await L.現在のページ番号(); r.後のURL = page.url(); });
+    await expected(async () => {
+      expect.soft(r.前のページ, "「次へ」を押す前のページ").toBe(1);
+      expect.soft(r.前の次へ, "1ページ目の「次へ」のリンクの数").toBeGreaterThan(0);
+      expect.soft(r.後のページ, "「次へ」を押した後のページ").toBe(2);
+    });
+  } finally { 後片付け("019"); }
+});
+
+caseTest("IT-M14-06-021", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1406_ADMIN);
+  const L = new CardsetListPage(page);
+  const r = { ページ: 0, 次へ: -1, ページング: false };
+  try {
+    await step(1, async () => { await L.open(); });
+    await step(2, async () => { note(大量の注記); await L.件数を選ぶ(12000); });
+    await step(3, async () => { await L.ページ番号を押す(2); });
+    await step(4, async () => { r.ページ = await L.現在のページ番号(); r.ページング = await L.ページング.first().isVisible(); r.次へ = await L.次へ().count(); });
+    await expected(async () => {
+      expect.soft(r.ページ, "表示されているページ（最終ページ）").toBe(2);
+      expect.soft(r.ページング, "ページング操作部が表示される").toBe(true);
+      expect.soft(r.次へ, "最終ページの「次へ」のリンクの数").toBe(0);
+    });
+  } finally { 後片付け("021"); }
+});
+
+caseTest("IT-M14-06-022", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1406_ADMIN);
+  const L = new CardsetListPage(page);
+  const 印 = 大量の印("022");
+  let 読んだ: string[] = [];
+  let 総ページ = 0;
+  try {
+    await step(1, async () => { await L.open(); });
+    await step(2, async () => { note(大量の注記); await L.件数を選ぶ(12000); });
+    await step(3, async () => {
+      総ページ = await L.総ページ数();
+      if (総ページ > 2) note(`共有の一覧にほかのカードセットもあるので、全${総ページ}ページを順に読んだ`);
+      読んだ.push(...(await L.印つきの略称(印)));
+      for (let n = 2; n <= 総ページ; n++) { await L.ページ番号を押す(n); 読んだ.push(...(await L.印つきの略称(印))); }
+    });
+    await expected(async () => {
+      const 期待 = Array.from({ length: 大量の件数 }, (_, i) => `${印}-${数字(i + 1)}`);
+      const 回数 = new Map<string, number>();
+      for (const x of 読んだ) 回数.set(x, (回数.get(x) ?? 0) + 1);
+      expect.soft(読んだ.length, "2ページを通して表示された、このケースのカードセットの数").toBe(大量の件数);
+      expect.soft([...回数.entries()].filter(([, c]) => c > 1).map(([k]) => k).slice(0, 10), "2回以上表示されたカードセット（重複）").toEqual([]);
+      expect.soft(期待.filter((k) => !回数.has(k)).slice(0, 10), "1回も表示されなかったカードセット（欠落）").toEqual([]);
+    });
+  } finally { 後片付け("022"); }
+});
+
+// ---------------------------------------------------------------------------
+// 画像ダウンロード（カードセットを選ばずに押す）
+// ---------------------------------------------------------------------------
+const 詳細 = (番号: string): string => {
+  const d = カード名英の詳細IDs(カード名(番号));
+  if (d.length !== 1) throw new Error(`カード「${番号}」の詳細が ${d.length} 件（1件のはず）`);
+  return d[0];
+};
+const 未選択ダウンロードの注記 = "カード詳細IDは、正本の固定の番号ではなく画面が振った番号（カード名(英)に付けた番号で引く）。画像の実体は既存のカードが使っている画像URLへの読み替え。ZIPには、共有のデータにあるほかのカードセット未設定のプロモーションカードも入り得るので、本シードのカード詳細のファイルがあることを確かめた";
+
+function 未選択でダウンロード(番号: string, 種類: "セット別" | "言語別", ファイル: (a: string, b: string) => string[]): CaseBody {
+  return async ({ page, step, expected }) => {
+    await loginAdmin(page, M1406_ADMIN);
+    const L = new CardsetListPage(page);
+    const a = 詳細(`6001${番号}`), b = 詳細(`6002${番号}`);
+    let ダイアログ: Dialog | null = null;
+    let 文 = "";
+    let 押した: Promise<ダウンロードの結果> | null = null;
+    let 結果: ダウンロードの結果 | null = null;
+    let z: 展開結果 = { ファイル: [], dir: "" };
+    let 選択数 = -1;
+    await step(1, async () => { await L.open(); });
+    await step(2, async () => {
+      note(未選択ダウンロードの注記);
+      選択数 = await page.locator('input[name="cardsetIds[]"]:checked').count();
+      const wait = page.waitForEvent("dialog", { timeout: 30_000 });
+      押した = L.画像ダウンロードを押す(種類, { 待ち秒: 900 });
+      ダイアログ = await wait;
+      文 = ダイアログ.message();
+    });
+    await step(3, async () => { await ダイアログ!.accept(); });
+    await step(4, async () => {
+      結果 = await 押した!;
+      if (!結果.ダウンロードした || !結果.ダウンロード) throw new Error(`card_image.zip がダウンロードされなかった（エラー: ${結果.エラー.join(" ")}）`);
+      z = await ZIPを展開する(結果.ダウンロード);
+    });
+    await expected(async () => {
+      expect.soft(選択数, "押す前に選択されているカードセットの数").toBe(0);
+      expect.soft(文, "確認ダイアログの文").toContain("ダウンロード");
+      for (const f of ファイル(a, b)) expect.soft(z.ファイル.includes(f), `ZIPにあるファイル ${f}`).toBe(true);
+    });
+  };
+}
+caseTest("IT-M14-06-031", 未選択でダウンロード("031", "セット別", (a, b) => [`download/Non Promotion/${a}.jpg`, `download/Judge Rewards/${b}.jpg`]));
+caseTest("IT-M14-06-032", 未選択でダウンロード("032", "言語別", (a, b) => [`download/JP/${a}.jpg`, `download/EN/${a}.jpg`, `download/JP/${b}.jpg`, `download/EN/${b}.jpg`]));

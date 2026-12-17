@@ -11,6 +11,7 @@
 import { test } from "@playwright/test";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { mailIds, mailsTo, waitForMailTo } from "../../lib/mail";
 import * as db from "../../db/f08_05";
 import * as db3 from "../../db/f08_03";
 import { OtcListPage } from "../../pages/admin/m06_otc_list";
@@ -57,6 +58,13 @@ const 店舗ID = (c: CaseCtx, 呼び名: string) => c.notes.get(`〔店舗ID-F08
 const 会員ID = (c: CaseCtx, 呼び名: string) => c.notes.get(`〔会員ID-F0803-${呼び名}〕`);
 
 type Step = CaseCtx["step"];
+
+/**
+ * 査定番号の末尾の連番（「実行日-店舗番号-連番」の最後の部分）。完了画面の査定番号は、ベース実装と同じく連番の4桁だけを出す作り
+ * （「last 4 digits of the Assessment Number」）なので、画面の値とDB・買取詳細の査定番号は、この連番の一致で確かめる
+ */
+const 連番部分 = (査定番号: string | null | undefined): string => (査定番号 ?? "").trim().split("-").pop() ?? "";
+const 連番の注記 = "完了画面の査定番号は連番の4桁だけを出す作りなので、DBの査定番号（実行日-店舗番号-連番）の末尾の連番との一致で確かめた";
 
 // ---- 画面の流れ ----
 
@@ -446,8 +454,9 @@ caseTest("IT-F08-03-022", async (c) => {
   await c.expected(async () => {
     expect.soft(申込者の表示, "完了画面の申込者").toBe("結合 太郎 様");
     expect.soft(rows.length, "登録された査定申込みの件数").toBe(1);
-    expect.soft(画面の査定番号, "完了画面の査定番号").toBe(rows[0]?.査定番号);
+    expect.soft(連番部分(画面の査定番号), `完了画面の査定番号（画面の表示「${画面の査定番号 ?? ""}」）が、DBの査定番号「${rows[0]?.査定番号 ?? ""}」の末尾の連番と一致する`).toBe(連番部分(rows[0]?.査定番号));
   });
+  note(連番の注記);
   note(`${店舗の読み替え}。${印の注記(印)}`);
 });
 
@@ -470,7 +479,7 @@ caseTest("IT-F08-03-023", async (c) => {
   await c.expected(async () => {
     expect.soft(申込者の表示, "完了画面の申込者（敬称なし）").toBe("Alice Smith");
     expect.soft(rows.length, "登録された査定申込みの件数").toBe(1);
-    expect.soft(画面の査定番号, "完了画面のAssessment Number").toBe(rows[0]?.査定番号);
+    expect.soft(連番部分(画面の査定番号), `完了画面のAssessment Number（画面の表示「${画面の査定番号 ?? ""}」）が、DBの査定番号「${rows[0]?.査定番号 ?? ""}」の末尾の連番と一致する`).toBe(連番部分(rows[0]?.査定番号));
   });
   note(`${店舗の読み替え}。シード表の英語会員は姓=Smith・名=Alice。申込者の表示の並びは画面の作りのとおりに読んだ。${印の注記(印)}`);
 });
@@ -722,9 +731,10 @@ caseTest("IT-F08-03-037", async (c) => {
   await c.expected(async () => {
     expect.soft(行?.申込者.replace(/\s+/g, " "), "買取一覧の会員IDの検索結果の申込者").toBe(申込者名);
     expect.soft(done.査定番号 ?? "", "手順5で控えた査定番号（空でない）").not.toBe("");
-    expect.soft(詳細の査定番号, "買取詳細の査定番号").toBe(done.査定番号);
+    expect.soft(連番部分(done.査定番号), `手順5で控えた査定番号（画面の表示「${done.査定番号 ?? ""}」）が、買取詳細の査定番号「${詳細の査定番号}」の末尾の連番と一致する`).toBe(連番部分(詳細の査定番号));
   });
   note(連携の注記("037"));
+  note(連番の注記);
 });
 
 caseTest("IT-F08-03-038", async (c) => {
@@ -822,6 +832,7 @@ caseTest("IT-F08-03-043", async (c) => {
   await c.expected(async () => {
     await expect.soft(done.仮会員登録完了の案内(), "完了画面の仮会員登録完了の案内の領域").toBeVisible();
   });
+  note(連番の注記);
   note(`${店舗の読み替え}。${印の注記(印)}`);
 });
 
@@ -868,4 +879,27 @@ caseTest("IT-F08-03-045", async (c) => {
     expect.soft(Number(r2[0]?.先の件数) > Number(r1[0]?.先の件数), "2回目の連番が1回目より後").toBe(true);
   });
   note(`${店舗の読み替え}。共通の試験店舗には試験実行日の査定申込みが既にあるため、連番の「0001」「0002」は「同じ店舗の同じ日に先に登録された件数+1」で確かめた。${印の注記(`${印1} と ${印2}`)}`);
+});
+
+
+// ---- 2026-11-16 追加: 020 会員登録の確認メールの通数 ----
+caseTest("IT-F08-03-020", async (c) => {
+  const a = new OtcApplyPage(c.page);
+  const 印 = 申込みの印("020");
+  const mail = 印つきメール("new-f0803-020");
+  const 前 = await mailIds();
+  let 届いた: { id: number; subject: string }[] = [];
+  await c.step(1, async () => { await 未ログインで入力画面へ(a); });
+  await c.step(2, async () => {
+    await 入力して会員登録フォームへ(a, 日本語の入力(印), 結合太郎);
+    await a.会員登録の入力をして進む(mail, F0803_PASSWORD);
+  });
+  await c.step(3, async () => { await 確定して完了画面へ(c); });
+  await c.step(4, async () => {
+    await waitForMailTo(mail, 前, 120_000).catch(() => null);
+    await c.page.waitForTimeout(5_000); // 続けて届くメールも数える
+    届いた = await mailsTo(mail, 前);
+  });
+  note(`${店舗の読み替え}。メールアドレスは正本の new-f0803@example.test の前半に実行の印を付けた値（${mail}）。試験用メールボックスは試験用のメールの受け口で読み、ケースの前に控えたメールの番号より後に届いたものだけを数えた。件名: ${届いた.map((m) => m.subject).join("・") || "なし"}。${印の注記(印)}`);
+  await c.expected(async () => { expect.soft(届いた.length, `${mail} 宛てに届いた会員登録の確認メールの通数`).toBe(1); });
 });

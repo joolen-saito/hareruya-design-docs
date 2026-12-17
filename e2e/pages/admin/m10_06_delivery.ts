@@ -68,8 +68,8 @@ export class DeliveryPage {
    * 「設定」を押し、送信の応答と、そのあとの画面の読み込みを待つ（入力に誤りがあって編集画面が出し直されるときも待つ）。
    * ブラウザ側の入力チェックで送信されなかったときは null（登録を押す() は変えずに足した）
    */
-  async 登録を押して応答を待つ(): Promise<number | null> {
-    const resp = this.page.waitForResponse((r) => r.request().method() === "POST" && /\/setting\/shop\/delivery\/(new|\d+\/edit)$/.test(new URL(r.url()).pathname), { timeout: 30_000 }).catch(() => null);
+  async 登録を押して応答を待つ(応答の待ち時間 = 30_000): Promise<number | null> {
+    const resp = this.page.waitForResponse((r) => r.request().method() === "POST" && /\/setting\/shop\/delivery\/(new|\d+\/edit)$/.test(new URL(r.url()).pathname), { timeout: 応答の待ち時間 }).catch(() => null);
     await this.page.locator("#delivery-registration-button").click({ timeout: 30_000 });
     const r = await resp;
     await this.page.waitForLoadState("load");
@@ -227,5 +227,50 @@ export class DeliveryPage {
   async 並べ替えをキャンセルする(): Promise<void> {
     await this.page.locator('#ConfirmModal .modal-footer button[data-bs-dismiss="modal"]').click({ timeout: 30_000 });
     await expect(this.page.locator("#ConfirmModal"), "並べ替えの確認のモーダルが閉じる").toBeHidden({ timeout: 30_000 });
+  }
+
+  // ---- 都道府県別送料の行の値（M10-05 の送料表の書き換えと戻し。足したもの） ----
+  /** 送料の行の入力欄の値（地域は都道府県のID、サイズ・重さ・送料は入力欄の値）を画面の並びのまま読む */
+  async 送料の行の値(): Promise<{ 地域ID: string; 地域: string; サイズ: string; 重さ: string; 送料: string }[]> {
+    return this.送料の行.evaluateAll((ns) => ns.map((n) => {
+      const sel = n.querySelector('select[name*="[pref]"]') as HTMLSelectElement | null;
+      const v = (c: string) => ((n.querySelector(c) as HTMLInputElement | null)?.value ?? "").trim();
+      return {
+        地域ID: (sel?.value || sel?.getAttribute("data-origin-value") || "").trim(),
+        地域: (n.querySelector(".display-label-pref")?.textContent ?? "").trim(),
+        サイズ: v('input[name*="[size]"]'), 重さ: v('input[name*="[weight]"]'), 送料: v('input[name*="[fee]"]'),
+      };
+    }));
+  }
+  /** 画面の並びで i 番目の送料の行の送料を書き換える（鉛筆を押して入力欄を出し、送料の欄に入れる） */
+  async 送料を書き換える(i: number, 送料: string): Promise<void> {
+    const 行 = this.送料の行.nth(i);
+    if (!(await 行.locator(".mode-edit").isVisible())) await this.送料の行を編集にする(行);
+    await this.行の入力欄に入れる(行, "fee", 送料);
+  }
+  /**
+   * 画面の並びで i 番目の行の送料を書き換える、を多くの行でまとめて行う（M10-05 のシード。足したもの）。
+   * 1行ずつ Playwright で鉛筆・入力をすると 564 行で約10分かかるため（2026-12-03）、ページの中で、行ごとに画面と同じ操作
+   * （鉛筆を押す→送料の欄に入れる→「決定」を押す）をまとめて行う。画面の処理（鉛筆で地域・サイズ・重さの欄を整える、決定で表示を書き換える）はアプリのものをそのまま使う。
+   * 戻り値: 書き換えたあとの各行の送料の欄の値と表示（確かめ用）
+   */
+  async 送料をまとめて書き換える(変更: { i: number; 送料: string }[]): Promise<{ i: number; 欄: string; 表示: string; 入力の誤り: boolean }[]> {
+    return this.page.locator("#delivery-fee-group").evaluate((group, 変更) => {
+      const items = Array.from(group.querySelectorAll("li.delivery-fee-item"));
+      return 変更.map(({ i, 送料 }) => {
+        const li = items[i] as HTMLElement | undefined;
+        if (!li) return { i, 欄: "", 表示: "", 入力の誤り: true };
+        (li.querySelector("a.action-edit") as HTMLElement).click();
+        const fee = li.querySelector('input[name*="[fee]"]') as HTMLInputElement;
+        fee.value = 送料;
+        fee.dispatchEvent(new Event("input", { bubbles: true }));
+        fee.dispatchEvent(new Event("change", { bubbles: true }));
+        (li.querySelector("button.action-edit-submit") as HTMLElement).click();
+        return {
+          i, 欄: fee.value, 表示: (li.querySelector(".display-label-fee")?.textContent ?? "").trim(),
+          入力の誤り: !!li.querySelector(".is-invalid") || !(li.querySelector(".mode-edit") as HTMLElement).classList.contains("d-none"),
+        };
+      });
+    }, 変更);
   }
 }

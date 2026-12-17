@@ -14,6 +14,8 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { RUN_MARK, rc } from "../lib/run_marker";
 import { カラーがある, フォーマットがある, フォーマットの日本語名 } from "../db/m15_10_archetype";
+import { 記事を足す, 記事を紐付ける } from "../db/m15_10_write";
+import { 行を用意する } from "../pages/admin/m14_04_master";
 import { ensureM05Admin } from "../pages/admin/m05_admin_member";
 import { ensureFormatByName } from "../pages/admin/m14_card";
 import { アーキタイプを削除する, アーキタイプを登録する } from "../pages/admin/m15_10_archetype";
@@ -47,11 +49,7 @@ defineSeed("S-M15-10-L-COLOR", { needs: ["S-M15-10-L-ADM"] }, async () => {
   for (const c of ["赤", "青", "白", "緑", "黒"]) if (!カラーがある(c)) throw new Error(`カラー「${c}」が手元の環境に無い（登録は行わない。判断待ち）`);
 });
 
-// カード画像（Test Card の画像）は、画面から登録できないため作らない（カード画像の登録画面・操作が無い）。
-// 使うケース（042・045）は、手元に「Unknown Card」という名前のカードが無い状態で取り込み、代表カード画像が未設定のままになることを確かめる（条件付き）。
-defineSeed("S-M15-10-CARD-IMAGES", { needs: ["S-M15-10-ADM"] }, async () => {
-  reportSeedIssue("S-M15-10-CARD-IMAGES", "Test Card の画像は画面から登録できないため作らなかった（このシードを使うケースは、画像が無い状態で確かめる）");
-});
+// カード画像（Test Card の画像）のシード S-M15-10-CARD-IMAGES は seeds/m15-10-k.ts（カード登録CSVを1件ずつ取り込んで作る）。
 
 // ---- 取込ファイルだけで成り立つもの（中身は spec が作る） ----
 for (const id of ["CSV-NEW-004", "CSV-NEW-005", "FORMAT-UNKNOWN-017", "FORMAT-UNKNOWN-018", "NORMALIZED-027", "ROLLBACK-028", "CSRF-MISSING-029", "CSRF-TAMPER-030", "TWICE-040", "CBARC-041"]) {
@@ -74,6 +72,7 @@ function 既存(seedId: string, key: string, 定義: { 日: string; 英: string;
 }
 export const 既存名 = {
   "006": { 日: 印("既存JP-006"), 英: 印("Existing EN-006") },
+  "007": { 日: 印("既存JP-007"), 英: 印("Existing EN-007") },
   "008": { 日: 印("基準JP"), 英: 印("Base EN") },
   "013": { 日: 印("既存JP-M1510-013"), 英: 印("Existing EN-M1510-013") },
   "014": { 日: 印("既存JP-M1510-014"), 英: 印("Existing EN-M1510-014") },
@@ -85,6 +84,17 @@ export const 既存名 = {
   "045": { 日: 印("削除済JP-M1510-CB045"), 英: 印("Deleted EN-M1510-CB045") },
 } as const;
 既存("S-M15-10-UPDATE-BLANK-006", "006", [{ ...既存名["006"] }]);
+// 007: 解説（日・英）・タグ・記事の紐付けのあるアーキタイプ（記事「ART-1」との紐付けは画面で指定できないので、記事を足して DB で紐付ける）
+defineSeed("S-M15-10-UPDATE-BLANK-007", { needs: ["S-M15-10-ADM", "S-M15-10-MASTER"] }, async ({ browser, notes, seed }) => {
+  const pioneer = フォーマットの日本語名(PIONEER)!;
+  const id = await 管理画面(browser, async (p) => {
+    if (await 行を用意する(p, "デッキタグ", "TAG-1", "TAG-1", seed.シードID)) reportSeedIssue(seed.シードID, "デッキタグ「TAG-1」が無かったので、MTGマスターデータ管理に登録した");
+    return アーキタイプを登録する(p, { 日: 既存名["007"].日, 英: 既存名["007"].英, フォーマット: pioneer, 公開状態: "非公開", 解説日: "既存解説JP", 解説英: "Existing description", タグ: ["TAG-1"] });
+  });
+  notes.set("〔アーキタイプID-M1510-007〕", id);
+  記事を紐付ける(`${seed.シードID}: 記事 ART-1 との紐付け`, id, 記事を足す(`${seed.シードID}: 記事 ART-1`, "ART-1"));
+  reportSeedIssue(seed.シードID, "記事「ART-1」は画面に登録の手段が無いので、記事の行（アドレスに実行の印を付けた「ART-1-…」）を DB へ足して紐付けた");
+});
 既存("S-M15-10-NONMATCH-008", "008", [{ ...既存名["008"] }]);
 既存("S-M15-10-COLOR-REPLACE-013", "013", [{ ...既存名["013"], カラー: ["赤"] }]);
 既存("S-M15-10-COLOR-PARTIAL-014", "014", [{ ...既存名["014"], カラー: ["赤"] }]);

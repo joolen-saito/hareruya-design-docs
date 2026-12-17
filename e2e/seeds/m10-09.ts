@@ -107,6 +107,7 @@ async function 画面で作る(browser: Browser, seedId: string, account: Accoun
     { 名前: defs.map((d) => 印の名前(d.名前)) },
     async () => { 作ったテンプレートを消す(`${seedId} の後始末`, ids); },
     async () => !ids.some(テンプレートがある),
+    { 足した印つきの行: true },
   );
   await withAdminSession(browser, account, async (page) => {
     page.setDefaultTimeout(60_000);
@@ -128,7 +129,7 @@ function 自動送信を足す(seedId: string, id: number, 名前: string): void
   const 使用 = 使われている番号([id]);
   if (使用.length) throw new Error(`${seedId}: メールテンプレートの番号 ${id} が既に使われているので足さない（既存の行は上書きしない）`);
   const 既存 = 自動送信の既存();
-  registerRestore(`M10-09 の自動送信テンプレート ${id}（${seedId}）`, { 足す番号: [id] }, async () => { 足した行を消す(`${seedId} の後始末`, [id]); }, async () => !足した行がある(id));
+  registerRestore(`M10-09 の自動送信テンプレート ${id}（${seedId}）`, { 足す番号: [id] }, async () => { 足した行を消す(`${seedId} の後始末`, [id]); }, async () => !足した行がある(id), { 足した印つきの行: true });
   テンプレートを足す(seedId, 既存.店舗, [{ id, 名称: 印の名前(名前), 件名: "自動送信更新前件名", 本文上部: "自動送信更新前本文", 雛形: 既存.雛形, 自動送信: true }]);
   const m = 作った.get(seedId) ?? new Map<string, string>();
   m.set(名前, String(id));
@@ -200,7 +201,10 @@ for (const n of ["022", "036"]) {
     const 名前 = `G履歴なしテンプレート-${n}`;
     const id = (await 画面で作る(browser, seed.シードID, n === "022" ? M1009_ADMIN : M1009_CASE_ADMIN(n), [{ 名前, 件名: "履歴なし件名", 本文: "履歴なし本文" }])).get(名前)!;
     更新者を外す(seed.シードID, id);
-    reportSeedIssue(seed.シードID, "画面で保存すると最終更新者が必ず入るので、作った行の最終更新者（と記録された名前）を DB で外して未設定にした（E2E が作った行だけ）");
+    // 正本の前提は「最終更新者と最終更新日時が未設定」。更新日時は空にできない列なので、登録の後に「今から5分以内」へ変わったと区別できるよう1日前へずらす
+    const 一日前 = new Date(Date.now() - 24 * 3600 * 1000 + 9 * 3600 * 1000).toISOString().slice(0, 19).replace("T", " ") + "+09";
+    更新日時を書く(seed.シードID, id, 一日前);
+    reportSeedIssue(seed.シードID, `画面で保存すると最終更新者が必ず入るので、作った行の最終更新者（と記録された名前）を DB で外して未設定にした。最終更新日時も DB で ${一日前}（日本時間・約1日前）へずらした（E2E が作った行だけ）`);
   });
 }
 

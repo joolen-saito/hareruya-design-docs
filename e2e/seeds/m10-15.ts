@@ -18,6 +18,7 @@
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { rc } from "../lib/run_marker";
+import { 一店舗だけの例外 } from "../lib/store_create_ban";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
@@ -89,9 +90,9 @@ defineSeed("S-M10-15-GFINIT-077", async () => {});
 /** 新規登録のケースの店名（実行の印・ケース番号つき）。spec と共有する */
 export const 新規の店名 = (正本の店名: string, 番号: string): string => `${rc(正本の店名)}-${番号}`;
 
-function defineAbsentSeed(seedId: string, 正本の店名: string, 番号: string): void {
+function defineAbsentSeed(seedId: string, 正本の店名: string, 番号: string, 決まった店名?: string): void {
   defineSeed(seedId, { needs: ["S-M10-15-ADM"] }, async ({ browser }) => {
-    const 店名 = 新規の店名(正本の店名, 番号);
+    const 店名 = 決まった店名 ?? 新規の店名(正本の店名, 番号);
     const found = await withAdminSession(browser, M1015_ADMIN, (page) => 店名で探す(page, 店名));
     if (found.some((f) => f.店名 === 店名)) throw new Error(`${seedId}: 店名「${店名}」の店舗がもうある（${found.map((f) => f.店舗ID).join("、")}）`);
     reportSeedIssue(seedId, `DB での除去を、店舗一覧の検索で店名「${店名}」の店舗が無いことを確かめる、に読み替えた（店名は実行の印つきなので、採番・在庫も無い）`);
@@ -99,7 +100,8 @@ function defineAbsentSeed(seedId: string, 正本の店名: string, 番号: strin
 }
 defineAbsentSeed("S-M10-15-NEW-008", "結合試験店舗", "008");
 defineAbsentSeed("S-M10-15-NEW-063", "結合試験店舗", "063");
-defineAbsentSeed("S-M10-15-NEW-064", "結合試験店舗", "064");
+// 064 は作ってよい1店舗（依頼者 2026-11-30。lib/store_create_ban.ts）。店名は決まった印つきで固定。もうあれば止める（作らない）
+defineAbsentSeed("S-M10-15-NEW-064", "結合試験店舗", "064", 一店舗だけの例外.店名);
 defineAbsentSeed("S-M10-15-NEW-066", "結合試験店舗", "066");
 defineAbsentSeed("S-M10-15-REQINPUT-012", "必須項目店舗", "012");
 defineAbsentSeed("S-M10-15-REQINPUT-068", "必須項目店舗", "068");

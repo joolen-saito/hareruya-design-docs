@@ -37,6 +37,31 @@ export class BannerSettingPage {
     await this.欄(項目, n).fill(値);
   }
 
+  /**
+   * 識別番号 n の表示店舗（店舗IDの値）・言語（言語IDの値）・表示タイプ（選択肢の値。非表示=0・スライド＋特設=1・スライドのみ=2・特設のみ=3）を選ぶ（2026-11-16 追加）。
+   * 表示店舗の複数選択の欄が画面の部品で隠れているときは、欄の選択を直接変えて変更を知らせる。
+   */
+  async 選ぶ(n: number, v: { 表示店舗?: string[]; 言語?: string[]; 表示タイプ?: string }): Promise<void> {
+    if (v.表示店舗) {
+      const s = this.page.locator(`select[name="event_banner[base_info_${n}][]"]`);
+      await expect(s, `識別番号${n}の表示店舗の欄`).toHaveCount(1);
+      const 無い = await s.evaluate((el, want) => want.filter((w) => !Array.from((el as HTMLSelectElement).options).some((o) => o.value === w)), v.表示店舗);
+      if (無い.length) throw new Error(`識別番号${n}の表示店舗に選択肢が無い（${無い.join("・")}）`);
+      if (await s.isVisible()) await s.selectOption(v.表示店舗);
+      else await s.evaluate((el, want) => {
+        for (const o of Array.from((el as HTMLSelectElement).options)) o.selected = want.includes(o.value);
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }, v.表示店舗);
+    }
+    if (v.言語) {
+      const boxes = this.page.locator(`input[type=checkbox][name="event_banner[language_${n}][]"]`);
+      const values = await boxes.evaluateAll((es) => es.map((e) => (e as HTMLInputElement).value));
+      for (const w of v.言語) if (!values.includes(w)) throw new Error(`識別番号${n}の言語に選択肢が無い（${w}）`);
+      for (const val of values) await this.page.locator(`input[type=checkbox][name="event_banner[language_${n}][]"][value="${val}"]`).setChecked(v.言語.includes(val));
+    }
+    if (v.表示タイプ !== undefined) await this.page.locator(`select[name="event_banner[disp_type_${n}]"]`).selectOption(v.表示タイプ);
+  }
+
   /** 画面に出ている全枠の内容を読む（画像URL・リンク先URL・表示店舗・言語・表示タイプ・画像alt属性・並び順） */
   async 全枠を読む(): Promise<枠の内容[]> {
     return this.page.evaluate(() => {

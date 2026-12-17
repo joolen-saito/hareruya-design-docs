@@ -23,6 +23,7 @@ import { Browser } from "@playwright/test";
 import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
+import { 追加システム設定を控えて書き換える } from "./add-system-restore";
 import { defineSeed } from "./current_seed";
 import { カード商品を作る } from "./f05-04";
 import { markedMail, 本会員を作る } from "./f06-member";
@@ -82,7 +83,7 @@ defineMemberSeed("S-F05-05-CBCUS-038", "f0505-user-cb038", "Passw0rd-CBF0505038"
 
 // ---- 商品 ----
 
-export type F0505商品 = { 商品ID: string; 規格ID: string; 商品コード: string; 商品名: string; 買取: number; 数量: number; 言語: "JP" | "EN" };
+export type F0505商品 = { 商品ID: string; カードID: string; 規格ID: string; 商品コード: string; 商品名: string; 買取: number; 数量: number; 言語: "JP" | "EN" };
 const carts = new Map<string, Record<string, F0505商品>>();
 /** カートのシードが作った商品（キーは A・B） */
 export function f0505商品(シードID: string, キー: string): F0505商品 {
@@ -99,9 +100,9 @@ function defineProductSeed(seedId: string, defs: 商品定義[], 注記?: string
     for (const d of defs) out[d.キー] = await 商品を作る(browser, seedId, notes, d);
     carts.set(seedId, out);
     for (const l of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
-      const m = /^〔(商品ID|商品規格ID)-F0505-[A-Z0-9]+([AB])〕$/.exec(l);
-      const p = m ? out[m[2]] : undefined;
-      if (m && p) notes.set(l, m[1] === "商品ID" ? p.商品ID : p.規格ID);
+      const m = /^〔(商品ID|商品規格ID|カードID)-F0505-[A-Z0-9]+?([AB]?)〕$/.exec(l);
+      const p = m ? out[m[2] || "A"] : undefined;
+      if (m && p) notes.set(l, m[1] === "商品ID" ? p.商品ID : m[1] === "カードID" ? p.カードID : p.規格ID);
     }
     reportSeedIssue(seedId, `シード作成時の問題（読み替え）: 商品はカード登録・カード商品CSV登録・規格の商品コードと買取価格で作った。商品コード・商品名には実行の印を付けた。販売価格・基準価格は買取価格と同じ。画像は登録していない${注記 ? `。${注記}` : ""}`);
   });
@@ -116,7 +117,7 @@ async function 商品を作る(browser: Browser, seedId: string, notes: Notes, d
   }, false);
   const 規格ID = made.規格[クラス];
   if (!規格ID) throw new Error(`${seedId}: 商品 ${d.名} の ${クラス} の規格が無い`);
-  return { 商品ID: made.商品ID, 規格ID, 商品コード: rc(d.コード), 商品名: rc(d.名), 買取: d.買取, 数量: d.数量, 言語: d.言語 ?? "JP" };
+  return { 商品ID: made.商品ID, カードID: made.カードID ?? "", 規格ID, 商品コード: rc(d.コード), 商品名: rc(d.名), 買取: d.買取, 数量: d.数量, 言語: d.言語 ?? "JP" };
 }
 
 /** 004〜016 の「更新前カードA（100円）とカードB（200円）」の形 */
@@ -174,3 +175,32 @@ function defineEmptySeed(seedId: string): void {
 }
 defineEmptySeed("S-F05-05-EMPTY-015");
 defineEmptySeed("S-F05-05-EMPTY-023");
+
+
+// ---- 2026-11-16 追加: まとめて買取商品IDを書き換えるケース（022・029。≪共有の設定≫。1本だけで流す） ----
+// 追加システム設定の「まとめて買取商品ID」を、全項目を控えてから作った商品Bの商品IDへ書き換え、ケースの終わりに戻す（seeds/add-system-restore.ts）。
+// 買取価格は、買取商品詳細に「カートに追加」ボタンが出る600円で作る（021 と同じ。シード表の100円ではボタンが出ない。ケースは価格を見ない）。
+// まとめて買取の商品Bは、シード表ではグッズ商品だが、ほかの商品と同じくカード商品として作った（ケースは商品の種類を見ない）。
+defineMemberSeed("S-F05-05-CUS-022", "f0505-user-022", "F05CARTPW022!Aa");
+defineMemberSeed("S-F05-05-CUS-029", "dpf0505-029", "Passw0rd-F0505029");
+function defineBulkSeed(seedId: string, defs: 商品定義[]): void {
+  defineSeed(seedId, async ({ browser, notes, seed }) => {
+    const out: Record<string, F0505商品> = {};
+    for (const d of defs) out[d.キー] = await 商品を作る(browser, seedId, notes, d);
+    carts.set(seedId, out);
+    for (const l of Notes.labelsIn(seed["状態・属性"] + seed.投入方法)) {
+      const m = /^〔(商品ID|商品規格ID|カードID)-F0505-[0-9]+([AB])〕$/.exec(l);
+      const p = m ? out[m[2]] : undefined;
+      if (!m || !p) throw new Error(`${seedId}: 呼び名 ${l} に当たる商品が無い`);
+      notes.set(l, m[1] === "商品ID" ? p.商品ID : m[1] === "カードID" ? p.カードID : p.規格ID);
+    }
+    const 無い = await 追加システム設定を控えて書き換える(browser, seedId, { まとめて買取商品ID: out.B.商品ID });
+    if (無い.length) throw new Error(`${seedId}: 追加システム設定に入力欄が無い（${無い.join("・")}）`);
+    reportSeedIssue(seedId, `商品はカード登録・カード商品CSV登録で作り（買取価格600円。商品コード・商品名は実行の印つき）、共有の追加システム設定の「まとめて買取商品ID」を、全項目を控えてから商品B（${out.B.商品ID}）へ書き換えた。ケースの終わりに画面で元の値へ戻して確かめる`);
+  });
+}
+defineBulkSeed("S-F05-05-CART-022", [
+  { キー: "A", コード: "F0505-A-022", 名: "モーダル確認カードF0505-022-A", 買取: 600, 数量: 0 },
+  { キー: "B", コード: "F0505-BULK-022", 名: "まとめて買取F0505-022-B", 買取: 600, 数量: 0 },
+]);
+defineBulkSeed("S-F05-05-CART-029", [{ キー: "B", コード: "F0505-BULK-029", 名: "まとめて買取のみ確認F0505-029-B", 買取: 600, 数量: 0 }]);

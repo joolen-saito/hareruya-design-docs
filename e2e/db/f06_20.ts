@@ -12,6 +12,25 @@ export function 配送先の記録(配送先ID: string): 配送先の記録 | nu
   return { 配送先ID: r.id!, 会員ID: r.customer_id!, 配送先名称: r.address_name, 削除済み: r.del_flg !== "0", 既定: r.default_flg === "true", 姓: r.name01, 名: r.name02 };
 }
 
+export type 配送先の登録内容 = {
+  配送先名称: string; 姓: string; 名: string; セイ: string; メイ: string; 国: string; 郵便番号: string; 都道府県: string;
+  住所1: string; 住所2: string; 住所3: string; 電話番号: string; 会社名: string;
+};
+
+/** 配送先IDの登録内容（名称・氏名・フリガナ・国・郵便番号・都道府県・住所1〜3・電話番号・会社名の全項目。物理削除されていれば null） */
+export function 配送先の登録内容(配送先ID: string): 配送先の登録内容 | null {
+  const r = query(
+    `select coalesce(a.address_name,'') as an, coalesce(a.name01,'') as n1, coalesce(a.name02,'') as n2, coalesce(a.kana01,'') as k1, coalesce(a.kana02,'') as k2,
+            coalesce(c.name,'') as ctry, coalesce(a.postal_code,'') as pc, coalesce(p.name,'') as pref,
+            coalesce(a.addr01,'') as a1, coalesce(a.addr02,'') as a2, coalesce(a.addr03,'') as a3,
+            coalesce(a.tel01,'') || coalesce(a.tel02,'') || coalesce(a.tel03,'') as tel, coalesce(a.company_name,'') as co
+       from dtb_customer_address a left join mtb_country c on c.id = a.country_id left join mtb_pref p on p.id = a.pref_id
+      where a.id = $1`, [配送先ID])[0];
+  if (!r) return null;
+  return { 配送先名称: r.an ?? "", 姓: r.n1 ?? "", 名: r.n2 ?? "", セイ: r.k1 ?? "", メイ: r.k2 ?? "", 国: r.ctry ?? "", 郵便番号: r.pc ?? "", 都道府県: r.pref ?? "",
+    住所1: r.a1 ?? "", 住所2: r.a2 ?? "", 住所3: r.a3 ?? "", 電話番号: r.tel ?? "", 会社名: r.co ?? "" };
+}
+
 /** 会員の、削除済みではない配送先の件数（会員情報住所の既定の行を含む／含まない） */
 export function 配送先の件数(会員ID: string): { 全体: number; 既定を除く: number } {
   const r = query(

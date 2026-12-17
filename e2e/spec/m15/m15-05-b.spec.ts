@@ -85,6 +85,8 @@ caseTest("IT-M15-05-008", async ({ page, notes, step, expected }) => {
     expect.soft(await 選択済み(page, "DeckTags"), "タグ").toEqual([名("タグ一")]);
     expect.soft(await page.locator("#selectedCardImageName").innerText(), "代表カード（画像つきの既存カード Lightning Bolt で代えた）").toContain(代表カードの代役.A);
     expect.soft(await page.locator("#cardImagePreview").getAttribute("src"), "代表カードの画像").toBeTruthy();
+    await page.waitForFunction(() => { const i = document.querySelector("#cardImagePreview") as HTMLImageElement | null; return !!i && i.complete && i.naturalWidth > 0; }, undefined, { timeout: 15_000 }).catch(() => undefined);
+    expect.soft(await page.locator("#cardImagePreview").evaluate((e) => (e as HTMLImageElement).complete ? (e as HTMLImageElement).naturalWidth : 0), "代表カードの画像が読み込まれて表示されている（画像の幅の実寸 > 0）").toBeGreaterThan(0);
     expect.soft(await 選択済み(page, "Disp"), "公開状態").toEqual(["公開"]);
     expect.soft(await f(page, "playerName").inputValue(), "プレイヤー名").toBe(`${語("008")}-プレイヤー`);
     expect.soft(await f(page, "eventNameJp").inputValue(), "イベント名(日)").toBe(`${語("008")}-大会`);

@@ -11,7 +11,7 @@
  */
 import { Browser, expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
-import { 在庫承認の最大ID } from "../../db/f03_08";
+import { 在庫承認の最大ID, 商品コードの未承認の在庫編集の行ID } from "../../db/f03_08";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { CategoryPage } from "./category";
@@ -23,7 +23,7 @@ import { downloadedBytes } from "./m03_21_shelf_number";
 import { classRowsFromProductEdit, 商品規格の行 } from "./m03_23_seed_products";
 import { 登録済みの割引率ID } from "./f05_04_products";
 import { ProductSearchPage } from "./product_search";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
+import { approveAndSettle, loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "./stock_edit";
 
 export type Issue = (m: string) => void;
 
@@ -273,7 +273,7 @@ async function 商品規格を登録を押す(page: Page, what: string, issue: I
   for (const w of await expectSaved(page, `${what}: 商品規格の登録`)) issue(`${what}: 警告「${w}」`);
 }
 
-export type 規格の値 = { 基準価格?: string; 販売価格?: string; 買取価格?: string; 高額商品コード?: string };
+export type 規格の値 = { 基準価格?: string; 販売価格?: string; 買取価格?: string; 高額商品コード?: string; /** セールフラグ（先に切り替えてから価格を入れる） */ セール?: boolean };
 
 /** 商品規格登録編集画面を開き、価格・買取価格・高額商品コードを入れて「商品規格を登録」を押す。入れた値が保存されたことを確かめる */
 export async function 規格を登録する(page: Page, productId: string, classId: string, v: 規格の値, what: string, issue: Issue): Promise<void> {
@@ -281,6 +281,7 @@ export async function 規格を登録する(page: Page, productId: string, class
   await page.waitForLoadState("load");
   const form = page.locator("form#form");
   await expect(form, `${what}: 商品規格登録編集画面`).toBeVisible();
+  if (v.セール !== undefined) await form.locator("#admin_product_class_sale_flg").setChecked(v.セール, { force: true });
   if (v.基準価格 !== undefined) await form.locator("#admin_product_class_standard_price").fill(v.基準価格);
   if (v.販売価格 !== undefined) await form.locator("#admin_product_class_price02").fill(v.販売価格);
   if (v.買取価格 !== undefined) await form.locator("#admin_product_class_buy_price").fill(v.買取価格);
@@ -292,6 +293,7 @@ export async function 規格を登録する(page: Page, productId: string, class
   if (v.基準価格 !== undefined) expect(await num("#admin_product_class_standard_price"), `${what}: 登録後の基準価格`).toBe(v.基準価格);
   if (v.買取価格 !== undefined) expect(await num("#admin_product_class_buy_price"), `${what}: 登録後の買取価格`).toBe(v.買取価格);
   if (v.高額商品コード !== undefined) await expect(form.locator("#admin_product_class_high_price_code"), `${what}: 登録後の高額商品コード`).toHaveValue(v.高額商品コード);
+  if (v.セール !== undefined) expect(await form.locator("#admin_product_class_sale_flg").isChecked(), `${what}: 登録後のセールフラグ`).toBe(v.セール);
 }
 
 /** 商品規格登録編集画面を開き、「商品規格を削除」を押して確認で削除する */
@@ -368,10 +370,13 @@ export async function 入庫して承認する(browser: Browser, items: { 商品
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const list = new StockApprovalListPage(page);
     await list.open(shop);
-    const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registeredBy && r.shop.startsWith(shop)
-      && r.changeType.endsWith("入庫/その他") && Number(r.id) > baseline);
+    // 登録者（E2E の決まった管理者）は、並行して動く別の流しのシードと同じ。自分が登録した商品コードの行をDBで引いて、その行だけを承認する
+    // （登録者・店舗・区分で絞ると、別の流しの行が混じり「未承認の行が 3 件（1 件のはず）」で止まった。2026-11-14 F03-02-115）
+    const mine = new Set(商品コードの未承認の在庫編集の行ID(items.map((i) => i.商品コード), baseline));
+    const rows = (await list.rowValues()).filter((r) => mine.has(r.id) && r.status === "未承認" && r.registrant === registeredBy && r.shop.startsWith(shop)
+      && r.changeType.endsWith("入庫/その他"));
     if (rows.length !== items.length) throw new Error(`${what}: 在庫編集の未承認の行が ${rows.length} 件（${items.length} 件のはず）`);
-    await list.approve(rows.map((r) => r.id), `${what}: 在庫編集の一括承認（${items.length}件）`, issue);
+    await approveAndSettle(list,rows.map((r) => r.id), `${what}: 在庫編集の一括承認（${items.length}件）`, issue);
     for (const it of items) {
       const after = await searchStockByCode(page, { 商品コード: it.商品コード, 店舗: shop, 在庫区分: "EC-CUBE" });
       const n = await stockInRow(after.row(it.商品コード, shop, "EC-CUBE"));

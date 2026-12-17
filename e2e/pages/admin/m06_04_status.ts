@@ -10,9 +10,11 @@
  * - 買取詳細の「ステータス変更履歴」は 変更日時（年/月/日 時:分:秒）・ステータス・変更者 の表で、新しい順に並ぶ。
  * - 権限管理は、権限（行）ごとに、アクセスURLの権限（列）のチェック欄を持つ表。チェックが付いている＝許可、外れている＝拒否。
  */
-import { Dialog, expect, Page, Response } from "@playwright/test";
+import { Dialog, expect, Locator, Page, Response } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { OtcListPage } from "./m06_otc_list";
+import { expectSaved } from "./common";
+import { ensureAuthorityMasterRow } from "./m04_22_move_transfer_csv";
 
 const OPEN = 30_000;
 
@@ -29,10 +31,16 @@ export async function 権限の許可を読む(page: Page): Promise<Map<string, 
   const res = await page.goto(adminUrl("/setting/system/authority"), { timeout: 60_000 });
   if (!res || !res.ok()) throw new Error(`権限管理を開けない（応答 ${res?.status() ?? "なし"}）`);
   await expect(page.locator("#table-authority"), "権限管理の表").toBeVisible({ timeout: OPEN });
-  const rows = await page.locator("#table-authority tbody tr").evaluateAll((trs) => trs.map((tr) => ({
-    name: (tr.querySelector("th")?.textContent ?? "").replace(/\s+/g, " ").trim(),
-    boxes: Array.from(tr.querySelectorAll("input.permission-checkbox")).map((b) => ({ url: (b as HTMLInputElement).dataset.url ?? "", on: (b as HTMLInputElement).checked })),
-  })));
+  // 画面の表は、読み込み後の仕組みで、同じ大分類の先頭の権限にチェックが付いていると下位のチェックを「チェック済み・操作不可」に見せる。
+  // 保存されている許可・拒否は、サーバーが返した表そのもの（HTML）から読む（M04-22/23 の savedApprovalAllowed と同じ読み方）
+  const html = await (await page.request.get(adminUrl("/setting/system/authority"))).text();
+  const rows: { name: string; boxes: { url: string; on: boolean }[] }[] = [];
+  for (const m of html.matchAll(/<tr>\s*<th>([^<]*)<\/th>([\s\S]*?)<\/tr>/g)) {
+    const boxes = [...m[2].matchAll(/<input\b[^>]*permission-checkbox[^>]*>/g)].map((t) => ({
+      url: (/data-url="([^"]*)"/.exec(t[0])?.[1] ?? "").replace(/&amp;/g, "&"), on: /\schecked(\s|=|>|\/)/.test(t[0]),
+    }));
+    rows.push({ name: m[1].replace(/\s+/g, " ").trim(), boxes });
+  }
   const out = new Map<string, Map<string, boolean>>();
   for (const r of rows) {
     const m = new Map<string, boolean>();
@@ -104,6 +112,11 @@ export class OtcOrderDetailPage {
     const v = this.page.locator(`xpath=//div[contains(@class,"row")][div[contains(@class,"col-3")]/strong[normalize-space()="${見出し}"]]/div[contains(@class,"col-9")]`).first();
     await expect(v, `買取詳細の「${見出し}」`).toBeAttached({ timeout: OPEN });
     return ((await v.textContent({ timeout: OPEN })) ?? "").replace(/\s+/g, " ").trim();
+  }
+
+  /** 操作履歴の欄の項目の値の欄（赤枠を付けるために、欄そのものを返す） */
+  項目の欄(見出し: string): Locator {
+    return this.page.locator(`xpath=//div[contains(@class,"row")][div[contains(@class,"col-3")]/strong[normalize-space()="${見出し}"]]/div[contains(@class,"col-9")]`).first();
   }
 
   /** ステータス変更履歴（画面の並び＝新しい順） */
@@ -214,6 +227,17 @@ export class OtcStatusChangePage {
     return sel.locator("option").evaluateAll((os) => os.filter((o) => (o as HTMLOptionElement).value !== "").map((o) => (o.textContent ?? "").trim()));
   }
 
+  /**
+   * 変更後のステータスの選択肢を、画面の中に並べて見えるようにする（ブラウザの選択の一覧は画面の外に開き、画像に写らないため）。
+   * 欄の表示の行数（size）を選択肢の数にして、一覧の形で画面に出す。選択肢の中身・選択は変えない
+   */
+  async 選択肢の一覧を画面に出す(): Promise<void> {
+    const sel = this.選択欄();
+    await sel.scrollIntoViewIfNeeded();
+    await sel.evaluate((el) => { const e = el as HTMLSelectElement; e.size = e.options.length; });
+    await expect(sel.locator("option").first(), "変更後のステータスの選択肢が画面に並ぶ").toBeVisible({ timeout: OPEN });
+  }
+
   /** 変更後のステータスを選ぶ */
   async 選ぶ(表示: string): Promise<void> {
     const have = await this.選択肢();
@@ -279,4 +303,36 @@ export class OtcStatusChangePage {
     return this.page.locator("form#form .is-invalid, form#form .invalid-feedback, form#form .form-error-message").evaluateAll((es) =>
       es.filter((e) => (e as HTMLElement).offsetParent !== null || e.classList.contains("is-invalid")).length);
   }
+}
+
+/**
+ * 権限のマスターに試験用の権限（決まった名前）を新しく足し、権限管理の表でその権限の指定のアクセスURLだけを拒否にする（買取一覧・買取詳細は許可のまま）。
+ * 既存の権限・その設定は書き換えない（M04-09 の「承認なし」の試験権限と同じ作り方）。済んでいれば何もしない。
+ */
+export async function 試験権限を用意する(page: Page, 権限名: string, 拒否するURL: string[]): Promise<void> {
+  await ensureAuthorityMasterRow(page, 権限名);
+  const 状態 = async () => (await 権限の許可を読む(page)).get(権限名);
+  const 済み = (p: Map<string, boolean> | undefined) => 拒否している(p, 拒否するURL) && 許可している(p, [権限URL.買取一覧, 権限URL.買取詳細]);
+  if (済み(await 状態())) return;
+  const row = page.locator("#table-authority tbody tr").filter({ has: page.locator("th", { hasText: 権限名 }) });
+  await expect(row, `権限管理に権限「${権限名}」の行が1つ`).toHaveCount(1);
+  // 画面は、同じ大分類の先頭の権限にチェックが付いていると下位のチェック欄を「操作不可」にしたままにする。操作不可の印だけ外して対象のチェックだけを外す
+  // 買取一覧・買取詳細は、チェックを付けて許可にする（権限のマスターに足した直後の権限や、ほかの回の保存と重なった権限は、全部が拒否のことがある。
+  // 2026-11-28 の開発環境では、試験権限の3つとも全部のアクセスURLが拒否で、拒否するURLのチェックを外すだけでは「買取一覧・買取詳細は許可」にならなかった）
+  const { 外した, 付けた } = await row.evaluate((tr, a) => {
+    let 外した = 0, 付けた = 0;
+    const boxes = Array.from(tr.querySelectorAll("input.permission-checkbox")) as HTMLInputElement[];
+    // 先に許可のチェックを付ける（付けると画面の仕組みが同じ大分類の下位を付け直すことがあるので、拒否のチェックはそのあとで外す）
+    for (const el of boxes) if (a.allow.includes(el.dataset.url ?? "")) { if (!el.checked) el.click(); 付けた++; }
+    for (const el of boxes) if (a.deny.includes(el.dataset.url ?? "")) { el.classList.remove("locked"); el.checked = false; 外した++; }
+    return { 外した, 付けた };
+  }, { deny: 拒否するURL, allow: [権限URL.買取一覧, 権限URL.買取詳細] as string[] });
+  if (外した === 0) throw new Error(`権限管理の「${権限名}」の行に、拒否するアクセスURLのチェック欄が見つからない`);
+  if (付けた < 2) throw new Error(`権限管理の「${権限名}」の行に、買取一覧・買取詳細のチェック欄が見つからない（${付けた}件）`);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+    page.locator('button[type="submit"][form="form1"]').click({ noWaitAfter: true }),
+  ]);
+  await expectSaved(page, `権限「${権限名}」の拒否の登録`);
+  if (!済み(await 状態())) throw new Error(`権限「${権限名}」の拒否を登録したが、権限管理の表に反映されていない`);
 }

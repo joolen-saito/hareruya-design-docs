@@ -10,6 +10,7 @@ import { Locator, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest } from "../../lib/case";
 import { NetBuyCartPage } from "../../pages/front/f05_04_net_detail";
+import { PurchaseTopPage } from "../../pages/front/f05_01_purchase_top";
 import { ネット買取の検索結果, 一覧の行 } from "../../pages/front/f05_purchase_results";
 import { F0503ページングの商品名, F0503作った, F0503販促バナーの文, f0503商品 } from "../../seeds/f05-03-index";
 import "../../seeds/f05-03"; // ENV・MASTER
@@ -36,6 +37,8 @@ const 行の名 = (rows: 一覧の行[], 正本: string) => rows.find((x) => x.�
 
 /** ページ送りの項目を押して、そのページへ移るのを待つ */
 async function ページを押す(r: ネット買取の検索結果, item: Locator, 先: string): Promise<void> {
+  // ページ送りに押す番号が無いとき（アドレスの pageSize が効かず1ページに収まるとき等）、180秒待たずに「画面に無い」として止める（2026-11-27 の 045・047・053）
+  await expect(item, `ページ送りの「${先}」が画面にある`).toHaveCount(1, { timeout: 30_000 });
   await item.scrollIntoViewIfNeeded();
   await Promise.all([
     r.page.waitForURL((u) => (u.searchParams.get("pageno") ?? "1") === 先, { timeout: 120_000}),
@@ -150,14 +153,21 @@ caseTest("IT-F05-03-016", async ({ page, step, expected }) => {
   let rows: 一覧の行[] = [];
   note(印の注記);
   await step(1, async () => { await 開く(r, カテゴリで("マナコスト確認カテゴリ-016")); });
+  let マナの選択肢の数 = -1;
   await step(2, async () => {
     const mana = page.locator('#purchase-search-form [data-qf-row="cmc"], #purchase-search-form [data-qf-row="manaCost"], #purchase-search-form [data-filter="mana-cost"]').filter({ hasText: /^\s*3\s*$/ });
-    const n = await mana.count();
-    if (n === 0) throw new Error(`一覧の絞り込みにマナコストの選択肢が無い（絞り込みの行: ${(await page.locator("#purchase-search-form [data-filter-row]").evaluateAll((es) => es.map((e) => e.getAttribute("data-filter-row")))).join("、")}）`);
+    マナの選択肢の数 = await mana.count();
+    if (マナの選択肢の数 === 0) {
+      // 選択肢が無ければ押せない。例外（未判定）にせず、期待結果の確かめへ進んで、選択肢が無いこと・3の商品だけにならないことで不合格にする
+      note(`一覧の絞り込みにマナコストの選択肢が無い（絞り込みの行: ${(await page.locator("#purchase-search-form [data-filter-row]").evaluateAll((es) => es.map((e) => e.getAttribute("data-filter-row")))).join("、")}）`);
+      rows = await 読む(r, "絞り込みのない一覧");
+      return;
+    }
     await r.絞り込みを押す(mana.first());
     rows = await 読む(r, "絞り込みのあとの一覧");
   });
   await expected(async () => {
+    expect.soft(マナの選択肢の数, "絞り込みのマナコスト3の選択肢の数").toBeGreaterThan(0);
     expect.soft(rows.map((x) => x.商品ID), "マナコスト3の MANA-3-016 だけが表示された（MANA-4-016 は表示されない）").toEqual([f0503商品("MANA-3-016").商品ID]);
   });
 });
@@ -202,6 +212,20 @@ caseTest("IT-F05-03-019", async ({ page, step, expected }) => {
   await step(1, async () => {
     await 開く(r, 一覧);
     const link = page.locator(".p-hareruya-product-list__sidebar a").filter({ hasText: new RegExp(`^\\s*${印("F0503色順カテゴリ-019")}\\s*$`) });
+    // カテゴリツリーは親が折りたたまれている（子は親を開くと出る）ので、目的のカテゴリが見えるまで、閉じている親を上から順に開く
+    for (let 回 = 0; 回 < 4 && (await link.count()) === 0; 回++) {
+      const 閉 = page.locator(".p-hareruya-category-sidebar button[aria-expanded='false']");
+      const n = await 閉.count();
+      if (n === 0) break;
+      for (let i = 0; i < n; i++) {
+        const b = 閉.nth(0);
+        if (!(await b.isVisible().catch(() => false))) break;
+        await b.scrollIntoViewIfNeeded().catch(() => undefined);
+        await b.click({ timeout: 10_000 }).catch(() => undefined);
+        await page.waitForTimeout(300);
+        if ((await link.count()) > 0) break;
+      }
+    }
     if ((await link.count()) === 0) throw new Error(`左メニューのカテゴリツリーに「${印("F0503色順カテゴリ-019")}」が無い`);
     await link.first().scrollIntoViewIfNeeded().catch(() => undefined);
     await Promise.all([page.waitForURL((u) => u.pathname.includes("/cate/"), { timeout: 120_000}), link.first().click({ noWaitAfter: true })]);
@@ -357,10 +381,24 @@ function 数量のケース(no: "034" | "035" | "036" | "050", 期待: string) {
     await step(1, async () => { await 開く(r, カテゴリで(カテゴリ)); row = await 行(r, 商品); await row.scrollIntoViewIfNeeded(); });
     if (no === "034") await step(2, async () => { note(`${商品} の商品数: ${await r.数量の欄(row!).inputValue()}`); });
     if (no === "035") await step(2, async () => { await r.プラスを押す(row!, 1); });
-    if (no === "036") await step(2, async () => { const d = await r.マイナスを押す(row!, 1); if (d) note("数量1のときマイナスは無効になっていた（その位置を押した）"); });
+    // 036: 正本は「商品数1でマイナスを押すと20に戻る」だが、設計 0305（買取商品一覧 識別ID 8）は 2026/9/14 の改訂（ECCUBE_HARERUYA-3077）で
+    // 「商品数が1の場合は非活性（20に戻るではなく非活性）」になっている。無効のボタンは押せないので、押さずに無効であることを確かめて未判定で止める
+    if (no === "036") await step(2, async () => { note("手順2「マイナスを押す」は、商品数1のときボタンが無効（非活性）で押せないため行えない。無効のボタンを力ずくで押すことはしていない"); });
     if (no === "050") {
       await step(2, async () => { await r.プラスを押す(row!, 2); });
       await step(3, async () => { await r.マイナスを押す(row!, 1); });
+    }
+    if (no === "036") {
+      await expected(async () => {
+        await expect.soft(r.マイナスのボタン(row!), `${商品} のマイナスのボタン（商品数1のときは無効）`).toBeDisabled();
+        expect.soft(await r.数量の欄(row!).inputValue(), `${商品} の商品数（1のまま）`).toBe("1");
+      });
+      // 正本の期待「20になる」は確かめていない。正本が設計 0305 の 2026/9/14 の改訂（商品数1ではマイナスは非活性）より古く、画面で行えない手順を含むので、合格・不合格にしない
+      const text = "合否未判定（正本の問題）。正本の手順2「マイナスを押す」・期待結果「20に戻る」は、設計 0305_基本設計仕様書(フロント_ネット買取) 買取商品一覧 識別ID 8（マイナス）の2026/9/14の改訂" +
+        "（商品数が1の場合は非活性。20に戻るではなく非活性。ECCUBE_HARERUYA-3077）より古い。アプリは改訂後の設計どおり、マイナスが無効で商品数は1のまま。依頼者の判断待ち（正本を改訂に合わせて直す）";
+      note(text);
+      // スキップではなく未判定（正本の問題）にする（F05-01-028 と同じ扱い）
+      throw new Error(text);
     }
     await expected(async () => {
       expect.soft(await r.数量の欄(row!).inputValue(), `${商品} の商品数`).toBe(期待);
@@ -375,6 +413,8 @@ caseTest("IT-F05-03-050", 数量のケース("050", "2"));
 async function カートの数量(page: Page, 商品ID: string): Promise<string[]> {
   const cart = new NetBuyCartPage(page);
   await cart.開く();
+  // 「ご案内」のモーダル（まとめて買取の案内）が明細の行を覆い、商品名・数量が読めない（エビデンスに写らない）ので、閉じてから読む
+  if (await cart.ご案内を閉じる()) note("ネット買取カートを開いたときに出た「ご案内」のモーダル（まとめて買取の案内）は、明細の行を覆うので「閉じる」で閉じてから確かめた（正本の外の補い）");
   return cart.数量(商品ID);
 }
 
@@ -493,7 +533,9 @@ caseTest("IT-F05-03-053", async ({ page, step, expected }) => {
     for (let i = 0; i < 10; i++) {
       const nums = 番号の表記(await r.ページ送りの表記("上部")).filter((x) => /^\d+$/.test(x)).map(Number);
       if (nums.includes(9)) { await ページを押す(r, r.ページ送りの項目("上部", "9"), "9"); break; }
-      const 次 = Math.max(...nums.filter((n) => n !== 17));
+      const 候補 = nums.filter((n) => n !== 17);
+      expect(候補.length, "上部のページ送りに「17」以外の番号がある（1件ずつのページ送りになっている）").toBeGreaterThan(0);
+      const 次 = Math.max(...候補);
       await ページを押す(r, r.ページ送りの項目("上部", String(次)), String(次));
     }
     expect(await r.現在のページ(), "9ページ目へ移った").toBe("9");
@@ -571,5 +613,36 @@ caseTest("IT-F05-03-065", async ({ page, step, expected }) => {
     expect.soft(await r.行.count(), "商品一覧（行）が表示されない").toBe(0);
     expect.soft(((await page.locator("body").textContent()) ?? ""), `商品「F0503-CB065-BASE」が表示されない`).not.toContain(印("F0503-CB065-BASE"));
     expect.soft(((await page.locator("body").textContent()) ?? ""), "説明文「F0503-CB065-DESC-A」が表示されない").not.toContain("F0503-CB065-DESC-A");
+  });
+});
+
+// 038: 買取TOPの新着欄の商品の「同名商品検索」で、同じカードの商品の一覧へ移る
+caseTest("IT-F05-03-038", async ({ page, notes, step, expected }) => {
+  const top = new PurchaseTopPage(page);
+  const r = new ネット買取の検索結果(page);
+  const 新着 = page.locator("#ec-tagged-products-block-852");
+  const 商品ID = f0503商品("TOP-CARD-038").商品ID;
+  let 開いた先 = ""; let 行: 一覧の行[] = []; let 新着に出た = false;
+  note(印の注記);
+  await step(1, async () => {
+    expect(await top.開く(), "ネット買取トップページの応答").toBeLessThan(400);
+    新着に出た = await top.区画の描画を待つ(新着);
+  });
+  await step(2, async () => {
+    const カード = top.商品のカード(新着, 商品ID);
+    await expect(カード, "新着欄の TOP-CARD-038 のカード").toBeVisible({ timeout: 30_000 });
+    await Promise.all([
+      page.waitForURL((u) => u.searchParams.has("cardId"), { waitUntil: "load", timeout: 60_000 }),
+      カード.locator('a[href*="cardId="]').first().click({ noWaitAfter: true }),
+    ]);
+    await r.結果を待つ();
+    開いた先 = page.url();
+    行 = await 読む(r, "同名商品検索で開いた一覧");
+  });
+  await expected(async () => {
+    expect.soft(新着に出た, "買取TOPの新着欄に商品が表示される").toBe(true);
+    expect.soft(new URL(開いた先).searchParams.get("cardId"), "移った先の検索条件のカードID").toBe(notes.get("〔カードレコードID-F0503-038〕"));
+    expect.soft(名(行), "ネット買取商品一覧に TOP-CARD-038-A が出る").toContain(印("TOP-CARD-038-A"));
+    expect.soft(名(行), "ネット買取商品一覧に TOP-CARD-038-B が出る").toContain(印("TOP-CARD-038-B"));
   });
 });

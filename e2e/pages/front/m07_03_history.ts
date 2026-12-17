@@ -26,6 +26,11 @@ export class NetHistoryPage {
     return this.page.locator(".p-hareruya-history-list__box").filter({ has: this.page.locator(`a[href$="/mypage/purchase_history/net/${Number(番号)}"]`) }).first();
   }
 
+  /** 一覧の箱の「買取依頼内容」の行（確かめた欄に赤枠を付けて撮るため） */
+  依頼内容の欄(番号: string) {
+    return this.箱(番号).locator(".p-hareruya-history-list__order-info-row").filter({ hasText: /依頼内容/ }).first();
+  }
+
   /** 買取番号のリンクを押して買取履歴詳細画面を開く */
   async 詳細を開く(番号: string): Promise<void> {
     const link = this.page.locator(`a.c-hareruya-link[href$="/mypage/purchase_history/net/${Number(番号)}"]`).first();

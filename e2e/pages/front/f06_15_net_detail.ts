@@ -24,7 +24,7 @@ export const 数値 = (s: string): string => (/\d/.test(s) ? s.replace(/[^\d]/g,
 export const 買取番号の表示 = (番号: string): string => String(Number(番号)).padStart(7, "0");
 
 export type 明細の値 = {
-  商品名: string; リンク: boolean; 言語: string; 状態: string; 申込時買取価格: string; 査定価格: string; 数量: string; 小計: string;
+  商品名: string; リンク: boolean; リンク先: string; 区分: string; 言語: string; 状態: string; 申込時買取価格: string; 査定価格: string; 数量: string; 小計: string;
   売却の選択がある: boolean; 売却: string; 売却を変更できる: boolean;
 };
 
@@ -76,6 +76,14 @@ export class NetDetailPage {
   }
 
   // ---- 基本情報 ----
+
+  /**
+   * 基本情報の各行の間と、値の左の余白を広げる（赤枠の番号・帯が隣の行の値に掛からず、値が読めるように。表示内容は変えない）。
+   * 画面の見た目だけを変える。確かめる文字は変えない
+   */
+  async 基本情報の余白を広げる(): Promise<void> {
+    await this.page.addStyleTag({ content: ".p-hareruya-history-detail__order-info-row{margin-top:30px !important;margin-bottom:30px !important;min-height:48px !important}.p-hareruya-history-detail__order-info-row dd{padding-left:48px !important}" });
+  }
 
   /** 基本情報の見出し（表示の順） */
   async 見出し(): Promise<string[]> {
@@ -130,6 +138,10 @@ export class NetDetailPage {
   明細の行(商品名: string): Locator {
     return this.page.locator(".p-hareruya-purchase-list__row").filter({ has: this.page.locator(".p-hareruya-purchase-list__name-text", { hasText: new RegExp(`^\\s*${商品名.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }).first();
   }
+  /** 商品名を含む明細の行すべて（画面の要素。赤枠を付けて確かめるために使う） */
+  明細の行の全部(商品名: string): Locator {
+    return this.page.locator(".p-hareruya-purchase-list__row").filter({ has: this.page.locator(".p-hareruya-purchase-list__name-text", { hasText: 商品名 }) });
+  }
   async 明細の数(商品名: string): Promise<number> {
     return this.page.locator(".p-hareruya-purchase-list__row").filter({ has: this.page.locator(".p-hareruya-purchase-list__name-text", { hasText: 商品名 }) }).count();
   }
@@ -143,6 +155,8 @@ export class NetDetailPage {
       return {
         商品名: t(".p-hareruya-purchase-list__name-text"),
         リンク: !!r.querySelector("a.p-hareruya-purchase-list__link"),
+        リンク先: r.querySelector("a.p-hareruya-purchase-list__link")?.getAttribute("href") ?? "",
+        区分: r.closest(".p-hareruya-purchase-list__item--select") ? "えらんで買取" : r.closest("#matomete_list") ? "まとめて買取" : "どちらの区分にも無い",
         言語: t(".p-hareruya-purchase-list__col-language .p-hareruya-purchase-list__value"),
         状態: t(".p-hareruya-purchase-list__col-condition .p-hareruya-purchase-list__value"),
         申込時買取価格: t(".p-hareruya-purchase-list__col-original-price .p-hareruya-purchase-list__value"),

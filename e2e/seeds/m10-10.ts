@@ -170,7 +170,8 @@ defineSeed("S-M10-10-L-SHIP-020", async ({ browser, seed }) => { await 配送CSV
 /** 出力対象の受注: 本会員が代金引換で注文する（対応状況は新規受付）。注文番号を控える */
 async function 受注を用意する(browser: Browser, seedId: string, 呼び名: string, notes: { set(k: string, v: string): void }): Promise<void> {
   await ensureBuyer(browser);
-  const 注文番号 = await 会員が注文する(browser, { メール: M05_BUYER.メール, パスワード: M05_BUYER.パスワード }, `${seedId} の注文`);
+  // シード表のとおり代金引換で注文する（郵便振替は対応状況が「注文受領」になる）。商品の既定の配送方法で代金引換が出ないときは、出る配送方法に替える
+  const 注文番号 = await 会員が注文する(browser, { メール: M05_BUYER.メール, パスワード: M05_BUYER.パスワード }, `${seedId} の注文`, { 代金引換で: true });
   await withAdminSession(browser, LADM.account, async (page) => {
     const csv = new OrderCsvPage(page);
     await csv.openSearch();
@@ -178,7 +179,11 @@ async function 受注を用意する(browser: Browser, seedId: string, 呼び名
     if (n < 1) throw new Error(`${seedId}: 注文番号 ${注文番号} の受注が受注一覧に出ない`);
     const row = page.locator("tr").filter({ hasText: 注文番号 }).first();
     const text = (await row.textContent()) ?? "";
-    if (!text.includes("新規受付")) throw new Error(`${seedId}: 注文番号 ${注文番号} の対応状況が「新規受付」でない（行: ${text.replace(/\s+/g, " ").slice(0, 120)}）`);
+    // 対応状況のマスタは、新規受付に当たる状態（番号1）の名前が「注文受領」の環境がある（開発環境 2026-11-30 IT-M10-10-019・020。アプリの初期データも「注文受領」）。
+    // 「新規受付」か「注文受領」なら、シード表の「新規受付」とみなす（このケースは配送CSVの見出しだけを確かめ、対応状況は確かめない）
+    const 状態 = ["新規受付", "注文受領"].find((s) => text.includes(s));
+    if (!状態) throw new Error(`${seedId}: 注文番号 ${注文番号} の対応状況が「新規受付」（この環境の名前は「注文受領」）でない（行: ${text.replace(/\s+/g, " ").slice(0, 120)}）`);
+    if (状態 !== "新規受付") reportSeedIssue(seedId, `対応状況「新規受付」は、この環境の対応状況マスタの同じ状態の名前「${状態}」で読み替えた`);
   });
   notes.set(呼び名, 注文番号);
 }

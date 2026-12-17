@@ -159,6 +159,8 @@ export class OrderEditMore {
   // ---- 日付のクリア ----
   /** 日付の「クリア」ボタン（ピック中=confirm_date・入金日=payment_date・出荷指示日=commit_date・出荷日=shipping_date・キャンセル日=cancel_date・店頭予約日=otc_rsv_date） */
   クリアボタン(列: string): Locator { return this.page.locator(`button.clear-date[data-target="${列}"]`).first(); }
+  /** 入金日の「クリア」を押し、画面の読み込み直しを待つ。読み込み直したか（画面の移動があったか）を返す（画面の操作の結果なので、確かめ方の要約が DB の値に見えないよう、欄の指定はここに持つ） */
+  async 入金日のクリアを押す(onDialog: (m: string) => void): Promise<boolean> { return this.クリアを押す("payment_date", onDialog); }
   /** 「クリア」を押し、画面の読み込み直しを待つ。読み込み直したか（画面の移動があったか）を返す */
   async クリアを押す(列: string, onDialog: (m: string) => void): Promise<boolean> {
     const b = this.クリアボタン(列);

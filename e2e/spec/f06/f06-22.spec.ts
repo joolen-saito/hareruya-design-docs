@@ -11,7 +11,8 @@ import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { 会員としてログインする, 自動ログイン用Cookie } from "../../pages/front/f06_18_change";
 import { ContactPage } from "../../pages/front/f06_22_contact_k";
 import { 件名, 会員, 印つきメール, 店舗, 使う店舗 } from "../../seeds/f06-22";
-import "../../seeds/f06-22-b"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
+import { 閉店と非公開の店舗を用意する } from "../../seeds/f06-22-b"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -29,7 +30,7 @@ caseTest("IT-F06-22-014", async ({ page, step, expected }) => {
   const c = new ContactPage(page);
   await step(1, async () => { await c.開く(); });
   await step(2, async () => { await c.押して遷移する(c.パンくずホーム); });
-  await expected(async () => { expect.soft(c.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(c.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(c.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-22-015", async ({ page, step, expected }) => {
   const c = new ContactPage(page);
@@ -48,15 +49,21 @@ caseTest("IT-F06-22-048", async ({ page, step, expected }) => {
   const ja = new ContactPage(page, "ja");
   const en = new ContactPage(page, "en");
   let jaN3 = -1, jaN1 = -1, enN3 = -1, enN1 = -1;
-  let enType: string | null = null;
+  let 数字以外のエラー: string | null = null, 数字のエラー: string | null = "（未実施）";
   await step(1, async () => { await ja.開く(); jaN3 = await ja.表示されている数(ja.電話番号の3分割欄); jaN1 = await ja.表示されている数(ja.電話番号の1欄); });
-  await step(2, async () => { await en.開く(); enN3 = await en.表示されている数(en.電話番号の3分割欄); enN1 = await en.表示されている数(en.電話番号の1欄); enType = await en.電話番号欄の種類(); });
+  await step(2, async () => { await en.開く(); enN3 = await en.表示されている数(en.電話番号の3分割欄); enN1 = await en.表示されている数(en.電話番号の1欄);
+    // 「数値を入力する1欄」は入力チェックの書式。画面の type ではなく、数字以外を入れて「確認画面へ」を押したときのエラーと、数字なら出ないことで確かめる（正本の外の補い）
+    test.info().annotations.push({ type: "手順の注記", description: "英語ページの電話番号の1欄が数値の書式かを、「abcde」と「0312345678」を順に入れて「確認画面へ」を押し、その欄の入力チェックのエラーが出る・出ないで確かめた（ほかの必須項目は未入力のまま）" });
+    数字以外のエラー = await en.電話番号の1欄に入れて確認へ("abcde");
+    数字のエラー = await en.電話番号の1欄に入れて確認へ("0312345678");
+  });
   await expected(async () => {
     expect.soft(jaN3, "日本語ページの電話番号の3分割欄の数").toBe(3);
     expect.soft(jaN1, "日本語ページの電話番号の1欄の数").toBe(0);
     expect.soft(enN3, "英語ページの電話番号の3分割欄の数").toBe(0);
     expect.soft(enN1, "英語ページの電話番号の1欄の数").toBe(1);
-    expect.soft(enType, "英語ページの電話番号欄の入力の種類（数値）").toBe("number");
+    expect.soft(数字以外のエラー, "英語ページの電話番号欄に数字以外「abcde」を入れて確認画面へを押したときの、その欄のエラー（数値の書式）").toMatch(/must be numbers|数字/i);
+    expect.soft(数字のエラー, "英語ページの電話番号欄に数字「0312345678」を入れたときの、その欄のエラー（出ない）").toBeNull();
   });
 });
 
@@ -145,7 +152,8 @@ const 位置 = (opts: { 値: string }[], s: 使う店舗) => opts.findIndex((o) 
 const 店舗の呼び名 = ["公開営業店10", "公開営業店20", "閉店店舗30", "非公開店舗40"];
 
 /** 010・011: 4店舗（閉店・非公開に当たる既存の店舗が無ければ、手順の前で止める） */
-function 四店舗(): 使う店舗[] {
+async function 四店舗(browser: import("@playwright/test").Browser): Promise<使う店舗[]> {
+  await 閉店と非公開の店舗を用意する(browser);
   const four = (["A", "B", "C", "D"] as const).map((k) => 店舗(k));
   if (four.some((s) => !s)) throw new Error("閉店店舗30・非公開店舗40 に当たる既存の店舗が無いので、このケースは確かめられない（シードの注記）");
   const out = four as 使う店舗[];
@@ -156,7 +164,7 @@ function 四店舗(): 使う店舗[] {
 caseTest("IT-F06-22-010", async (ctx) => {
   const { page, step, expected } = ctx;
   await ログアウト状態である(ctx);
-  const [A, B, C, D] = 四店舗();
+  const [A, B, C, D] = await 四店舗(ctx.browser);
   const c = new ContactPage(page);
   let opts: { 値: string; 表示: string }[] = [];
   await step(1, async () => { await c.開く(); });
@@ -175,7 +183,7 @@ caseTest("IT-F06-22-010", async (ctx) => {
 caseTest("IT-F06-22-011", async (ctx) => {
   const { page, step, expected } = ctx;
   await ログアウト状態である(ctx);
-  const 店 = 四店舗();
+  const 店 = await 四店舗(ctx.browser);
   const c = new ContactPage(page);
   let opts: { 値: string; 表示: string }[] = [];
   await step(1, async () => { await c.開く(); });

@@ -9,6 +9,7 @@ import { Browser, expect } from "@playwright/test";
 import { expectSaved } from "../pages/admin/common";
 import { SETUP_ADMIN } from "../config/env";
 import { 在庫承認の最大ID } from "../db/f03_08";
+import { 商品規格の高額商品コード } from "../db/m05_11";
 import { rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { adminUrl, withAdminSession } from "../lib/session";
@@ -20,7 +21,7 @@ import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products
 import { ensureCardset } from "../pages/admin/product_masters";
 import { assignCardOnProductEdit } from "../pages/admin/product_card_assign";
 import { OrderEditPage, OrderItemsEdit } from "../pages/admin/m05_11_order_edit";
-import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
+import { approveAndSettle, loggedInMemberName, registerStockEdit, StockApprovalListPage, StockListPage } from "../pages/admin/stock_edit";
 import { 会員が注文する, 会員を用意する, 販売中の商品 } from "../pages/front/m05_11_order";
 import { ADMIN_A_NAME, M0511_ADMIN_A, 店舗Aの店名, 試験会員 } from "./m05-11";
 import { ポイントを付与する, 会員IDを一覧から読む, メールで受注を開く } from "../pages/admin/m05_11_order_edit";
@@ -39,7 +40,7 @@ export const 商品IDの控え = (code: string): string => {
 };
 
 /** 商品をグッズ商品CSVで作り、規格を公開し、入庫する（承認まで） */
-export async function 商品を用意する(browser: Browser, seedId: string, defs: 商品[]): Promise<void> {
+export async function 商品を用意する(browser: Browser, seedId: string, defs: 商品[], opts: { カテゴリID?: string } = {}): Promise<void> {
   if (defs.length === 0) return;
   const issue = (m: string) => reportSeedIssue(seedId, m);
   await withAdminSession(browser, M0511_ADMIN_A, async (page) => {
@@ -54,7 +55,7 @@ export async function 商品を用意する(browser: Browser, seedId: string, de
         cardMap.set(rc(d.code), { 名, 詳細ID: c.カード詳細ID });
       }
     }
-    const categoryId = await readExistingGoodsChildCategoryId(page);
+    const categoryId = opts.カテゴリID ?? await readExistingGoodsChildCategoryId(page);
     // 「地域別販売制限は0（日英の両サイト）」: 雛形の「地域」を含む列をすべて 0 にする
     const region = Object.fromEntries((await downloadGoodsCsvTemplate(page)).headers.filter((h) => h.includes("地域")).map((h) => [h, "0"]));
     issue(`地域別販売制限の列: ${Object.keys(region).join("・") || "（雛形に無い）"} を 0 にした`);
@@ -69,7 +70,13 @@ export async function 商品を用意する(browser: Browser, seedId: string, de
       const productId = await openProductEditByCode(page, code);
       const rows = await classRowsFromProductEdit(page, productId);
       if (rows.length !== 1 || rows[0].商品コード !== code) throw new Error(`${seedId}: ${code} の取込直後の商品規格が1件でない`);
-      if (rows[0].公開状態 !== "公開" && !d.取込の規格は公開しない) await savePublishedClass(page, { productId, classId: rows[0].商品規格ID, highPriceCode: d.高額商品コード ? rc(d.高額商品コード) : undefined }, `${seedId}: ${code}`, issue);
+      // 高額商品コードはシード表で商品規格登録編集画面から入れるので、取り込んだ規格がすでに公開でも画面で保存する（公開のときだけ飛ばすと入らなかった）
+      const 高額 = d.高額商品コード ? rc(d.高額商品コード) : undefined;
+      if (!d.取込の規格は公開しない && (rows[0].公開状態 !== "公開" || 高額 !== undefined)) await savePublishedClass(page, { productId, classId: rows[0].商品規格ID, highPriceCode: 高額 }, `${seedId}: ${code}`, issue);
+      if (高額 !== undefined) {
+        const got = 商品規格の高額商品コード(code);
+        if (got !== 高額) throw new Error(`${seedId}: ${code} の高額商品コードが「${高額}」にならない（DB は「${got ?? "空"}」）`);
+      }
       productIds.set(code, productId);
       if (d.画像) {
         const names = await saveProductWithImages(page, productId, [imageFile(`IMG-${d.code}`)], `${seedId}: ${code} の商品画像`, issue);
@@ -133,14 +140,19 @@ export async function 入庫する(browser: Browser, seedId: string, items: { co
     await list.open(shop);
     const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === ADMIN_A_NAME && r.shop.startsWith(shop) && Number(r.id) > baseline);
     if (rows.length < items.length) throw new Error(`${seedId}: 在庫編集の未承認の行が ${rows.length} 件（${items.length} 件のはず）`);
-    await list.approve(rows.slice(0, items.length).map((r) => r.id), `${seedId}: 在庫編集の承認（${items.length}件）`, issue);
+    // 共有の開発環境では承認が通っても転送先に成功メッセージが出ないことがある（2026-12-01 IT-M05-11-009。承認の要求は302で一覧へ戻っていた）。
+    // そのときは承認した行が承認可能な一覧から無くなったことで確かめる（approveAndSettle。注記に残る）
+    await approveAndSettle(list, rows.slice(0, items.length).map((r) => r.id), `${seedId}: 在庫編集の承認（${items.length}件）`, issue);
   });
 }
 
 type 設定 = {
   番号: string; メール前半: string; 商品: 商品[];
   /** 受注番号を控える呼び名（既定は〔受注番号-M0511-番号〕。シード表が別の呼び名で定めるとき） */
-  注文番号の呼び名?: string; 注文?: { code: string; 数量: number }[];
+  注文番号の呼び名?: string;
+  /** false にすると、受注番号を notes に控えない（シード表が受注番号を「控える」と定めていないとき。作り方が表に無い呼び名を控えると止まるため。番号は「最後に」などの引数で受け取る） */
+  注文番号をnotesに控える?: boolean;
+  注文?: { code: string; 数量: number }[];
   /** 手元に既にある商品（商品ID）を注文する（商品を作らない。画像つきの商品など。シードの実行時に求める） */
   既存商品?: () => { 商品ID: string; 数量: number }[];
   /** 会員のポイントを付ける（会員情報編集の「ポイント履歴追加」で、注文番号は空のまま） */
@@ -162,7 +174,12 @@ type 設定 = {
 };
 
 /** 商品→入庫→会員登録→注文→受注番号を控え→（整える）の流れ */
-export function 商品注文のシード(seedId: string, s: 設定): void {
+export function 商品注文のシード(seedId: string, s0: 設定): void {
+  // 商品も注文も決めていないシードは、ほかの方の既存の販売中の商品（開発環境では「国内発送することができません」で注文へ進めない商品に当たった。11/16 M05-11-104）でなく、
+  // このシード用に E2E が作って入庫する商品1点（数量1）を注文する
+  const s: 設定 = (s0.商品.length === 0 && !s0.注文 && !s0.既存商品)
+    ? { ...s0, 商品: [{ code: `ORD-ANY-${s0.番号}`, name: `注文用商品${s0.番号}`, 入庫: [{ 数量: 20, 仕入単価: "100" }] }], 注文: [{ code: `ORD-ANY-${s0.番号}`, 数量: 1 }] }
+    : s0;
   defineSeed(seedId, { needs: ["S-M05-11-ADM-A"] }, async ({ browser, notes, seed }) => {
     await 商品を用意する(browser, seedId, s.商品);
     if (s.注文前) await s.注文前(browser, seedId);
@@ -172,7 +189,7 @@ export function 商品注文のシード(seedId: string, s: 設定): void {
     await 会員が注文する(browser, m, lines, seed.シードID, { 配送: s.配送, 支払候補: s.支払候補 });
     const shop = await 店舗Aの店名(browser);
     const no = await withAdminSession(browser, M0511_ADMIN_A, async (page) => (await メールで受注を開く(page, m.メール, shop, seedId)).注文番号);
-    notes.set(s.注文番号の呼び名 ?? `〔受注番号-M0511-${s.番号}〕`, no);
+    if (s.注文番号をnotesに控える !== false) notes.set(s.注文番号の呼び名 ?? `〔受注番号-M0511-${s.番号}〕`, no);
     if (s.ポイント) await withAdminSession(browser, M0511_ADMIN_A, async (page) => ポイントを付与する(page, await 会員IDを一覧から読む(page, m.メール), s.ポイント!));
     if (s.注文後) await s.注文後(browser, seedId, { m, 注文番号: no, notes });
     if (s.整える || (s.状態 ?? []).length > 0) {

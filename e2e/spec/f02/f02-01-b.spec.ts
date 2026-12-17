@@ -18,7 +18,7 @@ async function ログイン済みにする(ctx: CaseCtx, k: string): Promise<Mai
   const l = new LoginPage(ctx.page);
   await l.ログイン画面を開く();
   await l.ログインする(m.メール, m.パスワード);
-  expect(await l.ログイン画面である(), `事前準備: 会員 ${k} でログインできた`).toBe(false);
+  expect(!(await l.ログイン画面である()), `事前準備: 会員 ${k} でログインできた`).toBe(true);
   return new MainNavCartPage(ctx.page);
 }
 const 数字 = (t: string): string => (t.match(/\d[\d,]*/)?.[0] ?? "").replace(/,/g, "");

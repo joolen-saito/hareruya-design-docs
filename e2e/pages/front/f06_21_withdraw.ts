@@ -58,7 +58,8 @@ export class WithdrawPage {
     return (await cur.locator("a").count()) > 0 || (await cur.evaluate((e) => !!e.closest("a")));
   }
   get パンくずホーム(): Locator { return this.page.locator("a.p-hareruya-breadcrumb__link").first(); }
-  get パンくずのマイページ(): Locator { return this.page.locator("a.p-hareruya-breadcrumb__link").filter({ hasText: "マイページ" }).first(); }
+  /** パンくずの「マイページ」。設計のレイアウト図ではリンクでない文字の表示もありうる（識別ID 3-1 でリンク設定を解除）ので、リンクかどうかは問わず文字で探す */
+  get パンくずのマイページ(): Locator { return this.page.locator("nav.p-hareruya-breadcrumb").getByText("マイページ", { exact: true }).first(); }
 
   async 押して遷移する(l: Locator): Promise<void> {
     // 押す操作だけを行い、移るのを待つ（押せているのに click の待ちが時間切れになり、移った先で押し直してしまうのを防ぐ。pages/front/nav_click.ts）

@@ -8,10 +8,11 @@ import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { BASE_URL, ENV_NAME, SHARED_ENV } from "../../config/env";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
+import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { ブロック管理 } from "../../pages/admin/m09_07_block";
 import { ブロックIDで, ブロック名で, ファイル名のPC向けブロック } from "../../db/m09_07_block";
 import { ブロックのテンプレート } from "../../db/m09_template_files";
-import { M0907_ADMIN, シードのブロック群, ブロック名の識別, ファイル名の識別 } from "../../seeds/m09-07";
+import { M0907_ADMIN, M0907_024の値, シードのブロック群, ブロック名の識別, ファイル名の識別 } from "../../seeds/m09-07";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ログインして = async (page: Page) => { await loginAdmin(page, M0907_ADMIN); return new ブロック管理(page); };
@@ -48,10 +49,12 @@ caseTest("IT-M09-07-006", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await ba.行(b).scrollIntoViewIfNeeded(); });
   await expected(async () => {
     for (const [id, 名] of [[b, bl.ブロック名], [a, al.ブロック名]] as const) {
-      expect.soft(await ba.名前リンク(id).innerText(), `ID ${id} のブロック名（リンクで表示）`).toBe(名);
-      expect.soft(await ba.編集リンク(id).isVisible(), `ID ${id} の編集リンクが表示されている`).toBe(true);
-      expect.soft(await ba.削除ボタン(id).isVisible(), `ID ${id} の削除ボタンが表示されている`).toBe(true);
+      await expect.soft(ba.名前リンク(id), `ID ${id} のブロック名（リンクで表示）`).toHaveText(名);
+      await expect.soft(ba.編集リンク(id), `ID ${id} の編集リンクが表示されている`).toBeVisible();
+      await expect.soft(ba.削除ボタン(id), `ID ${id} の削除ボタンが表示されている`).toBeVisible();
     }
+    // 一覧が縦に長く全体の画像では小さいので、確かめた2行をそれぞれ拡大して撮る
+    for (const [id, 名] of [[b, bl.ブロック名], [a, al.ブロック名]] as const) await 要素を撮る(ba.行(id), scene.expectedLabel(`ID ${id} の行（${名}）を拡大`));
   });
 });
 
@@ -134,13 +137,15 @@ caseTest("IT-M09-07-018", async ({ page, notes, step, expected }) => {
   let 日 = ""; let 英 = ""; let 英の画面言語: string | null = null;
   await step(1, async () => { await ba.編集を開く(id); });
   await step(2, async () => { await ba.言語を選ぶ("日本語"); });
-  await step(3, async () => { 日 = (await ba.ファイル名の右横.innerText()).trim(); });
+  await step(3, async () => {
+    日 = (await ba.ファイル名の右横.innerText()).trim();
+    await expect.soft(ba.ファイル名の右横, "日本語選択時のファイル名欄の右横が「.ja.twig」").toHaveText(".ja.twig");
+  });
   await step(4, async () => { await ba.言語を選ぶ("英語"); 英の画面言語 = new URL(page.url()).searchParams.get("locale"); });
   await step(5, async () => { 英 = (await ba.ファイル名の右横.innerText()).trim(); });
   await expected(async () => {
-    expect.soft(日, "日本語選択時のファイル名欄の右横").toBe(".ja.twig");
     expect.soft(英の画面言語, "英語選択時の画面の言語").toBe("en");
-    expect.soft(英, "英語選択時のファイル名欄の右横").toBe(".en.twig");
+    await expect.soft(ba.ファイル名の右横, "英語選択時のファイル名欄の右横が「.en.twig」").toHaveText(".en.twig");
   });
 });
 
@@ -187,16 +192,17 @@ caseTest("IT-M09-07-022", async ({ page, step, expected }) => {
   });
 });
 caseTest("IT-M09-07-024", async ({ page, step, expected }) => {
-  const 場所 = "user_data/test_123/ABC";
+  const 場所 = M0907_024の値.ファイル名(), 名 = M0907_024の値.ブロック名();
+  note(`ブロック名「使用可能文字ブロック」・ファイル名「user_data/test_123/ABC」は、実行の印を付けた「${名}」「${場所}」で入れた（共有の開発環境では前の実行・ほかの方の同じ値のブロックを消さないため。ファイル名の印は英数字とアンダースコアだけ）`);
   const ba = await ログインして(page);
   let 行: ReturnType<typeof ファイル名のPC向けブロック> = [];
   await step(1, async () => { await ba.新規画面を開く(); });
-  await step(2, async () => { await ba.入力する({ ブロック名: "使用可能文字ブロック", ファイル名: 場所, コード: "<div>正常コード</div>" }); });
+  await step(2, async () => { await ba.入力する({ ブロック名: 名, ファイル名: 場所, コード: "<div>正常コード</div>" }); });
   await step(3, async () => { 結果の注記(await ba.登録して結果を読む()); });
   await step(4, async () => { 行 = ファイル名のPC向けブロック(場所); });
   await expected(async () => {
-    expect.soft(行.length, "ファイル名が「user_data/test_123/ABC」のブロックの件数").toBe(1);
-    expect.soft(行[0]?.ブロック名, "ブロック名").toBe("使用可能文字ブロック");
+    expect.soft(行.length, `ファイル名が「${場所}」のブロックの件数`).toBe(1);
+    expect.soft(行[0]?.ブロック名, "ブロック名").toBe(名);
   });
 });
 caseTest("IT-M09-07-028", async ({ page, step, expected }) => {
@@ -242,30 +248,26 @@ caseTest("IT-M09-07-036", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ブロックID-M0907-036〕");
   const ba = await ログインして(page);
   let 初期英 = ""; let 日 = ""; let 英 = "";
-  await step(1, async () => { await ba.編集を開く(id, "en"); 初期英 = (await ba.コードを読む()).trim(); });
+  await step(1, async () => { await ba.編集を開く(id, "en"); 初期英 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "英語の編集画面を開いたときのコード欄が「編集前EN」").toContainText("編集前EN"); });
   await step(2, async () => { await ba.言語を選ぶ("日本語"); });
   await step(3, async () => { await ba.コードを入れる("更新後JA"); 結果の注記(await ba.登録して結果を読む()); });
-  await step(4, async () => { await ba.編集を開く(id, "ja"); 日 = (await ba.コードを読む()).trim(); });
+  await step(4, async () => { await ba.編集を開く(id, "ja"); 日 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "開き直した日本語のコード欄が「更新後JA」").toContainText("更新後JA"); });
   await step(5, async () => { await ba.言語を選ぶ("英語"); 英 = (await ba.コードを読む()).trim(); });
   await expected(async () => {
-    expect.soft(初期英, "英語の編集画面を開いたときのコード欄").toBe("編集前EN");
-    expect.soft(日, "日本語のコード欄").toBe("更新後JA");
-    expect.soft(英, "英語のコード欄（更新前のまま）").toBe("編集前EN");
+    await expect.soft(ba.コード欄, "英語のコード欄（更新前のまま）が「編集前EN」").toContainText("編集前EN");
   });
 });
 caseTest("IT-M09-07-045", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔ブロックID-M0907-045〕");
   const ba = await ログインして(page);
   let 初期日 = ""; let 英 = ""; let 日 = "";
-  await step(1, async () => { await ba.編集を開く(id, "ja"); 初期日 = (await ba.コードを読む()).trim(); });
+  await step(1, async () => { await ba.編集を開く(id, "ja"); 初期日 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "日本語の編集画面を開いたときのコード欄が「編集前JA-M0907-045」").toContainText("編集前JA-M0907-045"); });
   await step(2, async () => { await ba.言語を選ぶ("英語"); });
   await step(3, async () => { await ba.コードを入れる("更新後EN-M0907-045"); 結果の注記(await ba.登録して結果を読む()); });
-  await step(4, async () => { await ba.編集を開く(id, "en"); 英 = (await ba.コードを読む()).trim(); });
+  await step(4, async () => { await ba.編集を開く(id, "en"); 英 = (await ba.コードを読む()).trim(); await expect.soft(ba.コード欄, "開き直した英語のコード欄が「更新後EN-M0907-045」").toContainText("更新後EN-M0907-045"); });
   await step(5, async () => { await ba.言語を選ぶ("日本語"); 日 = (await ba.コードを読む()).trim(); });
   await expected(async () => {
-    expect.soft(初期日, "日本語の編集画面を開いたときのコード欄").toBe("編集前JA-M0907-045");
-    expect.soft(英, "英語のコード欄").toBe("更新後EN-M0907-045");
-    expect.soft(日, "日本語のコード欄（更新前のまま）").toBe("編集前JA-M0907-045");
+    await expect.soft(ba.コード欄, "日本語のコード欄（更新前のまま）が「編集前JA-M0907-045」").toContainText("編集前JA-M0907-045");
   });
 });
 

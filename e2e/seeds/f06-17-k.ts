@@ -15,7 +15,7 @@
  *   フォーマット名(英)・カード名(英)はシード表では任意の値なので、ほかと重ならない値（F0617 …）にした（カード登録CSVはフォーマットを英語名で指定する）。
  *   PE-REF のフォーマット名(英)はシード表の「Link Format」がほかの機能のものと重なりうるので「Link Format F0617」にした（ケースは確かめない）。
  * - 「イベントを登録する管理者がこの店舗を編集できる権限を持つ」: 全権限の管理者（SETUP_ADMIN）は編集可能店舗を持たず、イベント登録の店舗の
- *   選択肢が空になるので、晴れる屋テスト店を所属・編集可能店舗とする試験管理者 f0617_admin（システム管理者）をメンバー管理で用意し、
+ *   選択肢が空になるので、晴れる屋テスト店を所属・編集可能店舗とする試験管理者（S-F06-17-REF が用意する管理者。システム管理者）をメンバー管理で用意し、
  *   イベント・日程の登録とデッキの更新はこの管理者で行う（共有の管理者を書き換えない）。
  * - PE-REF の管理者のパスワード「Passw0rd-PE」は11文字で、管理画面の規則（12文字以上）に合わないので「Passw0rd-PE-F0617」にした（ケースは値を確かめない）。
  *   店舗の登録は試験店舗の共通の部品（支店URL・略称つき、メールアドレスの4欄は支店URLの値）で行う。
@@ -35,6 +35,7 @@
  * CASE-010（ケースの手順がDBで選手情報を消す）、CASE-011（イベントのフォーマット0件をDBで設定）、CASE-013（デッキ登録なしの日程の登録期限をDBで設定）、
  * CASE-025（ログイン会員の選手情報をDBで消す）。
  */
+import { 店名を読む } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { プレイヤーID } from "../db/f03_07";
@@ -44,6 +45,7 @@ import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
+import { 管理者 as REF管理者 } from "./f06-17";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { registerEvent } from "../pages/admin/event";
 import { 試験店舗を登録する } from "../pages/admin/f07_01_setup";
@@ -54,6 +56,7 @@ import {
 import { アーキタイプを登録する, カード名リストを作成する } from "../pages/admin/f09_01_setup";
 import { カードを登録する } from "../pages/admin/m14_card";
 import { デッキ一覧 } from "../pages/admin/m15_deck";
+import { findFormat } from "../pages/admin/m14_card";
 import { ensureMember, findMemberId } from "../pages/admin/member";
 import { registerSchedule } from "../pages/admin/schedule";
 import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
@@ -62,9 +65,18 @@ import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
 // 共有の値
 // ---------------------------------------------------------------------------
 
-export const 店名 = "晴れる屋テスト店";
+/** 店舗は作らない（依頼者 2026-11-15）。「晴れる屋テスト店」は使い回す E2E の店舗 5007 で表す */
+export const 店名 = 店名を読む("5007");
 const 管理者名 = "F0617試験管理者";
-export const F0617_ADMIN: Account = { loginId: "f0617_admin", password: "Passw0rd!F0617adm" };
+/**
+ * イベント・日程を登録する試験管理者は、共有シード S-F06-17-REF（seeds/f06-17.ts）が用意する管理者（ログインIDは f07a…）。
+ * 以前は、この版が定めた f0617_admin（用意する処理が無く、開発環境に存在しない）でログインして「管理画面にログインできない」で止まっていた
+ * （2026-11-17 F06-17 012）。REF の用意した管理者を、使う時に読む。
+ */
+const 試験管理者 = (): Account => {
+  if (!REF管理者.loginId) throw new Error("S-F06-17-REF がまだ試験管理者を用意していない（このシードは REF のあとに作る）");
+  return REF管理者;
+};
 
 export type 形式キー = "A" | "B" | "C" | "D" | "E" | "F";
 export const 形式: Record<形式キー, { 名日: string; 名英: string; 並び順: string; 枚数?: [string, string, string, string]; 呼び名: string }> = {
@@ -114,6 +126,18 @@ export function 大会(key: string): 作った大会 {
 const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, account: Account = SETUP_ADMIN) =>
   withAdminSession(browser, account, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
 
+/**
+ * スタンダード試験に属するアーキタイプ「F0617-スタンダード試験」が無ければ登録する（あれば使う）。管理画面のデッキの登録・更新はアーキタイプが必須で、
+ * 共有のフォーマット「スタンダード試験」にはアーキタイプが無い（登録は新しい名前の追加だけで、既存のフォーマット・アーキタイプは書き換えない）。
+ */
+async function アーキタイプを用意する(page: Page, seedId: string): Promise<void> {
+  const フォーマットID = await findFormat(page, 形式.A.名日);
+  if (!フォーマットID) throw new Error(`${seedId}: フォーマット「${形式.A.名日}」が無い（共有の参照シードが作るはず）`);
+  if ((await フォーマットのアーキタイプ(page, フォーマットID)).includes(アーキタイプ名)) return;
+  const id = await アーキタイプを登録する(page, { 名: アーキタイプ名, フォーマット: 形式.A.名日 }, (x) => reportSeedIssue(seedId, x));
+  reportSeedIssue(seedId, `フォーマット「${形式.A.名日}」にアーキタイプ「${アーキタイプ名}」（ID ${id}）が無かったので登録した（デッキの登録・更新でアーキタイプが必須のため）`);
+}
+
 /** カード一覧で名前を検索し、ちょうどその名前のカードIDを返す（1件でなければ止める） */
 async function カードIDを読む(page: Page, seedId: string, 名: string): Promise<string> {
   const ids = await カードを名前で探す(page, 名);
@@ -158,7 +182,7 @@ type 大会指定 = {
 };
 
 /** イベントと日程を登録し、イベントID・イベント詳細IDを控える（n は呼び名の末尾） */
-async function 大会を作る(browser: Browser, notes: Notes, key: string, n: string, e: 大会指定, account: Account = F0617_ADMIN): Promise<作った大会> {
+async function 大会を作る(browser: Browser, notes: Notes, key: string, n: string, e: 大会指定, account: Account = 試験管理者()): Promise<作った大会> {
   const 名 = 大会名(e.名);
   const made = await 管理画面(browser, async (page) => {
     const イベントID = await registerEvent(page, {
@@ -260,15 +284,16 @@ defineCaseSeed("S-F06-17-CASE-005", "005", {
     await 管理画面(ctx.browser, async (page) => {
       const ids = await 日程のデッキを検索する(page, ctx.大会!.イベント詳細ID);
       if (ids.length !== 1 || ids[0] !== id) throw new Error(`${ctx.seedId}: デッキ一覧でイベント詳細ID ${ctx.大会!.イベント詳細ID} のデッキが提出したデッキ ${id} の1件だけでない（${ids.join("、")}）`);
+      await アーキタイプを用意する(page, ctx.seedId);
       await デッキを更新する(page, id, { 空のときのアーキタイプ: アーキタイプ名 }, (x) => reportSeedIssue(ctx.seedId, x));
-    }, F0617_ADMIN);
+    }, 試験管理者());
     const 編集者 = await 管理画面(ctx.browser, async (page) => {
       const mid = await findMemberId(page, 管理者名);
       if (!mid) throw new Error(`${ctx.seedId}: メンバー管理に「${管理者名}」がいない`);
       return mid;
     });
     ctx.notes.set("〔編集者ID-F0617-005〕", 編集者);
-    reportSeedIssue(ctx.seedId, `デッキ ${id} を管理画面のデッキ編集画面で試験管理者（${F0617_ADMIN.loginId}）が「更新」し、その管理者のメンバー編集画面の番号 ${編集者} を編集者IDとして控えた`);
+    reportSeedIssue(ctx.seedId, `デッキ ${id} を管理画面のデッキ編集画面で試験管理者（${試験管理者().loginId}）が「更新」し、その管理者のメンバー編集画面の番号 ${編集者} を編集者IDとして控えた`);
   },
 });
 
@@ -305,9 +330,12 @@ defineCaseSeed("S-F06-17-CASE-026", "026", {
 defineCaseSeed("S-F06-17-CASE-028", "028", {
   大会: null,
   あと: async ({ browser, notes, seedId, 会員: m }) => {
-    const id = await 管理画面(browser, (page) => イベントなしの大会デッキを登録する(page, {
-      フォーマット: 形式.A.名日, アーキタイプ: アーキタイプ名, 公開状態: "非公開", 検索語: m!.名, 選手ID: m!.選手ID, メイン: `1 ${カード.通常A.名日}`,
-    }, (x) => reportSeedIssue(seedId, x)));
+    const id = await 管理画面(browser, async (page) => {
+      await アーキタイプを用意する(page, seedId);
+      return イベントなしの大会デッキを登録する(page, {
+        フォーマット: 形式.A.名日, アーキタイプ: アーキタイプ名, 公開状態: "非公開", 検索語: m!.名, 選手ID: m!.選手ID, メイン: `1 ${カード.通常A.名日}`,
+      }, (x) => reportSeedIssue(seedId, x));
+    });
     notes.set("〔デッキID-F0617-028〕", id);
     デッキ一覧の控え.set("028", id);
     reportSeedIssue(seedId, `デッキタイプ「event」（大会のデッキ種別）・イベントなしで登録した。公開状態の「非表示」は選択肢に無いので「非公開」、アーキタイプ（必須）は「${アーキタイプ名}」を選んだ`);
@@ -326,8 +354,9 @@ function CB上書き(n: string) {
     await 管理画面(ctx.browser, async (page) => {
       const ids = await 日程のデッキを検索する(page, ctx.大会!.イベント詳細ID);
       if (ids.length !== 1 || ids[0] !== id) throw new Error(`${ctx.seedId}: デッキ一覧でイベント詳細ID ${ctx.大会!.イベント詳細ID} のデッキが提出したデッキ ${id} の1件だけでない（${ids.join("、")}）`);
+      await アーキタイプを用意する(page, ctx.seedId);
       await デッキを更新する(page, id, { プレイヤー名: `F0617-CB${n}-KEEP`, 空のときのアーキタイプ: アーキタイプ名 }, (x) => reportSeedIssue(ctx.seedId, x));
-    }, F0617_ADMIN);
+    }, 試験管理者());
   };
 }
 const CB会員の呼び名 = (n: string) => ({ 会員ID: `〔会員ID-F0617-CB${n}〕`, 選手ID: `〔選手ID-F0617-CB${n}〕` });
@@ -350,7 +379,7 @@ defineCBSeed("S-F06-17-CBUPD-048", "048", CB("048", { セイ: "スズキ", メ�
 // 連携（PE）: 管理画面のイベント申込一覧・デッキ一覧への連携
 // ---------------------------------------------------------------------------
 
-export const 連携店名 = "連携店F06-17";
+export const 連携店名 = 店名を読む("221");
 export const 連携形式 = { 名日: "連携形式F06-17", 名英: "Link Format F0617" };
 export const 連携カード = [
   { 名日: "連携稲妻", 名英: "Link Bolt" },

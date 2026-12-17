@@ -27,6 +27,11 @@ import { デッキを登録する } from "../pages/admin/m15_05_deck_edit";
 import { CSVデッキ定義, アーキタイプを登録する, デッキをCSVで登録する, 日付, 表示日付 } from "../pages/admin/f09_01_setup";
 import { デッキのアーキタイプを未設定にする, デッキの更新日時を設定する } from "../db/f09_02";
 import { フォーマットを登録する } from "../pages/admin/f09_02_setup";
+import { デッキ一覧 } from "../pages/admin/m15_deck";
+import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, uploadCardCsv } from "../pages/admin/card_csv";
+import { カードセットを登録する } from "../pages/admin/f09_06_setup";
+import { デッキ一括編集 } from "../pages/admin/m15_04_bulk_edit";
+import { プレイヤー名でデッキを探す } from "../pages/admin/f09_01_setup";
 
 /** 管理画面でデッキの成績を編集する試験管理者（シード表 S-F09-02-ADM） */
 export const F0902_ADMIN: Account = { loginId: "f0902-admin", password: "Passw0rd!F0902" };
@@ -56,6 +61,8 @@ type D = {
   ユーザー?: boolean; 非公開?: boolean; リスト非公開?: boolean;
   /** 画面で登録したあと、DBでアーキタイプを未設定にする（画面はアーキタイプが必須のため） */
   アーキタイプなし?: boolean;
+  /** デッキの代表カード（カード名の記号。計画の カードCSV の名前）。代表カード選択で選ぶ */
+  代表カード?: string;
 };
 type 計画 = {
   ケース: string;
@@ -65,11 +72,15 @@ type 計画 = {
   タグ?: string[];
   /** カード名(日)の記号。カード名(英)は「<ケースの前半>-Card<連番>」 */
   カード?: string[];
+  /** カードCSV登録で作る、画像URL(英語)つきのカード（カード名(英)・(日)は ケースの前半-記号。画像のファイル名は「F0902-ケース-記号.jpg」） */
+  カードCSV?: string[];
   デッキ: D[];
   /** アーキタイプごとのデッキ（無ければ全デッキが アーキタイプ[0]） */
   アーキタイプの割り当て?: Record<string, string>;
   /** すべてのデッキを、デッキ登録CSVアップロードの1回で登録する（件数の多いケース。デッキリストは非公開で作る） */
   CSVで作る?: boolean;
+  /** CSV登録のあと、このシードのデッキ（プレイヤー名に実行の印を持つものだけ）を、デッキ一覧の一括編集でデッキリスト公開状態＝公開にする（シード表のページ送りのケースの⑤） */
+  リストを公開にする?: boolean;
   /** 画面で作ったあと、DBですべてのデッキの更新日時を「yyyy/mm/dd hh:mm:ss」にする */
   更新日時?: string;
 };
@@ -90,6 +101,17 @@ function definePlanSeed(seedId: string, p: 計画): void {
       for (const t of p.タグ ?? []) await 行を用意する(page, "デッキタグ", n(t), n(t), `${seedId} のデッキタグ`);
       for (const [i, c] of (p.カード ?? []).entries()) {
         await カードを登録する(page, { カード名日: n(c), カード名英: n(`Card${i + 1}`), 点数で見たマナ: "0", 詳細: false }, seedId, issue);
+      }
+      if (p.カードCSV?.length) {
+        await カードセットを登録する(page, { 名: n("SET"), 略称: `F92${数字だけ(p.ケース)}${印の末尾}`, リリース日: "2020-04-01", 特殊: false }, issue);
+        const 既存 = await readExistingCardValues(page);
+        const headers = await downloadCardCsvTemplate(page);
+        const rows = p.カードCSV.map((c, i) => ({
+          name_jp: n(c), name_en: n(c), cmc: "0", cardtype: "Creature", set: n("SET"), rarity: 既存.rarity, layout: 既存.layout,
+          promotion_type: "", foil: "0", image_en: `${rc(`F0902-${数字だけ(p.ケース)}`)}-${c}.jpg`.replace(/^.*?(F0902-)/, "$1"), card_detail_id: String(既存.nextUnusedDetailId + i),
+        }));
+        await uploadCardCsv(page, buildCardCsv(headers, rows), `f0902_${p.ケース}_cards.csv`, `${seedId}: カードCSVアップロード`, (w) => issue(`カードCSVの警告「${w}」`));
+        issue(`カードは、カードCSV登録で画像URL(英語)に画像のファイル名（${rows.map((r) => r.image_en).join("・")}）を入れて作った（画像のファイル自体は置かない。画面の画像の参照先で確かめる）。レアリティ・レイアウトは既存のカードの値（${既存.rarity}・${既存.layout}）`);
       }
       const arcs = p.アーキタイプ ?? ["ARC"];
       const アーキタイプ = (d: D) => p.アーキタイプの割り当て?.[d.プレイヤー] ?? arcs[0];
@@ -114,6 +136,7 @@ function definePlanSeed(seedId: string, p: 計画): void {
           プレイヤー名: n(d.プレイヤー), イベント名日: n(d.大会 ?? "T"), イベント名英: n(d.大会英 ?? d.大会 ?? "T"),
           開催日: `${表示日付(日の文字(d))} ${d.時刻 ?? "00:00"}`, 順位: d.順位, 参加人数: d.参加人数, 成績: d.成績,
           メイン: d.カード ? `1 ${n(d.カード)}` : undefined,
+          代表カード: d.代表カード ? n(d.代表カード) : undefined,
         }, issue);
       }
       if (CSV行.length) {
@@ -125,7 +148,30 @@ function definePlanSeed(seedId: string, p: 計画): void {
           表示: !d.非公開, リスト非公開: true, 順位: d.順位, 参加人数: d.参加人数,
         }));
         await デッキをCSVで登録する(page, rows, seedId, issue);
-        issue(`デッキ ${rows.length} 件を、デッキ登録CSVアップロード（1回）で登録した。開催日を秒まで指定する・件数が多いため。列の並びはCSV登録画面の見出しに合わせた。デッキリスト非公開フラグは1・メインリストは空（任意の値）`);
+        issue(`デッキ ${rows.length} 件を、デッキ登録CSVアップロード（1回）で登録した。開催日を秒まで指定する・件数が多いため。列の並びはCSV登録画面の見出しに合わせた。取り込み時のデッキリスト非公開フラグは1・メインリストは空（シード表に定めが無いので任意の値。ページ送りのケースは、シード表どおり取り込んだあとに一括編集で公開にする）`);
+      }
+      if (p.リストを公開にする) {
+        // 管理画面のデッキ一覧は1ページ100件まで。101件以上（029・050）は1回の検索で全部を選べず止まっていた（11/29）。
+        // プレイヤー名の先頭2文字（P0・P1 …）ごとに、印つきの語（部分一致）で探して、組ごとに一括編集する（組どうしは重ならない）
+        const 組 = [...new Set(p.デッキ.map((d) => d.プレイヤー.slice(0, 2)))];
+        let 合計 = 0;
+        for (const 頭 of 組) {
+          const 語 = n(頭);
+          const 期待 = p.デッキ.filter((d) => d.プレイヤー.startsWith(頭)).length;
+          const ids = await プレイヤー名でデッキを探す(page, 語);
+          if (ids.length !== 期待) throw new Error(`${seedId}: プレイヤー名「${語}」で探したデッキが ${ids.length} 件（${期待} 件のはず）。デッキ一覧の1ページに収まらないか、残りがある`);
+          const l = new デッキ一覧(page);
+          const b = new デッキ一括編集(page);
+          for (const id of ids) await b.デッキを選ぶ(l, id);
+          await b.開く();
+          await b.チェック("privateFlg", true);
+          await b.デッキリスト公開状態を選ぶ("公開");
+          const r = await b.実行する();
+          if (!r.成功.length) throw new Error(`${seedId}: 一括編集でデッキリスト公開状態を公開にできない（${[...r.エラー, ...r.入力の不足].join(" / ")}）`);
+          合計 += ids.length;
+        }
+        if (合計 !== p.デッキ.length) throw new Error(`${seedId}: 一括編集で公開にしたデッキが ${合計} 件（${p.デッキ.length} 件のはず）`);
+        issue(`取り込んだあと、デッキ一覧でプレイヤー名「${n("P")}」（このシードの印つき）の ${合計} 件を、一覧の1ページ（100件）に収まるようプレイヤー名の先頭（${組.join("・")}）ごとに選び、一括編集でデッキリスト公開状態を公開にした（シード表どおり）`);
       }
       for (const d of p.デッキ.filter((x) => x.アーキタイプなし)) {
         デッキのアーキタイプを未設定にする(n(d.プレイヤー));
@@ -271,14 +317,20 @@ definePlanSeed("S-F09-02-LISTALL-020", {
 });
 
 // ページ送り（デッキリストは非公開で、デッキ登録CSVアップロードの1回で作る）
-definePlanSeed("S-F09-02-PAGEALL-025", { ケース: "025", フォーマット: ["FMT"], CSVで作る: true, デッキ: 連番(25, 2, () => "1") });
+definePlanSeed("S-F09-02-PAGEALL-025", { ケース: "025", フォーマット: ["FMT"], CSVで作る: true, リストを公開にする: true, デッキ: 連番(25, 2, () => "1") });
 for (const [id, ケース, 件数] of [
   ["S-F09-02-SIZE20-026", "026", 21], ["S-F09-02-PAGE2-027", "027", 21], ["S-F09-02-PAGECNT-028", "028", 21],
+] as const) definePlanSeed(id, { ケース, フォーマット: ["FMT"], CSVで作る: true, リストを公開にする: true, デッキ: 連番(件数, 2, undefined, { 参加人数: "32" }) });
+for (const [id, ケース, 件数] of [
   ["S-F09-02-PAGEOVR200-058", "058", 21], ["S-F09-02-PAGEOVRNONE-059", "059", 21],
 ] as const) definePlanSeed(id, { ケース, フォーマット: ["FMT"], CSVで作る: true, デッキ: 連番(件数, 2, undefined, { 参加人数: "32" }) });
 for (const [id, ケース, 件数] of [
   ["S-F09-02-SIZECHG-032", "032", 45], ["S-F09-02-CBPAGEDEF-061", "CB061", 45], ["S-F09-02-CBPAGE40-062", "CB062", 45], ["S-F09-02-CBPAGEOVR40-063", "CB063", 45],
 ] as const) definePlanSeed(id, { ケース, フォーマット: ["FMT"], CSVで作る: true, デッキ: 連番(件数, 2, undefined, { 参加人数: "32", 日前: 30 }) });
+
+// ページ送りの表示（101件・121件。デッキ登録CSVアップロードの1回で作る。「他のデッキは存在しない」は、ケースがこのフォーマットに絞って読み替える）
+definePlanSeed("S-F09-02-PAGERNG-029", { ケース: "029", フォーマット: ["FMT"], CSVで作る: true, リストを公開にする: true, デッキ: 連番(101, 2, undefined, { 参加人数: "32" }) });
+definePlanSeed("S-F09-02-PAGEMID-050", { ケース: "050", フォーマット: ["FMT"], CSVで作る: true, リストを公開にする: true, デッキ: 連番(121, 3, undefined, { 参加人数: "32" }) });
 
 definePlanSeed("S-F09-02-SIZEDATE-034", {
   ケース: "034", フォーマット: ["FMT"],
@@ -290,6 +342,8 @@ definePlanSeed("S-F09-02-SIZESTART-060", {
 });
 
 // 一覧の行の表示
+// 039: 代表カード画像があるデッキは、その画像が一覧の行に出る（カード「IMG」の画像URL(英語)=F0902-039-<印>-IMG.jpg）。シード表の「既存デッキの削除」は行わない
+definePlanSeed("S-F09-02-IMGSET-039", { ケース: "039", フォーマット: ["FMT"], カードCSV: ["IMG"], デッキ: [{ プレイヤー: "P", 順位: "1", 代表カード: "IMG" }] });
 definePlanSeed("S-F09-02-IMGNONE-040", { ケース: "040", フォーマット: ["FMT"], デッキ: [{ プレイヤー: "P", 順位: "1" }] });
 definePlanSeed("S-F09-02-LISTPRIV-041", { ケース: "041", フォーマット: ["FMT"], デッキ: [{ プレイヤー: "P", 順位: "1", リスト非公開: true }] });
 definePlanSeed("S-F09-02-LISTPUBL-042", { ケース: "042", フォーマット: ["FMT"], デッキ: [{ プレイヤー: "P", 順位: "1" }] });

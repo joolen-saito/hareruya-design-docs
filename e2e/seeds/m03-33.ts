@@ -23,16 +23,23 @@ import { REPO_ROOT, SETUP_ADMIN, STATE_DIR } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { csvLine, decodeCsvBytes, parseCsv } from "../lib/csv";
 import { Notes } from "../lib/notes";
+import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { downloadedBytes } from "../pages/admin/m03_21_shelf_number";
 import { HighPriceCsvUploadPage } from "../pages/admin/m03_32_high_price_csv";
+import { 価格履歴を消す } from "../db/m03_30_x";
 import { createHighPriceGoods, createTestAdmin, expectNoSameNameHistory, onePixelPng } from "./m03-32";
 
-export const M0333_ADMIN: Account = { loginId: "m0333_admin", password: "Passw0rd!M0333" };
+/**
+ * シード表のログインID・名前は、開発環境にほかの方が手動テストの準備で登録した同じ値のメンバーがあり得る（同名・同じログインIDは登録できず、
+ * ほかの方のメンバーは使えない）。決め打ちの識別の値として実行をまたいで使い回す決まった印（lib/run_marker.ts の rcFixed。依頼者決定 2026-11-11）を
+ * 付けたログインID・名前・メールアドレスで作る。ケースはこれらの値そのものを確かめない。
+ */
+export const M0333_ADMIN: Account = { loginId: rcFixed("m0333_admin").toLowerCase(), password: "Passw0rd!M0333" };
 
 defineSeed("S-M03-33-ADM", async ({ browser, seed }) => {
-  await withAdminSession(browser, SETUP_ADMIN, (page) => createTestAdmin(page, seed.シードID, "M03-33試験管理者", M0333_ADMIN));
+  await withAdminSession(browser, SETUP_ADMIN, (page) => createTestAdmin(page, seed.シードID, rcFixed("M03-33試験管理者"), M0333_ADMIN));
   reportSeedIssue(seed.シードID, "管理者ID 33033 は画面のメンバー登録で指定できない（画面が振る）。ログインID・パスワード・稼働中は正本どおり");
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const upload = new HighPriceCsvUploadPage(page, "セール用高額商品価格変更");
@@ -50,14 +57,14 @@ export function m0333FilePath(file: string): string {
   return fs.existsSync(inFixture) ? inFixture : path.join(RUNTIME_DIR, file);
 }
 
-function writeRuntime(file: string, bytes: Buffer | string): void {
+export function writeRuntime(file: string, bytes: Buffer | string): void {
   if (fs.existsSync(path.join(FIXTURE_DIR, file))) throw new Error(`${file} は fixtures にもある（どちらを使うか決まらない）`);
   fs.mkdirSync(RUNTIME_DIR, { recursive: true });
   fs.writeFileSync(path.join(RUNTIME_DIR, file), bytes);
 }
 
 /** 画面の「雛形ファイルダウンロード」で得た雛形の見出し行（列名の並び） */
-async function templateHeader(page: Page, seedId: string): Promise<string[]> {
+export async function templateHeader(page: Page, seedId: string): Promise<string[]> {
   const upload = new HighPriceCsvUploadPage(page, "セール用高額商品価格変更");
   await upload.open();
   const rows = parseCsv(decodeCsvBytes(await downloadedBytes(await upload.downloadTemplate())));
@@ -67,23 +74,30 @@ async function templateHeader(page: Page, seedId: string): Promise<string[]> {
 }
 
 /** シード表の状態・属性に、書かれた文字列がそのままあること（書き写しの誤りを止める） */
-function expectInSeed(seedId: string, parts: string[]): void {
+export function expectInSeed(seedId: string, parts: string[]): void {
   const text = getSeed(seedId)["状態・属性"];
   for (const p of parts) if (!text.includes(p)) throw new Error(`${seedId}: シード表の状態・属性に「${p}」が無い`);
 }
 
 /** シード表の状態・属性の「<ファイル名>=<データ行>」のデータ行（次の「／」まで） */
-function dataRowInSeed(seedId: string, file: string): string {
+export function dataRowInSeed(seedId: string, file: string): string {
   const text = getSeed(seedId)["状態・属性"];
   const m = new RegExp(`${file.replace(/[.]/g, "\\.")}=([^／]+)`).exec(text);
   if (!m) throw new Error(`${seedId}: シード表の状態・属性に ${file} のデータ行が無い`);
   return m[1];
 }
 
+/**
+ * 商品コード（＝高額商品コード）は正本の決め打ちの値。開発環境には前の実行の商品（在庫の記録が付いて消せないことがある）や、ほかの方が登録した
+ * 同じ商品コードの商品が残り得るので、実行ごとの印を付けた商品コードで作る（lib/run_marker.ts の rc。ケースは商品コードの値そのものを確かめない）。
+ * 取込ファイルのデータ行の商品コードにも同じ値を使う。
+ */
+const offCode = (n: string): string => rc(`HP-OFF-01-${n}`);
+
 /** M03-33 の通常（セール外）の高額商品。基準価格1500・販売価格1500・買取価格600・セールなし・高額商品コード＝商品コード */
 async function offProduct(page: Page, seedId: string, n: string, notes: Notes, 帯URL?: string): Promise<void> {
-  const code = `HP-OFF-01-${n}`;
-  expectInSeed(seedId, [`商品コード=${code}`, "基準価格1500", "販売価格1500", "買取価格600", "セール無効", ...(帯URL ? [`帯URL=${帯URL}`] : [])]);
+  const code = offCode(n);
+  expectInSeed(seedId, [`商品コード=HP-OFF-01-${n}`, "基準価格1500", "販売価格1500", "買取価格600", "セール無効", ...(帯URL ? [`帯URL=${帯URL}`] : [])]);
   await createHighPriceGoods(page, seedId, {
     商品コード: code, 商品名: `M0333-${n}`,
     CSV: { 基準価格: "1500", 販売価格: "1500", 買取価格: "600" },
@@ -91,10 +105,10 @@ async function offProduct(page: Page, seedId: string, n: string, notes: Notes, �
   }, { 商品ID: `〔商品ID-M0333-${n}〕`, 商品規格ID: `〔商品規格ID-M0333-${n}〕` }, notes);
 }
 
-type FileMaker = (page: Page, seedId: string) => Promise<string>;
+export type FileMaker = (page: Page, seedId: string) => Promise<string>;
 
 /** 商品と取込ファイルを作り、CSVインポート履歴に同じファイル名の行が無いことを確かめる */
-async function branchSeed(browser: Browser, seedId: string, n: string, notes: Notes, makeFile: FileMaker, 帯URL?: string): Promise<void> {
+export async function branchSeed(browser: Browser, seedId: string, n: string, notes: Notes, makeFile: FileMaker, 帯URL?: string): Promise<void> {
   await withAdminSession(browser, M0333_ADMIN, async (page) => {
     const file = await makeFile(page, seedId);
     await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
@@ -104,7 +118,7 @@ async function branchSeed(browser: Browser, seedId: string, n: string, notes: No
 }
 
 /** 雛形の見出し行の下に、正本のデータ行を1行入れた UTF-8・カンマ区切りのファイル（LF・末尾改行1つ） */
-function headerPlusRow(file: string, row: string): FileMaker {
+export function headerPlusRow(file: string, row: string): FileMaker {
   return async (page, seedId) => {
     const header = await templateHeader(page, seedId);
     writeRuntime(file, `${csvLine(header)}\n${row}\n`);
@@ -116,7 +130,7 @@ defineSeed("S-M03-33-BRANCH-006", { needs: ["S-M03-33-ADM"] }, async ({ browser,
   // 「商品コードHP-OFF-01-006・販売価格1500・買取価格600・セールフラグ0・帯URLは空・タグ(ID)は空・スマレジ連携フラグ0のデータ行」
   //  （状態・属性「帯URLを空、他の値をHP-OFF-01-006,1500,600,0,タグ空,0とする」）。値の並びは正本の他のデータ行（off_on-001.csv など）と同じ
   expectInSeed(seed.シードID, ["belt_empty-006.csvは帯URLを空、他の値をHP-OFF-01-006,1500,600,0,タグ空,0とする"]);
-  await branchSeed(browser, seed.シードID, "006", notes, headerPlusRow("belt_empty-006.csv", "HP-OFF-01-006,1500,600,0,,,0"), "https://before.example/");
+  await branchSeed(browser, seed.シードID, "006", notes, headerPlusRow("belt_empty-006.csv", `${offCode("006")},1500,600,0,,,0`), "https://before.example/");
 });
 
 defineSeed("S-M03-33-BRANCH-029", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => {
@@ -143,7 +157,7 @@ async function offOnSeed(browser: Browser, seedId: string, n: string, notes: Not
   const file = `off_on-${n}.csv`;
   const row = dataRowInSeed(seedId, file);
   if (row !== `HP-OFF-01-${n},1200,700,1,https://replace-dev.hareruyamtg.com:8443/new,"2,3",1`) throw new Error(`${seedId}: ${file} のデータ行の読み取りが想定と違う: ${row}`);
-  await branchSeed(browser, seedId, n, notes, headerPlusRow(file, row));
+  await branchSeed(browser, seedId, n, notes, headerPlusRow(file, row.replace(`HP-OFF-01-${n}`, offCode(n))));
 }
 
 defineSeed("S-M03-33-BRANCH-046", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await offOnSeed(browser, seed.シードID, "046", notes); });
@@ -156,3 +170,35 @@ defineSeed("S-M03-33-BRANCH-048", { needs: ["S-M03-33-ADM"] }, async ({ browser,
     return "invalid-048.png";
   });
 });
+
+// ---- 価格履歴（009〜012。2026-11-14 追加） ----
+// 商品は画面（グッズ商品CSV登録・商品規格の登録）で作る。商品規格を登録すると、そのときの価格履歴が1件できて、消す画面が無いので、
+// シード表の「価格履歴0件」は、E2E が作った商品規格の価格履歴の行だけを DB で消して作る（db/m03_30_x.ts の 価格履歴を消す・lib/db_write.ts。
+// 依頼者決定 2026-11-10「E2E が作った行だけ書いてよい」）。商品コードには実行ごとの印を付ける（ほかの BRANCH と同じ）。
+
+const histCode = (kind: string, n: string): string => rc(`HP-HIST-${kind}-${n}`);
+
+async function historySeed(browser: Browser, seedId: string, kind: string, n: string, notes: Notes, sale: boolean): Promise<void> {
+  const file = `history_${{ S: "sell", B: "buy", BOTH: "both", NONE: "none" }[kind]}-${n}.csv`;
+  const row = dataRowInSeed(seedId, file);
+  const code = histCode(kind, n);
+  const 販売価格 = sale ? "1000" : "1500";
+  expectInSeed(seedId, [`商品コード=HP-HIST-${kind}-${n}`, "基準価格1500", `販売価格${販売価格}`, "買取価格600", sale ? "セール有効" : "セール無効", "価格履歴0件"]);
+  await withAdminSession(browser, M0333_ADMIN, async (page) => {
+    await headerPlusRow(file, row.replace(`HP-HIST-${kind}-${n}`, code).replace(/空/g, ""))(page, seedId);
+    await expectNoSameNameHistory(page, "セール用高額商品価格変更", seedId, file);
+    await createHighPriceGoods(page, seedId, {
+      商品コード: code, 商品名: `M0333-${n}`,
+      CSV: { 基準価格: "1500", 販売価格: 販売価格, 買取価格: "600" },
+      規格: { 高額商品コード: code, セール: sale, 基準価格: "1500", 販売価格: 販売価格, 買取価格: "600" },
+    }, { 商品ID: `〔商品ID-M0333-${n}〕`, 商品規格ID: `〔商品規格ID-M0333-${n}〕` }, notes);
+  });
+  const n消 = 価格履歴を消す(seedId, [{ 商品規格ID: notes.get(`〔商品規格ID-M0333-${n}〕`), 商品コード: code }]);
+  reportSeedIssue(seedId, `価格履歴0件: 商品規格を画面で登録するとできる価格履歴（${n消} 件）を、E2E が作ったこの商品規格の分だけ DB で消した（lib/db_write.ts）。` +
+    `取込ファイルは画面の雛形の見出し行の下に、シード表のデータ行（「空」は空の値・商品コードは実行の印つき）を入れた。同名取込履歴0件は画面のCSVインポート履歴で確かめた`);
+}
+
+defineSeed("S-M03-33-HISTORY-PRODUCTS-009", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await historySeed(browser, seed.シードID, "S", "009", notes, true); });
+defineSeed("S-M03-33-HISTORY-PRODUCTS-010", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await historySeed(browser, seed.シードID, "B", "010", notes, true); });
+defineSeed("S-M03-33-HISTORY-PRODUCTS-011", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await historySeed(browser, seed.シードID, "BOTH", "011", notes, true); });
+defineSeed("S-M03-33-HISTORY-PRODUCTS-012", { needs: ["S-M03-33-ADM"] }, async ({ browser, seed, notes }) => { await historySeed(browser, seed.シードID, "NONE", "012", notes, false); });

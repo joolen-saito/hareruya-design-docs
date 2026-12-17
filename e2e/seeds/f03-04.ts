@@ -31,7 +31,8 @@ import { ensureMember } from "../pages/admin/member";
 import { CategoryPage } from "../pages/admin/category";
 import { FrontProductList, 公開側の場 } from "../pages/front/f03_01_product_list";
 
-export const F0304_ADMIN: Account = { loginId: "f0304_admin", password: "Passw0rd!F0304" };
+// ログインID: 以前の「f0304_admin」は別の作り方（名前・編集可能店舗が違う）で登録済みで、内容が違うと止まるため、別のログインIDにした（2026-11-28）
+export const F0304_ADMIN: Account = { loginId: "f0304-adm", password: "Passw0rd!F0304" };
 
 /** 作ったカテゴリのカテゴリID（ケースの文のカテゴリ名＝正本の値から引く） */
 const ids = new Map<string, string>();
@@ -95,11 +96,11 @@ defineSeed("S-F03-04-ADM", async ({ browser }) => {
       .map((o) => o as HTMLOptionElement).filter((o) => o.value !== "").map((o) => o.textContent?.trim() ?? "").filter(Boolean));
     if (stores.length === 0) throw new Error("S-F03-04-ADM: メンバーに割り当てられる店舗が画面に無い");
     await ensureMember(page, {
-      名前: "F03-04試験管理者", 所属店舗: stores[0], ログインID: F0304_ADMIN.loginId, メールアドレス: "f0304_admin@example.test",
+      名前: "F03-04試験管理者", 所属店舗: stores[0], ログインID: F0304_ADMIN.loginId, メールアドレス: "f0304-adm@example.test",
       パスワード: F0304_ADMIN.password, 権限: "システム管理者", デフォルト検索表示店舗: stores[0], 編集可能店舗: [stores[0]],
     });
   });
-  reportSeedIssue("S-F03-04-ADM", "権限は、カテゴリ登録を操作できる「システム管理者」にした（正本に権限の名前が無い）");
+  reportSeedIssue("S-F03-04-ADM", "権限は、カテゴリ登録を操作できる「システム管理者」にした（正本に権限の名前が無い）。ログインIDは、開発環境に同じログインIDの別内容のメンバーが登録済みのため「f0304-adm」に代えた");
 });
 
 defineSeed("S-F03-04-ORDER", async ({ browser, notes }) => {

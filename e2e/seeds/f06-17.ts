@@ -10,8 +10,10 @@
  */
 import { SETUP_ADMIN } from "../config/env";
 import { カードID, 会員の選手ID } from "../db/f06_16";
+import { 会員から選手を外す, 選手のDCIナンバーを書く } from "../db/f06_17_x";
 import { RUN_MARK, rc } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
+import { イベントの利用可能フォーマットを外す, 日程のデッキ登録期限を書く } from "../db/f06_17_x";
 import { Account, withAdminSession } from "../lib/session";
 import { 試験店舗を登録する, 試験店舗の管理者を用意する } from "../pages/admin/f07_01_setup";
 import { 会員を用意する, 会員の指定, 試験会員, 大会を登録する, 日程の指定 } from "../pages/admin/f06_16_setup";
@@ -69,6 +71,8 @@ export type 作り方 = {
   提出済み?: { フォーマット?: string; メイン: string; サイド: string };
   /** 提出済みのデッキを、別の会員（選手）が所有するデッキとして作る */
   別会員で提出?: boolean;
+  /** 大会を作ったあとの整え（画面で作れない前提を、E2E が作った行だけ DB で書く）。大会Bの番号を渡す */
+  あと?: (v: { seedId: string; 大会B?: { イベントID: string; 日程ID: string; 大会名: string } }) => Promise<void>;
 };
 
 async function 提出する(ctx: SeedCtx, 会員: 試験会員, 日程ID: string, v: { フォーマット?: string; メイン: string; サイド: string }): Promise<string> {
@@ -117,6 +121,7 @@ async function 作る(ctx: SeedCtx, p: 作り方): Promise<void> {
     notes.set(label("イベントID", `${p.n}B`), 大.b.イベントID);
     notes.set(label("イベント詳細ID", `${p.n}B`), 大.b.日程ID);
   }
+  if (p.あと) await p.あと({ seedId: ctx.seed.シードID, 大会B: 大.b && p.大会B ? { イベントID: 大.b.イベントID, 日程ID: 大.b.日程ID, 大会名: p.大会B.大会名 } : undefined });
   if (p.提出済み) {
     const id = await 提出する(ctx, 会員, 大.a.日程ID, p.提出済み);
     提出したデッキ.set(p.n, id);
@@ -137,6 +142,24 @@ defineCaseSeed("S-F06-17-CASE-007", { n: "007", 会員: { 姓: "ヤマダ", 名:
 defineCaseSeed("S-F06-17-CASE-008", { n: "008" });
 defineCaseSeed("S-F06-17-CASE-009", { n: "009" });
 defineCaseSeed("S-F06-17-CASE-014", { n: "014", 大会名: "F06-17送信元大会-014A", 大会B: { 大会名: rc("F06-17期限超過大会-014B"), フォーマット: ["期限超過試験形式"], 日程: { 締切: "2000-01-01 00:00" } } });
+// 011: 判定対象の日程B（デッキ登録あり・登録期限 2099-12-31 23:59）の大会は、利用可能フォーマットを DB で0件にする。送信元の日程A は スタンダード試験
+defineCaseSeed("S-F06-17-CASE-011", {
+  n: "011", 大会名: "F06-17送信元大会-011A",
+  大会B: { 大会名: rc("F06-17フォーマット無し大会-011B"), フォーマット: ["スタンダード試験"], 日程: {} },
+  あと: async ({ seedId, 大会B }) => {
+    イベントの利用可能フォーマットを外す(`${seedId}: 大会Bの利用可能フォーマットを0件にする`, 大会B!.イベントID, 大会B!.大会名);
+    reportSeedIssue(seedId, "画面は大会に利用可能フォーマットを1つ以上選ぶので、スタンダード試験を選んで登録し、その関連を DB で外して0件にした（E2E が作った大会の行だけ）");
+  },
+});
+// 013: 判定対象の日程B（デッキ登録なし）に、登録期限 2099-12-31 23:59 を DB で入れる。大会Bの利用可能フォーマットは 登録停止試験形式
+defineCaseSeed("S-F06-17-CASE-013", {
+  n: "013", 大会名: "F06-17送信元大会-013A",
+  大会B: { 大会名: rc("F06-17デッキ登録なし大会-013B"), フォーマット: ["登録停止試験形式"], 日程: { デッキ登録: false, 締切: "" } },
+  あと: async ({ seedId, 大会B }) => {
+    日程のデッキ登録期限を書く(`${seedId}: 日程Bのデッキ登録期限`, 大会B!.日程ID, 大会B!.大会名, "2099-12-31 23:59:00+09");
+    reportSeedIssue(seedId, "デッキ登録なしの日程は、画面にデッキ登録期限を入れる欄が無いので、登録期限 2099-12-31 23:59 を DB で日程Bの行に書いた（E2E が作った日程の行だけ）");
+  },
+});
 defineCaseSeed("S-F06-17-CASE-015", { n: "015", フォーマット: ["エラー試験形式"] });
 defineCaseSeed("S-F06-17-CASE-016", { n: "016", フォーマット: ["エラー試験形式"] });
 defineCaseSeed("S-F06-17-CASE-017", { n: "017", 提出済み: { フォーマット: "スタンダード試験", ...提出内容() } });
@@ -170,4 +193,37 @@ defineSeed("S-F06-17-CASE-027", { needs: ["S-F06-17-REF"] }, async (ctx) => {
   const id = await 提出する(ctx, b, 大.日程ID, { フォーマット: "スタンダード試験", ...提出内容() });
   提出したデッキ.set("027", id);
   notes.set(label("デッキID", "027"), id);
+});
+
+
+// ---- 2026-11-16 追加（002・010・025） ----
+// 002: 選手の DCI ナンバーは画面に欄が無いので、作った会員の選手の行だけを DB で書く。
+defineSeed("S-F06-17-CASE-002", { needs: ["S-F06-17-REF"] }, async (ctx) => {
+  await 作る(ctx, { n: "002", 大会名: rc("F06-17単一形式大会-002") });
+  選手のDCIナンバーを書く(ctx.seed.シードID, 会員一覧.get("002")!.メール, "987654321");
+  reportSeedIssue(ctx.seed.シードID, "選手の DCI ナンバー 987654321 は、画面に欄が無いので DB で、作った会員の選手の行だけに書いた");
+});
+// 010: 手順3の「DBでログイン会員に紐づく選手情報を削除する」はケースの中で行う（ここでは作るだけ）
+defineCaseSeed("S-F06-17-CASE-010", { n: "010" });
+// 025: ログイン会員（A。選手との紐づけを DB で外す）と、別の選手（B）のデッキ
+defineSeed("S-F06-17-CASE-025", { needs: ["S-F06-17-REF"] }, async (ctx) => {
+  const { browser, notes } = ctx;
+  const a = await 会員を用意する(browser, { ベース: "f0617-025a", 英字名: { 姓: "TEST", 名: "TARO" } });
+  const b = await 会員を用意する(browser, { ベース: "f0617-025b", 英字名: { 姓: "OTHER", 名: "PLAYER" } });
+  const 選手B = 会員の選手ID(b.会員ID);
+  if (!選手B) throw new Error("所有者の会員の選手が見つからない");
+  会員一覧.set("025", { ...a, 選手ID: "" });
+  notes.set(label("会員ID", "025A"), a.会員ID); notes.set(label("会員ID", "025B"), b.会員ID); notes.set(label("選手ID", "025"), 選手B);
+  const 大 = await withAdminSession(browser, 管理者, async (page) => {
+    page.setDefaultTimeout(120_000);
+    page.setDefaultNavigationTimeout(180_000);
+    return 大会を登録する(page, { 名: rc("F06-17単一形式大会-025"), 店舗: 店名17, フォーマット: SD, 日程: 既定の日程 });
+  });
+  大会一覧.set("025", { 大会名: rc("F06-17単一形式大会-025"), ...大 });
+  notes.set(label("イベントID", "025"), 大.イベントID); notes.set(label("イベント詳細ID", "025"), 大.日程ID);
+  const id = await 提出する(ctx, b, 大.日程ID, { フォーマット: "スタンダード試験", ...提出内容() });
+  提出したデッキ.set("025", id);
+  notes.set(label("デッキID", "025"), id);
+  会員から選手を外す(ctx.seed.シードID, a.メール);
+  reportSeedIssue(ctx.seed.シードID, "ログイン会員（A）は会員登録で選手が作られるので、選手との紐づけを DB で外した（E2E の会員の行だけ。選手の行は消さない）。デッキは所有者（B）でログインして提出した");
 });

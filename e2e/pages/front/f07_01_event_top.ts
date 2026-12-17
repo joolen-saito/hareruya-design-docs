@@ -25,6 +25,29 @@ export class EventTopPage {
     return { status: res?.status() ?? 0, url: this.page.url() };
   }
 
+  // ---- バナースライダー・大会特設ページ・イベント協賛企業様（Event/index.twig・Block/event_sponsor_section.twig） ----
+  /** バナースライダーのスライドの画像alt属性（slick の複製の枠の中のものを除く。並びの順） */
+  async スライドのalt一覧(): Promise<string[]> {
+    return this.page.locator('.p-hareruya-event-top__mv [data-js-target="mv-slider"] .p-hareruya-carousel__slide img').evaluateAll((ns) =>
+      ns.filter((n) => !n.closest(".slick-cloned")).map((n) => n.getAttribute("alt") ?? ""));
+  }
+  async スライドの画像URL一覧(): Promise<string[]> {
+    return this.page.locator('.p-hareruya-event-top__mv [data-js-target="mv-slider"] .p-hareruya-carousel__slide img').evaluateAll((ns) =>
+      ns.filter((n) => !n.closest(".slick-cloned")).map((n) => n.getAttribute("src") ?? ""));
+  }
+  /** 見出しがちょうど 見出し の欄（section） */
+  欄(見出し: string): Locator {
+    return this.page.locator("section.p-hareruya-section").filter({ has: this.page.locator("h2.c-hareruya-heading--lev2", { hasText: new RegExp(`^\\s*${見出し}\\s*$`) }) });
+  }
+  get 大会特設ページの欄(): Locator { return this.欄("大会特設ページ"); }
+  get 協賛企業の欄(): Locator { return this.欄("イベント協賛企業様"); }
+  /** 欄のバナーの画像alt属性（並びの順） */
+  async バナーのalt一覧(欄: Locator): Promise<string[]> {
+    return 欄.locator(".p-hareruya-banner__item img").evaluateAll((ns) => ns.map((n) => n.getAttribute("alt") ?? ""));
+  }
+  /** 欄の、画像alt属性が alt のバナーのリンク */
+  バナーのリンク(欄: Locator, alt: string): Locator { return 欄.locator(".p-hareruya-banner__item a").filter({ has: this.page.locator(`img[alt="${alt}"]`) }).first(); }
+
   /** 詳細検索ボタン（見えているもの）を押し、モーダルが開くまで待つ */
   async 詳細検索を押す(): Promise<void> {
     await this.page.locator('[data-modal-open="event-search"]:visible').first().click({ timeout: 20_000 });
@@ -67,6 +90,25 @@ export class EventTopPage {
   async カレンダーを含む月へ移る(日付: string): Promise<void> {
     if ((await this.カレンダーの日(日付).count()) === 0) await this.page.locator("[data-monthly-calendar-nav='next']").click({ timeout: 20_000 });
   }
+  /** 月別カレンダーの「後月取得」（翌月へ）を押し、表示月が変わるのを待つ（M16-03 の046・047） */
+  async 後月を押す(): Promise<void> {
+    const before = await this.page.locator("[data-monthly-calendar-grid] [data-date]").first().getAttribute("data-date").catch(() => null);
+    await this.page.locator("[data-monthly-calendar-nav='next']").click({ timeout: 20_000 });
+    await expect.poll(async () => this.page.locator("[data-monthly-calendar-grid] [data-date]").first().getAttribute("data-date").catch(() => null), { message: "月別カレンダーの表示月が変わる", timeout: 20_000 }).not.toBe(before);
+  }
+  /** 月別カレンダーの日の文字色（計算後の color）と、赤色か（赤の成分が強く、緑・青が弱い）。日の数字の文字で読む */
+  async 日の文字色(日付: string): Promise<{ 色: string; 赤: boolean; 印: string }> {
+    const d = this.カレンダーの日(日付);
+    await expect(d, `カレンダーの${日付}`).toBeAttached({ timeout: 20_000 });
+    return d.evaluate((e) => {
+      const txt = Array.from(e.querySelectorAll("*")).find((x) => /^\s*\d{1,2}\s*$/.test(x.textContent ?? "") && x.children.length === 0) ?? e;
+      const c = getComputedStyle(txt).color;
+      const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(c);
+      const [r, g, b] = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+      return { 色: c, 赤: r >= 150 && g <= 110 && b <= 110, 印: e.className };
+    });
+  }
+
   /** その日に「イベントあり」と表示されているか（イベントの無い日は閉じた表示で押せない） */
   async イベントあり(日付: string): Promise<boolean> {
     const d = this.カレンダーの日(日付);

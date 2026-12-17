@@ -19,6 +19,7 @@
  *   - イベントの公開状態は「非公開」。デッキの「イベント検索で選ぶ」は、イベント名(日)・(英)をイベントと同じ名前で入れることで代えた。
  *   - 商品の画像は付けない（この環境のアプリは商品画像の追加欄にファイルを渡しても取り込まない。どのケースも画像を確かめない）。
  */
+import { test } from "@playwright/test";
 import { Notes } from "../lib/notes";
 import { RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue, SeedCtx } from "../lib/seeds";
@@ -40,7 +41,7 @@ function 控える(ctx: SeedCtx, 値: Record<string, string>): void {
 }
 
 // ---- ブラウザ（各ケースの新しいブラウザの画面で、ログアウト・カート0件・画面の初期状態から始まる） ----
-for (const n of ["008", "009", "010", "011", "012", "013", "058", "077", "078", "083", "094", "096", "097", "025", "026", "033"]) {
+for (const n of ["008", "009", "010", "011", "012", "013", "058", "077", "078", "083", "094", "096", "097", "025", "026", "033", "055"]) {
   defineSeed(`S-F01-01-BROWSER-${n}`, async () => { /* ケースごとの新しいブラウザの画面で始まる */ });
 }
 for (const n of ["130", "151", "153"]) {
@@ -120,6 +121,9 @@ function デッキのシード(seedId: string, p: 計画): void {
   defineSeed(seedId, async (ctx) => {
     const { browser } = ctx;
     const issue = (m: string) => reportSeedIssue(seedId, m);
+    // カードの多いシード（055 の31枚）は作るだけで26分ほどかかり、ケースの終わりの戻し（試験のイベント）の途中で30分を超えた（2026-11-29）。
+    // カードが10枚を超える分だけ、1枚につき60秒足す
+    if (p.カード.length > 10) { try { test.info().setTimeout(test.info().timeout + (p.カード.length - 10) * 60_000); } catch { /* テストの外では変えない */ } }
     const 値: Record<string, string> = {};
     const ids: string[] = [];
     for (const f of p.フォーマット) {
@@ -228,3 +232,12 @@ const 並びの3枚 = (n: string, 名: [string, string, string], 枚数: [number
 });
 デッキのシード("S-F01-01-CBCOUNT-151", 並びの3枚("151", ["ZULU", "MIKE", "ALFA"], [6, 4, 2]));
 デッキのシード("S-F01-01-CBNAME-153", 並びの3枚("153", ["MIKE", "ZULU", "ALFA"], [4, 4, 4]));
+
+// 055: 採用枚数 31〜1 の31枚（商品コード DECK-01-055〜DECK-31-055）。登録したばかりのフォーマットなのでランキングのキャッシュはまだ無い
+const 枚数055 = Array.from({ length: 31 }, (_, i) => ({ 番号: String(i + 1).padStart(2, "0"), 枚数: 31 - i }));
+デッキのシード("S-F01-01-DECK-WRITE-055", {
+  フォーマット: [{ 名: "F0101-055-FMT", メタ日数: "30", ランキング: true, 呼び名: "〔フォーマットID-F0101-055〕" }],
+  イベント: [{ 名: "F0101-055-EVT", 日前: 10, フォーマット: [0] }],
+  カード: 枚数055.map((x) => カード(`DECK-${x.番号}-055`, x.番号 === "01" || x.番号 === "31" ? { 呼び名: `〔商品ID-F0101-055-${x.番号}〕` } : {})),
+  デッキ: [{ フォーマット: 0, 公開: true, 日前: 10, イベント名: "F0101-055-EVT", メイン: 枚数055.map((x) => [x.枚数, `DECK-${x.番号}-055`] as [number, string]) }],
+});

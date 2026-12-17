@@ -68,6 +68,23 @@ function approvalBox(page: Page, authorityName: string): Locator {
   return row.locator('input.permission-checkbox[data-url="/approval_authority"]');
 }
 
+/**
+ * 権限管理の「承認権限」が、保存されている状態で許可か（承認できるか）を、サーバーが返した表そのものから読む。
+ * 画面の表は、読み込み後の仕組みで、同じ大分類の先頭の権限にチェックが付いていると承認権限を「チェック済み・操作不可」に見せる。
+ * そのため、画面のチェックの状態は保存されている状態と違うことがあり、保存されている状態はここで読む。
+ */
+export async function savedApprovalAllowed(page: Page, authorityName: string): Promise<boolean> {
+  const res = await page.request.get(adminUrl("/setting/system/authority"));
+  expect(res.status(), "権限管理の応答").toBe(200);
+  const html = await res.text();
+  const esc = authorityName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const row = new RegExp(`<th>\\s*${esc}\\s*</th>([\\s\\S]*?)</tr>`).exec(html);
+  if (!row) throw new Error(`権限管理に権限「${authorityName}」の行が無い`);
+  const tag = /<input\b[^>]*data-url="\/approval_authority"[^>]*>/.exec(row[1]);
+  if (!tag) throw new Error(`権限「${authorityName}」の行に承認権限のチェック欄が無い`);
+  return /\schecked(\s|=|>|\/)/.test(tag[0]);
+}
+
 /** 権限管理を開き、見出しに「承認権限」の列があることを確かめる */
 async function openAuthorityMatrix(page: Page): Promise<void> {
   const res = await page.goto(adminUrl("/setting/system/authority"));
@@ -86,8 +103,10 @@ export async function denyApprovalForAuthority(page: Page, authorityName: string
   await openAuthorityMatrix(page);
   const box = approvalBox(page, authorityName);
   await expect(box, `権限管理に権限「${authorityName}」の承認権限のチェック欄が1つ`).toHaveCount(1);
-  if (await box.isChecked()) {
-    await box.uncheck();
+  if (await savedApprovalAllowed(page, authorityName)) {
+    // 画面は、同じ大分類の先頭の権限にチェックが付いていると承認権限を「操作不可」にして（クリックを受け付けない）チェックを付けたままにする。
+    // 先頭の権限を外すと、ほかの権限も一緒に外れてしまうので、操作不可の印だけ外してから承認権限のチェックだけを外す
+    await box.evaluate((el) => { el.classList.remove("locked"); (el as HTMLInputElement).checked = false; });
     await Promise.all([
       page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
       page.locator('button[type="submit"][form="form1"]').click({ noWaitAfter: true }),
@@ -95,7 +114,7 @@ export async function denyApprovalForAuthority(page: Page, authorityName: string
     await expectSaved(page, `権限「${authorityName}」の承認権限を外す登録`);
     await openAuthorityMatrix(page);
   }
-  await expect(approvalBox(page, authorityName), `権限「${authorityName}」の承認権限のチェックは外れている`).not.toBeChecked();
+  expect(await savedApprovalAllowed(page, authorityName), `権限「${authorityName}」の承認権限は外れている（保存されている状態）`).toBe(false);
 }
 
 // ---- 在庫移動・振替検索一覧 ----
@@ -116,6 +135,25 @@ export async function pressCsvRegisterButton(page: Page, kind: CsvModalKind): Pr
   const button = page.getByRole("button", { name: kind, exact: true });
   await expect(button, `「${kind}」ボタンは1つ`).toHaveCount(1);
   await button.click();
+}
+
+/**
+ * 押したあと、モーダルが開く動き（背景が暗くなり、モーダルが下りてくる動き）が終わるまで待つ（エビデンスの手順の画像を、開き切った画面で撮るため）。
+ * 開いたかどうかは確かめない（期待結果で確かめる）。決めた時間で開き切らなくても投げない
+ */
+export async function waitModalSettled(modal: Locator, timeout = 5_000): Promise<void> {
+  await modal.waitFor({ state: "visible", timeout }).catch(() => undefined);
+  await modal.evaluate(async (el, ms) => {
+    const end = Date.now() + ms;
+    const parts = [el, el.querySelector(".modal-dialog"), document.querySelector(".modal-backdrop")].filter((x): x is Element => !!x);
+    while (Date.now() < end) {
+      const moving = parts.some((p) => p.getAnimations({ subtree: false }).some((a) => a.playState === "running"));
+      const opaque = getComputedStyle(el).opacity === "1" && el.classList.contains("show");
+      if (!moving && opaque) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }, timeout).catch(() => undefined);
+  await modal.page().waitForTimeout(300);
 }
 
 /** モーダル（いま表示されているもの）と、その見出し */
@@ -352,7 +390,7 @@ export async function expectApprovalDenied(page: Page, authorityName: string): P
   await openAuthorityMatrix(page);
   const box = approvalBox(page, authorityName);
   await expect(box, `権限管理に権限「${authorityName}」の承認権限のチェック欄が1つ`).toHaveCount(1);
-  await expect(box, `権限「${authorityName}」の承認権限のチェックは外れている`).not.toBeChecked();
+  expect(await savedApprovalAllowed(page, authorityName), `権限「${authorityName}」の承認権限のチェックは外れている（保存されている状態）`).toBe(false);
 }
 
 /** 権限管理の表で、権限の「承認権限」にチェックが付いている（承認できる）ことを確かめる（書き換えない） */
@@ -360,5 +398,5 @@ export async function expectApprovalAllowed(page: Page, authorityName: string): 
   await openAuthorityMatrix(page);
   const box = approvalBox(page, authorityName);
   await expect(box, `権限管理に権限「${authorityName}」の承認権限のチェック欄が1つ`).toHaveCount(1);
-  await expect(box, `権限「${authorityName}」の承認権限にチェックが付いている`).toBeChecked();
+  expect(await savedApprovalAllowed(page, authorityName), `権限「${authorityName}」の承認権限にチェックが付いている（保存されている状態）`).toBe(true);
 }

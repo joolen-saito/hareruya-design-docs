@@ -24,7 +24,7 @@ caseTest("IT-M16-06-001", async ({ page, step, expected }) => {
     expect.soft(await l.一段目の見出し(), "1段目の見出し（NM価格・ノーマルカード・Foil&プロモ版カード）").toEqual(["NM価格", "ノーマルカード", "Foil&プロモ版カード"]);
     expect.soft(await l.二段目の見出し(), "2段目の見出し（カード状態。ノーマルカード・Foil&プロモ版カードの順）").toEqual(["SP", "MP", "HP", "SP", "MP", "HP"]);
     for (const nm of [1000, 2000]) {
-      const rows = await l.NM価格の行(nm);
+      const rows = await l.NM価格の行だけを読む(nm);
       expect.soft(rows.length, `NM価格${nm}の行の数（1行にまとめられている）`).toBe(1);
       await expect.soft(l.NM価格の行の要素(nm), `NM価格${nm}の行`).toHaveCount(1);
       if (rows.length !== 1) continue;
@@ -53,7 +53,7 @@ caseTest("IT-M16-06-002", async ({ page, step, expected }) => {
     expect.soft(入力, "画面の中身にある入力項目（入力欄・選ぶ欄・ボタン）の数").toBe(0);
     expect.soft(絞り込み, "画面の中身にある絞り込み操作部（検索のフォーム）の数").toBe(0);
     expect.soft(ページ送り, "ページ送り操作部（ページ番号・表示件数）の数").toBe(0);
-    const rows = [...await l.NM価格の行(1000), ...await l.NM価格の行(2000)];
+    const rows = [...await l.NM価格の行だけを読む(1000), ...await l.NM価格の行だけを読む(2000)];
     expect.soft(rows.length, "正本の12件が出る行（NM価格1000・2000）の数").toBe(2);
     const 出ている = rows.flatMap((r) => r.欄.filter((c) => c.リンク).map((c) => `${r.NM価格}/${c.区分}/${c.状態}/${c.金額}`)).sort();
     const 正本 = 正本の12件.map((k) => `${k.NM価格}/${k.区分}/${k.状態}/${k.買取価格}`).sort();
@@ -98,10 +98,12 @@ function リンクを押す(区: 区分, 状: 状態, foil: "YES" | "NO"): (ctx:
       const e = new BuyPriceEditPage(page);
       expect.soft(new URL(page.url()).pathname, "遷移した画面（買取価格対応修正）のアドレス").toMatch(new RegExp(`/data/buy_price_list/${押した識別ID}/edit$`));
       await expect.soft(e.買取価格欄, "買取価格の入力欄").toBeVisible();
-      const cells = (await e.表示項目のセル.allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
-      expect.soft(金額を読む(cells[0] ?? ""), "NM価格").toBe(1000);
-      expect.soft(cells[1] ?? "", "カード状態").toBe(状);
-      expect.soft(cells[2] ?? "", "Foil or Promotion Card?").toBe(foil);
+      // 欄ごとに、その欄だけを読んで確かめる（赤枠と番号の札が、確かめた欄に付く）
+      const セル = (i: number) => e.表示項目のセル.nth(i);
+      const 文 = async (i: number) => ((await セル(i).innerText()) ?? "").replace(/\s+/g, " ").trim();
+      expect.soft(金額を読む(await 文(0)), "NM価格").toBe(1000);
+      expect.soft(await 文(1), "カード状態").toBe(状);
+      expect.soft(await 文(2), "Foil or Promotion Card?").toBe(foil);
       expect.soft(await e.買取価格(), "買取価格").toBe(String(正本.買取価格));
     });
   };

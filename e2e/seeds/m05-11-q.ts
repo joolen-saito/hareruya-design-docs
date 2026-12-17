@@ -83,10 +83,18 @@ export async function クレジットカードを選ぶ(p: OrderEditPage, seedId
 });
 
 // ---- スマレジ取引の受注（150）。スマレジ取引IDを持つ受注 ----
+/** S-M05-11-SMAITEM-150 で画面が振った受注番号（シードが作ったあとに、IT-M05-11-150 が読む） */
+let スマレジ項目確認の注文番号 = "";
+export function スマレジ項目確認の受注番号(): string {
+  if (!スマレジ項目確認の注文番号) throw new Error("S-M05-11-SMAITEM-150 がまだ受注番号を控えていない");
+  return スマレジ項目確認の注文番号;
+}
 商品注文のシード("S-M05-11-SMAITEM-150", {
   番号: "150", メール前半: "m0511-150", 商品: [単品("SMAITEM-ITM-150", "スマレジ項目確認商品")], 注文: [{ code: "SMAITEM-ITM-150", 数量: 1 }],
-  注文番号の呼び名: "〔受注番号-M0511-150〕",
+  // シード表は受注番号を固定の値（M0511-150-ORD）で書き、控えると定めていない。画面が振った番号は notes に控えず、このファイルの変数で渡す
+  注文番号をnotesに控える: false,
   最後に: async (_b, seedId, { 注文番号 }) => {
+    スマレジ項目確認の注文番号 = 注文番号;
     受注を整える(受注ID(注文番号), { スマレジ取引ID: rc("TRX-M0511-150") });
     記録(seedId, "スマレジ取引は画面で作れないため、画面で作った受注へDBでスマレジ取引IDを書き足した。受注番号は画面が振った番号のまま（シード表の M0511-150-ORD ではない）");
   },
@@ -112,7 +120,7 @@ function QF注文のシード(seedId: string, n: "001" | "002", 控え: string, 
     await 会員を用意する(browser, m);
     const r = await 会員が注文する(browser, m, [{ 商品ID: 商品IDの控え(注文の商品), 数量: 1 }], seed.シードID);
     const shop = await 店舗Aの店名(browser);
-    const no = await withAdminSession(browser, M0511_ADMIN_A, async (page) => (await メールで受注を開く(page, m.メール, shop, seed.シードID)).注文番号);
+    const no = await withAdminSession(browser, M0511_ADMIN_A, async (page) => (await メールで受注を開く(page, m.メール, shop, seed.シードID, { 最新の1件: true })).注文番号);
     if (no !== r.注文番号) 記録(seed.シードID, `注文確定画面の注文番号（${r.注文番号}）と受注一覧の注文番号（${no}）が違う。受注一覧の番号を控えた`);
     notes.set(控え, no);
   });

@@ -41,7 +41,7 @@ export type 索引の組 = {
 
 export type 組の結果 = { 商品: Map<string, 作った索引の商品>; 前: Record<string, string>; 注記: string[]; 誤り?: string };
 
-const 上限 = 180 * 60_000;
+const 上限 = 60 * 60_000;
 
 export class 索引のまとめ {
   private 作成: Promise<Map<string, 組の結果>> | null = null;
@@ -66,6 +66,13 @@ export class 索引のまとめ {
     const p = this.済み?.get(組名)?.商品.get(商品コード);
     if (!p) throw new Error(`${組名} の商品 ${商品コード} はまだ作っていない`);
     return p;
+  }
+
+  /** ケースから: その組の前の準備が返した値。シードが済んでいなければ投げる */
+  前の結果(組名: string): Record<string, string> {
+    const r = this.済み?.get(組名);
+    if (!r) throw new Error(`${組名} はまだ作っていない`);
+    return r.前;
   }
 
   private async 作る(browser: Browser): Promise<Map<string, 組の結果>> {

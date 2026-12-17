@@ -7,9 +7,10 @@ import {
   readExistingGoodsChildCategoryId, readExistingSellGroupName, readJapaneseLanguageId, uploadGoodsCsv,
 } from "../pages/admin/m03_01_goods_csv";
 import {
-  abolishedGoodsStatusValue, readGoodsProductIdByCode, setGoodsHighPriceCode,
+  abolishedGoodsStatusValue, NAME_007, readGoodsProductIdByCode, setGoodsHighPriceCode,
 } from "../pages/admin/m03_01_deprecated_007";
 import { M0301_ADMIN } from "./m03-01";
+import { rc } from "../lib/run_marker";
 
 defineSeed("S-M03-01-DEPRECATED-007", { needs: ["S-M03-01-ADM"] }, async ({ browser, notes, seed }) => {
   await withAdminSession(browser, M0301_ADMIN, async (page) => {
@@ -21,12 +22,12 @@ defineSeed("S-M03-01-DEPRECATED-007", { needs: ["S-M03-01-ADM"] }, async ({ brow
       "言語(ID)": languageId,
       "商品公開ステータス": publishedValue(template, "商品公開ステータス"),
       "支店の商品公開ステータス": publishedValue(template, "支店の商品公開ステータス"),
-      "商品名(日)": "公開状態商品-007", "商品名(英)": "公開状態商品-007",
+      "商品名(日)": NAME_007, "商品名(英)": NAME_007,
       "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": categoryId,
       "購入グループ名称": sellGroupName, "基準価格": "100", "販売価格": "100",
       "買取価格": "10", "原価単価": "10", "部門ID": "",
     };
-    const codes = ["M0301S-007A", "M0301S-007B", "M0301S-007C"] as const;
+    const codes = [rc("M0301S-007A"), rc("M0301S-007B"), rc("M0301S-007C")] as const;
     const newRows = codes.map((code) => ({ ...common, "商品ID": "", "商品コード": code }));
     await uploadGoodsCsv(page, buildGoodsCsv(template, newRows), "m03-01-007-goods.csv");
     for (const warning of await expectSaved(page, "S-M03-01-DEPRECATED-007 の3商品CSV登録"))
@@ -34,13 +35,13 @@ defineSeed("S-M03-01-DEPRECATED-007", { needs: ["S-M03-01-ADM"] }, async ({ brow
 
     const ids: string[] = [];
     for (const [index, code] of codes.entries()) {
-      const id = await readGoodsProductIdByCode(page, code, "公開状態商品-007");
+      const id = await readGoodsProductIdByCode(page, code, NAME_007);
       ids.push(id);
       notes.set(`〔商品ID-M0301-007${["A", "B", "C"][index]}〕`, id);
     }
     if (new Set(ids).size !== 3) throw new Error("3行のCSVがそれぞれ別の商品IDになっていない");
 
-    await setGoodsHighPriceCode(page, ids[2], codes[2], "M0301HP-007C");
+    await setGoodsHighPriceCode(page, ids[2], codes[2], rc("M0301HP-007C"));
     for (const warning of await expectSaved(page, "S-M03-01-DEPRECATED-007 の高額商品設定"))
       reportSeedIssue(seed.シードID, warning);
 

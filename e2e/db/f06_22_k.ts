@@ -11,7 +11,7 @@ export function お問い合わせ(メール: string): Row[] {
     `select c.id::text as 番号, c.name01 as 姓, c.name02 as 名, c.phone_number as 電話番号, c.email as メールアドレス,
             s.subject as 件名, c.attached_info as 付帯情報,
             case c.sub_subject_id when 1 then '店舗でのお買い物について' when 2 then 'イベントについて' when 3 then 'イベントのキャンセル申込' else '' end as お問い合わせ詳細,
-            b.id::text as 店舗ID, b.short_name_jp as 店舗, c.customer_id::text as 会員ID, c.body as 内容
+            b.id::text as "店舗ID", b.short_name_jp as 店舗, c.customer_id::text as "会員ID", c.body as 内容
        from dtb_contact c
        left join mtb_contact_subject s on s.id = c.subject_id
        left join dtb_base_info b on b.id = c.base_info_id

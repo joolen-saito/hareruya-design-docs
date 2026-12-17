@@ -42,7 +42,7 @@ import { ensureM05Admin } from "../pages/admin/m05_admin_member";
 import { 出荷指示リストを生成する } from "../pages/admin/m05_20_standby";
 import { OrderEditPage, OrderItemsEdit } from "../pages/admin/m05_11_order_edit";
 import { 範囲で出荷指示リストを生成する } from "../pages/admin/m05_21_picking";
-import { 住所の入力, 住所を入れる, 受注情報編集を開く, 商品名を変える } from "../pages/admin/m05_09_delivery_slips";
+import { 住所の入力, 住所を入れる, 受注情報編集を開く, 商品名を変える, 配送方法を選ぶ } from "../pages/admin/m05_09_delivery_slips";
 import { 会員が商品を注文する } from "../pages/front/m05_front_order";
 import { markedMail, 本会員を作る } from "./f06-member";
 
@@ -208,10 +208,18 @@ async function 作る(browser: Browser, seedId: string, notes: Notes, d: 定め)
   const 注文番号: string[] = [];
   const 受注ID: string[] = [];
   const 持ち主: string[] = [];
-  for (const [i, o] of d.受注.entries()) {
-    const m = メール[o.別の会員 ? 1 : 0];
-    const n = await 会員が商品を注文する(browser, { メール: m, パスワード: PW }, o.明細.map((x) => ({ 商品ID: 商品ID.get(x.コード)!, 数量: x.数量 ?? 1 })), `${seedId}: ${i + 1}件目の受注`);
-    注文番号.push(n); 受注ID.push(受注IDの(n, m)); 持ち主.push(m);
+  // 出荷指示リストを範囲（注文番号の最初〜最後）で作るので、注文番号が連続している必要がある。ほかの流れ（並行して流れる別のシード）の注文が
+  // 間に入ったら、この3.の注文をやり直す（最大4回。間に入ったほかの方の受注は巻き込まない）
+  for (let 回 = 1; 回 <= 4; 回++) {
+    注文番号.length = 0; 受注ID.length = 0; 持ち主.length = 0;
+    for (const [i, o] of d.受注.entries()) {
+      const m = メール[o.別の会員 ? 1 : 0];
+      const n = await 会員が商品を注文する(browser, { メール: m, パスワード: PW }, o.明細.map((x) => ({ 商品ID: 商品ID.get(x.コード)!, 数量: x.数量 ?? 1 })), `${seedId}: ${i + 1}件目の受注`);
+      注文番号.push(n); 受注ID.push(受注IDの(n, m)); 持ち主.push(m);
+    }
+    const 連続 = 注文番号.length <= 1 || Number(注文番号[注文番号.length - 1]) === Number(注文番号[0]) + 注文番号.length - 1;
+    if (連続) break;
+    if (回 < 4) issue(`${回}回目の注文（${注文番号.join("・")}）は、間にほかの方の注文が入って連続しなかったので、注文をやり直した（出荷指示リストを範囲で生成するため）`);
   }
 
   // 4. 受注情報編集（配送方法・シード表の値）
@@ -224,7 +232,7 @@ async function 作る(browser: Browser, seedId: string, notes: Notes, d: 定め)
       if (!変える) continue;
       await 受注情報編集を開く(page, 受注ID[i]);
       if (今の配送.some((x) => x !== 配送)) {
-        await page.locator("#order_Shipping_Delivery").selectOption({ label: 配送 }, { timeout: 20_000 });
+        await 配送方法を選ぶ(page, 配送);
         await page.waitForTimeout(1500);
         issue(`${注文番号[i]}: 注文で選ばれた配送方法（${今の配送.join("・")}）を、受注情報編集で${配送}にした`);
       }
@@ -266,7 +274,7 @@ async function 作る(browser: Browser, seedId: string, notes: Notes, d: 定め)
       page.setDefaultTimeout(60_000);
       for (const { o, i } of 後で変える) {
         await 受注情報編集を開く(page, 受注ID[i]);
-        await page.locator("#order_Shipping_Delivery").selectOption({ label: o.生成のあとの配送方法! }, { timeout: 20_000 });
+        await 配送方法を選ぶ(page, o.生成のあとの配送方法!);
         await page.waitForTimeout(1500);
         const warnings = await new OrderEditPage(page).受注情報を登録する((m) => issue(`${注文番号[i]}: 受注情報の登録の確認「${m}」`));
         for (const w of warnings) issue(`${注文番号[i]}: 受注情報の登録の警告「${w}」`);

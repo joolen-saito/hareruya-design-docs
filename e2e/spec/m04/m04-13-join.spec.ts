@@ -255,8 +255,8 @@ caseTest("IT-M04-13-050", async ({ page, notes, step, expected }) => {
   let rows: Record<string, string>[] = [];
   await step(1, async () => { await edit.open(); await edit.addSource(rc("M0413-JOIN-A-050")); await edit.addSource(rc("M0413-JOIN-B-050")); });
   await step(2, async () => {
-    note(`A の保存の応答: ${JSON.stringify(await edit.setSourceQuantity("M0413-JOIN-A-050", "4"))}`);
-    note(`B の保存の応答: ${JSON.stringify(await edit.setSourceQuantity("M0413-JOIN-B-050", "2"))}`);
+    note(`A の保存の応答: ${JSON.stringify(await edit.setSourceQuantity(rc("M0413-JOIN-A-050"), "4"))}`);
+    note(`B の保存の応答: ${JSON.stringify(await edit.setSourceQuantity(rc("M0413-JOIN-B-050"), "2"))}`);
   });
   await step(3, async () => { details = 明細(id); summary = await edit.summary(); rows = await edit.sources(); note(`画面の合計欄: ${JSON.stringify(summary)}`); });
   await expected(async () => {
@@ -537,7 +537,7 @@ caseTest("IT-M04-13-070", async ({ page, notes, step, expected }) => {
       expect.soft(src.every((r) => "欠品点数" in r && "欠品登録者" in r), `ID ${id} に欠品点数と欠品登録者の欄`).toBe(true);
       expect.soft(toNum(src[0]?.["欠品点数"]), `ID ${id}: 欠品点数が入力された商品（${anyCode("070", `${k}1`)}）が先頭`).toBe(1);
       expect.soft(name(src[0] ?? {}), `ID ${id}: 先頭の結合元`).toContain(anyCode("070", `${k}1`));
-      expect.soft(isDash(src[0]?.["欠品登録者"]), `ID ${id}: 欠品登録者が表示される（「${src[0]?.["欠品登録者"]}」）`).toBe(false);
+      expect.soft(!isDash(src[0]?.["欠品登録者"]), `ID ${id}: 欠品登録者が表示される（「${src[0]?.["欠品登録者"]}」）`).toBe(true);
     }
   });
 });

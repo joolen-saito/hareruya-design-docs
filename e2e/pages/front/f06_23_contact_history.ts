@@ -1,5 +1,5 @@
 /** F06-23 お問い合わせ履歴（フロントのマイページ）の操作。セレクタ・アドレスはここだけに書く。正本: cases/F06-23_test_cases.tsv */
-import { Locator, Page, test } from "@playwright/test";
+import { expect, Locator, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { 押して移るのを待つ } from "./nav_click";
 
@@ -31,6 +31,18 @@ export class ContactHistoryPage {
   async 開く(): Promise<void> {
     await this.page.goto(this.url("/contact/history"), { timeout: 60_000 });
     await this.page.waitForLoadState("load");
+  }
+  /**
+   * ヘッダーの商品詳細検索のパネルが開いていたら閉じる（開いたままだと画面の撮影で履歴の一覧を覆う）。
+   * 開くアニメーションの途中で撮ると半透明のパネルが写るので、少し待ってから見て、閉じたことを確かめる。
+   */
+  async 商品詳細検索のパネルを閉じる(): Promise<void> {
+    await this.page.waitForTimeout(1_500);
+    const パネル = this.page.locator("#product-detailed-search-modal");
+    if ((await パネル.count()) === 0 || !(await パネル.isVisible())) return;
+    await パネル.locator('[data-modal-close="search"]').first().click({ timeout: 10_000 }).catch(async () => { await this.page.keyboard.press("Escape"); });
+    await expect(パネル, "商品詳細検索のパネルが閉じる").toBeHidden({ timeout: 10_000 });
+    await this.page.waitForTimeout(1_000);
   }
   async 履歴画面である(): Promise<boolean> { return (await this.page.locator(".p-hareruya-history-list").count()) > 0 && /contact\/history/.test(this.path); }
   get パンくず(): Locator { return this.page.locator("nav.p-hareruya-breadcrumb"); }

@@ -31,10 +31,11 @@ import path from "node:path";
 import { expect, Page } from "@playwright/test";
 import { SETUP_ADMIN, STATE_DIR } from "../config/env";
 import { 略称タグ更新の同名の取込履歴の件数 } from "../db/m03_37_short_tag_update";
-import { CSV入出力設定 } from "../lib/app_config";
+import { CSV入出力設定, 設定値を読めない環境, 読み替え文 } from "../lib/app_config";
 import { getSeed } from "../lib/catalog";
 import { available as dbAvailable } from "../lib/db";
 import { Notes } from "../lib/notes";
+import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { readGoodsProductId } from "../pages/admin/m03_01_goods_list_seed";
@@ -46,8 +47,13 @@ import { 取込ファイル } from "../pages/admin/m03_37_short_tag_update_csv";
 import { ensureMember } from "../pages/admin/member";
 import { ShortTagInput, ShortTagPage } from "../pages/admin/short_tag";
 
-export const M0337_ADMIN: Account = { loginId: "m0337_admin", password: "Passw0rd!M0337" };
-export const M0337L_ADMIN: Account = { loginId: "m0337l_admin", password: "Passw0rd!M0337L" };
+/**
+ * シード表のログインID・名前は、開発環境にほかの方が手動テストの準備で登録した同じ値のメンバーがあり得る（同名・同じログインIDは登録できず、
+ * ほかの方のメンバーは使えない）。決め打ちの識別の値として実行をまたいで使い回す決まった印（lib/run_marker.ts の rcFixed。依頼者決定 2026-11-11）を
+ * 付けたログインID・名前・メールアドレスで作る。ケースはこれらの値そのものを確かめない。
+ */
+export const M0337_ADMIN: Account = { loginId: rcFixed("m0337_admin").toLowerCase(), password: "Passw0rd!M0337" };
+export const M0337L_ADMIN: Account = { loginId: rcFixed("m0337l_admin").toLowerCase(), password: "Passw0rd!M0337L" };
 
 // ---- 管理者・設定 ----
 
@@ -74,16 +80,17 @@ async function expectCanOpen(page: Page, who: string): Promise<void> {
 }
 
 defineSeed("S-M03-37-ADM", async ({ browser }) => {
-  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, "M03-37試験管理者", M0337_ADMIN, "m0337_admin@example.test"));
-  await withAdminSession(browser, M0337_ADMIN, (page) => expectCanOpen(page, "M03-37試験管理者"));
+  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, rcFixed("M03-37試験管理者"), M0337_ADMIN, `${M0337_ADMIN.loginId}@example.test`));
+  await withAdminSession(browser, M0337_ADMIN, (page) => expectCanOpen(page, rcFixed("M03-37試験管理者")));
 });
 
 defineSeed("S-M03-37-L-ADM", async ({ browser }) => {
-  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, "M03-37連携試験管理者", M0337L_ADMIN, "m0337l_admin@example.test"));
-  await withAdminSession(browser, M0337L_ADMIN, (page) => expectCanOpen(page, "M03-37連携試験管理者"));
+  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, rcFixed("M03-37連携試験管理者"), M0337L_ADMIN, `${M0337L_ADMIN.loginId}@example.test`));
+  await withAdminSession(browser, M0337L_ADMIN, (page) => expectCanOpen(page, rcFixed("M03-37連携試験管理者")));
 });
 
 function expectCsvConfig(seedId: string): void {
+  if (設定値を読めない環境()) { reportSeedIssue(seedId, 読み替え文); return; }
   const c = CSV入出力設定();
   const got = { 取込区切り文字: c.取込区切り文字, 取込囲み文字: c.取込囲み文字, アップロード上限MB: c.アップロード上限MB };
   const want = { 取込区切り文字: ",", 取込囲み文字: '"', アップロード上限MB: 5 };
@@ -150,7 +157,7 @@ function writeFile(seedId: string, name: string, bytes: Buffer): void {
 }
 
 /** 行（見出しを含む）を改行でつなぎ、末尾にも改行を置いた UTF-8 のファイル */
-const utf8 = (lines: string[], eol = "\n") => Buffer.from(lines.map((l) => l + eol).join(""), "utf-8");
+export const utf8 = (lines: string[], eol = "\n") => Buffer.from(lines.map((l) => l + eol).join(""), "utf-8");
 
 /** シード表の文に、正本の語が書かれていること（書き写しの誤りを止める） */
 function expectInSeed(seedId: string, words: string[]): void {
@@ -171,31 +178,35 @@ type 商品 = { label: string; code: string; tag: "POR" | "PRE" | string };
  */
 async function createGoods(page: Page, seedId: string, notes: Notes, items: 商品[], tagIds: Record<string, string>): Promise<void> {
   const warn = (m: string) => reportSeedIssue(seedId, m);
+  // 商品コードは正本の決め打ちの値。前の実行の商品や、ほかの方が登録した同じ商品コードの商品が残り得るので、実行ごとの印を付けた商品コードで作る
+  // （lib/run_marker.ts の rc。ケースは商品コードの値そのものを確かめず、取込ファイルは商品IDで指定する）
   for (const it of items) {
-    const left = await productIdsByCode(page, it.code);
+    const left = await productIdsByCode(page, rc(it.code));
     if (left.length > 0) {
-      throw new Error(`${seedId}: 商品コード ${it.code} の商品が前の実行で残っている（商品ID ${left.join("・")}）。正本に清掃の手順が無いので、同じDBでは流し直さない`);
+      throw new Error(`${seedId}: 商品コード ${rc(it.code)} の商品が前の実行で残っている（商品ID ${left.join("・")}）。正本に清掃の手順が無いので、同じDBでは流し直さない`);
     }
   }
   const categoryId = await goodsCsvCategoryId(page, warn);
+  let noModal = false;
   for (const it of items) {
     const suffix = it.code.replace(/^M0337-/, "");
     const nameJp = `M0337商品-${suffix}`;
     const tagId = tagIds[it.tag];
     if (!tagId) throw new Error(`${seedId}: 略称タグ「${it.tag}」のIDを控えていない`);
-    await registerGoodsCsv(page, {
+    const reg = await registerGoodsCsv(page, {
       what: `${seedId} のグッズ商品CSV登録（${it.code}）`, fileName: `${seedId}-${suffix}.csv`, categoryId,
-      lines: [{ code: it.code, nameJp, nameEn: `M0337-Product-${suffix}` }],
+      lines: [{ code: rc(it.code), nameJp, nameEn: `M0337-Product-${suffix}` }],
       common: {
         "購入グループ名称": "通常商品", "略称タグ(ID)": tagId, "基準価格": "1000", "販売価格": "1000", "買取価格": "1000",
         "原価単価": "10", "地域別販売制限": "0", "スマレジ連携フラグ": "0", "スマレジ商品コード": "", "部門ID": "",
       },
       onWarning: warn,
     });
-    notes.set(it.label, await readGoodsProductId(page, it.code, nameJp));
+    notes.set(it.label, await readGoodsProductId(page, rc(it.code), nameJp));
+    if (!reg.confirmModal) noModal = true;
   }
-  warn(`グッズ商品CSV（${items.map((i) => i.code).join("・")}）: 正本の「確認モーダルでアップロードを確定する」の確認モーダルは出ず、` +
-    "「CSVファイルのアップロード」を押すと取り込まれた。商品公開ステータスは、正本の「2（公開）」でなく、画面のCSV形式の説明で公開を表す値を書いた。" +
+  warn(`グッズ商品CSV（${items.map((i) => i.code).join("・")}）: ` + (noModal ? "正本の「確認モーダルでアップロードを確定する」の確認モーダルは出ず、「CSVファイルのアップロード」を押すと取り込まれた。" : "確認モーダルで「確認」を押して確定した。") +
+    "商品公開ステータスは、正本の「2（公開）」でなく、画面のCSV形式の説明で公開を表す値を書いた。" +
     `商品カテゴリ(ID)はグッズのカテゴリ（番号2）のカテゴリID ${categoryId}`);
 }
 
@@ -203,7 +214,7 @@ async function createGoods(page: Page, seedId: string, notes: Notes, items: 商�
  * 商品を作って取込ファイルを用意するシード。
  * files は控えた番号を受けて [ファイル名, 中身] を返す。words はシード表に書かれているはずの語。
  */
-function defineDataSeed(seedId: string, o: {
+export function defineDataSeed(seedId: string, o: {
   items: 商品[];
   words: string[];
   files: (id: (label: string) => string) => [string, Buffer][];
@@ -225,12 +236,20 @@ const P = (n: string) => `〔商品ID-M0337-${n}〕`;
 const item = (n: string, tag: "POR" | "PRE"): 商品 => ({ label: P(n), code: `M0337-${n}`, tag });
 
 /** 名称 UNKNOWN の略称タグの行が無いことを確かめ、あれば削除ボタンで削除する（004・026 の投入方法） */
-async function removeUnknownTag(page: Page): Promise<void> {
+/**
+ * 026 の未登録の略称タグの名称。正本は「名称UNKNOWNの行があれば削除する」が、共有の開発環境ではほかの方の略称タグかもしれないので消さない
+ * （依頼者方針 2026-11-30）。UNKNOWN の行があれば、実行の印を付けた名称（未登録）を CSV に書く（読み替え）。
+ */
+let 未登録の略称タグ名 = "UNKNOWN";
+async function chooseUnknownTag(page: Page, seedId: string): Promise<void> {
   const tag = new ShortTagPage(page);
   await tag.showFirstPageWith("12000");
-  await tag.deleteAllNamed("UNKNOWN");
-  await tag.showFirstPageWith("12000");
-  await expect(tag.rowsByName("UNKNOWN"), "略称タグ一覧に名称UNKNOWNの行が無い").toHaveCount(0);
+  未登録の略称タグ名 = "UNKNOWN";
+  if ((await tag.rowsByName("UNKNOWN").count()) > 0) {
+    未登録の略称タグ名 = rc("UNKNOWN");
+    reportSeedIssue(seedId, `シード作成時の問題（読み替え）: 略称タグ一覧に名称UNKNOWNの行がある（共有の開発環境では消さない）。m0337_unknown_tag-026.csv には未登録の名称として、実行の印を付けた「${未登録の略称タグ名}」を書いた`);
+  }
+  await expect(tag.rowsByName(未登録の略称タグ名), `略称タグ一覧に名称「${未登録の略称タグ名}」の行が無い`).toHaveCount(0);
 }
 
 /**
@@ -283,8 +302,8 @@ defineDataSeed("S-M03-37-DATA-020", {
 });
 defineDataSeed("S-M03-37-DATA-026", {
   items: [item("026", "POR")], words: ["m0337_unknown_tag-026.csvのデータ", "名称UNKNOWNの行が無いことを確かめ"],
-  before: async (page) => { await removeUnknownTag(page); },
-  files: (id) => [["m0337_unknown_tag-026.csv", utf8([見出し, `${id(P("026"))},UNKNOWN`])]],
+  before: async (page, seedId) => { await chooseUnknownTag(page, seedId); },
+  files: (id) => [["m0337_unknown_tag-026.csv", utf8([見出し, `${id(P("026"))},${未登録の略称タグ名}`])]],
 });
 const errorOnThird = (n: string) => (id: (l: string) => string): [string, Buffer][] =>
   [[`m0337_error_on_third_line-${n}.csv`, utf8([見出し, `${id(P(`${n}A`))},PRE`, `${id(P(`${n}B`))},`])]];

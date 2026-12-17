@@ -15,6 +15,7 @@ import {
   ゲスト購入にする, ポイント付帯情報を空にする, 会員の累計注文金額を設定, 受注の会員ID, 在庫値を未設定にする, 在庫無制限にする, 注文確定日を設定, 最初の手動変更履歴を消す, 購入時の在庫変動履歴を消す, 週間販売数を設定,
 } from "../db/m05_11_write";
 import { 付与ポイントを設定 } from "../db/m05_26";
+import { 二件目の配送先へ分ける } from "../db/m05_11_ship";
 import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
@@ -23,6 +24,9 @@ import { OrderEditPage, OrderItemsEdit, ポイントを付与する, 会員IDを
 import { M0511_ADMIN_A, 店舗Aの店名 } from "./m05-11";
 import { 商品, 商品を用意する, 商品注文のシード as 商品注文のシード本体, 入庫する } from "./m05-11-f";
 import { MAIN_DEFINED } from "./main_defined";
+import { SETUP_ADMIN } from "../config/env";
+import { createByCsv } from "../pages/admin/category";
+import { readExistingGoodsChildCategoryId } from "../pages/admin/m03_01_goods_csv";
 
 const 単品 = (code: string, name: string, 入庫: { 数量: number; 仕入単価: string }[] = [{ 数量: 10, 仕入単価: "500" }]): 商品 => ({ code, name, 入庫 });
 const 注文 = (...l: [string, number][]) => l.map(([code, 数量]) => ({ code, 数量 }));
@@ -104,8 +108,13 @@ for (const [n, id] of [["100", "COSTH-100"], ["101", "COSTH-101"], ["102", "COST
   最後に: async (_b, _s, { notes }) => { notes.set("〔履歴件数-M0511-217〕", String(在庫変動履歴(rc("DPM0511-217-A")).length)); },
 });
 
-// ---- 明細の変更と在庫・原価・累計注文金額（CB系。単一の配送先のもの） ----
-type CB = { 番号: string; id: string; ゲスト?: boolean; 管理しない?: boolean; 原価変動?: boolean; 商品: string[]; 数量: Record<string, number>; 追加用?: string; 追加入庫?: { 数量: number; 仕入単価: string }[] };
+// ---- 明細の変更と在庫・原価・累計注文金額（CB系。単一の配送先のものと、配送先2件のもの） ----
+// 配送先2件のもの（228・232・234・237。2026-11-30）: フロントの「お届け先の複数指定」の導線が無いので、画面で作った受注の配送先を写して2件目を足し、
+// 二件目 に書いた数量を2件目の配送先へ分ける（db/m05_11_ship.ts）。管理しない に商品の字を書いたものは、その商品だけ在庫管理なし（234 の X）。
+type CB = {
+  番号: string; id: string; ゲスト?: boolean; 管理しない?: boolean | string[]; 原価変動?: boolean; 商品: string[]; 数量: Record<string, number>; 追加用?: string; 追加入庫?: { 数量: number; 仕入単価: string }[];
+  二件目?: Record<string, number>; 二件目の姓?: string;
+};
 const CB: CB[] = [
   { 番号: "225", id: "CBP1DEC-225", 商品: ["X"], 数量: { X: 3 } },
   { 番号: "227", id: "CBP1INC-227", ゲスト: true, 商品: ["X"], 数量: { X: 3 } },
@@ -116,28 +125,54 @@ const CB: CB[] = [
   { 番号: "235", id: "CBP1ADD-235", 原価変動: true, 商品: ["X", "Y"], 数量: { Y: 2 }, 追加用: "X" },
   { 番号: "236", id: "CBP1SHT-236", 商品: ["X"], 数量: { X: 3 } },
   { 番号: "238", id: "CBP1SHT-238", 原価変動: true, 商品: ["X"], 数量: { X: 3 } },
+  { 番号: "228", id: "CBP1INC-228", 管理しない: true, 商品: ["X"], 数量: { X: 3 }, 二件目: { X: 1 } },
+  { 番号: "232", id: "CBP1DEL-232", 原価変動: true, 商品: ["X", "Y"], 数量: { X: 3, Y: 2 }, 二件目: { X: 1, Y: 1 } },
+  { 番号: "234", id: "CBP1ADD-234", 管理しない: ["X"], 商品: ["X", "Y"], 数量: { Y: 2 }, 追加用: "X", 二件目: { Y: 1 } },
+  { 番号: "237", id: "CBP1SHT-237", ゲスト: true, 管理しない: true, 商品: ["X"], 数量: { X: 3 }, 二件目: { X: 1 }, 二件目の姓: "ゲスト配送姓" },
+  { 番号: "226", id: "CBP1DEC-226", ゲスト: true, 原価変動: true, 商品: ["X"], 数量: { X: 3 }, 二件目: { X: 1 }, 二件目の姓: "ゲスト配送姓" },
 ];
+/** 在庫管理しない商品の字 */
+const 管理しない字 = (c: CB): string[] => (c.管理しない === true ? c.商品 : c.管理しない || []);
 for (const c of CB) {
   const code = (k: string) => `CBM0511-${c.番号}-${k}`;
+  const 管理しない = 管理しない字(c);
   const defs: 商品[] = c.商品.map((k) => {
-    if (c.管理しない) return 単品(code(k), `組合せ商品M0511-${c.番号}-${k}`, []);
+    if (管理しない.includes(k)) return 単品(code(k), `組合せ商品M0511-${c.番号}-${k}`, []);
     // 追加用の商品は、追加後の在庫を10（原価変動ありは12）にする。原価変動ありの注文済み商品は、注文後に入庫2（仕入50）を足す
     const 入庫 = k === c.追加用 && c.原価変動 ? [{ 数量: 10, 仕入単価: "500" }, { 数量: 2, 仕入単価: "50" }] : [{ 数量: 10, 仕入単価: "500" }];
     return 単品(code(k), `組合せ商品M0511-${c.番号}-${k}`, 入庫);
   });
   商品注文のシード(`S-M05-11-${c.id}`, {
     番号: c.番号, メール前半: `cbm0511-${c.番号}`, 商品: defs, 注文: Object.entries(c.数量).map(([k, 数量]) => ({ code: code(k), 数量 })),
-    注文前: c.管理しない ? async (_b, seedId) => { for (const k of c.商品) 在庫無制限にする(rc(code(k))); 記録(seedId, "DBで商品の規格の在庫無制限を有効にした（在庫管理なし）"); } : undefined,
+    注文前: 管理しない.length ? async (_b, seedId) => { for (const k of 管理しない) 在庫無制限にする(rc(code(k))); 記録(seedId, `DBで商品${管理しない.join("・")}の規格の在庫無制限を有効にした（在庫管理なし）`); } : undefined,
     注文後: c.原価変動 && !c.追加用 ? async (browser, seedId) => { await 入庫する(browser, seedId, [{ code: rc(code("X")), 数量: 2, 仕入単価: "50" }]); } : undefined,
     整える: 整え1000(...Object.keys(c.数量).map(code)),
     最後に: async (_b, seedId, { 注文番号 }) => {
       const id = 受注ID(注文番号);
+      if (c.二件目) {
+        const 姓 = c.二件目の姓 ?? "試験姓";
+        let 二件目ID: string | undefined;
+        for (const [k, q] of Object.entries(c.二件目)) 二件目ID = 二件目の配送先へ分ける(`${seedId}: 配送先2件`, id, rc(code(k)), q, 姓, 二件目ID);
+        記録(seedId, `フロントのご注文手続きに「お届け先の複数指定」の導線が無いので、画面で作った受注（配送先1件）の配送先を DB で写して2件目の配送先（お名前（姓）「${姓}」）を足し、` +
+          `${Object.entries(c.二件目).map(([k, q]) => `商品${k}の${q}個`).join("・")}を2件目の配送先へ分けた（1件目は${Object.entries(c.二件目).map(([k, q]) => `商品${k}が${c.数量[k] - q}個`).join("・")}）。マイページのお届け先の追加は行っていない`);
+      }
       if (c.ゲスト) { ゲスト購入にする(id); 記録(seedId, "ゲスト購入は、会員の注文を画面で作ったあと、DBで受注の会員を外して作った"); }
       else { 会員の累計注文金額を設定(会員ID(注文番号), 10000); 記録(seedId, "DBで会員の累計注文金額10000を設定した"); }
-      if (c.管理しない) { for (const k of c.商品) 在庫値を未設定にする(rc(code(k))); 記録(seedId, "DBで在庫値を未設定にした"); }
+      if (管理しない.length) { for (const k of 管理しない) 在庫値を未設定にする(rc(code(k))); 記録(seedId, `DBで商品${管理しない.join("・")}の在庫値を未設定にした`); }
     },
   });
 }
+// 配送先2件の受注（050。2026-12-01）: 商品SHIP-001-050を数量2で注文し、2件目の配送先へ1個を分ける（1件目・2件目とも1個）
+商品注文のシード("S-M05-11-SHIPPING2-050", {
+  番号: "050", メール前半: "m0511-050", 商品: [単品("SHIP-001-050", "複数配送先確認商品")], 注文: 注文(["SHIP-001-050", 2]),
+  整える: async (_p, items) => { await items.明細に入れる(rc("SHIP-001-050"), { 価格: "1000" }); },
+  最後に: async (_b, seedId, { 注文番号 }) => {
+    二件目の配送先へ分ける(`${seedId}: 配送先2件`, 受注ID(注文番号), rc("SHIP-001-050"), 1, "試験姓");
+    記録(seedId, "フロントのご注文手続きに「お届け先の複数指定」の導線が無いので、画面で作った受注（配送先1件）の配送先を DB で写して2件目の配送先（お名前（姓）「試験姓」）を足し、" +
+      "商品SHIP-001-050の1個を2件目の配送先へ分けた（1件目も1個）。マイページのお届け先の追加は行っていない。明細の価格は受注情報編集で1000を入れ直した（販売価格1000のまま）");
+  },
+});
+
 // ゲスト購入の会員を外す前に会員IDを読む必要があるため、ゲストのシードは累計の設定をしない（上の分岐）
 
 // 合計金額の上限（配送商品IDを控える）
@@ -219,12 +254,27 @@ for (let n = 255; n <= 272; n++) {
     記録(seedId, "DBでキャンセル日2026-08-01・週間販売数の各比較欄2を設定した。キャンセルの処理のあとにポイント履歴（+1000）を画面で足して、会員ポイント1000・履歴1件にした。在庫はキャンセルで戻った値（10）のまま（シード表は8）");
   },
 });
+/** 087〜089 が選ぶカテゴリの名前（実行の印つき） */
+export const テストカテゴリA名 = (): string => rc("テストカテゴリA");
+export const ページングカテゴリ名 = (): string => rc("ページングカテゴリ");
+/** 受注情報編集画面の商品検索ダイアログの1ページの表示件数（既定表示件数）。ページングカテゴリにはこれより1件多い商品を入れる */
+export const 商品検索ダイアログの既定表示件数 = 10;
+export const ページング商品コード = (): string[] => Array.from({ length: 商品検索ダイアログの既定表示件数 + 1 }, (_, i) => `SRCH-PG-${String(i + 1).padStart(3, "0")}`);
 defineSeed("S-M05-11-SEARCH-READ", { needs: ["S-M05-11-ADM-A"] }, async ({ browser, seed }) => {
   const 入庫 = [{ 数量: 10, 仕入単価: "100" }];
   await 商品を用意する(browser, seed.シードID, [
     { code: "SRCH-J-A", name: "日本語検索商品A", 入庫 }, { code: "SRCH-J-B", name: "日本語検索商品B", 入庫 },
-    { code: "SRCH-A-001", name: "コード確認商品1", 入庫 }, { code: "SRCH-A-002", name: "コード確認商品2", 入庫 },
     { code: "ZERO-001", name: "在庫なし商品", 入庫: [] },
   ]);
-  記録(seed.シードID, "商品はグッズ商品CSVで作った。在庫なし商品（ZERO-001）は在庫編集をせず在庫0のまま。カテゴリ「テストカテゴリA」の商品登録・ページング用のカテゴリは作っていない（087〜089は実装しない）");
+  // カテゴリ「テストカテゴリA」「ページングカテゴリ」（実行の印つき）を、グッズの下の既存のカテゴリの下に作る（最上位には作らない。共有のカテゴリの並びを変えないため）
+  const cat = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const parentId = await readExistingGoodsChildCategoryId(page);
+    const mk = (nameJp: string, nameEn: string) => createByCsv(page, { nameJp, nameEn, parentId }, `${seed.シードID.toLowerCase()}-cat-${Date.now()}.csv`, (w) => 記録(seed.シードID, w));
+    return { parentId, A: await mk(テストカテゴリA名(), rc("TestCategoryA")), PG: await mk(ページングカテゴリ名(), rc("PagingCategory")) };
+  });
+  await 商品を用意する(browser, seed.シードID, [{ code: "SRCH-A-001", name: "コード確認商品1", 入庫 }, { code: "SRCH-A-002", name: "コード確認商品2", 入庫 }], { カテゴリID: cat.A });
+  await 商品を用意する(browser, seed.シードID, ページング商品コード().map((code, i) => ({ code, name: `ページング確認商品${String(i + 1).padStart(3, "0")}`, 入庫: [] })), { カテゴリID: cat.PG });
+  記録(seed.シードID, "商品はグッズ商品CSVで作った。在庫なし商品（ZERO-001）は在庫編集をせず在庫0のまま");
+  記録(seed.シードID, `カテゴリ「テストカテゴリA」（ID ${cat.A}）・「ページングカテゴリ」（ID ${cat.PG}）は、カテゴリ登録CSVで、グッズの下の既存のカテゴリ（ID ${cat.parentId}）の下に作った（実行の印つきの名前。共有の最上位の並びを変えないため最上位にはしない）`);
+  記録(seed.シードID, `SRCH-A-001・SRCH-A-002 と、ページング確認商品（SRCH-PG-001〜${String(ページング商品コード().length).padStart(3, "0")}。商品検索ダイアログの既定表示件数${商品検索ダイアログの既定表示件数}件より1件多い）は、グッズ商品CSVの「商品カテゴリ(ID)」にそのカテゴリを入れて取り込んだ（シード表の「サプライ・グッズで取り込んでから商品登録編集でカテゴリを付け替える」の代わり。所属するカテゴリは同じ）。ページング確認商品は入庫しない（シード表に在庫の定めが無い）`);
 });

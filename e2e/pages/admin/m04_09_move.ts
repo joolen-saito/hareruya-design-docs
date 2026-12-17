@@ -11,14 +11,26 @@
  * 画面のスクリプトの読み込み（load）を待ってから押す（確認モーダル・入力チェックはスクリプトで動く）。
  */
 import { Dialog, expect, Locator, Page } from "@playwright/test";
+import { selectAllStoresIfEmpty } from "../../lib/required_stores";
 import { rc } from "../../lib/run_marker";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { searchStockList, stockRow, stockRowValues } from "./m04_13_setup";
 import { StockApprovalListPage, StockEditInput, StockListPage } from "./stock_edit";
+import { 試験支店, 本店の店名DB } from "./reuse_store";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
-export const 店A = "試験店舗A";
-export const 店B = "試験店舗B";
+/**
+ * 正本（M04-08・M04-09）の店舗「試験店舗A」「試験店舗B」。2026-11-13 試験店舗の使い回し（依頼者決定。pages/admin/reuse_store.ts）で
+ * 店舗は作らず、試験店舗A は「試験支店」、試験店舗B は本店（店舗ID 1）で読み替える。画面の選択肢・一覧に出る店名は 店A・店B。
+ */
+export const 正本の店A = "試験店舗A";
+export const 正本の店B = "試験店舗B";
+export const 店A: string = 試験支店.店名;
+/** 本店の店名（開発環境の店舗表から読む。読めないときは、画面で見つからずに止まる値） */
+export const 店B: string = (() => { try { return 本店の店名DB(); } catch (e) { return `（本店の店名を読めない: ${(e as Error).message}）`; } })();
+/** 正本の文（シード表）と照らすときに、読み替えた店名を正本の店名へ戻す */
+export const 正本の店名へ = (text: string): string => text.split(店A).join(正本の店A).split(店B).join(正本の店B);
 export const 所属A = "試験所属A";
 export const 所属B = "試験所属B";
 // 開発環境には手動テスト用に同じ名前のメンバーがいるので、名前に実行の印を付けて作る（ログインIDも。seeds/m04-09.ts）
@@ -27,7 +39,7 @@ export const 承認者名 = rc("M04-09承認者");
 export const 入庫担当者名 = rc("M04-09入庫担当者");
 export const 権限なし名 = rc("M04-09権限なしユーザー");
 
-export type 店 = typeof 店A | typeof 店B;
+export type 店 = string;
 export type 在庫区分 = "EC-CUBE" | "スマレジ";
 
 const clean = (s: string | null | undefined) => (s ?? "").replace(/\s+/g, " ").trim();
@@ -170,6 +182,8 @@ async function fillStockInWithoutDepartment(page: Page, v: StockEditInput): Prom
 export async function approveStockIns(page: Page, store: 店, ins: 入庫[], registrantName: string, onIssue: (m: string) => void): Promise<void> {
   const list = new StockApprovalListPage(page);
   await list.open(store);
+  // 表示件数のページで検索欄の店舗が空なら、店舗だけを選んでおく（2026-11-18 ECCUBE_HARERUYA-4094 で一覧の検索欄の店舗が必須になった。空のままだと「一括承認」で入力チェックが掛かり確認のモーダルが開かない）
+  if (await list.ensureShopChosen(store)) onIssue(`在庫編集承認一覧の検索欄の店舗が空だったので「${store}」を選んでから承認した`);
   const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrantName
     && r.shop.startsWith(store) && r.changeType.endsWith("入庫/その他"));
   const ids: string[] = [];
@@ -182,6 +196,8 @@ export async function approveStockIns(page: Page, store: 店, ins: 入庫[], reg
   for (const id of ids) await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  const 直した = await ensureApprovalSearchFormValid(page);
+  if (直した) onIssue(`在庫編集の承認: ${直した}`);
   // 確認のモーダルの明細の読み込みが終わってから押す（M04-13 の局所の部品と同じ理由。読み込みが後に終わると成功メッセージが消える）
   const lineItems = page.waitForResponse((r) => r.request().method() === "POST" && /\/approval_list\/line_items$/.test(new URL(r.url()).pathname), { timeout: 180_000 });
   await bulk.click();
@@ -452,6 +468,8 @@ export class MoveTransferList {
   }
   field(name: string): Locator { return this.form.locator(`[name="admin_search_stock_move_transfer[${name}]"]`); }
   async pressSearch(): Promise<void> {
+    // 出庫元店舗・入庫先店舗が必須（ECCUBE_HARERUYA-4094）。空なら全店舗を選ぶ（lib/required_stores.ts）
+    await selectAllStoresIfEmpty(this.form, ["admin_search_stock_move_transfer_move_from_base_info", "admin_search_stock_move_transfer_move_to_base_info"], "在庫移動・振替検索一覧");
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 180_000 }),
       this.form.locator('button[type="submit"]').first().click({ noWaitAfter: true }),

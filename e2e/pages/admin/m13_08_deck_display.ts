@@ -7,6 +7,8 @@ import { BrowserContext, expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { CardSearchPage, カードを登録する } from "./m14_card";
+import { available as dbAvailable } from "../../lib/db";
+import { カードのカードタイプ } from "../../db/m13_08_write";
 
 type Issue = (m: string) => void;
 
@@ -157,15 +159,27 @@ export async function カードを用意する(page: Page, v: カードの定め
     return id;
   }
   for (const id of ids) {
-    await page.goto(adminUrl(`/card/${id}/edit`));
-    await page.waitForLoadState("load");
-    const types = (await page.locator('select[name="admin_card[cardtypes][]"] option:checked').allInnerTexts()).map((s) => s.trim());
-    if (!タイプが合う(types, v.カードタイプ)) {
+    // カード編集画面は画像などが多く、load の完了が120秒を超えることがある。読む欄（カードタイプ）が出れば足りるので、DOM の構築までで進める。
+    // 「島」のようにカード詳細が千件を超えるカードは、DOM の構築も120秒で終わらない（2026-11-28 開発環境のカードID 445）。DB を参照できるときは DB で読む
+    let types: string[];
+    if (dbAvailable) {
+      types = カードのカードタイプ(id);
+    } else {
+      await page.goto(adminUrl(`/card/${id}/edit`), { waitUntil: "domcontentloaded", timeout: 120_000 });
+      await page.locator('select[name="admin_card[cardtypes][]"]').waitFor({ state: "attached", timeout: 120_000 });
+      types = (await page.locator('select[name="admin_card[cardtypes][]"] option:checked').allInnerTexts()).map((s) => s.trim());
+    }
+    // シード表がインスタントとするのは「土地・クリーチャー以外（デッキ表示で呪文に分類される）」の意味。共有のカードのタイプが未設定（なし）でも、土地・クリーチャーでなければ
+    // デッキ表示は呪文に分ける（アプリの振り分けが土地→クリーチャー→それ以外の順）ので、共有のマスタは直さずに使い、読み替えを残す
+    const 呪文扱い = v.カードタイプ !== "土地" && v.カードタイプ !== "クリーチャー" && !types.some((l) => l.includes("土地") || l.includes("クリーチャー"));
+    if (!タイプが合う(types, v.カードタイプ) && 呪文扱い) {
+      issue(`カード「${名}」（カードID ${id}）のカードタイプは「${types.join("・") || "なし"}」で、シード表の「${v.カードタイプ}」と違うが、土地・クリーチャーではなくデッキ表示では呪文に分類されるので、共有のマスタは直さずに使った`);
+    } else if (!タイプが合う(types, v.カードタイプ)) {
       throw new Error(`カード一覧にあるカード「${名}」（カードID ${id}）のカードタイプが「${types.join("・") || "なし"}」で、シード表の「${v.カードタイプ}」と違う（共有のマスタなので直さない）`);
     }
   }
   if (ids.length > 1) issue(`カード「${名}」がカード一覧に ${ids.length} 件ある（${ids.join("、")}。カードタイプはどれも「${v.カードタイプ}」）。いちばん小さいカードIDを控えた`);
-  else issue(`カード「${名}」はカード一覧にあった（カードID ${ids[0]}）ので、それを使った（カードタイプ「${v.カードタイプ}」を編集画面で確かめた）`);
+  else issue(`カード「${名}」はカード一覧にあった（カードID ${ids[0]}）ので、それを使った（カードタイプ「${v.カードタイプ}」を${dbAvailable ? "DB の参照" : "編集画面"}で確かめた）`);
   return ids[0];
 }
 

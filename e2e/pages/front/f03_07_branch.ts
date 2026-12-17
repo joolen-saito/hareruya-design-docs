@@ -4,6 +4,7 @@
  */
 import { Locator, Page, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { 一覧の描画を待つ } from "./f03_07_restock_notify";
 
 export type 一覧の表示 = { 商品カード: number; 通知ボタン: number };
 export type 詳細の表示 = { 応答: number; 商品名の表示: number; 通知ボタン: number };
@@ -44,7 +45,8 @@ export class ShopRestockScreens {
   async 一覧を開く(商品名: string): Promise<void> {
     const res = await this.page.goto(`${this.base}/products/search?product=${encodeURIComponent(商品名)}`);
     expect(res?.status() ?? 0, `商品一覧画面の応答（商品名「${商品名}」で絞り込み）`).toBeLessThan(400);
-    await this.page.waitForLoadState("load");
+    // 商品カードは開いたあとに検索サービスから描くので、描き終わるまで待ってから数える
+    await 一覧の描画を待つ(this.page);
   }
   一覧のカード(商品名: string): Locator { return this.page.locator(".p-hareruya-product-card").filter({ hasText: 商品名 }); }
   async 一覧を読む(商品名: string): Promise<一覧の表示> {

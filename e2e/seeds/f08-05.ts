@@ -45,16 +45,16 @@ import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { blacklistRows, ensureBlacklist, readTempMember, setTempMember } from "../pages/admin/f06_masters";
 import { 自動送信メールのテンプレート名 } from "../pages/admin/f08_05_member";
 import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
-import { ensureStore } from "../pages/admin/m04_24_store";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { customerIdByEmail } from "../pages/admin/m06_04_member";
 import { 管理画面で本会員にする } from "../pages/admin/member_activate";
 import { EntryPage } from "../pages/front/f06_01_entry";
 import { 申込入力, 申込者 } from "../pages/front/f08_05_confirm";
 import { registerFrontMember } from "../pages/front/member_entry";
-import { storeInput } from "./m06-common";
 
 export const F0805_ADMIN: Account = { loginId: "f0805pdadmin", password: "Passw0rd-PD0805" };
-export const PD_STORE = storeInput("店頭買取PD0805-003", "テントウカイトリピーディー", "Otc Buy PD Store", "itf0805pd003", "F5P");
+/** 店舗は作らない（依頼者 2026-11-15）。F08-01〜05 共通の店頭買取の店舗は、使い回す E2E の店舗 221（公開・開店の支店）で表す。店名・支店URLは店舗のいまの値 */
+export const PD_STORE = 使い回す店舗の入力("221", "店頭買取PD0805-003");
 export const PD_MEMBER_PASSWORD = "Pw-F0805-PD-003";
 /** 会員のメールアドレス（正本の pd0805-003@example.test の前半に実行の印を付けた値） */
 export const pdMemberEmail = () => `${rc("pd0805-003")}@example.test`;
@@ -119,7 +119,7 @@ for (const n of 申込者の番号) {
 // ---- 店舗 ----
 
 const 店舗の注記 = (店舗: string) =>
-  `店舗「${店舗}」を新しく作らず、F08-05 で共通の試験店舗「${PD_STORE.店名}」（支店URL ${PD_STORE.支店URL}。無ければ登録）に読み替えた。` +
+  `店舗「${店舗}」を新しく作らず、F08-05 で共通の試験店舗「${PD_STORE.店名}」（店舗ID ${PD_STORE.店舗ID}・支店URL ${PD_STORE.支店URL}。店舗は作らない決まり。依頼者 2026-11-15）に読み替えた。` +
   "手順の店舗識別名もこの店舗の支店URLとして読む。査定申込み0件の前提（再実行時はDBで削除）は、申込者の姓に実行の印を付けてこの実行の申込みだけを数えることで代えた";
 
 async function 共通の店舗(browser: Browser, seedId: string): Promise<string> {
@@ -168,6 +168,8 @@ defineSeed("S-F08-05-PD-MEMBER-074", async ({ browser, notes }) => {
     page.setDefaultTimeout(60_000);
     await registerFrontMember(page, {
       姓: "履歴丙", 名: "三郎", セイ: "レキシヘイ", メイ: "サブロウ", メール: email, パスワード: PD_MEMBER_PASSWORD,
+      // 店頭買取査定申込の入力画面は職業が必須で、会員の職業が空だと「会員情報が反映された状態」のまま「次のページへ進む」を押しても進めない（11/16 IT-F08-05-074）。シード表は職業を定めないので会社員にした
+      職業: "会社員",
       詳細: { 郵便番号1: "160", 郵便番号2: "0023", 都道府県: "東京都", 住所1: "新宿区西新宿1-1-1", 住所2: "履歴ビル003", 電話: ["03", "1234", "5678"] },
     });
   } finally {
@@ -179,6 +181,7 @@ defineSeed("S-F08-05-PD-MEMBER-074", async ({ browser, notes }) => {
     if (!id) throw new Error(`会員 ${email} が会員一覧に出ない`);
     notes.set("〔会員ID-F0805-003〕", id);
   });
+  reportSeedIssue("S-F08-05-PD-MEMBER-074", "会員情報登録で職業を「会社員」にした（シード表は職業を定めない。店頭買取査定申込の入力画面は職業が必須で、空のままだと会員情報が反映された状態で「次のページへ進む」を押しても進めない）");
 });
 
 /**
@@ -198,7 +201,10 @@ async function 会員を用意する(browser: Browser, n: string, issue: (m: str
     await e.fill({
       姓: `会員F0805-${n}`, 名: "太郎", セイ: "カイイン", メイ: "タロウ", 生年月日: [年, "1", "1"], メール, パスワード: F0805_PASSWORD,
       国: "Japan", 郵便番号: `100-8${n}`, 都道府県: "東京都", 住所1: "千代田区", 住所2: "千代田1-1", 電話番号: `0358050${n}`,
+      // 店頭買取査定申込の入力画面は職業が必須で、会員の職業が空だと「会員情報が反映された状態」のまま「次のページへ進む」を押しても進めない。シード表は職業を定めないので会社員にした
+      職業: "会社員",
     });
+    issue(`会員情報登録で職業を「会社員」にした（シード表は職業を定めない。店頭買取査定申込の入力画面は職業が必須で、空のままだと会員情報が反映された状態で「次のページへ進む」を押しても進めない）`);
     if (await e.f("address][addr03").isVisible()) await e.f("address][addr03").fill(`F0805-${n}ビル`);
     else issue(`会員情報登録画面に住所3の欄が無いので、住所3「F0805-${n}ビル」は入れていない`);
     if (!(await e.同意する()).sent) throw new Error(`会員 ${メール} の登録: 「同意して確認画面へ」を押しても確認画面へ進めない`);
@@ -367,11 +373,9 @@ defineSeed("S-F08-05-BASIC", async ({ browser, seed }) => {
       await p.入れる("返信先メールアドレス", 基本情報の値.返信先);
       await p.入れる("送信エラー通知メールアドレス", 基本情報の値.送信エラー受付);
     });
-    await p.open();
-    const 今 = [await p.値("送信元メールアドレス"), await p.値("店名"), await p.値("返信先メールアドレス"), await p.値("送信エラー通知メールアドレス")];
-    if (今.join("|") !== [基本情報の値.送信元, 基本情報の値.店名, 基本情報の値.返信先, 基本情報の値.送信エラー受付].join("|")) {
-      throw new Error(`基本情報を書き換えたが、開き直した画面の値が違う（${今.join(" / ")}）`);
-    }
+    const 違い = await p.開き直して値を待つ([["送信元メールアドレス", 基本情報の値.送信元], ["店名", 基本情報の値.店名],
+      ["返信先メールアドレス", 基本情報の値.返信先], ["送信エラー通知メールアドレス", 基本情報の値.送信エラー受付]]);
+    if (違い) throw new Error(`基本情報を書き換えたが、開き直した画面の値が違う（${違い}）`);
   });
   reportSeedIssue(seed.シードID, "基本情報のメールアドレスは店舗基本設定の「送信元メールアドレス」、店舗名は「店名」として書き換えた（共有の設定。全項目を控え、ケースの終わりに画面で全項目を戻して確かめる）");
 });
@@ -440,6 +444,6 @@ defineSeed("S-F08-05-PD-ADM", { needs: ["S-F08-05-PD-STORE-074"] }, async ({ bro
   const id = notes.get("〔店舗ID-F0805-003〕");
   await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberByStoreIds(page, {
     名前: "F0805 PD確認用管理者", ログインID: F0805_ADMIN.loginId, メールアドレス: "f0805pdadmin@example.test", パスワード: F0805_ADMIN.password,
-    権限: "システム管理者", 所属店舗ID: id, デフォルト検索表示店舗ID: "", 編集可能店舗ID: [id],
+    権限: "システム管理者", 所属店舗ID: id, デフォルト検索表示店舗ID: "", 編集可能店舗ID: [id], 店舗は付け替える: true,
   }));
 });

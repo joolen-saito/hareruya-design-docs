@@ -40,38 +40,52 @@ async function 全ステータスを選ぶ(page: Page): Promise<void> {
 }
 
 /** 受注一覧をメールアドレスで検索し、その受注の受注情報編集画面を開く。受注IDと注文番号を返す（1件のはず） */
-export async function メールで受注を開く(page: Page, メール: string, 本店: string, what: string): Promise<{ 受注ID: string; 注文番号: string }> {
-  await page.goto(adminUrl("/order"));
-  await page.waitForLoadState("load");
-  const form = page.locator("form#search_form");
-  await expect(form, "受注情報検索の検索欄").toBeVisible();
-  const tenants = form.locator("#admin_search_order_tenants");
-  if ((await tenants.count()) > 0) {
-    const selected = await tenants.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.value));
-    if (selected.length === 0) {
-      await tenants.evaluate((node, shop) => {
-        const s = node as HTMLSelectElement;
-        const hit = Array.from(s.options).find((o) => (o.textContent ?? "").trim() === shop) ?? s.options[0];
-        hit.selected = true;
-        const w = window as unknown as { jQuery?: (e: Element) => { trigger: (ev: string) => void } };
-        if (w.jQuery) w.jQuery(s).trigger("change");
-        else s.dispatchEvent(new Event("change", { bubbles: true }));
-      }, 本店);
+/**
+ * 固定のメールアドレスの会員が、実行のたびに注文を重ねる（受注は消せない）ときは、最新の1件（受注IDが最大）を開く（最新の1件 = true）。
+ * 開いたあと、注文番号を渡されていれば、画面の注文番号と同じことを確かめる。
+ */
+export async function メールで受注を開く(page: Page, メール: string, 本店: string, what: string, opts: { 最新の1件?: boolean; 注文番号?: string } = {}): Promise<{ 受注ID: string; 注文番号: string }> {
+  // 注文した直後は、混んでいる時間帯に受注一覧へ出るのが遅れて 0 件になることがある（2026-11-15 の開発環境で M05-11 の 105・122・129 が0件で止まった。
+  // 注文完了の画面には注文番号が出ていた）。出るまで、間をあけて検索し直す（最大4回。1件に決まらなければ従来どおり止める）
+  let ids: string[] = [];
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await page.waitForTimeout(15_000);
+    await page.goto(adminUrl("/order"));
+    await page.waitForLoadState("load");
+    const form = page.locator("form#search_form");
+    await expect(form, "受注情報検索の検索欄").toBeVisible();
+    const tenants = form.locator("#admin_search_order_tenants");
+    if ((await tenants.count()) > 0) {
+      const selected = await tenants.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.value));
+      if (selected.length === 0) {
+        await tenants.evaluate((node, shop) => {
+          const s = node as HTMLSelectElement;
+          const hit = Array.from(s.options).find((o) => (o.textContent ?? "").trim() === shop) ?? s.options[0];
+          hit.selected = true;
+          const w = window as unknown as { jQuery?: (e: Element) => { trigger: (ev: string) => void } };
+          if (w.jQuery) w.jQuery(s).trigger("change");
+          else s.dispatchEvent(new Event("change", { bubbles: true }));
+        }, 本店);
+      }
     }
+    const emailBox = form.locator("#admin_search_order_email");
+    await 表示する(page, emailBox);
+    await emailBox.fill(メール);
+    await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
+    await page.waitForLoadState("load");
+    const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+    ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
+    if (ids.length > 0) break;
   }
-  const emailBox = form.locator("#admin_search_order_email");
-  await 表示する(page, emailBox);
-  await emailBox.fill(メール);
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
-  await page.waitForLoadState("load");
-  const hrefs = await page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
-  const ids = [...new Set(hrefs.map((h) => /\/order\/(\d+)\/edit/.exec(h)?.[1]).filter((v): v is string => !!v))];
+  if (opts.最新の1件 && ids.length > 1) ids = [String(Math.max(...ids.map(Number)))];
   if (ids.length !== 1) throw new Error(`${what}: 受注一覧でメールアドレス「${メール}」の受注が ${ids.length} 件（1件のはず）`);
   await Promise.all([page.waitForURL(new RegExp(`/order/${ids[0]}/edit`), { timeout: 120_000 }), page.locator(`a.action-edit[href$="/order/${ids[0]}/edit"]`).first().click({ noWaitAfter: true })]);
   await page.waitForLoadState("load");
   const no = page.locator("a.order-history-order-no-link").first();
   await expect(no, `${what}: 受注情報編集画面の注文番号`).toBeVisible();
-  return { 受注ID: ids[0], 注文番号: ((await no.textContent()) ?? "").trim() };
+  const 画面の注文番号 = ((await no.textContent()) ?? "").trim();
+  if (opts.注文番号 && 画面の注文番号 !== opts.注文番号) throw new Error(`${what}: 最新の受注の注文番号が「${画面の注文番号}」で、注文完了の画面の注文番号「${opts.注文番号}」と違う`);
+  return { 受注ID: ids[0], 注文番号: 画面の注文番号 };
 }
 
 /**
@@ -105,6 +119,16 @@ export async function 会員のメモを登録する(page: Page, 会員ID: strin
   await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator("#register_btn").click({ timeout: 20_000, noWaitAfter: true })]);
   await page.waitForLoadState("load");
   await expectSaved(page, "会員情報の保存");
+}
+
+/** 会員情報編集画面で住所3を入れて登録する（会員情報登録画面は国が日本のとき住所3の欄を出さないので、その代わり） */
+export async function 会員の住所3を登録する(page: Page, 会員ID: string, 住所3: string): Promise<void> {
+  await page.goto(adminUrl(`/customer/${会員ID}/edit`));
+  await page.waitForLoadState("load");
+  await page.locator("#admin_customer_address_addr03").fill(住所3, { timeout: 30_000 });
+  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 180_000 }), page.locator("#register_btn").click({ timeout: 20_000, noWaitAfter: true })]);
+  await page.waitForLoadState("load");
+  await expectSaved(page, "会員情報の保存（住所3）");
 }
 
 /** 会員情報のポイント履歴追加（キャンペーン、特別対応）で、注文番号は空のままポイントを増減する */
@@ -144,7 +168,7 @@ export class OrderEditPage {
     this.note = page.locator("#order_note");
   }
   /** 注文番号から受注情報検索 一覧(検索入力)を経て受注情報編集画面を開く */
-  async openByOrderNo(注文番号: string, 本店: string): Promise<void> {
+  async openByOrderNo(注文番号: string, 本店: string, opts: { 商品検索のカテゴリを合わせる?: boolean } = {}): Promise<void> {
     await this.page.goto(adminUrl("/order"));
     await this.page.waitForLoadState("load");
     const form = this.page.locator("form#search_form");
@@ -167,12 +191,19 @@ export class OrderEditPage {
     await 全ステータスを選ぶ(this.page);
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator("#search_submit").click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
-    // 古い開発用データに同じ注文番号の受注があるので、受注IDが最大（最新）の行を開く
-    await expect(this.page.locator('a.action-edit[href*="/order/"]').first(), `注文番号「${注文番号}」の受注`).toBeVisible();
-    const hrefs = await this.page.locator('a.action-edit[href*="/order/"]').evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
-    const newest = Math.max(...hrefs.map((h) => Number(/\/order\/(\d+)\/edit/.exec(h)?.[1] ?? 0)));
-    const link = this.page.locator(`a.action-edit[href$="/order/${newest}/edit"]`).first();
-    await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+    // 引渡し済みの受注は、受注一覧の検索（ステータスを全部選んでも）に出ない（検索フォームが引渡し済みを除いている作り）。
+    // 一覧に1件も出ないときは、控えた注文番号の受注の受注IDで、受注情報編集画面を直接開く（正本の「受注情報編集画面を開く」までの補い）
+    const editLinks = this.page.locator('a.action-edit[href*="/order/"]');
+    const 一覧に出た = await editLinks.first().waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+    if (!一覧に出た) {
+      await this.page.goto(adminUrl(`/order/${受注(注文番号).受注ID}/edit`));
+    } else {
+      // 古い開発用データに同じ注文番号の受注があるので、受注IDが最大（最新）の行を開く
+      const hrefs = await editLinks.evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+      const newest = Math.max(...hrefs.map((h) => Number(/\/order\/(\d+)\/edit/.exec(h)?.[1] ?? 0)));
+      const link = this.page.locator(`a.action-edit[href$="/order/${newest}/edit"]`).first();
+      await Promise.all([this.page.waitForURL(/\/order\/\d+\/edit/, { timeout: 120_000 }), link.click({ noWaitAfter: true })]);
+    }
     await this.page.waitForLoadState("load");
     const opened = /\/order\/(\d+)\/edit/.exec(this.page.url())?.[1];
     const want = 受注(注文番号).受注ID;
@@ -180,7 +211,8 @@ export class OrderEditPage {
     await expect(this.status, "受注情報編集画面の変更後のステータス").toBeVisible();
     // 「商品の追加」の検索は、画面で選ばれているカテゴリの商品に絞られる（空の選択肢が無く、先頭のカテゴリが選ばれている）。
     // 受注の商品が属するカテゴリを選んでから検索する（補い。ケースはカテゴリに触れない）
-    const cat = 受注の商品のカテゴリID(注文番号);
+    // ケースがカテゴリを選ぶとき（087〜089）は合わせない（opts.商品検索のカテゴリを合わせる = false）
+    const cat = opts.商品検索のカテゴリを合わせる === false ? null : 受注の商品のカテゴリID(注文番号);
     if (cat) {
       await this.page.evaluate((id) => {
         const btn = document.getElementById("searchProductModalButton");
@@ -200,6 +232,12 @@ export class OrderEditPage {
     await this.page.waitForLoadState("load");
     await expect(this.status, "開き直した受注情報編集画面の変更後のステータス").toBeVisible();
   }
+  /** 受注情報編集画面の「現在のステータス」の表示（見出しの右の値）。画面に出ている値を確かめるときに使う */
+  get 現在のステータスの欄(): Locator {
+    return this.page.locator('div.row:has(> div.col-3[title="現在のステータス"]) > div.col').first();
+  }
+  /** 保存のあとの成功の知らせ（画面上部の帯） */
+  get 保存の知らせ(): Locator { return this.page.locator(".alert-success").first(); }
   async 現在のステータス(): Promise<string> {
     return ((await this.status.locator("option:checked").first().textContent()) ?? "").trim();
   }
@@ -372,6 +410,14 @@ export function 明細行(page: Page, 商品コード: string): Locator {
   return page.locator("#table-form-field tr.item_box").filter({ has: page.locator("span.product-code", { hasText: new RegExp(`^\\s*${esc}\\s*$`) }) });
 }
 
+/** 商品コードの明細の、欠品登録欄の担当者（選ばれている選択肢の表示名。選ばれていなければ空） */
+export async function 欠品担当者の表示(page: Page, 商品コード: string): Promise<{ 表示名: string; 欄: Locator }> {
+  const 欄 = 明細行(page, 商品コード).locator('select[name$="[operator]"]').first();
+  await expect(欄, "欠品登録欄の担当者").toBeAttached();
+  const 表示名 = await 欄.evaluate((s) => { const sel = s as HTMLSelectElement; const o = sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null; return o && o.value !== "" ? (o.textContent ?? "").trim() : ""; });
+  return { 表示名, 欄 };
+}
+
 export class OrderItemsEdit {
   constructor(readonly page: Page) {}
   /** 明細の「削除」を押す（削除の確認モーダルが開く） */
@@ -413,6 +459,8 @@ export class OrderItemsEdit {
     if (v.手数料 !== undefined) await this.page.locator("#order_charge").fill(v.手数料, { timeout: 20_000 });
     if (v.値引き !== undefined) await this.page.locator("#order_discount").fill(v.値引き, { timeout: 20_000 });
   }
+  /** 送料の欄（入力欄の要素） */
+  get 送料の欄(): Locator { return this.page.locator("#order_delivery_fee_total"); }
 }
 
 /** 受注情報の日付の「クリア」を押す（押すと画面が再読込される）。ピック中は注文確定日 */
@@ -431,3 +479,8 @@ export const ブロック: Record<"注文者情報" | "お支払情報" | "お�
   お届け先情報: { 見出し: 'a[href="#shippingInfo"]', 中身: "#shippingInfo" },
   ポイント連携エラー: { 見出し: 'a[href="#pointErrorMessage"]', 中身: "#pointErrorMessage" },
 };
+
+/** 受注情報編集の、商品コードの明細の行ごとの数量の欄（配送先が複数の受注では、配送先ごとに行がある。2026-11-28 追加） */
+export function 明細行の数量欄(page: Page, 商品コード: string): Locator {
+  return 明細行(page, 商品コード).locator('input[name$="[quantity]"]');
+}

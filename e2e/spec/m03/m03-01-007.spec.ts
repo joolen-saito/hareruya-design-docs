@@ -1,6 +1,7 @@
 /** IT-M03-01-007: 初期条件で廃止商品と高額商品を除外する。 */
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { NAME_007 } from "../../pages/admin/m03_01_deprecated_007";
 import { ProductSearchPage } from "../../pages/admin/product_search";
 import { M0301_ADMIN } from "../../seeds/m03-01";
 import "../../seeds/m03-01-007";
@@ -13,7 +14,7 @@ caseTest("IT-M03-01-007", async ({ page, notes, step, expected }) => {
     await search.expectNoRetainedSearchConditions();
   });
   await step(2, async () => {
-    await search.field("product_name").fill("公開状態商品-007");
+    await search.field("product_name").fill(NAME_007);
   });
   await step(3, async () => {
     await search.form.locator(".admin-product-search-submit").click();
@@ -29,7 +30,7 @@ caseTest("IT-M03-01-007", async ({ page, notes, step, expected }) => {
     await expect.soft(page.locator(`#ex-product-${highPriceId}`), "高額商品は表示されない").toHaveCount(0);
     if (await rows.count() === 1) {
       await expect.soft(rows.first().locator("td:nth-child(2)"), "結果行の商品ID").toHaveText(publishedId);
-      await expect.soft(rows.first().locator("td:nth-child(3) a"), "結果行の商品名").toHaveText("公開状態商品-007");
+      await expect.soft(rows.first().locator("td:nth-child(3) a"), "結果行の商品名").toHaveText(NAME_007);
     }
   });
 });

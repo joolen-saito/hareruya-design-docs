@@ -5,6 +5,7 @@
  */
 import { Locator, Page, Request, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { 別のブラウザの画面を撮る, 新しいタブの描画を待つ, 新しいタブが描かれた } from "../../lib/evidence_other";
 
 const T = 30_000;
 export type 言語 = "ja" | "en";
@@ -145,7 +146,13 @@ export class MainNavPage {
     await l.scrollIntoViewIfNeeded({ timeout: T });
     const box = await l.boundingBox({ timeout: T });
     if (!box) throw new Error("マウスを動かす先の要素が表示されていない");
-    await this.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+    // 左上から斜めに動かすと、途中でヘッダ左端のメニューのアイコンに触れてメニューが開き、カテゴリバーの左端（「カテゴリ」）を覆う（2026-12-02 IT-F02-01-039）。
+    // カテゴリバーのボタンへは、目標の真下（ヘッダから離れた所）へ一度動かし、そこから真上へ動かす。開いた木の中の項目へは、木を閉じないようにそのまま動かす
+    const vp = this.page.viewportSize() ?? { width: 1280, height: 720 };
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    const バーのボタン = await l.evaluate((e) => e.classList.contains("p-hareruya-header__category-btn")).catch(() => false);
+    if (バーのボタン) await this.page.mouse.move(x, Math.max(y + 1, vp.height - 40), { steps: 1 });
+    await this.page.mouse.move(x, y, { steps: 5 });
     await this.page.waitForTimeout(800);
   }
   /** マウスを画面の中ほど（ヘッダから離れた所）へ外す */
@@ -163,7 +170,8 @@ export class MainNavPage {
    * 新しいタブで開くリンクを押し、開いたタブが移ったアドレス（リダイレクトを含め、順に）を返す。外部のサイトは読み込みきれなくてもよい。
    * 開いたタブは閉じる。
    */
-  async 押して新しいタブのアドレスを読む(l: Locator): Promise<{ アドレス: string[]; 最後: string }> {
+  /** 新しいタブのアドレスを読む。場面を渡すと、閉じる前にそのタブの画面を撮る（画像に移り先の画面を残す） */
+  async 押して新しいタブのアドレスを読む(l: Locator, 場面?: string): Promise<{ アドレス: string[]; 最後: string; 描かれた: boolean }> {
     const [p] = await Promise.all([this.page.context().waitForEvent("page", { timeout: T }), l.click({ timeout: T })]);
     const urls: string[] = [];
     const add = (u: string) => { if (/^https?:/.test(u) && urls[urls.length - 1] !== u) urls.push(u); };
@@ -174,8 +182,10 @@ export class MainNavPage {
     await p.waitForLoadState("domcontentloaded", { timeout: 20_000 }).catch(() => undefined);
     add(p.url());
     const 最後 = p.url();
+    let 描かれた = true;
+    if (場面) { await 新しいタブの描画を待つ(p); 描かれた = await 新しいタブが描かれた(p); await 別のブラウザの画面を撮る(p, 場面); }
     await p.close().catch(() => undefined);
-    return { アドレス: urls, 最後 };
+    return { アドレス: urls, 最後, 描かれた };
   }
   async テキスト(l: Locator): Promise<string> { return (await l.innerText({ timeout: T })).replace(/\s+/g, " ").trim(); }
   async 見えている(l: Locator): Promise<boolean> { return l.isVisible(); }

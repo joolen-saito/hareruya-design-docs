@@ -4,7 +4,7 @@
  * - 大会（イベント）と日程は、イベント登録画面と、イベント編集画面の「日程追加」で作る。
  * - 選手IDは、イベント申込登録画面のプレイヤー検索の結果一覧のID列から読む（申込の登録をしないときは、読んだら画面を閉じる）。
  */
-import { Browser, Page, expect } from "@playwright/test";
+import { Browser, Locator, Page, expect } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
 import { hideDebugToolbar, adminUrl } from "../../lib/session";
 import { rc, RUN_MARK } from "../../lib/run_marker";
@@ -91,12 +91,12 @@ export function 日程の入力(s: 日程の設定, n: number): ScheduleInput {
 export type 大会 = { イベント名: string; イベントID: string; 日程ID: string[]; 開催日: string[] };
 
 /**
- * 大会（イベント）を登録し、日程を順に登録する。店舗は編集できる任意の店舗（Hareruya）、フォーマット・ルール適用度は任意の値。
+ * 大会（イベント）を登録し、日程を順に登録する。店舗は編集できる任意の店舗（店舗ID 1 の本店。開発環境で店名「Hareruya」が変わったので ID で選ぶ。2026-11-18）、フォーマット・ルール適用度は任意の値。
  * 支払方法は、書いたときだけチェックを入れる（有料でオンライン受付ありの日程は、大会に支払方法が無いと登録できない）。
  */
 export async function 大会を登録する(page: Page, v: { イベント名: string; イベント名英?: string; 店舗?: string; フォーマット?: string; チーム戦?: boolean; 支払方法?: string[]; 日程: 日程の設定[] }): Promise<大会> {
   const ev: EventInput = {
-    イベント名日: v.イベント名, イベント名英: v.イベント名英 ?? (`${v.イベント名} Event`.replace(/[^\x20-\x7E]/g, "").trim() || "F0704 Event"), 店舗: v.店舗 ?? "Hareruya", フォーマット: [v.フォーマット ?? "スタンダード"],
+    イベント名日: v.イベント名, イベント名英: v.イベント名英 ?? (`${v.イベント名} Event`.replace(/[^\x20-\x7E]/g, "").trim() || "F0704 Event"), 店舗: v.店舗 ?? "id:1", フォーマット: [v.フォーマット ?? "スタンダード"],
     ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "10", 参加費: "0", チーム戦: v.チーム戦 ?? false, ...(v.支払方法 ? { 支払方法: v.支払方法 } : {}),
   };
   const イベントID = await registerEvent(page, ev);
@@ -191,6 +191,15 @@ export async function 申込を検索する(page: Page, イベント名: string,
   }
   return { 件数, 行 };
 }
+
+/** イベント申込一覧の検索結果の件数の文（「検索結果：1件が該当しました」） */
+export function 申込一覧の件数の文(page: Page): Locator { return page.locator("span.fw-bold", { hasText: "検索結果：" }).first(); }
+/** イベント申込一覧の検索結果の申込の行（申込を検索する と同じく、欄が5つ以上ある行） */
+export function 申込一覧の行(page: Page): Locator { return page.locator("table tbody tr:has(> td:nth-child(5))"); }
+/** 申込の行のイベント名の欄 */
+export function 申込の行のイベント名の欄(行: Locator): Locator { return 行.locator("td").nth(3); }
+/** 申込の行の申込IDの欄 */
+export function 申込の行の申込IDの欄(行: Locator): Locator { return 行.locator("td").nth(1); }
 
 /** 検索結果の行のプレイヤー名のリンクを押して、イベント申込詳細・編集画面を開く */
 export async function 申込詳細を開く(page: Page, 申込ID: string): Promise<void> {

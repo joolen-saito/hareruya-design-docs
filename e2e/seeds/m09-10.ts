@@ -2,25 +2,42 @@
  * M09-10 支店トップページ管理 のシード（実装したケースが使うもの）。正本: cases/M09-10_seed_data.tsv
  *
  * - タグの名称・商品コード・商品名は決め打ちの識別の値なので、実行の印を付ける（依頼者決定 2026-10-28）。
- * - 店舗は、実行の印を付けて毎回登録しない（店舗を登録すると全商品の初期在庫が作られ、共有の開発環境に店舗と在庫が増え続けるため。依頼者決定 2026-11-11）。
- *   固定の名前・略称・支店URLの試験店舗14店（「支店トップ試験-M0910-A」〜「-P」）を、無いときだけ作り、あれば使い回す（M10-15・M05-27 と同じ考え方）。
- *   正本の店名・省略名は、シードごとに割り当てた試験店舗の名前・支店URLに読み替える（共有の環境には本物の「トーナメントセンター 東京」（支店URL tc）もあるので、正本の名前のままでは作れない）。
- *   共有可のシードは1店ずつ専用（ワーカーごとに1回だけ作るので、ほかのシードが同じ店を書き換えないように）。ケース専用のシードは、種類ごとに店を分け、
- *   ケースの直前に毎回その店の設定を前提どおりに入れ直す（タイル・在庫・ピックアップ設定を試験店舗の分だけ DB で空に戻してから、画面で設定する）。ケースは直列で流す前提。
+ * - 店舗は作らない（依頼者決定 2026-11-15「店舗は作るのもう禁止」「元々ある店舗を使うのはだめなの？」）。使い回す店舗の表（lib/store_create_ban.ts）の E2E の店舗を、店舗IDで選ぶ。
+ *   正本の店名・省略名・支店URLは、選んだ店舗の店名・支店URLに読み替える（読み替えは reportSeedIssue に残す）。画面でも DB でも店舗登録画面は開かない。
+ *   店舗の割り当て（店舗ID）: 221＝公開側反映確認データ（S-M09-10-PUBLIC。商品と在庫を足す共有のシード。ほかのシードの店舗と分ける）、
+ *   4973＝タイルが0件の支店（S-M09-10-ZERO-TILES。同じ店舗に未登録位置用の商品 S-M09-10-FORMAT-PRODUCTS を足す共有のシード）、
+ *   5006＝商品を足さない支店トップページ設定のシード（LOCAL 系・COMMON-APPLY・NO-BANNER・PARTIAL・LEGACY-NOTAG・INITIAL・DP-NOBANNER）、
+ *   5007＝商品と在庫を足すケース専用のシード（033・048・051・052・058・059・062・064）。
+ *   5006・5007 を使うシードは、ケースごとに前提の状態へ入れ直すので、シードを使い回さない（元に戻すことを登録する。lib/shared_restore.ts）。ケースは直列で流す（workers=1）。
+ *   元からある店舗（ID 1〜31）は使わない（支店トップページの設定の書き換え・DBの準備をしないので、店舗が足りた）。DB で書くのは E2E の店舗だけ。
+ *   在庫・ピックアップ設定を空に戻すのは、この機能のシードが作った商品（実行の印つきの商品コード）の、その店舗の分だけ。
  * - 正本の「省略名」は、画面では支店URL（店舗登録の支店URL）。ハイフンを含む省略名はDBへ直接設定する作り方なので、
- *   画面で入れられる半角英数字の試験店舗の支店URLをそのまま省略名として使う（PM 方針 2026-11-10「画面で作れるものは代える」。条件付き）。
+ *   選んだ店舗の支店URLをそのまま省略名として使う（PM 方針 2026-11-10「画面で作れるものは代える」。条件付き）。
  * - タイルIDは画面に出ないので、シード表のとおり登録後に登録内容を参照して控える。DB確認の接続が無い環境では、
  *   「どの支店の何行目のタイルか」を文で控え、そのことをシードの問題として報告する（タイルIDそのものを使うのはDB確認のケースだけ）。
+ * - 依頼者の方針（2026-11-30）で、支店共通（支店ID 1）は「書き換える前に控え、ケースの終わりに画面で元へ戻す」なら書き換えてよくなった。
+ *   CBCOMMONKEEP-053（バナーリンクタグ）・CBLATESTCOM-060・CBOTHERCOM-063・CBPICKCOM-061（タイル4行）は、控えて戻す作りで書く（支店共通を控えて戻すことを登録する）。
+ *   CBNOTILECOM-065（支店共通のタイル0件）は、画面でタイルを0件にできず、支店共通の行を DB で消すことになる（E2E の行でない）ので書かない。
+ *   バナー画像は差し替えると元の画像が消え、上げ直すと保管名が変わる。053・060・063 ではバナー画像は書き換えない。
+ *   CBCOMMONNEW-054（バナー画像の差し替え）は、依頼者の判断（2026-11-30「中身が同じなら戻ったとみなす」）で、元の画像の中身とURLを控え、
+ *   ケースの終わりに元の中身の画像を上げ直し、中身のハッシュが元と同じことで戻った扱いにする（保管名・URLは戻らない）。
+ *   タイルタグ未登録のタイル（057）は画面で作れず、支店共通を DB で書けないので書かない。
+ *   以下は 2026-11-10 の方針のときの記述（053・060・063 以外は今もこのとおり）。
  * - 依頼者の方針（2026-11-10）: 支店共通（支店ID 1）・既存の支店のバナー画像・リンクタグ・タイルは書き換えない・消さない。
  *   S-M09-10-COMMON（支店共通へ書く）は、書き換えず、いまの内容を読むだけにする。支店共通の内容そのものを前提にするシード
- *   （CBCOMMONKEEP-053・CBCOMMONNEW-054・DP-APPLIED/UNAPPLIED-049・CBFMTNONE-057・CBLATESTCOM-060・CBPICKCOM-061・CBOTHERCOM-063・CBNOTILECOM-065）は書かない。
+ *   （CBCOMMONKEEP-053・CBCOMMONNEW-054・CBFMTNONE-057・CBLATESTCOM-060・CBPICKCOM-061・CBOTHERCOM-063・CBNOTILECOM-065）は書かない。
+ *   DP-APPLIED/UNAPPLIED-049 は E2E の店舗だけを書き、支店共通はいまの内容を読んで比べる（2026-11-28 追加。IT-M09-10-007 と同じ扱い）。
  * - 画面で作れない準備（バナー画像を空にする・タイルを消す・タイルタグを空にする・ピックアップ対象にする）は、この実行で画面から作った
- *   固定の名前の試験店舗と「実行の印つき」の商品に限り、db/write_adapter.ts の writeTestData（lib/db_write.ts の窓口を通す） でDBへ書く（注記に「DBで〜した」を残す）。
+ *   E2E の店舗と「実行の印つき」の商品に限り、db/write_adapter.ts の writeTestData（lib/db_write.ts の窓口を通す） でDBへ書く（注記に「DBで〜した」を残す）。
  * - 支店の登録と、支店トップページの設定（LOCAL 系）は全権限の管理者（SETUP_ADMIN）で行う（F01-02 と同じ）。
  *   商品の在庫を入れる支店（033・048・052・058・064）は、在庫編集の登録者と承認者を別のメンバーにする。
  */
-import { Browser } from "@playwright/test";
-import { SETUP_ADMIN } from "../config/env";
+import { Browser, Page, test } from "@playwright/test";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { BASE_URL, SETUP_ADMIN } from "../config/env";
+import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
 import { writeTestData } from "../db/write_adapter";
 import { available as DBがある } from "../lib/db";
 import { FIXED_MARK, RUN_MARK, rc, rcFixed } from "../lib/run_marker";
@@ -28,9 +45,13 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Notes } from "../lib/notes";
 import { Account, withAdminSession } from "../lib/session";
-import { findTenantId } from "../pages/admin/tenant";
+import { registerRestore } from "../lib/shared_restore";
+import { getSeed } from "../lib/catalog";
+import { E2Eの店舗 } from "../lib/store_create_ban";
+import { 店舗の実際を読む } from "../lib/store_pick";
+import { 店舗IDで選ぶ } from "../pages/admin/store_pick";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMember, ensureMemberFixed } from "../pages/admin/member";
 import { タグを付けて商品を登録する, タグを用意する } from "../pages/admin/f01_02_setup";
 import { downloadGoodsCsvTemplate } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -38,15 +59,22 @@ import { openProductEditByCode, publishImportedClass, readGoodsRootCategoryId } 
 import { searchStockByCode } from "../pages/admin/m04_02_rc_stock";
 import { loggedInMemberName, registerStockEdit, StockApprovalListPage } from "../pages/admin/stock_edit";
 import {
-  タイル入力, 支店トップページ管理, 支店トップページを設定する, 支店を用意する, 新バナー画像, 旧バナー画像, 画像ファイル, 編集可能店舗に加える,
+  タイル入力, タイルの選択値, 支店トップページ管理, 支店トップページを設定する, 新バナー画像, 旧バナー画像, 画像ファイル, 編集可能店舗に加える,
 } from "../pages/admin/m09_10_branch_toppage";
-import { 支店のタイル } from "../db/m09_10_branch_toppage";
+import { 支店トップ, 写しを避けて画像の中身 } from "../pages/front/m09_10_branch_top";
+import { 支店のタイル, 支店のトップページ設定 } from "../db/m09_10_branch_toppage";
 import { ensureAnalysisAdmin } from "./m12-common";
 
 export const M0910_ADMIN: Account = { loginId: "m0910_admin", password: "Passw0rd!M0910" };
 
 /** 正本の店名・タグの名称・商品コードなどに実行の印を付けた値 */
 export const 印 = (正本: string): string => rc(正本);
+/** タグの英語名。タグ管理の英語名は半角の英数字・記号・スペースだけなので、日本語の名称には使えない。正本の名称から決まる短い符号に印を付ける */
+export const タグ英名 = (正本: string): string => {
+  let h = 0;
+  for (const ch of 正本) h = (h * 31 + ch.codePointAt(0)!) % 1_000_003;
+  return `M0910 Tag ${h.toString(36).toUpperCase()} ${RUN_MARK}`;
+};
 /** 正本の支店URL（省略名）から、画面で入れられる支店URL（半角英数字＋印の小文字）を作る */
 export const 支店URL = (正本: string): string => `${正本.replace(/[^0-9A-Za-z]/g, "").toLowerCase()}${RUN_MARK.toLowerCase()}`;
 
@@ -64,68 +92,84 @@ export const 標準のタイル = (): タイル入力[] => [
 /** 正本の例「4行とも『ピックアップ商品』でタイルタグは選ばない」 */
 const 全部ピックアップ = (): タイル入力[] => ([1, 2, 3, 4] as const).map((位置) => ({ 位置, 属性: "ピックアップ商品", タグ: null }));
 
+/** タイルが2行だけの状態（正本）を作る。画面は、足りない行（3・4行目）を「ピックアップ商品以外・タグ無し」で足して送り、保存できないので、3・4行目はピックアップ商品で登録し、あとで DB で消す */
+const 二行と仮のピックアップ2行 = (): タイル入力[] => [...標準のタイル().slice(0, 2), { 位置: 3, 属性: "ピックアップ商品", タグ: null }, { 位置: 4, 属性: "ピックアップ商品", タグ: null }];
+
 const issueOf = (seedId: string) => (m: string) => reportSeedIssue(seedId, m);
 
-// ---- 試験店舗（固定の名前・略称・支店URL。無いときだけ作り、あれば使い回す） ----
+// ---- 使い回す店舗（店舗は作らない。店舗IDで選ぶ） ----
 
-/** 試験店舗の店名に必ず入る固定の印（DB書き込みの対象の確かめで、試験店舗だけに書くことを確かめる） */
-const 店の印 = "-M0910-";
-type 試験店舗 = { 店名: string; url: string };
-const 試験店舗の表: Record<string, 試験店舗> = Object.fromEntries(
-  ["A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "M", "N", "P"].map((k) => [k, { 店名: `支店トップ試験${店の印}${k}`, url: `m0910${k.toLowerCase()}` }]),
-);
-/**
- * シードごとの試験店舗。共有可のシード（A〜F）は1店ずつ専用。ケース専用のシードは種類ごとに分ける。
- *   G=支店共通設定を適用の3ケース、H=通常の4タイル、J=タイルが少ない・初期・バナー無し、K=リンク商品あり（033）、
- *   L=タイルに商品を載せる2ケース（048・052）、M=051、N=タイルの表示確認3ケース（058・059・064）、P=ピックアップ（062）
- */
+const 店 = { PUBLIC: "221", ZERO: "4973", 軽い: "5006", 商品: "5007" } as const;
+/** シードごとの店舗ID。共有のシード（PUBLIC・ZERO-TILES）は専用の店舗。ほかは、ケースごとに入れ直す店舗（軽い＝商品なし、商品＝商品と在庫あり） */
 const 店の割当: Record<string, string> = {
-  "S-M09-10-LOCAL": "A", "S-M09-10-NO-BANNER": "B", "S-M09-10-PARTIAL": "C", "S-M09-10-ZERO-TILES": "D", "S-M09-10-PUBLIC": "E", "S-M09-10-LEGACY-NOTAG": "F",
-  "S-M09-10-COMMON-APPLY-006": "G", "S-M09-10-COMMON-APPLY-007": "G", "S-M09-10-COMMON-APPLY-008": "G",
-  "S-M09-10-LOCAL-017": "H", "S-M09-10-LOCAL-018": "H", "S-M09-10-LOCAL-027": "H", "S-M09-10-LOCAL-028": "H", "S-M09-10-LOCAL-029": "H", "S-M09-10-LOCAL-031": "H",
-  "S-M09-10-PARTIAL-015": "J", "S-M09-10-INITIAL-047": "J", "S-M09-10-DP-NOBANNER-050": "J",
-  "S-M09-10-LOCAL-033": "K",
-  "S-M09-10-QI-TILE-048": "L", "S-M09-10-DP-ONEPROD-052": "L",
-  "S-M09-10-DP-MIXTILE-051": "M",
-  "S-M09-10-CBFMTOWN-058": "N", "S-M09-10-CBLATESTNONE-059": "N", "S-M09-10-CBOTHEROWN-064": "N",
-  "S-M09-10-CBPICKOWN-062": "P",
+  "S-M09-10-PUBLIC": 店.PUBLIC, "S-M09-10-ZERO-TILES": 店.ZERO,
+  "S-M09-10-LOCAL": 店.軽い, "S-M09-10-NO-BANNER": 店.軽い, "S-M09-10-PARTIAL": 店.軽い, "S-M09-10-LEGACY-NOTAG": 店.軽い,
+  "S-M09-10-COMMON-APPLY-006": 店.軽い, "S-M09-10-COMMON-APPLY-007": 店.軽い, "S-M09-10-COMMON-APPLY-008": 店.軽い,
+  "S-M09-10-LOCAL-017": 店.軽い, "S-M09-10-LOCAL-018": 店.軽い, "S-M09-10-LOCAL-027": 店.軽い, "S-M09-10-LOCAL-028": 店.軽い, "S-M09-10-LOCAL-029": 店.軽い, "S-M09-10-LOCAL-031": 店.軽い,
+  "S-M09-10-PARTIAL-015": 店.軽い, "S-M09-10-INITIAL-047": 店.軽い, "S-M09-10-DP-NOBANNER-050": 店.軽い,
+  // 049 は適用中の支店Pと未適用の支店Qを同時に要るので、P＝商品なしの店舗、Q＝商品ありの店舗（Q には商品を足さない）
+  "S-M09-10-DP-APPLIED-049": 店.軽い, "S-M09-10-DP-UNAPPLIED-049": 店.商品,
+  // 054 の公開確認用の支店（支店共通設定を適用。商品は足さない）
+  "S-M09-10-CBCOMMONNEW-054": 店.軽い,
+  "S-M09-10-LOCAL-033": 店.商品,
+  "S-M09-10-QI-TILE-048": 店.商品, "S-M09-10-DP-ONEPROD-052": 店.商品, "S-M09-10-DP-MIXTILE-051": 店.商品,
+  "S-M09-10-CBFMTOWN-058": 店.商品, "S-M09-10-CBLATESTNONE-059": 店.商品, "S-M09-10-CBOTHEROWN-064": 店.商品, "S-M09-10-CBPICKOWN-062": 店.商品,
+  "S-M09-10-CBLATESTCOM-060": 店.商品, "S-M09-10-CBOTHERCOM-063": 店.商品, "S-M09-10-CBPICKCOM-061": 店.商品,
 };
-const 店の定め = (seedId: string): 試験店舗 => {
-  const k = 店の割当[seedId];
-  if (!k) throw new Error(`${seedId} に試験店舗を割り当てていない`);
-  return 試験店舗の表[k];
+const 店の定め = (seedId: string): string => {
+  const id = 店の割当[seedId];
+  if (!id) throw new Error(`${seedId} に店舗を割り当てていない`);
+  return id;
 };
-/** シードの試験店舗の、固定の店名と支店URL（ケースが使う） */
-export const 試験店舗の店名 = (seedId: string): string => 店の定め(seedId).店名;
-export const 試験店舗の支店URL = (seedId: string): string => 店の定め(seedId).url;
+/** シードの店舗の、いまの店名と支店URL（ケースが使う。店舗の登録内容を読む） */
+export const 試験店舗の店名 = (seedId: string): string => 店舗の実際を読む(店の定め(seedId)).店名;
+export const 試験店舗の支店URL = (seedId: string): string => {
+  const id = 店の定め(seedId);
+  const u = 店舗の実際を読む(id).支店URL;
+  if (!u) throw new Error(`店舗ID ${id}（${店舗の実際を読む(id).店名}）に支店URLが無く、支店トップページを開けない`);
+  return u;
+};
+/** 店舗ID → 書き込みの持ち主の確かめ。DB に書いてよいのは E2E の店舗だけ（元からある店舗の設定は書かない） */
+function E2Eの店舗の確かめ(支店ID: string): { 対象の確かめ: string; 確かめのparams: string[]; 印: string } {
+  if (!E2Eの店舗.some((s) => s.id === 支店ID)) throw new Error(`店舗ID ${支店ID} は E2E の店舗ではない。元からある店舗の設定は DB で書かない（依頼者 2026-11-15）`);
+  return { 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [支店ID], 印: 店舗の実際を読む(支店ID).店名 };
+}
+/** この機能のシードが作る商品の商品コード（実行の印つき）。在庫・ピックアップ設定を空に戻す相手を、この商品だけに絞る */
+const この機能の商品コード = "^(BAN-001-033|BAN-002-033|EXCLUDED-001-033|(FMT|LATEST|PICK|OTHER)-00[1-9]|EXCLUDED-001|M0910-[0-9A-Z-]+)-[0-9A-Z]+$";
 
-/** 使い回す試験店舗を、前の実行の状態から、ケースの前提（タイル・ピックアップ・在庫が空）へ戻す。試験店舗の分だけ DB で消す */
+/** 使い回す E2E の店舗を、前の実行の状態から、ケースの前提（タイル・ピックアップが空）へ戻す。この機能のシードが作った商品の、その店舗の分だけ DB で消す */
 function 試験店舗を前提の状態に戻す(seedId: string, 支店ID: string, 商品あり: boolean): void {
-  const 確かめ = { 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [支店ID], 印: 店の印 };
+  const 確かめ = { ...E2Eの店舗の確かめ(支店ID), 最大行数: 50 };
   const t = writeTestData({
-    理由: `${seedId}: 使い回す試験店舗の、前の実行で残ったタイルを消す（設定は前提どおりに画面で入れ直す）`,
-    sql: "delete from dtb_tile where base_info_id = $1", params: [支店ID], ...確かめ, 最大行数: 50,
+    理由: `${seedId}: 使い回す E2E の店舗の、前の実行で残ったタイルを消す（設定は前提どおりに画面で入れ直す）`,
+    sql: "delete from dtb_tile where base_info_id = $1", params: [支店ID], ...確かめ,
   });
   let n = 0;
   if (商品あり) {
     n = writeTestData({
-      理由: `${seedId}: 使い回す試験店舗に前の実行の商品の在庫・ピックアップ設定が残ると、タイルの商品が前提と食い違うので、試験店舗の分だけ空に戻す`,
-      sql: "update dtb_product_stock set stock = 0, pick_up_flg = false where base_info_id = $1 and (stock > 0 or pick_up_flg = true)",
-      params: [支店ID], ...確かめ, 最大行数: 500,
+      理由: `${seedId}: 使い回す E2E の店舗に前の実行の商品の在庫・ピックアップ設定が残ると、タイルの商品が前提と食い違うので、この機能のシードが作った商品の、その店舗の分だけ空に戻す`,
+      sql: "update dtb_product_stock set stock = 0, pick_up_flg = false where base_info_id = $1 and (stock > 0 or pick_up_flg = true) and product_class_id in (select id from dtb_product_class where product_code ~ $2)",
+      params: [支店ID, この機能の商品コード], ...確かめ, 最大行数: 500,
     });
   }
-  reportSeedIssue(seedId, `使い回す試験店舗（支店ID ${支店ID}）の前の実行の状態を、DBで試験店舗の分だけ戻した（タイル ${t}行を削除${商品あり ? `・在庫またはピックアップ設定が残った ${n}行を空に` : ""}）`);
+  reportSeedIssue(seedId, `使い回す E2E の店舗（店舗ID ${支店ID}）の前の実行の状態を、DBでこの機能の分だけ戻した（タイル ${t}行を削除${商品あり ? `・この機能の商品の在庫またはピックアップ設定が残った ${n}行を空に` : ""}）`);
 }
 
-/** 試験店舗を、あれば使い、無ければ作る。あったときは前提の状態へ戻す。支店IDを返す */
+/**
+ * 店舗を、店舗IDで選び（店舗は作らない）、前提の状態へ戻して、店舗IDを返す。
+ * ケースごとに入れ直す店舗（共有でない店舗の割り当て）は、シードを使い回さないよう、元に戻すことを登録する
+ * （E2E の店舗の支店トップページの設定は、次のケースの前に入れ直すので、ケースの終わりには戻さない。戻したかの照合も、入れ直した設定を読むだけ）。
+ */
 async function 試験店舗を用意する(browser: Browser, seedId: string, 商品あり: boolean): Promise<string> {
-  const 店 = 店の定め(seedId);
-  const r = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    const found = await findTenantId(page, 店.店名);
-    return { id: found ?? await 支店を用意する(page, 店.店名, 店.url, issueOf(seedId)), 既存: found !== null };
+  const id = 店の定め(seedId);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    await 店舗IDで選ぶ(page, id, getSeed(seedId).論理名, issueOf(seedId), "支店トップページ設定の店舗");
   });
-  if (r.既存) 試験店舗を前提の状態に戻す(seedId, r.id, 商品あり);
-  return r.id;
+  試験店舗を前提の状態に戻す(seedId, id, 商品あり);
+  if (id === 店.軽い || id === 店.商品) {
+    registerRestore(`店舗ID ${id} の支店トップページ設定（${seedId}。ケースごとに入れ直す E2E の店舗なので戻さない）`, { 店舗ID: id, シード: seedId }, async () => { /* 次のケースの前に、前提へ入れ直す */ }, async () => true);
+  }
+  return id;
 }
 
 // ---- 管理者・タグ・画像・ブラウザ ----
@@ -138,7 +182,7 @@ defineSeed("S-M09-10-ADM", async ({ browser }) => {
 defineSeed("S-M09-10-TAGS", async ({ browser, notes }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const keys = ["共通", "A", "B", "その他"] as const;
-    for (let i = 0; i < keys.length; i++) notes.set(`〔タグID-M0910-共有${i + 1}〕`, await タグを用意する(page, タグ名(keys[i]), "S-M09-10-TAGS"));
+    for (let i = 0; i < keys.length; i++) notes.set(`〔タグID-M0910-共有${i + 1}〕`, await タグを用意する(page, タグ名(keys[i]), "S-M09-10-TAGS", タグ英名(共有タグ[keys[i]])));
   });
 });
 
@@ -176,10 +220,11 @@ const QIのID = new Map<string, string>();
 async function QIメンバーを用意する(browser: Browser, who: typeof QI管理者, key: string): Promise<void> {
   const shop = await 本店の店名(browser);
   const a = who.account();
-  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMember(page, {
+  // 前の実行・前のケースで支店ごとに編集可能店舗を足してあるので、本店だけの前提へ直して使う（直すのは編集可能店舗だけ。支店は各ケースのシードが足す）
+  const id = await withAdminSession(browser, SETUP_ADMIN, (page) => ensureMemberFixed(page, {
     名前: who.名前(), 所属店舗: shop, ログインID: a.loginId, メールアドレス: `${a.loginId}@example.test`, パスワード: a.password,
     権限: "システム管理者", デフォルト検索表示店舗: shop, 編集可能店舗: [shop],
-  }));
+  }, (m) => reportSeedIssue(`S-M09-10-QI-${key}`, m)));
   QIのID.set(key, id);
 }
 defineSeed("S-M09-10-QI-ADM", async ({ browser }) => { await QIメンバーを用意する(browser, QI管理者, "ADM"); });
@@ -200,32 +245,32 @@ type 支店の定め = {
   後処理?: (c: { seedId: string; 支店ID: string }) => void;
 };
 
-/** DBで、試験店舗のバナー画像を空にする */
+/** DBで、E2E の店舗のバナー画像を空にする */
 function バナー画像を空にする(c: { seedId: string; 支店ID: string }): void {
   const n = writeTestData({
-    理由: `${c.seedId}: バナー画像未設定は画面で指定できないため、試験店舗のバナー画像を空にする`,
+    理由: `${c.seedId}: バナー画像未設定は画面で指定できないため、E2E の店舗のバナー画像を空にする`,
     sql: "update dtb_base_info set banner_image = null where id = $1",
-    params: [c.支店ID], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: 店の印, 最大行数: 1,
+    params: [c.支店ID], ...E2Eの店舗の確かめ(c.支店ID), 最大行数: 1,
   });
-  reportSeedIssue(c.seedId, `バナー画像未設定は画面で指定できないため、DBで、試験店舗（支店ID ${c.支店ID}）のバナー画像を空にした（${n}行）`);
+  reportSeedIssue(c.seedId, `バナー画像未設定は画面で指定できないため、DBで、E2E の店舗（店舗ID ${c.支店ID}）のバナー画像を空にした（${n}行）`);
 }
 /** DBで、試験店舗のタイルを消す（タイル属性がピックアップ商品のものだけ、または全部） */
 function タイルを消す(c: { seedId: string; 支店ID: string }, 範囲: "全部" | "ピックアップ商品"): void {
   const n = writeTestData({
-    理由: `${c.seedId}: タイルが少ない状態は画面で指定できない（画面は4行そろえて登録する）ため、試験店舗の仮のタイル（${範囲}）を削除する`,
+    理由: `${c.seedId}: タイルが少ない状態は画面で指定できない（画面は4行そろえて登録する）ため、E2E の店舗の仮のタイル（${範囲}）を削除する`,
     sql: 範囲 === "全部" ? "delete from dtb_tile where base_info_id = $1" : "delete from dtb_tile where base_info_id = $1 and tile_type_id = 4",
-    params: [c.支店ID], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: 店の印, 最大行数: 4,
+    params: [c.支店ID], ...E2Eの店舗の確かめ(c.支店ID), 最大行数: 4,
   });
-  reportSeedIssue(c.seedId, `画面は4行そろえて登録するため、DBで、試験店舗（支店ID ${c.支店ID}）の仮のタイル（${範囲}）を削除した（${n}行）`);
+  reportSeedIssue(c.seedId, `画面は4行そろえて登録するため、DBで、E2E の店舗（店舗ID ${c.支店ID}）の仮のタイル（${範囲}）を削除した（${n}行）`);
 }
 /** DBで、試験店舗のタイルのうち、タイル属性が 属性 のもののタイルタグを空にする */
 function タイルタグを空にする(c: { seedId: string; 支店ID: string }, 属性: string): void {
   const n = writeTestData({
-    理由: `${c.seedId}: ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、試験店舗の「${属性}」のタイルのタイルタグを空にする`,
+    理由: `${c.seedId}: ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、E2E の店舗の「${属性}」のタイルのタイルタグを空にする`,
     sql: "update dtb_tile set tag_id = null where base_info_id = $1 and tile_type_id in (select id from mtb_tile_type where name = $2)",
-    params: [c.支店ID, 属性], 対象の確かめ: "select shop_name from dtb_base_info where id = $1", 確かめのparams: [c.支店ID], 印: 店の印, 最大行数: 4,
+    params: [c.支店ID, 属性], ...E2Eの店舗の確かめ(c.支店ID), 最大行数: 4,
   });
-  reportSeedIssue(c.seedId, `ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、DBで、試験店舗（支店ID ${c.支店ID}）の「${属性}」のタイルのタイルタグを空にした（${n}行）`);
+  reportSeedIssue(c.seedId, `ピックアップ商品以外のタイルタグ未選択は画面で保存できないため、DBで、E2E の店舗（店舗ID ${c.支店ID}）の「${属性}」のタイルのタイルタグを空にした（${n}行）`);
 }
 /** DBで、印つきの商品の、支店の在庫のピックアップ設定を有効にする */
 function ピックアップにする(seedId: string, 支店ID: string, 商品コード: string[]): void {
@@ -255,7 +300,7 @@ function タイルIDを控える(seedId: string, notes: Notes, 支店ID: string,
 async function 支店トップの支店を作る(browser: Browser, seedId: string, notes: Notes, d: 支店の定め): Promise<void> {
   const issue = issueOf(seedId);
   const 店名 = 試験店舗の店名(seedId);
-  const id = await 試験店舗を用意する(browser, seedId, seedId === "S-M09-10-LOCAL-033");
+  const id = await 試験店舗を用意する(browser, seedId, seedId === "S-M09-10-LOCAL-033" || seedId === "S-M09-10-ZERO-TILES");
   notes.set(d.支店ID呼び名, id);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await 支店トップページを設定する(page, {
@@ -309,12 +354,12 @@ const LOCAL: Record<string, 支店の定め> = {
   "S-M09-10-LOCAL-031": { 支店ID呼び名: "〔支店ID-M0910-031〕", 画像名: "m0910-old-banner-031.png", タイル: 全部ピックアップ },
   ...共通適用の支店("006"), ...共通適用の支店("007"), ...共通適用の支店("008"),
   "S-M09-10-PARTIAL": {
-    支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: () => 標準のタイル().slice(0, 2),
-    タイルID呼び名: ["〔タイルID-M0910-共有D1〕", "〔タイルID-M0910-共有D2〕"],
+    支店ID呼び名: "〔支店ID-M0910-共有D〕", 画像名: "m0910-d-banner.png", タイル: 二行と仮のピックアップ2行,
+    タイルID呼び名: ["〔タイルID-M0910-共有D1〕", "〔タイルID-M0910-共有D2〕"], 後処理: (c) => タイルを消す(c, "ピックアップ商品"),
   },
   "S-M09-10-PARTIAL-015": {
-    支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: () => 標準のタイル().slice(0, 2),
-    タイルID呼び名: ["〔タイルID-M0910-015A〕", "〔タイルID-M0910-015B〕"],
+    支店ID呼び名: "〔支店ID-M0910-015〕", 画像名: "m0910-d-banner-015.png", タイル: 二行と仮のピックアップ2行,
+    タイルID呼び名: ["〔タイルID-M0910-015A〕", "〔タイルID-M0910-015B〕"], 後処理: (c) => タイルを消す(c, "ピックアップ商品"),
   },
   "S-M09-10-NO-BANNER": {
     支店ID呼び名: "〔支店ID-M0910-共有C〕", 画像名: "m0910-c-banner.png", タイル: 標準のタイル,
@@ -335,10 +380,38 @@ const LOCAL: Record<string, 支店の定め> = {
     支店ID呼び名: "〔支店ID-M0910-050〕", 画像名: "m0910-050-banner.png", タイル: 標準のタイル, 後処理: バナー画像を空にする,
   },
   "S-M09-10-LOCAL-033": { 支店ID呼び名: "〔支店ID-M0910-033〕", 画像名: "m0910-old-banner-033.png", タイル: 全部ピックアップ },
+  // 049 の未適用の支店Q（支店共通の内容とすべて異なる個別設定）
+  "S-M09-10-DP-UNAPPLIED-049": {
+    支店ID呼び名: "〔支店ID-M0910-049-Q〕", 画像名: "m0910-049-q-banner.png", バナーリンクタグ: "B",
+    タイル: () => [
+      { 位置: 1, 属性: "その他", タグ: タグ名("その他") }, { 位置: 2, 属性: "フォーマット別特集", タグ: タグ名("B") },
+      { 位置: 3, 属性: "ピックアップ商品", タグ: null }, { 位置: 4, 属性: "最新エキスパンション", タグ: タグ名("A") },
+    ],
+  },
 };
 for (const [seedId, d] of Object.entries(LOCAL)) {
   defineSeed(seedId, { needs: ["S-M09-10-TAGS"] }, async ({ browser, notes }) => { await 支店トップの支店を作る(browser, seedId, notes, d); });
 }
+/**
+ * S-M09-10-DP-APPLIED-049: 支店共通設定を適用中の支店P。店舗は作らず使い回す E2E の店舗を選び（前の実行のタイルは消す）、
+ * 支店トップページ管理で支店共通設定を適用を選択のまま登録する（支店共通設定の区分だけを保存した状態）。
+ */
+defineSeed("S-M09-10-DP-APPLIED-049", { needs: ["S-M09-10-TAGS"] }, async ({ browser, notes, seed }) => {
+  const seedId = seed.シードID;
+  const issue = issueOf(seedId);
+  const 店名 = 試験店舗の店名(seedId);
+  notes.set("〔支店ID-M0910-049-P〕", await 試験店舗を用意する(browser, seedId, false));
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const p = new 支店トップページ管理(page);
+    await p.開いて支店を選ぶ(店名);
+    if (!(await p.共通設定を適用.isChecked())) {
+      issue("使い回す E2E の店舗のため、支店共通設定を適用が未選択だった（新しい支店の既定はチェックあり）。選択にしてから登録した");
+      await p.共通設定を適用.check({ timeout: 20_000 });
+    }
+    await p.登録して保存を確かめる(`${seedId}: 支店トップページ管理の登録（${店名}・支店共通設定を適用）`, issue);
+  });
+});
+
 /** LOCAL 系の支店の、試験店舗の店名と支店URL（ケースが使う） */
 export const LOCALの店名 = (seedId: string): string => { if (!LOCAL[seedId]) throw new Error(`${seedId} は LOCAL 系でない`); return 試験店舗の店名(seedId); };
 export const LOCALの支店URL = (seedId: string): string => { if (!LOCAL[seedId]) throw new Error(`${seedId} は LOCAL 系でない`); return 試験店舗の支店URL(seedId); };
@@ -424,6 +497,19 @@ defineSeed("S-M09-10-LINK-PRODUCTS-033", { needs: ["S-M09-10-LOCAL-033", "S-M09-
       { code: 印("EXCLUDED-001-033"), name: 印("EXCLUDED-001-033"), タグID: null },
     ],
   });
+  // 支店の商品一覧は検索サービス（ユニサーチ）の索引から描くので、フィードを送り、バナータグAの一覧に BAN-001-033 が出るまで待つ
+  // （送っていなかったため、一覧が「0点」になり、EXCLUDED が出ないことの確かめが無意味に合格していた。2026-11-16 検証で指摘）
+  const url = `${BASE_URL}/ja/${LOCALの支店URL("S-M09-10-LOCAL-033")}/products/search/tags/${tagA}`;
+  const 待つ商品 = 印("BAN-001-033");
+  await フィードを送って反映を待つ(browser, async (ctx) => {
+    const page = await ctx.newPage();
+    await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+    const card = page.locator(".p-hareruya-product-card").filter({ hasText: 待つ商品 });
+    await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+    const k = await card.count();
+    return { ok: k > 0, 様子: `${url} の「${待つ商品}」のカード ${k} 件` };
+  }, `${seedId}: 支店の商品一覧への反映`);
+  reportSeedIssue(seedId, `作った商品を検索サービスの索引へ載せるため、ユニサーチフィードを送り、バナータグAの商品一覧（${url}）に「${待つ商品}」が出るまで待った`);
 });
 
 // ---- タイルに商品を載せる支店（048・052・058・064） ----
@@ -442,7 +528,15 @@ type 商品の支店 = {
   タグID呼び名?: Record<string, string>;
   タイルID呼び名?: string[];
   /** 画面で作れない準備を、試験店舗・この実行の印つきの商品にDBで行う */
-  後処理?: (c: { seedId: string; 支店ID: string }) => void;
+  後処理?: (c: { seedId: string; 支店ID: string; browser: Browser }) => void | Promise<void>;
+  /**
+   * 支店共通設定を適用する支店（060・063）。支店の側は「支店共通設定を適用」を選んだまま登録し、支店共通（支店ID 1）のタイル4行をこの値に書き換える
+   * （書き換える前に元の値を控え、ケースの終わりに画面で元へ戻す。支店共通のバナー画像・バナーリンクタグは書き換えない）。
+   * 支店の側の画像名・バナーリンクタグ・タイルは使わない。
+   */
+  支店共通のタイル?: (作ったタグ: (正本: string) => string) => タイル入力[];
+  /** 支店共通のタイルで、商品を確かめるタイルの見出し（もっと見るの一覧が検索サービスの索引に載るのを待つ） */
+  待つタイルの見出し?: (作ったタグ: (正本: string) => string) => string;
 };
 
 async function 商品の支店を作る(browser: Browser, seedId: string, notes: Notes, d: 商品の支店): Promise<void> {
@@ -460,7 +554,7 @@ async function 商品の支店を作る(browser: Browser, seedId: string, notes:
   });
   const タグID = new Map<string, string>();
   await withAdminSession(browser, QI管理者.account(), async (page) => {
-    for (const t of d.タグ) タグID.set(t, await タグを用意する(page, 印(t), seedId));
+    for (const t of d.タグ) タグID.set(t, await タグを用意する(page, 印(t), seedId, タグ英名(t)));
   });
   const ids = await 商品と在庫を用意する(browser, seedId, {
     支店名: 店名, 登録者: QI管理者.account(), 承認者: QI承認者.account(), 承認者名: QI承認者.名前(), 在庫: d.在庫 ?? 1,
@@ -469,6 +563,13 @@ async function 商品の支店を作る(browser: Browser, seedId: string, notes:
   });
   for (const [t, l] of Object.entries(d.タグID呼び名 ?? {})) notes.set(l, タグID.get(t)!);
   for (const p of d.商品) if (p.商品ID呼び名) notes.set(p.商品ID呼び名, ids.get(印(p.code))!);
+  if (d.支店共通のタイル) {
+    await 支店共通を適用する支店にする(browser, seedId, 店名, issue);
+    await 支店共通のタイルを書き換える(browser, seedId, d.支店共通のタイル((t) => 印(t)), issue);
+    if (d.待つタイルの見出し) await もっと見るの一覧への反映を待つ(browser, seedId, 試験店舗の支店URL(seedId), d.待つタイルの見出し((t) => 印(t)), d.商品.map((p) => 印(p.code)), issue);
+    await d.後処理?.({ seedId, 支店ID: id, browser });
+    return;
+  }
   await withAdminSession(browser, QI管理者.account(), async (page) => {
     await 支店トップページを設定する(page, {
       支店名: 店名, 共通設定: false, 画像: 画像ファイル(d.画像名, d.新しい画像 ? 新バナー画像() : 旧バナー画像()),
@@ -476,8 +577,266 @@ async function 商品の支店を作る(browser: Browser, seedId: string, notes:
     }, seedId, issue);
   });
   if (d.タイルID呼び名) タイルIDを控える(seedId, notes, id, d.タイルID呼び名);
-  d.後処理?.({ seedId, 支店ID: id });
+  await d.後処理?.({ seedId, 支店ID: id, browser });
 }
+
+/** 試験店舗の、この実行の印つきの商品にピックアップ指定を DB で足し、ピックアップ指定の商品一覧（検索サービスの索引から描く）に出るまで待つ（061。062 と同じ作り） */
+async function ピックアップを足して一覧への反映を待つ(c: { seedId: string; 支店ID: string; browser: Browser }, 正本の商品コード: string): Promise<void> {
+  const 待つ商品 = 印(正本の商品コード);
+  ピックアップにする(c.seedId, c.支店ID, [待つ商品]);
+  const url = `${BASE_URL}/ja/${試験店舗の支店URL(c.seedId)}/products/search?pick_up=1`;
+  await フィードを送って反映を待つ(c.browser, async (ctx) => {
+    const page = await ctx.newPage();
+    try {
+      await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+      const card = page.locator(".p-hareruya-product-card").filter({ hasText: 待つ商品 });
+      await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+      const k = await card.count();
+      return { ok: k > 0, 様子: `${url} の「${待つ商品}」のカード ${k} 件` };
+    } finally { await page.close(); }
+  }, `${c.seedId}: ピックアップ指定の商品一覧への反映`);
+  reportSeedIssue(c.seedId, `ピックアップ指定をDBで足したあと、ユニサーチフィードを送り、ピックアップ指定の商品一覧（${url}）に「${待つ商品}」が出るまで待った`);
+}
+
+// ---- 支店共通（支店ID 1）を書き換えるシード（053・054・060・063。依頼者の方針 2026-11-30: もともとあるものは控えて、ケースの終わりに元へ戻す） ----
+
+const 支店共通の選択肢 = "支店共通";
+const 支店共通の支店ID = "1";
+
+type 支店共通の控え = {
+  バナー画像のURL: string; バナーの保管先: string;
+  バナーリンクタグ: string; タイル: タイルの選択値[]; タイルのDB: [number, string, string][] | null;
+};
+
+/** 支店共通の、いまの登録内容を画面（と、DB確認の接続があれば DB）で読む */
+async function 支店共通を読む(page: Page): Promise<支店共通の控え> {
+  const p = new 支店トップページ管理(page);
+  await p.開いて支店を選ぶ(支店共通の選択肢);
+  return {
+    バナー画像のURL: await p.バナー画像欄のURL(),
+    バナーの保管先: DBがある ? 支店のトップページ設定(支店共通の支店ID).バナー画像 : "",
+    バナーリンクタグ: await p.バナーリンクタグの選択値(), タイル: await p.タイルの選択値(),
+    タイルのDB: DBがある ? 支店のタイル(支店共通の支店ID).map((t) => [t.位置, t.属性, t.タグID] as [number, string, string]) : null,
+  };
+}
+
+/**
+ * 支店共通のバナーリンクタグ・タイル4行を、書き換える前に控え、ケースの終わりに画面（支店トップページ管理の登録）で元へ戻すことを登録する。
+ * バナー画像は書き換えない（差し替えるとアプリが元の画像を消し、画面で戻すと保管名が変わって元の値に戻らない）。登録の送信はバナー画像を選ばずに行うので、保管先はそのまま残る。
+ * 画面で元へ戻せない形（バナー画像が無い・登録済みのタイルが4件でない・ピックアップ商品以外でタイルタグが無い行がある）なら、書き換えずに止める。
+ */
+async function 支店共通を控えて戻すことを登録する(browser: Browser, seedId: string, issue: (m: string) => void): Promise<支店共通の控え> {
+  const 元 = await withAdminSession(browser, M0910_ADMIN, async (page) => {
+    const v = await 支店共通を読む(page);
+    const 表示 = await new 支店トップページ管理(page).タイルの表示();
+    if (!v.バナー画像のURL) throw new Error(`${seedId}: 支店共通にバナー画像が無い。画面で元へ戻せないので書き換えない`);
+    const 戻せない行 = 表示.filter((t) => t.属性 !== "ピックアップ商品" && t.タグ === "");
+    if (表示.length !== 4 || 戻せない行.length) throw new Error(`${seedId}: 支店共通のタイルに、画面で元へ戻せない行がある（ピックアップ商品以外でタイルタグが無い行 ${戻せない行.length} 件／${表示.length} 行）。書き換えない`);
+    if (v.タイルのDB && v.タイルのDB.length !== 4) throw new Error(`${seedId}: 支店共通の登録済みのタイルが ${v.タイルのDB.length} 件（画面は4行そろえて登録するので、4件でないと元へ戻せない）。書き換えない`);
+    return v;
+  });
+  const 同じ = (a: 支店共通の控え): boolean =>
+    a.バナー画像のURL === 元.バナー画像のURL && a.バナーの保管先 === 元.バナーの保管先
+    && a.バナーリンクタグ === 元.バナーリンクタグ && JSON.stringify(a.タイル) === JSON.stringify(元.タイル)
+    && JSON.stringify(a.タイルのDB) === JSON.stringify(元.タイルのDB);
+  registerRestore(`支店共通（支店ID ${支店共通の支店ID}）のバナーリンクタグ・タイル4行（${seedId}）`,
+    { バナー画像のURL: 元.バナー画像のURL, バナーの保管先: 元.バナーの保管先, バナーリンクタグ: 元.バナーリンクタグ, タイル: 元.タイル, タイルのDB: 元.タイルのDB },
+    async () => {
+      await withAdminSession(browser, M0910_ADMIN, async (page) => {
+        const p = new 支店トップページ管理(page);
+        await p.開いて支店を選ぶ(支店共通の選択肢);
+        await p.バナーリンクタグ.selectOption(元.バナーリンクタグ, { timeout: 20_000 });
+        for (let i = 0; i < 元.タイル.length; i++) await p.タイルを選択値で入れる(i + 1, 元.タイル[i]);
+        await p.登録して保存を確かめる(`${seedId}: 支店共通を元へ戻す`, issue);
+      });
+    },
+    async () => withAdminSession(browser, M0910_ADMIN, async (page) => 同じ(await 支店共通を読む(page))));
+  // 戻しが時間切れでも動くよう、書き換えのあとのケースの制限時間を足す
+  try { test.info().setTimeout(test.info().timeout + 900_000); } catch { /* テストの外では変えない */ }
+  issue("支店共通（支店ID 1）は全員で使う設定のため、書き換える前にバナーリンクタグ・タイル4行の値を控え（.runs/shared_restore/journal.tsv）、ケースの終わりに支店トップページ管理の画面で元へ戻す（バナー画像は書き換えない）");
+  return 元;
+}
+
+/** 支店共通のタイル4行を書き換える（バナー画像は選ばず、バナーリンクタグは元のまま） */
+async function 支店共通のタイルを書き換える(browser: Browser, seedId: string, タイル: タイル入力[], issue: (m: string) => void): Promise<void> {
+  await 支店共通を控えて戻すことを登録する(browser, seedId, issue);
+  await withAdminSession(browser, M0910_ADMIN, async (page) => {
+    const p = new 支店トップページ管理(page);
+    await p.開いて支店を選ぶ(支店共通の選択肢);
+    for (let i = 0; i < タイル.length; i++) await p.タイルを入れる(i + 1, タイル[i]);
+    await p.登録して保存を確かめる(`${seedId}: 支店共通のタイルの登録`, issue);
+  });
+  issue("読み替え: シード表は支店共通にバナー画像 m0910-new-banner.png・バナーリンクタグ「M0910バナータグA」も登録するが、ケースはタイルの商品だけを確かめるので、支店共通のバナー画像・バナーリンクタグは書き換えず（元のまま）、タイル4行だけを書き換えた");
+}
+
+/** E2E の店舗を、支店トップページ管理で「支店共通設定を適用」を選んだまま登録する */
+async function 支店共通を適用する支店にする(browser: Browser, seedId: string, 店名: string, issue: (m: string) => void): Promise<void> {
+  await withAdminSession(browser, QI管理者.account(), async (page) => {
+    const p = new 支店トップページ管理(page);
+    await p.開いて支店を選ぶ(店名);
+    if (!(await p.共通設定を適用.isChecked())) {
+      issue("使い回す E2E の店舗のため、支店共通設定を適用が未選択だった（新しい支店の既定はチェックあり）。選択にしてから登録した");
+      await p.共通設定を適用.check({ timeout: 20_000 });
+    }
+    await p.登録して保存を確かめる(`${seedId}: 支店トップページ管理の登録（${店名}・支店共通設定を適用）`, issue);
+  });
+}
+
+/** 支店ECTOPのタイルの「もっと見る」で開く商品一覧（検索サービスの索引から描く）に、作った商品が出るまで、フィードを送って待つ */
+async function もっと見るの一覧への反映を待つ(browser: Browser, seedId: string, 支店URL: string, 見出し: string, 商品コード: string[], issue: (m: string) => void): Promise<void> {
+  let 一覧のURL = "";
+  await フィードを送って反映を待つ(browser, async (ctx) => {
+    const page = await ctx.newPage();
+    try {
+      const top = new 支店トップ(page);
+      await top.開く(支店URL);
+      const tile = top.タイル見出し(見出し);
+      if ((await tile.count()) !== 1) return { ok: false, 様子: `支店ECTOP（${支店URL}）にタイル「${見出し}」が ${await tile.count()} 件` };
+      一覧のURL = (await top.もっと見る(tile).first().getAttribute("href")) ?? "";
+      if (!一覧のURL) return { ok: false, 様子: `タイル「${見出し}」に「もっと見る」のリンクが無い` };
+      await page.goto(new URL(一覧のURL, page.url()).toString(), { waitUntil: "load", timeout: 120_000 });
+      const card = page.locator(".p-hareruya-product-card").filter({ hasText: 商品コード[0] });
+      await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+      const k = await card.count();
+      return { ok: k > 0, 様子: `${一覧のURL} の「${商品コード[0]}」のカード ${k} 件` };
+    } finally { await page.close(); }
+  }, `${seedId}: 「もっと見る」の商品一覧への反映`);
+  issue(`作った商品を検索サービスの索引へ載せるため、ユニサーチフィードを送り、タイル「${見出し}」の「もっと見る」の商品一覧（${一覧のURL}）に「${商品コード[0]}」が出るまで待った`);
+}
+
+/**
+ * S-M09-10-CBCOMMONKEEP-053: 支店共通のバナーリンクタグを M0910共通バナータグ（〔タグID-M0910-共有1〕）にする。書き換える前に控え、ケースの終わりに元へ戻す。
+ * バナー画像は、シード表の m0910-cb053-banner.png をアップロードせず、支店共通のいまの画像をそのまま使う（差し替えると元の画像が消え、元へ戻せない）。
+ * ケースが確かめるのは「登録の前後でファイル名が変わらないこと」なので、いまの保管名を〔バナー画像ファイル名-M0910-053〕として控える。
+ * タイルは、いま登録済みの4件（入力チェックを通る組み合わせであることを確かめてから）のまま送る。
+ */
+defineSeed("S-M09-10-CBCOMMONKEEP-053", { needs: ["S-M09-10-ADM", "S-M09-10-TAGS"] }, async ({ browser, notes, seed }) => {
+  const seedId = seed.シードID;
+  const issue = issueOf(seedId);
+  await 支店共通を控えて戻すことを登録する(browser, seedId, issue);
+  await withAdminSession(browser, M0910_ADMIN, async (page) => {
+    const p = new 支店トップページ管理(page);
+    await p.開いて支店を選ぶ(支店共通の選択肢);
+    await p.バナーリンクタグを選ぶ(タグ名("共通"));
+    await p.登録して保存を確かめる(`${seedId}: 支店共通のバナーリンクタグの登録`, issue);
+    await p.開いて支店を選ぶ(支店共通の選択肢);
+    if ((await p.選択中のバナーリンクタグ()) !== タグ名("共通")) throw new Error(`${seedId}: 支店共通のバナーリンクタグが「${タグ名("共通")}」にならない（${await p.選択中のバナーリンクタグ()}）`);
+    const 保管先 = DBがある ? 支店のトップページ設定(支店共通の支店ID).バナー画像 : (await p.バナー画像欄のURL()).split("?")[0];
+    const name = 保管先.split("/").pop() ?? "";
+    if (!name) throw new Error(`${seedId}: 支店共通のバナー画像のファイル名を読めない`);
+    notes.set("〔バナー画像ファイル名-M0910-053〕", name);
+  });
+  issue("読み替え: バナー画像はシード表の m0910-cb053-banner.png をアップロードせず、支店共通のいまのバナー画像をそのまま使い、その保管時のファイル名を〔バナー画像ファイル名-M0910-053〕として控えた"
+    + "（差し替えるとアプリが元の画像ファイルを消し、元へ戻せない。ケースは登録の前後でファイル名が変わらないことを確かめる）。タイルは支店共通にいま登録済みの4件（入力チェックを通る組み合わせ）のまま送った");
+});
+
+/** 画像の中身の先頭の数バイトから、アップロードで渡す種類を決める（画面が受け付けるのは jpeg・png・gif・webp） */
+function 画像の種類(b: Buffer): string | null {
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (b[0] === 0xff && b[1] === 0xd8) return "image/jpeg";
+  if (b.subarray(0, 3).toString("latin1") === "GIF") return "image/gif";
+  if (b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return "image/webp";
+  return null;
+}
+const ハッシュ = (b: Buffer): string => createHash("sha256").update(b).digest("hex");
+
+/** 支店共通のバナー画像欄の画像を、配信網の写しを避けて読む（読めなければ null） */
+async function 支店共通のバナー画像の中身(page: Page, url: string): Promise<Buffer | null> {
+  if (!url) return null;
+  return (await 写しを避けて画像の中身(page, new URL(url, page.url()).toString())).body;
+}
+
+/**
+ * 054（依頼者の判断 2026-11-30「中身が同じなら戻ったとみなす」）: 支店共通のバナー画像・バナーリンクタグ・タイル4行を控え、
+ * ケースの終わりに、控えた元の画像の中身をバナー画像として上げ直し、バナーリンクタグ・タイル4行も元の値で登録する。
+ * 差し替えるとアプリが元の画像ファイルを消し、上げ直すと保管名が変わるので、戻ったかは「画像の中身のハッシュが元と同じ」と
+ * バナーリンクタグ・タイルが元と同じことで確かめる（画像のURL・保管名は戻らない）。
+ * 元の画像の中身は .runs/shared_restore/ にファイルで残す（戻せなかったときに手で上げ直せるように）。
+ */
+async function 支店共通をバナー画像ごと控えて戻すことを登録する(browser: Browser, seedId: string, issue: (m: string) => void): Promise<支店共通の控え> {
+  const { 元, 中身 } = await withAdminSession(browser, M0910_ADMIN, async (page) => {
+    const v = await 支店共通を読む(page);
+    const 表示 = await new 支店トップページ管理(page).タイルの表示();
+    if (!v.バナー画像のURL) throw new Error(`${seedId}: 支店共通にバナー画像が無い。画面で元へ戻せないので書き換えない`);
+    const 戻せない行 = 表示.filter((t) => t.属性 !== "ピックアップ商品" && t.タグ === "");
+    if (表示.length !== 4 || 戻せない行.length) throw new Error(`${seedId}: 支店共通のタイルに、画面で元へ戻せない行がある（ピックアップ商品以外でタイルタグが無い行 ${戻せない行.length} 件／${表示.length} 行）。書き換えない`);
+    if (v.タイルのDB && v.タイルのDB.length !== 4) throw new Error(`${seedId}: 支店共通の登録済みのタイルが ${v.タイルのDB.length} 件（画面は4行そろえて登録するので、4件でないと元へ戻せない）。書き換えない`);
+    const b = await 支店共通のバナー画像の中身(page, v.バナー画像のURL);
+    if (!b || b.length === 0) throw new Error(`${seedId}: 支店共通のいまのバナー画像（${v.バナー画像のURL}）の中身を読めない。上げ直して戻せないので書き換えない`);
+    if (!画像の種類(b)) throw new Error(`${seedId}: 支店共通のいまのバナー画像が jpeg・png・gif・webp のどれでもない。上げ直せないので書き換えない`);
+    if (b.length > 5 * 1024 * 1024) throw new Error(`${seedId}: 支店共通のいまのバナー画像が5MBを超える（${b.length}バイト）。画面で上げ直せないので書き換えない`);
+    return { 元: v, 中身: b };
+  });
+  const 種類 = 画像の種類(中身)!;
+  const 元の名前 = (元.バナー画像のURL.split("?")[0].split("/").pop() ?? "") || `common-banner.${種類.split("/")[1]}`;
+  const 元のハッシュ = ハッシュ(中身);
+  const 控えのファイル = path.resolve(__dirname, "..", ".runs", "shared_restore", `m0910-054-${RUN_MARK}-${元の名前}`);
+  fs.mkdirSync(path.dirname(控えのファイル), { recursive: true });
+  fs.writeFileSync(控えのファイル, 中身);
+  const 同じ = async (page: Page): Promise<boolean> => {
+    const a = await 支店共通を読む(page);
+    const b = await 支店共通のバナー画像の中身(page, a.バナー画像のURL);
+    return b !== null && ハッシュ(b) === 元のハッシュ
+      && a.バナーリンクタグ === 元.バナーリンクタグ && JSON.stringify(a.タイル) === JSON.stringify(元.タイル)
+      && JSON.stringify(a.タイルのDB) === JSON.stringify(元.タイルのDB);
+  };
+  registerRestore(`支店共通（支店ID ${支店共通の支店ID}）のバナー画像（中身）・バナーリンクタグ・タイル4行（${seedId}）`,
+    { バナー画像のURL: 元.バナー画像のURL, バナーの保管先: 元.バナーの保管先, バナー画像のハッシュ: 元のハッシュ, 元の画像の控え: 控えのファイル, バナーリンクタグ: 元.バナーリンクタグ, タイル: 元.タイル, タイルのDB: 元.タイルのDB },
+    async () => {
+      await withAdminSession(browser, M0910_ADMIN, async (page) => {
+        const p = new 支店トップページ管理(page);
+        await p.開いて支店を選ぶ(支店共通の選択肢);
+        // 戻すのは、画像の中身がまだ元と違うときだけ上げ直す（同じなら上げ直さない。上げ直すたびに保管名が変わる）
+        const いま = await 支店共通のバナー画像の中身(page, await p.バナー画像欄のURL());
+        if (!いま || ハッシュ(いま) !== 元のハッシュ) await p.バナー画像を選ぶ({ name: 元の名前, mimeType: 種類, buffer: fs.readFileSync(控えのファイル) });
+        await p.バナーリンクタグ.selectOption(元.バナーリンクタグ, { timeout: 20_000 });
+        for (let i = 0; i < 元.タイル.length; i++) await p.タイルを選択値で入れる(i + 1, 元.タイル[i]);
+        await p.登録して保存を確かめる(`${seedId}: 支店共通を元へ戻す（元の画像の中身を上げ直す）`, issue);
+      });
+    },
+    async () => withAdminSession(browser, M0910_ADMIN, async (page) => 同じ(page)));
+  // 戻しが時間切れでも動くよう、書き換えのあとのケースの制限時間を足す
+  try { test.info().setTimeout(test.info().timeout + 900_000); } catch { /* テストの外では変えない */ }
+  issue(`支店共通（支店ID 1）は全員で使う設定のため、書き換える前にバナー画像の中身（ハッシュ ${元のハッシュ.slice(0, 16)}…・URL ${元.バナー画像のURL}）・バナーリンクタグ・タイル4行を控え（.runs/shared_restore/journal.tsv と ${path.basename(控えのファイル)}）、`
+    + "ケースの終わりに、元の画像の中身を上げ直し、バナーリンクタグ・タイル4行も元の値で登録する。画像の保管名・URLは元に戻らないので、中身のハッシュが同じことで戻ったとみなす（依頼者の判断 2026-11-30）");
+  return 元;
+}
+
+/**
+ * S-M09-10-CBCOMMONNEW-054: 支店共通のバナー画像を m0910-old-banner-cb054.png（中身は fixtures の旧バナー画像）、バナーリンクタグを M0910共通バナータグにする。
+ * 書き換える前に、支店共通のいまのバナー画像の中身などを控え、ケースの終わりに上げ直して戻す（上の関数）。タイルはいま登録済みの4件のまま送る。
+ * 登録後の編集画面のバナー画像のURLを〔バナー画像URL-M0910-054〕として控える。
+ * 公開確認用の支店は店舗を作らず、使い回す E2E の店舗を選び（前の実行のタイルは消す）、支店共通設定を適用を選択のまま登録する（DP-APPLIED-049 と同じ）。
+ */
+defineSeed("S-M09-10-CBCOMMONNEW-054", { needs: ["S-M09-10-ADM", "S-M09-10-TAGS"] }, async ({ browser, notes, seed }) => {
+  const seedId = seed.シードID;
+  const issue = issueOf(seedId);
+  const 店名 = 試験店舗の店名(seedId);
+  notes.set("〔支店ID-M0910-054〕", await 試験店舗を用意する(browser, seedId, false));
+  await 支店共通をバナー画像ごと控えて戻すことを登録する(browser, seedId, issue);
+  await withAdminSession(browser, M0910_ADMIN, async (page) => {
+    const p = new 支店トップページ管理(page);
+    await p.開いて支店を選ぶ(支店共通の選択肢);
+    await p.バナー画像を選ぶ(画像ファイル("m0910-old-banner-cb054.png", 旧バナー画像()));
+    await p.バナーリンクタグを選ぶ(タグ名("共通"));
+    await p.登録して保存を確かめる(`${seedId}: 支店共通のバナー画像・バナーリンクタグの登録`, issue);
+    await p.開いて支店を選ぶ(支店共通の選択肢);
+    const url = await p.バナー画像欄のURL();
+    const b = await 支店共通のバナー画像の中身(page, url);
+    if (!b || !b.equals(旧バナー画像())) throw new Error(`${seedId}: 登録後の支店共通のバナー画像（${url}）の中身が m0910-old-banner-cb054.png と違う`);
+    notes.set("〔バナー画像URL-M0910-054〕", url);
+  });
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    const p = new 支店トップページ管理(page);
+    await p.開いて支店を選ぶ(店名);
+    if (!(await p.共通設定を適用.isChecked())) {
+      issue("使い回す E2E の店舗のため、支店共通設定を適用が未選択だった（新しい支店の既定はチェックあり）。選択にしてから登録した");
+      await p.共通設定を適用.check({ timeout: 20_000 });
+    }
+    await p.登録して保存を確かめる(`${seedId}: 支店トップページ管理の登録（${店名}・支店共通設定を適用）`, issue);
+  });
+  issue(`読み替え: 公開確認用の支店「試験支店CB-M0910-054」は店舗を作らず、使い回す E2E の店舗「${店名}」（店舗ID ${notes.get("〔支店ID-M0910-054〕")}）を使った。タイルは支店共通にいま登録済みの4件（入力チェックを通る組み合わせ）のまま送った`);
+});
 
 const 埋め草 = (): タイル入力[] => ([2, 3, 4] as const).map((位置) => ({ 位置, 属性: "その他", タグ: タグ名("その他") }));
 const ピックアップ3 = (): タイル入力[] => ([2, 3, 4] as const).map((位置) => ({ 位置, 属性: "ピックアップ商品", タグ: null }));
@@ -532,7 +891,23 @@ export const 商品の支店の定め: Record<string, 商品の支店> = {
     商品: [{ code: "M0910-062-Z1", name: "M0910-062-Z1", タグ: null }],
     タイル: () => [{ 位置: 1, 属性: "ピックアップ商品", タグ: null }, ...埋め草()],
     画像名: "m0910-new-banner.png", 新しい画像: true, バナーリンクタグ: "A",
-    後処理: (c) => ピックアップにする(c.seedId, c.支店ID, [印("M0910-062-Z1")]),
+    後処理: async (c) => {
+      ピックアップにする(c.seedId, c.支店ID, [印("M0910-062-Z1")]);
+      // 「もっと見る」（ピックアップ指定の商品一覧）は検索サービス（ユニサーチ）の索引から描くので、DBでピックアップ指定を足したあとにフィードを送り、一覧に出るまで待つ
+      const url = `${BASE_URL}/ja/${試験店舗の支店URL(c.seedId)}/products/search?pick_up=1`;
+      const 待つ商品 = 印("M0910-062-Z1");
+      await フィードを送って反映を待つ(c.browser, async (ctx) => {
+        const page = await ctx.newPage();
+        try {
+          await page.goto(url, { waitUntil: "load", timeout: 120_000 });
+          const card = page.locator(".p-hareruya-product-card").filter({ hasText: 待つ商品 });
+          await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+          const k = await card.count();
+          return { ok: k > 0, 様子: `${url} の「${待つ商品}」のカード ${k} 件` };
+        } finally { await page.close(); }
+      }, `${c.seedId}: ピックアップ指定の商品一覧への反映`);
+      reportSeedIssue(c.seedId, `ピックアップ指定をDBで足したあと、ユニサーチフィードを送り、ピックアップ指定の商品一覧（${url}）に「${待つ商品}」が出るまで待った`);
+    },
   },
   "S-M09-10-QI-TILE-048": {
     支店ID呼び名: "〔支店ID-M0910-QI001〕", タグ: ["QIタグ甲-001", "QIタグ乙-001"],
@@ -561,9 +936,33 @@ export const 商品の支店の定め: Record<string, 商品の支店> = {
     タイル: (t) => [{ 位置: 1, 属性: "その他", タグ: t("タグM0910-CB064") }, ...埋め草()],
     画像名: "m0910-new-banner.png", 新しい画像: true, バナーリンクタグ: "A",
   },
+  // 支店共通設定を適用する支店（支店共通のタイル4行を書き換え、ケースの終わりに元へ戻す）
+  "S-M09-10-CBLATESTCOM-060": {
+    支店ID呼び名: "〔支店ID-M0910-060〕", タグ: ["タグM0910-CB060"],
+    商品: [{ code: "M0910-060-Z1", name: "M0910-060-Z1", タグ: "タグM0910-CB060" }],
+    タイル: () => [], 画像名: "", 新しい画像: false, バナーリンクタグ: null,
+    支店共通のタイル: (t) => [{ 位置: 1, 属性: "最新エキスパンション", タグ: t("タグM0910-CB060") }, ...埋め草()],
+    待つタイルの見出し: () => "最新エキスパンション",
+  },
+  "S-M09-10-CBOTHERCOM-063": {
+    支店ID呼び名: "〔支店ID-M0910-063〕", タグ: ["タグM0910-CB063"],
+    商品: [{ code: "M0910-063-Z1", name: "M0910-063-Z1", タグ: "タグM0910-CB063" }],
+    タイル: () => [], 画像名: "", 新しい画像: false, バナーリンクタグ: null,
+    支店共通のタイル: (t) => [{ 位置: 1, 属性: "その他", タグ: t("タグM0910-CB063") }, ...埋め草()],
+    待つタイルの見出し: (t) => `${t("タグM0910-CB063")}のカード`,
+  },
+  // 061（2026-11-30 追加）: 支店共通のタイル1番目をピックアップ商品（タイルタグ未登録）、2〜4番目を埋め草にし（控えて戻す）、
+  // ピックアップ指定は 062 と同じく、E2E の店舗・この実行の印つきの商品にだけ DB で足す
+  "S-M09-10-CBPICKCOM-061": {
+    支店ID呼び名: "〔支店ID-M0910-061〕", タグ: [],
+    商品: [{ code: "M0910-061-Z1", name: "M0910-061-Z1", タグ: null }],
+    タイル: () => [], 画像名: "", 新しい画像: false, バナーリンクタグ: null,
+    支店共通のタイル: () => [{ 位置: 1, 属性: "ピックアップ商品", タグ: null }, ...埋め草()],
+    後処理: (c) => ピックアップを足して一覧への反映を待つ(c, "M0910-061-Z1"),
+  },
 };
 for (const [seedId, d] of Object.entries(商品の支店の定め)) {
-  const needs = ["S-M09-10-QI-ADM", "S-M09-10-QI-APPROVER", ...(d.バナーリンクタグ || seedId.includes("CB") ? ["S-M09-10-TAGS"] : [])];
+  const needs = ["S-M09-10-QI-ADM", "S-M09-10-QI-APPROVER", ...(d.バナーリンクタグ || seedId.includes("CB") ? ["S-M09-10-TAGS"] : []), ...(d.支店共通のタイル ? ["S-M09-10-ADM"] : [])];
   defineSeed(seedId, { needs }, async ({ browser, notes }) => {
     await 商品の支店を作る(browser, seedId, notes, { ...d, バナーリンクタグ: d.バナーリンクタグ ? タグ名(d.バナーリンクタグ as keyof typeof 共有タグ) : null });
   });

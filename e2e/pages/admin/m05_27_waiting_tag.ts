@@ -86,6 +86,14 @@ export class WaitingTagPage {
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), ok.click({ noWaitAfter: true })]);
     await this.page.waitForLoadState("load");
   }
+  /** 削除確認の「削除」を押し、結果の画面の応答の状態（HTTP）を返す（エラー画面かを確かめるケース用） */
+  async 削除確認で削除して応答を見る(): Promise<number> {
+    const ok = this.削除確認.locator("a.btn-ec-delete");
+    await expect(ok, "削除確認の削除ボタン").toBeVisible();
+    const [res] = await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), ok.click({ noWaitAfter: true })]);
+    await this.page.waitForLoadState("load");
+    return res?.status() ?? 0;
+  }
   /** 画面上のメッセージ（成功・警告・エラー）の文 */
   async メッセージ(): Promise<string[]> {
     return withoutEnvBanners((await this.page.locator(".alert").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean)); // 開発用の設定のときに常に出る帯は除く

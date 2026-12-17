@@ -75,6 +75,46 @@ export function regexReadable(re: RegExp): { mode: "eq" | "inc"; s: string } | u
   return { mode: head && tail ? "eq" : "inc", s: out };
 }
 
+/**
+ * URL の道筋のような正規表現（/^\/admin\/cardset\/\d+\/edit$/、/\/event\/entry(\/page\/\d+)?\/?$/ など）を、期待の形として読める文字にする。
+ * 有っても無くてもよい部分（(…)?）は落とし、数字の並び（\d+）は〔番号〕、区切りまでの任意の文字（[^/]+）は〔値〕と書く。
+ * mode: eq＝この形そのもの・end＝この形で終わる・start＝この形で始まる・inc＝この形を含む。読めない形なら undefined。
+ */
+export function regexShape(re: RegExp): { mode: "eq" | "end" | "start" | "inc"; s: string } | undefined {
+  let src = re.source;
+  const head = src.startsWith("^");
+  if (head) src = src.slice(1);
+  let tail = false;
+  const TAILS = ["$", "\\/?", "/?", "(\\?.*)?", "(?:\\?.*)?", "(\\/)?", "(?:\\/)?"];
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const t of TAILS) {
+      if (src.length > t.length && src.endsWith(t) && !src.endsWith(`\\${t}`)) {
+        if (t === "$") tail = true;
+        src = src.slice(0, src.length - t.length);
+        changed = true;
+      }
+    }
+  }
+  // 有っても無くてもよい部分（入れ子の無いかっこ）を落とす
+  for (let prev = ""; prev !== src;) { prev = src; src = src.replace(/\((?:\?:)?(?:\\.|[^()\\])*\)\?/g, ""); }
+  src = src.replace(/(?:\\d|\[0-9\])\{(\d+)\}/g, "\u0000$1桁の数字\u0000").replace(/\\d\+|\[0-9\]\+/g, "\u0000番号\u0000").replace(/\[\^\\?\/\]\+/g, "\u0000値\u0000");
+  let out = "";
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (ch === "\u0000") { const j = src.indexOf("\u0000", i + 1); out += `〔${src.slice(i + 1, j)}〕`; i = j; continue; }
+    if (ch === "\\") {
+      const nx = src[i + 1];
+      if (nx === undefined || /[A-Za-z0-9]/.test(nx)) return undefined;
+      out += nx; i++; continue;
+    }
+    if (".*+?()[]{}|^$".includes(ch)) return undefined;
+    out += ch;
+  }
+  if (!out.replace(/〔(番号|値)〕|\//g, "")) return undefined;
+  return { mode: head && tail ? "eq" : tail ? "end" : head ? "start" : "inc", s: out };
+}
+
 /** パーセント符号で書いた文字（%E5%A4%A7…）を読める文字に戻す（URL など）。戻せなければそのまま */
 export function decodePct(s: string): string {
   if (!/%[0-9A-Fa-f]{2}/.test(s)) return s;
@@ -169,6 +209,8 @@ export function negateStatement(core: string): string | undefined {
 /** 「〜の数」「〜の件数」の名詞から、数えたもの（「〜」）を取り出す。数の名詞でなければ undefined */
 function countBase(core: string): string | undefined {
   const m = core.match(/^(.+?)の?(件数|個数|数)$/);
+  // 「分割数」「結合数」「在庫数」「人数」など、数量（いくつか）を表す語は、件数ではない（「分割が999999999件」と書かない）。「の件数」「の個数」と書いたものは件数
+  if (m && m[2] === "数" && !/の数$/.test(core) && /(分割|結合|在庫|人|枚|増減|販売|購入|使用|付与)$/.test(m[1])) return undefined;
   return m && m[1].length >= 2 ? m[1] : undefined;
 }
 
@@ -279,6 +321,14 @@ function phraseOf(ci: CheckInfo): Phrase | undefined {
     case "toHaveClass": { const d = classMeaning(v, neg); return { subj: (s) => `${s}が${d}`, alone: d, detail: d, mech: true }; }
     case "toHaveCSS": return { subj: (s) => `${s}が期待の見た目で表示されている`, alone: "期待の見た目で表示されている", detail: `${String(v)} ${valueText(args[1])}`, mech: true };
     case "toHaveURL": {
+      // 末尾だけ・先頭だけを決めた形、番号の部分のある形は、その形で書く（toMatch と同じ。「…を含む」と書くと実際の URL が含んで期待どおりに読める）
+      const shape = v instanceof RegExp ? regexShape(v) : undefined;
+      if (shape && (shape.mode === "end" || shape.mode === "start" || shape.s.includes("〔"))) {
+        const q = `「${cut(shape.s, 60)}」`;
+        const d = shape.mode === "eq" ? P(`${q}の形`, `${q}の形でない`) : shape.mode === "end" ? P(`${q}で終わる`, `${q}で終わらない`)
+          : shape.mode === "start" ? P(`${q}で始まる`, `${q}で始まらない`) : P(`${q}を含む`, `${q}を含まない`);
+        return { subj: (s) => `${s}（URL が${d}）`, alone: `開いている画面の URL が${d}`, detail: `URL が${d}`, key: shape.s };
+      }
       const inc = v instanceof RegExp && (regexLiteral(v) ?? regexReadable(v))?.mode === "inc";
       const d = vt === "決まった形の値" ? P("期待の画面の URL", "期待の画面の URL でない") : inc ? P(`${vt.replace(/を含む文字$/, "")}を含む`, `${vt.replace(/を含む文字$/, "")}を含まない`) : P(vt, `${vt}でない`);
       const subjD = inc ? `URL に${d}` : `URL が${d}`;
@@ -298,13 +348,24 @@ function phraseOf(ci: CheckInfo): Phrase | undefined {
       return { subj: (s) => `${s}に${d}`, alone: d, detail: d, key };
     }
     case "toMatch": {
+      // 番号の部分などを〔番号〕にした形・「…で終わる」「…で始まる」で読める正規表現は、その形を期待として書く。
+      // 以前は末尾だけを決めた形（/\/setting\/shop\/payment$/ など）を「…を含む」と書き、実際の値がそれを含むので期待どおりに読めた（2026-11-14 の IT-M10-04-041 など）
+      const shape = v instanceof RegExp ? regexShape(v) : undefined;
+      if (shape && (shape.mode === "end" || shape.mode === "start" || shape.s.includes("〔"))) {
+        const q = `「${cut(shape.s, 60)}」`;
+        const d = shape.mode === "eq" ? P(`${q}の形`, `${q}の形でない`) : shape.mode === "end" ? P(`${q}で終わる`, `${q}で終わらないこと`)
+          : shape.mode === "start" ? P(`${q}で始まる`, `${q}で始まらないこと`) : P(`${q}を含む`, `${q}を含まないこと`);
+        return { subj: (s) => `${s}が${d}`, alone: `値が${d}`, detail: d, key: shape.s };
+      }
       const lit = v instanceof RegExp ? regexLiteral(v) ?? regexReadable(v) : typeof v === "string" ? { mode: "inc" as const, s: v } : undefined;
       if (lit) {
         const d = lit.mode === "eq" ? P(`「${cut(lit.s, 60)}」`, `「${cut(lit.s, 60)}」でない`) : P(`「${cut(lit.s, 60)}」を含む`, `「${cut(lit.s, 60)}」を含まないこと`);
         return { subj: (s) => (lit.mode === "eq" ? `${s}が${d}` : `${s}に${d}`), alone: `値が${d}`, detail: d, key: lit.s };
       }
-      // 形が複雑な正規表現は、正規表現そのものは書かない。合格なら実際の値を見せる（その値が期待の形に合った）
-      const shown = typeof ci.value === "string" && ci.value.length <= 80 ? `「${ci.value}」` : undefined;
+      // 形が複雑な正規表現は、正規表現そのものは書かない。合格したとき（実際の値が期待の形に合った）だけ実際の値を見せる。
+      // 不合格のときに実際の値を出すと、期待の欄に実際の値が入り、期待と実際が同じに読める（2026-11-14 の IT-M13-06-046・IT-M14-09-009）
+      const matched = v instanceof RegExp && typeof ci.value === "string" && new RegExp(v.source, v.flags.replace(/[gy]/g, "")).test(ci.value);
+      const shown = matched && typeof ci.value === "string" && ci.value.length <= 80 ? `「${ci.value}」` : undefined;
       const d = shown && !neg ? shown : P("決まった書式の値", "決まった書式の値ではないこと");
       return { subj: (s) => `${s}が${d}`, alone: `値が${d}`, detail: d, mech: true };
     }
@@ -437,7 +498,7 @@ export function actualText(ci: CheckInfo, observed: string, boolForm?: "stmt" | 
 // 画面の要素でない確かめの、値の出どころ（spec の書き方から判定する）
 // ---------------------------------------------------------------------------------------------
 
-export type Origin = "DB" | "メール" | "URL" | "画面の題" | "Cookie" | "HTTP の応答" | "新しいタブ" | "ダウンロードしたファイル";
+export type Origin = "DB" | "メール" | "URL" | "画面の題" | "Cookie" | "HTTP の応答" | "新しいタブ" | "ダウンロードしたファイル" | "受け渡し領域（dataLayer）";
 
 type FileInfo = {
   text: string; lines: number[]; dbIds: Set<string>; mailIds: Set<string>; exportsDb: Set<string>; exportsMail: Set<string>;
@@ -559,6 +620,8 @@ function firstArgAt(fi: FileInfo, line: number, col: number): { arg: string; at:
 const READ_CALL_RE = /\.(inputValue|textContent|innerText|innerHTML|getAttribute|isVisible|isHidden|isChecked|isEnabled|isDisabled|isEditable|count|allInnerTexts|allTextContents|evaluateAll|evaluate|waitForSelector)\s*\(/g;
 
 const ORIGIN_PATTERNS: [Origin, RegExp][] = [
+  // 受け渡し領域（dataLayer）の確かめ。注記に画面のアドレスを書く関数を通るため、URL の確かめと取り違えないよう先に見る（2026-11-16 F10 の帯の「URL で確認」）
+  ["受け渡し領域（dataLayer）", /dataLayer|受け渡し領域/],
   ["Cookie", /cookies?\s*\(|[Cc]ookie/],
   ["HTTP の応答", /\.status\(\)|\.headers\(\)|allHeaders\(|\.ok\(\)|[Rr]esponse|waitForResponse|request\.(get|post|fetch)|\bfetch\(|\.statusText\(\)/],
   ["ダウンロードしたファイル", /[Dd]ownload|suggestedFilename|ダウンロード/],
@@ -567,14 +630,39 @@ const ORIGIN_PATTERNS: [Origin, RegExp][] = [
   ["画面の題", /\.title\(\)/],
 ];
 
+/**
+ * 確かめの式の第1引数より後ろ（メッセージ・照合の値）の文字の部分のどれかが、照合したときのメッセージに含まれるか。
+ * 文字の部分が無い（メッセージを変数で渡した など）ときは確かめられないので true。
+ */
+function messageAtSite(rest: string, message: string): boolean {
+  const stmt = rest.split(/;\s*(?:\n|$)/)[0];
+  const lits = Array.from(stmt.matchAll(/(["'`])((?:\\.|(?!\1)[\s\S])*?)\1/g), (m) => m[2]);
+  const pieces = lits.flatMap((l) => l.split(/\$\{[^}]*\}/)).map((x) => x.trim()).filter((x) => x.length >= 2);
+  if (!pieces.length) return true;
+  return pieces.some((x) => message.includes(x));
+}
+
+/**
+ * 配列・オブジェクトの展開（`[...r.カラー].sort()` の `...`）を空白にする。
+ * 展開の点が名前の手前の「.」と読まれ、展開した中の変数（DB を読んだ値など）を出どころの手がかりに拾えなかった。
+ * `Array.from(…)`・`.slice()`・`.map()`・`.sort()`・`.join()` で包んだ式は、もともと中の名前を拾えている。
+ */
+export function unspread(s: string): string {
+  return s.replace(/\.\.\.(?=\s*[\p{L}_$\[({])/gu, "   ");
+}
+
 /** 値の出どころ。DB・メールは、読む関数の名前（照会の要約に使う）も返す */
-export function originOf(stack: string | undefined): { origin?: Origin; fn?: string; expr?: string; readCalls?: string[]; sites?: { file: string; from: number; to: number }[] } {
+export function originOf(stack: string | undefined, message?: string): { origin?: Origin; fn?: string; expr?: string; readCalls?: string[]; sites?: { file: string; from: number; to: number }[] } {
   const site = callSite(stack);
   if (!site) return {};
   const fi = infoOf(site.file);
   if (!fi) return {};
   const fa = firstArgAt(fi, site.line, site.col);
   if (!fa) return {};
+  // 見つけた確かめの式が、実際に照合した確かめ（メッセージ）と別の式なら、出どころを決めない。
+  // 流している間に spec のファイルが書き換わって行がずれると、別の確かめの式（メールを読む式など）を拾い、
+  // 画面で確かめた値に「メールで確認」と誤って書いていた（2026-11-14 の IT-F03-07-044）
+  if (message !== undefined && !messageAtSite(fi.text.slice(fa.at + fa.arg.length, fa.at + fa.arg.length + 600), message)) return {};
   // 宣言の手前（同じ最上位のまとまりの中）にある、ローカルの変数の右辺
   const scopeStart = (() => {
     const head = fi.text.slice(0, fa.at);
@@ -599,7 +687,7 @@ export function originOf(stack: string | undefined): { origin?: Origin; fn?: str
   for (let d = 0; d < 3 && queue.length; d++) {
     const next: string[] = [];
     for (const t of queue) {
-      for (const tok of new Set(t.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "").match(/(?<![\p{L}\p{N}_$.])[\p{L}_$][\p{L}\p{N}_$]*(?:\??\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? [])) {
+      for (const tok of new Set(unspread(t.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, "")).match(/(?<![\p{L}\p{N}_$.])[\p{L}_$][\p{L}\p{N}_$]*(?:\??\.[\p{L}_$][\p{L}\p{N}_$]*)*/gu) ?? [])) {
         // 「m.買取」は、まず「m.買取 = …」を探し、無ければ「m」の右辺（オブジェクトなら「買取: …」の値を先に）を見る
         const parts = tok.replace(/\?\./g, ".").split(".");
         for (let k = parts.length; k >= 1; k--) {
@@ -611,7 +699,12 @@ export function originOf(stack: string | undefined): { origin?: Origin; fn?: str
           if (k < parts.length) {
             const prop = parts[k];
             const pm = r.text.match(new RegExp(`(?<![\\p{L}\\p{N}_$])${prop.replace(/\$/g, "\\$")}\\s*:\\s*([^,}]{1,300})`, "u"));
-            if (pm) { texts.push(pm[1]); next.push(pm[1]); const at = r.at + (pm.index ?? 0); sites.push({ file: site.file, from: lineAt(at), to: lineAt(at + pm[0].length) }); }
+            if (pm) {
+              texts.push(pm[1]); next.push(pm[1]); const at = r.at + (pm.index ?? 0); sites.push({ file: site.file, from: lineAt(at), to: lineAt(at + pm[0].length) });
+              // 値を作った項目が分かったら、オブジェクト全体（ほかの項目の DB の照会など）は出どころの手がかりにしない。
+              // URL の確かめに「DB で確認」と書いていた（2026-11-14 の IT-F03-07-025・026: 同じオブジェクトの別の項目が DB の件数）
+              break;
+            }
           }
           texts.push(r.text); next.push(r.text);
           sites.push({ file: site.file, from: lineAt(r.at), to: lineAt(r.at + r.text.length) });
@@ -639,7 +732,7 @@ export function originOf(stack: string | undefined): { origin?: Origin; fn?: str
   // 画面の要素を読む操作（locator.inputValue() など）で作った値か。読んだ要素は lib/annotate.ts が実行の記録から引く。
   // 呼んでいる関数（同じファイルの関数・取り込んだ画面の部品の関数）の本文も1段だけ見る
   const bodies = [all];
-  for (const m of all.matchAll(/(?<![\p{L}\p{N}_$.])([\p{L}_$][\p{L}\p{N}_$]*)\s*\(/gu)) {
+  for (const m of unspread(all).matchAll(/(?<![\p{L}\p{N}_$.])([\p{L}_$][\p{L}\p{N}_$]*)\s*\(/gu)) {
     const name = m[1];
     const local = fi.chunks.get(name);
     if (local) { bodies.push(local); continue; }
@@ -647,5 +740,7 @@ export function originOf(stack: string | undefined): { origin?: Origin; fn?: str
     if (imp) { const sub = infoOf(imp.file); const b = sub?.chunks.get(imp.orig); if (b) bodies.push(b); }
   }
   const readCalls = [...new Set(bodies.flatMap((b) => Array.from(b.matchAll(READ_CALL_RE), (m) => m[1])))];
+  // 呼んでいる関数（pathOf など）の中で画面のアドレスを読んでいるときは、アドレスの確かめ
+  if (!readCalls.length && bodies.slice(1).some((b) => /\.url\(\)|location\.(href|pathname)/.test(b))) return { origin: "URL", expr: fa.arg, readCalls, sites };
   return { expr: fa.arg, readCalls, sites };
 }

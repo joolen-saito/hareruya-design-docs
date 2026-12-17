@@ -7,7 +7,7 @@ import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { デッキ一覧 } from "../../pages/admin/m15_deck";
 import { M1505_ADMIN } from "../../seeds/m15-05";
-import { M1505_U064, M1505_U065, 語, 名 } from "../../seeds/m15-05-b";
+import { M1505_U064, M1505_U065, 語, 名, 最終更新者で検索すると入力エラーになる } from "../../seeds/m15-05-b";
 
 type Step = Parameters<CaseBody>[0]["step"];
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -219,6 +219,14 @@ caseTest("IT-M15-05-047", async ({ page, step, expected }) => {
 /** 上限を1つ超える値（048〜053）。maxlength を外して入れる */
 function 上限超え(n: string, 欄: string, 値: string, 追加: 入力 | null, 手順数: number): CaseBody {
   return async ({ page, step, expected }) => {
+    if (n === "052" || n === "053") {
+      // 正本の手順は、公開状態を既定の「公開」のままにして、成績に33文字（052）／引用元URLに2049文字（053）を入れる。公開のときはイベント名(日)・(英)・開催日が必須なので、
+      // 入れた欄の長さのエラーに加えて必須のエラーも出てしまい、「その欄の上限超えだけで登録が止まった」ことを確かめられない（0件の理由がその欄の長さだけと言えない）。
+      // E2E で勝手に手順（公開状態を非公開にする など）を足さないので、正本の手順の不備として注記し、未判定で止める。
+      const 欄の名 = n === "052" ? "成績" : "引用元URL";
+      test.info().annotations.push({ type: "手順の注記", description: `正本の手順の不備: 公開状態が既定の「公開」のままなので、${欄の名}の長さのエラーに加えて、イベント名(日)・(英)・開催日の必須のエラーも出る。登録が止まったのが${欄の名}の上限超えだけが理由とは言えず、正本の手順では期待結果の確かめにならない（手順の修正は正本の担当。E2E では手順を足さない）` });
+      throw new Error(`正本の手順では公開状態が既定の「公開」のままで、${欄の名}の長さのエラーのほかに公開の必須項目のエラーも出るため、「${欄の名}の上限超えだけで登録が止まった」ことを確かめられない。正本の手順の不備として、未判定で止めた`);
+    }
     await login(page);
     await 新規登録を開く(page, step);
     let r = { 件数: -1, ID: [] as string[] };
@@ -319,7 +327,8 @@ caseTest("IT-M15-05-064", async ({ page, step, expected }) => {
     const l = new デッキ一覧(page);
     await l.開く();
     await l.f("member").selectOption({ label: M1505_U064.loginId });
-    await l.日付クリア.click(); await l.検索する();
+    await l.日付クリア.click();
+    expect(await 最終更新者で検索すると入力エラーになる(l), "「最終更新者」を選んで検索すると、最終更新者の欄が入力エラー（赤枠）になり検索結果が表示されない").toBe(false);
     r = { 件数: await l.件数(), ID: await l.表示されたID() }; 名前一覧 = await l.表示されたデッキ名();
   });
   await expected(async () => {
@@ -348,7 +357,8 @@ caseTest("IT-M15-05-065", async ({ page, notes, step, expected }) => {
   await step(4, async () => {
     await l.開く();
     await l.f("member").selectOption({ label: M1505_U065.loginId });
-    await l.日付クリア.click(); await l.検索する();
+    await l.日付クリア.click();
+    expect(await 最終更新者で検索すると入力エラーになる(l), "「最終更新者」を選んで検索すると、最終更新者の欄が入力エラー（赤枠）になり検索結果が表示されない").toBe(false);
     r = { 件数: await l.件数(), ID: await l.表示されたID() }; 名前一覧 = await l.表示されたデッキ名();
   });
   await expected(async () => {

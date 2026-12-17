@@ -180,7 +180,22 @@ const 長いURL = (n: number) => "https://x.com/" + "a".repeat(n);
 caseTest("IT-M10-01-046", 保存("IT-M10-01-046", [["X公式アカウントURL", 長いURL(241)]], (db) => { eq(db, "X公式アカウントURL", 長いURL(241)); }));
 caseTest("IT-M10-01-047", 保存("IT-M10-01-047", [["X公式アカウントURL", 長いURL(242)]], (db) => { eq(db, "X公式アカウントURL", "https://x.com/m1001-047-saved", "X公式アカウントURL（更新されない）"); }, { 押す: "不問" }));
 caseTest("IT-M10-01-048", 保存("IT-M10-01-048", [["X公式アカウントURL", ""]], (db) => { expect.soft(db["X公式アカウントURL"] ?? "", "保存されたX公式アカウントURL（空）").toBe(""); }));
-// 049・050 は DB を作り直す手順のシードなので実装しない
+// 049・050（2026-12-01）: シードが7つのトグルを DB で列の既定値（未保存の状態）にした上で、画面の選択状態を読む
+function 初期値(トグル: string[], 期待: boolean): CaseBody {
+  return async ({ page, browser, step, expected }) => {
+    await 戻して(browser, async () => {
+      await loginAdmin(page, M1001_ADMIN);
+      const p = new ShopBasicPage(page);
+      const 状態: Record<string, boolean> = {};
+      await step(1, async () => { await p.open(); });
+      await step(2, async () => { for (const t of トグル) 状態[t] = await p.有効か(t); note(`トグルの選択状態: ${JSON.stringify(状態)}`); });
+      note("「一度も保存されていない」状態は、DBの作り直しの代わりに、シードがDBで7つのトグルを列の既定値にして作った（seeds/m10-01.ts）");
+      await expected(async () => { for (const t of トグル) expect.soft(状態[t], `${t}（初期値の「${期待 ? "有効" : "無効"}」）`).toBe(期待); });
+    });
+  };
+}
+caseTest("IT-M10-01-049", 初期値(["商品ごとの送料設定", "複数配送", "自動ログイン", "在庫切れ商品の非表示"], false));
+caseTest("IT-M10-01-050", 初期値(["仮会員", "マイページの注文状況表示", "お気に入り商品"], true));
 
 /** なりすまし対策トークンの改ざん・欠落。DBを読む手順の番号 dbStep（無ければ 0）。手順は 開く→店名→トークン→押す→（確認→DB）の順 */
 function トークン(店名: string, 操作: "書き換え" | "削除", 確かめ: "再表示とDB" | "DBのみ" | "再表示" | "エラー無し", 手順数: number): CaseBody {
@@ -229,26 +244,28 @@ caseTest("IT-M10-01-054", トークン("欠落試験店舗", "削除", "エラ�
 
 /** 自動ログイン機能の設定が本店のログイン画面に響くか */
 function 連携(id: string, 有効: boolean): CaseBody {
-  return async ({ page, browser, step, expected }) => {
+  return async ({ page, browser, step, expected, 撮る画面を替える }) => {
     await 戻して(browser, async () => {
       await loginAdmin(page, M1001L_ADMIN);
       const p = new ShopBasicPage(page);
       let 数 = -1;
-      await step(1, async () => { await p.open(); });
-      await step(2, async () => { await p.トグルを("自動ログイン", 有効); await p.押して保存を確かめる(`${id} 自動ログイン機能の設定`); });
-      await step(3, async () => {
-        const ctx = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
-        try {
+      let ctx: import("@playwright/test").BrowserContext | undefined;
+      try {
+        await step(1, async () => { await p.open(); });
+        await step(2, async () => { await p.トグルを("自動ログイン", 有効); await p.押して保存を確かめる(`${id} 自動ログイン機能の設定`); });
+        await step(3, async () => {
+          ctx = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
           const f = await ctx.newPage();
+          撮る画面を替える(f); // 手順3と期待結果の確かめは、本店のログイン画面（別のブラウザ）。期待結果の画像を撮るまで閉じない
           await f.goto(`${FRONT}/mypage/login`, { timeout: 60_000 });
           await f.waitForLoadState("load");
           await expect(f.locator("form#login_mypage input[name=login_pass]"), "本店のログイン画面").toBeVisible({ timeout: 30_000 });
           数 = await f.locator('input[name="login_memory"]:visible, input[type=checkbox][name*="memory"]:visible').count();
-        } finally { await ctx.close(); }
-      });
-      await expected(async () => {
-        expect.soft(数 > 0, `ログイン状態の保持の選択欄が表示されている（見えた選択欄の数 ${数}）`).toBe(有効);
-      });
+        });
+        await expected(async () => {
+          expect.soft(数 > 0, `ログイン状態の保持の選択欄が表示されている（見えた選択欄の数 ${数}）`).toBe(有効);
+        });
+      } finally { await ctx?.close(); 撮る画面を替える(page); }
     });
   };
 }

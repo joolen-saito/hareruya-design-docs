@@ -70,7 +70,8 @@ export class CardCsvUploadPage {
     const blocked = await this.通らない項目();
     if (blocked.length) {
       const sent = this.page.waitForRequest((r) => r.method() === "POST", { timeout: 3_000 }).then(() => true, () => false);
-      await this.アップロードボタン.click();
+      // 送信が止まるはずの押下。送信されてしまったときに、遷移の完了待ち（120秒）で時間切れにならず、下の「送信が送られた」で止まるようにする
+      await this.アップロードボタン.click({ noWaitAfter: true });
       if (await sent) throw new Error(`ブラウザの入力チェックで止まるはずの送信が送られた（${blocked.join(" / ")}）`);
       return { 送った: false, 止めた項目: blocked, 戻った画面: pathOf(this.page.url()) };
     }

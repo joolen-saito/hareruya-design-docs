@@ -26,6 +26,10 @@ caseTest("IT-M14-10-002", async ({ page, notes, step, expected }) => {
     expect.soft(操作できた.算入, "統率のカードをメインボード枚数に含むを選択できた").toBe(false);
     expect.soft(操作できた.上限, "統率上限枚数を入力できた").toBe(false);
     expect.soft(操作できた.下限, "統率下限枚数を入力できた").toBe(false);
+    // 画像: 操作できない（グレーアウト）3つの欄に赤枠を付ける
+    await expect.soft(f(page, "commanderInMain"), "統率のカードをメインボード枚数に含む（操作できない）").toBeDisabled();
+    await expect.soft(f(page, "commandMaxCardCount"), "統率上限枚数（操作できない）").toBeDisabled();
+    await expect.soft(f(page, "commandMinCardCount"), "統率下限枚数（操作できない）").toBeDisabled();
   });
 });
 

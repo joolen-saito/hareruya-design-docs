@@ -27,13 +27,28 @@ export function 有効期限を設定する(メール: string, 日時: string): 
   }), "有効期限の設定");
 }
 
-/** 会員を退会済みにする（画面の退会はメールアドレスをダミーに替えるので、元のメールアドレスのまま退会済みの会員は画面で作れない） */
-export function 退会済みにする(メール: string): void {
+/**
+ * 会員を退会済みにする（画面の退会はメールアドレスをダミーに替えるので、元のメールアドレスのまま退会済みの会員は画面で作れない）。
+ * ステータスを「退会」（ID 3）にして削除フラグを有効にする。開発環境のステータスのマスタに「退会」の行が無いときは（2026-11-27 の流しで、
+ * 参照先の行が無いという誤りで止まった）、ステータスは変えず削除フラグだけを有効にする（退会は削除フラグで表す）。どちらにしたかを返す。
+ */
+export function 退会済みにする(メール: string): "ステータスと削除フラグ" | "削除フラグだけ" {
+  try {
+    一行(writeTestData({
+      理由: `会員 ${メール} を退会済みにする`,
+      sql: "update dtb_customer set customer_status_id = 3, del_flg = 1 where email = $1",
+      params: [メール], ...確かめ(メール), 最大行数: 1,
+    }), "退会済みの設定");
+    return "ステータスと削除フラグ";
+  } catch (e) {
+    if (!/mtb_customer_status|customer_status_id|外部キー|foreign key/i.test(String((e as Error)?.message ?? e))) throw e;
+  }
   一行(writeTestData({
-    理由: `会員 ${メール} を退会済みにする`,
-    sql: "update dtb_customer set customer_status_id = 3, del_flg = 1 where email = $1",
+    理由: `会員 ${メール} を退会済みにする（ステータスのマスタに「退会」の行が無いので、削除フラグだけ）`,
+    sql: "update dtb_customer set del_flg = 1 where email = $1",
     params: [メール], ...確かめ(メール), 最大行数: 1,
-  }), "退会済みの設定");
+  }), "退会済みの設定（削除フラグだけ）");
+  return "削除フラグだけ";
 }
 
 /** 仮会員にリセットキーと有効期限を設定する（画面の再発行は、仮会員にはリセットキーを発行しない） */

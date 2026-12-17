@@ -2,8 +2,8 @@
  * M08-04 会員登録/編集の画面シード。正本: cases/M08-04_seed_data.tsv
  *
  * - 会員: フロントの新規会員登録で作り（本登録のメールは手元の受け口で読む）、管理画面の会員編集で項目を足し、会員ステータス「本会員」を選んで登録する。
- *   メールアドレスの前半には実行の印を付ける（e2e/lib/run_marker.ts。依頼者決定 2026-10-28）。値そのものを確かめる010・062（最大文字数のメールアドレス）には付けず、
- *   シード表が定める「同じメールアドレスの会員があれば削除する」をその値だけに行う。
+ *   メールアドレスの前半には実行の印を付ける（e2e/lib/run_marker.ts。依頼者決定 2026-10-28）。値そのものを確かめる062（最大文字数のメールアドレス）には付けず、
+ *   シード表が定める「同じメールアドレスの会員があれば削除する」をその値だけに行う。010 は文字数を保ったまま前半の先頭に印を置き、消さない（2026-11-30）。
  * - 本人確認情報ID・会員住所ID: どの画面にも出ない（正本もそう書く）。正本は「デッキ新規登録画面のプレイヤー検索」で本人確認情報IDを控えるが、
  *   会員の本人確認情報の番号と同じなので、DBの参照（SELECT）で控える（デッキ登録画面を開かない）。会員住所IDも同様にDBの参照で控える。
  * - 職業「会社員」・顧客グループ「標準顧客」（007）: 手元の環境のマスターに無いので、マスタデータ管理・顧客グループ管理の画面で足す（あれば使う）。
@@ -22,12 +22,24 @@ import { 会員を用意する, 会員の用意, mailOf } from "./m08-common";
 import { お届け先を足す } from "../pages/admin/f06_18_setup";
 import { 受注を足す, 受注を101件足す, 買取を足す, 買取を101件足す, スマレジIDを設定する, 買取状況を選ぶ, 査定済みに当たる買取状況 } from "../db/m08_04_write";
 import { 会員の値を設定する } from "../db/m08_01_write";
+import { RUN_MARK, rc } from "../lib/run_marker";
+import { reportSeedIssue } from "../lib/seeds";
+import { M1310_ADMIN_A, イベントと日程を登録する, 会員IDを読む, 検索会員を作る, 申込する } from "./m13-10";
+import { entryMemberNames } from "./members";
+import { 印店名 } from "../pages/admin/m13_marked_shop";
 
 export const M0804_ADMIN: Account = { loginId: "m0804_admin", password: "Passw0rd!M0804" };
 defineSeed("S-M08-04-ADM", async ({ browser }) => { await ensureM08Admin(browser, "M08-04試験管理者", M0804_ADMIN); });
 
-/** 長いメールアドレス（値そのものを確かめるので、印を付けない） */
-export const 長いメール010 = "a".repeat(73) + "@example.com";
+/**
+ * 010 の長いメールアドレス（85文字。前半73文字＋「@example.com」）。正本は「a」73文字だが、会員のメールアドレスは重複できず、
+ * 前の実行のケースが保存した同じ値の会員が残る（共有の開発環境では消さない。依頼者方針 2026-11-30）。文字数を確かめる値なので、
+ * 前半の先頭に実行の印（小文字）を置き、残りを「a」で埋めて73文字のまま毎回新しい値にする（読み替え）
+ */
+export const 長いメール010 = (): string => {
+  const 印 = RUN_MARK.toLowerCase();
+  return 印 + "a".repeat(73 - 印.length) + "@example.com";
+};
 export const 長いメール062 = "m0804-062-" + "a".repeat(233) + "@example.com";
 export const 更新後メール004 = (): string => mailOf("updated8004");
 export const 重複前メール018 = (): string => mailOf("before8004-018");
@@ -85,7 +97,6 @@ defineSeed("S-M08-04-BASE-007", async (ctx) => {
 });
 基本("009", { 文字: { ...退会NONE } });
 defineSeed("S-M08-04-BASE-010", async (ctx) => {
-  await メールの会員を消す(ctx.browser, 長いメール010, "a".repeat(73));
   await 会員を用意する(ctx, { 前半: "m0804-010", ...旧, ...旧会社, 文字: { ...住所3, ...FAX, "Player][lastNameEn": "Old", "Player][firstNameEn": "Member", ...退会NONE } });
 });
 基本("012", { ...旧会社, 文字: { ...住所3, "Player][lastNameEn": "Old", "Player][firstNameEn": "Member", ...退会NONE } });
@@ -229,7 +240,9 @@ const 受注の読み替え = (): void => reportCurrentSeedIssue("受注は画�
 defineSeed("S-M08-04-PURCHASE-READ", async (ctx) => {
   const m = await 会員を用意する(ctx, { 前半: "m0804-purchase-read", ...購入会員 });
   受注の読み替え();
-  受注を足す(m.会員ID, { 注文番号: "920001", 注文日時: "2026-08-01 10:00", 購入金額: 1200, 発送日: "2026-08-02 00:00", 支払方法: "試験支払A", 対応状況: "入金済み" });
+  // 043 は受注番号のリンクから受注管理編集画面を開く。編集画面は商品明細の無い受注を 404 にするので、既存の商品を参照する明細を1件付ける
+  受注を足す(m.会員ID, { 注文番号: "920001", 注文日時: "2026-08-01 10:00", 購入金額: 1200, 発送日: "2026-08-02 00:00", 支払方法: "試験支払A", 対応状況: "入金済み", 商品明細: true, 配送と支払: true });
+  reportCurrentSeedIssue("受注番号920001の受注には、受注管理編集画面で開けるように、画面で作った受注が必ず持つ商品明細1件（既存の商品規格を参照するだけ。数量1・単価1200）・配送先1件（会員の氏名・住所を写し、出荷日は発送日。配送方法は既存のマスタの先頭）・支払方法の結び付き（既存のマスタの先頭。表示名の文字は「試験支払A」のまま）を付けた");
 });
 defineSeed("S-M08-04-PURCHASE-STATUS-039", async (ctx) => {
   const m = await 会員を用意する(ctx, { 前半: "m0804-039", ...購入会員 });
@@ -320,4 +333,23 @@ defineSeed("S-M08-04-BUY-101-READ", async (ctx) => {
   振られた買取ID.set("共有買取101-最古", r.最古);
   振られた買取ID.set("共有買取101-最新", r.最新);
   reportCurrentSeedIssue(`シード表の買取ID 1〜101（固定値）は、DBが振った番号（最古 ${r.最古}・最新 ${r.最新}）で読み替えた`);
+});
+
+// ---- 092: イベント申込のプレイヤー検索に、会員の姓・名の更新が反映される ----
+/** 092 の検索対象会員の姓・名（正本の値に実行の印を付ける） */
+export const 会員の氏名092 = { 前姓: (): string => rc("更新前姓003"), 前名: "更新前名003", 後姓: (): string => rc("更新後姓003"), 後名: "更新後名003" };
+defineSeed("S-M08-04-RH-EVENT-092", { needs: ["S-M13-10-ADM-A"] }, async ({ browser, notes, seed }) => {
+  const account = M1310_ADMIN_A;
+  const [氏名] = await entryMemberNames(browser, 1);
+  notes.set("〔会員ID-M0804-003参加〕", await 会員IDを読む(browser, 氏名));
+  const 名日 = rc("M0804-003イベント");
+  const [e, d] = await イベントと日程を登録する(browser, account, { 名日, 名英: "M0804-003 Event", 店舗: 印店名.A, 開始: "2027-01-10 10:00" });
+  notes.set("〔店舗ID-M0804-003〕", notes.get("〔店舗ID-M1310-共有A〕"));
+  notes.set("〔イベントID-M0804-003〕", e);
+  const r = await 申込する(browser, account, 名日, d, 氏名);
+  notes.set("〔イベント申込ID-M0804-003〕", r.申込ID);
+  const 氏 = 会員の氏名092;
+  await 検索会員を作る(browser, { 姓: 氏.前姓(), 名: 氏.前名, メール: `${rc("m0804rh-003q")}@example.test` });
+  notes.set("〔会員ID-M0804-003〕", await 会員IDを読む(browser, `${氏.前姓()} ${氏.前名}`));
+  reportSeedIssue(seed.シードID, `シード作成時の問題（読み替え）: 店舗「M08-04 RH店舗」と管理者 m0804rh3admin は、店舗を新しく作らない決まりのため、M13-10 の試験店舗A（店舗ID ${notes.get("〔店舗ID-M1310-共有A〕")}）とそのイベント管理者（M13-10 店舗A管理者。モールオペレーター）で代えた。参加者の会員は会員登録済みの会員「${氏名}」で代えた。検索対象会員の姓・メールアドレスの前半には実行の印を付けた（姓「${氏.前姓()}」）`);
 });

@@ -20,7 +20,7 @@ import { カードセットの特殊セットフラグを変える, 画像のフ
 import { SETUP_ADMIN } from "../../config/env";
 import { withAdminSession } from "../../lib/session";
 import { 行数と更新日時 } from "../../db/f09_06";
-import { アリーナ対応, N } from "../../seeds/f09-06";
+import { アリーナ対応, N, 作ったカードセットの番号 } from "../../seeds/f09-06";
 import "../../seeds/f09-06";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -78,6 +78,9 @@ caseTest("IT-F09-06-007", async (ctx) => {
   await ctx.step(1, async () => { await v.開く(デッキID(ctx, "007")); });
   await ctx.expected(async () => {
     await expect(v.情報欄の領域, "デッキリスト詳細が表示されている（情報欄）").toBeVisible();
+    // 要点「カードリストに1枚も無い」の場所（カードリストの領域）に赤枠を付ける
+    await expect.soft(v.カードリスト, "カードリストの領域（カードが1枚も表示されない）").toBeVisible();
+    await expect.soft(v.カードリスト.locator(".deckSearch-deckList__deckList__container__text > div:not(.deckSearch-deckList__deckList__totalNumber)"), "カードリストに並ぶカードの行（0）").toHaveCount(0);
     const c = await v.表示されたカード();
     expect.soft(c.行, "カードリストに並ぶカードの行の数").toBe(0);
     expect.soft(c.画像, "カードの画像の数").toBe(0);
@@ -158,7 +161,7 @@ function 画像の選択(ケース: string, 英語: boolean) {
     await ctx.step(1, async () => {
       if (英語) {
         await v.英語に切り替えて開く(デッキID(ctx, ケース));
-        note("日本語表示でデッキリスト詳細を開き、画面上部の言語切替（EN）で英語表示に切り替えた（同じデッキの英語表示の画面へ移る）");
+        note("先にトップ画面で言語切替（EN）を押して英語表示に切り替え、そのあとで初めてこのデッキのデッキリスト詳細を開いた（事前に日本語表示で開いていない）");
         expect(await v.表示言語(), "英語表示に切り替わった").toBe("en");
       } else await v.開く(デッキID(ctx, ケース));
     });
@@ -215,7 +218,7 @@ function 画像なし(ケース: string, 英語: boolean) {
     await ctx.step(1, async () => {
       if (英語) {
         await v.英語に切り替えて開く(デッキID(ctx, ケース));
-        note("日本語表示でデッキリスト詳細を開き、画面上部の言語切替（EN）で英語表示に切り替えた");
+        note("先にトップ画面で言語切替（EN）を押して英語表示に切り替え、そのあとで初めてこのデッキのデッキリスト詳細を開いた（事前に日本語表示で開いていない）");
         expect(await v.表示言語(), "英語表示に切り替わった").toBe("en");
       } else await v.開く(デッキID(ctx, ケース));
     });
@@ -244,10 +247,10 @@ caseTest("IT-F09-06-057", async (ctx) => {
     await v.開く(デッキID(ctx, "057B"));
     note(`手順1から ${Math.round((Date.now() - t0) / 1000)} 秒以内に開いた（600秒以内）`);
   });
-  let B = "";
-  await ctx.step(3, async () => { B = 画像のファイル名((await v.画像の状態([N("057", "術B"), N("057", "術BEN")])).取得元); });
+  let B = "", B取得元 = "";
+  await ctx.step(3, async () => { B取得元 = (await v.画像の状態([N("057", "術B"), N("057", "術BEN")])).取得元; B = 画像のファイル名(B取得元); });
   await ctx.expected(async () => {
-    expect.soft(B, `デッキBのカード『${N("057", "術B")}』の画像のファイル名`).toBe("f0906-057-b");
+    expect.soft(B, `デッキBのカード『${N("057", "術B")}』の画像のファイル名（取得元 ${B取得元}）`).toBe("f0906-057-b");
     expect.soft(B, "デッキAの画像は使われない").not.toBe("f0906-057-a");
   });
 });
@@ -257,7 +260,10 @@ caseTest("IT-F09-06-065", async (ctx) => {
   const id = () => デッキID(ctx, "065");
   await ctx.step(1, async () => {
     await v.開く(id());
-    note(`日本語表示のときの画像のファイル名: ${画像のファイル名((await v.画像の状態(画像の名("065"))).取得元)}`);
+    const 画像 = await v.画像の状態(画像の名("065"));
+    note(`日本語表示のときの画像のファイル名: ${画像のファイル名(画像.取得元)}`);
+    // 手順1で控える W の取得元を帯にも出す（手順3のあとの画像と並べて、変わらないことが画像だけで分かるように）
+    expect.soft(画像のファイル名(画像.取得元), `日本語表示のカード『${N("065", "術")}』の画像の取得元（${画像.取得元}）`).toBe("f0906-065-w");
   });
   await ctx.step(2, async () => {
     await v.言語を切り替える();
@@ -296,7 +302,8 @@ function キャッシュ(ケース: string, 待つ秒: number, 保持内: boolea
       expect(前, `手順1の画面のカード『${N(ケース, "術")}』の画像のファイル名（前提: 詳細IDの小さい候補W）`).toBe(`f0906-${ケース}-w`);
     });
     await ctx.step(2, async () => {
-      const セット = ctx.notes.get(`〔カードセットID-F0906-${ケース}W〕`);
+      const セット = 作ったカードセットの番号.get(`〔カードセットID-F0906-${ケース}W〕`);
+      if (!セット) throw new Error(`候補Wのカードセットの番号を、このケースのシードが控えていない（${ケース}）`);
       note(`「DBで候補Wの特殊セットを『はい』に更新する」は、管理画面のカードセット管理の編集で、候補Wのカードセット（番号 ${セット}・${N(ケース, "SET-W")}）の特殊セットフラグにチェックを入れて登録する操作に読み替えた（DB への書き込みはしない）`);
       const 特殊 = await withAdminSession(ctx.browser, SETUP_ADMIN, (page) => カードセットの特殊セットフラグを変える(page, セット, true));
       expect(特殊, `候補Wのカードセット（${N(ケース, "SET-W")}）の特殊セットフラグが「はい」で保存された`).toBe(true);
@@ -369,6 +376,7 @@ caseTest("IT-F09-06-060", async (ctx) => {
   await ctx.step(2, async () => { i = await 情報欄(ctx.page); });
   await ctx.expected(async () => {
     const t = i["タグ"] ?? "";
+    await expect.soft(new DeckShowPage(ctx.page).情報欄の欄("タグ"), "情報欄のタグの欄").toBeVisible();
     expect.soft([`${N("060", "タグA")}, ${N("060", "タグB")}`, `${N("060", "タグB")}, ${N("060", "タグA")}`], `情報欄のタグの欄（${t}）`).toContain(t);
   });
 });
@@ -386,11 +394,20 @@ function 情報欄から検索(ケース: string, 見出し: string, 名: string
   };
 }
 const 入力欄 = (ctx: CaseCtx) => new DeckSearchModal(ctx.page).入力欄の状態();
+/** 画面上部の「詳細検索」でデッキ詳細検索を開き、入力欄が上から下まで写る形にする（欄の値を画像で読めるように） */
+async function 詳細検索を開く(ctx: CaseCtx): Promise<DeckSearchModal> {
+  const m = new DeckSearchModal(ctx.page);
+  await m.開く();
+  await m.全体が写るように広げる();
+  return m;
+}
 
 caseTest("IT-F09-06-032", 情報欄から検索("032", "大会名", "大会", async (ctx) => {
   expect.soft((await 入力欄(ctx)).大会名, "大会名の検索条件").toBe(N("032", "大会"));
 }));
 caseTest("IT-F09-06-033", 情報欄から検索("033", "アーキタイプ", "アーキ", async (ctx) => {
+  const m = await 詳細検索を開く(ctx);
+  await expect.soft(m.フォーム.locator(".js-archetype-text"), "アーキタイプの検索条件で選ばれているアーキタイプ（詳細検索の表示）").toContainText(N("033", "アーキ"));
   expect.soft((await 検索条件の選択(ctx.page)).アーキタイプ, "アーキタイプの検索条件で選ばれているアーキタイプ").toEqual([N("033", "アーキ")]);
 }));
 caseTest("IT-F09-06-034", 情報欄から検索("034", "プレイヤー", "選手", async (ctx) => {
@@ -470,7 +487,8 @@ caseTest("IT-F09-06-041", async (ctx) => {
   let s: Awaited<ReturnType<DeckSearchModal["入力欄の状態"]>> | null = null;
   let 選択: Awaited<ReturnType<typeof 検索条件の選択>> | null = null;
   await ctx.step(3, async () => {
-    note("検索条件の入力欄は、画面上部の「詳細検索」で開くデッキ詳細検索の欄にある。欄の値を読んだ");
+    note("検索条件の入力欄は、画面上部の「詳細検索」で開くデッキ詳細検索の欄にある。詳細検索を開いて欄の値を読んだ");
+    await 詳細検索を開く(ctx);
     s = await 入力欄(ctx);
     選択 = await 検索条件の選択(ctx.page);
   });
@@ -577,13 +595,16 @@ function 通知のケース(k: "049" | "056", 入口: string) {
       await ctx.page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(ctx.page.url()).origin });
       await v.入口を押して要求を待つ(入口);
     });
+    // 通知は自動で消えるので、出た直後（手順の中）に読んで控え、期待結果は控えで判定する
     let 文 = "";
+    let 出た = false;
     await ctx.step(3, async () => {
-      await v.通知.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
-      文 = (await v.通知.count()) ? (await v.通知.first().innerText()).trim() : "";
+      出た = await v.通知.first().waitFor({ state: "visible", timeout: 30_000 }).then(() => true, () => false);
+      // 閉じるボタンの「×」を除いた本文だけを控える
+      if (出た) 文 = (await v.通知.first().innerText()).replace(/^\s*[×✕✖]\s*/, "").trim();
     });
     await ctx.expected(async () => {
-      await expect.soft(v.通知.first(), "書き出し完了の通知").toBeVisible();
+      expect.soft(出た, "書き出し完了の通知が出た").toBe(true);
       expect.soft(文, "通知の文").toMatch(/^クリップボードにコピーしました。/);
     });
   };
@@ -604,6 +625,8 @@ caseTest("IT-F09-06-055", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(new URL(要求).pathname, "取得要求の経路（表示言語が英語の経路）").toMatch(/^\/en\/deck\/arena\/\d+$/);
     expect.soft(await v.表示言語(), "画面の表示言語（日本語のまま）").toBe("ja");
+    await expect.soft(v.日本語の文言.first(), "画面に見える見出し・ボタンの文言が日本語のまま").toBeVisible();
+    await expect.soft(v.戻る.first(), "画面下部のボタンの文言（日本語の「戻る」）").toHaveText(/戻る/);
     expect.soft(new URL(ctx.page.url()).pathname, "画面のアドレス（日本語のまま）").toMatch(/^\/ja\/deck\/\d+\/show\/$/);
   });
 });

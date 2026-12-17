@@ -215,20 +215,6 @@ class TagOps {
   }
 
   /**
-   * 一覧に並び順の行があれば、すべて削除する。名称を問わず消すので（初期データの行も消える）、消した行は報告に出す。
-   * 2026-10-20 00:00 ごろに空から作ったDBにも、09:27 にダンプへ戻したDBにも、並び順62の行（名称「MSH=Sf」。ダンプでは略称タグID 2632）があった（DBの参照で確かめた）。
-   * ダンプに戻したDBのその行は、2026-10-20 17:08 ごろに 019 のシードがこの処理で削除した（記録 e2e/review/M03-16_progress_2026-10-20.md）。DBをまたダンプへ戻すと、019 を流せば同じ行をまた消す。
-   */
-  async 並び順の行を削除(並び順: string): Promise<void> {
-    for (;;) {
-      const row = (await this.tag.allRows()).find((r) => r.並び順 === 並び順);
-      if (!row) break;
-      reportSeedIssue(this.seedId, `正本の投入方法どおり、一覧の並び順${並び順}の行（略称タグID ${row.ID}・名称「${row.名称}」・ソート「${row.ソート}」）を削除した`);
-      await this.tag.deleteRow(this.tag.rowById(row.ID), `${this.seedId}: 並び順${並び順}の略称タグ（ID ${row.ID}）の削除`);
-    }
-  }
-
-  /**
    * 新規追加の入力欄で登録し、一覧の名称の行のID列から略称タグIDを読んで控える。
    * 登録後に移った編集欄のIDと同じであること、一覧の名称・並び順と、編集欄に読み込まれたアルファベット順ソートフラグが入れた値であることも確かめる。
    */
@@ -252,8 +238,6 @@ class TagOps {
 type CasePlan = {
   /** 一覧にあれば削除する略称タグID */
   removeIds?: string[];
-  /** 一覧にあれば削除する並び順 */
-  削除する並び順?: string[];
   /** 一覧にあれば削除する名称 */
   remove?: string[];
   /** 登録する略称タグ（控える呼び名と値。上から順に登録する） */
@@ -264,12 +248,11 @@ type CasePlan = {
 
 function defineCaseSeed(seedId: string, plan: CasePlan): void {
   defineSeed(seedId, async ({ browser, notes }) => {
-    if (plan.removeIds?.length || plan.削除する並び順?.length || plan.remove?.length || plan.register?.length) {
+    if (plan.removeIds?.length || plan.remove?.length || plan.register?.length) {
       await withAdminSession(browser, SETUP_ADMIN, async (page) => {
         const o = new TagOps(page, seedId, notes);
         await o.open();
         for (const id of plan.removeIds ?? []) await o.removeId(id);
-        for (const r of plan.削除する並び順 ?? []) await o.並び順の行を削除(r);
         for (const n of plan.remove ?? []) await o.removeNamed(n);
         for (const [label, v] of plan.register ?? []) await o.register(label, v);
       });
@@ -443,8 +426,11 @@ defineCaseSeed("S-M03-16-CASE-018", {
   }],
 });
 
+/**
+ * 019: 正本は「並び順62の行があれば削除する」。並び順62には開発環境の初期データの行（名称「MSH=Sf」）があり、共有の開発環境では消さない
+ * （依頼者方針 2026-11-30「消さなくていい」）。ケースは取込の前に並び順62の行を控え、取込のあとに行が増えていないことを確かめる。
+ */
 defineCaseSeed("S-M03-16-CASE-019", {
-  削除する並び順: ["62"],
   files: [{ file: "name_empty-019.csv", rows: [STD, ["", "", "62"]], 正本の語: ["名称空・並び順62"] }],
 });
 

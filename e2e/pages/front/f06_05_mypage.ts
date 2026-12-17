@@ -76,6 +76,8 @@ export class MypagePage {
   }
   /** 氏名の表示（バーコードの上） */
   async 名前の表示(): Promise<string> { return this.文(this.page.locator(".p-hareruya-mypage__barcode-name")); }
+  /** 氏名の表示の要素（印を付けるため） */
+  get 名前の要素(): Locator { return this.page.locator(".p-hareruya-mypage__barcode-name"); }
   /** 会員番号の表示（「会員番号 123456」の形） */
   async 会員番号の表示(): Promise<string> { return this.文(this.page.locator(".p-hareruya-mypage__barcode-id")); }
 

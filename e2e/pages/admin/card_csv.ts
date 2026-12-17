@@ -64,6 +64,14 @@ export class CardListPage {
     await expect(this.page.locator("#sort_key_pulldown"), "選んだ並び順").toHaveValue(value);
   }
 
+  /** 結果欄の表示件数を選ぶ（例: "100件"）。選ぶと検索し直される（並び順は覚えている） */
+  async showCount(label: string): Promise<void> {
+    const select = this.page.locator("#page_count_pulldown");
+    await expect(select, "カード一覧の表示件数").toBeVisible();
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), select.selectOption({ label })]);
+    await expect(this.page.getByText(/^検索結果：\d+件が該当しました$/).first(), "表示件数を変えた検索結果").toBeVisible();
+  }
+
   /** 一覧の先頭から n 件を選んで「CSV出力」し、出力された行（列名→値）を返す */
   async exportFirst(n: number): Promise<CardCsvRecord[]> {
     const count = await this.rows.count();
@@ -90,8 +98,14 @@ export async function readExistingCardValues(page: Page): Promise<ExistingCardVa
   const list = new CardListPage(page);
   await list.open();
   await list.search();
-  const newest = await list.exportFirst(5);
-  const ids = newest.map((r) => Number(r.card_detail_id)).filter((n) => Number.isInteger(n) && n > 0);
+  let newest = await list.exportFirst(5);
+  let ids = newest.map((r) => Number(r.card_detail_id)).filter((n) => Number.isInteger(n) && n > 0);
+  if (ids.length === 0) {
+    // 先頭の5件が、ほかの試験が作ったばかりの詳細の無いカードだけのとき: 表示件数を100件にして先頭から100件を出力し直す
+    await list.showCount("100件");
+    newest = await list.exportFirst(100);
+    ids = newest.map((r) => Number(r.card_detail_id)).filter((n) => Number.isInteger(n) && n > 0);
+  }
   if (ids.length === 0) throw new Error("カード一覧のCSV出力からカード詳細IDを読めない");
   await list.sortBy("id:ASC");
   const oldest = await list.exportFirst(5);
@@ -130,9 +144,17 @@ export function buildCardCsv(headers: string[], rows: CardCsvRecord[]): Buffer {
   return Buffer.from(`${lines.join("\n")}\n`, "utf8");
 }
 
-export async function uploadCardCsv(page: Page, csv: Buffer, fileName: string, what: string, onWarning: (w: string) => void): Promise<void> {
+/**
+ * uploadWaitMs を渡したときだけ、アップロードの応答（画面の遷移）をその長さまで待つ（何千行もの取り込みは2分を超えることがある。
+ * 2026-11-29 IT-M14-01-036 の12001件で、ボタンを押す操作が2分で切れた）。渡さなければ前と同じ。
+ */
+export async function uploadCardCsv(page: Page, csv: Buffer, fileName: string, what: string, onWarning: (w: string) => void, uploadWaitMs?: number): Promise<void> {
   await page.goto(adminUrl("/card/csv_upload"));
   await page.locator("#upload-form input[type=file]").setInputFiles({ name: fileName, mimeType: "text/csv", buffer: csv });
-  await page.locator("#upload-button").click();
+  if (uploadWaitMs) {
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: uploadWaitMs }), page.locator("#upload-button").click({ noWaitAfter: true })]);
+  } else {
+    await page.locator("#upload-button").click();
+  }
   for (const warning of await expectSaved(page, what)) onWarning(warning);
 }

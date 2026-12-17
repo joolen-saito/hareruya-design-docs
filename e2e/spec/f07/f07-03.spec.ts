@@ -2,7 +2,8 @@
  * F07-03 大会詳細（フロント）。正本: cases/F07-03_test_cases.tsv
  *
  * 書いていないケースと理由（画面で代えられない DB の準備・中身の決まらない試験画像）:
- * 003・017・046（受付開始・受付終了を DB へ直接設定）、007（バナー画像名を DB へ直接設定・試験画像の中身が決まらない）、
+ * 003・017・046（受付開始・受付終了を DB へ直接設定）、
+ * （007 は 2026-11-28 に足した。バナー画像名の項目がアプリに無く設定できないので、名前の表示の確かめは落ちる見込み）
  * 010・011（ファイル管理へ上げる試験画像の中身が決まらない）、037（作成・更新日時を DB へ直接設定・ブラウザ+DB確認）、
  * 042（ルール適用度を固定の番号とアイコン画像で DB へ直接設定）。
  *
@@ -14,7 +15,8 @@ import { caseTest, CaseBody, expect } from "../../lib/case";
 import { BASE_URL } from "../../config/env";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { EventDetailPage, クエリの値, 検索条件の札 } from "../../pages/front/f07_03_event_detail";
-import { 会員一覧, 大会名一覧 } from "../../seeds/f07-03";
+import { 開催店舗, 開催店舗を読む } from "../../pages/admin/f07_03_setup";
+import { 会員一覧, 大会名一覧, バナーURL一覧, バナーの画像名_007 } from "../../seeds/f07-03";
 import "../../seeds/f07-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -45,21 +47,22 @@ async function 詳細を開く(d: EventDetailPage, id: string): Promise<void> {
 
 // ---- パンくずの遷移（004・005・006） ----
 
-caseTest("IT-F07-03-004", async ({ page, notes, step, expected }) => {
+caseTest("IT-F07-03-004", async ({ page, browser, notes, step, expected }) => {
+  await 開催店舗を読む(browser); // 店舗ID 1 の店名は環境で違う（管理画面の店舗の選択肢から読む）
   const d = new EventDetailPage(page);
   const id = 詳細ID(notes, "004");
   await step(1, async () => { await 詳細を開く(d, id); });
   let status = 0;
   await step(2, async () => {
-    const link = d.パンくずのリンク("トーナメントセンター東京");
-    await expect(link, "パンくずの「トーナメントセンター東京」").toHaveCount(1);
+    const link = d.パンくずのリンク(開催店舗);
+    await expect(link, `パンくずの「${開催店舗}」（店舗ID 1の画面の店名）`).toHaveCount(1);
     status = (await d.押して移る(link))?.status() ?? 0;
   });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "移った画面（大会詳細検索の絞り込み結果）").toMatch(/\/events\/list\/?$/);
     expect.soft(status, "絞り込み結果画面の応答").toBe(200);
     expect.soft(クエリの値(page.url(), "venues"), "絞り込みの条件の店舗（店舗ID 1）").toEqual(["1"]);
-    expect.soft(await 検索条件の札(page), "絞り込み結果画面に出た検索条件").toEqual(["トーナメントセンター東京"]);
+    expect.soft(await 検索条件の札(page), "絞り込み結果画面に出た検索条件").toEqual([開催店舗]);
   });
 });
 
@@ -112,6 +115,25 @@ caseTest("IT-F07-03-006", async ({ page, notes, step, expected }) => {
 });
 
 // ---- バナー（008） ----
+
+caseTest("IT-F07-03-007", async ({ page, notes, step, expected, capture }) => {
+  const d = new EventDetailPage(page);
+  const id = 詳細ID(notes, "007");
+  notes.get("〔イベントID-F0703-007〕");
+  const url = バナーURL一覧.get("007") ?? "";
+  await step(1, async () => { await 詳細を開く(d, id); });
+  await step(2, async () => { await page.evaluate(() => window.scrollTo(0, 0)); });
+  await expected(async () => {
+    note(`試験画像は実行の印つきの名前でファイル管理へ上げた画像（${url}）。バナー画像名「${バナーの画像名_007}」は、イベントに画像の名前の項目が無く設定できなかった（シードの注記）`);
+    await expect.soft(d.バナー画像, "画面最上部のバナー画像").toBeVisible();
+    expect.soft(await d.バナー画像.first().getAttribute("src").catch(() => null), "バナー画像のアドレス（登録したバナー画像）").toBe(url);
+    const 名前 = [await d.バナー画像.first().getAttribute("alt").catch(() => null), await d.バナーの領域.first().innerText().catch(() => "")].filter(Boolean).join(" ");
+    // イベントの登録項目はバナーURL(日)・(英)だけで、画像の名前の項目は設計書（M13-02 イベント登録 1-9・1-10）にもアプリにも無い。
+    // 正本の「F07-03基本大会バナー」は登録したバナー画像を指す呼び名と読み、登録した画像のアドレスで確かめる（名前は記録だけ。2026-12-02）
+    note(`バナーの画像の代替テキスト・領域の文: 「${名前}」（正本の画像名「${バナーの画像名_007}」は登録できる項目が無いので比べない）`);
+    await capture("画面最上部のバナー");
+  });
+});
 
 caseTest("IT-F07-03-008", async ({ page, notes, step, expected }) => {
   const d = new EventDetailPage(page);

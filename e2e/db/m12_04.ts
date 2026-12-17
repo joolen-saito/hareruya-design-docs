@@ -12,7 +12,11 @@ export type 受注の定め = Omit<基の定め, "状態"> & {
   店舗ID?: string;
 };
 
-export type データ情報 = { 年: number; 受注: 作った受注[]; 店名?: string };
+export type データ情報 = {
+  年: number; 受注: 作った受注[]; 店名?: string;
+  /** 正本のカテゴリ名 → 作ったカテゴリ（2026-11-30 追加・カテゴリ単位の 002・006・019〜022） */
+  カテゴリ?: Record<string, { ID: string; 名: string }>;
+};
 const infos = new Map<string, データ情報>();
 export function データを控える(シードID: string, v: データ情報): void { infos.set(シードID, v); }
 export function データ情報を読む(シードID: string): データ情報 {

@@ -20,7 +20,7 @@ const 一覧のパス = /^\/ja\/purchase\/search\/?$/;
 async function 一覧を開く(s: PurchaseSearchPage): Promise<void> {
   expect(await s.開く(), "ネット買取商品一覧の応答").toBeLessThan(400);
   await expect(s.一覧の印, "ネット買取商品一覧の画面").toHaveCount(1);
-  expect(await s.モーダルが開いている(), "開始時にネット買取商品検索モーダルが閉じている").toBe(false);
+  expect(!(await s.モーダルが開いている()), "開始時にネット買取商品検索モーダルが閉じている").toBe(true);
 }
 
 /** 「詳細検索」を押して、モーダルが開くのを待つ */
@@ -59,7 +59,7 @@ caseTest("IT-F05-02-002", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(閉じた["モーダル外を押したあと"], "モーダル外を押したあと、ネット買取商品検索モーダルが閉じた").toBe(true);
     expect.soft(閉じた["閉じるボタンを押したあと"], "閉じるボタンを押したあと、ネット買取商品検索モーダルが閉じた").toBe(true);
-    expect.soft(await s.モーダルが開いている(), "いまネット買取商品検索モーダルが閉じている").toBe(false);
+    expect.soft(!(await s.モーダルが開いている()), "いまネット買取商品検索モーダルが閉じている").toBe(true);
   });
 });
 

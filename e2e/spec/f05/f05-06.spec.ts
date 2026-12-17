@@ -22,6 +22,10 @@ import { M0701ListPage } from "../../pages/admin/m07_01_list";
 import { PurchaseFlowPage, 記入の値, 通常申込入力値 } from "../../pages/front/f05_06_purchase";
 import { F0506_L_ADMIN, F0506_PD_ADMIN, f0506会員, f0506商品 } from "../../seeds/f05-06";
 
+// シード（カード商品・会員・カートの準備）だけで約10分かかり、既定の 600 秒では手順2のうちに時間切れになった（007。2026-11-29）。
+// このファイルのケースの制限時間を 20 分にする（ケースの中身は変えない）
+test.describe.configure({ timeout: 1_200_000 });
+
 type Step = CaseCtx["step"];
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const digits = (s: string) => s.replace(/[^\d]/g, "");
@@ -213,7 +217,7 @@ type 連携の指定 = { seed: string; 会員の姓: string; 値?: Partial<記�
 
 /** 連携ケースの共通の流れ（手順1〜6）。手順7が要るケースは after で続ける */
 async function 連携する(
-  ctx: Pick<CaseCtx, "page" | "browser" | "step">, 指定: 連携の指定,
+  ctx: Pick<CaseCtx, "page" | "browser" | "step" | "撮る画面を替える">, 指定: 連携の指定,
   最後: "一覧を確認" | "編集を開く",
   after: (a: { page: Page; edit: Awaited<ReturnType<typeof 買取情報編集を開く>> | null; 一覧: Awaited<ReturnType<typeof 一覧の行を読む>> }) => Promise<void>,
 ): Promise<void> {
@@ -223,6 +227,7 @@ async function 連携する(
   const 番号 = await 申込む(flow, step, f0506商品(キー).商品名, { ...通常申込入力値, ...指定.値 });
   note(番号の注記);
   await ブラウザBで(browser, 指定.管理者, async (admin) => {
+    ctx.撮る画面を替える(admin); // 手順4以降は管理画面（ブラウザB）の操作と確かめ。赤枠・帯はブラウザBの画面に付ける
     const list = new M0701ListPage(admin);
     await step(4, async () => {
       await loginAdmin(admin, 指定.管理者);
@@ -245,6 +250,7 @@ async function 連携する(
     }
     await after({ page: admin, edit, 一覧 });
   });
+  ctx.撮る画面を替える(page); // ブラウザBを閉じたので、元の画面へ戻す
 }
 
 const 姓の名 = (姓: string) => `${姓}買取`;
@@ -348,6 +354,7 @@ caseTest("IT-F05-06-073", async (ctx) => {
   const 番号 = await 申込む(flow, step, f0506商品(キー).商品名, 通常申込入力値);
   note(番号の注記);
   await ブラウザBで(browser, F0506_PD_ADMIN, async (admin) => {
+    ctx.撮る画面を替える(admin); // 手順4以降は管理画面（ブラウザB）の操作と確かめ
     const list = new M0701ListPage(admin);
     await step(4, async () => { await loginAdmin(admin, F0506_PD_ADMIN); await list.open(); });
     await step(5, async () => { await list.注文者名を入れる("履歴丁"); await list.検索する(); });
@@ -366,6 +373,7 @@ caseTest("IT-F05-06-073", async (ctx) => {
       expect.soft(履歴.some((r) => r.ステータス === "注文"), "申込で作成された履歴のステータス「注文」の行がある").toBe(true);
     });
   });
+  ctx.撮る画面を替える(page);
 });
 
 // =====================================================================================================
@@ -888,13 +896,14 @@ async function 買取依頼を完了する(page: Page, step: Step, seedId: strin
   return flow;
 }
 
-caseTest("IT-F05-06-049", async ({ page, step, expected }) => {
+caseTest("IT-F05-06-049", async ({ page, step, expected, 撮る画面を替える }) => {
   const flow = await 買取依頼を完了する(page, step, "S-F05-06-MEMBER-049");
   let 新しい: Page | null = null;
   await step(2, async () => {
     const [p] = await Promise.all([page.context().waitForEvent("page", { timeout: 30_000 }), flow.本人確認の画像リンク.locator("img").click()]);
     await p.waitForLoadState("load");
     新しい = p;
+    撮る画面を替える(p); // 確かめる新しいウィンドウに赤枠・帯を付ける
   });
   await expected(async () => {
     expect.soft(新しい !== null, "新しいウィンドウが開いた").toBe(true);
@@ -963,5 +972,31 @@ caseTest("IT-F05-06-083", async ({ page, browser, step, expected }) => {
     expect.soft(今回.length, "注文者名に「重ね」を含む買取受注のうち、今回の2回の申込みの行の数").toBe(2);
     expect.soft(new Set(今回).size, "2行の買取番号が互いに異なる").toBe(2);
     expect.soft(一回目 !== 二回目, "1回目と2回目の完了画面の買取番号が異なる").toBe(true);
+  });
+});
+
+// ---- 007: 購入上限を超える数量への変更 ----
+
+caseTest("IT-F05-06-007", async ({ page, step, expected }) => {
+  const flow = await 準備する(page, "S-F05-06-MEMBER-007", [["Q-A-007", 2]]);
+  const p = f0506商品("Q-A-007");
+  const 通知: string[] = [];
+  page.on("dialog", (d) => { 通知.push(d.message()); void d.accept(); });
+  await step(1, async () => {
+    await flow.カートを開く();
+    await expect(flow.数量欄(p.商品名), "買取カートの商品の数量").toHaveValue("2");
+  });
+  await step(2, async () => {
+    note("購入上限5はシードが商品規格の「購入上限」で設定した。数量を6に変えて「買取手続きへ」を押した");
+    await flow.数量を入れる(p.商品名, "6");
+    await flow.買取手続きへを押す();
+  });
+  let 数量 = "";
+  await expected(async () => {
+    await flow.カートを開く();
+    数量 = await flow.数量欄(p.商品名).inputValue();
+    note(`画面に出た通知: ${通知.join(" / ") || "なし"}`);
+    expect.soft(数量, "買取カートの商品の数量（変更前の2のまま）").toBe("2");
+    expect.soft(通知.length, "上限超過の通知の数（画面で確認できる）").toBeGreaterThan(0);
   });
 });

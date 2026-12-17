@@ -51,7 +51,7 @@ caseTest("IT-F03-01-008", async ({ page, step, expected }) => {
   });
   await step(3, async () => {
     await search.閉じるボタン.click({ timeout: 30_000 });
-    expect(await search.開閉後のモーダル(), "商品詳細検索を閉じたあと").toBe(false);
+    expect(!(await search.開閉後のモーダル()), "商品詳細検索を閉じたあと、モーダルが閉じている").toBe(true);
   });
   await step(4, async () => {
     const 押したもの = await list.絞り込み領域の詳細検索を押す();
@@ -104,8 +104,10 @@ caseTest("IT-F03-01-018", async ({ page, step, expected }) => {
 caseTest("IT-F03-01-019", async ({ page, step, expected }) => {
   const list = new FrontProductList(page);
   let 応答 = 0;
+  // 登録されていないカテゴリID（ふつうは 999。共有の開発環境に 999 があれば、シードが選んだCSVに無い番号へ読み替える）
+  const カテゴリID = 見つけた("S-F03-01-NOCATEGORY-019").カテゴリID;
   await step(1, async () => {
-    応答 = await list.open(店舗の入口.本店, "/products/search/cate/999");
+    応答 = await list.open(店舗の入口.本店, `/products/search/cate/${カテゴリID}`);
     await list.描画を待つ();
   });
   await expected(async () => {
@@ -852,7 +854,7 @@ caseTest("IT-F03-01-086", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(a?.お気に入り済み, `お気に入り登録済みの「${a?.表示名}」（F0301-086-A に読み替え）の♡が塗りつぶし（登録済みの表示）`).toBe(true);
     expect.soft(b?.お気に入りボタン, `未登録の「${b?.表示名}」（F0301-086-B に読み替え）の♡が表示されている`).toBe(true);
-    expect.soft(b?.お気に入り済み, `未登録の「${b?.表示名}」の♡が白（未登録の表示）`).toBe(false);
+    expect.soft(b?.お気に入り済み === false, `未登録の「${b?.表示名}」の♡が白（未登録の表示）`).toBe(true);
   });
 });
 

@@ -7,16 +7,20 @@
  *   行の「決定ボタン」→「選択」、アーキタイプ管理の「検索する >」→「検索する」。違いは手順の注記に残す。
  * - 「開発者ツールの Network で応答を確認する」は、ブラウザが受け取った応答（転送のときは転送の応答）を読む。
  * - 「開発者ツールで…を変更する」は、画面の隠し項目・属性を書き換える。
- * - 実装しないケース: 063・064（手順に「3601秒以上待つ」があり、1件の実行の制限時間 1800秒を超える）。
+ * - 063・064 は手順に「3601秒以上待つ」がある。M15-05 の 141〜143 と同じく、実行の制限時間を100分に延ばし、手順1で店頭の画面を表示した時刻から待つ。
  */
 import { test, Page, Request } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin, withAdminSession, Account } from "../../lib/session";
+import { 別のブラウザの画面を撮る, 要素を撮る, scene } from "../../lib/evidence_other";
+import { 選択肢を広げたままにする } from "../../lib/evidence_select";
 import {
   アーキタイプ一覧, アーキタイプ編集画面, アーキタイプ一覧のパス, 新規登録画面のパス, 編集画面のパス, pathOf, 送信の結果,
 } from "../../pages/admin/m15_09_archetype_edit";
 import { アーキタイプの保存内容, アーキタイプ名日のID, 四項目の一致するアーキタイプのID } from "../../db/m15_09_archetype";
 import { DeckSearchModal, DeckTopPage } from "../../pages/front/f09_01_deck_top";
+import { MetagamePage } from "../../pages/front/f09_03_metagame";
+import { 時刻から待つ } from "../../pages/admin/m15_meta_seed";
 import { DeckResultPage } from "../../pages/front/f09_02_deck_result";
 import { デッキリスト詳細を開く, 情報欄 } from "../../pages/front/m15_05_deck_show";
 import {
@@ -73,11 +77,19 @@ caseTest("IT-M15-09-002", async ({ page, step, expected }) => {
   let e!: アーキタイプ編集画面;
   await step(1, async () => { e = await 新規を開く(page); });
   let 選択肢: string[] = [];
-  await step(2, async () => { 選択肢 = await e.選択肢(e.公開状態); });
-  await expected(async () => {
-    expect.soft(選択肢, "公開状態の選択肢").toEqual(["公開", "非公開"]);
-    expect.soft(選択肢.includes("限定公開"), "公開状態の選択肢に「限定公開」がある").toBe(false);
+  let 戻す: () => Promise<void> = async () => undefined;
+  await step(2, async () => {
+    選択肢 = await e.選択肢(e.公開状態);
+    note("公開状態の選択欄はブラウザの選択欄で、開いた一覧は画面に撮れないため、選択肢を読んだ。画像には、選択肢が並んで見えるよう欄を一覧の形に広げて撮った（撮ったあと元に戻す）");
+    note("「限定公開」は公開状態のマスタにある（シード S-M15-09-MASTER が、3つ全部を出すデッキ新規登録画面の選択肢で「公開」「非公開」「限定公開」があることを確かめている）。アーキタイプの画面だけが出さない作り");
+    戻す = await 選択肢を広げたままにする(e.公開状態);
   });
+  await expected(async () => {
+    expect.soft(選択肢, `公開状態の選択肢（読んだ選択肢：${選択肢.join("・")}）`).toEqual(["公開", "非公開"]);
+    expect.soft(選択肢.includes("限定公開"), `公開状態の選択肢に「限定公開」がある（読んだ選択肢：${選択肢.join("・")}）`).toBe(false);
+    await expect.soft(e.公開状態, "公開状態の選択欄（選択肢は「公開」「非公開」の2つ。「限定公開」は無い）").toBeVisible();
+  });
+  await 戻す();
 });
 
 caseTest("IT-M15-09-005", async ({ page, step, expected }) => {
@@ -144,14 +156,26 @@ caseTest("IT-M15-09-008", async ({ page, step, expected }) => {
   let e!: アーキタイプ編集画面;
   await step(1, async () => { e = await 新規を開く(page); });
   let 選択肢: string[] = [];
+  let 戻す: () => Promise<void> = async () => undefined;
   await step(2, async () => {
     選択肢 = await e.選択肢(e.フォーマット);
+    戻す = await 選択肢を広げたままにする(e.フォーマット, 12);
+    // 選択肢が多いので、フォーマットB・C・A の並ぶ所が見える位置まで選択欄の中をスクロールして撮る（選択肢・選択は変えない）
+    await e.フォーマット.evaluate((el, 先頭) => {
+      const s = el as HTMLSelectElement;
+      const i = Array.from(s.options).findIndex((o) => (o.textContent ?? "").trim() === 先頭);
+      if (i >= 0) s.scrollTop = Math.max(0, (s.scrollHeight / s.options.length) * (i - 1));
+    }, フォーマットB);
+    note("画像には、選択肢が並んで見えるよう選択欄を一覧の形に広げ、フォーマットB・C・A の並ぶ所までスクロールして撮った（撮ったあと元に戻す）。開いた一覧はブラウザの選択欄で画面に撮れないため");
     note("手元の環境にはほかのフォーマットもある（シード表の「3件だけ」は DB を書き換えないと成り立たない）。フォーマットA・B・C の3つの並びの順を確かめた。並び順は B・C・A の順を保つ値（9591・9592・9593）で用意した");
   });
   await expected(async () => {
     const 三つ = 選択肢.filter((t) => [フォーマットA, フォーマットB, フォーマットC].includes(t));
-    expect.soft(三つ, "フォーマットの選択肢の、フォーマットA・B・C の並び（上から順）").toEqual([フォーマットB, フォーマットC, フォーマットA]);
+    expect.soft(三つ, `フォーマットの選択肢の、フォーマットA・B・C の並び（上から順。読んだ選択肢：${三つ.join("・")}）`).toEqual([フォーマットB, フォーマットC, フォーマットA]);
+    await expect.soft(e.フォーマット, `フォーマットの選択欄（フォーマットA・B・C は ${フォーマットB}・${フォーマットC}・${フォーマットA} の順に並ぶ）`).toBeVisible();
+    for (const t of [フォーマットB, フォーマットC, フォーマットA]) await expect.soft(e.フォーマット.locator("option").filter({ hasText: t }).first(), `画面に並ぶ選択肢「${t}」`).toBeVisible();
   });
+  await 戻す();
 });
 
 caseTest("IT-M15-09-009", async ({ page, step, expected }) => {
@@ -227,9 +251,10 @@ caseTest("IT-M15-09-012", async ({ page, notes, step, expected }) => {
     expect.soft(r.解説英, "解説(英)").toBe("New Description");
     expect.soft(r.代表カード画像ID, "代表カードの画像ID").toBe(notes.get("〔画像ID-M1509-共有〕"));
     expect.soft(r.公開状態, "公開状態").toBe("公開");
-    expect.soft([...r.カラー].sort(), "カラー").toEqual(["白", "青"].sort());
+    // 値を読む式の頭を「...」にしない（出どころの DB を帯に出せなくなる）。「・」でつないだ文字で照合し、読んだ値を帯に出す
+    expect.soft(r.カラー.slice().sort().join("・"), "カラー").toBe(["白", "青"].sort().join("・"));
     expect.soft(r.フォーマット, "フォーマット").toBe(フォーマットB);
-    expect.soft([...r.タグ].sort(), "タグ").toEqual([タグA, タグB].sort());
+    expect.soft(r.タグ.slice().sort().join("・"), "タグ").toBe([タグA, タグB].sort().join("・"));
     expect.soft(r.削除日時, "削除日時（なし）").toBe("");
   });
 });
@@ -813,6 +838,8 @@ caseTest("IT-M15-09-053", async ({ page, browser, notes, step, expected }) => {
       if (st !== 200) throw new Error(`ブラウザBで ID ${id} の編集画面を開けない（応答 ${st}）`);
       const r = await b.削除してOKを押す();
       note(`ブラウザB（別のブラウザの状態で同じ管理者がログイン）で削除し、確認ダイアログ「${r.文}」で OK を押した。応答 ${r.要求の応答}、メッセージ: ${(await b.成功の帯()).join(" / ")}`);
+      // ブラウザB は別のセッションなので自動の撮影に写らない。B で削除が終わった画面を残す
+      await 別のブラウザの画面を撮る(pb, scene.stepLabel(2, "ブラウザB（管理者）で削除が終わった画面"));
     });
   });
   let r = { 要求の応答: 0, 最後の応答: 0, 最後の画面: "" };
@@ -827,8 +854,10 @@ caseTest("IT-M15-09-054", async ({ page, notes, step, expected }) => {
   const l = new アーキタイプ一覧(page);
   await step(1, async () => {
     await l.開く();
-    await l.名前で検索する(id);
-    note(`アーキタイプ管理の検索の欄は「アーキタイプ名」だけ（IDの欄は無い）。その欄に ID ${id} を入れて「検索する」を押した`);
+    const 名 = アーキタイプの保存内容(id)?.名日 ?? "";
+    if (!名) throw new Error(`アーキタイプ ID ${id} の名前をDBから読めない`);
+    await l.名前で検索する(名);
+    note(`読み替え: 正本は「ID ${id} を検索する」だが、アーキタイプ管理の検索の欄は「アーキタイプ名」だけでIDの欄は無い。そこでシードの名前「${名}」を入れて「検索する」を押し、ID ${id} の行を探して登録デッキ数を見る`);
   });
   let 行: { ID: string; 登録デッキ数: string }[] = [];
   await step(2, async () => { 行 = await l.行(); note(`検索結果の行: ${行.length ? 行.map((x) => `ID ${x.ID}（登録デッキ数 ${x.登録デッキ数}）`).join(" / ") : "なし"}`); });
@@ -857,11 +886,20 @@ caseTest("IT-M15-09-061", async ({ page, step, expected }) => {
     await m.検索する();
     return (await new DeckResultPage(page).行()).filter((r) => r.プレイヤー === 選手).map((r) => r.アーキタイプ);
   };
+  /** プレイヤーの行のアーキタイプの要素と、その全文（画面では幅で省略されて読めない）と title 属性 */
+  const 型の要素 = () => page.locator(".deckSearch-searchResult__item").filter({ has: page.locator(".deckSearch-searchResult__item__playerName__td", { hasText: 選手 }) }).locator(".deckSearch-searchResult__item__deckName").first();
+  const 全文を読む = async () => ({
+    全文: (await 型の要素().innerText()).replace(/\s+/g, " ").trim(),
+    title: await 型の要素().locator("span").last().getAttribute("title"),
+  });
   const クリアの注記 = "「クリア」とプレイヤー名の欄は、デッキ検索TOPの画面上部の「詳細検索」で開く画面の中にある。開いてから押した";
   await step(1, async () => { await 店頭で検索(); note(クリアの注記); });
   await step(2, async () => {
     const a = (await new DeckResultPage(page).行()).filter((r) => r.プレイヤー === 選手).map((r) => r.アーキタイプ);
-    expect(a, `プレイヤー「${選手}」の行のアーキタイプ`).toEqual([`${旧.日}/${旧.英}`]);
+    const t = await 全文を読む();
+    note(`一覧のアーキタイプの表示は画面の幅で省略されて読めない。更新前の要素の全文: 「${t.全文}」（title 属性: ${t.title ?? "なし"}）`);
+    expect(a, `プレイヤー「${選手}」の行のアーキタイプ（要素の全文: ${t.全文}）`).toEqual([`${旧.日}/${旧.英}`]);
+    await 要素を撮る(型の要素(), scene.stepLabel(2, `更新前のアーキタイプの要素の全文（${t.全文}）`));
   });
   await step(3, async () => { await loginAdmin(page, M1509_QM); });
   const l = new アーキタイプ一覧(page);
@@ -879,7 +917,11 @@ caseTest("IT-M15-09-061", async ({ page, step, expected }) => {
   let 表示: string[] = [];
   await step(7, async () => { 表示 = await 店頭で検索(); note(クリアの注記); });
   await expected(async () => {
-    expect(表示, `プレイヤー「${選手}」の行のアーキタイプ`).toEqual([`${新.日}/${新.英}`]);
+    const t = await 全文を読む();
+    note(`一覧のアーキタイプの表示は画面の幅で省略されて読めない。更新後の要素の全文: 「${t.全文}」（title 属性: ${t.title ?? "なし"}）`);
+    await expect.soft(型の要素(), `アーキタイプの要素の全文（画面の表示は省略されている。title 属性: ${t.title ?? "なし"}）`).toContainText(`${新.日}/${新.英}`);
+    expect(表示, `プレイヤー「${選手}」の行のアーキタイプ（要素の全文: ${t.全文}）`).toEqual([`${新.日}/${新.英}`]);
+    await 要素を撮る(型の要素(), scene.expectedLabel(`更新後のアーキタイプの要素の全文（${t.全文}）`));
   });
 });
 
@@ -911,5 +953,80 @@ caseTest("IT-M15-09-062", async ({ page, notes, step, expected }) => {
   await step(6, async () => { await デッキリスト詳細を開く(page, deckId); 欄 = await 情報欄(page); });
   await expected(async () => {
     expect(欄["アーキタイプ"] ?? "", "開き直したデッキリスト詳細の情報欄のアーキタイプ").toBe(新.日);
+  });
+});
+
+// ---------------------------------------------------------------- 063・064 アーキタイプ名の変更は、キャッシュの保持時間が過ぎたあと店頭に出る
+
+caseTest("IT-M15-09-063", async ({ page, notes, step, expected }) => {
+  test.setTimeout(100 * 60_000);
+  page.setDefaultTimeout(60_000);
+  page.setDefaultNavigationTimeout(120_000);
+  const fid = notes.get("〔フォーマットID-M1509-003〕");
+  const 旧 = QM名("003", "旧型"), 新 = QM名("003", "新型");
+  const m = new MetagamePage(page);
+  let 起点 = 0;
+  await step(1, async () => {
+    await m.開く(fid);
+    await m.読み込みを待つ();
+    起点 = Date.now();
+    const names = (await m.行()).map((r) => r.名前);
+    expect(names, "更新前のメタゲーム一覧のアーキタイプ名").toEqual([旧]);
+  });
+  await step(2, async () => { await login(page, M1509_QM); });
+  const l = new アーキタイプ一覧(page);
+  let id = "";
+  await step(3, async () => {
+    await l.開く();
+    await l.名前で検索する(旧);
+    const hit = (await l.行()).filter((r) => r.名日 === 旧);
+    expect(hit.length, `検索結果の「${旧}」の行`).toBe(1);
+    id = hit[0].ID;
+  });
+  let e!: アーキタイプ編集画面;
+  await step(4, async () => { e = await l.編集を押す(id); });
+  await step(5, async () => { await e.入力する({ 名日: 新 }); await e.送信する(e.更新ボタン); note(`更新後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`); });
+  await step(6, async () => { await 時刻から待つ(page, 起点, 3601, "手順1でメタゲーム一覧を表示した時刻"); });
+  let names: string[] = [];
+  await step(7, async () => { await m.開く(fid); await m.読み込みを待つ(); names = (await m.行()).map((r) => r.名前); });
+  await expected(async () => {
+    expect.soft(names.includes(新), `開き直したメタゲーム一覧に「${新}」が表示されている`).toBe(true);
+    expect(names.includes(旧), `開き直したメタゲーム一覧に「${旧}」が表示されている`).toBe(false);
+  });
+});
+
+caseTest("IT-M15-09-064", async ({ page, step, expected }) => {
+  test.setTimeout(100 * 60_000);
+  page.setDefaultTimeout(60_000);
+  page.setDefaultNavigationTimeout(120_000);
+  const fmt = QM名("004", "フォーマット");
+  const 旧 = QM名("004", "型甲"), 新 = QM名("004", "新型");
+  const top = new DeckTopPage(page);
+  let 起点 = 0;
+  await step(1, async () => {
+    await top.開く();
+    起点 = Date.now();
+    const names = (await top.アーキタイプ(fmt)).map((x) => x.名前);
+    expect(names.includes(旧), `更新前の「${fmt}」のメタゲームの区画に「${旧}」が表示されている`).toBe(true);
+  });
+  await step(2, async () => { await login(page, M1509_QM); });
+  const l = new アーキタイプ一覧(page);
+  let id = "";
+  await step(3, async () => {
+    await l.開く();
+    await l.名前で検索する(旧);
+    const hit = (await l.行()).filter((r) => r.名日 === 旧);
+    expect(hit.length, `検索結果の「${旧}」の行`).toBe(1);
+    id = hit[0].ID;
+  });
+  let e!: アーキタイプ編集画面;
+  await step(4, async () => { e = await l.編集を押す(id); });
+  await step(5, async () => { await e.入力する({ 名日: 新, 名英: 新 }); await e.送信する(e.更新ボタン); note(`更新後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯()].join(" / ")}`); });
+  await step(6, async () => { await 時刻から待つ(page, 起点, 3601, "手順1でデッキ検索TOPを表示した時刻"); });
+  let names: string[] = [];
+  await step(7, async () => { await top.開く(); names = (await top.アーキタイプ(fmt)).map((x) => x.名前); });
+  await expected(async () => {
+    expect.soft(names.includes(新), `開き直した「${fmt}」のメタゲームの区画に「${新}」が表示されている`).toBe(true);
+    expect(names.includes(旧), `開き直した「${fmt}」のメタゲームの区画に「${旧}」が表示されている`).toBe(false);
   });
 });

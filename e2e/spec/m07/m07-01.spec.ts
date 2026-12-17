@@ -8,7 +8,7 @@ import { test } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
 import { loginAdmin, adminUrl } from "../../lib/session";
 import { BuyListPage, 買取番号の表示 } from "../../pages/admin/m07_buy";
-import { M0701_ADMIN } from "../../seeds/m07-01";
+import { M0701_ADMIN, M0701_注文者名 } from "../../seeds/m07-01";
 import "../../seeds/m07-01";
 import { 買取情報の件数 } from "../../db/m07";
 
@@ -218,7 +218,7 @@ caseTest("IT-M07-01-052", async ({ page, step, expected }) => {
   await loginAdmin(page, M0701_ADMIN);
   const l = new BuyListPage(page);
   await step(1, async () => { await l.open(); });
-  await step(2, async () => { await l.注文者名を入れる("表示試験"); await l.検索する(); });
+  await step(2, async () => { await l.注文者名を入れる(M0701_注文者名.表示試験052()); note(`注文者名「表示試験」は、実行の印とケースの番号を付けた「${M0701_注文者名.表示試験052()}」で検索した（共有の開発環境では前の実行・ほかのケースの「表示試験」の買取を消さない）`); await l.検索する(); });
   await step(3, async () => { await l.ダウンロードを開く(); });
   const 項目 = ["古物台帳入力用CSV", "入金CSV", "買取商品一覧CSV", "買取商品（キャンセル）CSV", "戻しリストCSV", "戻しリストPDF"];
   const 一回目: boolean[] = [];
@@ -238,7 +238,11 @@ caseTest("IT-M07-01-053", async ({ page, notes, step, expected }) => {
   const 番号 = notes.get("〔買取番号-M0701-053〕");
   await step(1, async () => { await l.open(); });
   await step(2, async () => { await l.買取番号を入れる(番号); await l.検索する(); });
-  await step(3, async () => { await l.三点リーダーを押す(番号); });
+  await step(3, async () => {
+    await l.三点リーダーを押す(番号);
+    // 結果の表の下端でメニューが切れて見えないので、撮るために表のはみ出し隠しを外して余白を足す（メニューの中身・押す操作は変えない）
+    await l.メニューが切れないようにする(番号);
+  });
   const 一回目: boolean[] = [];
   const 項目 = ["編集", "削除", "メール通知"];
   await step(4, async () => {
@@ -289,7 +293,7 @@ caseTest("IT-M07-01-040", async ({ page, step, expected }) => {
   await loginAdmin(page, M0701_ADMIN);
   const l = new BuyListPage(page);
   await step(1, async () => { await l.open(); });
-  await step(2, async () => { await l.注文者名を入れる("表示試験"); await l.検索する(); });
+  await step(2, async () => { await l.注文者名を入れる(M0701_注文者名.表示試験040()); note(`注文者名「表示試験」は、実行の印とケースの番号を付けた「${M0701_注文者名.表示試験040()}」で検索した（共有の開発環境では前の実行・ほかのケースの「表示試験」の買取を消さない）`); await l.検索する(); });
   const 結果: { 名: string; ダイアログ: string[]; ファイル: boolean; ポップアップ: boolean }[] = [];
   await step(3, async () => {
     for (const 名 of ["古物台帳入力用CSV", "入金CSV", "買取商品一覧CSV", "買取商品（キャンセル）CSV", "戻しリストCSV", "戻しリストPDF"] as const) {
@@ -313,10 +317,12 @@ caseTest("IT-M07-01-081", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await l.注文者名を入れる("M0701-081-X"); await l.検索する(); });
   await step(4, async () => { await expect(l.結果の表の行().first(), "検索結果の行").toBeVisible({ timeout: 30_000 }); });
   await expected(async () => {
-    const rows = await l.行();
-    for (const [x, 状況] of [["A", "注文"], ["B", "商品到着"], ["C", "査定中●"], ["D", "査定中断●"], ["E", "査定再開●"], ["F", "MTGBuyer査定完了●"]] as const) {
+    for (const [x, 状況] of [["A", "注文"], ["B", "商品到着"], ["C", "査定中"], ["D", "査定中断"], ["E", "査定再開"], ["F", "MTGBuyer査定完了"]] as const) {
+      // 正本の ● は設計書の注記の印（MTGBuyerで変更するステータス）で、表示名の一部ではない。印を除いた表示名で比べる
+
+      // 行ごとに、その行の買取状況の欄を確かめる（帯と赤枠がその行に付くように）
       const n = String(Number(notes.get(`〔買取番号-M0701-081${x}〕`)));
-      expect.soft(rows.find((r) => r.番号 === n)?.買取状況 ?? "（行が無い）", `買取番号〔買取番号-M0701-081${x}〕の買取状況`).toBe(状況);
+      await expect.soft(page.locator(`#result_list_main__item--${n} [id^="result_list_main__purchase_purchase_status--"]`), `買取番号〔買取番号-M0701-081${x}〕の買取状況は「${状況}」`).toHaveText(状況, { timeout: 10_000 });
     }
   });
 });
@@ -330,7 +336,8 @@ caseTest("IT-M07-01-083", async ({ page, notes, step, expected }) => {
   await step(4, async () => { await expect(l.結果の表の行().first(), "検索結果の行").toBeVisible({ timeout: 30_000 }); });
   await expected(async () => {
     const rows = await l.行();
-    for (const [x, 状況] of [["A", "未登録在庫あり★"], ["B", "入庫待ち★"], ["C", "入庫済み（仕入れ完了）"]] as const) {
+    // 正本の ★ は設計書の注記の印（新しいステータス）で、表示名の一部ではない。印を除いた表示名で比べる
+    for (const [x, 状況] of [["A", "未登録在庫あり"], ["B", "入庫待ち"], ["C", "入庫済み（仕入れ完了）"]] as const) {
       const n = String(Number(notes.get(`〔買取番号-M0701-083${x}〕`)));
       expect.soft(rows.find((r) => r.番号 === n)?.買取状況 ?? "（行が無い）", `買取番号〔買取番号-M0701-083${x}〕の買取状況`).toBe(状況);
     }
@@ -361,6 +368,6 @@ caseTest("IT-M07-01-084", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     const r = (await l.行()).find((x) => x.番号 === String(Number(番号)));
     expect.soft(r !== undefined, "検索結果に買取番号の行がある").toBe(true);
-    expect.soft(r?.取り消し注記 ?? true, "行にキャンセルを含む旨が表示されない").toBe(false);
+    expect.soft((r?.取り消し注記 ?? true) === false, "行にキャンセルを含む旨が表示されない").toBe(true);
   });
 });

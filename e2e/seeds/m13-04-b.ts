@@ -6,7 +6,7 @@
  * - EVENT-026・DPNOEVENT-043: seeds/m13-04.ts と同じ形（店舗A-E2E・定員64・参加費3000・公開・クレジットカード決済）で、イベント登録画面から登録する。
  * - QK-EVENT-039・040: QK連携店舗と qk1302admin は M13-02 の共有シード（seeds/m13-02-qk.ts）。イベント名には実行の印を付ける（rc。
  *   「イベント名に〜を含むイベントはこの1件だけ」は、実行の印で満たす）。
- * - RI-ADM: 店舗「連携店舗M1304」は決まった名前で1度だけ作って使い回す（ensureFixedTenant）。管理者 m1304_ri_admin の権限は、
+ * - RI-ADM: 店舗「連携店舗M1304」は作らず、元からある店舗 店舗ID 6（名古屋店）に読み替える（店舗は作らない。依頼者 2026-11-15）。管理者 m1304_ri_admin の権限は、
  *   M13-12・M13-13 の連携の管理者と同じ「店舗オーナー」（所属店舗＝連携店舗M1304・編集可能店舗は連携店舗M1304だけ）で代える。
  * - RI-EVENT-045: m1304_ri_admin でイベント登録画面から登録する。イベント名には実行の印を付ける（rc）。
  */
@@ -16,14 +16,14 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { EventInput, openEventCreate, registerEvent } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { 印店名 } from "../pages/admin/m13_marked_shop";
-import { ensureFixedTenant } from "../pages/admin/tenant";
+import { 店舗IDで選ぶ, 表の店舗 } from "../pages/admin/store_pick";
 import { QK1302_ADMIN, QK連携店舗 } from "./m13-02-qk";
 import { M1304_ADMIN } from "./m13-04";
 
 export const M1304_RI_ADMIN: Account = { loginId: "m1304_ri_admin", password: "Passw0rd-M1304RI" };
-export const M1304連携店舗 = "連携店舗M1304";
+export const M1304連携店舗 = 表の店舗("6").店名; // 正本の「連携店舗M1304」は店舗ID 6（店舗は作らない）
 
 /** ケースの文に出るイベント名（実行の印つき） */
 export const M1304B名 = {
@@ -64,9 +64,7 @@ QKイベント("S-M13-04-QK-EVENT-040", "〔イベントID-M1304-QK002〕", M130
 defineSeed("S-M13-04-RI-ADM", async ({ browser, notes, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
-    notes.set("〔店舗ID-M1304-RI共有〕", await ensureFixedTenant(page, {
-      店名: M1304連携店舗, 店名カナ: "レンケイテンポエムイチサンゼロヨン", 店名英語: "Link Shop RI Four", 支店URL: "m1304ri", 店名略称3文字: "R04", ショップ名略称: M1304連携店舗,
-    }, issue));
+    notes.set("〔店舗ID-M1304-RI共有〕", (await 店舗IDで選ぶ(page, "6", "連携店舗M1304", issue)).id);
     await ensureMember(page, {
       名前: "M13-04連携試験管理者", 所属店舗: M1304連携店舗, ログインID: M1304_RI_ADMIN.loginId, メールアドレス: "m1304_ri_admin@example.test",
       パスワード: M1304_RI_ADMIN.password, 権限: "店舗オーナー", デフォルト検索表示店舗: M1304連携店舗, 編集可能店舗: [M1304連携店舗],

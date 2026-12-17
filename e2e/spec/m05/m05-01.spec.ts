@@ -14,15 +14,24 @@ import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { 条件に値を含む検索パターン, 値を含むか, 店舗の選択を含むか, 受注一覧の検索パターン } from "../../db/m05_01_search_pattern";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
-import { M0501_ADMIN, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
+import { M0501_ADMIN, listPatternName, カスタム設定のID, カスタム設定の名前, 店舗Aの店名, 店舗Bの店名, 注文番号の読み替え } from "../../seeds/m05-01";
 import { 受注の状態 } from "../../db/m05_01_orders";
 import { adminUrl, withAdminSession } from "../../lib/session";
 import { readOrderEditIds } from "../../pages/admin/m04_19_order_shortage";
 import type { Dialog, Download } from "@playwright/test";
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
+import { decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { カスタムCSV設定を消す } from "../../pages/admin/m05_01_custom_csv";
 import "../../seeds/m05-01-x"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+
+// 受注2件のシードを作るケースは、複数人が使う環境では10分の制限に届く（2026-11-27 139 が597秒で合格・11-28 600秒で時間切れ）。
+// シードの前に制限を30分にする（beforeEach はケースの事前準備より先に動く。2026-11-29）
+const 長くかかるケース = ["IT-M05-01-133", "IT-M05-01-139"];
+test.beforeEach(async ({}, testInfo) => {
+  if (長くかかるケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
+});
 
 /** 事前準備①: M05-01試験管理者で、新しいブラウザのセッションにログインする */
 async function signIn(page: Page): Promise<OrderSearchPage> {
@@ -145,19 +154,33 @@ async function listCase(page: Page, step: (n: number, b: () => Promise<void>) =>
   void stock; void no;
   return { names: () => names };
 }
+/**
+ * 共有の開発環境では、ほかの方の検索パターン（全員で共有）を消さない（依頼者方針 2026-11-30）。一覧に並ぶリンクのうち、
+ * この実行の印を付けた3件を取り出して並びを確かめ、3件が隣り合って並ぶ（間にほかのリンクが入らない）ことも確かめる。
+ */
+function 印つきの並び(names: string[], no: string): { 並び: string[]; 隣り合う: boolean } {
+  const mine = ["A", "B", "C"].map((k) => listPatternName(no, k));
+  const idx = names.map((n, i) => (mine.includes(n) ? i : -1)).filter((i) => i >= 0);
+  note(`一覧に並ぶ検索パターンのリンク ${names.length} 件のうち、この実行の印を付けた3件を取り出して確かめた（ほかの方の検索パターンは消さない。正本の「3件だけ」は確かめない）`);
+  return { 並び: idx.map((i) => names[i]), 隣り合う: idx.length > 0 && idx[idx.length - 1] - idx[0] === idx.length - 1 };
+}
 caseTest("IT-M05-01-058", async ({ page, step, expected }) => {
   const r = await listCase(page, step, "058", true);
   await expected(async () => {
-    const want = ["A", "B", "C"].map((k) => rc(`M0501-058-PAT-${k}`));
-    expect.soft(r.names(), "受注一覧用の検索パターンのリンク（名前の昇順の3件）").toEqual(want);
-    expect.soft(r.names(), "在庫一覧用の検索パターンは並ばない").not.toContain(rc("M0501-058-PAT-STOCK"));
+    const want = ["A", "B", "C"].map((k) => listPatternName("058", k));
+    const got = 印つきの並び(r.names(), "058");
+    expect.soft(got.並び, "受注一覧用の検索パターンのリンク（印つきの3件が名前の昇順）").toEqual(want);
+    expect.soft(got.隣り合う, "印つきの3件が隣り合って並ぶ").toBe(true);
+    expect.soft(r.names(), "在庫一覧用の検索パターンは並ばない").not.toContain(listPatternName("058", "STOCK"));
   });
 });
 caseTest("IT-M05-01-134", async ({ page, step, expected }) => {
   const r = await listCase(page, step, "134", false);
   await expected(async () => {
-    const want = ["A", "B", "C"].map((k) => rc(`M0501-134-PAT-${k}`));
-    expect(r.names(), "検索パターンのリンクの並び（名前の昇順）").toEqual(want);
+    const want = ["A", "B", "C"].map((k) => listPatternName("134", k));
+    const got = 印つきの並び(r.names(), "134");
+    expect.soft(got.隣り合う, "印つきの3件が隣り合って並ぶ").toBe(true);
+    expect(got.並び, "検索パターンのリンクの並び（印つきの3件が名前の昇順）").toEqual(want);
   });
 });
 
@@ -361,6 +384,43 @@ function csvDownload(n: string, 項目: "受注一覧CSVダウンロード" | "�
     });
   };
 }
+// カスタムCSVダウンロード（設定は、ケースの前にシードが足した実行の印つきの名前。ケースの最後に消す）
+function customCsvDownload(n: "022" | "023", 種別: 3 | 4, menu: "受注一覧カスタムCSV" | "受注詳細カスタムCSV") {
+  return async ({ page, browser, notes, step, expected }: Ctx) => {
+    const p = await signIn(page);
+    const no = notes.get(`〔注文番号-M0501-${n}〕`);
+    const 名 = カスタム設定の名前(n);
+    let dl: Download | null = null;
+    let ヘッダー: string[] = [];
+    try {
+      await step(1, async () => { await 注文番号を入れる(p, no); });
+      await step(2, async () => { await p.clickSearch(); });
+      await step(3, async () => {
+        note(`カスタムCSVの設定名は、正本の「${n === "022" ? "受注一覧設定A-022" : "受注詳細設定A-023"}」に実行の印を付けた「${名}」。設定はシードが足した（共有の設定なので既存の設定は消していない）`);
+        const item = await p.openToolMenu(menu, 名);
+        dl = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), item.click()]).then(([d]) => d, () => null);
+      });
+      await expected(async () => {
+        const d = dl as Download | null;
+        expect(d !== null, `「${名}」のカスタムCSVがダウンロードされた`).toBe(true);
+        if (!d) return;
+        expect.soft(d.suggestedFilename(), "ダウンロードしたファイルの名前").toMatch(/\.csv$/i);
+        const path = await d.path();
+        expect.soft(path ? statSync(path).size : 0, "ダウンロードしたファイルの大きさ（バイト）").toBeGreaterThan(0);
+        if (path) {
+          ヘッダー = parseCsv(decodeCsvBytes(readFileSync(path)))[0] ?? [];
+          note(`ダウンロードしたCSVの見出し行: ${ヘッダー.join(" / ")}`);
+        }
+      });
+    } finally {
+      const id = カスタム設定のID.get(n);
+      if (id) await withAdminSession(browser, M0501_ADMIN, (pg) => カスタムCSV設定を消す(pg, 種別, id, `IT-M05-01-${n} の後片付け`));
+    }
+  };
+}
+caseTest("IT-M05-01-022", customCsvDownload("022", 3, "受注一覧カスタムCSV"));
+caseTest("IT-M05-01-023", customCsvDownload("023", 4, "受注詳細カスタムCSV"));
+
 caseTest("IT-M05-01-017", csvDownload("017", "受注一覧CSVダウンロード"));
 caseTest("IT-M05-01-018", csvDownload("018", "受注詳細CSVダウンロード"));
 
@@ -382,7 +442,9 @@ function toSetting(n: string, menu: "CSVダウンロード" | "受注一覧カ�
     });
   };
 }
-caseTest("IT-M05-01-020", toSetting("020", "CSVダウンロード", "受注一覧CSV出力項目設定", /\/setting\/shop\/csv\/3$/, "3",
+// 受注（CSV種別3）は経路 admin_setting_shop_csv の id の既定値なので、アプリは /setting/shop/csv で出す（Symfony が末尾の既定値を省く。index.twig は url('admin_setting_shop_csv', { id: CSV_TYPE_ORDER })）。
+// どの種別の画面かは、画面で選ばれている CSV の種類（3）で確かめる（2026-11-13 dev で /admin/setting/shop/csv だった）
+caseTest("IT-M05-01-020", toSetting("020", "CSVダウンロード", "受注一覧CSV出力項目設定", /\/setting\/shop\/csv(\/3)?$/, "3",
   "手順の「受注CSV出力項目設定」は、画面のメニューの表示名「受注一覧CSV出力項目設定」の項目とした"));
 caseTest("IT-M05-01-021", toSetting("021", "CSVダウンロード", "受注詳細CSV出力項目設定", /\/setting\/shop\/csv\/4$/, "4",
   "手順の「配送CSV出力項目設定」は、画面のメニューの表示名「受注詳細CSV出力項目設定」の項目とした"));
@@ -453,6 +515,9 @@ caseTest("IT-M05-01-030", async ({ page, notes, step, expected }) => {
     state = 受注の状態(await p.rowOrderId(no));
   });
   await expected(async () => {
+    // 画像の一覧が印刷の前のまま（対応状況「注文受領」）だと DB の値と食い違って見えるので、検索し直した一覧を撮る（手順の外の操作。合否は DB の値で見る）
+    await p.clickSearch();
+    note("期待結果の画像は、印刷のあとの対応状況が一覧に出るよう、同じ条件で検索し直してから撮った（手順の外の操作）");
     const s = state as ReturnType<typeof 受注の状態> | null;
     expect.soft(s?.対応状況, "対応状況").toBe("ピック中");
     expect.soft(s?.ブラウザ印刷フラグ, "ブラウザ印刷フラグ（ON）").toBe("true");
@@ -462,7 +527,7 @@ caseTest("IT-M05-01-030", async ({ page, notes, step, expected }) => {
 });
 
 // 注文番号のリンク・操作のメニューから遷移する
-caseTest("IT-M05-01-038", async ({ page, notes, step, expected }) => {
+caseTest("IT-M05-01-038", async ({ page, notes, step, expected, 撮る画面を替える }) => {
   const p = await signIn(page);
   const no = notes.get("〔注文番号-M0501-038〕");
   const id = notes.get("〔受注ID-M0501-038〕");
@@ -474,15 +539,16 @@ caseTest("IT-M05-01-038", async ({ page, notes, step, expected }) => {
     await p.numberLink(no).click();
     opened = await w;
     await opened.waitForLoadState("load");
+    撮る画面を替える(opened); // 確かめる開いたタブ（受注情報編集）に赤枠・帯を付ける
     note("注文番号のリンクは別のタブで開く作り。開いたタブの画面を確かめる");
   });
   await expected(async () => {
     const w = opened as Page | null;
     expect(w !== null, "注文番号を押して画面が開いた").toBe(true);
     if (!w) return;
-    expect.soft(new URL(w.url()).pathname, "開いた画面のアドレス（受注情報編集）").toMatch(new RegExp(`/order/${id}/edit$`));
-    const ids = await readOrderEditIds(w, "開いた受注情報編集画面").catch(() => null);
-    expect.soft(ids?.注文番号 ?? "", "受注情報編集画面の注文番号").toBe(no);
+    // 開いたタブ（受注情報編集）の画面とその要素で確かめる（帯と赤枠を、開いたタブの画像に書くため）
+    await expect.soft(w, "開いた画面のアドレス（受注情報編集）").toHaveURL(new RegExp(`/order/${id}/edit$`));
+    await expect.soft(w.locator("a.order-history-order-no-link").first(), "受注情報編集画面の注文番号").toHaveText(no);
   });
 });
 
@@ -517,8 +583,8 @@ caseTest("IT-M05-01-040", async ({ page, notes, step, expected }) => {
     const u = new URL(page.url());
     expect.soft(u.pathname, "遷移した画面のアドレス（手動メール通知）").toMatch(/\/order\/manual_mail$/);
     expect.soft(u.searchParams.get("orderId"), "手動メール通知の対象の受注ID").toBe(id);
-    const info = await p.manualMailOrderInfo().catch(() => null);
-    expect.soft(info?.文字 ?? "", "手動メール通知画面の注文番号").toContain(no);
+    // 注文番号は、欄の「注文番号」の見出しの隣の値を完全一致で見る（遷移したこの画面で確かめる）
+    await expect.soft(p.manualMailOrderNumber(), "手動メール通知画面の注文番号").toHaveText(no);
   });
 });
 
@@ -665,7 +731,13 @@ caseTest("IT-M05-01-057", async ({ page, notes, step, expected }) => {
 caseTest("IT-M05-01-072", async ({ page, notes, step, expected }) => {
   const p = new OrderSearchPage(page);
   const no = notes.get("〔注文番号-M0501-072〕");
-  await step(1, async () => { await loginAdmin(page, M0501_ADMIN); });
+  await step(1, async () => {
+    // 「ブラウザを新しく開いて」: このケースのブラウザは前の管理画面のセッション（Cookie）を持たないことを確かめてからログインする
+    const before = await page.context().cookies();
+    expect(before.length, "ログインの前のブラウザのCookie（新しく開いたブラウザなので0件）").toBe(0);
+    await loginAdmin(page, M0501_ADMIN);
+    note("ログインの前のブラウザのCookieは0件（前のセッションの受注検索条件を持たない、新しいブラウザでログインした）");
+  });
   await step(2, async () => {
     const res = await page.goto(adminUrl("/order/page/2"));
     await page.waitForLoadState("load");
@@ -714,6 +786,22 @@ caseTest("IT-M05-01-087", async ({ page, step, expected }) => {
     const want = ["決済処理中", "注文受領", "入金待ち", "入金済み", "キャンセル", "出荷指示", "出荷完了", "購入処理中", "ピック中", "ピック完了", "店頭予約"];
     expect.soft([...labels].sort(), "対応状況の選択肢（11種）").toEqual([...want].sort());
     expect.soft(labels.length, "対応状況の選択肢の数").toBe(11);
+  });
+});
+caseTest("IT-M05-01-089", async ({ page, step, expected }) => {
+  const p = await signIn(page);
+  let 支払: string[] = [], 配送: string[] = [], グループ: string[] = [];
+  await step(1, async () => { await p.open(); });
+  await step(2, async () => { await showDetail(p); });
+  await step(3, async () => {
+    支払 = await p.checkLabels("支払方法");
+    配送 = await p.checkLabels("配送方法");
+    グループ = await p.checkLabels("顧客グループ");
+  });
+  await expected(async () => {
+    expect.soft(支払, "支払方法の選択肢に M0501-089-PAY が含まれる").toContain(rc("M0501-089-PAY"));
+    expect.soft(配送, "配送方法の選択肢に M0501-089-DLV が含まれる").toContain(rc("M0501-089-DLV"));
+    expect.soft(グループ, "顧客グループの選択肢に M0501-089-GRP が含まれる").toContain(rc("M0501-089-GRP"));
   });
 });
 caseTest("IT-M05-01-091", async ({ page, step, expected }) => {

@@ -17,13 +17,14 @@ import {
   searchApprovals, searchStockByCode, submitBulkEdit,
 } from "../../pages/admin/m04_02_rc_stock";
 import { mainShopName } from "../../seeds/m04-02";
-import { RC063 } from "../../seeds/m04-03";
+import { RC063, RC063_PRODUCT } from "../../seeds/m04-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const issue = (m: string) => note(`画面の警告: ${m}`);
 
-const CODE = "RC0403001CODE";
-const NAME = "RC0403-001-NAME";
+// 正本の商品コード「RC0403001CODE」・商品名「RC0403-001-NAME」に実行の印を付けた値（シードと同じ）
+const CODE = RC063_PRODUCT.商品コード;
+const NAME = RC063_PRODUCT.商品名;
 
 caseTest("IT-M04-03-063", async ({ page, step, expected }) => {
   let before = NaN;

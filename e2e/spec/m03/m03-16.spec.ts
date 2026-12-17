@@ -315,15 +315,16 @@ caseTest("IT-M03-16-015", importAndExpectNotAdded("trailing_required_empty-015.c
 caseTest("IT-M03-16-017", importAndExpectNotAdded("column_count_mismatch-017.csv", ["列数正常略称-017", "列数不足略称-017"], MSG.列数不一致(3)));
 
 caseTest("IT-M03-16-019", async (ctx) => {
-  // シードが並び順62の行を削除してあるので、取込の前は0件
+  // 共有の開発環境では並び順62の行（初期データ）を消さないので、取込の前の行を控え、取込のあとに増えていないことを確かめる
   const before = 並び順が一致する略称タグ("62");
   noteRows("取込の前の並び順62の略称タグ", before);
+  if (before.length) note(`事前準備③「並び順62の略称タグは未登録」は、共有の開発環境で既存の行（${before.length}件）を消さないため、「取込の前の並び順62の行から増えない」ことで確かめる形に読み替えた`);
   await openChooseUpload(ctx, "name_empty-019.csv");
   const errors = (await topMessagesOf(ctx.page)).エラー;
   let after: 取り込まれた略称タグ[] = [];
   await ctx.step(4, async () => { after = 並び順が一致する略称タグ("62"); });
   await ctx.expected(async () => {
-    expect.soft(after, "並び順62の略称タグ").toEqual([]);
+    expect.soft(after, "並び順62の略称タグ（取込の前の行から増えない）").toEqual(before);
     expectReason(errors, MSG.必須("名称", 2), "取り込みが止まった理由（名称が空）");
   });
 });

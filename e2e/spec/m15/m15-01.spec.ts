@@ -9,6 +9,7 @@ import { expect, caseTest, CaseBody } from "../../lib/case";
 import { adminUrl, loginAdmin } from "../../lib/session";
 import { rc } from "../../lib/run_marker";
 import { decodeCsvBytes, parseCsv } from "../../lib/csv";
+import { CSVの内容を画面の枠に出す, CSVの枠のデータ行 } from "../../lib/evidence_other";
 import { デッキ一覧, デッキのタグ, 基線のアーキタイプ, 選んだ店舗 } from "../../pages/admin/m15_deck";
 import { chooseByLabel, withoutEnvBanners } from "../../pages/admin/common";
 import { デッキ一括編集, デッキIDで検索する } from "../../pages/admin/m15_04_bulk_edit";
@@ -18,7 +19,7 @@ import { BASE_URL } from "../../config/env";
 import { hideDebugToolbar } from "../../lib/session";
 import { available as DB使える } from "../../lib/db";
 import {
-  M1501_ADMIN_A, M1501_ADMIN_B, マスタ名, ページ試験の語, 青空の語, 店舗の語020, 更新者の語021, 稲穂確認のカード名日, タグ検索の語, 一括後の型, 一括の前後098, 組合せの選手前, 組合せの選手後,
+  M1501_ADMIN_A, M1501_ADMIN_B, 上限件数, 上限試験の語, マスタ名, ページ試験の語, 青空の語, 店舗の語020, 更新者の語021, 稲穂確認のカード名日, タグ検索の語, 一括後の型, 一括の前後098, 組合せの選手前, 組合せの選手後,
 } from "../../seeds/m15-01";
 import { デッキの文字項目, デッキの保存内容を読む, メインボードのカード, 最終更新者の名前, 店舗の表示順 } from "../../db/m15_deck";
 
@@ -102,18 +103,15 @@ caseTest("IT-M15-01-005", async ({ page, step, expected, notes }) => {
     名前1 = await l.表示されたデッキ名();
   });
   await step(3, async () => {
-    await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
-    const m = page.getByRole("link", { name: "デッキ一覧" }).first();
-    if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), m.click({ noWaitAfter: true })]); }
-    else { note("サイドメニューからデッキ一覧を開けなかったため、デッキ一覧のアドレスを直接開いた"); await l.開く(); }
+    await メニューから一覧を開く(page, l);
   });
   await step(4, async () => { await 日付をクリアして検索する(l); });
   await expected(async () => {
     const 名前 = await l.表示されたデッキ名();
     const 並び = 名前.map((n) => (n === "-" ? "" : n));
     expect.soft(並び.every((n, i) => i === 0 || 並び[i - 1].localeCompare(n, "ja") <= 0), "検索結果がデッキ名の昇順で表示されている").toBe(true);
-    expect.soft(await l.並べ替え項目.locator("option:checked").innerText(), "並べ替え項目が、初期表示前に選んだデッキ名のまま").toBe("デッキ名");
-    expect.soft(await l.並び順.locator("option:checked").innerText(), "並び順が、初期表示前に選んだ昇順のまま").toBe("昇順");
+    expect.soft((await l.並べ替え項目.locator("option:checked").innerText()).trim(), "並べ替え項目が、初期表示前に選んだデッキ名のまま").toBe("デッキ名");
+    expect.soft((await l.並び順.locator("option:checked").innerText()).trim(), "並び順が、初期表示前に選んだ昇順のまま").toBe("昇順");
     note(`手順2のあとの先頭のデッキ名: ${名前1.slice(0, 3).join(" / ")}。今回作ったデッキ ${[notes.get("〔デッキID-M1501-005A〕")].join("")} ほか4件のデッキ名は先頭側に出るとは限らない（開発用のデッキが多数ある）`);
   });
 });
@@ -249,10 +247,10 @@ caseTest("IT-M15-01-036", async ({ page, step, expected }) => {
   await step(4, async () => { await 日付をクリアして検索する(l); });
   await expected(async () => {
     expect.soft(不正後.異常表示 !== "", `並び順が不正のとき、エラーが表示される（表示: ${不正後.異常表示 || "なし"}）`).toBe(true);
-    expect.soft(不正後.結果あり, "並び順が不正のとき、検索結果が出ない初期画面になる（結果が表示された＝true）").toBe(false);
+    expect.soft(不正後.結果あり === false, "並び順が不正のとき、検索結果が出ない初期画面になる（結果の表示なし）").toBe(true);
     const 並び = (await l.表示されたデッキ名()).map((n) => (n === "-" ? "" : n));
     expect.soft(並び.every((n, i) => i === 0 || 並び[i - 1].localeCompare(n, "ja") <= 0), "再検索した一覧が、保持されているデッキ名の昇順で表示されている").toBe(true);
-    expect.soft(await l.並べ替え項目.locator("option:checked").innerText(), "並べ替え項目が保持されている").toBe("デッキ名");
+    expect.soft((await l.並べ替え項目.locator("option:checked").innerText()).trim(), "並べ替え項目が保持されている").toBe("デッキ名");
   });
 });
 
@@ -322,14 +320,17 @@ caseTest("IT-M15-01-051", async ({ page, step, expected, notes }) => {
     const chunks: Buffer[] = [];
     for await (const c of await dl.createReadStream()) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c));
     text = decodeCsvBytes(Buffer.concat(chunks));
+    // 読んだCSV（ファイル名・見出し・全データ行）を画面の枠に書き出して残す。続く期待結果の確かめはこの枠の要素で行い、赤枠がCSVの値に付く
+    await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${dl.suggestedFilename()}`, 行: parseCsv(text) }]);
   });
   let rows: string[][] = [];
   await step(4, async () => { rows = parseCsv(text); });
   await expected(async () => {
-    const all = rows.flat();
-    expect.soft(rows.length > 1, "CSVがダウンロードされ、見出しのほかに行がある").toBe(true);
-    expect.soft(all.includes(A) && all.includes(B), "選択したデッキ（A・B）の情報が出力されている").toBe(true);
-    expect.soft(all.includes(C), "選択しなかったデッキ（C）が出力に含まれている").toBe(false);
+    const 値のセル = (id: string) => page.locator("#e2e-csv-note td, #e2e-csv-note th").filter({ hasText: new RegExp(`^${id}$`) });
+    await expect.soft(CSVの枠のデータ行(page, 0).first(), "CSVがダウンロードされ、見出しのほかに行がある").toBeVisible();
+    await expect.soft(値のセル(A).first(), "選択したデッキAの情報が出力されている").toBeVisible();
+    await expect.soft(値のセル(B).first(), "選択したデッキBの情報が出力されている").toBeVisible();
+    await expect.soft(値のセル(C), "選択しなかったデッキ（C）が出力に含まれている").toHaveCount(0);
   });
 });
 
@@ -596,7 +597,7 @@ caseTest("IT-M15-01-096", async ({ page, step, expected, notes }) => {
   });
 });
 
-caseTest("IT-M15-01-097", async ({ page, step, expected, notes }) => {
+caseTest("IT-M15-01-097", async ({ page, step, expected, notes, 撮る画面を替える }) => {
   await login(page, M1501_ADMIN_A);
   const l = new デッキ一覧(page);
   const A = notes.get("〔デッキID-M1501-097A〕");
@@ -612,6 +613,7 @@ caseTest("IT-M15-01-097", async ({ page, step, expected, notes }) => {
   const tab = await page.context().newPage();
   let ids: string[] = [], 件数 = 0, 条件 = "", 件数表示 = "";
   await step(3, async () => {
+    撮る画面を替える(tab); // 確かめるのは、2ページ目のアドレスを開いた別タブ
     await tab.goto(new URL(url, page.url()).toString());
     await tab.waitForLoadState("load");
     const l2 = new デッキ一覧(tab);
@@ -662,8 +664,13 @@ async function 日付クリアして名前で検索する(l: デッキ一覧, �
 
 /** 管理画面のサイドメニューから、デッキ検索・一覧を初期表示する（開けなければアドレスを直接開く。注記に残す） */
 async function メニューから一覧を開く(page: Page, l: デッキ一覧) {
-  await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
+  // デッキ一覧のページではサイドメニューの「デッキ管理」が開いている。開いているときに「デッキ管理」を押すと閉じてしまい、
+  // 「デッキ一覧」が見えなくなって押せず60秒の時間切れになっていた（2026-11-30 005）。「デッキ一覧」が見えないときだけ「デッキ管理」を押して開き、開くのを待つ
   const m = page.getByRole("link", { name: "デッキ一覧" }).first();
+  if (!(await m.isVisible().catch(() => false))) {
+    await page.getByRole("link", { name: "デッキ管理" }).first().click().catch(() => {});
+    await m.waitFor({ state: "visible", timeout: 10_000 }).catch(() => undefined);
+  }
   if (await m.isVisible().catch(() => false)) { await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), m.click({ noWaitAfter: true })]); }
   else { note("サイドメニューからデッキ一覧を開けなかったため、デッキ一覧のアドレスを直接開いた"); await l.開く(); }
 }
@@ -920,7 +927,7 @@ caseTest("IT-M15-01-032", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-M15-01-037", async ({ page, browser, step, expected }) => {
+caseTest("IT-M15-01-037", async ({ page, browser, step, expected, 撮る画面を替える }) => {
   note(絞りの注記);
   await login(page, M1501_ADMIN_A);
   const l = new デッキ一覧(page);
@@ -941,7 +948,7 @@ caseTest("IT-M15-01-037", async ({ page, browser, step, expected }) => {
     const pageB = await ctxB.newPage();
     await login(pageB, M1501_ADMIN_A);
     const b = new デッキ一覧(pageB);
-    await step(2, async () => { await pageB.goto(url); await pageB.waitForLoadState("load"); });
+    await step(2, async () => { 撮る画面を替える(pageB); await pageB.goto(url); await pageB.waitForLoadState("load"); }); // 確かめるのはブラウザBの画面
     await expected(async () => {
       await expect.soft(b.検索ボタン, "検索条件の入力欄（初期画面）が表示される").toBeVisible();
       expect.soft(await pageB.getByText(検索結果の文).count(), "検索結果の件数表示").toBe(0);
@@ -1172,3 +1179,26 @@ caseTest("IT-M15-01-100", 組合せの一括編集("100", { プレイヤー: tru
 caseTest("IT-M15-01-101", 組合せの一括編集("101", { アーキタイプ: true }, { 公開状態: "非公開", アーキタイプあり: true, 店頭に載る: false }));
 caseTest("IT-M15-01-102", 組合せの一括編集("102", { 公開: true }, { 公開状態: "公開", アーキタイプあり: false, 店頭に載る: false }));
 caseTest("IT-M15-01-103", 組合せの一括編集("103", { 公開: true, アーキタイプ: true }, { 公開状態: "公開", アーキタイプあり: true, 店頭に載る: true }));
+
+// 039: 12001件の検索結果を12000件表示にして、1ページ目に12000件が表示される
+caseTest("IT-M15-01-039", async ({ page, step, expected }) => {
+  await login(page, M1501_ADMIN_A);
+  const l = new デッキ一覧(page);
+  await l.開く();
+  let 件数 = -1; let 行 = -1; let 選択 = "";
+  await step(1, async () => { await l.日付クリア.click(); });
+  await step(2, async () => { await l.f("deck_name").fill(上限試験の語()); await l.検索する(); });
+  await step(3, async () => {
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 300_000 }), l.件数選択.selectOption({ label: "12000件" })]);
+    await l.結果を待つ();
+    件数 = await l.件数();
+    選択 = (await l.件数選択.locator("option:checked").innerText()).trim();
+    行 = (await l.表示されたID()).length;
+    note(`デッキ名の語は、正本の「上限試験」に実行の印を付けた値（${上限試験の語()}）`);
+  });
+  await expected(async () => {
+    expect.soft(選択, "選んだ表示件数").toBe("12000件");
+    expect.soft(件数, "該当件数").toBe(上限件数);
+    expect.soft(行, "1ページ目に表示されたデッキ情報の数").toBe(12_000);
+  });
+});

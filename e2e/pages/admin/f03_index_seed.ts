@@ -20,7 +20,9 @@ import { adminUrl, withAdminSession } from "../../lib/session";
 import { chooseByLabel, expectSaved } from "./common";
 import { F04大阪承認者, F04大阪登録者, 大阪の管理者を用意する, 大阪の店名, 本店の店名 } from "./f04_setup";
 import { registerGoodsCsv } from "./m03_01_goods_register";
+import { 商品のカテゴリを付け替える } from "./a17_05_setup";
 import { classRowsFromProductEdit, openProductEditByCode, readGoodsRootCategoryId, readLanguageIds } from "./m03_23_seed_products";
+import { openProductEditByCodeAnyStatus } from "./f03_06_products";
 import { searchStockByCode } from "./m04_02_rc_stock";
 import { assignCardOnProductEdit } from "./product_card_assign";
 import { CardsetDetailPage } from "./m14_08_cardset_detail";
@@ -169,6 +171,11 @@ export type 索引の商品 = {
   価格?: string;
   /** 商品カテゴリ(ID)（省略はサプライ・グッズ） */
   カテゴリID?: string;
+  /**
+   * 取り込んだあと、商品登録編集で商品カテゴリをこのカテゴリだけに付け替える（グッズ商品CSV登録が受け付けない、サプライ・グッズ系統の外のカテゴリに入れるとき）。
+   * 取込はサプライ・グッズのカテゴリで行う（カテゴリID とは同時に使わない）
+   */
+  画面で付けるカテゴリID?: string;
   タグID?: string;
   カード?: カードの属性;
   /** 既に登録したカードの詳細情報を「カード指定 >」で紐づける（同じカードの商品を何件も作るとき。カード とは同時に使わない） */
@@ -241,7 +248,8 @@ export async function 索引の商品を作る(browser: Browser, what: string, i
     });
     issue(`${what}: グッズ商品CSVの購入グループ名称は既存の購入グループ、そのほか正本が定めない列（買取価格100（販売価格が100円以下の商品は販売価格より1円低い値）・原価単価10・サイズ1・重量1）は試験用の値を入れた`);
     for (const it of items) {
-      const productId = await openProductEditByCode(page, it.商品コード);
+      // 本店非公開の商品は、商品マスターの既定の公開状態（公開だけ）の検索に出ない。公開状態の絞り込みを外して探す（F03-03-006 が「行が 0 件」で止まった。2026-11-14）
+      const productId = it.本店 === "非公開" ? await openProductEditByCodeAnyStatus(page, it.商品コード) : await openProductEditByCode(page, it.商品コード);
       const card = cards.get(it.商品コード) ?? it.既存のカード;
       if (card) {
         await assignCardOnProductEdit(page, {
@@ -249,6 +257,10 @@ export async function 索引の商品を作る(browser: Browser, what: string, i
         }, (m) => issue(`${what}: ${it.商品コード}: ${m}`));
       }
       if (it.カードセットID) await 商品のカードセットを選ぶ(page, productId, it.カードセットID, `${what}: ${it.商品コード}`, issue);
+      if (it.画面で付けるカテゴリID) {
+        await 商品のカテゴリを付け替える(page, productId, [it.画面で付けるカテゴリID], `${what}: ${it.商品コード}`, issue);
+        issue(`${what}: ${it.商品コード} の商品カテゴリは、グッズ商品CSV登録がサプライ・グッズ系統の外のカテゴリを受け付けないので、サプライ・グッズで取り込んでから商品登録編集でカテゴリID ${it.画面で付けるカテゴリID} だけに付け替えた`);
+      }
       // 取込で作られた規格（状態ニアミント）を選ぶ（シード表: 「状態ニアミント・日本語の規格（取り込みで作られた規格）の行を開き」）
       const rows = await classRowsFromProductEdit(page, productId);
       const nm = rows.filter((r) => r.状態 === "NM" || r.状態.includes("ニアミント"));
@@ -294,14 +306,22 @@ export async function 店舗に入庫する(browser: Browser, items: { 商品コ
       await ap.waitForLoadState("load");
       const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrant && Number(r.id) > baseline);
       if (rows.length !== 1) throw new Error(`${what}: 在庫編集ID ${src} で絞り込んだ在庫編集承認一覧に、未承認の行が ${rows.length} 件（1件のはず）`);
+      // 「?id=」で開いた一覧は検索欄の店舗が空のまま。2026-11-18 ECCUBE_HARERUYA-4094 で店舗が必須になり、空のままだと「一括承認」で入力チェックが掛かり
+      // 確認のモーダルが開かない（2026-11-28 B02-07 で止まった）。行の店舗（本店か大阪。名前の長い方から合わせる）を選ぶだけにする（検索はしない）
+      const rowShop = [本店, 大阪の店名].filter((n) => rows[0].shop.includes(n)).sort((a, b) => b.length - a.length)[0];
+      if (!rowShop) throw new Error(`${what}: 在庫編集ID ${src} の行の店舗「${rows[0].shop}」が本店（${本店}）・大阪（${大阪の店名}）のどちらでもない`);
+      if (await list.ensureShopChosen(rowShop)) issue(`${what}: 在庫編集承認一覧の検索欄の店舗が空だったので「${rowShop}」を選んでから承認した`);
       try {
         await list.approve([rows[0].id], `${what}: 在庫編集の承認`, issue);
       } catch (e) {
-        if (!String(e).includes("成功メッセージ")) throw e;
+        // 共有の開発環境では、承認は通っているのに転送先に保存の結果が出ないことがある（f04_setup と同じ扱い。2026-11-28 B02-07 017 で「保存の結果が表示されない」で止まった）
+        if (!String(e).includes("成功メッセージ") && !String(e).includes("保存の結果が表示されない")) throw e;
         await ap.goto(adminUrl(`/product/stock/approval_list?id=${src}`), { timeout: 60_000 });
         const remain = (await list.rowValues()).filter((r) => r.id === rows[0].id && r.status === "未承認");
         if (remain.length) throw e;
-        issue(`${what}: 承認の成功の表示は出なかったが、承認一覧の該当の行は未承認でなくなった`);
+        // 一覧が読めずに行が見えないだけ、を承認とみなさないよう、DB でもこの在庫編集が未承認で残っていないことを確かめる（読むだけ）
+        if (未承認の在庫編集ID(baseline, items.map((i) => i.商品コード)).includes(src)) throw e;
+        issue(`${what}: 承認の成功の表示は出なかったが、承認一覧の該当の行は未承認でなくなった（DB でも未承認で残っていないことを確かめた）`);
       }
     }
   });

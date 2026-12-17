@@ -4,6 +4,7 @@ import { adminUrl } from "../../lib/session";
 import { GoodsCsvTemplate } from "./m03_01_goods_csv";
 import { openClassListFromProductEdit } from "./m03_01_product_class";
 import { ProductSearchPage } from "./product_search";
+import { rc } from "../../lib/run_marker";
 
 /** CSV形式欄に表示された公開ステータスの説明から「廃止」の値を読む。 */
 export function abolishedGoodsStatusValue(template: GoodsCsvTemplate): string {
@@ -17,6 +18,9 @@ export function abolishedGoodsStatusValue(template: GoodsCsvTemplate): string {
 }
 
 /** 商品コードで検索し、画面の行に表示された採番IDを控える。 */
+/** 前の実行の残りの同名の商品に当たらないよう、商品名に実行の印を付ける（正本は商品名を決めないハーネスの値） */
+export const NAME_007 = rc("公開状態商品-007");
+
 export async function readGoodsProductIdByCode(page: Page, code: string, name: string): Promise<string> {
   const search = new ProductSearchPage(page);
   await search.open();
@@ -39,7 +43,7 @@ export async function readGoodsProductIdByCode(page: Page, code: string, name: s
 
 /** 商品検索結果から商品編集・規格設定・NM規格編集へ順に進み、高額商品コードを保存する。 */
 export async function setGoodsHighPriceCode(page: Page, id: string, code: string, highPriceCode: string): Promise<void> {
-  const foundId = await readGoodsProductIdByCode(page, code, "公開状態商品-007");
+  const foundId = await readGoodsProductIdByCode(page, code, NAME_007);
   if (foundId !== id) throw new Error(`${code} の採番商品IDが控えた値と違う: ${foundId} != ${id}`);
   await page.locator(`#ex-product-${id} td:nth-child(3) a`).click();
   await expect(page).toHaveURL(adminUrl(`/product/product/${id}/edit`));

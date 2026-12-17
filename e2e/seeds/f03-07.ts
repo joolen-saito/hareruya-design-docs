@@ -20,7 +20,7 @@
  * - 部門が未選択のときは、選択肢の先頭を選んだ（正本: 任意の部門）。
  * - 入荷通知完了モーダルの「OK」を押す手順（055・056・051・052）は、アプリに「OK」が無いので、通知の閉じるボタンで閉じた（記録に書く）。
  */
-import { Browser, Page, expect } from "@playwright/test";
+import { Browser, BrowserContext, Page, expect, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { プレイヤーID, 規格の依頼ID, 商品単位の依頼ID } from "../db/f03_07";
 import { 依頼に削除日時を設定する } from "../db/f03_07_write";
@@ -45,6 +45,7 @@ import { SHARED_ENV } from "../config/env";
 import { registerRestore } from "../lib/shared_restore";
 import { mailIds } from "../lib/mail";
 import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
+import { 索引のまとめ, 反映の目印 } from "./f05_index_batch";
 import { F0102試験支店, F0102試験支店を用意する } from "../pages/admin/f01_02_layout";
 import { ShopRestockScreens } from "../pages/front/f03_07_branch";
 import { 依頼の登録日時を設定する } from "../db/f03_07_write";
@@ -56,22 +57,32 @@ import { InventoryPlanEditPage, InventoryPlanListPage, InventoryPlanNewPage, pre
 
 // ---- 実行中に控える対応（ケースの文の値 → 実際の値） ----
 
-export type 規格の場所 = { productId: string; classId: string };
+// 控えは正本の値で引く（実際の値は控えに持つ）。本店の商品一覧のまとめ（下の F0307一覧）は、同じ回の前の Playwright のプロセスが
+// 作ったものを .runs/index_batch/ の控えから戻して使い、その印はいまのプロセスの印（rc）と違うため、ケースは rc で組み立てずに控えから引く。
+export type 規格の場所 = { productId: string; classId: string; /** 実際の商品規格コード（印つき） */ 商品コード: string };
 const classes = new Map<string, 規格の場所>();
 export type 会員 = { mail: string; password: string; id: string };
 const members = new Map<string, 会員>();
+/** 正本の商品名 → 実際の商品名（印つき） */
+const names = new Map<string, string>();
 
-/** ケースの文の商品規格コード（正本の値）から、シードが作った商品ID・商品規格IDを引く */
+/** ケースの文の商品規格コード（正本の値）から、シードが作った商品ID・商品規格ID・実際の商品規格コードを引く */
 export function classOf(正本の商品コード: string): 規格の場所 {
-  const c = classes.get(rc(正本の商品コード));
+  const c = classes.get(正本の商品コード);
   if (!c) throw new Error(`商品規格コード ${正本の商品コード} の商品はまだ作っていない`);
   return c;
 }
 /** ケースの文の会員（メールアドレスの@の前＝正本の値）から、シードが作った会員を引く */
 export function memberOf(正本のメールの前半: string): 会員 {
-  const m = members.get(rc(正本のメールの前半));
+  const m = members.get(正本のメールの前半);
   if (!m) throw new Error(`会員 ${正本のメールの前半} はまだ作っていない`);
   return m;
+}
+/** ケースの文の商品名（正本の値）から、シードが作った商品の実際の商品名（印つき）を引く */
+export function 商品名Of(正本の商品名: string): string {
+  const n = names.get(正本の商品名);
+  if (!n) throw new Error(`商品 ${正本の商品名} はまだ作っていない`);
+  return n;
 }
 /** メールアドレス（@の前に実行の印を付ける） */
 export const mailOf = (前半: string): string => `${rc(前半)}@example.test`;
@@ -94,7 +105,7 @@ async function createMember(browser: Browser, 前半: string, password: string, 
     return customerIdByEmail(page, mail);
   });
   const m = { mail, password, id };
-  members.set(rc(前半), m);
+  members.set(前半, m);
   issue(`会員 ${前半} を登録した（会員ID ${id}）`);
   return m;
 }
@@ -148,7 +159,8 @@ export async function createProducts(browser: Browser, tag: string, defs: 商品
         classIds.push(id);
       }
       if (d.card) await 既存のカードを指定する(page, productId, { Foil: false, 商品名: rc(d.name) }, `${tag}: ${first}`, issue);
-      d.classes.forEach((c, i) => classes.set(rc(c.code), { productId, classId: classIds[i] }));
+      d.classes.forEach((c, i) => classes.set(c.code, { productId, classId: classIds[i], 商品コード: rc(c.code) }));
+      names.set(d.name, rc(d.name));
       out.push({ productId, classIds });
     }
     return out;
@@ -229,29 +241,90 @@ type 標準 = {
   product: 商品の定義;
   /** 作った会員が依頼を登録する規格の番号（商品の規格の並びの何番目か）。bulk は商品単位 */
   request?: ({ classIndex: number } | { bulk: true })[];
+  /** シードの読み替えの注記 */
+  issueNote?: string;
   /**
    * 本店の商品一覧に出ることが前提のシード。本店の商品一覧は検索サービス（ユニサーチ）の索引から描かれ、画面で作った商品は
-   * フィードを送るまで一覧に出ない（2026-11-13 の 003・012 は一覧が0点で前提が成り立たなかった）。商品管理「ユニサーチフィード作成」で
-   * フィードを送り、本店の商品一覧に商品のカードが出るまで待つ（出なければシードで落ち、ケースは事前準備で止まって未判定になる）
+   * フィードを送るまで一覧に出ない（2026-11-13 の 001・036〜041・056 は一覧が0点で前提が成り立たなかった）。
+   * このシードは、下の F0307一覧 にまとめ、同じ回の本店の一覧のシードの商品をまとめて作ってからフィードを1回だけ送り、
+   * すべての商品のカードが本店の商品一覧に出るまで待つ（出なければシードで落ち、ケースは事前準備で止まって未判定になる）
    */
   listed?: boolean;
 };
 
-/** 本店の商品一覧（商品名で絞り込み）に商品のカードが出るまで、フィードを送って待つ */
-async function 本店の一覧に出るまで待つ(browser: Browser, seedId: string, name: string, issue: (m: string) => void): Promise<void> {
-  await フィードを送って反映を待つ(browser, async (ctx) => {
-    const front = new FrontRestock(await ctx.newPage());
-    await front.openList(name);
-    const k = await front.listCard(name).count();
-    return { ok: k > 0, 様子: `本店の商品一覧（商品名「${name}」で絞り込み）の商品カード ${k} 件` };
-  }, `${seedId} の商品の本店の商品一覧への反映`);
-  issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待った");
+/**
+ * 索引への反映を待つ上限。既定の30分はテストの時間切れ（30分）と同じで、シードの作成（会員・商品で2分ほど）を足すと
+ * 先にテストが時間切れになり、どこで止まったかが残らない（2026-11-13 の IT-F03-07-003・012）。反映はふつう6分ほどなので20分で諦める
+ */
+const 反映を待つ上限 = 20 * 60_000;
+
+/**
+ * 本店の商品一覧（商品名で絞り込み）に、目印の商品のカードがすべて出ているか（パスが空なら本店、ほかは支店URL）。
+ * 一覧の商品カードは検索サービスから後で描かれるので、読み込み中の印・仮のカードが消えるまで待ってから数える（一覧を開く）。
+ * 最後に作った商品から確かめ、出ていない商品が1つでもあれば、そこで「まだ」とする。
+ */
+async function 一覧に出ているか(ctx: BrowserContext, 目印: 反映の目印[]): Promise<{ ok: boolean; 様子: string }> {
+  for (const m of [...目印].reverse()) {
+    const page = await ctx.newPage();
+    try {
+      const s = new ShopRestockScreens(page, m.パス);
+      const 描けた = await s.一覧を開く(m.商品名).then(() => true, () => false);
+      const k = await s.一覧のカード(m.商品名).count();
+      if (k === 0) return { ok: false, 様子: `${m.パス ? `支店（${m.パス}）` : "本店"}の商品一覧（商品名「${m.商品名}」で絞り込み）の商品カードが0件${描けた ? "" : "（一覧の読み込みが終わらなかった）"}` };
+    } finally {
+      await page.close();
+    }
+  }
+  return { ok: true, 様子: "" };
+}
+
+/**
+ * 本店の商品一覧に出ることが前提のシード（001・003・004・012・036〜041・056）のまとめ（seeds/f05_index_batch.ts。F05-03 と同じ仕組み）。
+ * - フィードは全商品を送る重い処理なので、1回の流しでは、どれかのシードが最初に呼ばれたときに、まとめのシードの商品をすべて作り、
+ *   フィードを1回だけ送り、すべての商品が一覧に出るまで待つ。作ったもの（商品・規格・会員・商品名・控え）は .runs/index_batch/<回>-f03-07.json に書き、
+ *   同じ回のあとの Playwright のプロセスは作らずに使う。作れなかった回は、残りのケースをすぐ同じ理由で事前準備で止める（未判定）。
+ * - 042・043 は共有の設定を書き換えるので1件ずつ別の回（run_shared_solo.sh）で流す。まとめに入れると1件のためにまとめの全部を作るので、
+ *   それぞれのシードでフィードを送る（その回の送信は1回）。
+ * - 上限: 作るのは60分まで・続けて3つ落ちたら打ち切り・フィードが実行中なら送れるまで20分・反映は20分まで。
+ */
+const 一覧の上限 = { 作る分: 60 * 60_000, 続けて落ちたら: 3, 送る分: 20 * 60_000, 反映の分: 反映を待つ上限 };
+/** まとめで作ったものの正本の値（持ち越しに書く分だけ。ほかのシードが同じプロセスで作ったものは書かない） */
+const 一覧で作った = { classes: new Set<string>(), members: new Set<string>(), names: new Set<string>() };
+const F0307一覧 = new 索引のまとめ("F03-07 本店の商品一覧", 一覧の上限.作る分 + 一覧の上限.送る分 + 一覧の上限.反映の分 + 10 * 60_000, {
+  名: "f03-07",
+  書き出す: () => ({
+    classes: [...一覧で作った.classes].map((k) => [k, classes.get(k)]),
+    members: [...一覧で作った.members].map((k) => [k, members.get(k)]),
+    names: [...一覧で作った.names].map((k) => [k, names.get(k)]),
+  }),
+  読み込む: (x) => {
+    const v = x as { classes: [string, 規格の場所][]; members: [string, 会員][]; names: [string, string][] };
+    for (const [k, c] of v.classes) classes.set(k, c);
+    for (const [k, m] of v.members) members.set(k, m);
+    for (const [k, n] of v.names) names.set(k, n);
+  },
+}, 一覧の上限, 一覧に出ているか);
+
+/** まとめに、本店の商品一覧に出ることが前提のシードを足す。作り方は控え（呼び名）と目印（一覧に出るはずの商品名）を返す */
+function defineListedSeed(
+  seedId: string,
+  build: (browser: Browser, notes: Notes, issue: (m: string) => void) => Promise<{ 目印: 反映の目印; ほかの目印?: 反映の目印[] }>,
+): void {
+  F0307一覧.足す(seedId, async ({ browser, issue }) => {
+    const before = { classes: new Set(classes.keys()), members: new Set(members.keys()), names: new Set(names.keys()) };
+    const tmp = new Notes();
+    const r = await build(browser, tmp, issue);
+    for (const k of classes.keys()) if (!before.classes.has(k)) 一覧で作った.classes.add(k);
+    for (const k of members.keys()) if (!before.members.has(k)) 一覧で作った.members.add(k);
+    for (const k of names.keys()) if (!before.names.has(k)) 一覧で作った.names.add(k);
+    return { 控え: tmp.entries(), 目印: r.目印, ほかの目印: r.ほかの目印 };
+  });
+  defineSeed(seedId, async ({ browser, notes }) => { await F0307一覧.用意する(seedId, browser, notes); });
 }
 
 function defineStandard(a: 標準): void {
   const seedId = `S-F03-07-${a.sfx}`;
-  defineSeed(seedId, async ({ browser, notes }) => {
-    const issue = (m: string) => reportSeedIssue(seedId, m);
+  const build = async (browser: Browser, notes: Notes, issue: (m: string) => void): Promise<string> => {
     const mems: 会員[] = [];
     if (a.member !== false && a.member !== undefined) {
       const local = a.member.local ?? `f0307-a-${/(\d+)$/.exec(a.sfx)![1]}`;
@@ -263,17 +336,25 @@ function defineStandard(a: 標準): void {
     if (bulk) issue("商品単位の入荷通知依頼（まとめて入荷通知）のボタンはカード商品の詳細にだけ出るので、既存のカードを指定してカード商品にした（シード表は商品の種類を決めていない）");
     const reqs: 依頼の定義[] = (a.request ?? []).map((r) => ("bulk" in r ? { product, bulk: true as const } : { product, classIndex: r.classIndex }));
     if (reqs.length) await requestAs(browser, mems[0], reqs, seedId, issue);
-    if (a.listed) await 本店の一覧に出るまで待つ(browser, seedId, rc(a.product.name), issue);
+    if (a.issueNote) issue(a.issueNote);
     noteLabels(seedId, notes, { members: mems, products: [product], requests: reqs });
-  });
+    return 商品名Of(a.product.name);
+  };
+  if (a.listed) {
+    defineListedSeed(seedId, async (browser, notes, issue) => ({ 目印: { パス: "", 商品名: await build(browser, notes, issue) } }));
+    return;
+  }
+  defineSeed(seedId, async ({ browser, notes }) => { await build(browser, notes, (m) => reportSeedIssue(seedId, m)); });
 }
 
 const S = (code: string) => ({ code });
 
 // 001 通知単位と一覧での表示
-defineStandard({ sfx: "CASE-001", member: {}, product: { name: "通知単位確認商品-001", classes: [S("UNIT-NM-001"), { code: "UNIT-SP-001", state: STATE_SP }] } });
+// 商品詳細の商品言語単位のボタン（まとめて入荷通知）はカード商品の詳細にだけ出る（011 と同じ）ので、カード商品にする。一覧で通知ボタンが無いことを見るので一覧に出す
+defineStandard({ sfx: "CASE-001", member: {}, product: { name: "通知単位確認商品-001", classes: [S("UNIT-NM-001"), { code: "UNIT-SP-001", state: STATE_SP }], card: true }, listed: true });
 // 002 状態別の表示（NM・SP・SP以下）
-defineStandard({ sfx: "CASE-002", member: {}, product: { name: "状態別通知確認商品-002", classes: [S("STATE-NM-002"), { code: "STATE-SP-002", state: STATE_SP }, { code: "STATE-SPLOW-002", state: STATE_SP_BELOW }] } });
+// 全状態の通知ボタン（まとめて入荷通知）はカード商品の詳細にだけ出る（011 と同じ）ので、カード商品にする
+defineStandard({ sfx: "CASE-002", member: {}, product: { name: "状態別通知確認商品-002", classes: [S("STATE-NM-002"), { code: "STATE-SP-002", state: STATE_SP }, { code: "STATE-SPLOW-002", state: STATE_SP_BELOW }], card: true } });
 // 003 高額商品
 defineStandard({ sfx: "CASE-003", member: {}, product: { name: "高額商品確認商品-003", classes: [{ code: "HIGH-NM-003", highPrice: "HP-F0307-003" }] }, listed: true });
 // 005 未ログインで通知ボタンを押す
@@ -295,14 +376,15 @@ for (const n of ["022", "023"]) {
 }
 // 一覧からの通知（商品一覧に出る商品）
 for (const n of ["036", "037"]) {
-  defineStandard({ sfx: `LISTLOGIN${n === "037" ? "C" : ""}-${n}`, member: false, product: { name: `一覧未ログイン確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] } });
+  defineStandard({ sfx: `LISTLOGIN${n === "037" ? "C" : ""}-${n}`, member: false, product: { name: `一覧未ログイン確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] }, listed: true });
 }
 for (const n of ["038", "039"]) {
-  defineStandard({ sfx: `LISTDONE${n === "039" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧ログイン済み確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] } });
+  defineStandard({ sfx: `LISTDONE${n === "039" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧ログイン済み確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] }, listed: true });
 }
 for (const n of ["040", "041"]) {
   // 商品単位（まとめて入荷通知）の依頼が前提。ボタンはカード商品の詳細にだけ出るので、商品は既存のカードを指定したカード商品にする（defineStandard）
-  defineStandard({ sfx: `LISTCANCEL${n === "041" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧取消確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] }, request: [{ bulk: true }] });
+  defineStandard({ sfx: `LISTCANCEL${n === "041" ? "C" : ""}-${n}`, member: {}, product: { name: `一覧取消確認商品-${n}`, classes: [S(`F0307-${n}-NM`)] }, request: [{ bulk: true }, { classIndex: 0 }], listed: true,
+    issueNote: "商品一覧の「通知待ち」の表示は、規格単位の依頼だけで決まる（商品単位の依頼だけでは「入荷時に通知」のまま。アプリの一覧の作りを確かめた）。正本の事前準備③の商品単位の依頼に加えて、同じ会員の規格単位の依頼（F0307-" + n + "-NM）も画面で登録し、一覧で「通知待ち」を押せる状態にした" });
 }
 defineStandard({ sfx: "LOGINCLOSE-044", member: false, product: { name: "ログインモーダル閉じる確認商品-044", classes: [S("F0307-044-NM")] } });
 defineStandard({ sfx: "DONEX-045", member: {}, product: { name: "依頼完了閉じる確認商品-045", classes: [S("F0307-045-NM")] } });
@@ -314,7 +396,7 @@ defineStandard({ sfx: "BTNCANCEL-050", member: {}, product: { name: "取消後�
 defineStandard({ sfx: "RELOAD-054", member: { local: "dpf0307-054" }, product: { name: "再依頼商品-054", classes: [S("RE-REQ-F0307-054")] } });
 // 055・056 の会員は固定のメールアドレスとパスワード
 defineStandard({ sfx: "CBWAIT-055", member: { local: "cbf0307-055", password: "Passw0rd-CBF0307055" }, product: { name: "F0307-CB055-GOODS", classes: [S("F0307-CB055-NM")] }, request: [{ classIndex: 0 }] });
-defineStandard({ sfx: "CBLIST-056", member: { local: "cbf0307-056", password: "Passw0rd-CBF0307056" }, product: { name: "F0307-CB056-LIST", classes: [S("F0307-CB056-NM")] }, request: [{ classIndex: 0 }] });
+defineStandard({ sfx: "CBLIST-056", member: { local: "cbf0307-056", password: "Passw0rd-CBF0307056" }, product: { name: "F0307-CB056-LIST", classes: [S("F0307-CB056-NM")] }, request: [{ classIndex: 0 }], listed: true });
 // 連携（051）: 会員のメールアドレス・パスワードは固定
 defineStandard({ sfx: "PF-REQ-051", member: { local: "f0307-pf-001", password: "Passw0rd-PF001" }, product: { name: "連携入荷通知商品F0307PF001", classes: [S("F0307PF001-NM")] } });
 
@@ -365,6 +447,9 @@ async function limitSeed(a: {
   seedId: string; sfx: string; targetCode: string; targetName: string; fillerCount: number; bulkCount?: number; includeTargetRequest?: boolean;
 }, browser: Browser, notes: Notes): Promise<void> {
   const issue = (m: string) => reportSeedIssue(a.seedId, m);
+  // 商品20件の登録と19件の依頼で、開発環境では10分を超える（2026-11-30 の 014・019 は商品の登録に約7分、依頼の途中で10分の制限に掛かった）。
+  // 制限時間をこのシードの分だけ延ばす（ほかのシードと同じ書き方。テストの外では変えない）
+  try { test.info().setTimeout(Math.max(test.info().timeout, 1_800_000)); } catch { /* テストの外では変えない */ }
   const m = await createMember(browser, `f0307-a-${a.sfx}`, passwordOf(`f0307-a-${a.sfx}`), issue);
   const defs: 商品の定義[] = [{ name: a.targetName, classes: [S(a.targetCode)] }];
   for (let i = 1; i <= a.fillerCount; i++) {
@@ -384,21 +469,31 @@ defineSeed("S-F03-07-CASE-019", { needs: ["S-F03-07-ARRIVAL-LIMIT"] }, ({ browse
   seedId: "S-F03-07-CASE-019", sfx: "019", targetCode: "LIMIT-EXIST-001-019", targetName: "上限内既存依頼商品", fillerCount: 19, includeTargetRequest: true,
 }, browser, notes));
 
-// 015: 商品・日本語単位10件と規格単位10件。グッズ商品の詳細に「まとめて入荷通知」が無いので、商品単位の依頼を画面で作れず止まる
-defineSeed("S-F03-07-CASE-015", { needs: ["S-F03-07-ARRIVAL-LIMIT"] }, async ({ browser }) => {
+// 015: 商品・日本語単位10件と規格単位10件。商品・日本語単位の依頼（まとめて入荷通知）のボタンはカードを指定した商品の詳細にだけ出る
+// （アプリの Product/detail.twig。011 と同じ）ので、埋め草19件のうち10件は既存のカードを指定したカード商品にして「まとめて入荷通知」を押す。
+// 残り9件と LIMIT-EXIST-001-015 はグッズ商品のまま「入荷時に通知」を押す。LIMIT-NEW-001-015 には依頼しない（2026-12-02）
+defineSeed("S-F03-07-CASE-015", { needs: ["S-F03-07-ARRIVAL-LIMIT"] }, async ({ browser, notes }) => {
   const seedId = "S-F03-07-CASE-015";
   const issue = (m: string) => reportSeedIssue(seedId, m);
+  try { test.info().setTimeout(Math.max(test.info().timeout, 1_800_000)); } catch { /* テストの外では変えない（014・019 と同じ理由） */ }
   const m = await createMember(browser, "f0307-a-015", passwordOf("f0307-a-015"), issue);
   const defs: 商品の定義[] = [{ name: "上限超過商品", classes: [S("LIMIT-NEW-001-015")] }, { name: "既存の上限内商品-015", classes: [S("LIMIT-EXIST-001-015")] }];
   for (let i = 1; i <= 19; i++) {
     const nn = String(i).padStart(2, "0");
-    defs.push({ name: `上限充足商品-${nn}-015`, classes: [S(`LIMIT-FILL-${nn}-015`)] });
+    defs.push({ name: `上限充足商品-${nn}-015`, classes: [S(`LIMIT-FILL-${nn}-015`)], card: i <= 10 });
   }
-  // 先に1商品だけで「まとめて入荷通知」の有無を確かめる（無ければ、残りの商品を作らずに止める）
-  const first = await createProducts(browser, `${seedId}-first`, [defs[2]], issue);
+  const ps = await createProducts(browser, seedId, defs, issue);
   await setArrivalMaxAtStart(browser, "20");
-  await requestAs(browser, m, [{ product: first[0], bulk: true }], seedId, issue);
-  throw new Error(`${seedId}: 想定外。商品単位の依頼を作れたが、残りの19件の作り方は実装していない`);
+  const fillers = ps.slice(2);
+  const reqs: 依頼の定義[] = [
+    ...fillers.slice(0, 10).map((p) => ({ product: p, bulk: true as const })),
+    ...fillers.slice(10).map((p) => ({ product: p, classIndex: 0 })),
+    { product: ps[1], classIndex: 0 },
+  ];
+  if (reqs.length !== 20) throw new Error(`${seedId}: 依頼の数が20件でない（${reqs.length}）`);
+  await requestAs(browser, m, reqs, seedId, issue);
+  issue("シード作成時の問題（読み替え）: 商品・日本語単位の依頼（まとめて入荷通知）のボタンはカードを指定した商品の詳細にだけ出るので、上限充足商品-01〜10-015 は既存のカードを指定したカード商品にして「まとめて入荷通知」を押した。上限充足商品-11〜19-015 と LIMIT-EXIST-001-015 は「入荷時に通知」を押した（シード表は商品の種類を決めていない）");
+  noteLabels(seedId, notes, { members: [m], products: [ps[0]], requests: [reqs[0]] });
 });
 
 // ---- 連携の確認に使う管理者（共有可。あれば内容を確かめて使い、無ければ登録する） ----
@@ -566,19 +661,15 @@ for (const n of ["029", "032", "034", "035"]) {
   defineStandard({ sfx: `CASE-${n}`, member: {}, product: { name: `入荷通知メール確認商品-${n}`, classes: [S(code)] }, request: [{ classIndex: 0 }] });
 }
 // 042・043: 一覧から押す（依頼は0件）。NM と SP の2規格。本店の商品一覧は検索サービス（ユニサーチ）の索引から描かれるので、
-// 商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待つ（依頼者の許可 2026-11-11 夜）
+// 商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待つ（依頼者の許可 2026-11-11 夜）。
+// 042・043 は共有の設定を書き換えるので1件ずつ別の回で流す（solo_cases）。上の F0307一覧 のまとめには入れず、このシードで送る（その回の送信は1回）
 for (const [sfx, n, name] of [["LISTNM-042", "042", "一覧NM入荷確認商品-042"], ["LISTSP-043", "043", "一覧非NM入荷確認商品-043"]] as const) {
   defineSeed(`S-F03-07-${sfx}`, async ({ browser, notes }) => {
     const seedId = `S-F03-07-${sfx}`;
     const issue = (m: string) => reportSeedIssue(seedId, m);
     const m = await createMember(browser, `f0307-a-${n}`, passwordOf(`f0307-a-${n}`), issue);
     const [product] = await createProducts(browser, seedId, [{ name, classes: [S(`F0307-${n}-NM`), { code: `F0307-${n}-SP`, state: STATE_SP }] }], issue);
-    await フィードを送って反映を待つ(browser, async (ctx) => {
-      const front = new FrontRestock(await ctx.newPage());
-      await front.openList(rc(name));
-      const k = await front.listCard(rc(name)).count();
-      return { ok: k > 0, 様子: `本店の商品一覧（商品名「${rc(name)}」で絞り込み）の商品カード ${k} 件` };
-    }, `${seedId} の商品の本店の商品一覧への反映`);
+    await フィードを送って反映を待つ(browser, (ctx) => 一覧に出ているか(ctx, [{ パス: "", 商品名: 商品名Of(name) }]), `${seedId} の商品の本店の商品一覧への反映`, 反映を待つ上限);
     issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品一覧に商品が出るまで待った");
     noteLabels(seedId, notes, { members: [m], products: [product], requests: [] });
   });
@@ -676,7 +767,10 @@ defineSeed("S-F03-07-CASE-033", async ({ browser, notes }) => {
   const ms: 会員[] = [];
   for (const x of ["a", "b", "c"]) ms.push(await createMember(browser, `f0307-${x}-033`, passwordOf(`f0307-${x}-033`), issue));
   const [product] = await createProducts(browser, seedId, [{ name: "入荷通知送信順確認商品-033", classes: [S("MAIL-ORDER-001-033")] }], issue);
-  for (const m of ms) await requestAs(browser, m, [{ product, classIndex: 0 }], seedId, issue);
+  // 依頼の登録の順を、登録日時の順（A→B→C）と変える（C→A→B の順に登録する）。登録の順（依頼ID の順）と日時の順が同じだと、
+  // 「登録日時の昇順で送った」のか「依頼ID の順で送った」のかを見分けられない（2026-11-14 の検証の指摘）
+  for (const i of [2, 0, 1]) await requestAs(browser, ms[i], [{ product, classIndex: 0 }], seedId, issue);
+  issue("依頼の登録の順は、日時の順（A→B→C）と変えて C→A→B にした（送信順が登録日時の昇順か、依頼の登録順かを見分けるため）");
   const 日時 = ["2026-09-01 09:00:00", "2026-09-01 10:00:00", "2026-09-01 11:00:00"];
   ms.forEach((m, i) => {
     const id = 規格の依頼ID(m.id, product.classIds[0]);
@@ -704,17 +798,17 @@ defineSeed("S-F03-07-PF-REQ-052", async ({ browser, notes }) => {
 // ---- 004: 本店と支店での表示（会員A・会員B相当の会員・店舗表示確認商品・入荷待ち一覧用の3商品） ----
 // 支店は、F01-02 の決まった印の試験支店を使う（試験用の店舗は決まった名前で1度だけ作って使い回す。依頼者決定 2026-11-11）。
 // 会員B相当の専用プレイヤーと、その依頼1件は、シード表では DB で直接設定する定めだが、2人目の会員を画面で登録し、その会員が画面で依頼して代える（PM 2026-11-12）。
-// 本店・支店の商品一覧は検索サービス（ユニサーチ）の索引から描かれるので、フィードを送り、本店と支店の両方の商品一覧に商品が出るまで待つ。
+// 本店・支店の商品一覧は検索サービス（ユニサーチ）の索引から描かれるので、本店の商品一覧のまとめ（F0307一覧）に入れ、
+// まとめて1回送ったフィードで、本店と支店の両方の商品一覧に商品が出るまで待つ。
 
 /** 004 が使う支店の支店URL（ケースが支店の画面を開くのに使う） */
 export const 支店URL004 = F0102試験支店.支店URL;
-export const 店舗表示確認商品004 = (): string => rc("店舗表示確認商品-004");
+export const 店舗表示確認商品004 = (): string => 商品名Of("店舗表示確認商品-004");
 /** 004 の入荷待ち一覧用の3商品の商品名（正本が「重複しない試験用の商品コードと商品名」と定めるだけなので、商品コードと同じ） */
-export const 入荷待ち商品004 = (i: 1 | 2 | 3): string => rc(`F0307-WAIT-00${i}-004`);
+export const 入荷待ち商品004 = (i: 1 | 2 | 3): string => 商品名Of(`F0307-WAIT-00${i}-004`);
 
-defineSeed("S-F03-07-CASE-004", async ({ browser, notes }) => {
+defineListedSeed("S-F03-07-CASE-004", async (browser, notes, issue) => {
   const seedId = "S-F03-07-CASE-004";
-  const issue = (m: string) => reportSeedIssue(seedId, m);
   await withAdminSession(browser, SETUP_ADMIN, (page) => F0102試験支店を用意する(page, issue));
   const a = await createMember(browser, "f0307-a-004", passwordOf("f0307-a-004"), issue);
   const b = await createMember(browser, "f0307-b-004", passwordOf("f0307-b-004"), issue);
@@ -739,19 +833,7 @@ defineSeed("S-F03-07-CASE-004", async ({ browser, notes }) => {
   await requestAs(browser, a, [{ product: ps[1], classIndex: 0 }, { product: ps[2], classIndex: 0 }], seedId, issue);
   await requestAs(browser, b, [{ product: ps[3], classIndex: 0 }], seedId, issue);
   const name = 店舗表示確認商品004();
-  await フィードを送って反映を待つ(browser, async (c) => {
-    const 様子: string[] = [];
-    let ok = true;
-    for (const [店, url] of [["本店", ""], ["支店", 支店URL004]] as const) {
-      const s = new ShopRestockScreens(await c.newPage(), url);
-      await s.一覧を開く(name);
-      await s.一覧のカード(name).first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
-      const k = await s.一覧のカード(name).count();
-      if (k === 0) ok = false;
-      様子.push(`${店}の商品一覧の「${name}」のカード ${k} 件`);
-    }
-    return { ok, 様子: 様子.join("／") };
-  }, `${seedId} の商品の本店・支店の商品一覧への反映`);
-  issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店と支店の両方の商品一覧に店舗表示確認商品が出るまで待った");
+  issue("本店と支店の両方の商品一覧に店舗表示確認商品が出ることを、まとめて送ったフィードの反映の目印にした");
   noteLabels(seedId, notes, { members: [a, b], products: [ps[0]], requests: [] });
+  return { 目印: { パス: "", 商品名: name }, ほかの目印: [{ パス: 支店URL004, 商品名: name }] };
 });

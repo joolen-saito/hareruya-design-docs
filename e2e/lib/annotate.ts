@@ -42,6 +42,16 @@ import {
   restoreInPage, scrollInPage, settledInPage, ValuePred,
 } from "./annotate_draw";
 
+/** 撮ったあとの戻しを確実に行う（重い画面では5秒で終わらないことがあった。2026-11-13）。戻しきれなければ例外にする */
+async function restoreSurely(page: Page): Promise<void> {
+  for (let k = 0; k < 3; k++) {
+    await withTimeout(page.evaluate(restoreInPage), 20_000).catch(() => undefined);
+    const left = await withTimeout(page.evaluate(() => !!(window as unknown as { __e2eShot?: unknown }).__e2eShot), 20_000).catch(() => true);
+    if (!left) return;
+  }
+  throw new Error("エビデンスを撮ったあとの画面の戻しが終わらない（撮るために付けた表示の指定が残っている）");
+}
+
 export const ANNOTATE = !/^(0|off|false|no)$/i.test((process.env.E2E_ANNOTATE ?? "").trim());
 
 /**
@@ -104,7 +114,8 @@ type Target =
  */
 type Mark = { ok: boolean; expect: string; actual?: string; target: Target; at?: number; generic?: (s: string) => string; hint?: string; want?: string };
 
-type DbNote = { serial: number; params: unknown[]; rows: number };
+/** stack: 照会を呼んだ関数の名前を確かめるための呼び出し元（照会の要約に、確かめた値を読んだ関数の照会だけを書くため） */
+type DbNote = { serial: number; params: unknown[]; rows: number; stack?: string };
 type DialogNote = { type: string; message: string; result: unknown };
 
 let marks: Mark[] = [];
@@ -124,6 +135,12 @@ export function resetForCase(page: Page): void {
   dialogs = [];
   dbNotes = [];
   reads = [];
+  mainPage = page;
+  hookReads(page);
+}
+
+/** 撮る画面（ケースの画面）を別のブラウザセッションの画面に替える（足した部品。印の元になる画面もこれに替わる） */
+export function retargetMain(page: Page): void {
   mainPage = page;
   hookReads(page);
 }
@@ -221,7 +238,7 @@ export function checkStarted(): CheckStart | undefined {
 /** DB の照会（lib/db.ts の query）のたびに呼ぶ。SQL は控えない（照会の条件の値と件数だけ） */
 export function noteDbQuery(params: unknown[], rows: number): void {
   if (!ANNOTATE) return;
-  dbNotes.push({ serial: ++serial, params: [...params], rows });
+  dbNotes.push({ serial: ++serial, params: [...params], rows, stack: new Error().stack });
   if (dbNotes.length > 200) dbNotes.shift();
 }
 
@@ -246,7 +263,7 @@ export function noteCheck(start: CheckStart | undefined, c: CheckCall): string |
       isPage: !!pg,
     };
     // 値の確かめは、先に出どころを決める（画面から読んだ値なら、0件を「表示されないこと」と書く）
-    const o = !loc && !pg ? originOf(start.stack) : undefined;
+    const o = !loc && !pg ? originOf(start.stack, c.message) : undefined;
     const readLoc = o && !o.origin ? readLocatorFor(start, o.readCalls ?? [], o.sites) : undefined;
     ci.screen = !!readLoc;
     const { text, boolForm, generic } = expectationText(ci, c.check.期待);
@@ -289,18 +306,21 @@ const secrets = new Set<string>();
  * - パスワードの欄に入れた値（hookReads で控えた値）
  * - 「パスワード」「password」の語の後ろの値（「パスワード Passw0rd-1」「パスワード：…」「パスワードが「…」」「パスワード（確認）に「…」」）
  */
+export const SECRET_MASK = "〔入力したパスワード〕"; // 画面の伏せ字「********」と区別するため、帯の文では別の書き方にする
 export function maskSecrets(s: string): string {
   let out = s;
-  for (const v of secrets) if (v) out = out.split(v).join("********");
+  // 「パスワード」の語が前に無い「「値」」は、何の値か読めるよう「（パスワード）」を添える（「「********」でログインでき」だけでは意味が読めない）
+  for (const v of secrets) if (v) out = out.replace(new RegExp(`(?<!パスワード[^「」]{0,8})「${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}」`, "g"), `「${SECRET_MASK}」`);
+  for (const v of secrets) if (v) out = out.split(v).join(SECRET_MASK);
   // 語の後ろの値（かぎかっこの中、または空白・記号で区切った英数記号の並び）
   const SEP_JA = String.raw`(?:（確認）|\(確認\)|欄)?(?:\s+|\s*(?:は|が|に|を|：|:|=)\s*(?:「|『|")?|\s*(?:「|『|"))`;
   const SEP_EN = String.raw`\s*(?::|=|：)\s*(?:"|「)?`;
   const VAL = String.raw`([!-~]{4,}?)(?=$|[」』"\s、。，,）)]|で|を|に|と|の|が)`;
-  const mask = (m0: string, head: string, val: string) => (/^\*+$/.test(val) ? m0 : `${head}********`);
+  const mask = (m0: string, head: string, val: string) => (/^\*+$/.test(val) ? m0 : `${head}${SECRET_MASK}`);
   out = out.replace(new RegExp(`(パスワード${SEP_JA})${VAL}`, "g"), mask);
   out = out.replace(new RegExp(`((?:password|passwd)${SEP_EN})${VAL}`, "gi"), mask);
   // 試験のパスワードの決まった形（Passw0rd…）
-  out = out.replace(/Passw0rd[!-~]*/g, (m0) => (/[」』）)]$/.test(m0) ? `********${m0.slice(-1)}` : "********"));
+  out = out.replace(/Passw0rd[!-~]*/g, (m0) => (/[」』）)]$/.test(m0) ? `${SECRET_MASK}${m0.slice(-1)}` : SECRET_MASK));
   return out;
 }
 
@@ -325,12 +345,26 @@ function howOf(o: ReturnType<typeof originOf>, start: CheckStart, end: number, v
   switch (o.origin) {
     case "DB": {
       // 照合の間か、前の確かめのあとに読んだ照会の条件
-      const q = dbNotes.filter((d) => d.serial > start.serial && d.serial < end).pop() ?? dbNotes.filter((d) => d.serial > lastCheckEnd && d.serial < start.serial).pop();
+      // 確かめた値を読んだ関数が分かっているときは、その関数の中の照会だけを見る。
+      // 分からない照会（シードの準備で会員を名前で引いた など）の条件を、別の照会の名前と合わせて書いていた（2026-11-13 の IT-M05-01-038 の「「受注の状態」の照会（条件：M05-01在庫登録者）」）
+      const byFn = (d: DbNote) => !o.fn || (d.stack !== undefined && new RegExp(`(?<![\\p{L}\\p{N}_$])${o.fn.replace(/[$]/g, "\\$")}(?![\\p{L}\\p{N}_$])`, "u").test(d.stack));
+      const q = dbNotes.filter((d) => d.serial > start.serial && d.serial < end && byFn(d)).pop() ?? dbNotes.filter((d) => d.serial > lastCheckEnd && d.serial < start.serial && byFn(d)).pop();
       const cond = q && q.params.length ? `（条件：${q.params.map((p) => cut(String(p), 40)).join("・")}）` : "";
       return `DB で確認${fn || cond ? `：${fn ? `${fn}の照会` : "照会"}${cond}` : ""}${got}`;
     }
     case "メール": return `メールで確認${fn ? `：${fn}` : ""}${got}`;
-    case "Cookie": case "HTTP の応答": case "ダウンロードしたファイル": return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認${got}`;
+    // ダウンロードが始まったか（真偽）の確かめは、ファイルの中身を見ていない。「ダウンロードしたファイルで確認」と書かない（2026-11-14 IT-M05-01-033 の「ダウンロードされないこと」）
+    case "ダウンロードしたファイル": if (typeof value === "boolean") {
+      // 確かめの式の変数名で、何が来たか（来なかったか）を書き分ける。別のウィンドウが開いたかの確かめを「ダウンロードが始まった」と書かない（2026-11-17 M07-01 の戻しリストPDF）
+      const ex = o.expr ?? "", win = /popup|ウィンドウ|タブ/.test(ex), dl = /[Dd]ownload|ダウンロード/.test(ex);
+      if (win && dl) return `ダウンロードが始まったか・別のウィンドウが開いたかで確認${ok ? (value ? " → どちらかが来た" : " → どちらも来なかった") : got}`;
+      if (win) return `新しいウィンドウが開いたかで確認${ok ? (value ? " → 開いた" : " → 開かなかった") : got}`;
+      return `ダウンロードが始まったかで確認${ok ? (value ? " → 始まった" : " → 始まらなかった") : got}`;
+    }
+      // 値が無い（null）のは、ファイルが落ちてこなかった・ウィンドウが開かなかったとき。ファイルの中身を読んではいない（2026-11-16 M06-01 の戻しリストの「ダウンロードしたファイルで確認 → 空（null）」）
+      if (value === null) return /popup|ウィンドウ|タブ/.test(o.expr ?? "") ? "新しいウィンドウが開いたかで確認 → 開かなかった" : "ダウンロードが始まったかで確認 → 始まらなかった";
+      return `${o.origin}で確認${got}`;
+    case "Cookie": case "HTTP の応答": return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認${got}`;
     case "URL": return `URL で確認（開いていた画面：${urlText(safe(() => mainPage?.url()))}）`;
     case undefined: return undefined;
     default: return `${o.origin}${/[A-Za-z]$/.test(o.origin) ? " " : ""}で確認`;
@@ -420,6 +454,17 @@ export function takeMarks(sceneName: string, info: TestInfo): ShotMarks | undefi
   marks = [];
   dialogs = [];
   return out;
+}
+
+/**
+ * 別のブラウザセッションの画面（ケースの画面と別のセッション。lib/evidence_other.ts）を撮るときに、その画面の要素を確かめた印だけを受け取る（足した部品）。
+ * ほかの画面の印・値の確かめ・ダイアログは残す（ケースの画面の次の撮影で書く）。ケースの画面の撮影（takeMarks）のふるまいは変えない。
+ */
+export function takeMarksOfPage(page: Page, sceneName: string, info: TestInfo): ShotMarks | undefined {
+  if (!ANNOTATE) return undefined;
+  const mine = marks.filter((m) => m.target.kind !== "value" && m.target.page === page);
+  marks = marks.filter((m) => !mine.includes(m));
+  return { marks: mine, dialogs: [], scene: sceneName, sceneText: sceneTextOf(sceneName, info) };
 }
 
 type StepLike = { category?: string; title?: string; error?: { message?: string }; endWallTime?: number; steps?: StepLike[] };
@@ -657,11 +702,11 @@ async function fit(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean, env
     return { ...env, sx: moved.sx, sy: moved.sy };
   }
   // 縦に散らばっている: 全体を撮るときと同じに画面を整え直して、全部が入る範囲を撮る
-  await withTimeout(page.evaluate(restoreInPage), 5000);
+  await restoreSurely(page);
   const env2 = await withTimeout(page.evaluate(prepareInPage, { full: true, debugSelectors: DEBUG_SELECTORS, debugTexts: DEBUG_TEXTS, css: SHOT_CSS, leakPatterns: LEAK_PATTERNS, afterToolbarTexts: AFTER_TOOLBAR_TEXTS }), 5000) as PrepareResult | undefined;
   if (!env2 || env2.forceViewport || env2.leak) {
     // 整え直せない・モーダルが開いている: 見えている範囲を撮る形に戻す
-    await withTimeout(page.evaluate(restoreInPage), 5000);
+    await restoreSurely(page);
     const env3 = await withTimeout(page.evaluate(prepareInPage, { full: false, debugSelectors: DEBUG_SELECTORS, debugTexts: DEBUG_TEXTS, css: SHOT_CSS, leakPatterns: LEAK_PATTERNS, afterToolbarTexts: AFTER_TOOLBAR_TEXTS }), 5000) as PrepareResult | undefined;
     if (!env3) throw new Error("画面を整え直せなかった");
     if (env3.leak) pr.refuse = `サーバーの内部の情報（「${env3.leak}」を含む例外の画面）が画面に出ているので撮らなかった（お客様への提出物に載せない）`;
@@ -796,7 +841,7 @@ async function measure(pr: Prepared, page: Page, sm: ShotMarks, isMain: boolean,
 export async function finishShot(pr: Prepared, file: string | undefined, format: "png" | "jpeg"): Promise<string | undefined> {
   if (!pr.restored) {
     pr.restored = true;
-    await withTimeout(pr.page.evaluate(restoreInPage), 5000);
+    await restoreSurely(pr.page);
   }
   if (!file || (!pr.frames.length && !pr.band.length)) return pr.notes.join("／") || undefined;
   try {

@@ -39,10 +39,10 @@ export class PurchaseSearchPage {
   get 一覧の印(): Locator { return this.page.locator("body.purchase_search"); }
 
   /** アドレス（/ja/purchase/search と、その後ろの検索条件）を開き、応答のHTTPステータスを返す。階層カテゴリの選択欄が組み立つまで待つ */
-  async 開く(pathAndQuery = ネット買取商品一覧のパス): Promise<number> {
+  async 開く(pathAndQuery = ネット買取商品一覧のパス, o: { 選択欄を待つ?: boolean } = {}): Promise<number> {
     const res = await this.page.goto(`${BASE_URL}${pathAndQuery}`, { waitUntil: "domcontentloaded" });
     await this.page.waitForLoadState("load");
-    await this.フォーム.locator("[data-product-search-category-selects] select").first().waitFor({ state: "attached", timeout: 30_000 }).catch(() => undefined);
+    if (o.選択欄を待つ !== false) await this.フォーム.locator("[data-product-search-category-selects] select").first().waitFor({ state: "attached", timeout: 30_000 }).catch(() => undefined);
     return res?.status() ?? 0;
   }
 

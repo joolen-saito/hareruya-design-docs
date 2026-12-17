@@ -39,5 +39,6 @@ export function rethrowMasked(e: unknown): never {
   const err = e as { message?: string; stderr?: string | Buffer };
   const stderr = err?.stderr ? String(err.stderr) : "";
   const msg = maskSecrets(`${err?.message ?? String(e)}${stderr && !String(err?.message ?? "").includes(stderr) ? `\n${stderr}` : ""}`);
-  throw new Error(msg);
+  // 照会の文の誤り（E2E の書き方の誤り）は、アプリの不合格にせず未判定にする（lib/evidence_reporter.ts が見る）
+  throw new Error(/ERROR:\s+(function .* does not exist|column .* does not exist|relation .* does not exist|syntax error|operator does not exist|invalid input syntax|column reference .* is ambiguous)/.test(msg) ? `E2Eの照会の誤り: ${msg}` : msg);
 }

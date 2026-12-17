@@ -23,23 +23,23 @@ import { reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { Notes } from "../lib/notes";
 import { defineSeed } from "./current_seed";
-import { 受注ID, 申込日時と更新日時を設定する } from "../db/m06_05";
+import { 受注ID, 査定IDを一意にする, 申込日時と更新日時を設定する } from "../db/m06_05";
 import { 買取を整える } from "../db/m06_04_prep";
 import { 個別入力明細を足す, 商品コードの規格ID, 規格の状態を外す, 規格を商品コードなしにする, 買取明細を足す } from "../db/m06_12";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
-import { ensureStore } from "../pages/admin/m04_24_store";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { ensureStore, 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { goodsCsvCategoryId } from "../pages/admin/m03_22_product";
 import { findProductsByCode } from "../pages/admin/m03_13_product";
 import { ShortTagPage } from "../pages/admin/short_tag";
-import { カード詳細, カード詳細を探す, マスタを読む, マスタの行, 商品をカードにする, 棚番号を読む, 規格を足す } from "../pages/admin/m07_09_card";
-import { storeInput, 申込を行う, 申込者の, 査定IDを読む } from "./m06-common";
+import { カード詳細, カード詳細を探す, 決まった名前のカードを探す, 決まった名前のカードを登録する, マスタを読む, マスタの行, 商品をカードにする, 棚番号を読む, 規格を足す } from "../pages/admin/m07_09_card";
+import { 申込を行う, 申込者の, 査定IDを読む } from "./m06-common";
 
 export const M0612_ADMIN: Account = { loginId: "m0612_admin", password: "Passw0rd!M0612" };
 
 const L_SHOP = "〔店舗ID-M0612-共有〕";
-const 店名 = "M06-12試験店舗";
-const 支店URL = "m0612shop";
+/** 店舗は作らない（依頼者 2026-11-15）。「M06-12試験店舗」は、使い回す E2E の店舗 5007 で表す。店名・支店URLは店舗のいまの値 */
+const 試験店舗 = 使い回す店舗の入力("5007", "M06-12試験店舗");
 const 略称タグ = "M12";
 const NEEDS = ["S-M06-12-ADM", "S-M06-12-REF"];
 
@@ -52,7 +52,7 @@ defineSeed("S-M06-12-REF", async ({ browser, notes, seed }) => {
   const issue = (m: string) => reportSeedIssue(seed.シードID, m);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    notes.set(L_SHOP, await ensureStore(page, storeInput(店名, "エムゼロロクジュウニシケンテンポ", "Test Store M Twelve", 支店URL, "K12"), issue));
+    notes.set(L_SHOP, await ensureStore(page, 試験店舗, issue));
     await 略称タグを用意する(page, issue);
     const 言語 = await マスタを読む(page, "言語");
     const l1 = 言語.find((r) => r.ID === "1");
@@ -73,7 +73,7 @@ defineSeed("S-M06-12-REF", async ({ browser, notes, seed }) => {
     前提.棚 = 棚.名称;
     issue(`言語ID 1（${l1.名称}）・2（${l2.名称}）、状態 NM（ID ${nm.ID}）・SP（ID ${sp.ID}）、レアリティ R（${r.名称}）は登録せず、MTGマスターデータ管理の今の値を使った`);
   });
-  issue(`店舗「${店名}」・略称タグ「${略称タグ}」は、決まった名前で1度だけ作り使い回す（あれば使う）`);
+  issue(`店舗「${試験店舗.店名}」（店舗ID ${試験店舗.店舗ID}）は使い回す E2E の店舗（店舗は作らない決まり。依頼者 2026-11-15）。略称タグ「${略称タグ}」は、決まった名前で1度だけ作り使い回す（あれば使う）`);
 });
 
 /** 略称タグ M12 を、あれば使い、無ければ登録する（一覧を最大の表示件数で読む） */
@@ -108,7 +108,18 @@ async function カードを選ぶ(page: Page): Promise<カード詳細> {
     const r = 前提.レアリティR;
     if (!r) throw new Error("レアリティ R を読めていない（S-M06-12-REF）");
     カードの候補 = await カード詳細を探す(page, { 色: "赤", レアリティ名: r.名称, レアリティID: r.ID, Foil: "なし", max: 8, open: 40 });
-    if (カードの候補.length < 2) throw new Error(`既存のカードに、レアリティ R・Foilなしのカード詳細が2件見つからない（${カードの候補.length}件）`);
+    if (カードの候補.length < 2) {
+      // 既存のカードに無い（開発環境の赤のカードは色順が未設定のものばかり）。決まった名前の試験カード（M07-09 と同じ作り方）を探し、無ければ1度だけ登録する（既存のカードは書き換えない）
+      const 既存 = カードの候補.length;
+      const 足す: カード詳細[] = [...カードの候補];
+      for (let i = 1; 足す.length < 2; i++) {
+        const 名前 = `M0612-E2E-赤-R-${i}`;
+        const v = { 色: "赤", レアリティID: r.ID, Foil: "なし" as const };
+        足す.push((await 決まった名前のカードを探す(page, 名前, v)) ?? await 決まった名前のカードを登録する(page, { カード名日: 名前, カード名英: 名前, ...v }, () => undefined));
+      }
+      カードの候補 = 足す;
+      reportSeedIssue("S-M06-12-REF", `既存のカードに、レアリティ R・Foilなしのカード詳細が2件見つからない（${既存}件）ので、決まった名前の試験カード「M0612-E2E-赤-R-1」「M0612-E2E-赤-R-2」（無ければ1度だけ登録。既存のカードは書き換えていない）を使った`);
+    }
   }
   return カードの候補[次のカード++ % カードの候補.length];
 }
@@ -160,8 +171,10 @@ async function 規格を作る(browser: Browser, 商品ID: string, v: { コー�
 /** M06-12試験店舗に申込み、DBで買取成立・申込日時・買取成立日時にする。査定ID・注文内部IDを返す */
 async function 買取を作る(browser: Browser, 姓: string, 番号: string): Promise<{ 査定ID: string; 注文内部ID: string }> {
   const 印つきの姓 = rc(姓);
-  await 申込を行う(browser, 支店URL, [申込者の(印つきの姓, rc("M0612太郎"), "カイトリシケン", "イチロウ")]);
-  const [査定ID] = await 査定IDを読む(browser, 印つきの姓, 1);
+  await 申込を行う(browser, 試験店舗.支店URL, [申込者の(印つきの姓, rc("M0612太郎"), "カイトリシケン", "イチロウ")]);
+  const [申込直後の査定ID] = await 査定IDを読む(browser, 印つきの姓, 1);
+  // 申込日時を過去へ動かすと、あとの申込に同じ査定IDが振られて、買取一覧で別々の買取が同じ査定IDで並ぶ。動かす前に、重ならない番号へ付け替える
+  const 査定ID = 査定IDを一意にする(申込直後の査定ID);
   const 注文内部ID = 受注ID(査定ID);
   買取を整える(注文内部ID, RUN_MARK, { 状態: "買取成立", 成立日: `2026-09-28 10:${番号}:00`, 合計金額: null });
   申込日時と更新日時を設定する(査定ID, { 申込: `2026-09-28 09:${番号}:00` });

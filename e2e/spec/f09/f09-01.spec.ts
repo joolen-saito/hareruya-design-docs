@@ -1,11 +1,12 @@
 /** F09-01 デッキ検索TOP（フロント）。正本: cases/F09-01_test_cases.tsv */
-import { Page, Request, test } from "@playwright/test";
+import { Page, Request, devices, test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { DeckResultView, DeckSearchModal, DeckTopPage, MetagameView } from "../../pages/front/f09_01_deck_top";
 import { 日付, 表示日付 } from "../../pages/admin/f09_01_setup";
 import { プレイヤー名のデッキの更新日時 } from "../../db/f09_01";
 import { N, アーキタイプの番号, タグの番号, フォーマットの番号 } from "../../seeds/f09-01";
 import "../../seeds/f09-01";
+import { ページから読み取った値を撮る, scene } from "../../lib/evidence_other";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const モーダルの注記 = "検索条件の入力欄は、画面上部の「詳細検索」で開くモーダル（デッキ詳細検索）の中にある。モーダルを開いてから操作した";
@@ -34,10 +35,16 @@ caseTest("IT-F09-01-001", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F09-01-002", async ({ page, step, expected }) => {
+caseTest("IT-F09-01-002", async ({ page, step, expected, capture }) => {
   const top = new DeckTopPage(page);
   await step(1, async () => { await top.開く(); });
   await expected(async () => {
+    // 区画が「無いこと」を画像で示すため、メタゲームの区画の並びを全部写す（確かめる前に撮る。確かめた区画の印は最後の画像に付く）
+    const 写した = await top.区画の並びを全部写す(capture);
+    note(写した.枚数 > 0
+      ? `メタゲームの区画の並びが縦に長いので、画面の高さを ${写した.高さ}px に広げ、上から順に ${写した.枚数} 枚に分けて撮り、確かめた区画の印を付けた最後の1枚を加えて、期待結果の画像は ${写した.枚数 + 1} 枚`
+      : `メタゲームの区画の並びが全部写るよう、画面の高さを ${写した.高さ}px に広げて撮った`);
+    note(`デッキ検索TOPのメタゲームの区画（上から順）: ${(await top.区画のフォーマット名()).join("、")}`);
     // 比べる相手として、ランキング表示の対象の F1 の区画が出ていること（画面の組み立てが済んでいる）も確かめる
     await expect.soft(top.区画(N("002", "F1")), "ランキング表示の対象のフォーマットF0901-002-F1の区画（比べる相手）").toHaveCount(1);
     await expect.soft(top.区画(N("002", "F2")), "ランキング表示の対象でないフォーマットF0901-002-F2の区画").toHaveCount(0);
@@ -105,7 +112,7 @@ caseTest("IT-F09-01-009", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
   let 名前: string[] = [];
   await step(1, async () => { await top.開く(); });
-  await step(2, async () => { 名前 = (await top.アーキタイプ(N("009", "F1"))).map((x) => x.名前); });
+  await step(2, async () => { 名前 = (await top.見えているアーキタイプ(N("009", "F1"))).map((x) => x.名前); });
   await expected(async () => {
     expect.soft(名前.length, "区画に示されたアーキタイプの件数").toBe(3);
     expect.soft(名前, "区画に示されたアーキタイプ").toEqual([N("009", "A1"), N("009", "A2"), N("009", "A3")]);
@@ -119,14 +126,18 @@ caseTest("IT-F09-01-010", async ({ page, step, expected }) => {
   await step(1, async () => { await top.開く(); });
   await step(2, async () => {
     await expect(top.区画(N("010", "F1")), "フォーマットF0901-010-F1のメタゲームの区画").toHaveCount(1);
-    区画 = await top.区画の文とリンク(N("010", "F1"));
-    名前 = (await top.アーキタイプ(N("010", "F1"))).map((x) => x.名前);
+    区画 = await top.区画の見えている文とリンク(N("010", "F1"));
+    名前 = (await top.見えているアーキタイプ(N("010", "F1"))).map((x) => x.名前);
   });
   await expected(async () => {
     // 区画が読めていること（首位のアーキタイプが出ている）を前提に、4位の名前が無いことを見る
     expect.soft(名前, "区画に示されたアーキタイプ（読み取りの前提）").toContain(N("010", "A1"));
     expect.soft(区画.文.includes(N("010", "A4")), "4位のアーキタイプF0901-010-A4の名称が区画の表示に現れる").toBe(false);
-    expect.soft(区画.リンク.filter((h) => h.includes(N("010", "A4"))), "4位のアーキタイプF0901-010-A4の名称を含むリンク").toEqual([]);
+    // 区画のリンクはアーキタイプの番号（archetypeIds=番号）で作られ、名前を含まない。名前でなく番号で照らす（CSS で隠れただけのリンクも区画の HTML にあれば数える）
+    const a4 = アーキタイプの番号("010", "A4", "F1");
+    const a4のリンク = 区画.リンク.filter((h) => { try { return (new URL(h).searchParams.get("archetypeIds") ?? "").split(",").includes(a4); } catch { return false; } });
+    if (a4のリンク.length > 0) note("4位のアーキタイプへのリンクが区画の HTML にある（画面の幅によっては CSS で隠れて見えない行のリンクも数えた）");
+    expect.soft(a4のリンク, `区画のリンク先に、4位のアーキタイプF0901-010-A4（識別子 ${a4}）へのリンクが無い（区画のリンク先 ${区画.リンク.length}件）`).toEqual([]);
   });
 });
 
@@ -199,6 +210,8 @@ caseTest("IT-F09-01-085", async ({ page, step, expected }) => {
     f2 = await top.アーキタイプ(N("085", "F2"));
   });
   await expected(async () => {
+    // F1 の区画の見出しが画像の上端で切れないよう、F1 の区画を画面の中ほどへ出してから確かめる（2つの区画が続けて写る）
+    await top.区画の見出し(N("085", "F1")).evaluate((e) => e.scrollIntoView({ block: "center" }));
     expect.soft(f1.length, "F1の区画に示されたアーキタイプの件数").toBe(0);
     await expect.soft(top.もっと見る(N("085", "F1")), "F1の区画のメタゲーム一覧への入口「もっと見る」").toHaveText(/^\s*もっと見る\s*$/);
     expect.soft(f2.find((x) => x.名前 === N("085", "A1"))?.デッキ数, "F2の区画のアーキタイプF0901-085-A1の「デッキ数：」付きの表示").toBe("デッキ数：1");
@@ -240,6 +253,9 @@ caseTest("IT-F09-01-025", async ({ page, step, expected }) => {
     expect.soft(a, "フォーマットF0901-025-Faの入口の位置（0始まり）").toBeGreaterThanOrEqual(0);
     expect.soft(b, "フォーマットF0901-025-Fbの入口の位置（0始まり）").toBeGreaterThanOrEqual(0);
     expect.soft(a < b, `Fa（${a + 1}番目）が Fb（${b + 1}番目）より上に並ぶ`).toBe(true);
+    // 画像に、2つの入口（Fa・Fb）へ赤枠を付ける
+    await expect.soft(top.その他フォーマットのリンク(N("025", "Fa")), "フォーマットF0901-025-Faの入口").toHaveCount(1);
+    await expect.soft(top.その他フォーマットのリンク(N("025", "Fb")), "フォーマットF0901-025-Fbの入口").toHaveCount(1);
   });
 });
 
@@ -303,6 +319,42 @@ caseTest("IT-F09-01-029", async ({ page, step, expected }) => {
   });
 });
 
+caseTest("IT-F09-01-030", async ({ page, step, expected }) => {
+  const top = new DeckTopPage(page);
+  let 大会名: string[] = [];
+  await step(1, async () => { await top.開く(); });
+  await step(2, async () => { 大会名 = (await top.直近の大会の行()).map((r) => r.大会名); });
+  note(`直近の大会の区画の行（大会名）: ${大会名.join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(大会名, "大会F0901-030-E1（開催日が未設定）の行が表示されない").not.toContain(N("030", "E1"));
+  });
+});
+
+caseTest("IT-F09-01-031", async ({ page, step, expected }) => {
+  const top = new DeckTopPage(page);
+  let 行: Awaited<ReturnType<DeckTopPage["直近の大会の行"]>> = [];
+  await step(1, async () => { await top.開く(); });
+  await step(2, async () => { 行 = await top.直近の大会の行(); });
+  note(`直近の大会の区画の行: ${行.map((r) => `${r.大会名}（${r.参加人数}）`).join("、") || "なし"}`);
+  await expected(async () => {
+    expect.soft(行.map((r) => r.大会名), "表示される行の大会名が、大会F0901-031-E4だけ").toEqual([N("031", "E4")]);
+    for (const 人数 of ["11", "12", "13"]) expect.soft(行.filter((r) => new RegExp(`^${人数}\\D*$`).test(r.参加人数)).length, `参加人数${人数}の行は表示されない`).toBe(0);
+  });
+});
+
+caseTest("IT-F09-01-011", async ({ page, step, expected }) => {
+  const top = new DeckTopPage(page);
+  let 画像: { 名前: string; 画像: string }[] = [];
+  await step(1, async () => { await top.開く(); });
+  await step(2, async () => { 画像 = await top.アーキタイプの画像(N("011", "F1")); });
+  note(`メタゲームの区画の首位のアーキタイプの画像の参照先: ${画像.map((x) => `${x.名前} → ${x.画像}`).join(" / ")}。画像のファイル自体は置いていないので、画像の参照先（ファイル名）で確かめた`);
+  await expected(async () => {
+    expect.soft(画像[0]?.名前, "区画の首位のアーキタイプ").toBe(N("011", "A1"));
+    expect.soft(画像[0]?.画像 ?? "", "首位のアーキタイプの画像にカードF0901-011-C1の画像（F0901-011-IMG-1.jpg）が使われる").toContain("F0901-011-IMG-1.jpg");
+    expect.soft(画像[0]?.画像 ?? "", "首位のアーキタイプの画像にカードF0901-011-C2の画像（F0901-011-IMG-2.jpg）は使われない").not.toContain("F0901-011-IMG-2.jpg");
+  });
+});
+
 caseTest("IT-F09-01-032", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
   let 大会名: string[] = [];
@@ -339,11 +391,12 @@ caseTest("IT-F09-01-034", async ({ page, step, expected }) => {
     await Promise.all([page.waitForURL(/\/deck\/result\//, { waitUntil: "load", timeout: 120_000 }), link.click({ noWaitAfter: true })]);
   });
   await expected(async () => {
-    const r = await 結果を読む(page);
-    expect.soft(r.パス, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
-    expect.soft(r.名前, "デッキ検索結果に並ぶプレイヤー名（P1が並ぶ）").toContain(N("034", "P1"));
-    expect.soft(r.名前, "デッキ検索結果に並ぶプレイヤー名（集計期間の開始日より前のP2は並ばない）").not.toContain(N("034", "P2"));
-    expect.soft(r.名前, "デッキ検索結果に並ぶプレイヤー名（別のアーキタイプのP3は並ばない）").not.toContain(N("034", "P3"));
+    // アドレスと画面の名前は別々に読む（まとめて読むと、画面の名前の確かめが「URL で確認」になり、画面に枠が付かない）
+    expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
+    const 名前 = await new DeckResultView(page).プレイヤー名();
+    expect.soft(名前, "デッキ検索結果に並ぶプレイヤー名（P1が並ぶ）").toContain(N("034", "P1"));
+    expect.soft(名前, "デッキ検索結果に並ぶプレイヤー名（集計期間の開始日より前のP2は並ばない）").not.toContain(N("034", "P2"));
+    expect.soft(名前, "デッキ検索結果に並ぶプレイヤー名（別のアーキタイプのP3は並ばない）").not.toContain(N("034", "P3"));
   });
 });
 
@@ -370,6 +423,12 @@ caseTest("IT-F09-01-036", async ({ page, step, expected }) => {
 caseTest("IT-F09-01-037", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
   const meta = new MetagameView(page);
+  // 見出しのメタゲーム一覧へのリンクは、スマートフォン幅だけの導線（ベース pf-eccube3 の CSS は 767px 以下でだけ見出し全体を覆うリンクを出し、
+  // PC幅では表示しない）。PC幅で流すと導線が無く確かめにならなかった（2026-11-12〜13）。スマートフォンの幅・利用者エージェントで開く
+  const { userAgent, viewport } = devices["iPhone 13"];
+  await page.setViewportSize(viewport);
+  await page.setExtraHTTPHeaders({ "User-Agent": userAgent });
+  note(`スマートフォン表示は、画面の幅 ${viewport.width}px と iPhone の利用者エージェント（要求の見出し）で代えた（見出しのリンクはスマートフォン幅の導線のため）`);
   await step(1, async () => { await top.開く(); });
   await step(2, async () => {
     // 利用者と同じく、画面に見えている見出し（フォーマット名）を押す。見出しの中のリンク（a.deckSearch-top__metagame-title__link）は
@@ -384,7 +443,10 @@ caseTest("IT-F09-01-037", async ({ page, step, expected }) => {
     if (!(await moved)) note("見出しを押してから60秒待っても、メタゲーム一覧へ移らなかった");
   });
   await expected(async () => {
-    expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("037", "Fa")}/metagame/`);
+    const パス = new URL(page.url()).pathname;
+    expect.soft(パス, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("037", "Fa")}/metagame/`);
+    // 移れなかったときに、メタゲーム一覧の見出しを待ち続けない（2026-11-13 は見出しを待って30分の時間切れになった）
+    if (!/\/deck\/\d+\/metagame\//.test(パス)) return;
     expect.soft(await meta.見出し(), "メタゲーム一覧の見出し").toContain(`${N("037", "Fa")}メタゲーム`);
     const 名前 = await meta.アーキタイプ名();
     expect.soft(名前, "メタゲーム一覧に並ぶアーキタイプ（A1が並ぶ）").toContain(N("037", "A1"));
@@ -412,10 +474,10 @@ caseTest("IT-F09-01-038", async ({ page, step, expected }) => {
     要求 = decodeURIComponent((await nav).url());
   });
   await expected(async () => {
-    const r = await 結果を読む(page);
-    expect.soft(r.パス, "開いた画面のアドレス（その他デッキ一覧）").toBe("/ja/deck/others/");
+    expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（その他デッキ一覧）").toBe("/ja/deck/others/");
     expect.soft(要求.includes(N("038", "Zzz")), "その他デッキ一覧への要求に、入力したプレイヤー名が条件として入る").toBe(false);
-    expect.soft(r.名前, "その他デッキ一覧に並ぶプレイヤー名（P1が並ぶ）").toContain(N("038", "P1"));
+    const 名前 = await new DeckResultView(page).プレイヤー名();
+    expect.soft(名前, "その他デッキ一覧に並ぶプレイヤー名（P1が並ぶ）").toContain(N("038", "P1"));
   });
 });
 
@@ -459,7 +521,11 @@ caseTest("IT-F09-01-043", async ({ page, step, expected }) => {
     await modal.選択を押す();
   });
   await step(4, async () => { await modal.入れる("dateFrom", "2026/03/01"); await modal.入れる("dateTo", "2026/03/31"); });
-  await step(5, async () => { await modal.入れる("capacityFrom", "10"); await modal.入れる("capacityTo", "64"); });
+  await step(5, async () => {
+    await modal.入れる("capacityFrom", "10"); await modal.入れる("capacityTo", "64");
+    // 参加人数（下限・上限）の欄が画像に写るよう、モーダルの上から下までが入る高さに画面を広げて撮る
+    note(`手順5の画像は、参加人数の欄（下限10・上限64）が写るよう、モーダルの入力欄が上から下まで入る高さ（${await modal.全体が写るように広げる()}px）に画面を広げて撮った`);
+  });
   await step(6, async () => { await modal.タグを選ぶ(N("043", "T1")); });
   await step(7, async () => { await modal.入れる("card", N("043", "Card")); });
   await step(8, async () => { await modal.入れる("player", N("043", "Player")); });
@@ -467,9 +533,22 @@ caseTest("IT-F09-01-043", async ({ page, step, expected }) => {
   await step(10, async () => {
     const before = await modal.入力欄の状態();
     expect(before.アーキタイプ, "クリアの前に、アーキタイプが選ばれている").not.toBe("");
+    // クリアで空になったことが意味を持つよう、クリアの前に10項目すべてへ値が入っていたことを確かめる
+    expect(before.選ばれたフォーマット, "クリアの前のフォーマットの選ばれた数（1以上）").toBeGreaterThan(0);
+    expect(before.選ばれたアーキタイプの表示, "クリアの前のアーキタイプ（選んだものの表示）").not.toBe("");
+    expect(before.開催日開始, "クリアの前の開催日時（開始）").toBe("2026/03/01");
+    expect(before.開催日終了, "クリアの前の開催日時（終了）").toBe("2026/03/31");
+    expect(before.参加人数下限, "クリアの前の参加人数（下限）").toBe("10");
+    expect(before.参加人数上限, "クリアの前の参加人数（上限）").toBe("64");
+    expect(before.選ばれたタグ, "クリアの前のタグの選ばれた数（1以上）").toBeGreaterThan(0);
+    expect(before.カード名, "クリアの前のカード名").toBe(N("043", "Card"));
+    expect(before.プレイヤー名, "クリアの前のプレイヤー名").toBe(N("043", "Player"));
+    expect(before.大会名, "クリアの前の大会名").toBe(N("043", "Event"));
     await modal.クリアする();
   });
   await expected(async () => {
+    // 10項目すべての入力欄が画像に写るよう、モーダルの上から下までが入る高さに画面を広げて撮る
+    note(`期待結果の画像は、モーダルの入力欄が上から下まで写るよう、画面の高さを ${await modal.全体が写るように広げる()}px に広げて撮った`);
     const s = await modal.入力欄の状態();
     expect.soft(s.選ばれたフォーマット, "フォーマットの選ばれた数").toBe(0);
     expect.soft(s.アーキタイプ, "アーキタイプ（選んだ値）").toBe("");
@@ -498,12 +577,11 @@ caseTest("IT-F09-01-044", async ({ page, step, expected }) => {
   await step(4, async () => {
     await modal.選択画面を開く();
     await expect(modal.リセット, "「リセット」").toHaveText(/リセット/);
-    try {
-      await modal.リセット.click({ timeout: 15_000 });
-    } catch (e) {
-      note("「リセット」は選択画面の外（検索条件のアーキタイプの欄）にあり、選択画面を開いたままでは押せなかった");
-      throw e;
-    }
+    // 選択画面を開いたままでは「リセット」が画面に出ない（選択画面の外にあり、覆われる）。180秒待たずに、画面に出ているかを確かめて止める
+    // （操作の時間切れで未判定にせず、期待どおりでない結果として残す。2026-11-27 の 044）
+    if (!(await modal.リセット.isVisible())) note("「リセット」は選択画面の外（検索条件のアーキタイプの欄）にあり、選択画面を開いたままでは画面に出ず押せなかった");
+    await expect(modal.リセット, "選択画面を開いた状態で「リセット」が画面に出ていて押せる").toBeVisible({ timeout: 15_000 });
+    await modal.リセット.click({ timeout: 15_000 });
   });
   await expected(async () => {
     const s = await modal.入力欄の状態();
@@ -562,7 +640,7 @@ caseTest("IT-F09-01-047", async ({ page, step, expected }) => {
   await step(1, async () => { await top.開く(); });
   await step(2, async () => { await modal.開く(); note(モーダルの注記); await modal.選択画面を開く(); });
   await step(3, async () => { await modal.選択画面のフォーマットを選ぶ(N("047", "F1")); });
-  await step(4, async () => { 候補 = await modal.見えている候補(); });
+  await step(4, async () => { 候補 = await modal.見えている候補(); await modal.候補の一覧を見せる(); });
   await expected(async () => {
     expect.soft(候補, "選択画面に並ぶアーキタイプの候補（A1が並ぶ）").toContain(N("047", "A1"));
     expect.soft(候補, "選択画面に並ぶアーキタイプの候補（A2は並ばない）").not.toContain(N("047", "A2"));
@@ -574,7 +652,12 @@ caseTest("IT-F09-01-048", async ({ page, step, expected }) => {
   const modal = new DeckSearchModal(page);
   let 候補: string[] = [];
   await step(1, async () => { await top.開く(); });
-  await step(2, async () => { await modal.開く(); note(モーダルの注記); await modal.選択画面を開く(); });
+  await step(2, async () => {
+    await modal.開く(); note(モーダルの注記); await modal.選択画面を開く();
+    // 選択画面は、フォーマットを選ばないとタブが出ず候補が見えない。色の絞り込みが候補に掛かるよう、先にフォーマットを選んでから色を選ぶ（正本に無い操作）
+    await modal.選択画面のフォーマットを選ぶ(N("048", "F1"));
+    note(`正本に無い操作として、色を選ぶ前に選択画面の「フォーマット」でアーキタイプのフォーマットF0901-048-F1を選んだ（選ばないと候補のタブが出ない）`);
+  });
   await step(3, async () => { await modal.色を選ぶ("赤"); });
   await step(4, async () => {
     // 選択画面は、フォーマットのタブごとに候補を見せる。両方のアーキタイプが属するフォーマット F1 のタブで候補を見る
@@ -583,6 +666,7 @@ caseTest("IT-F09-01-048", async ({ page, step, expected }) => {
       note("選択画面はフォーマットのタブごとに候補を見せるので、アーキタイプのフォーマットF0901-048-F1のタブを押してから候補を見た");
     }
     候補 = await modal.見えている候補();
+    await modal.候補の一覧を見せる();
   });
   await expected(async () => {
     expect.soft(候補, "選択画面に並ぶアーキタイプの候補（赤のA1が並ぶ）").toContain(N("048", "A1"));
@@ -626,23 +710,24 @@ caseTest("IT-F09-01-075", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F09-01-077", async ({ page, step, expected }) => {
+caseTest("IT-F09-01-077", async ({ page, step, expected, capture }) => {
   const top = new DeckTopPage(page);
   const modal = new DeckSearchModal(page);
   const res = new DeckResultView(page);
-  let 入力欄 = 0;
   await step(1, async () => { await top.開く(); });
   await step(2, async () => { await modal.開く(); note(モーダルの注記); await modal.入れる("player", N("077", "Nobody")); });
   await step(3, async () => { await modal.検索する(); });
-  await step(4, async () => {
-    await res.読み込みを待つ();
-    入力欄 = await modal.欄("player").count(); // デッキ検索結果の画面にも、同じ検索条件のフォームが載る
-  });
+  await step(4, async () => { await res.読み込みを待つ(); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
-    expect.soft(入力欄, "デッキ検索結果の画面に載る、検索条件の入力欄（プレイヤー名）の数").toBe(1);
-    await expect.soft(res.一覧の項目, "一覧の領域に並ぶデッキの数").toHaveCount(0);
+    await expect.soft(res.一覧の項目, "一覧の領域にデッキが1件も並ばない").toHaveCount(0);
     await expect.soft(res.該当なしの案内, "一覧の領域の該当なしの案内").toHaveText(/ご指定の条件に一致するデッキが見つかりませんでした。/);
+    await capture("一覧の領域（該当なしの案内）");
+    // 検索条件の入力欄は、デッキ検索結果の画面の上部の「詳細検索」のモーダルに載る（閉じていると見えない）。開いて、見えていることで確かめる
+    await modal.開く();
+    note(`期待結果の画像は、デッキ検索結果の画面で「詳細検索」のモーダルを開き、検索条件の入力欄が写るよう画面の高さを ${await modal.全体が写るように広げる()}px に広げて撮った`);
+    await modal.欄("player").scrollIntoViewIfNeeded().catch(() => undefined);
+    await expect.soft(modal.欄("player"), "デッキ検索結果の画面に載る、検索条件の入力欄（プレイヤー名）").toBeVisible();
   });
 });
 
@@ -653,8 +738,11 @@ caseTest("IT-F09-01-079", async ({ page, step, expected }) => {
   await step(1, async () => { await top.開く(); });
   await step(2, async () => { await modal.開く(); note(モーダルの注記); 選択肢 = await modal.フォーマットの選択肢(); });
   await expected(async () => {
-    expect.soft(選択肢, "フォーマットの選択肢（検索対象のF1が並ぶ）").toContain(N("079", "F1"));
-    expect.soft(選択肢, "フォーマットの選択肢（検索対象が無効のF2は並ばない）").not.toContain(N("079", "F2"));
+    // 選択肢の全部が画像に写るよう、モーダルの上から下までが入る高さに画面を広げてから、選択肢の要素で確かめる（赤枠は F1 の選択肢にだけ付く）
+    note(`期待結果の画像は、フォーマットの選択肢（${選択肢.length}件）が全部写るよう、画面の高さを ${await modal.全体が写るように広げる()}px に広げて撮った。選択肢（上から）: ${選択肢.join("、")}`);
+    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F1")), "フォーマットの選択肢（検索対象のF1が並ぶ）").toHaveCount(1);
+    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F1")), "フォーマットの選択肢（検索対象のF1が見えている）").toBeVisible();
+    await expect.soft(modal.フォーマットの選択肢のラベル(N("079", "F2")), "検索対象が無効のフォーマットF0901-079-F2が、フォーマットの選択肢に並ばない").toHaveCount(0);
   });
 });
 
@@ -714,7 +802,13 @@ function 要求の確かめ(入れる: (modal: DeckSearchModal) => Promise<void>
       note(`デッキ検索結果への要求: ${req!.method()} ${decodeURIComponent(req!.url())}（応答 ${status}）`);
     });
     await expected(async () => {
-      for (const c of 見る(req!, status)) expect.soft(c.実際, c.項目).toEqual(c.期待);
+      // 値は画面に無い（ブラウザが送った要求と、その応答）。画面の要素に赤枠を付けず、帯に「HTTP の応答で確認」と書くよう、
+      // 確かめの値を要求・応答から作ったことが式から分かる形にする（for…of の変数は、帯の部品が値の出どころを辿れない）
+      const 確かめたち = 見る(req!, status);
+      for (let i = 0; i < 確かめたち.length; i++) {
+        const c = 確かめたち[i];
+        expect.soft(c.実際, c.項目).toEqual(c.期待);
+      }
     });
   };
 }
@@ -762,9 +856,12 @@ caseTest("IT-F09-01-076", 要求の確かめ((m) => m.入れる("player", N("076
   { 項目: "デッキ検索結果の画面の HTTP ステータス", 実際: status, 期待: 404 },
 ]));
 
-caseTest("IT-F09-01-078", 要求の確かめ((m) => m.入れる("player", N("078", "P")), (r) => [
-  { 項目: "要求の表示件数に入っている件数の値（数字を含む値）", 実際: 条件(r).getAll("pageSize").filter((x) => /\d/.test(x)), 期待: [] },
-]));
+caseTest("IT-F09-01-078", 要求の確かめ((m) => m.入れる("player", N("078", "P")), (r, status) => {
+  note(`この要求への画面の応答は ${status}（0件のときの画面は出ている。デッキが0件のとき、デッキ検索結果は 404 を返す作り。期待結果の外の事実として残す）`);
+  return [
+  { 項目: `要求の表示件数に入っている件数の値（数字を含む値。要求の表示件数は ${条件(r).getAll("pageSize").map((x) => `pageSize=「${x}」`).join("・") || "無し"}）`, 実際: 条件(r).getAll("pageSize").filter((x) => /\d/.test(x)), 期待: [] },
+];
+}));
 
 caseTest("IT-F09-01-081", 要求の確かめ((m) => m.入れる("player", N("081", "P")), (r) => [
   { 項目: "デッキ検索結果への要求のメソッド", 実際: r.method(), 期待: "GET" },
@@ -780,11 +877,19 @@ caseTest("IT-F09-01-083", async ({ page, step, expected }) => {
   let 補助: string[] = [];
   await step(1, async () => { await top.開く(); });
   await step(2, async () => { await modal.開く(); note(モーダルの注記); await modal.選択画面を開く(); });
-  await step(3, async () => { await modal.アーキタイプ名を打つ(N("083", "A1")); });
+  await step(3, async () => {
+    // アプリは入力補助の候補を、選択画面に表示中のアーキタイプ（選んだフォーマットのタブ）だけから作る。フォーマットを選ばないと今回のアーキタイプは表示中にならず候補が空になるので、
+    // 事前準備のフォーマットを選択画面の「フォーマット」で選んでから入力する（正本の手順に無い操作。2026-11-14 の見直しで、F09-01 の 044 などと同じ読み替え）
+    const 選んだ = await modal.選択画面のフォーマットを選んでおく(N("083", "F1"));
+    note(`読み替え: 選択画面の「フォーマット」で ${N("083", "F1")} ${選んだ ? "を選んでから" : "が選ばれた状態で"}アーキタイプ名を入力した（候補は表示中のアーキタイプだけから作られるため）`);
+    await modal.アーキタイプ名を打つ(N("083", "A1"));
+  });
   await step(4, async () => {
     await page.waitForTimeout(500);
     補助 = await modal.アーキタイプ名の入力補助();
     note("アーキタイプ名の入力補助は、入力欄に結び付いた候補の一覧（ブラウザが入力欄の下に出す）。その一覧の中身を読んだ");
+    // ブラウザが出す候補の一覧は画面に描かれず撮れないので、読み取った候補の値を、読み取りの枠として画面に載せて撮る（アプリの画面ではないと枠に明記する）
+    await ページから読み取った値を撮る(page, "アーキタイプ名の入力欄の入力補助（候補の一覧）の値", [["候補の値"], ...補助.map((v) => [v])], scene.stepLabel(4, "入力補助の候補の一覧"));
   });
   await expected(async () => {
     expect.soft(補助, "アーキタイプ名の入力補助の候補").toContain(N("083", "A1"));

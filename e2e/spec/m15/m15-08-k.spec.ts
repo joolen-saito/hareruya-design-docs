@@ -8,13 +8,14 @@
  * - 「開発者ツールで…変更して送信」は、画面の要素の値をスクリプトで書き換えて送る（017 は件数の選択欄に 25件 を足して選ぶ。027 は検索の要求の並び順の項目を書き換える）。
  *
  * 実装しないケース（理由は seeds/m15-08.ts の冒頭と PM への報告）:
- * - 002・007・011・012・013・016: シードが DB での準備（ほかのアーキタイプ・フォーマットの削除、12001件の投入）
+ * - 007・011・012・013: シードが DB での準備（ほかのアーキタイプ・フォーマットの削除）。002 は並びを共有の一覧でたどって読み、016 は12001件を画面のCSV取り込みで作って DB で後片付けする（実装した）
  * - 008・009: シードが、カラー・デッキタグだけの条件で検索した該当を全部消す（ほかの人のアーキタイプも消しうる。判断待ち）
  */
 import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { アーキタイプの削除状態 } from "../../db/m15_08_archetype_k";
+import { 印つきのアーキタイプを消す } from "../../db/m15_08_large";
 import {
   ArchetypeSearchPage, CSVアップロードのファイル欄, CSV取り込みのパス, pathOf, アーキタイプ編集の名日欄, アーキタイプ編集の送信ボタン, 新規登録のパス, 検索条件の値,
   画面の題名, 検索結果のパス, 結果の行, 編集のパス,
@@ -515,3 +516,59 @@ caseTest("IT-M15-08-052", 並べて2ページ("052", { 項目: "登録アーキ�
   expect.soft(p2[0]?.ID, "2ページ目の1行目は ID 〔アーキタイプID-M1508-052C〕").toBe(id("052C"));
   expect.soft(p2[1]?.ID, "2ページ目の2行目は ID 〔アーキタイプID-M1508-052A〕").toBe(id("052A"));
 }));
+
+// ---------------------------------------------------------------------------
+// 並べ替えの保持（002）・最大件数（016）
+// ---------------------------------------------------------------------------
+
+caseTest("IT-M15-08-002", async ({ page, notes, step, expected }) => {
+  const s = await ログイン(page);
+  const ids = (["C", "B", "A"] as const).map((k) => notes.get(`〔アーキタイプID-M1508-002${k}〕`));
+  let 保持: { 項目: string; ソート順: string } | undefined;
+  await step(1, async () => { await s.開く(); });
+  await step(2, async () => { await s.名前で検索する(語("並べ替え002")); });
+  await step(3, async () => { await 並べ替える(s, "アーキタイプ名", "降順"); });
+  await step(4, async () => { await s.開く(); });
+  await step(5, async () => { await s.検索する(); 保持 = await s.選択中の並べかえ(); });
+  await expected(async () => {
+    expect.soft(保持, "初期表示を経た後の並べかえ（項目・ソート順）").toEqual({ 項目: "アーキタイプ名", ソート順: "降順" });
+    // 一覧はほかのアーキタイプも並ぶ共有の画面なので、100件ずつ表示してページをたどり、このケースの3件の並びを読む
+    note("条件を入れない検索は、共有のほかのアーキタイプも並ぶので、件数を100件にしてページをたどり、このケースの3件が現れる順を読んだ");
+    await s.件数を選ぶ("100");
+    const 見つけた: string[] = [];
+    const 総ページ = async () => {
+      const n = await s.ページ送り.locator("a.page-link").evaluateAll((as) => as.map((a) => Number((a.textContent ?? "").trim())).filter((x) => Number.isFinite(x) && x > 0));
+      return Math.max(1, ...n);
+    };
+    for (let n = 1; n <= Math.min(await 総ページ(), 100); n++) {
+      if (n > 1) await s.ページを開く(n);
+      for (const id of await s.結果のID()) if (ids.includes(id)) 見つけた.push(id);
+      if (見つけた.length === ids.length) break;
+    }
+    expect.soft(見つけた, "このケースの3件が現れる順（ID 〔…002C〕、〔…002B〕、〔…002A〕の順）").toEqual(ids);
+  });
+});
+
+caseTest("IT-M15-08-016", async ({ page, step, expected }) => {
+  const s = await ログイン(page);
+  const r = { 該当: null as number | null, 一ページ目: -1, 二ページ目: -1 };
+  try {
+    await step(1, async () => { await s.開く(); });
+    await step(2, async () => { await s.名前で検索する(語("最大件数対象")); });
+    await step(3, async () => { await s.件数を選ぶ("12000"); });
+    await step(4, async () => {
+      r.該当 = await s.該当件数();
+      r.一ページ目 = (await s.結果の行()).length;
+      await s.ページを開く(2);
+      r.二ページ目 = (await s.結果の行()).length;
+    });
+    await expected(async () => {
+      expect.soft(r.該当, "検索結果の該当件数").toBe(12001);
+      expect.soft(r.一ページ目, "1ページ目に表示された件数").toBe(12000);
+      expect.soft(r.二ページ目, "2ページ目に表示された件数").toBe(1);
+    });
+  } finally {
+    note("12001件のアーキタイプは、実行の印つきの名前の行だけを DB で消して後片付けした");
+    印つきのアーキタイプを消す("IT-M15-08-016 の後片付け（印つきの12001件）", 語("最大件数対象"), 12001);
+  }
+});

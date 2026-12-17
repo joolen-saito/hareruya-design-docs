@@ -9,7 +9,7 @@ import { Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { DeckEditPage } from "../../pages/front/f06_16_deck_entry";
-import { mailIds, 届くのを待つ } from "../../pages/mail_inbox";
+import { mailIds, 受信メールの一覧を出す, 届くのを待つ } from "../../pages/mail_inbox";
 import * as DB from "../../db/f06_16";
 import { カード名 } from "../../pages/admin/f06_17_setup";
 import { 会員一覧, 大会一覧 } from "../../seeds/f06-17";
@@ -57,11 +57,22 @@ caseTest("IT-F06-17-004", async ({ page, step, expected }) => {
   let decks: DB.大会デッキ[] = [];
   await step(4, async () => { decks = DB.大会デッキ一覧(d.日程ID, m.選手ID); });
   let 届いた: Awaited<ReturnType<typeof 届くのを待つ>> | null = null;
-  await step(5, async () => { 届いた = await 届くのを待つ(m.メール, before); });
+  let 一覧のタブ: Page | undefined;
+  let 件名の欄: import("@playwright/test").Locator | undefined;
+  await step(5, async () => {
+    届いた = await 届くのを待つ(m.メール, before);
+    // 受信メールの一覧（宛先・件名・届いた日時）を、別のタブに表にして出す（受け口の画面はアプリの画面ではないので、読んだ内容を表にする）
+    const r = await 受信メールの一覧を出す(page.context(), m.メール, before);
+    一覧のタブ = r.タブ;
+    const 最新 = r.一覧[r.一覧.length - 1];
+    if (最新) 件名の欄 = r.件名の欄(最新.番号);
+  });
   await expected(async () => {
     expect.soft(decks.length, "このイベント詳細・選手のデッキが保存された（件数）").toBe(1);
     const got = 届いた as Awaited<ReturnType<typeof 届くのを待つ>> | null;
     expect.soft(got?.件数 ?? 0, `「${m.メール}」宛のメールが1通送信される（件数）`).toBe(1);
     expect.soft(got?.件名 ?? "", "届いたメールの件名（デッキ登録完了メール）").toContain("デッキ登録完了");
+    if (件名の欄) await expect.soft(件名の欄, "受信メールの一覧の、届いたメールの件名（デッキ登録完了メール）").toContainText("デッキ登録完了");
   });
+  await 一覧のタブ?.close().catch(() => undefined);
 });

@@ -7,20 +7,22 @@
  *     外す前に、そのタグの対象の商品を全件（公開状態の絞り込みなし）控え、戻す処理を lib/shared_restore.ts に登録する。
  *   - 戻し方: ケースの終わり（成否によらず）に、画面で、控えに無い商品（ケースが作った商品など）からタグを外し、控えにあって外れている商品へタグを付け直す。
  *     そのあと商品マスターでタグの対象を検索し直し、控えと同じ商品の集まりに戻ったことを確かめる。戻せなければケースを落とす。
- *   - 対象の商品が上限（60件）を超えるタグは、何も書き換えずに止める。
+ *   - 対象の商品が上限（60件）を超えるタグは、商品タグ更新CSV登録でまとめて外し、同じ仕組みでまとめて戻す（依頼者承認 2026-11-28。画面で1件ずつだと191件で30分以上）。
  *   - 戻すのはタグの付き外れだけ。ケースのために作った商品・会員・お気に入りは、他の試験データと同じく残る（商品・会員のコードに実行の印がある）。
  * 商品の画像は付けない（この環境のアプリは商品画像の追加欄にファイルを渡しても取り込まない）。どのケースも画像を確かめない。
  * ケースごとに専用のシード。共有の固定タグを書き換えるので、これらのケースは1本だけで流す（config/solo_cases.tsv に入れる）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
+import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { withAdminSession } from "../lib/session";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
-import { 呼び名を控える, キャッシュの期限切れを待つ, 固定タグ, 固定タグ名, 作った商品, 商品の公開状態を設定する, 共有タグの対象を空にする, 規格の状態を設定する, 試験商品, 試験商品を作る } from "../pages/admin/f01_01_shared";
+import { 呼び名を控える, キャッシュの期限切れを待つ, 固定タグ, 固定タグ名, 作った商品, 商品の公開状態を設定する, 共有タグの対象を空にする, 共有タグの優先表示の先頭に置く, タグIDを読む, 規格の状態を設定する, 試験商品, 試験商品を作る } from "../pages/admin/f01_01_shared";
 import { defineSeed } from "./current_seed";
 import { 会員の資格, 会員を作る } from "./f01-01";
+import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 import { expect } from "@playwright/test";
 
 /** このプロセスで作った試験商品（正本の商品コード → 商品ID・商品規格ID・商品名）。ケースが商品規格IDなどを引くのに使う */
@@ -30,7 +32,7 @@ const L = (n: string, s: string): string => `〔商品ID-F0101-${n}${s}〕`;
 
 // ---- ログイン済みの会員のブラウザで、商品詳細のお気に入りを押して登録する ----
 type お気に入り先 = { m: 作った商品; 言語: "JP" | "EN" };
-async function お気に入りを入れる(browser: Browser, n: string, 先: お気に入り先[]): Promise<void> {
+export async function お気に入りを入れる(browser: Browser, n: string, 先: お気に入り先[]): Promise<void> {
   const { メール, パスワード } = 会員の資格(n);
   const context = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
   try {
@@ -45,25 +47,39 @@ async function お気に入りを入れる(browser: Browser, n: string, 先: お
   } finally { await context.close(); }
 }
 
-type 定め = {
+export type 定め = {
   needs?: string[];
   /** 対象を空にして控える固定タグ（商品が付けるタグを含める） */
   空にする?: 固定タグ名[];
+  /** 対象を空にせず（共有のタグの対象が多く空にできない）、作った商品を欄の先頭に出すために、タグの優先表示商品の先頭へ置く固定タグ */
+  優先で先頭にする?: 固定タグ名[];
   商品: (試験商品 & { 呼び名?: string })[];
   /** 商品を作ったあと、キャッシュを待つ前にすること（お気に入りの登録など） */
   後?: (a: { browser: Browser; made: Map<string, 作った商品>; issue: (m: string) => void }) => Promise<void>;
 };
 
-function 商品のシード(seedId: string, d: 定め): void {
+export function 商品のシード(seedId: string, d: 定め): void {
   defineSeed(seedId, { needs: d.needs ?? [] }, async ({ browser, seed, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
-    const tagIds = d.空にする?.length ? await 共有タグの対象を空にする(browser, seedId, d.空にする, issue) : {};
+    // 商品は1件ごとに、商品登録編集を開いて規格を読み、在庫の申請・承認後の在庫の確かめをする（開発環境で1件あたり1分前後）。
+    // 商品の多いシード（030 の31件）は流す側の30分では足りず、31件目の在庫の申請のあとで切れた（2026-11-29）。商品が10件を超える分だけ、1件につき90秒足す
+    if (d.商品.length > 10) { try { test.info().setTimeout(test.info().timeout + (d.商品.length - 10) * 90_000 + (d.後 ? 900_000 : 0)); } catch { /* テストの外では変えない */ } }
+    // 共有のタグを空にするシードは、外す（CSV）・作る・ケースの終わりに戻す（CSV）で40分を超えることがある（016 は確かめのあと、戻しの途中で40分に切れた。2026-11-28）。
+    // 空にするタグ1つにつき15分足す
+    if (d.空にする?.length) { try { test.info().setTimeout(test.info().timeout + d.空にする.length * 900_000); } catch { /* テストの外では変えない */ } }
+    const tagIds: Record<string, string> = d.空にする?.length ? await 共有タグの対象を空にする(browser, seedId, d.空にする, issue) : {};
+    if (d.優先で先頭にする?.length) {
+      await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(60_000); for (const n of d.優先で先頭にする!) tagIds[n] = await タグIDを読む(page, n); });
+    }
     const made = await 試験商品を作る(browser, seedId, d.商品, tagIds, issue);
+    for (const n of d.優先で先頭にする ?? []) {
+      await 共有タグの優先表示の先頭に置く(browser, seedId, tagIds[n], d.商品.filter((p) => p.タグ?.includes(n)).map((p) => rc(p.コード)), issue);
+    }
     const byCode = new Map(made.map((m) => [m.コード, m]));
     for (const m of made) 作った.set(m.コード, m);
     呼び名を控える(made, d.商品, new Set(Notes.labelsIn(seed["状態・属性"] + seed.投入方法)), (l, v) => notes.set(l, v));
     if (d.後) await d.後({ browser, made: byCode, issue });
-    if (d.空にする?.length) await キャッシュの期限切れを待つ();
+    if (d.空にする?.length || d.優先で先頭にする?.length) await キャッシュの期限切れを待つ();
   });
 }
 
@@ -167,13 +183,20 @@ for (const n of ["101", "117"]) {
   needs: ["S-F01-01-MEMBER-088"],
   商品: [
     { コード: "F0101-088-A", 言語: 日, 在庫: 2, 呼び名: L("088", "A") },
-    { コード: "F0101-088-B", 言語: 日, 在庫: 2, 呼び名: L("088", "B") },
+    // B は在庫を入れずに作り、非公開にしたあとで在庫2を入れる（下の「後」）
+    { コード: "F0101-088-B", 言語: 日, 在庫: 0, 呼び名: L("088", "B") },
     { コード: "F0101-088-C", 言語: 英, 在庫: 2, 呼び名: L("088", "C") },
   ],
-  後: async ({ browser, made }) => {
-    // 公開のうちにお気に入りを登録し、そのあとで B を本店の商品公開ステータス「非公開」にする
-    await お気に入りを入れる(browser, "088", [{ m: made.get("F0101-088-A")!, 言語: "JP" }, { m: made.get("F0101-088-B")!, 言語: "JP" }, { m: made.get("F0101-088-C")!, 言語: "EN" }]);
-    await withAdminSession(browser, SETUP_ADMIN, (page) => 商品の公開状態を設定する(page, made.get("F0101-088-B")!.商品ID, "非公開", "S-F01-01-FAVORITE-EXCLUDE-088", (m) => reportSeedIssue("S-F01-01-FAVORITE-EXCLUDE-088", m)));
+  後: async ({ browser, made, issue }) => {
+    // 公開のうちにお気に入りを登録し、そのあとで B を本店の商品公開ステータス「非公開」にする。
+    // シード表は在庫2を入れてから非公開にする順だが、アプリは在庫がある商品を非公開にできない（「在庫がある商品規格は非公開にできません」。
+    // Admin/Product/ProductController.php の商品登録編集の保存。2026-11-13 の開発環境の流しで止まった）。
+    // B は在庫0で作って非公開にし、そのあとで在庫編集の入庫2・承認を行って、シード表の状態（非公開・在庫2）にする
+    const B = made.get("F0101-088-B")!;
+    await お気に入りを入れる(browser, "088", [{ m: made.get("F0101-088-A")!, 言語: "JP" }, { m: B, 言語: "JP" }, { m: made.get("F0101-088-C")!, 言語: "EN" }]);
+    await withAdminSession(browser, SETUP_ADMIN, (page) => 商品の公開状態を設定する(page, B.商品ID, "非公開", "S-F01-01-FAVORITE-EXCLUDE-088", issue));
+    await 在庫を増減して承認する(browser, "S-F01-01-FAVORITE-EXCLUDE-088", [{ 商品コード: rc(B.コード), 数: 2, 区分: "入庫/その他", 承認後の在庫: 2 }], issue);
+    issue(`F0101-088-B は、在庫がある商品を非公開にできない（アプリの作り）ので、在庫0で作ってお気に入りに入れ、非公開にしてから在庫2を入れて承認した（シード表は在庫2を入れてから非公開にする順）`);
   },
 });
 商品のシード("S-F01-01-TAG-PRODUCTS-103", { needs: ["S-F01-01-MEMBER-103"], 空にする: [最新入荷], 商品: [{ コード: "F0101-103-A", 言語: 日, 在庫: 2, タグ: [最新入荷], カード: "通常", 呼び名: L("103", "A") }] });
@@ -226,8 +249,9 @@ for (const n of ["101", "117"]) {
 });
 
 // ---- 状態の表示（カード商品は状態NM、カード以外の商品は状態なし） ----
+// 「最新入荷アイテム」タグの対象は、いま共有で多く（2026-11-16: 191件）、空にできない。対象の商品は外さず、優先表示商品の先頭に2商品を置いて欄の先頭に出す
 商品のシード("S-F01-01-STATE-083", {
-  空にする: [最新入荷],
+  優先で先頭にする: [最新入荷],
   商品: [
     { コード: "F0101-083-A", 言語: 日, 在庫: 2, タグ: [最新入荷], カード: "通常", 呼び名: L("083", "A") },
     { コード: "F0101-083-B", 言語: 日, 在庫: 2, タグ: [最新入荷], 呼び名: L("083", "B") },
@@ -236,6 +260,15 @@ for (const n of ["101", "117"]) {
     const a = made.get("F0101-083-A")!;
     await withAdminSession(browser, SETUP_ADMIN, (page) => 規格の状態を設定する(page, a.商品ID, a.規格ID, "NM", "S-F01-01-STATE-083: F0101-083-A", issue));
   },
+});
+
+// ---- 31件の公開・在庫あり商品（032: 未ログインではお気に入り欄が出ない。商品は欄を満たす前提のために作る） ----
+商品のシード("S-F01-01-FAVORITE-PRODUCTS-032", {
+  商品: Array.from({ length: 31 }, (_, i) => {
+    const nn = String(i + 1).padStart(2, "0");
+    return { コード: `FAV-${nn}`, 言語: 日, 在庫: 1, 呼び名: L("032", `-${nn}`) };
+  }),
+  後: async ({ issue }) => { issue("お気に入りの31商品（FAV-01〜FAV-31）は、本店公開・日本語・在庫1のグッズ商品として作った（シード表はカード商品。ケースは未ログインでお気に入り欄が出ないことだけを確かめ、商品の種類を見ない）。お気に入りに入れる会員はシード表に無い"); },
 });
 
 // ---- お気に入りへ追加/解除（本店TOPの欄のボタン） ----

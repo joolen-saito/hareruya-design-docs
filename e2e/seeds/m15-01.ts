@@ -12,13 +12,15 @@ import { SETUP_ADMIN } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
-import { rc } from "../lib/run_marker";
+import { rc, RUN_MARK } from "../lib/run_marker";
+import { query } from "../lib/db";
+import { デッキCSV登録画面, デッキCSVを組む } from "../pages/admin/m15_06_deck_csv";
 import { ensureM05Admin } from "../pages/admin/m05_admin_member";
 import { registerFormat } from "../pages/admin/m12_09_used_card";
 import { アーキタイプを登録する } from "../pages/admin/m12_deck_seed";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { カードを登録する } from "../pages/admin/m14_card";
-import { イベントと日程を用意する, デッキを登録する, デッキ登録内容, 公開用, 使えるタグ } from "../pages/admin/m15_deck";
+import { イベントと日程を用意する, デッキを登録する, デッキ登録内容, 公開用, 使えるタグ, 基線を決める, デッキ一覧 } from "../pages/admin/m15_deck";
 import { 記事を紐づける } from "../db/m15_05_prep";
 import { アーキタイプを未設定にする } from "../db/m15_01_prep";
 
@@ -397,3 +399,44 @@ for (const no of ["100", "101", "102", "103"]) {
   });
 }
 
+
+// ---- 039: デッキ名に「上限試験」を含む12001件（デッキ登録CSVアップロードで作る） ----
+export const 上限試験の語 = (): string => rc("上限試験");
+export const 上限件数 = 12001;
+defineSeed("S-M15-01-MAX-039", { needs: ["S-M15-01-ADM-A"] }, async ({ browser, seed }) => {
+  const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+  await 管理画面(browser, async (page) => {
+    // フォーマットとアーキタイプは、デッキ登録画面で選べるもの（アーキタイプのあるフォーマットの先頭）。CSVには英語名を書く
+    const 基 = await 基線を決める(page);
+    const 英 = (sql: string, v: string): string => {
+      const r = query(sql, [v]);
+      if (r.length < 1) throw new Error(`${seed.シードID}: 「${v}」の英語名を読めない`);
+      return String(r[0].en);
+    };
+    const フォーマット英 = 英("select name_en as en from mtb_format where name_jp = $1 order by id limit 1", 基.フォーマット);
+    const アーキタイプ英 = 英("select name_en as en from dtb_archetype where name_jp = $1 order by id limit 1", 基.アーキタイプ);
+    const csv = new デッキCSV登録画面(page);
+    const 語 = 上限試験の語();
+    let 通し = 0;
+    for (const [k, n] of [4000, 4000, 4001].entries()) {
+      const 行 = Array.from({ length: n }, (_, i) => ({
+        プレイヤー名: "M1501-039", フォーマット: フォーマット英, アーキタイプ: アーキタイプ英, デッキ名: `${語}-039-${String(通し + i + 1).padStart(5, "0")}`,
+        "イベント名(英)": "M1501-039 Event", "イベント名(日)": "M1501-039イベント", イベント開催日: "2025-09-01 10:00:00", 表示フラグ: "0", デッキリスト非公開フラグ: "1",
+      }));
+      通し += n;
+      console.log(`[${seed.シードID}] デッキCSV ${k + 1}/3（${通し}件まで）`);
+      await csv.開く();
+      await csv.ファイルを選ぶ(`m1501-039-${RUN_MARK}-${k + 1}.csv`, デッキCSVを組む(行));
+      const r = await csv.アップロードを押す();
+      if (!r.送った || r.エラー.length) throw new Error(`${seed.シードID}: デッキCSV ${k + 1}/3 の取込でエラー: ${r.エラー.slice(0, 3).join(" / ") || "送られなかった"}`);
+    }
+    const l = new デッキ一覧(page);
+    await l.開く();
+    await l.f("deck_name").fill(語);
+    await l.日付クリア.click();
+    await l.検索する();
+    const n = await l.件数();
+    if (n !== 上限件数) throw new Error(`${seed.シードID}: デッキ名「${語}」で ${n} 件出た（${上限件数} 件のはず）`);
+  });
+  issue(`シード作成時の問題（読み替え）: シード表の始めの手順（デッキ名に「上限試験」を含む既存デッキの削除）は行わず、デッキ名の語に実行の印を付けた（「${上限試験の語()}」）。12001件は、デッキ登録CSVアップロード（4000〜4001行を3ファイル）で作った（管理者作成になる）。フォーマット・アーキタイプは登録済みの名前（デッキ登録画面で選べるもの）`);
+});

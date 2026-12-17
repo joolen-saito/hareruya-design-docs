@@ -9,6 +9,8 @@ export class EntrySearchPage {
   get 開催日From() { return this.page.locator('#search_form [name="admin_search_event[start_date_from]"]'); }
   get 開催日To() { return this.page.locator('#search_form [name="admin_search_event[start_date_to]"]'); }
   get 結果の行() { return this.page.locator("table.table tbody tr"); }
+  /** 検索結果のページ送り（M13-11 の 013 で足した） */
+  get ページ送り() { return this.page.locator(".pagination"); }
 
   async 開く(): Promise<void> {
     await this.page.goto(adminUrl("/entry_registration"));

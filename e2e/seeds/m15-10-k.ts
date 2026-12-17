@@ -35,6 +35,7 @@ import { expectSaved } from "../pages/admin/common";
 import { ensureM05Admin } from "../pages/admin/m05_admin_member";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { CardEditPage } from "../pages/admin/m14_04_card_edit";
+import { readExistingCardValues } from "../pages/admin/card_csv";
 import {
   カードCSVの行, カードCSVの見出し, カードCSVを組む, カード一覧で探す, カード一覧から消す, シードのCSVを取り込む, フォーマットを英語名で探す, マスターを用意する,
 } from "../pages/admin/m14_05_card_csv_upload";
@@ -92,7 +93,12 @@ async function カードを1件ずつ取り込む(
   const ids: string[] = [];
   for (const r of rows) {
     const file = path.join(dir, r.ファイル);
-    fs.writeFileSync(file, カードCSVを組む(見出し, [r.行]));
+    // カード詳細IDを空で取り込むと、開発環境では「CSVファイルのアップロードに失敗しました」で止まることがある（2026-11-29 042・045。
+    // ほかの試験がカード詳細IDを指定して取り込むので、自動の採番がすでに使われた番号に当たるとみられる。seeds/m14-04-rel.ts と同じ）。
+    // カード一覧のCSV出力で読んだいちばん大きい番号の次を指定する（ケースはカード詳細IDを確かめない）
+    const 詳細ID = r.行.カード詳細ID ?? String((await readExistingCardValues(page)).nextUnusedDetailId);
+    fs.writeFileSync(file, カードCSVを組む(見出し, [{ ...r.行, カード詳細ID: 詳細ID }]));
+    issue(`${r.ファイル}: カード詳細IDは、カード一覧のCSV出力で読んだいちばん大きい番号の次（${詳細ID}）を指定して取り込んだ（空で取り込むと開発環境で取込が失敗することがある）`);
     for (const w of await シードのCSVを取り込む(page, file, `${seedId}: ${r.ファイル}`)) issue(`カードCSV ${r.ファイル} の警告「${w}」`);
     await 新規登録画面を開く(page, seedId);
     const found = await 代表カードを検索する(page, カード名, seedId);
@@ -106,8 +112,12 @@ async function カードを1件ずつ取り込む(
   return ids;
 }
 
-/** カード一覧でカードを開き、詳細情報の画像の言語・表示面を変えて「登録」を押す。そのあと画像の番号が変わっていないことを確かめる */
-async function 画像を直す(page: Page, seedId: string, カード名: string, 変更: { コレクターNo: string; 言語?: string; 表示面?: "表面" | "裏面" }[], ids: string[]): Promise<void> {
+/**
+ * カード一覧でカードを開き、詳細情報の画像の言語・表示面を変えて「登録」を押す。そのあと画像の番号が変わっていないことを確かめる。
+ * 代表カード検索は裏面の画像を出さない（アーキタイプの代表カード検索は表面の画像だけを探す作り）ので、裏面にした画像（裏面にした画像ID）は、
+ * 登録のあとの検索の結果に無いことを期待する（2026-11-28 見直し。以前は裏面にした画像も検索に残ることを求めていて、シードの作成で止まっていた）
+ */
+async function 画像を直す(page: Page, seedId: string, カード名: string, 変更: { コレクターNo: string; 言語?: string; 表示面?: "表面" | "裏面" }[], ids: string[], 裏面にした画像ID: string[] = []): Promise<void> {
   const cards = await カード一覧で探す(page, カード名);
   if (cards.length !== 1) throw new Error(`${seedId}: カード一覧で「${カード名}」のカードが ${cards.length} 件`);
   const edit = new CardEditPage(page);
@@ -118,10 +128,50 @@ async function 画像を直す(page: Page, seedId: string, カード名: string,
   await expectSaved(page, `${seedId}: カード「${カード名}」の画像の言語・表示面の登録`);
   await 新規登録画面を開く(page, seedId);
   const after = (await 代表カードを検索する(page, カード名, seedId)).map((f) => f.ID).sort();
-  if (JSON.stringify(after) !== JSON.stringify([...ids].sort())) {
-    throw new Error(`${seedId}: 画像の言語・表示面を変えたあと、代表カード検索の画像の番号が変わった（前 ${ids.join("・")}、後 ${after.join("・")}）`);
+  const 期待 = ids.filter((x) => !裏面にした画像ID.includes(x)).sort();
+  if (JSON.stringify(after) !== JSON.stringify(期待)) {
+    throw new Error(`${seedId}: 画像の言語・表示面を変えたあと、代表カード検索の画像の番号が期待と違う（取り込んだ画像 ${ids.join("・")}、うち裏面にした画像 ${裏面にした画像ID.join("・") || "なし"}、検索に出た画像 ${after.join("・")}）`);
   }
 }
+
+/**
+ * S-M15-10-CARD-IMAGES: 「Test Card」（実行の印つきの名前）の画像6件 A〜F を、カード登録CSVを1件ずつ取り込んで作り、取り込むたびに代表カード検索で最も大きい画像IDを控える。
+ * 取り込んだあと、コレクターNo M1510-A・M1510-B の画像の言語を日本語に、M1510-D の画像の表示面を裏面にして登録し、画像の番号が変わらないことを確かめる（シード表のとおり）。
+ * 以前は「画面から登録できない」として何も作らず、〔画像ID-M1510-共有A〕〜F を控えなかったため、使うケースが「控えると定めているが…」で止まっていた（2026-11-15）。
+ */
+defineSeed("S-M15-10-CARD-IMAGES", { needs: ["S-M15-10-ADM"] }, async ({ browser, notes, seed }) => {
+  const id = seed.シードID;
+  const issue = (m: string) => reportSeedIssue(id, m);
+  await 管理画面(browser, async (page) => {
+    const n = await カード一覧から消す(page, テストカード);
+    if (n) issue(`カード「${テストカード}」が ${n} 件あったので消した`);
+    const setA = rc("M1510 Set A");
+    const setB = rc("M1510 Set B");
+    for (const w of await カードセットを登録する(page, { 名: setA, 略称: "M15A", リリース日: "2025-01-01" }, id)) issue(w);
+    for (const w of await カードセットを登録する(page, { 名: setB, 略称: "M15B", リリース日: "2025-02-01" }, id)) issue(w);
+    if (await マスターを用意する(page, "レアリティ", "Uncommon", id)) issue("レアリティ Uncommon が無かったので登録した");
+    if (await マスターを用意する(page, "カードレイアウト", "Normal", id)) issue("カードレイアウト Normal が無かったので登録した");
+    // F のプロモ種別: プロモーションの一覧のうち、プロモなし（先頭の行）以外の先頭の英語名
+    const promos = (await マスターの行を読む(page, "プロモーション")).filter((r) => r.英語名);
+    const promo = promos.slice(1).find((r) => !/^(none|no promo|プロモなし)/i.test(r.英語名))?.英語名;
+    if (!promo) throw new Error(`${id}: プロモーションに、プロモなし以外の行が無い（共有のマスタなので登録しない）`);
+    issue(`Fのプロモ種別は、プロモーションの一覧のうちプロモなし（先頭の行）以外の先頭の英語名「${promo}」にした`);
+    const 行 = (k: string, set: string, foil: string, プロモ: string): カードCSVの行 => ({
+      "カード名(英語)": テストカード, レアリティ: "Uncommon", レイアウト: "Normal", カードセット: set, カードNo: `M1510-${k}`,
+      Foil: foil, プロモ種別: プロモ, "画像URL(英語)": `img/m1510/test-card-${k.toLowerCase()}.jpg`,
+    });
+    const 取込 = [
+      { k: "A", 行: 行("A", setA, "0", "") }, { k: "B", 行: 行("B", setB, "0", "") }, { k: "C", 行: 行("C", setB, "0", "") },
+      { k: "D", 行: 行("D", setB, "0", "") }, { k: "E", 行: 行("E", setB, "1", "") }, { k: "F", 行: 行("F", setB, "0", promo) },
+    ].map((x) => ({ 呼び名: `〔画像ID-M1510-共有${x.k}〕`, 行: x.行, ファイル: `test-card-${x.k.toLowerCase()}.csv` }));
+    const ids = await カードを1件ずつ取り込む(page, id, notes, テストカード, 取込);
+    await 画像を直す(page, id, テストカード, [
+      { コレクターNo: "M1510-A", 言語: "日本語" },
+      { コレクターNo: "M1510-B", 言語: "日本語" },
+      { コレクターNo: "M1510-D", 表示面: "裏面" },
+    ], ids, [ids[3]]);
+  });
+});
 
 defineSeed("S-M15-10-CARD-IMAGES-037", { needs: ["S-M15-10-ADM"] }, async ({ browser, notes, seed }) => {
   const id = seed.シードID;

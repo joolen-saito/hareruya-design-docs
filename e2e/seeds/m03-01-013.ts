@@ -8,7 +8,12 @@ import {
   readExistingGoodsChildCategoryId, readExistingSellGroupName, readJapaneseLanguageId, uploadGoodsCsv,
 } from "../pages/admin/m03_01_goods_csv";
 import { ProductSearchPage } from "../pages/admin/product_search";
+import { rc } from "../lib/run_marker";
 import { M0301_ADMIN } from "./m03-01";
+
+/** 前の実行の残りの商品に当たらないよう、商品コード・商品名に実行の印を付ける */
+const CODE = rc("M0301S-013");
+const NAME = rc("ID完全一致商品-013");
 
 defineSeed("S-M03-01-TEXT-013", { needs: ["S-M03-01-ADM"] }, async ({ browser, notes, seed }) => {
   await withAdminSession(browser, M0301_ADMIN, async (page) => {
@@ -17,10 +22,10 @@ defineSeed("S-M03-01-TEXT-013", { needs: ["S-M03-01-ADM"] }, async ({ browser, n
     const categoryId = await readExistingGoodsChildCategoryId(page);
     const sellGroupName = await readExistingSellGroupName(page);
     const csv = buildGoodsCsv(template, {
-      "商品ID": "", "商品コード": "M0301S-013", "言語(ID)": languageId,
+      "商品ID": "", "商品コード": CODE, "言語(ID)": languageId,
       "商品公開ステータス": publishedValue(template, "商品公開ステータス"),
       "支店の商品公開ステータス": publishedValue(template, "支店の商品公開ステータス"),
-      "商品名(日)": "ID完全一致商品-013", "商品名(英)": "ID完全一致商品-013",
+      "商品名(日)": NAME, "商品名(英)": NAME,
       "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": categoryId,
       "購入グループ名称": sellGroupName, "基準価格": "100", "販売価格": "100",
       "買取価格": "10", "原価単価": "10", "部門ID": "",
@@ -33,13 +38,13 @@ defineSeed("S-M03-01-TEXT-013", { needs: ["S-M03-01-ADM"] }, async ({ browser, n
     const search = new ProductSearchPage(page);
     await search.open();
     await search.ensureDetailVisible();
-    await search.field("product_code").fill("M0301S-013");
+    await search.field("product_code").fill(CODE);
     await search.form.locator(".admin-product-search-submit").click();
     const rows = page.locator('tr[id^="ex-product-"]');
-    await expect(rows, "商品コード M0301S-013 の商品が1件だけ表示される").toHaveCount(1);
+    await expect(rows, `商品コード ${CODE} の商品が1件だけ表示される`).toHaveCount(1);
     const row = rows.first();
-    await expect(row.locator("td:nth-child(4)"), "登録した商品コード").toHaveText("M0301S-013");
-    await expect(row.locator("td:nth-child(3) a"), "登録した商品名").toHaveText("ID完全一致商品-013");
+    await expect(row.locator("td:nth-child(4)"), "登録した商品コード").toHaveText(CODE);
+    await expect(row.locator("td:nth-child(3) a"), "登録した商品名").toHaveText(NAME);
     await expect(row.locator("td:nth-child(6)"), "グッズ商品の規格状態").toHaveText("NM");
     const id = (await row.locator("td:nth-child(2)").innerText()).trim();
     if (!/^\d+$/.test(id)) throw new Error(`S-M03-01-TEXT-013: 画面の採番商品IDを読めない: ${id}`);

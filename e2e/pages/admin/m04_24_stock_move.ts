@@ -10,8 +10,10 @@
  */
 import { Dialog, expect, Locator, Page } from "@playwright/test";
 import { adminUrl } from "../../lib/session";
+import { showAllRows } from "./approval_list_guard";
 import { expectSaved } from "./common";
 import { StockApprovalListPage, StockListPage } from "./stock_edit";
+import { selectAllStoresIfEmpty } from "../../lib/required_stores";
 
 const exact = (text: string) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
 
@@ -143,6 +145,9 @@ export class MoveTransferListPage {
     await this.page.waitForLoadState("load");
     await expect(this.form, "在庫移動・振替検索一覧の検索欄").toBeVisible();
     await this.form.locator('[name="admin_search_stock_move_transfer[stock_move_transfer_id]"]').fill(在庫移動ID);
+    // 2026-11-17 の ECCUBE_HARERUYA-4094 で「出庫元店舗」「入庫先店舗」が必須になり、空のままだと検索が送られず画面の移動を待ち続けて止まる
+    // （11/19 に M04-34 の 003 のシード〔M04-25 の在庫移動指示づくり〕が180秒で止まった）。ID だけで探す検索なので、空のときだけ全店舗を選ぶ（正本の外の補い）
+    await selectAllStoresIfEmpty(this.form, ["admin_search_stock_move_transfer_move_from_base_info", "admin_search_stock_move_transfer_move_to_base_info"], "在庫移動・振替検索一覧");
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load" }),
       this.form.locator('button[type="submit"]').first().click(),
@@ -219,6 +224,10 @@ export async function openStockApprovalListForStore(page: Page, 店舗ID: string
   await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), form.locator('button[type="submit"]').first().click()]);
   await expect(page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果").toBeVisible();
   await page.waitForLoadState("load");
+  // 一覧は「未承認が上・登録日の古い順」で、共有の開発環境の本店（店舗ID 1）には前の実行の未承認の行が多数溜まり、
+  // いま登録した行は1ページ目に出ない（2026-11-27 の実機で M04-24 のシードが「未承認の行が無い」で止まった）。
+  // 該当件数が収まる件数にして、今回の行がある側のページを開く（店舗の絞り込みは残る）
+  await showAllRows(page);
   return new StockApprovalListPage(page);
 }
 

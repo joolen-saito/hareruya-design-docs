@@ -30,3 +30,26 @@ export function カードの記録(カードIDs: string[]): カードの記録[]
     from mtb_card c where c.id = any(string_to_array($1, ',')::int[]) order by c.id`, [カードIDs.join(",")])
     .map((r) => ({ カードID: String(r.id), カード名日: r.name_jp, カード名英: String(r.name_en), ルールテキスト英: r.text_en, 更新日時: String(r.upd), 詳細の数: String(r.n) }));
 }
+
+/**
+ * 画面で指定できないキーワード能力を、画面で作った「実行の印つき」のカードに設定する（カードとキーワード能力の紐付けを1行足す。
+ * キーワード能力のマスターは読むだけ）。足せたかを返す（マスターに英語名の能力が無いときは false）。
+ */
+export function カードにキーワード能力を設定する(カードID: string, 能力の英語名: string, 理由: string): boolean {
+  const n = writeTestData({
+    理由,
+    sql: `insert into dtb_card_keyword_ability (card_id, keyword_ability_id) select $1::int, k.id from mtb_keyword_ability k where k.name_en = $2::text`,
+    params: [カードID, 能力の英語名],
+    対象の確かめ: `select c.id::text as card_id, upper(c.name_en) as 印の確かめ from mtb_card c where c.id = $1::int and upper(c.name_en) like $2`,
+    確かめのparams: [カードID, `%${RUN_MARK}%`],
+    印: RUN_MARK,
+    最大行数: 1,
+  });
+  return n === 1;
+}
+
+/** カードに設定されているキーワード能力の英語名（参照だけ） */
+export function カードのキーワード能力(カードID: string): string[] {
+  return query(`select k.name_en from dtb_card_keyword_ability j join mtb_keyword_ability k on k.id = j.keyword_ability_id where j.card_id = $1::int order by k.id`, [カードID])
+    .map((r) => String(r.name_en));
+}

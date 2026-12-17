@@ -158,7 +158,7 @@ export class アーキタイプ編集画面 {
   /** 代表カードの表示（名前の欄の文字と、画像の参照先。表示されていなければ空） */
   async 代表カード(): Promise<{ 名前: string; 画像: string; 画像ID: string }> {
     const 名前 = (await this.代表カード名.isVisible()) ? 文(await this.代表カード名.innerText()) : "";
-    const 画像 = (await this.代表カード画像.isVisible()) ? ((await this.代表カード画像.getAttribute("src")) ?? "") : "";
+    const 画像 = (await this.代表カード画像.getAttribute("src")) ?? ""; // 画像ファイルが無く大きさ0で見えなくても、参照先の属性は読む
     return { 名前, 画像, 画像ID: await this.代表カードID.inputValue() };
   }
 

@@ -14,7 +14,10 @@ import { readClassPrices } from "../../pages/admin/m04_17_seed_ops";
 import {
   firstDayOfThisMonth, HistoryRow, numberOf, StockHistoryPage, 在庫変動履歴CSVだけの見出し, 欠品履歴CSVだけの見出し,
 } from "../../pages/admin/m04_17_stock_history";
-import { M0417_ADMIN, MAIN_SHOP } from "../../seeds/m04-17";
+import { M0417_ADMIN, MAIN_SHOP, mk, 正本のMAIN_SHOP } from "../../seeds/m04-17";
+import { 店名の読み替え } from "../../pages/admin/reuse_store";
+// 試験店舗の使い回し（2026-11-13 依頼者決定）: 正本の店舗「本店」を試験支店で読み替える
+test.beforeEach(() => { test.info().annotations.push({ type: "正本の外の補い", description: 店名の読み替え(正本のMAIN_SHOP, MAIN_SHOP) }); });
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -50,10 +53,10 @@ caseTest("IT-M04-17-012", async ({ page, step, expected }) => {
   await step(1, () => h.open());
   await step(2, () => h.clearConditions());
   await step(3, async () => {
-    await h.fillKeyword("RANGE-M0417-012");
+    await h.fillKeyword(mk("RANGE-M0417-012"));
     await h.fillSellPrice("500", "1000");
   });
-  await step(4, () => search(h, "RANGE-M0417-012"));
+  await step(4, () => search(h, mk("RANGE-M0417-012")));
   await expected(async () => {
     const rows = await h.rows();
     expect.soft(namesOf(rows), "表示されるのは RANGE-01-012・RANGE-02-012 の2件だけ").toEqual(["RANGE-01-012", "RANGE-02-012"]);
@@ -69,10 +72,10 @@ caseTest("IT-M04-17-016", async ({ page, step, expected }) => {
   await step(1, () => h.open());
   await step(2, () => h.clearConditions());
   await step(3, async () => {
-    await h.fillKeyword("RANGE-M0417-016");
+    await h.fillKeyword(mk("RANGE-M0417-016"));
     await h.fillReason("境界理由");
   });
-  await step(4, () => search(h, "RANGE-M0417-016"));
+  await step(4, () => search(h, mk("RANGE-M0417-016")));
   await expected(async () => {
     const rows = await h.rows();
     expect.soft(namesOf(rows), "表示されるのは RANGE-01-016・RANGE-02-016 の2件だけ").toEqual(["RANGE-01-016", "RANGE-02-016"]);
@@ -128,7 +131,7 @@ caseTest("IT-M04-17-020", async ({ page, step, expected }) => {
     await expect.soft(h.在庫変動理由欄, "欠品理由（在庫変動理由・欠品理由の欄）が非活性").toBeDisabled();
     const headers = await h.headers();
     expect.soft(headers.includes("変更前在庫") && !headers.includes("欠品点数"), `在庫履歴検索一覧（欠品履歴検索一覧ではない）が表示される（見出し: ${headers.join("・") || "一覧なし"}）`).toBe(true);
-    expect.soft(codesOf(await h.rows()), "在庫履歴検索一覧に STOCK-001-020 が表示される").toContain("STOCK-001-020");
+    expect.soft(codesOf(await h.rows()), "在庫履歴検索一覧に STOCK-001-020 が表示される").toContain(mk("STOCK-001-020"));
   });
 });
 
@@ -138,12 +141,12 @@ caseTest("IT-M04-17-023", async ({ page, step, expected }) => {
   await step(1, () => h.open());
   await step(2, () => h.clearConditions());
   await step(3, async () => {
-    await h.fillKeyword("BASE-001-023");
-    await search(h, "BASE-001-023");
+    await h.fillKeyword(mk("BASE-001-023"));
+    await search(h, mk("BASE-001-023"));
   });
   await expected(async () => {
     expect.soft(await h.resultCount(), "検索結果件数は1件").toBe(1);
-    expect.soft(codesOf(await h.rows()), "検索結果一覧は BASE-001-023 の1行").toEqual(["BASE-001-023"]);
+    expect.soft(codesOf(await h.rows()), "検索結果一覧は BASE-001-023 の1行").toEqual([mk("BASE-001-023")]);
   });
 });
 
@@ -156,15 +159,15 @@ caseTest("IT-M04-17-026", async ({ page, step, expected }) => {
   await step(1, () => h.open());
   await step(2, () => h.clearConditions());
   await step(3, async () => {
-    await h.fillKeyword("BASE-001-026");
-    await search(h, "BASE-001-026");
+    await h.fillKeyword(mk("BASE-001-026"));
+    await search(h, mk("BASE-001-026"));
   });
   await expected(async () => {
-    const rows = (await h.rows()).filter((r) => r["商品コード"] === "BASE-001-026");
+    const rows = (await h.rows()).filter((r) => r["商品コード"] === mk("BASE-001-026"));
     expect.soft(rows.length, "BASE-001-026 の履歴は1行").toBe(1);
     expect.soft(rows.map((r) => numberOf(r["変更時販売価格"])), "変更時販売価格は履歴作成時の1000（現在の1200ではない）").toEqual([1000]);
     // 一覧を読み終えてから、商品規格の編集画面へ移って現在の販売価格を読む
-    const current = await readClassPrices(page, "BASE-001-026", "BASE-001-026");
+    const current = await readClassPrices(page, mk("BASE-001-026"), mk("BASE-001-026"));
     note(`BASE-001-026 の商品規格の編集画面: 基準価格「${current.基準価格}」・販売価格「${current.販売価格}」`);
     expect.soft(numberOf(current.販売価格), "BASE-001-026 の現在の販売価格（商品規格の編集画面）は1200").toBe(1200);
   });
@@ -176,11 +179,11 @@ caseTest("IT-M04-17-031", async ({ page, step, expected }) => {
   await step(1, () => h.open());
   await step(2, () => h.clearConditions());
   await step(3, async () => {
-    await h.fillKeyword("PENDING-M0417-031");
-    await search(h, "PENDING-M0417-031");
+    await h.fillKeyword(mk("PENDING-M0417-031"));
+    await search(h, mk("PENDING-M0417-031"));
   });
   await expected(async () => {
-    expect.soft(codesOf(await h.rows()).filter((c) => c === "PENDING-M0417-031"), "入庫承認待ちの PENDING-M0417-031 は表示されない").toEqual([]);
+    expect.soft(codesOf(await h.rows()).filter((c) => c === mk("PENDING-M0417-031")), "入庫承認待ちの PENDING-M0417-031 は表示されない").toEqual([]);
   });
 });
 
@@ -220,8 +223,8 @@ caseTest("IT-M04-17-037", async ({ page, step, expected }) => {
   await step(1, () => h.open());
   await step(2, () => h.clearConditions());
   await step(3, async () => {
-    await h.fillKeyword("BASE-001-037");
-    await search(h, "BASE-001-037");
+    await h.fillKeyword(mk("BASE-001-037"));
+    await search(h, mk("BASE-001-037"));
   });
   await step(4, async () => {
     const download = await h.downloadCsv();
@@ -245,7 +248,7 @@ caseTest("IT-M04-17-037", async ({ page, step, expected }) => {
       expect.soft(headers, `在庫変動履歴CSV: 見出しに欠品履歴CSVにだけある「${列}」が無い（欠品履歴CSVではない）`).not.toContain(列);
     }
     const records = csvRecords(text);
-    expect.soft(records.map((r) => r["商品コード"]), "在庫変動履歴CSVの明細は、検索結果の BASE-001-037 の履歴1行").toEqual(["BASE-001-037"]);
+    expect.soft(records.map((r) => r["商品コード"]), "在庫変動履歴CSVの明細は、検索結果の BASE-001-037 の履歴1行").toEqual([mk("BASE-001-037")]);
   });
 });
 
@@ -255,13 +258,115 @@ caseTest("IT-M04-17-055", async ({ page, step, expected }) => {
   await step(1, () => h.open());
   await step(2, () => h.clearConditions());
   await step(3, async () => {
-    await h.fillKeyword("MIX-M0417-055");
-    await search(h, "MIX-M0417-055");
+    await h.fillKeyword(mk("MIX-M0417-055"));
+    await search(h, mk("MIX-M0417-055"));
   });
   await expected(async () => {
     const codes = codesOf(await h.rows());
     expect.soft(await h.resultCount(), "検索結果件数は1件").toBe(1);
-    expect.soft(codes, "一覧は MIX-M0417-055-N だけ").toEqual(["MIX-M0417-055-N"]);
-    expect.soft(codes, "入庫承認待ちの MIX-M0417-055-P は表示されない").not.toContain("MIX-M0417-055-P");
+    expect.soft(codes, "一覧は MIX-M0417-055-N だけ").toEqual([mk("MIX-M0417-055", "-N")]);
+    expect.soft(codes, "入庫承認待ちの MIX-M0417-055-P は表示されない").not.toContain(mk("MIX-M0417-055", "-P"));
+  });
+});
+
+// 登録日の下限・上限（2026-11-14 追加）。画面の登録日の欄は日付だけで、正本の時刻（00:00・12:00）は入れられない
+caseTest("IT-M04-17-009", async ({ page, step, expected }) => {
+  const h = await signIn(page);
+  await step(1, () => h.open());
+  await step(2, () => h.clearConditions());
+  await step(3, async () => {
+    await h.fillKeyword(mk("RANGE-M0417-009"));
+    await h.fillCreateDate("2026-08-01", "2026-08-15");
+    test.info().annotations.push({ type: "正本の外の補い", description: "登録日(from)・登録日(to)の欄は日付だけを入れる作りなので、正本の「2026/08/01 00:00」「2026/08/15 12:00」は日付の 2026-08-01・2026-08-15 で入れた（時刻は入らない）" });
+  });
+  await step(4, () => search(h, mk("RANGE-M0417-009")));
+  await expected(async () => {
+    const rows = await h.rows();
+    expect.soft(namesOf(rows), "表示されるのは RANGE-01-009・RANGE-02-009 の2件だけ").toEqual(["RANGE-01-009", "RANGE-02-009"]);
+  });
+});
+
+// ---- 2026-11-20 追加: 範囲の検索（010・011・013・014・015）と在庫変動理由区分の選択（053） ----
+// 範囲の値は、承認のあとに E2E が作った履歴へ DB で書き足した（seeds/m04-17.ts）。日付の欄は日付だけを入れる作りなので、正本の時刻は入れられない。
+const 日付だけの補い = "日付の欄は日付だけを入れる作りなので、正本の「2026/08/02 00:00」などの時刻は入れられず、日付（YYYY-MM-DD）で入れた";
+
+caseTest("IT-M04-17-010", async ({ page, step, expected }) => {
+  const h = await signIn(page);
+  await step(1, () => h.open());
+  await step(2, () => h.clearConditions());
+  await step(3, async () => { await h.fillKeyword(mk("RANGE-M0417-010")); await h.fillRange("stock", "10", "20"); });
+  await step(4, () => search(h, mk("RANGE-M0417-010")));
+  await expected(async () => {
+    expect.soft(namesOf(await h.rows()), "変更前在庫または変更後在庫が10以上20以下の RANGE-01-010・RANGE-02-010 の2件だけが表示される").toEqual(["RANGE-01-010", "RANGE-02-010"]);
+  });
+});
+
+caseTest("IT-M04-17-011", async ({ page, step, expected }) => {
+  const h = await signIn(page);
+  await step(1, () => h.open());
+  await step(2, () => h.clearConditions());
+  await step(3, async () => { await h.fillKeyword(mk("RANGE-M0417-011")); await h.fillRange("stock_change", "5", "10"); });
+  await step(4, () => search(h, mk("RANGE-M0417-011")));
+  await expected(async () => {
+    expect.soft(namesOf(await h.rows()), "在庫増減数が下限または上限と一致する RANGE-01-011・RANGE-02-011 の2件だけが表示される").toEqual(["RANGE-01-011", "RANGE-02-011"]);
+  });
+});
+
+caseTest("IT-M04-17-013", async ({ page, step, expected }) => {
+  const h = await signIn(page);
+  await step(1, () => h.open());
+  await step(2, () => h.clearConditions());
+  await step(3, async () => { await h.fillKeyword(mk("RANGE-M0417-013")); await h.fillRange("purchase_unit_price", "200", "400"); });
+  await step(4, () => search(h, mk("RANGE-M0417-013")));
+  await expected(async () => {
+    const names = namesOf(await h.rows());
+    expect.soft(names, "仕入単価が下限または上限と一致する RANGE-01-013・RANGE-02-013 だけが表示される").toEqual(["RANGE-01-013", "RANGE-02-013"]);
+    expect.soft(names, "仕入単価が空の RANGE-NULL-013 は表示されない").not.toContain("RANGE-NULL-013");
+  });
+});
+
+caseTest("IT-M04-17-014", async ({ page, step, expected }) => {
+  const h = await signIn(page);
+  await step(1, () => h.open());
+  await step(2, () => h.clearConditions());
+  await step(3, async () => {
+    await h.fillKeyword(mk("RANGE-M0417-014")); await h.fillRange("approval_date", "2026-08-02", "2026-08-16");
+    test.info().annotations.push({ type: "正本の外の補い", description: 日付だけの補い });
+  });
+  await step(4, () => search(h, mk("RANGE-M0417-014")));
+  await expected(async () => {
+    const names = namesOf(await h.rows());
+    expect.soft(names, "承認日時が下限または上限と一致する RANGE-01-014・RANGE-02-014 だけが表示される").toEqual(["RANGE-01-014", "RANGE-02-014"]);
+    expect.soft(names, "承認日が空の RANGE-NULL-014 は表示されない").not.toContain("RANGE-NULL-014");
+  });
+});
+
+caseTest("IT-M04-17-015", async ({ page, step, expected }) => {
+  const h = await signIn(page);
+  await step(1, () => h.open());
+  await step(2, () => h.clearConditions());
+  await step(3, async () => {
+    await h.fillKeyword(mk("RANGE-M0417-015")); await h.fillRange("update_date", "2026-08-03", "2026-08-17");
+    test.info().annotations.push({ type: "正本の外の補い", description: 日付だけの補い });
+  });
+  await step(4, () => search(h, mk("RANGE-M0417-015")));
+  await expected(async () => {
+    const names = namesOf(await h.rows());
+    expect.soft(names, "最終更新日時が下限または上限と一致する RANGE-01-015・RANGE-02-015 だけが表示される").toEqual(["RANGE-01-015", "RANGE-02-015"]);
+    expect.soft(names, "最終更新日が空の RANGE-NULL-015 は表示されない").not.toContain("RANGE-NULL-015");
+  });
+});
+
+caseTest("IT-M04-17-053", async ({ page, step, expected }) => {
+  const h = await signIn(page);
+  await step(1, () => h.open());
+  await step(2, () => h.clearConditions());
+  await step(3, async () => { await h.selectChangeType("入庫/問屋仕入"); });
+  await step(4, async () => { await h.fillKeyword(mk("CATSEL-M0417-053")); await search(h, mk("CATSEL-M0417-053")); });
+  await expected(async () => {
+    const codes = codesOf(await h.rows());
+    expect.soft(codes, "在庫変動理由区分が「入庫/問屋仕入」の CATSEL-M0417-053-A の1件だけが表示される").toEqual([mk("CATSEL-M0417-053", "-A")]);
+    expect.soft(codes, "CATSEL-M0417-053-B は表示されない").not.toContain(mk("CATSEL-M0417-053", "-B"));
+    expect.soft(codes, "CATSEL-M0417-053-C は表示されない").not.toContain(mk("CATSEL-M0417-053", "-C"));
   });
 });

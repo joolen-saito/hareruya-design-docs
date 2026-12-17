@@ -11,6 +11,8 @@ import { LoginPage } from "../../pages/front/f06_03_login";
 import { FrontFavorite } from "../../pages/front/f03_08_favorite";
 import { FrontRestock } from "../../pages/front/f03_07_restock_notify";
 import { mailOf, PW, 保持を設定する, 保持を戻す, 保持状態のCookie, 商品の場所, 十一文字のパスワード, 五十一文字のパスワード, 全角入りのパスワード } from "../../seeds/f06-03";
+import { 別のブラウザの画面を撮る, scene } from "../../lib/evidence_other";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -49,7 +51,7 @@ caseTest("IT-F06-03-010", async ({ page, step, expected }) => {
   const l = new LoginPage(page);
   await step(1, async () => { await l.ログイン画面を開く(); });
   await step(2, async () => { await l.押して遷移する(l.パンくずホーム); });
-  await expected(async () => { expect.soft(l.path(), "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(l.path(), "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(l.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 caseTest("IT-F06-03-011", async ({ page, step, expected }) => {
   const l = new LoginPage(page);
@@ -98,13 +100,18 @@ caseTest("IT-F06-03-014", async ({ page, browser, step, expected }) => {
     await hideDebugToolbar(ctxB);
     const b = new LoginPage(await ctxB.newPage());
     await step(1, async () => { await a.ログイン画面を開く(); await a.ログインする(mailOf("f0603-none"), PW); });
-    await step(2, async () => { await b.ログイン画面を開く(); await b.ログインする(mailOf("f0603-base-014"), "Wrong!603"); });
+    await step(2, async () => {
+      await b.ログイン画面を開く(); await b.ログインする(mailOf("f0603-base-014"), "Wrong!603");
+      // 自動のキャプチャはブラウザA（ケースの画面）しか撮らないので、ブラウザBの画面を撮る
+      await 別のブラウザの画面を撮る(b.page, scene.stepLabel(2, "ブラウザB（誤ったパスワード）のログイン画面"));
+    });
     await expected(async () => {
       expect.soft(await a.ログイン画面である(), "ブラウザAはログイン画面に留まる").toBe(true);
       expect.soft(await b.ログイン画面である(), "ブラウザBはログイン画面に留まる").toBe(true);
       const ea = await a.認証エラー(), eb = await b.認証エラー();
       expect.soft(ea, "ブラウザAに認証エラーが表示される").not.toBe("");
       expect.soft(eb, "ブラウザAとブラウザBの認証エラーが同じ").toBe(ea);
+      await 別のブラウザの画面を撮る(b.page, scene.expectedLabel("ブラウザB（誤ったパスワード）のログイン画面"));
     });
   } finally { await ctxB.close(); }
 });
@@ -253,7 +260,15 @@ caseTest("IT-F06-03-048", async ({ page, step, expected }) => {
 caseTest("IT-F06-03-049", async ({ page, step, expected }) => {
   const l = new LoginPage(page);
   await step(1, async () => { await l.ログイン画面を開く(); await l.ログインする(mailOf("f0603-base-049"), PW); });
-  await step(2, async () => { await l.URLを開く("/ja/forgot"); });
+  await step(2, async () => {
+    // パスワード再発行画面が開けたかを確かめる。ログイン中は 404 になることがあり（2026-11-13 の流し）、確かめないと
+    // 手順3の「ログアウトのリンクが無い」で止まって、失敗の理由が誤って見えた
+    const res = await page.goto(`${BASE_URL}/ja/forgot`, { timeout: 60_000 });
+    await page.waitForLoadState("load");
+    const status = res?.status() ?? 0;
+    expect(status, `ログイン中にパスワード再発行画面（/ja/forgot）を開いた応答（開いた画面 ${l.path()}）`).toBeLessThan(400);
+    expect(l.path(), "パスワード再発行画面が開いている").toBe("/ja/forgot");
+  });
   await step(3, async () => {
     const ok = await l.ログアウトを押す();
     expect(ok, "見えている「ログアウト」のリンクがある").toBe(true);
@@ -400,7 +415,7 @@ caseTest("IT-F06-03-031", async ({ page, step, expected }) => {
     成立.push(!(await l.ログイン画面である()));
   });
   await expected(async () => {
-    expect.soft(成立[0], `ログイン不可開始から29分経過時はログイン画面に留まる（表示された認証エラー: ${二十九分のエラー || エラーなし文}）`).toBe(false);
+    expect.soft(成立[0] === false, `ログイン不可開始から29分経過時はログイン画面に留まる（表示された認証エラー: ${二十九分のエラー || エラーなし文}）`).toBe(true);
     expect.soft(成立[1], `ログイン不可開始から30分経過後は認証が成立する（実際 ${l.path()}）`).toBe(true);
   });
 });

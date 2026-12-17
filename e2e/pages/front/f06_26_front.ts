@@ -12,6 +12,17 @@ export class F0626Front {
     await this.page.waitForLoadState("load");
     return res?.status() ?? 0;
   }
+  /** 支店サイトのマイページの購入履歴一覧のアドレスを開く。応答の状態を返す（2026-12-01 IT-F06-26-021） */
+  async 支店の購入履歴一覧を開く(支店URL: string): Promise<number> {
+    const res = await this.page.goto(`${BASE_URL}/ja/${支店URL}/mypage/shopping_history`, { timeout: 60_000 });
+    await this.page.waitForLoadState("load");
+    return res?.status() ?? 0;
+  }
+  /** 支店サイトの会員ログイン画面を開く */
+  async 支店のログイン画面を開く(支店URL: string): Promise<void> {
+    await this.page.goto(`${BASE_URL}/ja/${支店URL}/mypage/login`, { timeout: 60_000 });
+    await this.page.waitForLoadState("load");
+  }
   /** 共通エラー画面の見出しと本文 */
   get エラーの見出し(): Locator { return this.page.locator("h1.c-hareruya-heading--lev1").first(); }
   get エラーの本文(): Locator { return this.page.locator("h1.c-hareruya-heading--lev1 + p.c-hareruya-text").first(); }

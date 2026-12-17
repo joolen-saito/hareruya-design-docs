@@ -23,7 +23,7 @@ import {
   AdminSidebar, InstructionRow, MoveInstructionDetailPage, moveInstructionDetailPath, moveInstructionListPath, MoveInstructionSearchPage,
   pathOf, SubmitResult, topMessages, trackingRegisterPath,
 } from "../../pages/admin/m04_24_move_instruction";
-import { M0424_ADMIN, m0424CsvPath, storeIdOf } from "../../seeds/m04-24";
+import { M0424_ADMIN, m0424CsvPath, storeIdOf, 画面の店名 } from "../../seeds/m04-24";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -110,7 +110,7 @@ caseTest("IT-M04-24-002", async ({ page, notes, step, expected }) => {
     note(`出庫元店舗「${出庫元.表示}」（店舗ID ${出庫元.値 || "なし"}）・入庫先店舗「${入庫先.表示}」・表示件数 ${表示件数 === null ? "欄が無い（画面は検索の前に表示件数の欄を出さない）" : `「${表示件数}」`}`);
   });
   await expected(async () => {
-    expect.soft(出庫元, "出庫元店舗の選択（本店）").toEqual({ 表示: "本店", 値: storeIdOf(notes, "本店") });
+    expect.soft(出庫元, "出庫元店舗の選択（本店。店舗ID 1 に読み替えた）").toEqual({ 表示: 画面の店名("本店"), 値: storeIdOf(notes, "本店") });
     expect.soft(入庫先, "入庫先店舗の選択（未選択）").toEqual({ 表示: "未選択", 値: "" });
     await expect.soft(search.表示件数, "表示件数の欄").toBeVisible();
     expect.soft(表示件数, "表示件数の選択").toBe("50件");

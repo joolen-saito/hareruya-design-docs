@@ -53,7 +53,7 @@ export class EntryListPage {
   get 一括編集リンク() { return this.page.locator('a[data-bs-target="#bulkUpdateModal"]'); }
   get 一括編集のモーダル() { return this.page.locator("#bulkUpdateModal"); }
   get 表示件数() { return this.page.locator("#page_count_pulldown"); }
-  get CSVダウンロードボタン() { return this.page.locator("#entryCsvDownloadDropDown"); }
+  get CSV出力メニューのボタン() { return this.page.locator("#entryCsvDownloadDropDown"); }
   get 出力項目設定リンク() { return this.page.locator("#result_list_main__csv_menu").getByRole("link", { name: "出力項目設定", exact: true }); }
   /** 並び順のメニューの中の、並べ替えのリンク（昇順・降順） */
   get 並べ替えのリンク() { return this.page.locator("#result_list_main__sort_menu .dropdown-menu-sort a.dropdown-item"); }
@@ -218,7 +218,11 @@ export class EntryListPage {
   async モーダルのページを開く(n: number): Promise<void> {
     const before = await this.モーダルの日程ID();
     await this.モーダルの結果.locator(".pagination").getByRole("link", { name: String(n), exact: true }).click({ timeout: 30_000 });
-    await expect.poll(async () => JSON.stringify(await this.モーダルの日程ID()), { message: "モーダルの一覧が次のページに替わる", timeout: 30_000 }).not.toBe(JSON.stringify(before));
+    // 読み込み中は一覧が空になるため、前と違う並びで、かつ日程が1件以上出るまで待つ
+    await expect.poll(async () => {
+      const now = await this.モーダルの日程ID();
+      return now.length > 0 && JSON.stringify(now) !== JSON.stringify(before);
+    }, { message: "モーダルの一覧が次のページの日程に替わる", timeout: 30_000 }).toBe(true);
   }
 }
 

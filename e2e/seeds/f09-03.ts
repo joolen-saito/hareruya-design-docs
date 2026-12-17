@@ -27,7 +27,9 @@ import { adminUrl, withAdminSession } from "../lib/session";
 import { アーキタイプを登録する, デッキを登録する, フォーマットを登録する, 日付 } from "../pages/admin/f09_01_setup";
 import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, uploadCardCsv } from "../pages/admin/card_csv";
 import { ファイルを上げる } from "../pages/admin/f01_02_layout";
+import { 印つきのイベントのデッキのアーキタイプを外す } from "../db/f09_03";
 import { 画像 } from "../pages/admin/m10_04_payment";
+import { アーキタイプを写して足す, アーキタイプの数, デッキを写して足す, 写しを消す } from "../db/f09_03_bulk";
 
 /** 正本の値「F0903-<ケース>-<名>」を、実行の印つきの値にする（印はケースの前半に付ける） */
 export const N = (ケース: string, 名: string) => `${rc(`F0903-${ケース}`)}-${名}`;
@@ -64,6 +66,8 @@ type D = {
   イベント?: string;
   /** フォーマットの記号（省略は先頭のフォーマット） */
   フォーマット?: string;
+  /** 画面で登録したあと、DB でアーキタイプを未設定にする（イベント名の記号を、ほかのデッキと分けて付けること） */
+  アーキタイプなし?: boolean;
 };
 type 計画 = { ケース: string; フォーマット: F[]; アーキタイプ: { 名: string; フォーマット?: string; 代表カード?: string }[]; デッキ: D[] };
 
@@ -97,6 +101,10 @@ async function 計画を作る(browser: Browser, notes: { set: (k: string, v: st
         }
       }
     });
+    for (const d of p.デッキ.filter((x) => x.アーキタイプなし)) {
+      const k = 印つきのイベントのデッキのアーキタイプを外す(seedId, n(d.イベント ?? "EVENT"));
+      issue(`アーキタイプ未設定のデッキ ${k} 件は、画面ではアーキタイプが必須なので「${n(d.アーキタイプ)}」で登録し、DB でアーキタイプを未設定にした（E2E のデッキの行だけ）`);
+    }
   }
 }
 
@@ -132,6 +140,64 @@ function defineNoFormatSeed(seedId: string, 識別子: string): void {
 }
 defineNoFormatSeed("S-F09-03-NOFORMAT-001", "903001");
 defineNoFormatSeed("S-F09-03-NOFORMAT-033", "903033");
+
+// ---------------------------------------------------------------------------
+// アーキタイプ1000件・1001件（017・018。2026-11-28 に足した）
+// - フォーマット・ひな形のアーキタイプ A0001・ひな形のデッキ1件は画面で登録し、残りのアーキタイプ・デッキは DB でひな形を写して足す
+//   （db/f09_03_bulk.ts。依頼者の指示 2026-11-28「大量データは DB の連番登録で作る。印つきの行だけ・ケースの終わりに印つきで消す」）。
+// - シード表の「識別子 903017・903018」は決め打ちの番号で控える呼び名が無いので、画面が振ったフォーマットの番号をこのファイルの中で持つ（大量の識別子()）。
+// - 「同じ識別子のデータが既にあれば先に削除する」: フォーマットは毎回新しく作るので、消す対象は無い（行わない）。
+// - 写した行は、ケースの終わりに目印（実行の印つき）で消す（大量の行を消す()）。画面で作ったフォーマット・ひな形は残す（ほかのケースと同じ）。
+// ---------------------------------------------------------------------------
+const 大量 = new Map<string, { フォーマット: string; 目印: string }>();
+export const 大量の識別子 = (ケース: string): string => {
+  const v = 大量.get(ケース);
+  if (!v) throw new Error(`F09-03-${ケース}: フォーマットの番号を持っていない（シードが作っていない）`);
+  return v.フォーマット;
+};
+/** ケースの終わりに、写したデッキ・アーキタイプを消す（消せなかったら理由を返す） */
+export function 大量の行を消す(ケース: string): string {
+  const v = 大量.get(ケース);
+  if (!v) return "写した行は無い";
+  try {
+    const n = 写しを消す(`S-F09-03 ${ケース}`, v.目印);
+    return `写したデッキ ${n.デッキ} 件・アーキタイプ ${n.アーキタイプ} 件を、目印（実行の印つき）で消した`;
+  } catch (e) {
+    return `写した行を消せなかった（${String(e).slice(0, 300)}）`;
+  }
+}
+
+function defineManyArchetypesSeed(seedId: string, ケース: string, 数: number): void {
+  defineSeed(seedId, async ({ browser, seed }) => {
+    const issue = (m: string) => reportSeedIssue(seed.シードID, m);
+    const n = (名: string) => N(ケース, 名);
+    const 頭 = n("A");
+    const 目印 = rc(`F0903-${ケース}-COPY`);
+    let フォーマット = "", 型A = "", 型D = "";
+    await 管理画面(browser, async (page) => {
+      フォーマット = await フォーマットを登録する(page, { 名: n("F"), 表示順: "9000", ランキング: false, その他メタ: false, メタ日数: "14", 検索対象: false }, issue);
+      型A = await アーキタイプを登録する(page, { 名: `${頭}0001`, フォーマット: n("F") }, issue);
+      型D = await デッキを登録する(page, {
+        デッキタイプ: "大会デッキ", 公開: true, リスト非公開: false, フォーマット: n("F"), アーキタイプ: `${頭}0001`, プレイヤー名: "",
+        イベント名日: n("EVENT"), イベント名英: n("EVENT"), 開催日時: `${日付(-1)}T12:00`,
+      }, issue);
+    });
+    大量.set(ケース, { フォーマット, 目印 });
+    const 足したA = アーキタイプを写して足す(seed.シードID, 型A, 頭, 数, 目印);
+    if (アーキタイプの数(フォーマット, 頭) !== 数) throw new Error(`${seedId}: アーキタイプが ${数} 件にならない（${アーキタイプの数(フォーマット, 頭)} 件）`);
+    // デッキ: 017 は A0001〜A0999 に2件・A1000 に1件（計1999件）、018 は A0001〜A1000 に2件・A1001 に1件（計2001件）。ひな形の1件を除いて写す
+    const 総数 = 数 * 2 - 1;
+    const 足したD = デッキを写して足す(seed.シードID, {
+      ひな形ID: 型D, フォーマットID: フォーマット, 名前の頭: 頭, ひな形のアーキタイプID: 型A, 一件だけの名前: `${頭}${String(数).padStart(4, "0")}`,
+      件数: 総数 - 1, 写しの目印: 目印,
+    });
+    issue(`フォーマット（番号 ${フォーマット}。正本の識別子 ${ケース === "017" ? "903017" : "903018"} の読み替え）・アーキタイプ ${頭}0001・大会デッキ1件を画面で登録し、`
+      + `アーキタイプ ${足したA} 件（${頭}0002〜）とデッキ ${足したD} 件を、DB でひな形を写して足した（解説(日)・デッキ名に実行の印つきの目印。ケースの終わりに目印で消す）。`
+      + "アーキタイプ名・フォーマット名は実行の印つき（例: F0903-" + ケース + "-<印>-A0001）。");
+  });
+}
+defineManyArchetypesSeed("S-F09-03-LIMIT1000-017", "017", 1000);
+defineManyArchetypesSeed("S-F09-03-LIMIT1001-018", "018", 1001);
 
 // ---------------------------------------------------------------------------
 // フォーマット・アーキタイプ・デッキ
@@ -238,8 +304,10 @@ defineSeed("S-F09-03-ITEMS-019", async ({ browser, notes }) => {
       const パス = await ファイルを上げる(page, 画像(`${n(a)}.jpg`), `${seedId}: 画像ファイル ${n(a)}.jpg`, issue);
       const url = new URL(パス, BASE_URL).href;
       if (url.length > 128) throw new Error(`${seedId}: 画像のURLが128文字を超える（${url.length}文字: ${url}）`);
-      const res = await page.request.get(url);
-      if (res.status() !== 200) throw new Error(`${seedId}: 上げた画像 ${url} を開くと応答 ${res.status()}（画像が表示されない）`);
+      // 管理画面で上げたファイルが公開側から開けるまでに時間がかかることがある（管理画面と公開側が別のサーバー）。最大で約90秒、間をおいて開き直す
+      let res = await page.request.get(url);
+      for (let i = 0; i < 9 && res.status() !== 200; i++) { await page.waitForTimeout(10_000); res = await page.request.get(url); }
+      if (res.status() !== 200) throw new Error(`${seedId}: 上げた画像 ${url} を開くと応答 ${res.status()}（画像が表示されない。90秒待っても開けない）`);
       画像URL[a] = url;
     }
     const 既存 = await readExistingCardValues(page);
@@ -255,4 +323,22 @@ defineSeed("S-F09-03-ITEMS-019", async ({ browser, notes }) => {
     アーキタイプ: [{ 名: "A", 代表カード: "CARD-A" }, { 名: "B", 代表カード: "CARD-B" }],
     デッキ: [{ アーキタイプ: "A", 日前: 1, 件数: 3 }, { アーキタイプ: "B", 日前: 1 }],
   });
+});
+
+
+// ---- 2026-11-16 追加: アーキタイプ未設定のデッキ（009・010・015） ----
+const 未設定 = (件数: number, 日前: number): D => ({ アーキタイプ: "A", 日前, 件数, イベント: "NOARCH", アーキタイプなし: true });
+definePlanSeed("S-F09-03-NOARCH-009", {
+  ケース: "009", フォーマット: [{ 名: "F", 控え: "〔フォーマット識別子-F0903-009〕" }], アーキタイプ: [{ 名: "A" }],
+  デッキ: [{ アーキタイプ: "A", 日前: 1, 件数: 2 }, 未設定(3, 1)],
+});
+definePlanSeed("S-F09-03-RATE-010", {
+  ケース: "010", フォーマット: [{ 名: "F", 控え: "〔フォーマット識別子-F0903-010〕" }], アーキタイプ: [{ 名: "A" }, { 名: "B" }],
+  デッキ: [
+    { アーキタイプ: "A", 日前: 1, 件数: 2 }, { アーキタイプ: "B", 日前: 1 }, 未設定(3, 1),
+    { アーキタイプ: "A", 日前: 1, 件数: 2, ユーザー: true }, { アーキタイプ: "A", 日前: 15 }, { アーキタイプ: "A", 日前: 1, 非公開: true },
+  ],
+});
+definePlanSeed("S-F09-03-NOARCHONLY-015", {
+  ケース: "015", フォーマット: [{ 名: "F", 控え: "〔フォーマット識別子-F0903-015〕" }], アーキタイプ: [{ 名: "A" }], デッキ: [未設定(3, 0)],
 });

@@ -10,7 +10,7 @@
  *   本店相当を使うケースは棚番号の並びを確かめない）。「支店A」「支店A-M0611-NNN」は、閾値 2000/7000/12000 の試験用の店舗「M06-11試験支店A」1つで代える。
  * - 商品: カード商品CSV登録（カード詳細を指定）で作る（グッズ商品CSV登録のカテゴリIDの不具合 ECCUBE_HARERUYA-3966 に当たらない作り方）。
  *   カード（カラー・色順・レアリティ・Foil・カード名(英)・コレクターNo）は画面で登録する。商品名・カード名・略称タグ・色順の名称は実行の印つき。
- *   サプライ品はグッズ商品CSV登録でしか作れないので、サプライ品を使うシード（THRESHOLD-MAIN-002・THRESHOLD-BRANCH-003・FIELDS-015・ABBR-DISPLAY-023）は作らない。
+ *   サプライ品（THRESHOLD-MAIN-002・THRESHOLD-BRANCH-003・FIELDS-015・ABBR-DISPLAY-023）は、グッズ商品CSV登録の部品（pages/admin/m07_supply.ts。2026-11-24）で作る。
  * - 略称タグ・色順: 印つきの名称で画面から登録する（並び順は登録順に大小が付くように決めた）。色は既存のカラー「白」「青」を使う。
  * - 言語（その他）: MTGマスターデータ管理の言語は共有のマスタなので足さず、既存の「日本語・英語以外の言語」を使う（KO の代わり）。
  * - 買取: フロントの店頭買取査定申込（会員登録なし）→ 管理画面で入庫待ちにして → 実在庫情報の編集から商品を足す。
@@ -24,15 +24,18 @@ import { reportSeedIssue } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
 import { Account, withAdminSession } from "../lib/session";
 import { defineSeed } from "./current_seed";
-import { 申込を行う, 査定IDを読む, 申込者の, storeInput } from "./m06-common";
+import { 申込を行う, 査定IDを読む, 申込者の } from "./m06-common";
+import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 規格を整える, カードを登録する, 実在庫に商品を追加する, 略称タグを登録する } from "../pages/admin/m06_11_setup";
 import { カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品名で商品IDを読む, 商品規格一覧を読む, 単体カード配下のカテゴリID, 登録済みの割引率ID } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { readLanguageIds } from "../pages/admin/m03_23_seed_products";
-import { 棚番号を読む, マスタを読む, 商品をカードにする } from "../pages/admin/m07_09_card";
-import { 行を用意する } from "../pages/admin/m14_04_master";
-import { ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
+import { Notes } from "../lib/notes";
+import { 棚番号を全件読む, マスタを読む, 商品をカードにする } from "../pages/admin/m07_09_card";
+import { 行を用意する, 行の番号 } from "../pages/admin/m14_04_master";
+import { ensureMemberByStoreIdsFix as ensureMemberByStoreIds } from "../pages/admin/m04_24_member";
 import { ensureStoreWithThresholds } from "../pages/admin/m04_25_move_chain";
+import { 使い回す店舗の入力 } from "../pages/admin/m04_24_store";
 import { OtcDetailPage, OtcListPage } from "../pages/admin/m06_otc_list";
 import { ensureCardset } from "../pages/admin/product_masters";
 
@@ -43,9 +46,13 @@ export const M0611_ADMIN: Account = { loginId: "m0611_admin", password: "Passw0r
 // ---------------------------------------------------------------------------
 
 type 店キー = "main" | "branch";
+/**
+ * 店舗は作らない（依頼者 2026-11-15「店舗は作るのもう禁止」）。本店相当・支店Aは、使い回す E2E の店舗（本店相当=店舗ID 221・支店A=店舗ID 4973）で表し、
+ * 高額商品閾値は、ケースの間だけ求める値に書き換えて、ケースの終わりに元へ戻す（pages/admin/store_setting_restore.ts）。書き換えるので、このシードを使うケースは solo_cases.tsv の一人で流す回に回す。
+ */
 const 店の定義 = {
-  main: { 入力: storeInput("M06-11試験店舗（本店相当）", "エムゼロロクイチイチシケンテンポホンテンソウトウ", "Kaitori Test Main", "m0611main", "K1M"), 閾値: ["1000", "5000", "10000"] as [string, string, string] },
-  branch: { 入力: storeInput("M06-11試験支店A", "エムゼロロクイチイチシケンシテンエー", "Kaitori Test Branch A", "m0611brancha", "K1N"), 閾値: ["2000", "7000", "12000"] as [string, string, string] },
+  main: { 入力: 使い回す店舗の入力("221", "M06-11試験店舗（本店相当）"), 閾値: ["1000", "5000", "10000"] as [string, string, string] },
+  branch: { 入力: 使い回す店舗の入力("4973", "M06-11試験支店A"), 閾値: ["2000", "7000", "12000"] as [string, string, string] },
 };
 export const 支店URLの = (k: 店キー): string => 店の定義[k].入力.支店URL;
 /** 商品仕訳の見出しに使う閾値（円） */
@@ -98,7 +105,7 @@ async function 前提を読む(browser: Browser, issue: (m: string) => void): Pr
     const disc = await 登録済みの割引率ID(page);
     const group = await readExistingSellGroupName(page);
     const set = await ensureCardset(page, "M06-11試験カードセット", "M0611 Test Set", "M0611S", issue);
-    const shelves = (await 棚番号を読む(page)).sort((a, b) => a.並び順 - b.並び順);
+    const shelves = (await 棚番号を全件読む(page)).sort((a, b) => a.並び順 - b.並び順);
     return { 言語: { JP: lang.日本語, EN: lang.英語, 他: lang.その他言語.id, 他の名: lang.その他言語.label }, レア: { M: M.名称, C: C.名称, R: R?.名称 ?? "" }, 割引率: disc.id, カテゴリ: cat.id, 購入グループ: group, カードセット: set, 棚: shelves.map((s) => ({ 名称: s.名称, 並び順: s.並び順 })) };
   });
   前提の控え = v;
@@ -123,6 +130,9 @@ type 品 = {
   状態?: "NM" | "HP";
   タグ?: string;
   価格: number;
+  /** 販売価格（セール中価格）。省略すると 価格 */
+  販売価格?: number;
+  サプライ?: boolean;
   数?: number;
   /** カード名(英)（省略すると商品名） */
   カード名英?: string;
@@ -150,7 +160,8 @@ async function 作る(browser: Browser, seedId: string, 申込者の姓: string,
   const p = await 前提を読む(browser, issue);
   const 色順の名 = new Map((d.色順 ?? []).map((n) => [n, rc(n)] as [string, string]));
   const タグの名 = new Map((d.タグ ?? []).map((t) => [t.名, rc(t.名)] as [string, string]));
-  const 全品 = d.買取.flatMap((b) => b.品);
+  const 全品 = d.買取.flatMap((b) => b.品).filter((x) => !x.サプライ);
+  const サプライ品 = d.買取.flatMap((b) => b.品).filter((x) => x.サプライ);
 
   await 店舗を用意する(browser, d.店, issue);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
@@ -180,7 +191,7 @@ async function 作る(browser: Browser, seedId: string, 申込者の姓: string,
     const row = (x: 品): Record<string, string> => ({
       "商品ID": "", "言語(ID)": p.言語[x.言語 ?? "JP"], "商品公開ステータス": 公開.商品公開ステータス, "支店の商品公開ステータス": 公開.支店の商品公開ステータス,
       "商品名(日)": rc(x.名), "商品名(英)": rc(x.名), "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": p.カテゴリ,
-      "購入グループ名称": p.購入グループ, "割引率(ID)": p.割引率, "基準価格": String(x.価格), "販売価格": String(x.価格), "買取価格": String(x.価格),
+      "購入グループ名称": p.購入グループ, "割引率(ID)": p.割引率, "基準価格": String(x.価格), "販売価格": String(x.販売価格 ?? x.価格), "買取価格": String(x.価格),
       "カード詳細(ID)": カード.get(x)!.詳細ID,
     });
     await カード商品CSVを登録する(page, 見出し, 全品.map(row), `${seedId}-card.csv`.toLowerCase(), `${seedId}: カード商品CSV登録`, issue);
@@ -195,6 +206,20 @@ async function 作る(browser: Browser, seedId: string, 申込者の姓: string,
       await 規格を整える(page, id, 規格[0].商品規格ID, { 棚番号 }, `${seedId}: 商品「${rc(x.名)}」の規格`, issue);
     }
   });
+  if (サプライ品.length) {
+    await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(60_000);
+      await サプライ品を登録する(page, サプライ品.map((x) => ({ コード: rc(`${x.名}-${seedId}`), 名前: rc(x.名), 基準価格: String(x.価格), 買取価格: String(x.価格 - 1) })), issue);
+      for (const x of サプライ品) {
+        const id = await 商品名で商品IDを読む(page, rc(x.名));
+        if (x.タグ) await 商品をカードにする(page, id, { 商品名: rc(x.名), 略称タグ: タグの名.get(x.タグ)! }, issue);
+        const 規格 = await 商品規格一覧を読む(page, id);
+        if (規格.length !== 1) throw new Error(`${seedId}: サプライ品「${rc(x.名)}」の規格が ${規格.length} 件ある（1件のはず）`);
+        await 規格を整える(page, id, 規格[0].商品規格ID, {}, `${seedId}: サプライ品「${rc(x.名)}」の規格`, issue);
+      }
+    });
+    issue("サプライ品は、グッズ商品CSV登録で作り、商品規格を連携しない・公開にして登録した。買取価格は基準価格より1円低い値（取込の入力チェックのため。正本は買取価格を定めない）。商品コードは実行の印つき");
+  }
   issue("商品は、カード商品CSV登録（カード詳細を指定）で作った。商品名・カード名は実行の印つき。商品規格は、スマレジ連携を「連携しない」・公開にして登録した。カードのカラーは既存の「白」「青」。コレクターNo（カード番号）は、大小が正本どおりになる番号にした");
   for (const m of d.読み替え ?? []) issue(m);
 
@@ -233,7 +258,33 @@ function 買取シード(seedId: string, 申込者の姓: string, d: 定義): vo
   defineSeed(seedId, { needs: ["S-M06-11-ADM", "S-M06-11-REF"] }, async ({ browser, notes, seed }) => {
     const ids = await 作る(browser, seedId, 申込者の姓, d);
     d.買取.forEach((b, i) => notes.set(b.ラベル, ids[i]));
-    void seed;
+    // シード表の〔実在庫ID-…〕は、画面に表示されない実在庫を「買取詳細画面の実在庫情報で、前記の商品名の行を指す呼び名」と定めたもの。
+    // 控える番号は無いので、呼び名の英字の順に、買取の商品を並べた順の商品名（実行の印つき）を控える（ケースは商品名で行を指す）
+    const 実在庫ラベル = [...new Set(Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔実在庫ID-M0611-[^〕…]+〕$/.test(l)))].sort();
+    const 商品名の並び = d.買取.flatMap((b) => b.品.map((x) => rc(x.名)));
+    実在庫ラベル.forEach((l, i) => { if (i < 商品名の並び.length) notes.set(l, 商品名の並び[i]); });
+    if (実在庫ラベル.length) reportSeedIssue(seedId, `${実在庫ラベル.join("・")} は、画面に表示されない実在庫を商品名の行で指す呼び名なので、買取の商品を並べた順に商品名を控えた`);
+    // シード表の〔色順ID-…A〕〔…B〕は、MTGマスターデータ管理の色順に登録した行の番号（登録した順＝定義の色順の順）。画面の行の番号を読んで控える
+    const 色順ラベル = [...new Set(Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔色順ID-M0611-[^〕…]+〕$/.test(l)))].sort();
+    if (色順ラベル.length) {
+      const 名 = (d.色順 ?? []).map((n) => rc(n));
+      await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+        page.setDefaultTimeout(60_000);
+        for (let i = 0; i < 色順ラベル.length && i < 名.length; i++) {
+          const id = await 行の番号(page, "色順", 名[i]);
+          if (!id) throw new Error(`${seedId}: 色順「${名[i]}」の行がMTGマスターデータ管理に無い`);
+          notes.set(色順ラベル[i], id);
+        }
+      });
+      reportSeedIssue(seedId, `${色順ラベル.join("・")} は、MTGマスターデータ管理の色順に登録した「${名.join("」「")}」の行の番号を、この順に控えた`);
+    }
+    // シード表が店舗IDを控えると定めるもの（ケース専用の支店）は、代わりに使った試験用の店舗の店舗IDを控える
+    const 店ラベル = Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => /^〔店舗ID-M0611-[^〕]+〕$/.test(l));
+    if (店ラベル.length) {
+      const 店ID = await 店舗を用意する(browser, d.店, (m) => reportSeedIssue(seedId, m));
+      for (const l of 店ラベル) notes.set(l, 店ID);
+      reportSeedIssue(seedId, `${店ラベル.join("・")} は、シード表の店舗の代わりに使った試験用の店舗の店舗ID（${店ID}）を控えた`);
+    }
   });
 }
 
@@ -329,3 +380,24 @@ CB("S-M06-11-CBENGLISH-053", "053", "main", 12000,
 
 /** 実行の印つきの商品名（ケースが戻しリストの行を探す） */
 export const 品名 = (正本: string): string => rc(正本);
+
+// ---- 002・003・015・023: サプライ品を含む買取（サプライ品はグッズ商品CSV登録の部品で作る） ----
+買取シード("S-M06-11-THRESHOLD-MAIN-002", "戻し002", { 店: "main", 買取: [{ ラベル: L("002"), 品: [
+  { 名: "M-0900", 札: 白C, 価格: 900, 販売価格: 15000 },
+  { 名: "M-1000", 札: 白C, 価格: 1000 },
+  { 名: "M-5000", 札: 白C, 価格: 5000 },
+  { 名: "M-10000", 札: 白C, 価格: 10000, 販売価格: 100 },
+  { 名: "M-SUPPLY", 札: 白C, 価格: 500, サプライ: true }] }] });
+買取シード("S-M06-11-THRESHOLD-BRANCH-003", "戻し003", { 店: "branch", 買取: [{ ラベル: L("003"), 品: [
+  { 名: "B-1900", 札: 白C, 価格: 1900 },
+  { 名: "B-2000", 札: 白C, 価格: 2000 },
+  { 名: "B-7000", 札: 白C, 価格: 7000 },
+  { 名: "B-12000", 札: 白C, 価格: 12000 },
+  { 名: "B-SUPPLY", 札: 白C, 価格: 500, サプライ: true }] }] });
+買取シード("S-M06-11-FIELDS-015", "戻し015", { 店: "main", 買取: [{ ラベル: L("015"), 品: [
+  { 名: "FIELD-CARD-015", 札: { 色: "白", レア: "C", Foil: true }, 価格: 6000, 販売価格: 100 },
+  { 名: "FIELD-SUPPLY-015", 札: 白C, 価格: 500, サプライ: true }] }],
+  読み替え: ["色「金」・色順・レアリティRは共有のマスタに足さず、既存の色「白」・レアリティCを使った（このケースは価格欄と商品仕訳だけを確かめる）"] });
+買取シード("S-M06-11-ABBR-DISPLAY-023", "戻し023", { 店: "main", タグ: [{ 名: "M0611-023-TAG" }], 買取: [{ ラベル: L("023"), 品: [
+  { 名: "M0611-023-CARD", 札: 白C, 価格: 6000, タグ: "M0611-023-TAG" },
+  { 名: "M0611-023-SUPPLY", 札: 白C, 価格: 500, サプライ: true, タグ: "M0611-023-TAG" }] }] });

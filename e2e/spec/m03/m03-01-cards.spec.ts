@@ -1,6 +1,7 @@
 /** M03-01-008・011・015〜018・052: カードを紐づけた商品の、商品名・カード名・言語・プロモ・Foil による検索。 */
 import { test } from "@playwright/test";
 import { expect, CaseCtx, caseTest } from "../../lib/case";
+import { rc } from "../../lib/run_marker";
 import { loginAdmin } from "../../lib/session";
 import { ProductResultPaging } from "../../pages/admin/product_result_paging";
 import { ProductSearchPage } from "../../pages/admin/product_search";
@@ -70,7 +71,7 @@ function languageCase(n: string, languages: string[], shown: string[], hidden: s
     const paging = new ProductResultPaging(page);
     await step(1, () => openFresh(search));
     await step(2, async () => {
-      await search.field("product_name").fill(`区分商品-${n}`);
+      await search.field("product_name").fill(rc(`区分商品-${n}`));
     });
     await step(3, async () => {
       await search.ensureDetailVisible();
@@ -96,7 +97,7 @@ caseTest("IT-M03-01-017", async ({ page, notes, step, expected }) => {
   const paging = new ProductResultPaging(page);
   await step(1, () => openFresh(search));
   await step(2, async () => {
-    await search.field("product_name").fill("区分商品-017");
+    await search.field("product_name").fill(rc("区分商品-017"));
   });
   await step(3, async () => {
     await search.ensureDetailVisible();
@@ -122,7 +123,7 @@ caseTest("IT-M03-01-018", async ({ page, notes, step, expected }) => {
   const paging = new ProductResultPaging(page);
   await step(1, () => openFresh(search));
   await step(2, async () => {
-    await search.field("product_name").fill("区分商品-018");
+    await search.field("product_name").fill(rc("区分商品-018"));
   });
   await step(3, async () => {
     await search.ensureDetailVisible();

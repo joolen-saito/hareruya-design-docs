@@ -41,7 +41,7 @@ export function 空いている年(ケース番号: string, v: { 月: number; �
 }
 
 /** 店頭受取の配送方法（共有のマスタ。読むだけ）。名前に「店頭」を含むことを確かめる */
-function 店頭受取の配送方法(): { id: string; 名前: string } {
+export function 店頭受取の配送方法(): { id: string; 名前: string } {
   const r = query(`select id, name from dtb_delivery where id = 6`);
   if (r.length === 0 || !String(r[0].name).includes("店頭")) throw new Error("配送方法ID 6 が「店頭受取」でない（店頭受取の配送方法を特定できない）");
   return { id: String(r[0].id), 名前: String(r[0].name) };

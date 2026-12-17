@@ -27,13 +27,15 @@ import { openEditFromResult, resultCustomerId, searchCustomer } from "../pages/a
 import { blacklistRows, ensureBlacklist, 拒否種別 } from "../pages/admin/f06_masters";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { productIdsByCode, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
-import { ensureStore } from "../pages/admin/m04_24_store";
+import { ensureStore } from "../pages/admin/m04_24_reuse_k";
 import { M08CustomerEditPage } from "../pages/admin/m08_customer_edit";
 import { EntryPage } from "../pages/front/f06_01_entry";
 import { 申込入力, 申込者 } from "../pages/front/f08_05_confirm";
 import { 条件つきで申込む } from "../pages/front/m07_03_apply";
 import { ログインする } from "../pages/front/m07_net_buy";
 import { PD_STORE } from "./f08-05";
+import { available } from "../lib/db";
+import { 会員の保存された登録番号 } from "../db/f08_02";
 
 export { PD_STORE };
 
@@ -58,8 +60,9 @@ export const IN_EN: 申込入力 = {
 };
 export const IN_ENの申込者: 申込者 = { 姓: "Smith", 名: "Alice", 住所3: "Suite 301" };
 
-/** S-F08-02-IN-REGNO-058 */
-export const IN_REGNO_058: 申込入力 = { ...IN_JP, 適格請求書発行事業者: "はい", 登録番号: "TF0802-058" };
+/** S-F08-02-IN-REGNO-058。正本の登録番号「TF0802-058」は14文字でも半角英数字だけでもなく画面が受け付けないので、Tと数字13桁（14文字）に読み替えた */
+export const 登録番号058 = "T0802058000000";
+export const IN_REGNO_058: 申込入力 = { ...IN_JP, 適格請求書発行事業者: "はい", 登録番号: 登録番号058 };
 /** S-F08-02-IN-SUPPLY1-059 */
 export const IN_SUPPLY1_059: 申込入力 = { ...IN_JP, サプライ: ["スリーブ"] };
 /** S-F08-02-IN-SUPPLY-045 */
@@ -113,7 +116,7 @@ for (const id of ["S-F08-02-ENTRY-ABROAD-014", "S-F08-02-ENTRY-PLAYER", "S-F08-0
 
 const 店舗の注記 = (正本の店舗識別名: string) =>
   `店舗識別名「${正本の店舗識別名}」の店舗を新しく作らず（店舗識別名は画面で指定できない）、F08-05 と共通の試験店舗「${PD_STORE.店名}」` +
-  `（支店URL ${PD_STORE.支店URL}。無ければ登録）に読み替えた。手順の店舗識別名もこの店舗の支店URLとして読む。` +
+  `（店舗ID ${PD_STORE.店舗ID}・支店URL ${PD_STORE.支店URL}。店舗は作らない決まり。依頼者 2026-11-15）に読み替えた。手順の店舗識別名もこの店舗の支店URLとして読む。` +
   "店頭買取査定申込み0件の前提は、申込者の姓かメールアドレスに実行の印を付けて、この実行の申込み・会員だけを数えることで代えた";
 
 async function 共通の店舗(browser: Browser, seedId: string): Promise<string> {
@@ -289,6 +292,14 @@ export async function 会員を作る(browser: Browser, m: F0802会員, issue: (
       const no = await 条件つきで申込む(fp, [{ 商品ID, 数量: "1" }], { 承諾方法: "査定結果を確認してから承諾する", 登録番号: m.登録番号, 口座名義: "ケツゴウ カイイン" });
       issue(`ネット買取の申込み（買取番号の番号部分 ${no}）を、適格請求書発行事業者「はい」・登録番号「${m.登録番号}」で行った。` +
         "ログインは「買取手続きへ」の前にフロントのログイン画面で行った。買取手続きのほかの必須項目は任意の有効な値");
+      // 会員の登録番号は、アプリが会員のネット買取に紐づく適格請求書の口座から読む。申込みに番号が保存されたことを、DBの参照で確かめて残す（前提が成り立たなければ止める）
+      if (available) {
+        const 保存 = 会員の保存された登録番号(id);
+        if (!保存.some((x) => x.登録番号 === m.登録番号)) throw new Error(`会員 ${m.メール}（会員ID ${id}）のネット買取に、登録番号「${m.登録番号}」が保存されていない（保存されていた番号: ${保存.map((x) => `${x.買取ID}:${x.登録番号}`).join("、") || "なし"}）`);
+        issue(`DBの参照で、会員ID ${id} のネット買取（買取ID ${保存[0].買取ID}）に登録番号「${m.登録番号}」が保存されていることを確かめた（保存された番号: ${保存.map((x) => `${x.買取ID}:${x.登録番号}`).join("、")}）`);
+      } else {
+        issue(`DBを参照できない環境のため、会員ID ${id} のネット買取に登録番号「${m.登録番号}」が保存されたことは、DBでは確かめていない`);
+      }
     } finally {
       await fctx.close();
     }

@@ -451,7 +451,16 @@ defineSeed("S-M15-05-QM-FMT-140", { needs: ["S-M15-05-QM-ADM"] }, async ({ brows
     const fmt = "QM1505-005-フォーマット";
     await フォーマットを用意する(page, { 名: fmt, 名英: "QM1505-005-Format", 並び順: "9505", メタ日数: "14", ランキング表示: false, メタ分布簡易化: false, 統率を使う: false, ハイランダー: false }, issue);
     await アーキタイプを用意する(page, { 名日: "QM1505-005-型", 名英: "QM1505-005-Type", フォーマット: fmt, タグ: [] }, issue);
-    const ほか = (await その他デッキの対象のフォーマット(page)).filter((f) => f !== fmt);
+    // フォーマット1400件超の編集画面をまとめて読むので、途中の1件が通信の途切れ（Failed to fetch）で落ちることがある（2026-11-29）。読むだけなので3回まで読み直す
+    let 対象: string[] = [];
+    for (let 回 = 1; ; 回++) {
+      try { 対象 = await その他デッキの対象のフォーマット(page); break; } catch (e) {
+        if (回 >= 3 || !/Failed to fetch|NetworkError/.test(String(e))) throw e;
+        issue(`ほかのフォーマットの設定を読む途中で通信が途切れた（${回}回目）。読み直した`);
+        await page.goto(adminUrl("/format")); await page.waitForLoadState("load");
+      }
+    }
+    const ほか = 対象.filter((f) => f !== fmt);
     if (ほか.length) {
       throw new Error(`ランキング表示もメタ分布簡易化もオフのフォーマットが、ほかに ${ほか.length} 件ある（${ほか.slice(0, 10).join("、")}${ほか.length > 10 ? "、…" : ""}）。`
         + "共有のフォーマットの設定は書き換えない・消さないので止めた（シード表は、ほかのフォーマットのデッキを消して、フォーマットを消すか「ランキング表示」をオンにすると定める）");

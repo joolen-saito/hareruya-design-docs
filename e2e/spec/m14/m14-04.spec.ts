@@ -2,13 +2,15 @@
 import { test, Page } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
+import { scene, 別のブラウザの画面を撮る, DBで読み取った値を撮る } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import {
-  カードの詳細, カードの値, カードの分類, カードのリーガリティ, カード名英でカードID, 詳細の画像, 詳細の件数, 画像の件数, カードの件数,
+  カードの詳細, カードの値, カードの分類, カードのリーガリティ, カード名英でカードID, 詳細の画像, 詳細の件数, 画像の件数, カードの件数, 商品サブ規格の表がある,
 } from "../../db/m14_04_card";
 import { CardSearchPage, select2に入れる } from "../../pages/admin/m14_card";
 import { CardEditPage } from "../../pages/admin/m14_04_card_edit";
 import { M1404_ADMIN, 必須 } from "../../seeds/m14-04";
+import { 削除済み商品のカード } from "../../seeds/m14-04-delprod";
 import { M1404_QL_ADMIN, M1404_RJ_ADMIN, RJ名 } from "../../seeds/m14-04-link";
 import { FrontDetail, 店 } from "../../pages/front/f03_02_detail";
 import { ProductSearchPage } from "../../pages/admin/product_search";
@@ -60,16 +62,18 @@ caseTest("IT-M14-04-002", async ({ page, notes, step, expected }) => {
     r.更新 = await page.locator("button, a, input[type=submit]").filter({ hasText: /^\s*更新\s*$/ }).count();
     // 画面下部の削除ボタンは4系のカード削除ボタン1つだけ（旧い削除ボタンは別にもう1つ出る作りだった）
     r.削除 = await page.locator("button:visible, a:visible, input[type=button]:visible").filter({ hasText: /^\s*削除\s*$/ }).count();
-    r.画像削除 = await page.locator("button, a").filter({ hasText: /画像.*削除|削除.*画像/ }).count();
+    // ベースの画像削除の部品は「×」(.delImage)。リーガリティ削除の「×」(.delLegality)は数えない
+    r.画像削除 = await page.locator(".delImage").count() + await page.locator("button, a").filter({ hasText: /画像.*削除|削除.*画像/ }).count();
     r.アップロード = await page.locator("input[type=file]").count();
-    r.画像追加 = await page.locator("button, a").filter({ hasText: /画像を追加/ }).count();
+    // ベースの画像追加の部品は「画像追加」(.addImage)
+    r.画像追加 = await page.locator(".addImage").count() + await page.getByText(/^\s*画像追加\s*$/).count();
   });
   await expected(async () => {
     expect.soft(r.更新, "旧「更新」ボタンの数").toBe(0);
     expect.soft(r.削除, "「削除」ボタンの数（4系のカード削除ボタン1つだけ。旧削除ボタンは出ない）").toBe(1);
-    expect.soft(r.画像削除, "カード画像削除ボタンの数").toBe(0);
+    expect.soft(r.画像削除, "画像削除の「×」ボタンの数").toBe(0);
     expect.soft(r.アップロード, "カード画像アップロードの数").toBe(0);
-    expect.soft(r.画像追加, "「画像を追加」ボタンの数").toBe(0);
+    expect.soft(r.画像追加, "「画像追加」ボタンの数").toBe(0);
   });
 });
 
@@ -121,6 +125,8 @@ caseTest("IT-M14-04-005", async ({ page, step, expected }) => {
   const e = new CardEditPage(page);
   const r = { 値: [] as string[], 行: -1, 詳細: -1, action: "" };
   await step(1, async () => { await e.openNew(); });
+  // 画面下の固定のバーが欄に重ならないよう、パワー・タフネス・忠誠度の欄を画面の中央に出してから撮る
+  await e.field("power").evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => undefined);
   await expected(async () => {
     r.値 = await Promise.all(["nameJp", "nameEn", "textJp", "textEn", "manaCost", "cmc", "power", "toughness", "loyalty"].map((f) => e.field(f).inputValue()));
     r.行 = await e.リーガリティ行.count();
@@ -180,9 +186,9 @@ caseTest("IT-M14-04-009", async ({ page, notes, step, expected }) => {
   const 候補: Record<string, string[]> = {};
   await step(1, async () => { await e.open(notes.get("〔カードID-M1404-共有〕")); });
   await step(2, async () => {
-    候補["カードタイプ"] = await select2に入れる(page, "admin_card_cardtypes", "試験カードタイプ", false);
-    候補["サブタイプ"] = await select2に入れる(page, "admin_card_subtypes", "試験サブタイプ", false);
-    候補["特殊タイプ"] = await select2に入れる(page, "admin_card_specialtypes", "試験特殊タイプ", false);
+    候補["カードタイプ"] = await select2に入れる(page, "admin_card_cardtypes", "試験カードタイプ", false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(2, "カードタイプ欄で候補が開いた状態")));
+    候補["サブタイプ"] = await select2に入れる(page, "admin_card_subtypes", "試験サブタイプ", false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(2, "サブタイプ欄で候補が開いた状態")));
+    候補["特殊タイプ"] = await select2に入れる(page, "admin_card_specialtypes", "試験特殊タイプ", false, () => 別のブラウザの画面を撮る(page, scene.stepLabel(2, "特殊タイプ欄で候補が開いた状態")));
   });
   await expected(async () => {
     for (const [欄, 語] of [["カードタイプ", "試験カードタイプ"], ["サブタイプ", "試験サブタイプ"], ["特殊タイプ", "試験特殊タイプ"]]) {
@@ -234,6 +240,8 @@ caseTest("IT-M14-04-013", async ({ page, notes, step, expected }) => {
   const r = { 件数: -1, 欠け: [] as string[] };
   await step(1, async () => { await e.open(notes.get("〔カードID-M1404-共有〕")); before = await e.詳細一覧.count(); });
   await step(2, async () => { await e.詳細情報を追加する(); });
+  // 画面下の固定のバーが追加された詳細情報の欄に重ならないよう、その詳細情報を画面の中央に出してから撮る
+  await e.詳細一覧.last().evaluate((el) => el.scrollIntoView({ block: "center" })).catch(() => undefined);
   await expected(async () => {
     const det = e.詳細一覧.last();
     r.件数 = await e.詳細一覧.count();
@@ -313,7 +321,21 @@ caseTest("IT-M14-04-017", async ({ page, notes, step, expected }) => {
   });
   let sent = true;
   await step(4, async () => { const r = await e.登録を押す(); sent = r.sent; if (!r.sent) note("ブラウザの入力チェックが送信を止めた"); });
-  await step(5, async () => { 結果 = 読む(id); });
+  await step(5, async () => {
+    結果 = 読む(id);
+    const c5 = 結果.card, d5 = 結果.details.find((x) => x.詳細ID === A);
+    const n = (v: string | null | undefined) => String((v ?? "").length);
+    await DBで読み取った値を撮る(page, `このカード（ID ${id}）のカードと詳細情報${A}の保存値の文字数`, [
+      ["項目", "文字数（期待）"],
+      ["カード名(日)", `${n(c5?.カード名日)}（255）`], ["カード名(英)", `${n(c5?.カード名英)}（255）`], ["アリーナカード名(日)", `${n(c5?.アリーナ名日)}（255）`], ["アリーナカード名(英)", `${n(c5?.アリーナ名英)}（255）`],
+      ["基本情報のルールテキスト(日)", `${n(c5?.ルールテキスト日)}（1024）`], ["基本情報のルールテキスト(英)", `${n(c5?.ルールテキスト英)}（1024）`],
+      ["マナ・コスト", `${n(c5?.マナ・コスト)}（64）`], ["パワー", `${n(c5?.パワー)}（16）`], ["タフネス", `${n(c5?.タフネス)}（16）`], ["忠誠度", `${n(c5?.忠誠度)}（16）`],
+      ["詳細のコレクターNo", `${n(d5?.コレクターNo)}（16）`], ["詳細の裏面カード詳細ID", `${d5?.裏面詳細ID ?? ""}（999999）`],
+      ["詳細のルールテキスト(日)", `${n(d5?.ルールテキスト日)}（1024）`], ["詳細のルールテキスト(英)", `${n(d5?.ルールテキスト英)}（1024）`],
+      ["詳細のフレーバーテキスト(日)", `${n(d5?.フレーバー日)}（1024）`], ["詳細のフレーバーテキスト(英)", `${n(d5?.フレーバー英)}（1024）`],
+      ["詳細のパワー", `${n(d5?.パワー)}（16）`], ["詳細のタフネス", `${n(d5?.タフネス)}（16）`],
+    ], scene.stepLabel(5, "DBで読み取った保存値の文字数"));
+  });
   await expected(async () => {
     const c = 結果.card, d = 結果.details.find((x) => x.詳細ID === A);
     const len = (v: string | null) => (v ?? "").length;
@@ -397,7 +419,16 @@ caseTest("IT-M14-04-022", async ({ page, notes, step, expected }) => {
     await e.画像言語(det).first().selectOption({ label: "英語" });
   });
   await step(4, async () => { const r = await e.登録を押す(); if (!r.sent) note("ブラウザの入力チェックが送信を止めた"); });
-  await step(5, async () => { 結果 = 読む(id); });
+  await step(5, async () => {
+    結果 = 読む(id);
+    const c5 = 結果.card, d5 = 結果.details.find((x) => x.詳細ID === "240401022");
+    await DBで読み取った値を撮る(page, `このカード（ID ${id}）と詳細ID 240401022 の保存値`, [
+      ["項目", "DBの値（期待）"],
+      ["カード名(日)", `${c5?.カード名日 ?? ""}（更新後カード）`], ["カード名(英)", `${c5?.カード名英 ?? ""}（UpdatedCard）`], ["点数で見たマナ・コスト", `${c5?.点数で見たマナ ?? ""}（3.5）`],
+      ["コレクターNo", `${d5?.コレクターNo ?? ""}（UPDATED-001）`], ["Foil（2=特殊）", `${d5?.Foil ?? ""}（2）`], ["フレーム（1=特殊）", `${d5?.フレーム ?? ""}（1）`],
+      ["画像の言語", `${詳細の画像("240401022")[0]?.言語 ?? ""}（英語）`],
+    ], scene.stepLabel(5, "DBで読み取った保存値"));
+  });
   await expected(async () => {
     const c = 結果.card, d = 結果.details.find((x) => x.詳細ID === "240401022");
     expect.soft([c?.カード名日, c?.カード名英, c?.点数で見たマナ], "カード名(日・英)・点数で見たマナ・コスト").toEqual(["更新後カード", "UpdatedCard", "3.5"]);
@@ -413,7 +444,11 @@ caseTest("IT-M14-04-023", async ({ page, notes, step, expected }) => {
   await step(1, async () => { await e.open(id); });
   await step(2, async () => { await e.基本情報を入れる({ カード名日: "遷移確認更新カード" }); });
   await step(3, async () => { const r = await e.登録を押す(); url = r.url; });
-  await expected(async () => { expect.soft(new URL(url).pathname.endsWith(`/card/${id}/edit`), "遷移先がこのカードの編集画面").toBe(true); });
+  await expected(async () => {
+    expect.soft(new URL(url).pathname.endsWith(`/card/${id}/edit`), "遷移先がこのカードの編集画面").toBe(true);
+    // 入力チェックで失敗して同じ画面が出直した場合と区別する
+    await expect.soft(page.locator(".alert-success").filter({ hasText: "保存しました" }), "保存したことを知らせる表示").toBeVisible();
+  });
 });
 
 caseTest("IT-M14-04-024", async ({ page, notes, step, expected }) => {
@@ -847,7 +882,8 @@ function 紐づきカードを削除する(呼び名: string, DB確認: boolean)
       const label = ((await page.locator('#DeleteModal a[data-method="delete"]').innerText()) ?? "").trim();
       if (label !== "実行") note(`確認ポップアップの実行ボタンの表示は「${label}」（正本の手順は「実行」）。そのボタンを押した`);
       r = await e.確認で実行して要求を見る(id);
-      expect(r.送った, `カードID ${id} の削除の要求が送られた`).toBe(true);
+      // 手順の確かめ（削除の要求が送られたこと）。期待結果ではないので、期待結果の吹き出しにしない（送られなければ手順の失敗にする）
+      if (!r.送った) throw new Error(`カードID ${id} の削除の要求が送られなかった`);
       note(`削除の要求: ${r.送り先}（応答 ${r.応答 ?? "なし"}）。移った先: ${r.移った先}。画面の通知: ${r.通知.join(" / ") || "なし"}`);
     });
     if (DB確認) await step(4, async () => { 件数 = カードの件数(id); });
@@ -878,7 +914,15 @@ caseTest("IT-M14-04-059", async ({ page, notes, step, expected }) => {
     const res = await front.open(店.本店, 商品ID);
     expect(res?.status(), "本店の日本語ページの商品詳細画面が開く").toBe(200);
   });
-  await step(2, async () => { await front.カード情報.first().scrollIntoViewIfNeeded(); 前 = await front.カード情報の項目(); note(`手順2のカード情報: カード名「${前["カード名"] ?? ""}」・フレーバーテキスト「${前["フレーバーテキスト"] ?? ""}」`); });
+  // カード情報の項目の値（カード情報の欄の、見出しが一致する行の値）。画面の欄そのものを確かめて枠にする
+  const 値の欄 = (見出し: string) => page.locator(".p-hareruya-product-detail__description-box.face_info .p-hareruya-product-detail__specs-row")
+    .filter({ has: page.locator("dt", { hasText: new RegExp(`^\\s*${見出し}\\s*$`) }) }).locator("dd");
+  await step(2, async () => {
+    await front.カード情報.first().scrollIntoViewIfNeeded(); 前 = await front.カード情報の項目(); note(`手順2のカード情報: カード名「${前["カード名"] ?? ""}」・フレーバーテキスト「${前["フレーバーテキスト"] ?? ""}」`);
+    // 更新前の値は、更新前の画面が出ているこの手順で確かめる
+    await expect.soft(値の欄("カード名"), "手順2で確認したカード名（更新前）").toHaveText("更新前カード-M1404QL001");
+    await expect.soft(値の欄("フレーバーテキスト"), "手順2で確認したフレーバーテキスト（更新前）").toHaveText("更新前フレーバー-M1404QL001");
+  });
   await step(3, async () => { await loginAdmin(page, M1404_QL_ADMIN); });
   await step(4, async () => { await e.open(カードID); await expect(e.詳細(d), `カード詳細ID ${d} の詳細情報のブロック`).toHaveCount(1); });
   await step(5, async () => {
@@ -891,10 +935,8 @@ caseTest("IT-M14-04-059", async ({ page, notes, step, expected }) => {
   await step(6, async () => { const res = await front.open(店.本店, 商品ID); expect(res?.status(), "商品詳細画面を開き直せた").toBe(200); });
   await step(7, async () => { await front.カード情報.first().scrollIntoViewIfNeeded(); 後 = await front.カード情報の項目(); });
   await expected(async () => {
-    expect.soft(前["カード名"], "手順2で確認したカード名（更新前）").toBe("更新前カード-M1404QL001");
-    expect.soft(前["フレーバーテキスト"], "手順2で確認したフレーバーテキスト（更新前）").toBe("更新前フレーバー-M1404QL001");
-    expect.soft(後["カード名"], "開き直した商品詳細画面のカード名").toBe("更新後カード-M1404QL001");
-    expect.soft(後["フレーバーテキスト"], "開き直した商品詳細画面のフレーバーテキスト").toBe("更新後フレーバー-M1404QL001");
+    await expect.soft(値の欄("カード名"), "開き直した商品詳細画面のカード名").toHaveText("更新後カード-M1404QL001");
+    await expect.soft(値の欄("フレーバーテキスト"), "開き直した商品詳細画面のフレーバーテキスト").toHaveText("更新後フレーバー-M1404QL001");
   });
 });
 
@@ -928,7 +970,75 @@ caseTest("IT-M14-04-066", async ({ page, notes, step, expected }) => {
   });
   await step(7, async () => { await カード名で商品を検索(); 後の件数 = await 該当件数(page); 後のID = await 一覧の商品ID(page); });
   await expected(async () => {
-    expect.soft(後のID, `商品マスター(検索結果)に表示された商品（商品ID ${商品ID} だけ）`).toEqual([商品ID]);
-    expect.soft(後の件数, "該当件数").toBe(1);
+    // 検索結果の文と、結果の行は、画面のその場所そのものを確かめて枠にする（画面全体を読んだ値ではなく）
+    await expect.soft(page.getByText(/検索結果：\d+件が該当しました/).first(), "検索結果の件数の文（1件が該当）").toContainText("検索結果：1件が該当しました");
+    await expect.soft(page.locator('#form_bulk input[name="ids[]"]'), `商品マスター(検索結果)に表示された商品（商品ID ${商品ID} だけ）`).toHaveValue(商品ID);
+  });
+});
+
+// 051: 固有色の選択肢。シード（固有色のマスターを6件だけにそろえる）は共有のマスターの書き換え・削除になるので行わず、いまの選択肢をそのまま確かめる
+caseTest("IT-M14-04-051", async ({ page, step, expected }) => {
+  await loginAdmin(page, M1404_ADMIN);
+  const e = new CardEditPage(page);
+  let 選択肢: string[] = [];
+  await step(1, async () => { await e.openNew(); });
+  await step(2, async () => {
+    選択肢 = await e.色の選択肢("固有色");
+    note(`固有色の選択肢（${選択肢.length}種）: ${選択肢.join("・")}。シード表の「固有色のマスターを6件だけに揃える（他の値があれば削除）」は共有のマスターの削除なので行っていない`);
+  });
+  await expected(async () => {
+    expect.soft(選択肢.length, "固有色の選択肢の数（6種だけ）").toBe(6);
+    expect.soft([...選択肢].sort(), "固有色の選択肢（白・青・黒・赤・緑・無色）").toEqual(["白", "青", "黒", "赤", "緑", "無色"].sort());
+  });
+});
+
+// 062・069: 削除済みの商品に紐づくカードを削除する。商品サブ規格の行（このアプリには表が無い）は確かめられない
+const サブの注記 = "商品サブ規格の行（PS-…）は、このアプリに商品サブ規格の表が無く、シードで作れない。DBでその行を確かめる手順は、表が無いので行えない";
+function 削除済み商品のカードを消す(n: "062" | "069", 一覧へ: boolean): CaseBody {
+  return async ({ page, step, expected }) => {
+    await loginAdmin(page, M1404_ADMIN);
+    const v = 削除済み商品のカード.get(n);
+    if (!v) throw new Error(`S-M14-04-${n === "062" ? "DELETED-PRODUCT-062" : "CBDELPROD-069"} をまだ作っていない`);
+    const e = new CardEditPage(page);
+    let 件数 = -1; let 表 = false;
+    await step(1, async () => { await e.open(v.カードID); });
+    await step(2, async () => { await e.削除を押す(); });
+    await step(3, async () => { await e.確認で実行する(); });
+    if (一覧へ) await step(4, async () => { note(`削除後の画面: ${new URL(page.url()).pathname}`); });
+    await step(一覧へ ? 5 : 4, async () => { 件数 = カードの件数(v.カードID); 表 = 商品サブ規格の表がある(); note(サブの注記); });
+    await expected(async () => {
+      expect.soft(件数, "カードの数（削除される）").toBe(0);
+      expect.soft(表, "商品サブ規格の行（PS-…）を確かめられる表がある").toBe(true);
+      if (一覧へ) expect.soft(/\/card(\/search(\/\d+)?)?$/.test(new URL(page.url()).pathname.replace(/\/$/, "")), "削除後にカード一覧画面へ遷移する").toBe(true);
+    });
+  };
+}
+caseTest("IT-M14-04-062", 削除済み商品のカードを消す("062", false));
+caseTest("IT-M14-04-069", 削除済み商品のカードを消す("069", true));
+
+caseTest("IT-M14-04-068", async ({ page, notes, step, expected }) => {
+  await loginAdmin(page, M1404_ADMIN);
+  const l = new CardSearchPage(page);
+  const A = notes.get("〔カードID-M1404-068A〕");
+  const 語 = rc("CbSearchM1404-068");
+  const e = new CardEditPage(page);
+  let 件数 = -1; let 表 = false;
+  await step(1, async () => { await l.open(); await l.キーワードで検索する(語); });
+  await step(2, async () => {
+    await l.ページ送りを押す("2");
+    await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), l.行のカード(A).locator("td:nth-child(3) a").first().click({ timeout: 20_000, noWaitAfter: true })]);
+    await expect(e.form, "カード詳細(編集・削除)画面").toBeVisible();
+  });
+  await step(3, async () => { await e.削除を押す(); });
+  await step(4, async () => { await e.確認で実行する(); });
+  await step(5, async () => { note(`削除後の画面: ${new URL(page.url()).pathname}`); });
+  await step(6, async () => { 件数 = カードの件数(A); 表 = 商品サブ規格の表がある(); note(サブの注記); });
+  await expected(async () => {
+    const p = await l.ページ送りの表示();
+    expect.soft(件数, "カードの数（削除される）").toBe(0);
+    expect.soft(表, "商品サブ規格の行（PS-…）を確かめられる表がある").toBe(true);
+    expect.soft(/\/card(\/search(\/\d+)?)?$/.test(new URL(page.url()).pathname.replace(/\/$/, "")), "削除後にカード検索結果へ遷移する").toBe(true);
+    expect.soft(p.現在, "削除後のカード検索結果のページ（2ページ目）").toBe("2");
+    expect.soft(await l.検索結果件数(), "削除後の検索結果の件数（11件）").toBe(11);
   });
 });

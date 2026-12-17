@@ -6,7 +6,8 @@
  * - 「デッキ登録状況」「デッキ登録/編集」は、画面では見出し「デッキ登録」の値（登録済み・未登録）と、ボタン（デッキ登録・デッキ編集）。
  *   期待結果の「デッキ登録済み」「デッキ未登録」は、見出し「デッキ登録」＋値「登録済み」「未登録」の意味に読み、値で確かめる。
  * - 「処理状態」は画面の見出し「処理状態」の値。
- * - 実装しないケース: 018（イベント130件・申込130件を残す大量データ）、027（申込状況のマスタへ試験の行を足す必要があり、共有のマスタに試験の値を足さない）。
+ * - 018（2026-11-26）: イベント130件・申込130件を画面で1件ずつ登録するシードを使う（時間がかかるので1本だけで流す）。
+ * - 実装しないケース: 027（申込状況のマスタへ試験の行を足す必要があり、共有のマスタに試験の値を足さない）。
  */
 import { test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
@@ -47,3 +48,42 @@ async function 英語にする(e: EventHistoryPage, step: (n: number, body: () =
   await step(1, async () => { await e.開く(); });
   await step(2, async () => { await e.押して遷移する(e.日英切替); });
 }
+
+// ---- 018: ページ番号リンクの範囲（130件・10件ずつ・8ページ目） ----
+caseTest("IT-F06-14-018", async ({ page, step, expected }) => {
+  test.setTimeout(3_600_000);
+  const e = await ログイン(page, "018");
+  const 番号 = async (): Promise<{ 現在: string; リンク: string[] }> => ({
+    現在: ((await page.locator(".p-hareruya-pagination__item--current .p-hareruya-pagination__number").first().textContent().catch(() => "")) ?? "").trim(),
+    リンク: (await page.locator(".p-hareruya-pagination__nav").first().locator(".p-hareruya-pagination__number").allInnerTexts()).map((t) => t.trim()).filter((t) => /^\d+$/.test(t)),
+  });
+  let 表示: { 現在: string; リンク: string[] } = { 現在: "", リンク: [] };
+  await step(1, async () => { await e.開く(); });
+  await step(2, async () => {
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
+      page.locator("#js-event-history-disp-number").selectOption({ label: "10件" }),
+    ]);
+    note("表示件数の選択は、画面の選択欄で「10件」を選んだ（選ぶと画面が読み込み直される）");
+  });
+  await step(3, async () => {
+    for (let guard = 0; guard < 20; guard++) {
+      const 今 = await 番号();
+      if (今.現在 === "8") break;
+      const 目的 = page.locator('.p-hareruya-pagination__nav a.p-hareruya-pagination__link[data-page="8"]').first();
+      const 押す = (await 目的.count()) > 0 ? 目的 : page.locator(".p-hareruya-pagination__nav a.p-hareruya-pagination__link").filter({ hasText: /^\d+$/ }).last();
+      await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), 押す.click({ noWaitAfter: true })]);
+    }
+    表示 = await 番号();
+    note(`8ページ目を選んだあとのページ番号リンク: 現在 ${表示.現在}・リンク ${表示.リンク.join(" ")}`);
+  });
+  await step(4, async () => { await page.locator(".p-hareruya-pagination__nav").first().scrollIntoViewIfNeeded(); });
+  await expected(async () => {
+    const すべて = 表示.現在 ? [...表示.リンク, 表示.現在] : 表示.リンク;
+    const 範囲 = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i));
+    expect.soft(表示.現在, "現在のページ").toBe("8");
+    expect.soft(範囲(5, 11).filter((n) => !すべて.includes(n)), "表示されていない5〜11ページの番号（前後3つまでの範囲）").toEqual([]);
+    expect.soft(すべて.includes("4"), "4ページのリンクが表示される").toBe(false);
+    expect.soft(すべて.includes("12"), "12ページのリンクが表示される").toBe(false);
+  });
+});

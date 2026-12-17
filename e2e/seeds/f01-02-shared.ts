@@ -207,7 +207,7 @@ function カテゴリを消すことを登録する(browser: Browser, seedId: st
         if ((await cp.rowById(c.id).count()) > 0) return false;
       }
       return true;
-    }));
+    }), { 足した印つきの行: true });
   issue(`カテゴリ（${cats.map((c) => `「${c.名前}」ID ${c.id}`).join("・")}）は、ケースの終わりに商品のカテゴリを戻してから消す`);
 }
 

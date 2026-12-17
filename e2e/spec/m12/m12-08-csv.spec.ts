@@ -10,11 +10,13 @@
  *   ほかの列は、ほかの人のタグでも、その月に売上が無いので0であることまで確かめる。
  * - 004（見出しの順序）は、売上分析タグが8件だけであることが前提で、共有のマスタなので作らない（実装していない）。
  */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { FormatSalesPage } from "../../pages/admin/m12_analysis";
 import { M1208_ADMIN } from "../../seeds/m12-08";
+import { CSVの内容を画面の枠に出す, CSVの枠のセル, CSVの枠の列, CSVの枠のデータ行, CSVの枠の見出し } from "../../lib/evidence_other";
 import { ケース情報, ケース情報を読む, 明細を追加する, 集計月の記録 } from "../../db/m12_08";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -326,11 +328,18 @@ caseTest("IT-M12-08-020", async ({ page, step, expected }) => {
   const p = new FormatSalesPage(page);
   let csv: Csv = null;
   await 手順(p, c, "2024-01", step, (v) => { csv = v; });
-  await step(6, async () => { expect(csv !== null, "CSVがダウンロードされた").toBe(true); });
+  await step(6, async () => {
+    expect(csv !== null, "CSVがダウンロードされた").toBe(true);
+    await CSVの内容を画面の枠に出す(page, [{ 題: "ダウンロードしたCSV（集計月の日別売上）", 行: CSVの行(csv) }], 31); // 確かめる列・10日の行を画像に出す
+  });
   await expected(async () => {
     const rows = CSVの行(csv);
-    expect.soft(行(rows).length, "日別行の数（31日の月）").toBe(31);
-    expect.soft(値(rows, 10, c.タグ名[0]), "10日のタグ1の列（M1208-CB020-TAG に当たる）").toBe(1000);
+    // 共有の売上分析タグの並びは変わるので、見出し行の1番目に決め打たず、使うタグの名称（確かめる時点でDBから読んだもの）の列があるかで確かめる
+    expect.soft(rows[0] ?? [], "CSVの見出し行に売上分析タグの列（M1208-CB020-TAG に当たる）がある").toContain(c.タグ名[0]);
+    await expect.soft(CSVの枠の見出し(page, 0, (rows[0] ?? []).indexOf(c.タグ名[0])), "CSVの見出し行の売上分析タグの列（M1208-CB020-TAG に当たる）").toHaveText(c.タグ名[0]);
+    await expect.soft(CSVの枠のデータ行(page, 0), "日別行の数（31日の月）").toHaveCount(31);
+    await expect.soft(CSVの枠のセル(page, 0, 9, c.タグ名[0]), "10日のタグ1の列の値").toHaveText("1000");
+    await expect.soft(CSVの枠の列(page, 0, c.タグ名[0]).filter({ hasNotText: /^\s*0\s*$/ }), "タグ1の列で0でない行（10日の1行だけ）").toHaveCount(1);
     expect.soft(全体の差(rows, c.日数, { 10: { [c.タグ名[0]]: 1000 } }), "タグ1の列が10日以外の全行で0、ほかの列も0であること").toEqual([]);
   });
 });
@@ -371,12 +380,16 @@ caseTest("IT-M12-08-023", async ({ page, step, expected }) => {
   const p = new FormatSalesPage(page);
   let csv: Csv = null;
   await 手順(p, c, "2024-04", step, (v) => { csv = v; });
-  await step(6, async () => { expect(csv !== null, "CSVがダウンロードされた").toBe(true); });
+  await step(6, async () => {
+    expect(csv !== null, "CSVがダウンロードされた").toBe(true);
+    await CSVの内容を画面の枠に出す(page, [{ 題: "ダウンロードしたCSV（集計月の日別売上）", 行: CSVの行(csv) }], 30); // 確かめる列・10日の行を画像に出す
+  });
   await expected(async () => {
     const rows = CSVの行(csv);
-    expect.soft(行(rows).length, "日別行の数（30日の月）").toBe(30);
-    expect.soft(値(rows, 10, "その他(カード)"), "10日の「その他(カード)」").toBe(700);
-    expect.soft(全体の差(rows, c.日数, { 10: { "その他(カード)": 700 } }), "「その他(カード)」が10日以外の全行で0、ほかの列も0であること").toEqual([]);
+    await expect.soft(CSVの枠のデータ行(page, 0), "日別行の数（30日の月）").toHaveCount(30);
+    await expect.soft(CSVの枠のセル(page, 0, 9, "その他(カード)"), "10日の「その他(カード)」の値").toHaveText("700");
+    await expect.soft(CSVの枠の列(page, 0, "その他(カード)").filter({ hasNotText: /^\s*0\s*$/ }), "「その他(カード)」の列で0でない行（10日の1行だけ）").toHaveCount(1);
+    expect.soft(全体の差(rows, 30, { 10: { "その他(カード)": 700 } }), "ダウンロードしたCSVの全行・全列で、「その他(カード)」が10日以外0、ほかの列も0であること").toEqual([]);
   });
 });
 
@@ -439,4 +452,11 @@ caseTest("IT-M12-08-027", async ({ page, step, expected }) => {
     expect.soft(rows[0] ?? [], `CSVの見出しにタグ1「${c.タグ名[0]}」の列がある（M1208-CB027-TAG に当たる）`).toContain(c.タグ名[0]);
     expect.soft(全体の差(rows, c.日数, {}), "集計月の外（前の年の同じ月）の受注の1000が集計されず、タグ1の列を含む全行・全列が0であること").toEqual([]);
   });
+});
+
+// 受注のシード（カードと商品・在庫の入庫と承認・会員の注文）が10分前後かかり、10分の制限で止まっていた（2026-11-30 の 007・011・014・024）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-M12-08-007", "IT-M12-08-011", "IT-M12-08-014", "IT-M12-08-024"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

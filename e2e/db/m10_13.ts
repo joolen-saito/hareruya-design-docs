@@ -1,5 +1,7 @@
 /** カスタムCSV出力定義のDB確認（参照だけ）。物理名はSQLの中にだけ書く */
 import { query } from "../lib/db";
+import { deleteChildRowsOfMarked, deleteMarkedRows, insertMarkedRows, updateOwnRows } from "../lib/db_write";
+import { RUN_MARK } from "../lib/run_marker";
 
 export type 定義の状態 = { 定義の行数: number; 削除済みの行数: number; 出力項目の関連数: number };
 
@@ -48,4 +50,63 @@ export function 商品IDを読む(商品コード: string): string {
   const rows = query(`select distinct pc.product_id::text as "id" from dtb_product_class pc where pc.product_code = $1`, [商品コード]);
   if (rows.length !== 1) throw new Error(`商品コード ${商品コード} の商品が ${rows.length} 件（1件のはず）`);
   return rows[0].id ?? "";
+}
+
+export type 出力項目の有効状態 = { id: string; 名: string; 有効: boolean };
+
+/** CSV種別の出力項目（画面の項目名で指定）の、いまの有効・無効（参照だけ）。名前ごとにちょうど1件であること */
+export function 出力項目の有効状態を読む(csvTypeId: string, 項目名: string[]): 出力項目の有効状態[] {
+  const rows = query(`select c.id::text as "id", c.disp_name as "名", c.enabled::text as "有効" from dtb_csv c
+    where c.csv_type_id = $1::int and c.disp_name = any(string_to_array($2, '|')) order by c.id`, [csvTypeId, 項目名.join("|")]);
+  const 結果 = rows.map((r) => ({ id: r.id ?? "", 名: r.名 ?? "", 有効: r.有効 === "true" }));
+  for (const n of 項目名) {
+    const k = 結果.filter((x) => x.名 === n).length;
+    if (k !== 1) throw new Error(`CSV種別 ${csvTypeId} の出力項目「${n}」が ${k} 件ある（1件のはず）`);
+  }
+  return 結果;
+}
+
+/**
+ * 共有のマスタの出力項目の有効・無効だけを書き換える（有効・無効の列だけ。並び順などは触らない）。
+ * 依頼者 OK（2026-11-16）: M10-13 の 006 の前提を作るため、共有のマスタの有効・無効を書き換え、lib/shared_restore.ts の registerRestore で必ず元へ戻す。
+ * 持ち主の確かめは、書く相手を指定の番号（その種別の出力項目）に限ること。
+ */
+export function 出力項目の有効状態を書く(what: string, csvTypeId: string, 項目: { id: string }[], 有効: boolean): void {
+  if (項目.length === 0) return;
+  const ids = 項目.map((x) => x.id);
+  updateOwnRows(what, {
+    table: "dtb_csv", key: "id", ids, set: { enabled: 有効 },
+    owner: { sql: "select c.id from dtb_csv c where c.csv_type_id = $1::int and c.id::text = any(string_to_array($2, ','))", params: [csvTypeId, ids.join(",")] },
+  });
+}
+
+/** 受注の配送の配送ID（配送CSVの「配送ID」で出る値。027・028・031 がシードの作った受注の配送を引く。参照だけ） */
+export function 受注の配送ID(受注ID: string): string[] {
+  return query(`select id::text as "id" from dtb_shipping where order_id = $1::int order by id`, [受注ID]).map((r) => r.id ?? "");
+}
+
+// ---- 在庫移動・振替CSV／在庫分割結合CSV の試験の出力項目（036・037。2026-11-30） ----
+// この2種別には出力項目が1件も無く、画面にも出力項目を足す手段が無い。表示名に実行の印を付けた項目を1件だけ足し、ケースの終わりに関連ごと消す（lib/shared_restore.ts）。
+const 項目の実体 = { "11": "Eccube\\Entity\\DtbStockMoveTransfer", "12": "Eccube\\Entity\\DtbStockSplitJoin" } as Record<string, string>;
+
+/** 実行の印つきの表示名の出力項目を、CSV種別に1件足す（並び順10・有効）。足した出力項目のIDを返す */
+export function 試験の出力項目を足す(what: string, csvTypeId: "11" | "12", 表示名: string): string {
+  if (!表示名.includes(RUN_MARK)) throw new Error(`${what}: 表示名「${表示名}」に実行の印が無い`);
+  const [id] = insertMarkedRows(what, {
+    table: "dtb_csv", key: "id", markColumn: "disp_name",
+    rows: [{ csv_type_id: csvTypeId, entity_name: 項目の実体[csvTypeId], field_name: "id", disp_name: 表示名, sort_no: 10, enabled: true, create_date: "now", update_date: "now" }],
+  });
+  if (!id) throw new Error(`${what}: 出力項目を足せなかった`);
+  return id;
+}
+
+/** 試験の出力項目（実行の印つきの表示名）と、それを使う定義の出力項目の関連を消す。消した出力項目の数を返す */
+export function 試験の出力項目を消す(what: string, 表示名: string): number {
+  deleteChildRowsOfMarked(`${what}: 出力項目の関連`, { table: "dtb_csv_csv_extension", parentColumn: "csv_id", parent: { table: "dtb_csv", key: "id", markColumn: "disp_name" }, value: 表示名, max: 10 });
+  return deleteMarkedRows(`${what}: 出力項目`, { table: "dtb_csv", markColumn: "disp_name", value: 表示名, max: 1 });
+}
+
+/** 表示名の出力項目の数（参照だけ。戻したことの確かめ） */
+export function 表示名の出力項目の数(表示名: string): number {
+  return Number(query(`select count(*) as "n" from dtb_csv where disp_name = $1`, [表示名])[0].n);
 }

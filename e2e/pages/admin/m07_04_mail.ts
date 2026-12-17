@@ -144,6 +144,29 @@ export class ManualMailPage {
     await this.押して移動を待つ(this.page.locator('#purchase-mail-form button[name="mode"][value="complete"]'), "確認画面の「送信」ボタン");
   }
   get パス(): string { return new URL(this.page.url()).pathname; }
+
+  /** 買取情報編集画面の「手動メール通知」ボタンを押して、手動メール通知（入力画面）へ移る */
+  async 編集画面から手動メール通知を押す(): Promise<void> {
+    const b = this.page.locator("#alert_no_assessment_send_mail");
+    await expect(b, "買取情報編集画面の「手動メール通知」ボタン").toBeVisible({ timeout: OPEN });
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), b.click({ timeout: OPEN, noWaitAfter: true })]);
+  }
+
+  /** 開発者ツールで、確認画面のなりすまし対策トークンの入力要素を削除する */
+  async トークンの入力要素を削除する(): Promise<number> {
+    const t = this.page.locator('#purchase-mail-form input[name$="[_token]"]');
+    const n = await t.count();
+    await t.evaluateAll((els) => els.forEach((e) => e.remove()));
+    return n;
+  }
+
+  /** 開発者ツールで、確認画面のなりすまし対策トークンの値を書き換える */
+  async トークンの値を書き換える(値: string): Promise<number> {
+    const t = this.page.locator('#purchase-mail-form input[name$="[_token]"]');
+    const n = await t.count();
+    await t.evaluateAll((els, v) => els.forEach((e) => { (e as HTMLInputElement).value = v; }), 値);
+    return n;
+  }
   /** 件名の入力欄のrequired属性を削除する */
   async 件名のrequiredを外す(): Promise<void> { await this.件名.evaluate((el) => el.removeAttribute("required")); }
   async 本文のrequiredを外す(): Promise<void> { await this.本文.evaluate((el) => el.removeAttribute("required")); }

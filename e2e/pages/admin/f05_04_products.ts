@@ -264,6 +264,42 @@ export async function 単体カード配下のカテゴリID(page: Page): Promis
   return { id: rows[0].id, 名称: rows[0].nameJp };
 }
 
+/**
+ * グッズ商品CSV登録が「商品カテゴリ(ID)」に受け付ける範囲（アプリの決め打ちのカテゴリID 2・4・5 とその子孫。
+ * Service/Csv/Importer/Event/ProductGoodsImportHandler.php の初期化）の中で、名称（日）が「シングルカード」のカテゴリ。無ければ 2・4・5 のうち最初にあるもの。
+ * 開発環境のカテゴリIDは本番と同じで、2 は「スタンダード」・4 は「モダン」・5 は「レガシー」（Entity/Category.php の NAV_ の定数）。
+ * 「単体カード配下のカテゴリID」が返す、セットの下の「シングルカード」（例: コマンダーの下）は範囲の外で、取込が
+ * 「商品カテゴリ(ID)の値が異常です」で止まった（2026-11-13〜14 の F05-01 の21件）。読むだけ。カテゴリは書き換えない。
+ */
+export async function グッズCSVが受け付けるカードのカテゴリID(page: Page): Promise<{ id: string; 名称: string }> {
+  const 根 = ["2", "4", "5"];
+  const search = new ProductSearchPage(page);
+  await search.open();
+  const opts = await page.locator("select#admin_search_product_category_id option").evaluateAll((os) =>
+    os.map((o) => ({ value: (o as HTMLOptionElement).value, label: o.textContent ?? "" })));
+  const depth = (label: string): number => (/^[\s　]*/.exec(label)?.[0].length ?? 0);
+  /** 選択肢 i の自身と祖先（字下げの浅い前の選択肢をたどる） */
+  const 系統 = (i: number): { value: string; label: string }[] => {
+    const out = [opts[i]];
+    let d = depth(opts[i].label);
+    for (let j = i - 1; j >= 0 && d > 0; j--) {
+      const dj = depth(opts[j].label);
+      if (/^\d+$/.test(opts[j].value) && dj < d) { out.push(opts[j]); d = dj; }
+    }
+    return out;
+  };
+  for (let i = 0; i < opts.length; i++) {
+    if (!/^\d+$/.test(opts[i].value) || opts[i].label.trim() !== "シングルカード") continue;
+    const line = 系統(i);
+    if (line.some((o) => 根.includes(o.value))) return { id: opts[i].value, 名称: line.map((o) => o.label.trim()).reverse().join("＞") };
+  }
+  for (const r of 根) {
+    const o = opts.find((x) => x.value === r);
+    if (o) return { id: r, 名称: o.label.trim() };
+  }
+  throw new Error(`グッズ商品CSV登録が受け付けるカテゴリ（ID ${根.join("・")} とその子孫）が、商品マスターの検索欄のカテゴリの選択肢に無い`);
+}
+
 /** 同じ流し（同じプロセス）で一度読んだ割引率を使い回す。割引率の選択肢（MtbDiscount の id 順）は流しの間に変わらない */
 let 割引率の控え: { id: string; 名称: string } | null = null;
 
@@ -305,10 +341,25 @@ export async function 商品規格一覧を読む(page: Page, productId: string)
 }
 
 /** 商品規格一覧の行のうち、言語（日本語／英語）と状態の行の商品規格ID */
-export function 規格IDを選ぶ(rows: 商品規格の行[], 言語: "JP" | "EN", 状態: string): string {
+/**
+ * 正本（シード表・ケース）の状態「EX」は、アプリの状態のマスタ（mtb_card_condition: NM・SP・MP・HP・OT。Entity MtbCardCondition）に無く、
+ * カード商品CSVの取り込みも NM・SP・MP・HP・OT の規格だけを作る（2026-11-13 の開発環境で 001・014 が止まった）。
+ * 正本の「NM の次の状態」の意味で、並びの2番目の SP に読み替える。
+ */
+export const 画面の状態 = (正本の状態: string): string => (正本の状態 === "EX" ? "SP" : 正本の状態);
+export const 状態EXの読み替えの注記 = "正本の状態「EX」は、アプリの状態のマスタ（NM・SP・MP・HP・OT）に無く、カード商品CSVの取り込みでも作られない。NM の次の状態 SP に読み替えた（JP-EX→JP-SP、EN-EX→EN-SP）";
+
+/** 規格の表（「言語-状態」→ 商品規格ID）に、SP の規格を正本の EX の名前でも引けるように足す */
+export function EXの名前でも引けるようにする(規格: Record<string, string>): Record<string, string> {
+  for (const lang of ["JP", "EN"]) if (規格[`${lang}-SP`] && !規格[`${lang}-EX`]) 規格[`${lang}-EX`] = 規格[`${lang}-SP`];
+  return 規格;
+}
+
+export function 規格IDを選ぶ(rows: 商品規格の行[], 言語: "JP" | "EN", 正本の状態: string): string {
   const name = 言語 === "JP" ? "日本語" : "英語";
+  const 状態 = 画面の状態(正本の状態);
   const hit = rows.filter((r) => r.言語 === name && r.状態 === 状態);
-  if (hit.length !== 1) throw new Error(`商品規格一覧に言語「${name}」・状態「${状態}」の行が ${hit.length} 件ある（1件のはず）: ${JSON.stringify(rows)}`);
+  if (hit.length !== 1) throw new Error(`商品規格一覧に言語「${name}」・状態「${状態}」${状態 !== 正本の状態 ? `（正本の${正本の状態}）` : ""}の行が ${hit.length} 件ある（1件のはず）: ${JSON.stringify(rows)}`);
   return hit[0].商品規格ID;
 }
 
@@ -330,10 +381,35 @@ export async function 商品規格を登録する(
   const form = await openClassEdit(page, productId, classId, what);
   const smaregi = form.locator('input[name="admin_product_class[smaregi_alignment_flg]"]:checked');
   if ((await smaregi.count()) === 1 && (await smaregi.getAttribute("value")) !== "0") {
-    throw new Error(`${what}: 商品規格ID ${classId} のスマレジ連携フラグが「連携する」になっている（カード商品CSVが基準価格から決めた）。保存すると外部のスマレジへ送られるので止める`);
+    // 保存すると外部のスマレジへ送られる。この商品規格は E2E が作った印つきなので、保存の前に「連携しない」へ切り替える（スマレジへは送らない）。切り替えて保存するので、切り替わったことを確かめてから進む
+    const 連携しない = form.locator('input[name="admin_product_class[smaregi_alignment_flg]"][value="0"]');
+    if ((await 連携しない.count()) !== 1) throw new Error(`${what}: 商品規格ID ${classId} のスマレジ連携フラグが「連携する」になっていて、「連携しない」の選択肢も見つからない。保存すると外部のスマレジへ送られるので止める`);
+    await 連携しない.check({ force: true });
+    await expect(smaregi, `${what}: 商品規格ID ${classId} のスマレジ連携フラグが「連携しない」になる`).toHaveAttribute("value", "0");
+    issue(`${what}: 商品規格ID ${classId} のスマレジ連携フラグはカード商品CSVが基準価格から「連携する」にしていたので、保存の前に「連携しない」へ切り替えた（保存すると外部のスマレジへ送られるため）`);
   }
   if (v.商品コード !== undefined) await form.locator("#admin_product_class_code").fill(v.商品コード);
-  if (v.買取価格 !== undefined) await form.locator("#admin_product_class_buy_price").fill(v.買取価格);
+  if (v.買取価格 !== undefined) {
+    await form.locator("#admin_product_class_buy_price").fill(v.買取価格);
+    // アプリは「販売価格は買取価格以上」でないと保存させない。言語・状態ごとに買取価格が違う規格（英語NM 900 など）は、取り込んだ規格の販売価格（日本語NMの買取価格と同じ）が足りない。
+    // シード表は販売価格を買取価格と同じとしているので、足りないときは買取価格と同じ値にする
+    const 販売 = form.locator("#admin_product_class_price02");
+    const 今の販売 = Number((await 販売.inputValue()).replace(/[^\d.]/g, "") || "0");
+    if (今の販売 < Number(v.買取価格)) {
+      await 販売.fill(v.買取価格);
+      issue(`${what}: 商品規格ID ${classId} の販売価格が ${今の販売} 円で買取価格 ${v.買取価格} 円より低く保存できないので、買取価格と同じ ${v.買取価格} 円にした（アプリは販売価格が買取価格以上であることを求める）`);
+    }
+    // セール中でない規格は基準価格が販売価格として保存されるので、アプリの検査は基準価格と買取価格を比べる（販売価格の欄を直しても「販売価格は買取価格「…」以上」で保存できない。2026-11-27 M07-07 の002・F05-06 の010）
+    const セール中 = await form.locator("#admin_product_class_sale_flg").isChecked().catch(() => false);
+    const 基準 = form.locator("#admin_product_class_standard_price");
+    if (!セール中 && (await 基準.count()) === 1) {
+      const 今の基準 = Number((await 基準.inputValue()).replace(/[^\d.]/g, "") || "0");
+      if (今の基準 < Number(v.買取価格)) {
+        await 基準.fill(v.買取価格);
+        issue(`${what}: 商品規格ID ${classId} の基準価格が ${今の基準} 円で買取価格 ${v.買取価格} 円より低く保存できない（セール中でない規格は基準価格が販売価格になる）ので、基準価格も買取価格と同じ ${v.買取価格} 円にした`);
+      }
+    }
+  }
   if (v.代表画像?.length) {
     const select = form.locator("#admin_product_class_ProductClassImages");
     const opts = await select.locator("option").evaluateAll((ns) => ns.map((n) => ({
@@ -345,6 +421,16 @@ export async function 商品規格を登録する(
       return o.value;
     });
     await select.selectOption(values, { force: true });
+  }
+  // シード表の商品は公開中。カード商品CSVで取り込んだ規格は、NM 以外が非公開のことがあり、非公開の規格はネット買取商品詳細に出ない（2026-12-02 IT-F05-04-013・015・041・059）。
+  // 登録する規格の公開ステータスを「公開」にする
+  const 公開 = form.locator("#admin_product_class_Status");
+  if ((await 公開.count()) === 1) {
+    const 今 = ((await 公開.locator("option:checked").textContent().catch(() => "")) ?? "").trim();
+    if (今 !== "公開") {
+      await 公開.selectOption({ label: "公開" });
+      issue(`${what}: 商品規格ID ${classId} の公開ステータスが「${今 || "未選択"}」だったので「公開」にした（シード表の商品は公開中）`);
+    }
   }
   const section = form.locator("#admin_product_class_Section");
   if ((await section.count()) === 1 && !(await section.inputValue())) {

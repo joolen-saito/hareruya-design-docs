@@ -83,7 +83,8 @@ export class MemberListPage {
   async 実行する(ID: string, 何: 操作 | "編集"): Promise<Response | null> {
     const [res] = await Promise.all([
       this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }),
-      this.実行のリンク(ID, 何).click(),
+      // クリックは遷移の完了待ちを外す（遷移の待ちは上の120秒の waitForNavigation で行う。メンバーの削除は応答が遅く、クリック側の60秒で時間切れになっていた）
+      this.実行のリンク(ID, 何).click({ noWaitAfter: true }),
     ]);
     return res;
   }

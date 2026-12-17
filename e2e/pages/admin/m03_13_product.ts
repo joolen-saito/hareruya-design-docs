@@ -109,6 +109,8 @@ export function tagCandidateButton(page: Page, 名称: string): Locator {
 export async function 販売制限数を規格一覧で読む(page: Page, 商品ID: string, 規格コード: string): Promise<string> {
   await openProductEdit(page, 商品ID);
   await openClassListFromProductEdit(page, 商品ID);
+  // 規格一覧の表の見出しが描画されるのを待ってから読む（待たずに読むと空で「列が無い」になった。2026-11-27 M03-13-044）
+  await page.locator("#ex-product_class thead th").first().waitFor({ state: "visible", timeout: 60_000 }).catch(() => undefined);
   const head = await page.locator("#ex-product_class thead th").allInnerTexts();
   const col = head.map((t) => t.trim()).indexOf("販売制限数");
   if (col < 0) throw new Error(`規格一覧に「販売制限数」の列が無い（列: ${head.join("、")}）`);

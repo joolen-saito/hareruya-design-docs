@@ -82,12 +82,14 @@ caseTest("IT-M07-03-047", async (ctx) => {
   let 全部: 届いたメール[] = [];
   await ctx.step(3, async () => {
     追加 = await 待ってから数える(宛先, 控え, 20_000);
-    全部 = await 宛先に届いたメール(宛先, new Set());
+    // 宛先には、事前準備（会員の仮登録・買取の申込）で届いた「仮会員登録」「買取査定依頼のご確認」のメールもある。
+    // 正本の「宛てのメールを0件にする」はその前の状態なので、合計は振込完了のメール（件名に「振込完了」）だけで数える（2026-11-19 は合計3件で落ちた。2026-12-02 直す）
+    全部 = (await 宛先に届いたメール(宛先, new Set())).filter((m) => /振込完了/.test(m.件名));
   });
   const 振込完了 = await 振込完了メールの数(全部, 番号);
   await ctx.expected(async () => {
     expect.soft(追加.length, `保存のあとに追加で届いた、${宛先} 宛てのメールの件数（件名: ${件名の一覧(追加)}）`).toBe(0);
-    expect.soft(全部.length, `${宛先} 宛てのメールの合計（過去の振込完了履歴に対応する1件のみ）`).toBe(1);
+    expect.soft(全部.length, `${宛先} 宛ての振込完了のメールの合計（過去の振込完了履歴に対応する1件のみ）`).toBe(1);
     expect.soft(振込完了, `その1件が、この買取（買取番号 ${買取番号の表示(番号)}）の振込完了メールである`).toBe(1);
   });
   note(`${メールの注記(宛先)}。買取番号 ${番号}。追加で送信されないことは、保存のあと20秒待ってから数えて確かめた`);
@@ -104,7 +106,8 @@ async function 個別入力つき(ctx: CaseCtx, n: string): Promise<{ 宛先: st
     const t0 = Date.now();
     while (n === "155" && Date.now() - t0 < 90_000 && (await 宛先に届いたメール(宛先, 控え)).length === 0) await new Promise((r) => setTimeout(r, 1000));
     await new Promise((r) => setTimeout(r, 15_000));
-    const 一覧 = await 宛先に届いたメール(宛先, new Set());
+    // 合計は振込完了のメール（件名に「振込完了」）だけで数える（事前準備で届いた仮会員登録・買取査定依頼のメールは数えない。2026-12-02 直す）
+    const 一覧 = (await 宛先に届いたメール(宛先, new Set())).filter((m) => /振込完了/.test(m.件名));
     全部 = 一覧.length;
     振込完了 = await 振込完了メールの数(一覧, 番号);
     note(`${宛先} 宛てのメールの件名: ${件名の一覧(一覧)}`);
@@ -123,7 +126,7 @@ async function 個別入力つき(ctx: CaseCtx, n: string): Promise<{ 宛先: st
 caseTest("IT-M07-03-155", async (ctx) => {
   const r = await 個別入力つき(ctx, "155");
   await ctx.expected(async () => {
-    expect.soft(r.全部, `${r.宛先} 宛てのメールの合計（1件届く）`).toBe(1);
+    expect.soft(r.全部, `${r.宛先} 宛ての振込完了のメールの合計（1件届く）`).toBe(1);
     expect.soft(r.振込完了, "そのうち、この買取の振込完了メールの件数").toBe(1);
     expect.soft(r.状況, "同じ買取情報編集画面の買取状況").toBe("未登録在庫あり");
   });
@@ -131,7 +134,7 @@ caseTest("IT-M07-03-155", async (ctx) => {
 caseTest("IT-M07-03-156", async (ctx) => {
   const r = await 個別入力つき(ctx, "156");
   await ctx.expected(async () => {
-    expect.soft(r.全部, `${r.宛先} 宛てのメールの合計（事前準備の1件のまま増えない）`).toBe(1);
+    expect.soft(r.全部, `${r.宛先} 宛ての振込完了のメールの合計（事前準備の1件のまま増えない）`).toBe(1);
     expect.soft(r.振込完了, "その1件が、この買取の振込完了メールである").toBe(1);
     expect.soft(r.状況, "同じ買取情報編集画面の買取状況").toBe("入庫待ち");
   });
@@ -139,7 +142,7 @@ caseTest("IT-M07-03-156", async (ctx) => {
 caseTest("IT-M07-03-157", async (ctx) => {
   const r = await 個別入力つき(ctx, "157");
   await ctx.expected(async () => {
-    expect.soft(r.全部, `${r.宛先} 宛てのメールの合計（事前準備の1件のまま増えない）`).toBe(1);
+    expect.soft(r.全部, `${r.宛先} 宛ての振込完了のメールの合計（事前準備の1件のまま増えない）`).toBe(1);
     expect.soft(r.振込完了, "その1件が、この買取の振込完了メールである").toBe(1);
     expect.soft(r.状況, "同じ買取情報編集画面の買取状況").toBe("未登録在庫あり");
   });

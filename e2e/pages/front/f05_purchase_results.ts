@@ -181,6 +181,8 @@ export class ネット買取の検索結果 {
     }
     return disabled;
   }
+  /** 行のマイナスのボタン */
+  マイナスのボタン(row: Locator): Locator { return row.locator(".purchase-detail-qty .btn-minus"); }
   /** 行の「カートに追加」を押し、追加の要求の応答の状態を返す */
   async カートに追加を押す(row: Locator): Promise<number> {
     const res = this.page.waitForResponse((r) => new URL(r.url()).pathname.endsWith("/purchase/add") && r.request().method() === "POST", { timeout: 30_000 });

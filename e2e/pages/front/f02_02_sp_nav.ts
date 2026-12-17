@@ -5,6 +5,7 @@
  */
 import { Locator, Page, expect, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
+import { トップのパスか, トップを開く } from "./open_top";
 
 const T = 30_000;
 
@@ -23,8 +24,9 @@ export class SpNavPage {
   // ---- 画面を開く ----
   async トップを開く(言語: 言語 = "ja"): Promise<void> { await this.開く(`/${言語}/`); }
   async 商品一覧を開く(): Promise<void> { await this.開く("/ja/products/search"); }
+  /** トップ（/ja/・/en/）は開発環境で重く、ときに 504 を返すので、120秒待ち、504 なら開き直す（pages/front/open_top.ts） */
   async 開く(path: string): Promise<void> {
-    const res = await this.page.goto(`${BASE_URL}${path}`, { timeout: 60_000 });
+    const res = トップのパスか(path) ? await トップを開く(this.page, `${BASE_URL}${path}`) : await this.page.goto(`${BASE_URL}${path}`, { timeout: 60_000 });
     expect(res?.status() ?? 0, `${path} の応答`).toBeLessThan(400);
     await this.page.waitForLoadState("load");
   }
@@ -71,6 +73,10 @@ export class SpNavPage {
   readonly お気に入りの商品数 = () => this.page.locator('nav.p-hareruya-bottom-nav a[href*="/mypage/favorite"] .p-hareruya-bottom-nav__badge');
   readonly お気に入りのログインモーダル = () => this.page.locator("#favorite-login-modal");
   readonly ログインマイページ = () => this.page.locator('nav.p-hareruya-bottom-nav a[href*="/mypage/login"], nav.p-hareruya-bottom-nav a[href$="/mypage"], nav.p-hareruya-bottom-nav a[href$="/mypage/"]').first();
+  /** カテゴリのモーダルが開いているか（アプリは開くと is-visible を付ける。is-active は使わない） */
+  async カテゴリモーダルが開いているか(): Promise<boolean> {
+    return this.カテゴリモーダル().evaluate((el) => el.classList.contains("is-visible") && getComputedStyle(el).visibility !== "hidden" && getComputedStyle(el).display !== "none").catch(() => false);
+  }
   async モーダルが開いているか(l: Locator): Promise<boolean> {
     return l.evaluate((el) => el.classList.contains("is-active") || el.getAttribute("aria-hidden") === "false").catch(() => false);
   }

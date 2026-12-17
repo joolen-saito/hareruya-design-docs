@@ -28,7 +28,7 @@ import { 在庫の番号, 商品の番号 } from "../db/m04_22_move_transfer_csv
 import { 印つき商品の在庫数を書き換える } from "../db/m04_23_split_join_csv";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
-import { RUN_MARK, rc } from "../lib/run_marker";
+import { RUN_MARK, rc, rcFixed } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
@@ -40,6 +40,9 @@ import { readSupplyGoodsCategoryId, uploadGoodsLines } from "../pages/admin/m04_
 import { searchStockByCode, stockInRow } from "../pages/admin/m04_02_rc_stock";
 import { stockChangeCsvZoneLabels } from "../pages/admin/m04_23_split_join_csv";
 import { Actor, M0423Store, m0423Master, REGISTRANT, stockIn, Zone } from "./m04-23";
+import { 索引のまとめ } from "./f03_index_common";
+import { 商品を作って入庫する, 本店の店名 } from "../pages/admin/f04_setup";
+import { 商品の商品規格ID } from "../db/f04_01";
 
 export const M0422_EDIT: Account = { loginId: "m0422_edit", password: "Passw0rd!M0422" };
 export const M0422_VIEW: Account = { loginId: "m0422_view", password: "Passw0rd!View422" };
@@ -66,6 +69,11 @@ export function m0422Master(): M0422Master {
 const issueOf = (seedId: string) => (m: string) => reportSeedIssue(seedId, m);
 
 // ================================================================ 管理者・店舗・承認者
+
+defineSeed("S-M04-22-QE-ENV", async ({ seed }) => {
+  // 公開側を確かめるブラウザBの環境（日本語・PC・ログアウト・検索サービス接続）。全ケースが参照するだけで変更しない（M04-23 の同名シードと同じ）
+  reportSeedIssue(seed.シードID, "検索サービス（ユニサーチ）の接続の設定は書き換えない（共有の設定）。公開側のブラウザはケースの新しいブラウザ（日本語・PC・ログアウト）で代える");
+});
 
 defineSeed("S-M04-22-ADM-EDIT", { needs: ["S-M04-23-MASTER"] }, async ({ browser, notes, seed }) => {
   const issue = issueOf(seed.シードID);
@@ -352,6 +360,11 @@ defineCaseSeed("S-M04-22-MOVE-MAX-016", {
 });
 // ---- 見出し違い・権限 ----
 defineCaseSeed("S-M04-22-MOVE-020", { caseNo: "020", csv: { file: "move-wrong-header-020.csv", head: ["商品コード", "振替点数"], rows: [] } });
+// 024: 2行のCSV。DBセッションBのロック（正本の事前準備④）は、ケースの初め（手順1の前）に spec が取る（db/m04_22_lock.ts。印つきの商品の在庫の行だけ）
+defineCaseSeed("S-M04-22-MOVE-024", {
+  caseNo: "024", products: [{ code: "MOVE-001-024", name: "MOVE-001-024", ec: 100 }, { code: "MOVE-002-024", name: "MOVE-002-024", ec: 100 }],
+  csv: { file: "move-two-024.csv", head: MOVE_HEAD, rows: [["MOVE-001-024", "10"], ["MOVE-002-024", "20"]] },
+});
 defineCaseSeed("S-M04-22-MOVE-023", { caseNo: "023", products: [P("MOVE-001-023")], csv: one("move-normal-023.csv", "MOVE-001-023", "10") });
 defineCaseSeed("S-M04-22-TRANSFER-ERROR-029", { caseNo: "029", ...XFER, csv: { file: "transfer.txt", raw: "x" } });
 defineCaseSeed("S-M04-22-TRANSFER-ERROR-030", { caseNo: "030", ...XFER, csv: { file: "transfer-wrong-header-030.csv", head: ["商品コード", "数量"], rows: [["TRANSFER-001", "1"]] } });
@@ -423,3 +436,45 @@ const rdSpec = (n: string, caseNo: string): CaseSpec => ({
 });
 defineCaseSeed("S-M04-22-RD-STOCK-047", rdSpec("001", "047"));
 defineCaseSeed("S-M04-22-RD-STOCK-048", rdSpec("002", "048"));
+
+// ================================================================ 043: 在庫移動CSVの登録が、公開側の商品一覧の在庫に反映される（ユニサーチ）
+
+/** 043 の商品（正本は商品名 QE0422-001-NAME・商品コード QE0422-001-CODE。実行の印を付ける） */
+export const QE商品 = { 名: rc("QE0422-001-NAME"), コード: rc("QE0422-001-CODE") };
+/** 本店から支店への移動を登録する管理者（正本の「QE0422-001申請者」の役。本店と入庫先の試験店舗Aを編集できる。決まった印で1度だけ作る） */
+export const QE申請者: Account = { loginId: rcFixed("m0422qe-ap").toLowerCase(), password: "Passw0rd-QE0422001" };
+export const QE申請者名 = rcFixed("QE0422-001申請者");
+const QE束 = new 索引のまとめ("M04-22", [{
+  名前: "S-M04-22-QE-LIST-043",
+  作る: async (browser, issue) => {
+    const [p] = await 商品を作って入庫する(browser, "S-M04-22-QE-LIST-043", [{ 商品コード: QE商品.コード, 商品名: QE商品.名, 価格: "100", 入庫数: 10, 入庫方法: "在庫編集" }], issue);
+    return new Map([[QE商品.コード, { 商品ID: p.productId, 商品規格ID: 商品の商品規格ID(p.productId) }]]);
+  },
+  確かめ: () => [{ 店: "/ja", 検索語: QE商品.名, 商品コード: [QE商品.コード] }],
+}]);
+let QE商品ID = "";
+export const QEの商品ID = (): string => { if (!QE商品ID) throw new Error("043 のシードをまだ作っていない"); return QE商品ID; };
+let QEのCSV = "";
+export const QEのCSVのパス = (): string => { if (!QEのCSV) throw new Error("043 のシードをまだ作っていない"); return QEのCSV; };
+
+defineSeed("S-M04-22-QE-LIST-043", { needs: ["S-M04-23-MASTER"] }, async ({ browser, notes, seed }) => {
+  const issue = issueOf(seed.シードID);
+  const m = m0422Master();
+  // シード表が控えると定めた支店ID（店舗は作らず、共有の試験店舗Aで読み替えたその店舗ID）
+  notes.set("〔支店ID-M0422-001〕", m.A.id);
+  const r = await QE束.用意する(browser, seed.シードID);
+  QE商品ID = r.商品.get(QE商品.コード)!.商品ID;
+  // シード表が控えると定めた商品ID（画面が振った番号）
+  notes.set("〔商品ID-M0422-001〕", QE商品ID);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    await ensureMemberWithDept(page, {
+      名前: QE申請者名, ログインID: QE申請者.loginId, メールアドレス: `${QE申請者.loginId}@example.test`, パスワード: QE申請者.password, 権限: "システム管理者",
+      所属店舗ID: "1", 所属: m.所属A, デフォルト検索表示店舗ID: "1", 編集可能店舗ID: ["1", m.A.id],
+    });
+  });
+  const csvPath = test.info().outputPath("qe0422-001.csv");
+  fs.writeFileSync(csvPath, `商品コード,移動点数\n${QE商品.コード},3\n`, "utf8");
+  QEのCSV = csvPath;
+  issue(`支店「QE0422-001支店」は店舗を作らず、共有の「${m.A.店名}」（店舗ID ${m.A.id}）で読み替えた。在庫を申請する管理者・承認する管理者は、本店の入庫に F04 の登録者・承認者を使い、移動を登録する管理者「${QE申請者名}」（本店と ${m.A.店名} を編集できる）を作った`);
+  issue("商品は本店に作り、EC-CUBE在庫10を入庫・承認して、商品管理「ユニサーチフィード作成」で検索サービスへ送り、公開側の検索に出るまで待った。CSVファイル qe0422-001.csv は1行目が見出し「商品コード,移動点数」、2行目が実行の印つきの商品コードと3");
+});

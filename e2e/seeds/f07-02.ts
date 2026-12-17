@@ -18,6 +18,7 @@ import { RUN_MARK } from "../lib/run_marker";
 import { writeTestData } from "../db/write_adapter";
 import { ensureMember } from "../pages/admin/member";
 import { EventSearchPage } from "../pages/front/f07_02_event_search";
+import { 無条件検索の日程の数, 日程を写して足す, 写した日程を消す } from "../db/f07_02_limit";
 
 type 検索用イベント = {
   日名: string; 英名: string; 開始: string; 規模?: string; 参加費?: string; ルール?: string; イベント公開?: string; 日程公開?: string;
@@ -70,6 +71,7 @@ function defineSearchSeed(seedId: string): void {
     const 残り呼び名 = 全呼び名.filter((l) => ![...控え.values()].includes(l));
     for (const e of events.filter((x) => !控え.has(x.英名))) { const l = 残り呼び名.shift(); if (l) 控え.set(e.英名, l); }
     if (残り呼び名.length) throw new Error(`${seedId}: 控える呼び名 ${残り呼び名.join("・")} に当てるイベントが無い`);
+    reportSeedIssue(seedId, "イベントの店舗は、店名でなく店舗ID 1（本店）で選んだ（シードの店名「Hareruya」は、開発環境では別の店名に変わっていた。2026-11-18）");
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       // 「イベントに表示」がチェックされたフォーマット（公開側の詳細検索に並ぶフォーマット）。検索結果に出るには、イベントのフォーマットがこれである必要がある
       await page.goto(`${BASE_URL}/ja/events/list`);
@@ -77,7 +79,7 @@ function defineSearchSeed(seedId: string): void {
       if (!フォーマット) throw new Error(`${seedId}: 「イベントに表示」がチェックされたフォーマットが1件も無い`);
       for (const [i, e] of events.entries()) {
         const v: EventInput = {
-          イベント名日: e.日名, イベント名英: e.英名, 店舗: "Hareruya", フォーマット: [フォーマット], ルール適用度: e.ルール ?? "初心者歓迎",
+          イベント名日: e.日名, イベント名英: e.英名, 店舗: "id:1", フォーマット: [フォーマット], ルール適用度: e.ルール ?? "初心者歓迎",
           公開状態: e.イベント公開 ?? "公開", 定員: "16", 参加費: e.参加費 ?? "0",
           ...(e.規模 ? { イベント規模: e.規模 } : {}), ...(e.賞品 ? { 賞品日: e.賞品 } : {}),
           ...(e.フリー.length ? { フリー入力エリア: [1, 2, 3].map((n) => { const f = e.フリー.find((x) => x.番号 === n); return f ? { 項目名日: f.項目名, 内容日: f.内容 } : undefined; }) as EventInput["フリー入力エリア"] } : {}),
@@ -128,15 +130,15 @@ defineSeed("S-F07-02-OPTIONS", async ({ browser, notes, seed }) => {
   if (会場.length < 3) throw new Error(`${seed.シードID}: 開店中の会場が ${会場.length} 件しか無い（3件要る）`);
   for (const [i, l] of 英字.entries()) {
     notes.set(`〔フォーマットID-F0702-共有${l}〕`, フォーマット[i].id);
-    notes.set(`〔フォーマット名-F0702-共有${l}〕`, フォーマット[i].名前);
+    notes.setExtra(`〔フォーマット名-F0702-共有${l}〕`, フォーマット[i].名前); // シード表は名前を控えると定めない（読み替えのためケースが引く）
     notes.set(`〔会場ID-F0702-共有${l}〕`, 会場[i].id);
-    notes.set(`〔会場名-F0702-共有${l}〕`, 会場[i].名前);
+    notes.setExtra(`〔会場名-F0702-共有${l}〕`, 会場[i].名前);
   }
   // 「全体の並びと全会場」を確かめるケースの期待値は、DBの参照で読む（画面の表示を、画面自身で確かめないため）
   const 順 = query('select name_jp from mtb_format where is_shown_in_event = true order by "rank", id').map((r) => r.name_jp ?? "");
   const 開店 = query("select shop_name from dtb_base_info where is_open_shop = true and shop_name is not null order by id").map((r) => r.shop_name ?? "");
-  notes.set("〔フォーマット表示順-F0702〕", 順.join("／"));
-  notes.set("〔開店中の会場-F0702〕", 開店.join("／"));
+  notes.setExtra("〔フォーマット表示順-F0702〕", 順.join("／"));
+  notes.setExtra("〔開店中の会場-F0702〕", 開店.join("／"));
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await ensureMember(page, {
       名前: "F07-02 試験管理者", 所属店舗: 会場[0].名前, ログインID: F0702_ADMIN.loginId, メールアドレス: "f0702admin@example.test",
@@ -268,4 +270,45 @@ defineSeed("S-F07-02-NOFORMAT-046", { needs: ["S-F07-02-OPTIONS"] }, async (ctx)
     対象の確かめ: "select name_en, name_jp from dtb_event where id = $1", 確かめのparams: [イベントID], 印: RUN_MARK, 最大行数: 5,
   });
   reportSeedIssue(ctx.seed.シードID, `${補足}。DBで、この実行で作ったイベントのフォーマットの紐づけ ${n} 行を削除し、フォーマットを0件にした（画面はフォーマットを1つ以上選ばないと保存できないため。シード表も同じ）。イベント名(英)は実行の印つき`);
+});
+
+// ---- 039（2026-11-28 に足した）: 無条件検索の結果を10000件にする
+// シード表は「既存イベントを退避し、10000組だけを登録する」と定めるが、ほかの方のイベントは退避（削除・書き換え）しない。
+// 実行の印つきの大会と日程（2032年）を画面で1件登録し、無条件検索で数えられる日程の数が10000件になるまで、その日程を DB で写して足す（db/f07_02_limit.ts）。
+// 既に10000件を超えていれば足りなくできないので止める。写した日程はケースの終わりに目印で消す（大量の日程を消す()）。
+const 大量の目印 = rc("F0702-LIMIT-039-COPY");
+let 足した日程 = 0;
+/** ケースの終わりに、写した日程を消す。消した件数・消せなかった理由を返す */
+export function 大量の日程を消す(): string {
+  if (足した日程 === 0) return "写した日程は無い";
+  try {
+    const n = 写した日程を消す("S-F07-02-LIMIT-039", 大量の目印, 足した日程);
+    足した日程 = 0;
+    return `写した日程 ${n} 件を、目印（実行の印つきの賞品(日)）で消した`;
+  } catch (e) {
+    return `写した日程を消せなかった（${String(e).slice(0, 300)}）`;
+  }
+}
+/** シードが数えた件数（ケースの注記に出す） */
+export const 件数の控え039 = { 足す前: 0, 足した: 0, 足した後: 0 };
+defineSeed("S-F07-02-LIMIT-039", { needs: ["S-F07-02-OPTIONS"] }, async ({ browser, notes, seed }) => {
+  const 形式名 = notes.get("〔フォーマット名-F0702-共有A〕");
+  const 会場名 = notes.get("〔会場名-F0702-共有A〕");
+  const 日程ID = await withAdminSession(browser, F0702_ADMIN, async (page) => {
+    const イベントID = await registerEvent(page, {
+      イベント名日: rc("F0702-LIMIT-039"), イベント名英: rc("F0702-LIMIT-039"), 店舗: 会場名, フォーマット: [形式名],
+      ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "16", 参加費: "0",
+    });
+    return registerSchedule(page, イベントID, { 開始時間: "2032-01-01 09:00", 受付あり: false, デッキ登録あり: false, 公開状態: "公開" });
+  });
+  const 前 = 無条件検索の日程の数();
+  const 足す = 10000 - 前;
+  if (足す < 0) throw new Error(`${seed.シードID}: 無条件検索で数えられる日程が既に ${前} 件あり、10000件にできない（ほかの方のイベントは退避しない）`);
+  if (足す > 0) 足した日程 = 日程を写して足す(seed.シードID, 日程ID, 足す, 大量の目印);
+  const 後 = 無条件検索の日程の数();
+  Object.assign(件数の控え039, { 足す前: 前, 足した: 足した日程, 足した後: 後 });
+  reportSeedIssue(seed.シードID, `ほかの方のイベントは退避しない。実行の印つきの大会と公開の日程（2032-01-01 09:00）を画面で1件登録した時点で、無条件検索で数えられる日程は ${前} 件。`
+    + `その日程を DB で ${足した日程} 件写して足し（開始は2032-01-01 10:00から1分ずつ・賞品(日)に実行の印つきの目印）、${後} 件にした。`
+    + "イベントID 800780001〜・イベント詳細ID 1000780001〜 の決め打ちの番号は、画面・DBが振った番号に読み替えた。写した日程はケースの終わりに消す。ほかの方の操作で件数が動くことがある");
+  if (後 !== 10000) throw new Error(`${seed.シードID}: 無条件検索で数えられる日程が ${後} 件（10000件のはず。足している間にほかの方のイベントが増減した）`);
 });

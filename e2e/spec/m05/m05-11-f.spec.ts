@@ -168,12 +168,13 @@ caseTest("IT-M05-11-022", async ({ page, browser, notes, step, expected }) => {
   let 在庫 = { 在庫: -1, 総原価: -1 };
   let 履歴: ReturnType<typeof 在庫変動履歴> = [];
   const c = rc("CANCEL-ITEM-022");
-  await step(1, async () => { p = await 開く(browser, page, notes.get(key("022"))); });
+  let 前在庫 = -1;
+  await step(1, async () => { p = await 開く(browser, page, notes.get(key("022"))); 前在庫 = 商品の在庫(c).在庫; });
   await step(2, async () => { await p.ステータスを選ぶ("キャンセル"); });
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
   await step(4, async () => { 在庫 = 商品の在庫(c); 履歴 = 在庫変動履歴(c); });
   await expected(async () => {
-    expect.soft(在庫.在庫, "キャンセル後の商品在庫（8から10へ戻る）").toBe(10);
+    expect.soft(在庫.在庫, `キャンセル後の商品在庫（操作前は ${前在庫}・キャンセルで10へ戻る）`).toBe(10);
     expect.soft(履歴.some((h) => h.増減数 === 2 && h.理由.includes(notes.get(key("022")))), "注文番号を含む理由の在庫変動履歴（増減数+2）が登録される").toBe(true);
   });
 });

@@ -22,7 +22,7 @@ import { 一覧から編集を開く } from "../pages/admin/m07_03_edit";
 import { サプライ品を登録する } from "../pages/admin/m07_supply";
 import { 条件つきで申込む } from "../pages/front/m07_03_apply";
 import { ログインする } from "../pages/front/m07_net_buy";
-import { 買取情報の件数 } from "../db/m07";
+import { 買取情報の件数, 買取状況の名前 } from "../db/m07";
 import { 実在庫の数量を設定する, 実在庫履歴の数量を設定する, 査定担当者を設定する, 商品の価格を設定する, 買取状況の名前一覧 } from "../db/m07_10";
 import { 会員のパスワード, 会員を用意する, 商品IDを画面で引く } from "./m07-03-b";
 import { 試験管理者を用意する, 注文者名の残りを削除する } from "./m07-common";
@@ -66,7 +66,7 @@ type 買取 = {
 };
 type 会員 = { 末尾: string; 買取: 買取[] };
 
-const コード = (n: string, 枝: string): string => rc(`M0710-${n}-${枝}`);
+const コード既定 = (n: string, 枝: string, 接頭 = "M0710"): string => rc(`${接頭}-${n}-${枝}`);
 const 日時 = (s: string): string => `${s}+09`;
 const 既定 = { 基準価格: 300, 販売価格: 400, 設定の買取価格: 250, 実際の買取単価: 200, 買取明細の数量: 1, 実在庫履歴の数量: 1 };
 const 申込用の枝 = (n: string): string => rc(`M0710-APPLY-${n}`);
@@ -75,12 +75,22 @@ const 申込用の枝 = (n: string): string => rc(`M0710-APPLY-${n}`);
 const 買取番号の呼び名 = (n: string, 末尾: string): string => `〔買取番号-M0710-${n}${末尾}〕`;
 const 会員IDの呼び名 = (n: string, 末尾: string): string => `〔会員ID-M0710-${n}${末尾}〕`;
 
-type 作り方 = { 会員: 会員[]; 会員IDは会員ごと?: boolean };
+type 作り方 = {
+  会員: 会員[]; 会員IDは会員ごと?: boolean;
+  /** M07-12 など、同じ画面（買取商品履歴）を別の機能の呼び名で作るときの指定。既定は M0710 の作り方 */
+  別機能?: {
+    接頭: string; 先に要るシード: string[]; 会員IDの呼び名: string; 姓: string; 名: string; 振込完了日: string;
+    /** 買取番号の呼び名を控えない（シード表が買取番号の呼び名を定めないとき） */
+    買取番号は控えない?: boolean;
+  };
+};
 
 /** 会員ごとに買取を作る。会員IDの呼び名は 会員.末尾、買取番号の呼び名は 買取.末尾 */
-function 買取を作る(seedId: string, n: string, o: 作り方 & { 前の残りを消す?: boolean; 存在しない買取番号?: string }): void {
-  defineSeed(seedId, { needs: ["S-M07-10-ADM", "S-M07-10-STATUS"] }, async ({ browser, notes }) => {
+export function 買取を作る(seedId: string, n: string, o: 作り方 & { 前の残りを消す?: boolean; 存在しない買取番号?: string }): void {
+  defineSeed(seedId, { needs: o.別機能?.先に要るシード ?? ["S-M07-10-ADM", "S-M07-10-STATUS"] }, async ({ browser, notes }) => {
     const issue = (m: string) => reportSeedIssue(seedId, m);
+    const 接頭 = o.別機能?.接頭 ?? "M0710";
+    const コード = (nn: string, 枝: string): string => コード既定(nn, 枝, 接頭);
     const 全買取 = o.会員.flatMap((m) => m.買取);
     const 担当 = (b: 買取) => b.担当 ?? { 名前: `M0710-${n}担当`, ログインID: `m0710_t${n}` };
     // 1) 査定担当者のメンバー
@@ -120,12 +130,12 @@ function 買取を作る(seedId: string, n: string, o: 作り方 & { 前の残�
 
     // 3)〜5) 会員ごと
     for (const 会 of o.会員) {
-      const 主 = `m0710-${n}${会.末尾.toLowerCase()}`;
+      const 主 = `${接頭.toLowerCase()}-${n}${会.末尾.toLowerCase()}`;
       const メール = `${rc(主)}@example.test`.toLowerCase();
-      const 姓 = rc(`M0710-${n}姓`);
-      const 名 = `M0710-${n}名`;
+      const 姓 = rc(o.別機能?.姓 ?? `M0710-${n}姓`);
+      const 名 = o.別機能?.名 ?? `M0710-${n}名`;
       const 会員ID = await 会員を用意する(browser, seedId, { 姓, 名, セイ: "テストセイ", メイ: "テストメイ", メール, 電話: ["090", "1234", "5678"] });
-      notes.set(会員IDの呼び名(n, 会.末尾), 会員ID);
+      notes.set(o.別機能?.会員IDの呼び名 ?? 会員IDの呼び名(n, 会.末尾), 会員ID);
       // 申込（買取ごと）
       const 番号: string[] = [];
       const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
@@ -171,7 +181,16 @@ function 買取を作る(seedId: string, n: string, o: 作り方 & { 前の残�
         査定担当者を設定する(番号[i], 印, 担.ログインID);
         買取依頼日をDBで設定する(番号[i], 印, 日時("2026-06-14 00:00:00"));
         if (画面で出来なかった.length || 目標 === "振込完了" || 目標 === "未登録在庫あり") 買取状況をDBで設定する(番号[i], 印, 目標);
-        状況の履歴をDBで入れ替える(番号[i], 印, "振込完了", [日時("2026-06-15 00:00:00")]);
+        else {
+          // 画面で「入庫済み」を保存しても、入庫待ちのまま残ることがある（2026-12-02 IT-M07-10-030: シードの買取が入庫待ちのままで、ケースの「入庫済みのまま」が落ちた）。
+          // 保存のあとの買取状況を読み、目標と違えば DB で目標にする（実行の印つきの買取だけ）
+          const 今 = 買取状況の名前(番号[i]) ?? "";
+          if (!今.startsWith(目標)) {
+            買取状況をDBで設定する(番号[i], 印, 目標);
+            issue(`買取番号 ${番号[i]}: 画面で買取状況を「${目標}」にして保存したが「${今}」のままだったので、DBで「${目標}」にした`);
+          }
+        }
+        状況の履歴をDBで入れ替える(番号[i], 印, "振込完了", [日時(`${o.別機能?.振込完了日 ?? "2026-06-15"} 00:00:00`)]);
         for (const m of b.明細) {
           const 履歴数 = m.実在庫履歴の数量 ?? 既定.実在庫履歴の数量;
           if (履歴数 !== (m.買取明細の数量 ?? 既定.買取明細の数量)) {
@@ -183,7 +202,7 @@ function 買取を作る(seedId: string, n: string, o: 作り方 & { 前の残�
           実在庫の数量を設定する(番号[i], 印, コード(n, b.実在庫の数量.枝), b.実在庫の数量.数);
           issue(`実在庫の数量は、実在庫履歴を1件のままにして画面で作れないので、DBで ${コード(n, b.実在庫の数量.枝)} の実在庫の数量を ${b.実在庫の数量.数} にした`);
         }
-        notes.set(買取番号の呼び名(n, b.末尾), 番号[i]);
+        if (!o.別機能?.買取番号は控えない) notes.set(買取番号の呼び名(n, b.末尾), 番号[i]);
       }
     }
     issue(`シード作成時の問題: 会員は、フロントの会員登録＋管理画面の会員登録編集（本会員・職業）で作った。メールアドレスと注文者名（姓）は実行の印つき。申込は買取価格500の申込用商品で行い、商品追加・査定編集・申込用商品の明細削除・買取状況の保存はシード表の順に画面で行った。買取依頼日（2026-06-14）・振込完了日（2026-06-15）は画面では操作した日時になるのでDBで設定した（振込完了のステータス変更履歴の日時を置き換えた）`);

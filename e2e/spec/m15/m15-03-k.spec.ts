@@ -7,8 +7,8 @@
  * - 店頭のデッキ検索の「クリア」とプレイヤー名の欄は、デッキ検索TOPの画面上部の「詳細検索」で開く画面の中にある。開いてから押す（M15-04 と同じ）。
  * - 管理画面のデッキ一覧の件数・並べかえ項目・ソート順の選択欄は、検索結果の上にあり、選ぶと画面が移る。004 の手順2は、
  *   日付クリア・プレイヤー名を入れて「検索する」を押したあと、件数・並べかえ項目・ソート順の順に選んだ。
- * - 実装しないケース: 002（手順に「3601秒以上待つ」があり、1件の実行の制限時間 1800秒を超える。M15-04 の 004 と同じ扱い）、
- *   006・008（デッキと試験記事の関連付けをシードで DB へ直接設定する。依頼者の指示待ち）。
+ * - 002 は手順に「3601秒以上待つ」がある。M15-05 の 141〜143 と同じく、実行の制限時間を100分に延ばし、手順1でデッキ検索TOPを表示した時刻から待つ。
+ * - 実装しないケース: 006・008（デッキと試験記事の関連付けをシードで DB へ直接設定する。依頼者の指示待ち）。
  */
 import { test, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
@@ -113,5 +113,51 @@ caseTest("IT-M15-03-003", async ({ page, notes, step, expected }) => {
     expect.soft(再検索のID.includes(id), `検索し直したデッキ検索・一覧画面に、デッキID ${id} が表示されている`).toBe(false);
     await expect.soft(new DeckResultPage(page).該当なしの案内, "一覧の領域の、該当なしの案内").toHaveText(該当なしの文);
     expect.soft(後.filter((r) => r.プレイヤー === 甲).length, `一覧のプレイヤー「${甲}」の行の数`).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------- 002 一括削除のあと、キャッシュの保持時間が過ぎるとメタゲームのデッキ数が減る
+
+/** 指定の時刻から秒数が過ぎるまで待つ（キャッシュの保持時間が過ぎるのを待つ） */
+async function 時刻から待つ(page: Page, 起点: number, 秒: number, 何から: string): Promise<void> {
+  const rest = 起点 + 秒 * 1000 - Date.now();
+  note(`${何から}（${new Date(起点).toISOString()}）から${秒}秒が過ぎるまで、さらに${Math.max(0, Math.ceil(rest / 1000))}秒待った`);
+  if (rest > 0) await page.waitForTimeout(rest);
+}
+
+caseTest("IT-M15-03-002", async ({ page, notes, step, expected }) => {
+  test.setTimeout(100 * 60_000);
+  待ちを延ばす(page);
+  const A = notes.get("〔デッキID-M1503-002A〕"), B = notes.get("〔デッキID-M1503-002B〕");
+  const fmt = QM名("002", "フォーマット"), 甲 = QM名("002", "型甲"), 乙 = QM名("002", "型乙");
+  const top = new DeckTopPage(page);
+  const 数 = (a: { 名前: string; デッキ数: string }[], 名前: string) => a.find((x) => x.名前 === 名前)?.デッキ数;
+  let 起点 = 0;
+  await step(1, async () => {
+    await top.開く();
+    起点 = Date.now();
+    const a = await top.アーキタイプ(fmt);
+    expect.soft(数(a, 甲), `削除前の「${甲}」のデッキ数`).toBe("デッキ数：3");
+    expect.soft(数(a, 乙), `削除前の「${乙}」のデッキ数`).toBe("デッキ数：1");
+  });
+  await step(2, async () => { await loginAdmin(page, M1503_QM); });
+  let l!: デッキ一覧;
+  await step(3, async () => {
+    l = await デッキIDで検索する(page, [A, B]);
+    expect((await l.表示されたID()).sort(), "デッキIDの検索結果").toEqual([A, B].sort());
+  });
+  const d = new デッキ一括削除(page);
+  await step(4, async () => {
+    await d.デッキを選ぶ(A);
+    await d.デッキを選ぶ(B);
+    const r = await d.削除する();
+    note(`確認の文「${r.確認}」で「OK」を押した。削除のあとの表示: ${[...r.成功, ...r.エラー].join(" / ") || "（帯なし）"}`);
+  });
+  await step(5, async () => { await 時刻から待つ(page, 起点, 3601, "手順1でデッキ検索TOPを表示した時刻"); });
+  let a: { 名前: string; デッキ数: string }[] = [];
+  await step(6, async () => { await top.開く(); a = await top.アーキタイプ(fmt); });
+  await expected(async () => {
+    expect.soft(数(a, 甲), `「${fmt}」のメタゲームの区画の「${甲}」のデッキ数`).toBe("デッキ数：1");
+    expect(数(a, 乙), `「${fmt}」のメタゲームの区画の「${乙}」のデッキ数`).toBe("デッキ数：1");
   });
 });

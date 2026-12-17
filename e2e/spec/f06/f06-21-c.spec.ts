@@ -1,8 +1,9 @@
 /**
  * F06-21 退会の続き。正本: cases/F06-21_test_cases.tsv
  * 実装するのは、なりすまし対策の照合値を書き換えるもの（020〜023）と、今回作った試験会員で退会を完了するもの（026〜028・032〜034）。
+ * 2026-11-16 に書いた: 030・031（退会完了メールの宛先・BCC・日英のテンプレートの違いを、開発環境のメールの受け口で読む。運営アドレスは書き換えて終わりに戻す。1本だけで流す）
  * 実装しないケース:
- *  - 030・031・041: 退会完了メールを受信画面で確かめる（メール通知そのものの受信）
+ *  - 041: スマレジの試験環境に同じ会員番号の会員が要る（外部の試験環境。退会でスマレジへ通信する）
  *  - 038〜040: スマレジの試験環境、またはスマレジの環境設定の書き換えと再起動を要する
  * 既存の spec/f06/f06-21.spec.ts は変えない。記録 review/F06-21_progress_2026-11-09.md
  */
@@ -11,7 +12,10 @@ import { caseTest, expect } from "../../lib/case";
 import { available } from "../../lib/db";
 import { 会員の送信履歴の件数, 会員の退会状態, 会員の選手情報 } from "../../db/f06_21_withdraw";
 import { WithdrawExecPage } from "../../pages/front/f06_21_withdraw_exec";
+import { mailEnvelope, mailIds, mailsTo, waitForMailTo } from "../../lib/mail";
+import { rc } from "../../lib/run_marker";
 import { mailOf, PW } from "../../seeds/f06-21";
+import { PWEN, 運営アドレスをケースの間だけ設定する } from "../../seeds/f06-21-c";
 import "../../seeds/f06-21-c";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -172,5 +176,54 @@ caseTest("IT-F06-21-034", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(w.path, "ログイン後の画面（マイページ以外）").not.toMatch(/^\/ja\/mypage\/?$/);
     expect.soft(await w.ログイン画面である(), "会員ログイン画面のまま（マイページは表示されない）").toBe(true);
+  });
+});
+
+// ---- 退会完了メール（030・031）。運営アドレス（店舗基本設定の送信元メールアドレス）はケースの間だけ書き換えて、終わりに戻す ----
+caseTest("IT-F06-21-030", async ({ page, browser, step, expected }) => {
+  const w = new WithdrawExecPage(page);
+  const 会員のメール = mailOf("f0621-ja-030");
+  const 運営 = `${rc("operations-f0621-030")}@example.test`;
+  await 運営アドレスをケースの間だけ設定する(browser, 運営, (m) => note(`事前準備: ${m}`));
+  const before = await mailIds();
+  let 宛先: { to: string[]; bcc: string[]; recipients: string[] } = { to: [], bcc: [], recipients: [] };
+  await w.ログインする(会員のメール, PW);
+  await 手順1から4(w, step);
+  await step(5, async () => {
+    const m = await waitForMailTo(会員のメール, before, 90_000);
+    note(`届いた退会完了メールの件名: ${m.subject}`);
+    const id = [...(await 受け口の新着(before, 会員のメール))].pop()!;
+    宛先 = await mailEnvelope(id);
+  });
+  note(`メールの宛先（To）: ${宛先.to.join("、")}／BCC: ${宛先.bcc.join("、") || "なし"}。宛先・BCC は、開発環境のメールの受け口の、メールの原文のヘッダー（To）と実際に送られる先（recipients）から読んだ（BCC は recipients から To・Cc を除いたもの）`);
+  await expected(async () => {
+    expect.soft(宛先.to, "退会完了メールの宛先（退会前のメールアドレス）").toEqual([会員のメール.toLowerCase()]);
+    expect.soft(宛先.bcc, "退会完了メールのBCC（運営アドレス）").toEqual([運営.toLowerCase()]);
+  });
+});
+
+/** 受け口の、控えた番号より後に届いた、宛先のメールの番号（古い順） */
+async function 受け口の新着(before: Set<number>, 宛先: string): Promise<number[]> {
+  return (await mailsTo(宛先, before)).map((m) => m.id);
+}
+
+caseTest("IT-F06-21-031", async ({ page, browser, step, expected }) => {
+  const w = new WithdrawExecPage(page);
+  const ja = mailOf("f0621-ja-031"), en = mailOf("f0621-en-031");
+  const 運営 = `${rc("operations-f0621-031")}@example.test`;
+  await 運営アドレスをケースの間だけ設定する(browser, 運営, (m) => note(`事前準備: ${m}`));
+  const before = await mailIds();
+  let jaMail = { subject: "", text: "" }, enMail = { subject: "", text: "" };
+  await step(1, async () => { await w.ログインする(ja, PW); await w.退会前から退会を完了する(PW); });
+  await step(2, async () => { await w.英語サイトで退会を完了する(en, PWEN); });
+  await step(3, async () => {
+    jaMail = await waitForMailTo(ja, before, 90_000);
+    enMail = await waitForMailTo(en, before, 90_000);
+  });
+  note(`日本語サイトの退会完了メールの件名「${jaMail.subject}」・英語サイトの退会完了メールの件名「${enMail.subject}」`);
+  await expected(async () => {
+    expect.soft(jaMail.subject !== "" && enMail.subject !== "", "日本語・英語の2通の退会完了メールが届いた").toBe(true);
+    expect.soft(jaMail.subject, "日本語サイトの退会完了メールの件名が、英語サイトの退会完了メールの件名と違う（異なるメールテンプレート）").not.toBe(enMail.subject);
+    expect.soft(jaMail.text, "日本語サイトの退会完了メールの本文が、英語サイトの退会完了メールの本文と違う（異なるメールテンプレート）").not.toBe(enMail.text);
   });
 });

@@ -87,6 +87,12 @@ export class DeckEditPage {
     await this.マイデッキボタン.click({ timeout: T });
     await expect(this.マイデッキの画面, "マイデッキ取得用ポップアップ画面").toBeVisible({ timeout: T });
   }
+  /** マイデッキの窓が開いたままなら閉じる（取り込まれなかったとき窓が残り、陰のボードの欄が画像に写らないため。取り込みの結果は変えない） */
+  async マイデッキを閉じる(): Promise<void> {
+    if (!(await this.マイデッキの画面.isVisible().catch(() => false))) return;
+    await this.page.locator("#deckentry-mydeck [data-js-modal-close]").first().click({ timeout: T }).catch(() => undefined);
+    await this.マイデッキの画面.waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+  }
   マイデッキ(名: string): Locator { return this.マイデッキの行.filter({ has: this.page.locator(".p-hareruya-deckentry-edit__mydeck-item-name", { hasText: new RegExp(`^\\s*${名.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }); }
 
   // ---- カード名から登録 ----

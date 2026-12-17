@@ -3,6 +3,7 @@
 import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { scene, 別のウィンドウの画面を撮る } from "../../lib/evidence_other";
 import { OrderSearchPage } from "../../pages/admin/m05_01_order_search_k";
 import { PurchaseGroupPage } from "../../pages/admin/m03_22_purchase_group";
 import { DeliveryPage } from "../../pages/admin/m10_06_delivery";
@@ -46,7 +47,7 @@ caseTest("IT-M10-06-005", async ({ page, step, expected }) => {
   await step(6, async () => { await page.waitForLoadState("load"); 行 = await d.送料の行を読む(); });
   await expected(async () => {
     // 47都道府県の送料を実際に読んで比べる（全国一律送料の入力欄が無く手順2で止まるときも、期待結果は空のまま合格にしない）
-    expect.soft(new Set(行.map((r) => r.地域)).size, "再度開いた編集画面の、送料の行がある都道府県の数").toBe(47);
+    expect.soft(new Set(行.map((r) => r.地域).filter((地域) => 地域 !== "日本国外")).size, "再度開いた編集画面の、送料の行がある都道府県の数").toBe(47);
     expect.soft(行.filter((r) => r.送料 !== "1200").map((r) => `${r.地域}=${r.送料}`), "再度開いた編集画面で、送料が1200でない行").toEqual([]);
   });
 });
@@ -60,7 +61,7 @@ caseTest("IT-M10-06-006", async ({ page, step, expected }) => {
   await step(4, async () => { 行 = await d.送料の行を読む(); });
   await expected(async () => {
     // 47都道府県の送料欄を実際に読んで比べる（全国一律送料の入力欄が無く手順2で止まるときも、期待結果は空のまま合格にしない）
-    expect.soft(new Set(行.map((r) => r.地域)).size, "送料の行がある都道府県の数").toBe(47);
+    expect.soft(new Set(行.map((r) => r.地域).filter((地域) => 地域 !== "日本国外")).size, "送料の行がある都道府県の数").toBe(47);
     expect.soft(行.filter((r) => r.送料 !== "1500").map((r) => `${r.地域}=${r.送料}`), "送料欄が1500でない行").toEqual([]);
   });
 });
@@ -109,7 +110,8 @@ caseTest("IT-M10-06-021", async ({ page, step, expected }) => {
   await step(5, async () => { await d.編集を開く(配送名.d021()); });
   await step(6, async () => { 選択 = (await d.選ばれた支払方法()).filter((n) => [連携支払L(), 支払名.条件付()].includes(n)); });
   await expected(async () => {
-    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), `管理画面上部の警告（${警告.join(" / ") || "なし"}）`).toBe(true);
+    note(`画面上部に実際に出ていた警告: ${警告.join(" / ") || "なし"}`);
+    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), "管理画面上部の警告（○○の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。）が出る").toBe(true);
     expect.soft(選択.includes(支払名.条件付()), "条件付支払が選択されている").toBe(true);
     expect.soft(選択.includes(連携支払L()), "連携支払L が選択されている").toBe(false);
   });
@@ -127,7 +129,13 @@ caseTest("IT-M10-06-025", async ({ page, step, expected }) => {
   });
   await step(4, async () => { await g.openNew(); });
   await step(5, async () => { 一覧 = await 配送の選択肢(g); });
-  await expected(async () => { expect.soft(一覧, "購入グループ管理の配送方法の選択肢").toContain(配送名.d025()); });
+  await expected(async () => {
+    // 配送方法の選択肢が画面に写るよう、その欄までスクロールして、削除を取り消した配送方法のチェック欄に枠を付ける
+    const 欄 = page.locator("label").filter({ hasText: 配送名.d025() }).first();
+    await 欄.scrollIntoViewIfNeeded().catch(() => undefined);
+    await expect.soft(欄, "購入グループ管理の配送方法の選択肢に、削除を取り消した配送方法がある").toBeVisible();
+    void 一覧;
+  });
 });
 
 caseTest("IT-M10-06-029", async ({ page, step, expected }) => {
@@ -158,7 +166,7 @@ async function 誤りのまま設定を押す(d: DeliveryPage): Promise<void> {
 
 // ---- 残りのケース ----
 const 全国一律の注記 = "手順の「全国一律送料に入力して各都道府県に適用ボタンを押す」は、画面にその入力欄・ボタンが無いので、都道府県別送料の「新規登録」の欄を47回使って、47都道府県すべてに同じ送料を入れた";
-const 都道府県数 = 47;
+const 都道府県数 = 47; // 送料表には47都道府県のほかに「日本国外」の行が出るので、数えるときは除く
 type 送料の行 = { 地域: string; サイズ: string; 送料: string };
 type Ctx = { page: Page; step: (n: number, f: () => Promise<void>) => Promise<void>; expected: (f: () => Promise<void>) => Promise<void> };
 
@@ -172,7 +180,10 @@ caseTest("IT-M10-06-001", async ({ page, step, expected }) => {
   await step(4, async () => { note(全国一律の注記); await d.全都道府県の送料を足す("800"); });
   await step(5, async () => {
     await d.登録を押す();
-    expect.soft(await 保存メッセージ(page), "一覧画面の完了メッセージ").toContain("保存しました");
+    expect.soft(await 保存メッセージ(page), "設定後の完了メッセージ").toContain("保存しました");
+    // 「設定」のあとは、新規登録でも保存した配送方法の編集画面に戻る（一覧画面には移らない）。一覧に出たことは一覧画面を開き直して確かめる（2026-11-25 は設定直後の画面で数えて0件だった。2026-12-02 直す）
+    note(`「設定」を押したあとの画面: ${new URL(page.url()).pathname}`);
+    await d.openList();
     expect.soft(await d.行(配送名.d001()).count(), "一覧に表示される行の数").toBe(1);
   });
   await step(6, async () => { await g.openNew(); });
@@ -181,7 +192,7 @@ caseTest("IT-M10-06-001", async ({ page, step, expected }) => {
 });
 
 /** 受注情報検索で注文番号を検索し、その行を選んで納品書を印刷（別窓）し、窓の文字を返して窓を閉じる */
-async function 納品書を印刷する(page: Page, 注文番号: string, 言語: "日本語" | "英語"): Promise<string> {
+async function 納品書を印刷する(page: Page, 注文番号: string, 言語: "日本語" | "英語", 場面: string): Promise<string> {
   const o = new OrderSearchPage(page);
   await o.open();
   await o.orderNumber.fill(注文番号);
@@ -190,6 +201,7 @@ async function 納品書を印刷する(page: Page, 注文番号: string, 言語
   const [popup] = await Promise.all([page.waitForEvent("popup", { timeout: 30_000 }), o.bulkButton(言語 === "日本語" ? "納品書印刷（日本語）" : "納品書印刷（英語）").click({ noWaitAfter: true })]);
   await popup.waitForLoadState("load");
   const 文字 = ((await popup.locator("body").innerText()) ?? "").replace(/\s+/g, " ");
+  await 別のウィンドウの画面を撮る(popup, 場面); // 閉じる前に、開いた納品書の画面を画像に残す
   await popup.close();
   return 文字;
 }
@@ -200,7 +212,7 @@ function 納品書のケース(キー: "003" | "004", 言語: "日本語" | "英
     const 番号 = 受注の取得(キー).注文番号;
     let 前 = ""; let 後 = "";
     note(`注文番号は、シードが作った受注の注文番号 ${番号} に読み替えた。受注日では検索せず、この注文番号で検索した（受注日は注文した日のまま）`);
-    await step(1, async () => { 前 = await 納品書を印刷する(page, 番号, 言語); });
+    await step(1, async () => { 前 = await 納品書を印刷する(page, 番号, 言語, scene.stepLabel(1, `開いた${言語}の納品書（注文番号の指定なし・国内配送のとき）`)); });
     await step(2, async () => {
       if (言語 === "英語") expect.soft(前.includes(番号), "国内配送のとき、英語の納品書に注文番号が表示されない").toBe(false);
       else expect.soft(前.includes(番号), "国内配送のとき、日本語の納品書に注文番号が表示される").toBe(true);
@@ -208,7 +220,8 @@ function 納品書のケース(キー: "003" | "004", 言語: "日本語" | "英
     await step(3, async () => { await d.編集を開く(業者名()); });
     await step(4, async () => { await d.国外配送の箱.setChecked(true, { timeout: 30_000 }); await d.登録を押す(); });
     await step(5, async () => { expect.soft(await 保存メッセージ(page), "一覧画面の完了メッセージ").toContain("保存しました"); });
-    await step(6, async () => { 後 = await 納品書を印刷する(page, 番号, 言語); });
+    note("期待結果（国外配送にしたあとの納品書）の画面は、手順6で開いた納品書の窓の画像（開いた窓を閉じる前に撮ったもの）。窓の本文に注文番号が出ているかを、その窓の文字で確かめた");
+    await step(6, async () => { 後 = await 納品書を印刷する(page, 番号, 言語, scene.stepLabel(6, `開いた${言語}の納品書（国外配送にしたあと）`)); });
     await expected(async () => {
       if (言語 === "英語") expect.soft(後.includes(番号), `手順6で開いた英語の納品書に、注文番号 ${番号} の納品書が表示される`).toBe(true);
       else expect.soft(後.includes(番号), `手順6で開いた日本語の納品書に、注文番号 ${番号} の納品書が表示されない`).toBe(false);
@@ -253,6 +266,11 @@ caseTest("IT-M10-06-008", async ({ page, step, expected }) => {
   });
 });
 
+/** 都道府県別送料の、地域・サイズ・送料（表示は桁区切り）が一致する行 */
+function 送料の行(d: DeliveryPage, 地域: string, サイズ: string, 送料表示: string) {
+  return d.送料の行の絞り込み(地域, サイズ).filter({ has: d.送料の行.page().locator(".display-label-fee", { hasText: new RegExp(`^\\s*${送料表示}\\s*$`) }) });
+}
+
 caseTest("IT-M10-06-011", async ({ page, step, expected }) => {
   await loginAdmin(page, M1006L_ADMIN);
   const d = new DeliveryPage(page);
@@ -264,8 +282,11 @@ caseTest("IT-M10-06-011", async ({ page, step, expected }) => {
   await step(5, async () => { await d.編集を開く(配送名.d011()); });
   await step(6, async () => { 時間 = await d.お届け時間の一覧(); });
   await expected(async () => {
-    expect.soft(時間, "お届け時間設定の入力欄").toContain("午前M1006-011-A");
-    expect.soft(時間, "お届け時間設定の入力欄").toContain("午後M1006-011-B");
+    const 入力欄 = page.locator('#delivery-time-group input[name*="[delivery_time]"]');
+    for (const 名 of ["午前M1006-011-A", "午後M1006-011-B"]) {
+      expect.soft(時間, "お届け時間設定の入力欄").toContain(名);
+      await expect.soft(入力欄.nth(時間.indexOf(名)), `お届け時間設定の入力欄に「${名}」がある`).toHaveValue(名);
+    }
   });
 });
 
@@ -286,7 +307,10 @@ caseTest("IT-M10-06-012", async ({ page, step, expected }) => {
   await step(5, async () => { expect.soft(await 保存メッセージ(page), "一覧画面の完了メッセージ").toContain("保存しました"); });
   await step(6, async () => { await d.編集を開く(配送名.d012()); });
   await step(7, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行.some((r) => r.サイズ === "60" && r.送料 === "1500"), `東京都の行（${行.map((r) => `${r.サイズ}/${r.送料}`).join(" , ")}）に、サイズ60・送料1500の行がある`).toBe(true); });
+  await expected(async () => {
+    expect.soft(行.some((r) => r.サイズ === "60" && r.送料 === "1500"), `東京都の行（${行.map((r) => `${r.サイズ}/${r.送料}`).join(" , ")}）に、サイズ60・送料1500の行がある`).toBe(true);
+    await expect.soft(送料の行(d, "東京都", "60", "1,500"), "都道府県別送料に東京都・サイズ60・送料1500の行がある（その行だけを囲む）").toHaveCount(1);
+  });
 });
 
 caseTest("IT-M10-06-013", async ({ page, step, expected }) => {
@@ -331,7 +355,10 @@ caseTest("IT-M10-06-014", async ({ page, step, expected }) => {
   });
   await step(6, async () => { await d.編集を開く(配送名.d014()); });
   await step(7, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行.some((r) => r.サイズ === "ABC"), `東京都の行（${行.map((r) => r.サイズ).join(" , ")}）にサイズ「ABC」の行がある`).toBe(false); });
+  await expected(async () => {
+    // 東京都の行のうち、サイズ「ABC」の行が無いこと。画面の東京都の行（ほかの都道府県の行ではなく）で確かめる
+    await expect.soft(d.送料の行の絞り込み("東京都", "ABC"), "東京都のサイズ「ABC」の送料の行").toHaveCount(0);
+  });
 });
 
 caseTest("IT-M10-06-015", async ({ page, step, expected }) => {
@@ -351,7 +378,7 @@ caseTest("IT-M10-06-015", async ({ page, step, expected }) => {
   });
   await step(5, async () => { await d.編集を開く(配送名.d015()); });
   await step(6, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行[0]?.送料, "東京都の送料").toBe("800"); });
+  await expected(async () => { await expect.soft(d.送料の行の絞り込み("東京都").first().locator(".display-label-fee"), "東京都の送料").toHaveText("800"); });
 });
 
 caseTest("IT-M10-06-016", async ({ page, step, expected }) => {
@@ -371,7 +398,7 @@ caseTest("IT-M10-06-016", async ({ page, step, expected }) => {
   });
   await step(5, async () => { await d.編集を開く(配送名.d016()); });
   await step(6, async () => { 行 = (await d.送料の行を読む()).filter((r) => r.地域 === "東京都"); });
-  await expected(async () => { expect.soft(行[0]?.送料, "東京都の送料").toBe("800"); });
+  await expected(async () => { await expect.soft(d.送料の行の絞り込み("東京都").first().locator(".display-label-fee"), "東京都の送料").toHaveText("800"); });
 });
 
 caseTest("IT-M10-06-017", async ({ page, step, expected }) => {
@@ -390,7 +417,7 @@ caseTest("IT-M10-06-017", async ({ page, step, expected }) => {
   await step(7, async () => { await d.編集を開く(配送名.d017()); });
   await step(8, async () => { 行 = await d.送料の行を読む(); });
   await expected(async () => {
-    expect.soft(new Set(行.map((r) => r.地域)).size, "送料の行がある都道府県の数").toBe(都道府県数);
+    expect.soft(new Set(行.map((r) => r.地域).filter((地域) => 地域 !== "日本国外")).size, "送料の行がある都道府県の数").toBe(都道府県数);
     expect.soft(行.filter((r) => r.送料 !== "1300").map((r) => `${r.地域}=${r.送料}`), "送料が1300でない行").toEqual([]);
   });
 });
@@ -418,6 +445,9 @@ caseTest("IT-M10-06-019", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(行.some((r) => r.地域 === "東京都" && r.サイズ === "60" && r.送料 === "1500"), "東京都・サイズ60・送料1500の行").toBe(true);
     expect.soft(行.some((r) => r.地域 === "大阪府" && r.サイズ === "80" && r.送料 === "1800"), "大阪府・サイズ80・送料1800の行").toBe(true);
+    // 画面の行そのものを確かめる（赤枠は期待の2行だけに付く。ほかの都道府県の行は囲まない）
+    await expect.soft(送料の行(d, "東京都", "60", "1,500"), "東京都・サイズ60・送料1500の行がある").toHaveCount(1);
+    await expect.soft(送料の行(d, "大阪府", "80", "1,800"), "大阪府・サイズ80・送料1800の行がある").toHaveCount(1);
   });
 });
 
@@ -438,7 +468,8 @@ caseTest("IT-M10-06-020", async ({ page, step, expected }) => {
   await step(7, async () => { 選択 = (await d.選ばれた支払方法()).filter((n) => n === 支払名.条件付020() || n === 連携支払L()); });
   await expected(async () => {
     expect.soft(編集のまま, "配送方法編集画面に留まっている").toBe(true);
-    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), `管理画面上部の警告（${警告.join(" / ") || "なし"}）`).toBe(true);
+    note(`画面上部に実際に出ていた警告: ${警告.join(" / ") || "なし"}`);
+    expect.soft(警告.some((t) => t.includes("の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。")), "管理画面上部の警告（○○の購入で選択できる支払い方法がありません。支払方法の利用条件をご確認ください。）が出る").toBe(true);
     expect.soft(選択, "開き直した編集画面で選択されている支払方法").toEqual([支払名.条件付020()]);
   });
 });

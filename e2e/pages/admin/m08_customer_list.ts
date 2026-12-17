@@ -105,6 +105,14 @@ export class M08CustomerListPage {
     return this.patternIdInUrl() ?? "";
   }
 
+  /** 検索パターンIDの画面（そのパターンで検索した画面）をアドレスで開く。同じ名前のパターンが複数あっても1つに決めて選べる */
+  async openPattern(検索パターンID: string): Promise<void> {
+    const res = await this.page.goto(adminUrl(`/customer/pattern/${検索パターンID}`), { timeout: 120_000 });
+    expect(res?.status(), `検索パターンID ${検索パターンID} の画面の応答`).toBe(200);
+    await this.page.waitForLoadState("load");
+    expect(this.patternIdInUrl(), "開いた画面のアドレスの検索パターンID").toBe(検索パターンID);
+  }
+
   patternIdInUrl(): string | null {
     return /\/customer\/pattern\/(\d+)/.exec(new URL(this.page.url()).pathname)?.[1] ?? null;
   }

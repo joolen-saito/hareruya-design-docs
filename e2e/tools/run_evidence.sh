@@ -21,7 +21,10 @@
 # - 終わったら evidence_index.mjs で一覧を作り直し、evidence_check.mjs で記録の形を検査する。
 # - 終了コード: 0＝流し終えた（合否は問わない）／1＝エビデンスの検査で誤り／3＝環境・ロックで止めた／4＝エビデンスが書かれなかったケースがある
 # - 手元のマシンが重くなりやすいので、低い優先度で流す（nice）。
+"$(dirname "$0")/check_store_create_ban.sh" >/dev/null || { "$(dirname "$0")/check_store_create_ban.sh"; exit 1; }  # 店舗の新規作成は禁止（依頼者 2026-11-15）
 set -u
+# ファイルの更新時刻（秒）。GNU と macOS の stat の違いを吸う
+mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 1
 fid=""; nums=(); todo=0; failed=0; dry=0
@@ -38,12 +41,24 @@ if ! [[ "$fid" =~ ^[A-Z][0-9]{2}-[0-9]{2}$ ]]; then
   echo "使い方: tools/run_evidence.sh <機能ID> [番号…] [--todo] [--failed] [--dry-run]" >&2
   exit 2
 fi
+# M10-15 の 008・012・063・066 は、流すと店舗を作るケース。1回きり流した（2026-11-15）ので、二度と流さない（店舗は増やさない・エビデンスを上書きしない）。
+# 全件の指定（番号なし）のときも、この4件を除いた番号に置き換える
+if [ "$fid" = "M10-15" ] && [ "${E2E_STORE_CREATE_ONCE:-}" != "1" ]; then
+  if [ ${#nums[@]} -eq 0 ]; then
+    while IFS= read -r n; do nums+=("$n"); done < <(awk -F'\t' 'NR>1{split($1,a,"-"); print a[4]}' "$ROOT/../integration_test/casegen/cases/M10-15_test_cases.tsv")
+  fi
+  keep=(); for n in "${nums[@]}"; do case "$n" in 008|012|063|066) echo "M10-15 $n は店舗を作るケースなので流さない（1回きり流した。依頼者 2026-11-15）";; *) keep+=("$n");; esac; done
+  nums=("${keep[@]}")
+  [ ${#nums[@]} -gt 0 ] || { echo "M10-15: 流すケースが無い"; exit 0; }
+fi
 EVID=${E2E_EVIDENCE_DIR:-$ROOT/evidence}
 export PW_BUDGET_SEC=${PW_BUDGET_SEC:-3600}
 export PW_BATCH=${PW_BATCH:-8}
 SLOTS=${PW_SLOTS:-1}
 DEFER=${PW_DEFER_SOLO_FILE:-}
 if [ -z "$DEFER" ] && [ "$SLOTS" -gt 1 ] && [ -f "$ROOT/.runs/lanes/defer_solo" ]; then DEFER=$ROOT/.runs/lanes/deferred.tsv; fi
+# 開発環境の列（run_dev_queue.sh）に途中から効かせる印。書き留めるだけで、受け持ちの印（CLAIM）は使わない（列に同じ機能が何度も出るため）
+if [ -z "$DEFER" ] && [ "$SLOTS" -gt 1 ] && [ -f "$ROOT/.runs/dev_queue/defer_solo" ]; then DEFER=$ROOT/.runs/dev_queue/deferred.tsv; fi
 [ "$SLOTS" -gt 1 ] || DEFER=""
 # 受け持ちの印（run_lanes.sh が PW_LANE_CLAIM_DIR を与える）: 機能を流し始める前に印を作る。印がもうあれば、ほかのレーンが
 # 受け持ったので流さずに終える（レーンの長さの偏りを、先に空いたレーンが残りを引き取って埋める。2026-10-26）
@@ -52,6 +67,8 @@ if [ -z "$CLAIM" ] && [ "$SLOTS" -gt 1 ] && [ -f "$ROOT/.runs/lanes/defer_solo" 
 if [ -n "$CLAIM" ] && [ $dry -eq 0 ]; then
   mkdir -p "$CLAIM"
   if ! mkdir "$CLAIM/$fid" 2>/dev/null; then echo "$fid: ほかのレーンが受け持った（$CLAIM）。流さない"; exit 0; fi
+  # 流し終えたら印を外す（外さないと、同じ機能の次の行が全部「受け持った」で飛ばされる。2026-11-15 04:50 に210行が流れずに済みになっていた）
+  [ -z "${PW_LANE_CLAIM_DIR:-}" ] && trap 'rmdir "$CLAIM/$fid" 2>/dev/null' EXIT
 fi
 defer() { # <わけ> <番号…>
   local why=$1 n; shift
@@ -71,6 +88,16 @@ if [ ${#nums[@]} -gt 0 ]; then
   list=$sel
 fi
 
+# 項目表に齋藤さんが記入済みのケースは流さない（依頼者 2026-11-12「重複は齋藤さんの方を遺して自分のほうはなくしていい」）
+SAITO=$ROOT/review/saito_overlap_e2e_ids.txt
+if [ "${E2E_INCLUDE_SAITO:-0}" != 1 ] && [ -f "$SAITO" ] && [ -n "$list" ]; then
+  drop=$(echo "$list" | cut -f1 | grep -xFf <(grep '^IT-' "$SAITO") || true)
+  if [ -n "$drop" ]; then
+    echo "齋藤さんが項目表に記入済みなので流さない: $(echo "$drop" | sed "s/^IT-$fid-//" | tr '\n' ' ')"
+    list=$(echo "$list" | grep -vFf <(echo "$drop" | sed 's/$/	/') || true)
+  fi
+fi
+
 # --todo / --failed: いまのエビデンスの状態で絞る
 if [ $todo -eq 1 ] || [ $failed -eq 1 ]; then
   node tools/evidence_index.mjs --quiet "$fid" >/dev/null
@@ -80,6 +107,13 @@ if [ $todo -eq 1 ] || [ $failed -eq 1 ]; then
     row=$([ -f "$res" ] && awk -F'\t' -v id="$id" 'NR>1 && $1==id' "$res")
     if [ -z "$row" ]; then [ $todo -eq 1 ] && printf '%s\t%s\n' "$id" "$spec"; continue; fi
     result=$(echo "$row" | cut -f6); fresh=$(echo "$row" | cut -f13)
+    # 開発環境で合否が確定したケース（review/dev_judged_ids.txt・review/dev_judgements.tsv の一覧のテストID）は流し直さない。
+    # 結果の列が「未判定（要判定）」のままでも確定済みなので、流し直すと判定したときのエビデンスを上書きしてしまう。
+    if [ $failed -eq 1 ] && [ "$(basename "$EVID")" = evidence_dev ] && [ -f "$ROOT/review/dev_judged_ids.txt" ] \
+       && { grep -qxF "$(echo "$row" | cut -f2)" "$ROOT/review/dev_judged_ids.txt" \
+            || cut -f1 "$ROOT/review/dev_judgements.tsv" 2>/dev/null | grep -qxF "$(echo "$row" | cut -f2)"; }; then
+      [ $todo -eq 1 ] && [ "$fresh" != "一致" ] || continue
+    fi
     if { [ $todo -eq 1 ] && [ "$fresh" != "一致" ]; } || { [ $failed -eq 1 ] && [ "$result" != "合格" ]; }; then printf '%s\t%s\n' "$id" "$spec"; fi
   done)
 fi
@@ -88,7 +122,7 @@ echo "$fid: 流すケース $(echo "$list" | wc -l)件"
 if [ $dry -eq 1 ]; then echo "$list"; exit 0; fi
 
 # 接続先が応答するか（手元の環境は止まることがある。HANDOFF_codex.md「手元環境の注意」）
-base=${E2E_BASE_URL:-}
+base=${E2E_ADMIN_BASE_URL:-${E2E_BASE_URL:-}}   # ログイン画面は管理画面のホストで見る（フロントと別のホストの環境がある）
 if [ -z "$base" ] && [ "${E2E_ENV:-local}" = "local" ]; then base=http://localhost:8000; fi
 alive() {
   [ -z "$base" ] && return 0
@@ -118,14 +152,15 @@ run_group() {
     # 流し終えたケースに、この呼び出しで書かれたエビデンスがあること（テストが選ばれなかった・記録を書けなかった を見逃さない）
     for n in $(echo "$out" | sed -n 's/^DONE: \([^ ]*\) .*/\1/p'); do
       r="$EVID/$fid/IT-$fid-$n/result.json"
-      if [ ! -f "$r" ] || [ "$(stat -c %Y "$r")" -lt "$t0" ]; then missing+=("$n"); echo "エビデンスが書かれていない: IT-$fid-$n（.runs のログを見る）" >&2; fi
+      if [ ! -f "$r" ] || [ "$(mtime "$r")" -lt "$t0" ]; then missing+=("$n"); echo "エビデンスが書かれていない: IT-$fid-$n（.runs のログを見る）" >&2; fi
     done
     # 並べて流しているときは、合格でなかったケースをまとまりごとに書き留める（機能の終わりまで待つと、途中で止めたときに漏れる。2026-10-27）
-    if [ "$solo" != 1 ] && [ -n "$DEFER" ]; then
+    # 印のファイル .runs/lanes/no_ng_defer があれば、並べて合格でなかったケースを一人で流す回へ回さない（依頼者 2026-11-16: 並べて流した結果で判定する。不具合は不合格・実装できないものは実装不可）
+    if [ "$solo" != 1 ] && [ -n "$DEFER" ] && [ ! -f "$ROOT/.runs/lanes/no_ng_defer" ]; then
       local ng=()
       for n in $(echo "$out" | sed -n 's/^DONE: \([^ ]*\) .*/\1/p'); do
         r="$EVID/$fid/IT-$fid-$n/result.json"
-        [ -f "$r" ] && [ "$(stat -c %Y "$r")" -ge "$t0" ] || continue
+        [ -f "$r" ] && [ "$(mtime "$r")" -ge "$t0" ] || continue
         [ "$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf-8")).結果)' "$r")" = "合格" ] || ng+=("$n")
       done
       [ ${#ng[@]} -gt 0 ] && defer "並べて合格でなかった" "${ng[@]}"
@@ -164,7 +199,7 @@ if [ -z "$stopped" ] && [ "$SLOTS" -gt 1 ] && [ -z "$DEFER" ]; then
     again=()
     for n in $(nums_of "$spec" 0); do
       r="$EVID/$fid/IT-$fid-$n/result.json"
-      [ -f "$r" ] && [ "$(stat -c %Y "$r")" -ge "$run_t0" ] || continue
+      [ -f "$r" ] && [ "$(mtime "$r")" -ge "$run_t0" ] || continue
       [ "$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf-8")).結果)' "$r")" = "合格" ] || again+=("$n")
     done
     [ ${#again[@]} -gt 0 ] || continue

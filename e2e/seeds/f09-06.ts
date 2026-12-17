@@ -32,8 +32,9 @@ import { withAdminSession } from "../lib/session";
 import { buildCardCsv, downloadCardCsvTemplate, readExistingCardValues, readExistingPromotionNameEn, uploadCardCsv } from "../pages/admin/card_csv";
 import { 行を用意する } from "../pages/admin/m14_04_master";
 import { カードを登録する } from "../pages/admin/m14_card";
+import { 印つきデッキを書き換える } from "../db/f09_06";
 import { アーキタイプを用意する, デッキを登録する } from "../pages/admin/m15_05_deck_edit";
-import { カードセットを登録する, カード一覧のカードID, デッキIDで検索する, デッキを削除する, 共通フォーマットを用意する, 画像の言語を日本語にする } from "../pages/admin/f09_06_setup";
+import { カードセットを登録する, カード一覧のカードID, デッキIDで検索する, 共通フォーマットを用意する, 画像の言語を日本語にする } from "../pages/admin/f09_06_setup";
 
 /** 正本の値「F0906-<ケース>-<名>」を、実行の印つきの値にする（印はケースの前半に付ける） */
 export const N = (ケース: string, 名: string) => `${rc(`F0906-${ケース}`)}-${名}`;
@@ -102,7 +103,9 @@ type デッキ = {
   /** カードの名ではなく、そのまま書く行（「1 UNKNOWN」） */
   メインの文?: string;
 };
-type 計画 = { ケース: string; カード?: カード[]; タグ?: string[]; デッキ: デッキ[]; 存在しないデッキID?: string };
+type 計画 = { ケース: string; カード?: カード[]; タグ?: string[]; デッキ: デッキ[]; 存在しないデッキID?: string;
+  /** 画面で作ったあとに行うこと（DB で E2E のデッキの行だけを書き換える など） */
+  後?: (notes: { get(l: string): string }, issue: (m: string) => void) => void };
 
 /** 画像URL: 既存の画像URLの最後のファイル名だけを替える（拡張子は元のまま） */
 function 画像URL(元: string, ファイル名: string): string {
@@ -112,24 +115,28 @@ function 画像URL(元: string, ファイル名: string): string {
   return `${u.slice(0, i + 1)}${ファイル名}${ext}`;
 }
 
+/** 候補のカードセットの番号（呼び名 → 画面が振った番号。同じ実行の中だけ） */
+export const 作ったカードセットの番号 = new Map<string, string>();
+
 async function 画像つきのカードを登録する(page: Page, seedId: string, ケース: string, c: カード, issue: (m: string) => void, notes: { set: (k: string, v: string) => void }): Promise<void> {
   const 名日 = N(ケース, c.名), 名英 = N(ケース, c.英 ?? `${c.名}EN`);
   const 候補 = [...c.候補!].sort((a, b) => a.順 - b.順);
   for (const k of 候補) {
     const s = k.セット ?? k.記号.toUpperCase();
     const setId = await カードセットを登録する(page, { 名: N(ケース, `SET-${s}`), 略称: `F6${ケース}${s}${印の末尾}`, リリース日: k.発売日, 特殊: k.特殊 }, issue);
-    if (k.セットの控え) notes.set(k.セットの控え, setId);
+    // シード表は〔カードセットID-…〕を控えると定めていないので、控えた番号（notes）に入れると基盤が「シード表に無い呼び名を控えた」で止める。同じ実行の中だけ、この表に持つ
+    if (k.セットの控え) 作ったカードセットの番号.set(k.セットの控え, setId);
   }
-  const 既存 = await readExistingCardValues(page);
+  const 既存 = await readExistingCardValues(page); // 番号の最大（次の未使用の番号）は使わない
   const promo = 候補.some((k) => k.プロモ) ? await readExistingPromotionNameEn(page) : "";
   const headers = await downloadCardCsvTemplate(page);
   const rows = 候補.map((k, i) => ({
     name_jp: 名日, name_en: 名英, cmc: "0", cardtype: "",
     set: N(ケース, `SET-${k.セット ?? k.記号.toUpperCase()}`), rarity: 既存.rarity, layout: 既存.layout,
     promotion_type: k.プロモ ? promo : "", foil: k.Foil ? "1" : "0",
-    image_en: 画像URL(既存.imageEn, `f0906-${ケース}-${k.記号}`), card_detail_id: String(既存.nextUnusedDetailId + i),
+    image_en: 画像URL(既存.imageEn, `f0906-${ケース}-${k.記号}`), card_detail_id: "",
   }));
-  issue(`カード「${名日}」の候補のカード詳細IDは、未使用の番号 ${rows.map((r) => r.card_detail_id).join("・")} を、シード表の番号の小さい順に振った（シード表の固定の番号は2回目の実行で使えないため）`);
+  issue(`カード「${名日}」の候補のカード詳細IDは、CSVでは空欄にして、取込で自動採番される番号を使った（CSV出力の最大より大きい番号が他のカードの詳細に使われている環境があり、指定すると取込が止まるため）。行はシード表の番号の小さい順に並べてあるので、番号の大小はシード表と同じになる`);
   await uploadCardCsv(page, buildCardCsv(headers, rows), `f0906_${ケース}_cards.csv`, `${seedId}: カードCSVアップロード（${名日}）`, (w) => issue(`カードCSVの警告「${w}」`));
   const id = await カード一覧のカードID(page, 名日);
   const jp = 候補.filter((k) => k.日本語).map((k) => `f0906-${ケース}-${k.記号}`);
@@ -149,7 +156,17 @@ function definePlanSeed(seedId: string, p: 計画): void {
         }, seedId, issue));
       }
       for (const [i, t] of (p.タグ ?? []).entries()) {
-        await 行を用意する(page, "デッキタグ", n(t), `F${英字(p.ケース)}Tag${"ABCDEFGH"[i]}${英字(RUN_MARK)}`, `${seedId} のデッキタグ`);
+        // 表示順は「いまの最大値＋1」を入れる。同じ時間にほかの実行が同じ表示順で登録すると「表示順が重複しています」で拒まれるので、開き直して最大値を読み直し、登録し直す（最大4回）
+        for (let 回 = 1; ; 回++) {
+          try {
+            await 行を用意する(page, "デッキタグ", n(t), `F${英字(p.ケース)}Tag${"ABCDEFGH"[i]}${英字(RUN_MARK)}`, `${seedId} のデッキタグ`);
+            break;
+          } catch (e) {
+            if (回 >= 4 || !/表示順が重複しています/.test(String(e))) throw e;
+            issue(`デッキタグ「${n(t)}」の登録が「表示順が重複しています」で拒まれたので、最大値を読み直して登録し直した（${回}回目）`);
+            await page.waitForTimeout(2_000 * 回);
+          }
+        }
       }
       const 作った = new Set<string>();
       for (const d of p.デッキ) {
@@ -169,16 +186,14 @@ function definePlanSeed(seedId: string, p: 計画): void {
         }, issue));
       }
       if (p.存在しないデッキID) {
+        // 共有の開発環境では、その番号のデッキはほかの方のものかもしれないので消さない。あれば止める（2026-11-29）
         const hit = await デッキIDで検索する(page, p.存在しないデッキID);
-        for (const id of hit.filter((x) => x === p.存在しないデッキID)) {
-          issue(`デッキID ${id} のデッキがあったので、シード表どおりデッキの削除で消した`);
-          await デッキを削除する(page, id);
-        }
-        const again = await デッキIDで検索する(page, p.存在しないデッキID);
-        if (again.includes(p.存在しないデッキID)) throw new Error(`デッキID ${p.存在しないデッキID} のデッキが残っている`);
+        if (hit.includes(p.存在しないデッキID)) throw new Error(`デッキID ${p.存在しないデッキID} のデッキがこの環境にある（共有のデータかもしれないので消さずに止めた）`);
+        issue(`デッキID ${p.存在しないデッキID} のデッキが無いことを、デッキ一覧の検索で確かめた（シード表の「あれば一覧の削除で消す」は、共有の環境なので行わない。あれば止める）`);
       }
       issue(敗数の注記);
     });
+    if (p.後) p.後(notes, issue);
   });
 }
 
@@ -348,3 +363,26 @@ definePlanSeed("S-F09-06-EXPJPDONE-056", 基本("056", { カード: 山M }));
 definePlanSeed("S-F09-06-NOUPD-050", 基本("050"));
 definePlanSeed("S-F09-06-OLDCUR-052", 基本("052"));
 definePlanSeed("S-F09-06-OLDNONE-053", 基本("053"));
+
+
+// ---- 2026-11-16 追加: フォーマット未設定（029）・旧デッキID（051・054・063・064） ----
+// 画面のデッキ登録ではフォーマットは必須・旧デッキIDの欄は無いので、画面で作ったデッキ（実行の印つきのデッキ名）の行だけを DB で書き換える（シード表も DB の値として定める）。
+// 旧デッキIDは英数字だけの値（16文字以内。実行の印8文字+ケース3文字+F9・Oで14文字）で、他の方のデッキとぶつからないよう実行の印を付ける（054 はデッキBの現デッキID）。
+export const 旧デッキID = (ケース: string): string => `F9${ケース}O${RUN_MARK}`; // 旧デッキIDの列は16文字まで（F0906…OLD+印は19文字で「value too long」になった。2026-11-19）
+const 書く = (ケース: string, 記号: string, 名: string, set: { フォーマット未設定?: boolean; 旧デッキID?: string }) =>
+  (notes: { get(l: string): string }, issue: (m: string) => void): void => {
+    印つきデッキを書き換える(`S-F09-06 ${ケース}`, notes.get(`〔デッキID-F0906-${記号}〕`), N(ケース, 名), set);
+    issue(set.フォーマット未設定 ? "デッキのフォーマットを、画面で登録したあと DB で未設定にした（E2E のデッキの行だけ。画面ではフォーマットが必須）" : `デッキの旧デッキIDを DB で「${set.旧デッキID}」にした（E2E のデッキの行だけ。画面に欄が無い。正本の値に実行の印を付けた）`);
+  };
+definePlanSeed("S-F09-06-NOFMT-029", { ...基本("029"), 後: 書く("029", "029", "デッキ", { フォーマット未設定: true }) });
+definePlanSeed("S-F09-06-OLDHIT-051", { ...基本("051"), 後: 書く("051", "051", "デッキ", { 旧デッキID: 旧デッキID("051") }) });
+definePlanSeed("S-F09-06-OLDHIDDEN-063", { ...基本("063", { デッキ: { 表示: "非公開" } }), 後: 書く("063", "063", "デッキ", { 旧デッキID: 旧デッキID("063") }) });
+definePlanSeed("S-F09-06-OLDUSER-064", { ...基本("064", { デッキ: { 種別: "user" } }), 後: 書く("064", "064", "デッキ", { 旧デッキID: 旧デッキID("064") }) });
+definePlanSeed("S-F09-06-OLDORDER-054", {
+  ケース: "054", カード: [{ 名: "山", 種類: ["土地"], 控え: "〔カードID-F0906-054〕" }],
+  デッキ: [
+    { 名: "デッキB", 控え: "〔デッキID-F0906-054B〕", アーキ: "アーキB", 大会: "大会B", 大会英: "EVENTB", 選手: "選手B", メイン: [[4, "山"]] },
+    { 名: "デッキA", 控え: "〔デッキID-F0906-054A〕", アーキ: "アーキ", 大会: "大会", 大会英: "EVENT", メイン: [[4, "山"]] },
+  ],
+  後: (notes, issue) => 書く("054", "054A", "デッキA", { 旧デッキID: notes.get("〔デッキID-F0906-054B〕") })(notes, issue),
+});

@@ -7,7 +7,7 @@
  * - 店頭のデッキ検索の「クリア」とプレイヤー名の欄は、デッキ検索TOPの画面上部の「詳細検索」で開く画面の中にある。開いてから押す（M15-09 と同じ）。
  * - 一括編集の区画の入力欄は、その項目の変更チェックを付けている間だけ表示される。値を選ぶ・入れるには先にチェックを付ける。
  *   「入力して、変更チェックはオフのまま」の項目は、チェックを付けて値を入れたあとチェックを外す（入れた値は欄に残り、一緒に送られる）。
- * - 実装しないケース: 004（手順に「3601秒以上待つ」があり、1件の実行の制限時間 1800秒を超える。M15-09 の 063・064 と同じ扱い）。
+ * - 004 は手順に「3601秒以上待つ」がある。M15-05 の 141〜143 と同じく、実行の制限時間を100分に延ばし、手順1でデッキ検索TOPを表示した時刻から待つ。
  */
 import { test, Page } from "@playwright/test";
 import { expect, caseTest, CaseBody } from "../../lib/case";
@@ -17,6 +17,7 @@ import { アーキタイプ一覧 } from "../../pages/admin/m15_09_archetype_edi
 import { DeckSearchModal, DeckTopPage } from "../../pages/front/f09_01_deck_top";
 import { DeckResultPage, 結果の行 } from "../../pages/front/f09_02_deck_result";
 import { デッキリスト詳細を開く, 情報欄 } from "../../pages/front/m15_05_deck_show";
+import { 時刻から待つ } from "../../pages/admin/m15_meta_seed";
 import { M1504_QM, M1504_RJ, QM名, RJ名, CB名, CB番号 } from "../../seeds/m15-04-k";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -99,7 +100,10 @@ function 店頭の一覧で見る(v: 店頭の型): CaseBody {
         expect.soft(後.length, `一覧のプレイヤー「${v.選手}」の行の数`).toBe(0);
       } else {
         expect(後.length, `一覧のプレイヤー「${v.選手}」の行の数`).toBe(1);
-        expect.soft(後[0].アーキタイプ, "一覧の行のアーキタイプ").toBe(v.期待.アーキタイプ);
+        // 一覧のカードはアーキタイプ名を「…」で省くので、省かずに全文が見える形にして、読んだ全文を帯と注記に出す
+        const 全文 = await new DeckResultPage(page).アーキタイプの全文を出す();
+        note(`店頭の検索結果のカードのアーキタイプ（全文）: ${全文.join(" / ")}`);
+        expect.soft(後[0].アーキタイプ, `一覧の行のアーキタイプ（画面の全文: ${全文.join(" / ")}）`).toBe(v.期待.アーキタイプ);
         expect.soft(後[0].大会名, "一覧の行の大会名").toBe(v.期待.大会名);
       }
     });
@@ -181,3 +185,44 @@ caseTest("IT-M15-04-007", 店頭の一覧で見る(代表カードの条件("007
 caseTest("IT-M15-04-008", 店頭の一覧で見る(代表カードの条件("008", true)));
 caseTest("IT-M15-04-009", 店頭の一覧で見る(代表カードの条件("009", false)));
 caseTest("IT-M15-04-010", 店頭の一覧で見る(代表カードの条件("010", false)));
+
+// ---------------------------------------------------------------- 004 一括編集でアーキタイプを変えると、キャッシュの保持時間が過ぎたあとメタゲームのデッキ数が変わる
+
+caseTest("IT-M15-04-004", async ({ page, notes, step, expected }) => {
+  test.setTimeout(100 * 60_000);
+  待ちを延ばす(page);
+  const id = notes.get("〔デッキID-M1504-004〕");
+  const N = (後: string) => QM名("004", 後);
+  const fmt = N("フォーマット"), 甲 = N("型甲"), 乙 = N("型乙");
+  const top = new DeckTopPage(page);
+  const 数 = (a: { 名前: string; デッキ数: string }[], 名前: string) => a.find((x) => x.名前 === 名前)?.デッキ数;
+  let 起点 = 0;
+  await step(1, async () => {
+    await top.開く();
+    起点 = Date.now();
+    const a = await top.アーキタイプ(fmt);
+    expect.soft(数(a, 甲), `編集前の「${甲}」のデッキ数`).toBe("デッキ数：2");
+    expect.soft(数(a, 乙), `編集前の「${乙}」のデッキ数`).toBe("デッキ数：1");
+  });
+  await step(2, async () => { await loginAdmin(page, M1504_QM); });
+  let l!: Awaited<ReturnType<typeof デッキを検索する>>;
+  await step(3, async () => { l = await デッキを検索する(page, id); });
+  const b = new デッキ一括編集(page);
+  await step(4, async () => { await b.デッキを選ぶ(l, id); await b.開く(); });
+  await step(5, async () => {
+    await 一括編集で入れる(b, [{ 項目: "archetype", 値: 乙, チェック: true }]);
+    note(先にチェックの注記("アーキタイプ"));
+    note(`付いている変更チェック: ${(await b.付いている変更チェック()).map((k) => 項目名[k as 一括編集の項目] ?? k).join("・")}`);
+  });
+  await step(6, async () => {
+    const r = await b.実行する();
+    note(`一括編集実行のあとの表示: ${[...r.成功, ...r.エラー, ...r.入力の不足].join(" / ") || "（帯なし）"}`);
+  });
+  await step(7, async () => { await 時刻から待つ(page, 起点, 3601, "手順1でデッキ検索TOPを表示した時刻"); });
+  let a: { 名前: string; デッキ数: string }[] = [];
+  await step(8, async () => { await top.開く(); a = await top.アーキタイプ(fmt); });
+  await expected(async () => {
+    expect.soft(数(a, 甲), `「${fmt}」のメタゲームの区画の「${甲}」のデッキ数`).toBe("デッキ数：1");
+    expect(数(a, 乙), `「${fmt}」のメタゲームの区画の「${乙}」のデッキ数`).toBe("デッキ数：2");
+  });
+});

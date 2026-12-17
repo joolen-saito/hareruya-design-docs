@@ -6,8 +6,10 @@
  * - 退会済み（WITHDRAWN-READ）: 本会員を登録し、フロントの退会の操作で退会する。完了しないときは、DBで会員ステータス「退会」・削除フラグ有効に設定する（実行の印つきの会員だけ）。
  * - 不存在（ABSENT）: 会員を登録し、管理画面の削除で消す（会員IDは8199でなく、この実行で振られた会員ID。消すのはこの実行の印つきの会員だけ）。
  * - 店舗基本情報・メールテンプレート（SHOP・TEMPLATE・RH-SHOP・RH-TEMPLATE-022）は共有の設定なので書き換えない。いまの値を読み、
- *   ケースはその値と照らし合わせる（読み替え）。メール受信環境（MAILBOX）は開発環境に無いので、メールが送られたことは送信履歴で確かめる。
- * 作らないシード: TARGET-003・004・005・CBTARGET-024（宛先・ヘッダ・編集後の件名を確かめるケース専用）。
+ *   ケースはその値と照らし合わせる（読み替え）。メールが送られたことは送信履歴で確かめる。
+ * - 宛先・ヘッダを確かめる 003・004・005（2026-12-01 実装）は、開発環境のメールの受け口（E2E_MAIL_URL）で再送メールを読む。
+ *   送信元・返信受付・送信エラー受付のアドレスは、店舗基本情報（共有の設定）のいまの値に読み替える。
+ * 作らないシード: CBTARGET-024（編集後の件名＝共有のメールテンプレートを書き換えるケース専用）。
  */
 import { Browser } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
@@ -42,7 +44,8 @@ defineSeed("S-M08-14-TEMPLATE", async () => { 共有の設定を読む(); });
 defineSeed("S-M08-14-RH-SHOP", async () => { 共有の設定を読む(); });
 defineSeed("S-M08-14-RH-TEMPLATE-022", async () => { 共有の設定を読む(); });
 defineSeed("S-M08-14-MAILBOX", async () => {
-  reportCurrentSeedIssue("開発環境にはメールの受け口が無いので、メールを送ったことは会員の送信履歴で確かめる（宛先・ヘッダは確かめない）");
+  reportCurrentSeedIssue("受信記録を0件にする代わりに、再送の直前にメールの受け口（開発環境の共有の受け口）の番号を控え、それより後に届いたメールだけを見る（ほかの方のメールは消さない）。" +
+    "宛先・ヘッダを確かめないケースは、メールを送ったことを会員の送信履歴で確かめる");
 });
 
 // ---- 会員 ----
@@ -155,3 +158,13 @@ export const メール022 = (): string => mailOf("provisional-rh0814-001");
 defineSeed("S-M08-14-RH-TARGET-022", async ({ browser, notes }) => {
   await 仮会員を作る(browser, notes, "provisional-rh0814-001", "〔会員ID-M0814-001〕", { 姓: "再送", 名: "花子", セイ: "サイソウ", メイ: "ハナコ", 生年月日: ["1990", "5", "6"], パスワード: "Passw0rd-M0814RH" });
 });
+
+// ---- 宛先・ヘッダの確かめ（003〜005）。メールの受け口で読むので、仮会員のメールアドレスはケースごとに分ける ----
+defineSeed("S-M08-14-TARGET-003", async ({ browser, notes }) => {
+  await 仮会員を作る(browser, notes, "provisional-m0814-003", "〔会員ID-M0814-003A〕");
+  await 仮会員を作る(browser, notes, "other-m0814-003", "〔会員ID-M0814-003B〕", { 姓: "宛先外", 名: "次郎", セイ: "アテサキガイ", メイ: "ジロウ", パスワード: PW });
+  reportCurrentSeedIssue("メールアドレスは正本の値の前半に実行の印を付けた値（provisional-m0814-003-<印>@example.test・other-m0814-003-<印>@example.test）。本登録用シークレットは登録時にアプリが振った値");
+});
+for (const k of ["004", "005"]) {
+  defineSeed(`S-M08-14-TARGET-${k}`, async ({ browser, notes }) => { await 仮会員を作る(browser, notes, `provisional-m0814-${k}`, `〔会員ID-M0814-${k}〕`); });
+}

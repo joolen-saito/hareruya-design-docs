@@ -193,7 +193,11 @@ export class EventForm {
   async fill(v: EventInput): Promise<void> {
     if (v.イベント名日 !== undefined) await this.イベント名日.fill(v.イベント名日);
     if (v.イベント名英 !== undefined) await this.イベント名英.fill(v.イベント名英);
-    if (v.店舗 !== undefined) await chooseByLabel(this.店舗, v.店舗);
+    // 「id:<店舗ID>」は店舗IDで選ぶ（開発環境で店名が変わることがあるため。2026-11-18 本店「Hareruya」が「晴れる屋テスト店」に変わっていた）
+    if (v.店舗 !== undefined) {
+      if (v.店舗.startsWith("id:")) await this.店舗.selectOption(v.店舗.slice(3));
+      else await chooseByLabel(this.店舗, v.店舗);
+    }
     if (v.フォーマット !== undefined) await chooseByLabel(this.フォーマット, v.フォーマット);
     if (v.ルール適用度 !== undefined) await chooseByLabel(this.ルール適用度, v.ルール適用度);
     if (v.公開状態 !== undefined) await chooseByLabel(this.公開状態, v.公開状態);

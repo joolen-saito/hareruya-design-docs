@@ -3,6 +3,7 @@
  * 既存の pages/front/f06_21_withdraw.ts は変えず、継ぐ。正本: cases/F06-21_test_cases.tsv
  */
 import { Locator } from "@playwright/test";
+import { BASE_URL } from "../../config/env";
 import { WithdrawPage } from "./f06_21_withdraw";
 
 export class WithdrawExecPage extends WithdrawPage {
@@ -29,6 +30,22 @@ export class WithdrawExecPage extends WithdrawPage {
   /** ログイン→退会前→退会手続きへ→パスワード入力→退会する（正本の手順1〜4に当たる操作を順に） */
   async 退会前から退会を完了する(パスワード: string): Promise<void> {
     await this.退会前を開く();
+    await this.押して遷移する(this.退会手続きへ);
+    await this.パスワード欄.fill(パスワード, { timeout: 30_000 });
+    await this.押して遷移する(this.退会する);
+  }
+
+  /** 英語サイトで、ログイン→退会前→退会手続きへ→パスワード入力→退会する（英語サイトの退会） */
+  async 英語サイトで退会を完了する(メール: string, パスワード: string): Promise<void> {
+    await this.page.goto(`${BASE_URL}/en/mypage/login`, { timeout: 60_000 });
+    await this.page.waitForLoadState("load");
+    const form = this.page.locator("form#login_mypage");
+    await form.locator("#login_email").fill(メール, { timeout: 30_000 });
+    await form.locator("#login_pass").fill(パスワード, { timeout: 30_000 });
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 60_000 }), form.locator("button[type=submit]").click({ timeout: 30_000, noWaitAfter: true })]);
+    await this.page.waitForLoadState("load");
+    await this.page.goto(`${BASE_URL}/en/mypage/withdraw`, { timeout: 60_000 });
+    await this.page.waitForLoadState("load");
     await this.押して遷移する(this.退会手続きへ);
     await this.パスワード欄.fill(パスワード, { timeout: 30_000 });
     await this.押して遷移する(this.退会する);

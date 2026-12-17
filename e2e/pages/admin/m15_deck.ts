@@ -42,7 +42,7 @@ export type デッキ登録内容 = {
 let 基線: { フォーマット: string; アーキタイプ: string } | null = null;
 
 /** 登録画面で、アーキタイプの選択肢があるフォーマットの先頭を探す（任意の値。開発用のマスタをそのまま使う） */
-async function 基線を決める(page: Page): Promise<{ フォーマット: string; アーキタイプ: string }> {
+export async function 基線を決める(page: Page): Promise<{ フォーマット: string; アーキタイプ: string }> {
   if (基線) return 基線;
   await page.goto(adminUrl("/deck/new"));
   await page.waitForLoadState("load");
@@ -109,8 +109,10 @@ export async function デッキを登録する(page: Page, v: デッキ登録内
     await expect(m, "代表カード検索の画面").toBeVisible();
     await m.locator("#card_image_search_word").fill(v.代表カード検索語);
     await m.locator("#btn_search_card_image").click();
-    const 決定 = m.locator("button.select-card-image").first();
-    await expect(決定, `代表カード検索の結果に「${v.代表カード検索語}」が出る`).toBeVisible({ timeout: 30_000 });
+    await expect(m.locator("button.select-card-image").first(), `代表カード検索の結果に「${v.代表カード検索語}」が出る`).toBeVisible({ timeout: 30_000 });
+    // 部分一致で画像の無い同名系のカード（「稲妻ダミー / Lightning Bolt Dummy」など）が先頭に来るので、名前が一致するカードの行を選ぶ（無ければ先頭）
+    const 一致 = m.locator(`button.select-card-image[data-name="${v.代表カード検索語}"]`);
+    const 決定 = (await 一致.count()) > 0 ? 一致.first() : m.locator("button.select-card-image").first();
     await 決定.click();
     await expect(m).toBeHidden();
   }
@@ -215,7 +217,7 @@ export class デッキ一覧 {
   }
 
   async 結果を待つ(): Promise<void> {
-    await expect(this.page.getByText(/検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした/).first(), "検索結果の表示").toBeVisible({ timeout: 60_000 });
+    await expect(this.page.getByText(/検索結果：\d+件が該当しました|検索条件に合致するデータが見つかりませんでした/).first(), "検索結果の表示").toBeVisible({ timeout: 180_000 }); // 日付を外した全期間の検索は、デッキが多い開発環境では60秒で結果が出ないことがある（2026-11-27 の 064・065・098）
   }
 
   async 検索する(): Promise<void> {

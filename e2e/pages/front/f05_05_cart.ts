@@ -162,6 +162,30 @@ export class NetBuyCart05Page {
 
   // ---- なりすまし対策トークン ----
 
+  /** 実際にサーバーへ届いた数量の一覧の更新の要求の本文（トークンの値は先頭8文字だけ） */
+  readonly 届いた要求の本文: string[] = [];
+  /**
+   * 画面のスクリプトはフォームの欄ではなく meta のトークンや .qty-input から値を集めて送るため、欄を書き換えても要求には反映されない。
+   * そこで、サーバーへ届く直前の要求（/ja/purchase/cart の POST）の本文を書き換える。書き換えた後の本文を 届いた要求の本文 に残す。
+   */
+  async 要求の本文を書き換える(変換: (p: URLSearchParams) => void): Promise<void> {
+    await this.page.route(
+      (u) => u.pathname === "/ja/purchase/cart",
+      async (route) => {
+        const req = route.request();
+        if (req.method() !== "POST") { await route.continue(); return; }
+        const p = new URLSearchParams(req.postData() ?? "");
+        変換(p);
+        const body = p.toString();
+        const t = p.get("_token");
+        this.届いた要求の本文.push(body.replace(/_token=[^&]*/, `_token=${t === null ? "" : t.slice(0, 8)}`) || "（本文なし）");
+        await route.continue({ postData: body });
+      },
+    );
+  }
+  /** 本文から消した・変えた結果、サーバーに届いた要求の本文（注記用） */
+  get 届いた要求の注記(): string { return `サーバーへ届いた要求の本文: ${this.届いた要求の本文.join(" | ") || "なし"}`; }
+
   get トークン入力(): Locator { return this.page.locator('#purchase-cart-form input[name="_token"]'); }
 
   // ---- 商品詳細の追加のあとの知らせ ----

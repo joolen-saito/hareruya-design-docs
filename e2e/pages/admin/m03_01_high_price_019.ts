@@ -10,10 +10,11 @@ export async function set019HighPriceCode(
   productId: string,
   productCode: string,
   highPriceCode: string,
+  productName = "高額条件商品-019",
 ): Promise<string[]> {
   const result = page.locator(`#ex-product-${productId}`);
   await expect(result, `${productCode} の検索結果行`).toBeVisible();
-  await expect(result.locator("td:nth-child(3) a"), "B の商品名").toHaveText("高額条件商品-019");
+  await expect(result.locator("td:nth-child(3) a"), "B の商品名").toHaveText(productName);
   await expect(result.locator("td:nth-child(4)"), "B の商品コード").toHaveText(productCode);
   await result.locator("td:nth-child(3) a").click();
   await expect(page).toHaveURL(adminUrl(`/product/product/${productId}/edit`));

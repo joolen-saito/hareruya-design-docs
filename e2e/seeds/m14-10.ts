@@ -28,6 +28,7 @@
  * - DELETE-DECK-047（デッキ登録画面はアーキタイプが必須で、選んだフォーマットのアーキタイプしか選べない。
  *   「アーキタイプの紐づき0件でデッキ1件」を画面で作れない。M14-09 の 013・014 と同じ）。
  */
+import { フォーマットコード } from "../pages/admin/f09_05_setup"; // 画面の入力規則（フォーマットコードは10文字まで）に合う値。印つきの名前をそのまま使うと14文字になる
 import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
@@ -227,7 +228,10 @@ defineSeed("S-M14-10-SORT-024", { needs: 管理者 }, async ({ browser, notes, s
     for (const [x, 名日, 名英, 並び順] of [["A", "並び順10形式-024", "Sort 10 Format-024", "10"], ["B", "編集前フォーマット-024", "Before Format-024", "50"], ["C", "並び順30形式-024", "Sort 30 Format-024", "30"]]) {
       notes.set(`〔フォーマットID-M1410-024${x}〕`, await フォーマットを作る(page, { 名日: 名(名日), 名英: 名(名英), 並び順, メタゲーム分析日数: "14", デッキ検索: true }, seed.シードID, issue));
     }
-    const ids = await new FormatListPage(page).行のフォーマットID();
+    // 一覧を開き直して読む（登録の直後の画面は一覧でないことがあり、画面のままだと行が読めない）
+    const list = new FormatListPage(page);
+    await list.open();
+    const ids = await list.行のフォーマットID();
     for (const x of ["A", "B", "C"]) if (!ids.includes(notes.get(`〔フォーマットID-M1410-024${x}〕`))) throw new Error(`${seed.シードID}: 登録したフォーマット ${x} が管理画面のフォーマット一覧に無い`);
   });
   issue(`読み替え: ${コード空("BEFORE_1-024")}`);
@@ -562,7 +566,7 @@ let 先頭のカードセット: string | null = null;
 async function QLのデッキを作る(page: Page, seedId: string, v: { 番: string; 形式: string; 形式英: string; 並び順: string; デッキ検索?: boolean; 開催日: string }, issue: Issue): Promise<{ フォーマットID: string; カードID: string; カード詳細ID: string; デッキID: string }> {
   const q = `M1410QL${v.番}`;
   const fmt = 名(v.形式);
-  const フォーマットID = await フォーマットを作る(page, { 名日: fmt, 名英: 名(v.形式英), 並び順: v.並び順, メタゲーム分析日数: "14", デッキ検索: v.デッキ検索 }, seedId, issue);
+  const フォーマットID = await フォーマットを作る(page, { 名日: fmt, 名英: 名(v.形式英), コード: フォーマットコード(名(`QL${v.番}`)), 並び順: v.並び順, メタゲーム分析日数: "14", デッキ検索: v.デッキ検索 }, seedId, issue);
   const arch = 名(`${q}-アーキ`);
   await アーキタイプを登録する(page, { 名日: arch, 名英: 名(`${q}-ARCH`), 公開状態: "公開", フォーマット: fmt }, seedId, issue);
   if (!先頭のカードセット) [先頭のカードセット] = await カード登録の選択肢(page, "cardset");
@@ -595,8 +599,8 @@ defineSeed("S-M14-10-QL-NAMEORDER-058", { needs: ["S-M14-10-QL-ADM"] }, async ({
   const issue = (m: string) => reportSeedIssue(id, m);
   await 管理画面(browser, async (page) => {
     const A = 名("改名前フォーマットA-M1410QL001"), B = 名("順序確認フォーマットB-M1410QL001");
-    notes.set("〔フォーマットID-M1410-001A〕", await フォーマットを作る(page, { 名日: A, 名英: 名("RenameBeforeFmtA-M1410QL001"), 並び順: "5301", メタゲーム分析日数: "14" }, id, issue));
-    notes.set("〔フォーマットID-M1410-001B〕", await フォーマットを作る(page, { 名日: B, 名英: 名("OrderFmtB-M1410QL001"), 並び順: "5302", メタゲーム分析日数: "14" }, id, issue));
+    notes.set("〔フォーマットID-M1410-001A〕", await フォーマットを作る(page, { 名日: A, 名英: 名("RenameBeforeFmtA-M1410QL001"), コード: フォーマットコード(名("QL001A")), 並び順: "5301", メタゲーム分析日数: "14" }, id, issue));
+    notes.set("〔フォーマットID-M1410-001B〕", await フォーマットを作る(page, { 名日: B, 名英: 名("OrderFmtB-M1410QL001"), コード: フォーマットコード(名("QL001B")), 並び順: "5302", メタゲーム分析日数: "14" }, id, issue));
     const [c] = await カードと商品を作る(page, [{
       カード名: "連携カード-M1410QL001", セット名日: "連携セット-M1410QL001", セット名英: "LinkSet-M1410QL001", セット略称: "M1410QL", 特殊タイプ: [],
       商品: { 商品コード: "M1410QL001", 商品名日: "連携カード商品-M1410QL001", 商品名英: "LinkCardProduct-M1410QL001" },

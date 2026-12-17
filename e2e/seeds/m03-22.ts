@@ -21,12 +21,19 @@ import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { readGoodsProductId, readGoodsProductIdByName } from "../pages/admin/m03_01_goods_list_seed";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
 import { productIdsByCode } from "../pages/admin/m03_17_product";
+import { rc, rcFixed } from "../lib/run_marker";
 import { ensureMember } from "../pages/admin/member";
 import { openProductEdit } from "../pages/admin/product_edit";
 import { goodsCsvCategoryId, saveFromSearchResult, selectedPurchaseGroup } from "../pages/admin/m03_22_product";
 import { PurchaseGroupInput, PurchaseGroupPage } from "../pages/admin/m03_22_purchase_group";
+import { 購入グループの行がある, 購入グループの日時を書き足す } from "../db/m03_22_w";
 
-export const M0322_ADMIN: Account = { loginId: "m0322_admin", password: "Passw0rd!M0322" };
+/**
+ * シード表のログインIDは m0322_admin。開発環境には同じログインIDのメンバー（メールアドレスが @joolen.com。2026-10-28 に手動テスト用に作られたもの。
+ * デフォルト検索表示店舗・編集可能店舗が空）が既にあり、同じ値では登録できず、ほかの方のメンバーは使えない。決め打ちの識別の値として
+ * 実行をまたいで使い回す決まった印（lib/run_marker.ts の rcFixed。依頼者決定 2026-11-11）を付けたログインID・名前で作る。ケースはこれらの値そのものを確かめない。
+ */
+export const M0322_ADMIN: Account = { loginId: rcFixed("m0322_admin").toLowerCase(), password: "Passw0rd!M0322" };
 export const M0322L_ADMIN: Account = { loginId: "m0322l-admin", password: "Passw0rd!M0322L" };
 
 /** 正本は所属店舗を指定しない。管理画面で利用可能な店舗を1つ選び、商品管理を操作できるシステム管理者の権限を付ける（M03-14 と同じ作り方） */
@@ -53,8 +60,8 @@ async function expectCanOpen(page: Page, who: string): Promise<void> {
 }
 
 defineSeed("S-M03-22-ADM", async ({ browser }) => {
-  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, "M03-22試験管理者", M0322_ADMIN, "m0322_admin@example.test"));
-  await withAdminSession(browser, M0322_ADMIN, (page) => expectCanOpen(page, "M03-22試験管理者"));
+  await withAdminSession(browser, SETUP_ADMIN, (page) => createAdmin(page, rcFixed("M03-22試験管理者"), M0322_ADMIN, `${M0322_ADMIN.loginId}@example.test`));
+  await withAdminSession(browser, M0322_ADMIN, (page) => expectCanOpen(page, rcFixed("M03-22試験管理者")));
 });
 
 defineSeed("S-M03-22-L-ADM", async ({ browser }) => {
@@ -117,6 +124,40 @@ defineGroupSeed("S-M03-22-DELETE-025", one("025", group("未使用購入グル�
 defineGroupSeed("S-M03-22-DELETE-026", one("026", group("未使用購入グループ-026", "UnusedGroup-026")));
 defineGroupSeed("S-M03-22-RACE-029", one("029", group("競合確認購入グループ-029", "RaceGroup-029")));
 
+// ---- 日時を DB で書き足す形（2026-11-20 追加。依頼者決定 2026-11-10。名称（日）の末尾に実行の印を付ける） ----
+
+const 初期日時 = "2026-01-01 00:00:00+09";
+const 削除日時 = "2026-01-02 00:00:00+09";
+const marked = (名称日: string, 名称英: string, 予約商品フラグ = false, メモ = ""): PurchaseGroupInput => group(rc(名称日), 名称英, 予約商品フラグ, メモ);
+/** 登録して控え、作成日時・更新日時（と、削除するなら画面で削除したあとの削除日時）を書き足す */
+async function registerDated(o: SeedOps, n: string, v: PurchaseGroupInput, 削除する = false): Promise<string> {
+  const id = await o.registerAndNote(label(n), v);
+  if (削除する) {
+    await o.grp.openNew();
+    const pending = await o.grp.pressDeleteButton(o.grp.rowById(id));
+    await o.grp.confirmDelete(pending);
+  }
+  購入グループの日時を書き足す(`${o.seedId}: 購入グループID ${id} の日時`, id, { 作成日時: 初期日時, 更新日時: 初期日時, 削除日時: 削除する ? 削除日時 : undefined });
+  return id;
+}
+defineGroupSeed("S-M03-22-INIT-001", async (o) => { await registerDated(o, "001", marked("初期値確認購入グループ-001", "InitialValueGroup-001")); });
+defineGroupSeed("S-M03-22-BASE-008", async (o) => { await registerDated(o, "008", marked("編集前購入グループ-008", "BeforeGroup-008", true, "編集前メモ")); });
+defineGroupSeed("S-M03-22-BASE-017", async (o) => { await registerDated(o, "017", marked("編集前購入グループ-017", "BeforeGroup-017", true, "編集前メモ")); });
+defineGroupSeed("S-M03-22-LIST-006", async (o) => {
+  await registerDated(o, "006A", marked("編集前購入グループ-006", "BeforeGroup-006"));
+  await registerDated(o, "006B", marked("関連なし購入グループ-006", "NoRelationGroup-006"));
+  await registerDated(o, "006C", marked("削除済み購入グループ-006", "DeletedGroup-006"), true);
+});
+defineGroupSeed("S-M03-22-DELETED-019", async (o) => {
+  await registerDated(o, "019A", marked("編集前購入グループ-019", "BeforeGroup-019"));
+  await registerDated(o, "019B", marked("削除済み購入グループ-019", "DeletedGroup-019"), true);
+});
+// 購入グループID 999999 は未登録であること（行があれば、ほかの方の行なので消さずに止める）
+defineGroupSeed("S-M03-22-NOTFOUND-018", async (o) => {
+  await registerDated(o, "018", marked("編集前購入グループ-018", "BeforeGroup-018"));
+  if (購入グループの行がある("999999")) throw new Error(`${o.seedId}: 購入グループID 999999 の行がある（ほかの方の行なので消さない）`);
+});
+
 // ---- 商品に使用させる形 ----
 
 /**
@@ -142,9 +183,12 @@ async function expectProductUsesGroup(o: SeedOps, 商品ID: string, 購入グル
 }
 
 const used = (n: string) => async (o: SeedOps) => {
-  const groupName = `使用中購入グループ-${n}`;
-  const code = `USED-GROUP-001-${n}`;
-  const productName = `使用確認商品-${n}`;
+  // 購入グループの名称・商品コードは正本の決め打ちの値。前の実行の残り（購入グループは使用中の商品があると画面から消せない）や、ほかの方が登録した
+  // 同じ値と重ならないよう、実行ごとの印を付けて作る（lib/run_marker.ts の rc。ケースは購入グループを控えたIDで扱い、名称・商品コードの値そのものを確かめない）
+  const groupName = rc(`使用中購入グループ-${n}`);
+  const code = rc(`USED-GROUP-001-${n}`);
+  // 商品名にも実行の印を付ける（名称で検索して1件に絞るので、前の実行の残りの同名商品（6件残っていた）と混ざらないように）
+  const productName = rc(`使用確認商品-${n}`);
   // 何かを作る前に、グッズ商品CSVが「サプライ・グッズ」のカテゴリIDを受け付けるかを画面で確かめる（受け付けなければ止める）
   const categoryId = await goodsCsvCategoryId(o.page, o.warn);
   // 商品コードは正本が決めた固定の値で、清掃の手順が正本に無い。前の実行の商品が残っていれば、作り直さずに止める（判断を返す）
@@ -154,7 +198,7 @@ const used = (n: string) => async (o: SeedOps) => {
   }
   // グッズ商品CSVは購入グループを名称で引く。同じ名称の購入グループが残っていると、どれに付くか決まらないので止める
   await o.expectNoRowNamed(groupName, "グッズ商品CSVが購入グループを名称で引くので、どの行に付くか決まらない。消してよいかの判断が要る");
-  const groupId = await o.registerAndNote(label(n), group(groupName, `UsedGroup-${n}`));
+  const groupId = await o.registerAndNote(label(n), group(groupName, rc(`UsedGroup-${n}`)));
   await registerGoodsWithGroup(o, categoryId, { code, nameJp: productName, nameEn: `M0322 used group product ${n}` }, groupName);
   // 正本: 商品マスターを商品名で検索し、検索結果の行に表示された商品IDを控える
   const productId = await readGoodsProductIdByName(o.page, productName, code);

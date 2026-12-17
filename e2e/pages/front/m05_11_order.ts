@@ -42,7 +42,7 @@ export async function 会員を用意する(browser: Browser, m: FrontMember): P
   if (after !== "本会員") throw new Error(`試験用の会員 ${m.メール} を登録したが、会員一覧で本会員にならない（${after ?? "見つからない"}）`);
 }
 
-async function カートに入れる(page: Page, 商品ID: string, 数量: number, what: string): Promise<void> {
+export async function カートに入れる(page: Page, 商品ID: string, 数量: number, what: string): Promise<void> {
   await page.goto(front(`/products/detail/${商品ID}`));
   await page.waitForLoadState("load");
   const form = page.locator(`form#productForm${商品ID}`);
@@ -64,7 +64,7 @@ async function カートに入れる(page: Page, 商品ID: string, 数量: numbe
 }
 
 /** ご注文手続きで配送方法と支払方法（銀行振込）を選び、注文を確定する。注文番号と選んだ配送方法を返す */
-async function 確定する(page: Page, 配送方法: string, what: string, 支払候補: string[] = ["銀行振込"]): Promise<{ 注文番号: string; 配送方法: string; 支払方法: string }> {
+export async function 確定する(page: Page, 配送方法: string, what: string, 支払候補: string[] = ["銀行振込"]): Promise<{ 注文番号: string; 配送方法: string; 支払方法: string }> {
   await page.goto(front("/cart"));
   await page.waitForLoadState("load");
   const toShopping = page.locator("a.p-hareruya-cart__checkout-btn");

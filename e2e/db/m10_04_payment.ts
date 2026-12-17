@@ -43,6 +43,15 @@ export function 表示順を先頭にする(名称: string): number {
   });
 }
 
+/** 印つきの支払方法を、正本どおり固定扱い（固定扱いの値を true）にする。画面の登録では指定できないため、シード表に従い DB で設定する（アプリの既定も true だが、既定に頼らず明示する） */
+export function 固定扱いにする(名称: string): number {
+  return writeTestData({
+    理由: "シード表の「固定扱いの設定は登録したこの支払方法に対してDBへ直接設定する」に従い、印つきの支払方法を固定扱いにする",
+    sql: `update dtb_payment set fixed = true where payment_method = $1`,
+    params: [名称], ...対象(名称), 最大行数: 1,
+  });
+}
+
 /** 印つきの支払方法を設定した受注を1件足す（管理画面に受注を新規登録する画面が無く、フロントの注文は共有の商品の在庫を減らすため） */
 export function 受注を足す(名称: string): number {
   return writeTestData({
@@ -51,4 +60,10 @@ export function 受注を足す(名称: string): number {
       select (select min(id) from dtb_base_info), $2, 'E2E', now(), now(), p.id from dtb_payment p where p.payment_method = $1`,
     params: [名称, `M1004関連データ-${RUN_MARK}`], ...対象(名称), 最大行数: 1,
   });
+}
+
+/** 支払方法IDの行の名称（無ければ null）。IT-M10-04-050 の旧・大会専用の支払方法（ID5・ID6）の有無を読むだけで、書き換えない */
+export function 支払方法IDの名称(id: number): string | null {
+  const r = query(`select payment_method as "名称" from dtb_payment where id = $1::int`, [id]);
+  return r.length === 1 ? String(r[0].名称) : null;
 }

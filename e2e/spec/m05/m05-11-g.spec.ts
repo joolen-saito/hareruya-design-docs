@@ -7,6 +7,7 @@ import { 受注, 受注明細, 在庫変動履歴, 会員ポイント, 受注の
 import { searchStockByCode, stockInRow } from "../../pages/admin/m04_02_rc_stock";
 import { OrderEditPage, OrderItemsEdit, 明細行 } from "../../pages/admin/m05_11_order_edit";
 import "../../seeds/m05-11-g";
+import { scene, 別のブラウザの画面を印つきで撮る } from "../../lib/evidence_other";
 import { ADMIN_A_NAME, M0511_ADMIN_A, 店舗Aの店名 } from "../../seeds/m05-11";
 
 const key = (n: string) => `〔受注番号-M0511-${n}〕`;
@@ -64,7 +65,11 @@ caseTest("IT-M05-11-148", async ({ page, browser, notes, step, expected }) => {
     if (enabled && others.length > 0) { await sel.selectOption({ label: others[0] }); 変えられた = others[0]; }
     後 = ((await sel.locator("option:checked").first().textContent()) ?? "").trim();
   });
-  await expected(async () => { expect.soft(後, `担当者のセレクトボックス（変更しようとして選べた別のメンバー: ${変えられた || "なし"}）`).toBe(前); });
+  await expected(async () => {
+    // 変えられない理由（セレクトボックスが無効）も画面の確かめと帯に残す
+    await expect.soft(明細行(page, code).locator('select[name$="[operator]"]').first(), "担当者のセレクトボックスが無効（disabled）で操作できない").toBeDisabled();
+    expect.soft(後, `担当者のセレクトボックス（変更しようとして選べた別のメンバー: ${変えられた || "なし"}）`).toBe(前);
+  });
 });
 caseTest("IT-M05-11-149", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
@@ -128,6 +133,8 @@ async function 在庫数(page: Page, browser: Browser, code: string): Promise<nu
   const list = await searchStockByCode(page, { 商品コード: code, 店舗: shop, 在庫区分: "EC-CUBE" });
   return stockInRow(list.row(code, shop, "EC-CUBE"));
 }
+/** 期待結果の画像を、商品ごとに撮る（商品Aと商品Bを順に検索すると、最後の画面には商品Bの行しか写らない。確かめた直後に、その商品の行を撮って赤枠を付ける） */
+const 在庫一覧を撮る = (page: Page, 名: string) => 別のブラウザの画面を印つきで撮る(page, scene.expectedLabel(`${名}の在庫一覧`));
 caseTest("IT-M05-11-201", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
@@ -137,7 +144,13 @@ caseTest("IT-M05-11-201", async ({ page, browser, notes, step, expected }) => {
   await step(2, async () => { await p.ステータスを選ぶ("キャンセル"); });
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
   await step(4, async () => { na = await 在庫数(page, browser, a); nb = await 在庫数(page, browser, b); });
-  await expected(async () => { expect.soft(na, "商品Aの在庫（8から10）").toBe(10); expect.soft(nb, "商品Bの在庫（9から10）").toBe(10); });
+  await expected(async () => {
+    const 在庫a = await 在庫数(page, browser, a);
+    expect.soft(在庫a, "商品Aの在庫（8から10）").toBe(10);
+    await 在庫一覧を撮る(page, "商品A");
+    const 在庫b = await 在庫数(page, browser, b);
+    expect.soft(在庫b, "商品Bの在庫（9から10）").toBe(10);
+  });
 });
 caseTest("IT-M05-11-202", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
@@ -167,7 +180,13 @@ caseTest("IT-M05-11-203", async ({ page, browser, notes, step, expected }) => {
   await step(3, async () => { await p.登録を押す(onDialog); });
   await step(4, async () => { await page.waitForLoadState("load"); /* 一部キャンセルの確認ダイアログは、登録を押したときに受け入れた */ });
   await step(5, async () => { na = await 在庫数(page, browser, a); nb = await 在庫数(page, browser, b); });
-  await expected(async () => { expect.soft(na, "商品Aの在庫（7から8）").toBe(8); expect.soft(nb, "商品Bの在庫（9から8）").toBe(8); });
+  await expected(async () => {
+    const 在庫a = await 在庫数(page, browser, a);
+    expect.soft(在庫a, "商品Aの在庫（7から8）").toBe(8);
+    await 在庫一覧を撮る(page, "商品A");
+    const 在庫b = await 在庫数(page, browser, b);
+    expect.soft(在庫b, "商品Bの在庫（9から8）").toBe(8);
+  });
 });
 caseTest("IT-M05-11-204", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
@@ -186,7 +205,13 @@ caseTest("IT-M05-11-204", async ({ page, browser, notes, step, expected }) => {
   await step(5, async () => { await new OrderItemsEdit(page).明細に入れる(b, { 数量: "2" }); });
   await step(6, async () => { await p.登録を押す(onDialog); });
   await step(7, async () => { na = await 在庫数(page, browser, a); nb = await 在庫数(page, browser, b); });
-  await expected(async () => { expect.soft(nb, "追加した商品Bの在庫（10から8）").toBe(8); expect.soft(na, "商品Aの在庫（9のまま）").toBe(9); });
+  await expected(async () => {
+    const 在庫a = await 在庫数(page, browser, a);
+    expect.soft(在庫a, "商品Aの在庫（9のまま）").toBe(9);
+    await 在庫一覧を撮る(page, "商品A");
+    const 在庫b = await 在庫数(page, browser, b);
+    expect.soft(在庫b, "追加した商品Bの在庫（10から8）").toBe(8);
+  });
 });
 caseTest("IT-M05-11-214", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
@@ -212,14 +237,14 @@ caseTest("IT-M05-11-215", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
   const a = rc("DPM0511-215-A"), b = rc("DPM0511-215-B");
-  let rows: ReturnType<typeof 受注明細> = [];
+  let rows: 配送商品行[] = [];
   await step(1, async () => { p = await 開く(browser, page, notes.get(key("215"))); });
   await step(2, async () => { await new OrderItemsEdit(page).明細に入れる(a, { 数量: "1" }); });
   await step(3, async () => { await p.登録を押す(onDialog); });
   await step(4, async () => { await page.waitForLoadState("load"); /* 一部キャンセルの確認ダイアログは、登録を押したときに受け入れた */ });
-  await step(5, async () => { rows = 受注明細(notes.get(key("215"))); });
+  await step(5, async () => { rows = 配送商品(notes.get(key("215"))); });
   await expected(async () => {
-    expect.soft(rows.map((r) => `${r.商品コード}×${r.数量}`), "配送商品（商品コードと数量）").toEqual([`${a}×1`, `${b}×1`].sort());
+    expect.soft(rows.map((r) => `${r.商品コード}×${r.数量}`), "配送先の配送商品（商品コードと数量）").toEqual([`${a}×1`, `${b}×1`].sort());
   });
 });
 caseTest("IT-M05-11-206", async ({ page, browser, notes, step, expected }) => {
@@ -310,7 +335,11 @@ caseTest("IT-M05-11-219", async ({ page, browser, notes, step, expected }) => {
   await loginAdmin(page, M0511_ADMIN_A);
   let p!: OrderEditPage;
   let pt = -1;
-  await step(1, async () => { p = await 開く(browser, page, notes.get(key("219"))); });
+  await step(1, async () => {
+    p = await 開く(browser, page, notes.get(key("219")));
+    // 事前準備の開始時の保持ポイント（1000）を、ステータスを変える前に読んで確かめる
+    expect.soft(会員ポイント(notes.get(key("219"))), "ステータスを変える前の会員の保持ポイント（開始時）").toBe(1000);
+  });
   await step(2, async () => { await p.ステータスを選ぶ("出荷完了"); });
   await step(3, async () => { await p.ステータスを変更する(onDialog); });
   await step(4, async () => { pt = 会員ポイント(notes.get(key("219"))); });
@@ -345,10 +374,15 @@ function プルダウン(n: string, 高額: boolean): CaseBody {
     });
     await expected(async () => {
       const opt = options.find((o) => o.includes(code)) ?? "";
-      const idx = [code, "日", "NM", "1000"].map((s) => opt.indexOf(s));
-      expect.soft(idx.every((i) => i >= 0) && idx.every((v, i) => i === 0 || v > idx[i - 1]), `プルダウンの選択肢（商品コード・日・NM・基準価格1000がこの順）: 「${opt}」`).toBe(true);
-      if (高額) expect.soft(opt.indexOf(rc(`M0511-${n}-HIGH`)) > opt.indexOf("1000"), "高額商品コードが基準価格のあとに表示される").toBe(true);
-      else expect.soft(opt.includes("HIGH"), "高額商品コードが表示される").toBe(false);
+      // 選択肢は「商品コード/言語/状態/基準価格/(あれば)高額商品コード」の区切りで、欄ごとに照らす（設計 L0557）。
+      // 正本の「日」「NM」は、画面の選択肢では言語名「日本語」・状態名「ニアミント」で出る略記なので、欄の全体がそのどちらかであることを確かめる
+      const parts = opt.split("/").map((t) => t.trim());
+      expect.soft(parts[0], `選択肢の1番目（商品コード）: 「${opt}」`).toBe(code);
+      expect.soft(["日", "日本語"], `選択肢の2番目（言語）: 「${parts[1] ?? ""}」`).toContain(parts[1] ?? "");
+      expect.soft(["NM", "ニアミント"], `選択肢の3番目（状態。正本のNM＝画面のニアミント）: 「${parts[2] ?? ""}」`).toContain(parts[2] ?? "");
+      expect.soft(parts[3]?.replace(/^[\\¥￥]/, ""), `選択肢の4番目（基準価格）: 「${parts[3] ?? ""}」`).toBe("1000");
+      if (高額) expect.soft(parts[4], `選択肢の5番目（高額商品コード。基準価格のあと）: 「${opt}」`).toBe(rc(`M0511-${n}-HIGH`));
+      else expect.soft(parts.length === 4 && !opt.includes("HIGH"), `高額商品コードが表示されない: 「${opt}」`).toBe(true);
     });
   };
 }

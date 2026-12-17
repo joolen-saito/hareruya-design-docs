@@ -58,6 +58,10 @@ export async function 接続元IPを読む(page: Page, ログインID: string): 
   await page.waitForLoadState("load");
   await page.locator('[name="admin_search_login_history[multi]"]').fill(ログインID);
   await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), page.locator("form#search_form button[type=submit]").first().click({ noWaitAfter: true })]);
+  // 検索語は部分一致（例: 「admin」は「m0419_admin」にも合う）で、一覧の初期の表示件数は10件。ほかの管理者のログインが新しい順の先頭を埋めると、自分の行が出ない。
+  // 検索のあとに、ページ送りのアドレス（検索条件は画面が覚えている）へ表示件数（選択肢の 500）を付けて開き直す
+  await page.goto(adminUrl("/setting/system/login_history/1?page_count=500"), { timeout: 120_000 });
+  await page.waitForLoadState("load");
   const rows = await page.locator("table tbody tr").evaluateAll((trs) => trs.map((tr) => Array.from(tr.querySelectorAll("td")).map((td) => (td.textContent ?? "").replace(/\s+/g, " ").trim())));
   const ok = rows.filter((r) => r.length >= 5 && r[1] === ログインID && /成功/.test(r[4]) && r[2]).sort((a, b) => Number(b[0]) - Number(a[0]));
   if (ok.length === 0) throw new Error(`ログイン履歴に、ログインID ${ログインID} の成功の行が無い（${rows.length} 行）`);

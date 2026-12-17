@@ -17,6 +17,7 @@ import { EntryPage, 入力値 } from "../../pages/front/f06_01_entry";
 import { scene, 要素を撮る, 選択肢を広げて撮る } from "../../lib/evidence_other";
 import { deliveryRows, openEditFromResult, readEdit, resultCustomerId, resultRow, searchCustomer } from "../../pages/admin/f06_customer";
 import { L_ADMIN, mailOf, PC_ADMIN, 仮会員機能を戻す } from "../../seeds/f06-01";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 /** 正本の外の補い（記録で条件付きに分ける） */
@@ -172,12 +173,12 @@ caseTest("IT-F06-01-009", async ({ page, step, expected }) => {
   await step(1, async () => { await e.open(); });
   await step(2, async () => { await e.押して遷移する(e.パンくずホーム); });
   await expected(async () => {
-    expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/);
+    expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
     expect.soft(e.path, "会員登録画面のままではない").not.toMatch(/entry/);
   });
 });
 
-caseTest("IT-F06-01-010", async ({ page, step, expected }) => {
+caseTest("IT-F06-01-010", async ({ page, step, expected, 撮る画面を替える }) => {
   const e = new EntryPage(page);
   let target: Page = page;
   await step(1, async () => { await e.open(); });
@@ -186,7 +187,7 @@ caseTest("IT-F06-01-010", async ({ page, step, expected }) => {
     const popup = page.context().waitForEvent("page", { timeout: 8_000 }).catch(() => null);
     await link.click({ timeout: 30_000 });
     const opened = await popup;
-    if (opened) { note("利用規約のリンクは別のタブで開いた（リンクが別タブで開く作り）"); target = opened; await opened.waitForLoadState("load"); }
+    if (opened) { note("利用規約のリンクは別のタブで開いた（リンクが別タブで開く作り）"); target = opened; await opened.waitForLoadState("load"); 撮る画面を替える(opened); }
     else await page.waitForLoadState("load");
   });
   await expected(async () => {
@@ -201,7 +202,7 @@ caseTest("IT-F06-01-011", async ({ page, step, expected }) => {
   await step(1, async () => { await e.open(); });
   await step(2, async () => { await e.押して遷移する(page.getByRole("link", { name: "戻る", exact: true })); });
   await expected(async () => {
-    expect.soft(e.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/);
+    expect.soft(e.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
   });
 });
 

@@ -322,6 +322,12 @@ export default class EvidenceReporter implements Reporter {
       const name = a.name.slice(EVIDENCE_PREFIX.length).replace(/:撮れなかった$/, "");
       sceneOf(name)?.撮れなかった.push(`${name}: ${a.body.toString("utf-8")}`);
     }
+    // 画面からダウンロードしたファイル（CSV など）を、ケースのフォルダへそのまま添える
+    for (const a of result.attachments) {
+      if (!a.name.startsWith(`${EVIDENCE_PREFIX}ダウンロード:`) || !a.path || !fs.existsSync(a.path)) continue;
+      fs.copyFileSync(a.path, path.join(tmp, `ダウンロード_${safe(a.name.slice(`${EVIDENCE_PREFIX}ダウンロード:`.length))}`));
+      copied.add(a.path);
+    }
     // Playwright 自体が落ちたときに撮る画面と、操作の記録（trace）
     const failureShots: string[] = [];
     const shotHashes = new Set<string>();
@@ -363,9 +369,22 @@ export default class EvidenceReporter implements Reporter {
     // （2026-11-13 不合格の見直しで、こうした「止まった」不合格が46件あり、誤った起票の元になっていた）
     if (自動判定 === "不合格" && failedScene && failedScene.種類 === "手順") {
       const msg = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/環境のエラー:|E2Eの照会の誤り:|E2Eの止め:/.test(msg)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（環境のエラー）`; }
       if (/TimeoutError|Timeout \d+ms exceeded|Target page, context or browser has been closed/.test(msg) && !/expect\(/.test(msg)) {
         自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（操作の時間切れ）`;
       }
+    }
+    // E2E の側の止め（店舗作成の禁止・共有データを守るための停止）は、手順・期待結果のどこで起きてもアプリの動きを見ていない。不合格にせず未判定にする
+    if (自動判定 === "不合格" && failedScene) {
+      const msg2 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/E2Eの止め:|店舗の新規作成は禁止|書き換えずに止めた|ので止める|作り直さずに止めた|共有のマスタなので直さない/.test(msg2)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの止め）`; }
+    }
+    // E2E の部品の使い方の誤り（要素を1つに絞れていない strict mode violation など）は、アプリの動きを見ていない。不合格にせず未判定にする
+    if (自動判定 === "不合格" && failedScene) {
+      const msg3 = (result.errors ?? []).map((e) => `${e.message ?? ""}`).join("\n").replace(/\x1b\[[0-9;]*m/g, "");
+      if (/strict mode violation/.test(msg3)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの部品の誤り）`; }
+      // 控えていない呼び名で止まった（そのシードが控えていない・呼び名の誤り）のは、E2E の誤り。アプリの動きを見ていないので不合格にしない
+      else if (/〔[^〕]+〕 はまだ控えていない/.test(msg3)) { 自動判定 = "未判定"; 落ちた場面 = `${落ちた場面}（E2Eの控えの誤り）`; }
     }
     const 時間切れ = result.status === "timedOut";
 
@@ -374,6 +393,9 @@ export default class EvidenceReporter implements Reporter {
     const pick = (t: string) => annotations.filter((a) => a.type === t).map((a) => a.description ?? "");
     const notesOut = annotations.filter((a) => !["観点ID", "優先度", "実行区分", "出典", "skip"].includes(a.type)).map((a) => ({ 種類: a.type, 内容: a.description ?? "" }));
     for (const t of titleMismatch) notesOut.push({ 種類: "記録の注意", 内容: `${t}（題が正本の手順の文と合わない。エビデンスの手順の文は正本から出している）` });
+    // 容量の節約（依頼者承認 2026-11-28）: 期待結果で落ちた「不合格」は、画像と実行結果で原因が分かるので trace.zip を残さない。
+    // 未判定（準備・環境で止まったもの）は、原因を調べるために trace.zip を残す。
+    if (自動判定 === "不合格" && trace) { try { fs.rmSync(path.join(tmp, trace), { force: true }); } catch { /* 消せなくても流しは止めない */ } trace = undefined; }
     const record = {
       形式: 1,
       テストID: testId,

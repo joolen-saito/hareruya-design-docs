@@ -203,6 +203,7 @@ function トークン(n: string, 操作: (c: NetBuyCart05Page) => Promise<void>,
     await step(2, async () => { await expect(c.トークン入力, "なりすまし対策トークンの入力要素").toHaveCount(1); await 操作(c); });
     await step(3, async () => { 応答 = await c.更新の応答を待つ(() => c.削除ボタン(A.規格ID).click()); note(`削除の要求の応答: ${応答 ?? "なし"}`); });
     await step(4, async () => { await c.再読み込みして整える(); 再読込後 = await 画面(c, [A, B]); });
+    note(`${c.届いた要求の注記}`);
     note(`${注}。画面が出した alert: ${c.アラート.join(" / ") || "なし"}`);
     await expected(async () => {
       送られた(応答, "規格Aの削除ボタンを押したとき");
@@ -211,8 +212,14 @@ function トークン(n: string, 操作: (c: NetBuyCart05Page) => Promise<void>,
     });
   };
 }
-caseTest("IT-F05-05-012", トークン("012", (c) => c.トークン入力.evaluate((e) => e.remove()), "手順2は、画面のスクリプトでフォームのトークンの入力要素を削除した"));
-caseTest("IT-F05-05-013", トークン("013", (c) => c.トークン入力.evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; }), "手順2は、画面のスクリプトでフォームのトークンの値を「invalid-token」に変えた"));
+caseTest("IT-F05-05-012", トークン("012", async (c) => {
+  await c.トークン入力.evaluate((e) => e.remove());
+  await c.要求の本文を書き換える((p) => { p.delete("_token"); });
+}, "手順2は、フォームのトークンの入力要素を削除し、さらに画面のスクリプトが meta から付けるトークンも含めて、サーバーへ送る要求の本文から _token を取り除いた"));
+caseTest("IT-F05-05-013", トークン("013", async (c) => {
+  await c.トークン入力.evaluate((e) => { (e as HTMLInputElement).value = "invalid-token"; });
+  await c.要求の本文を書き換える((p) => { p.set("_token", "invalid-token"); });
+}, "手順2は、フォームのトークンの値を「invalid-token」に変え、さらにサーバーへ送る要求の本文の _token も「invalid-token」に書き換えた"));
 
 // ---- 014: 同一セッションの2つの画面 ----
 caseTest("IT-F05-05-014", async ({ page, step, expected }) => {
@@ -237,6 +244,7 @@ caseTest("IT-F05-05-014", async ({ page, step, expected }) => {
 // ---- 015: 空のカート ----
 caseTest("IT-F05-05-015", async ({ page, step, expected }) => {
   const { c } = await 準備する(page, "CUS-015", null);
+  test.info().annotations.push({ type: "手順の注記", description: "正本の期待「商品一覧へ戻るための導線」は、設計 0305 の改訂（2026/7/16「商品一覧ではなくTOPに修正」）に合わせて「TOPへ戻る」ボタンで確かめた（読み替え）" });
   await step(1, async () => { await c.開く(); });
   await expected(async () => {
     expect.soft(await c.明細の行.count(), "明細の行の数").toBe(0);
@@ -246,7 +254,7 @@ caseTest("IT-F05-05-015", async ({ page, step, expected }) => {
 });
 
 // ---- 016: 商品名リンク ----
-caseTest("IT-F05-05-016", async ({ page, step, expected }) => {
+caseTest("IT-F05-05-016", async ({ page, step, expected, 撮る画面を替える }) => {
   const { c, 商品 } = await 準備する(page, "CUS-016", "CART-016");
   const { A } = 商品;
   let 新: Page | null = null;
@@ -255,6 +263,7 @@ caseTest("IT-F05-05-016", async ({ page, step, expected }) => {
     const [popup] = await Promise.all([page.context().waitForEvent("page"), c.商品名リンク(A.規格ID).click()]);
     await popup.waitForLoadState("load");
     新 = popup;
+    撮る画面を替える(popup); // 確かめる新しいウィンドウに赤枠・帯を付ける
   });
   await expected(async () => {
     expect.soft(新 !== null, "新しいウィンドウが開いた").toBe(true);
@@ -494,10 +503,16 @@ caseTest("IT-F05-05-037", async ({ page, step, expected }) => {
   const { A } = 商品;
   let 再読込後!: 画面の値;
   await step(1, async () => { await c.開いて整える(); });
-  await step(2, async () => { await c.数量欄(A.規格ID).evaluate((e) => e.removeAttribute("name")); });
+  await step(2, async () => {
+    await c.数量欄(A.規格ID).evaluate((e) => e.removeAttribute("name"));
+    // 画面のスクリプトは name ではなく .qty-input から数量を集めるため、サーバーへ送る要求の本文から qty を取り除く
+    await c.要求の本文を書き換える((p) => { for (const k of [...p.keys()]) if (/^qty(\[|$)/.test(k)) p.delete(k); });
+  });
   let 応答: number | null = null;
   await step(3, async () => { 応答 = await c.更新の応答を待つ(() => c.数量を入れて外す(A.規格ID, "4")); note(`数量の一覧の更新の応答: ${応答 ?? "なし"}`); });
   await step(4, async () => { await c.再読み込みして整える(); 再読込後 = await 画面(c, [A]); });
+  note(`数量の欄の name 属性を外し、さらに送る要求の本文から qty を取り除いた。${c.届いた要求の注記}`);
+  expect(c.届いた要求の本文.length > 0 && c.届いた要求の本文.every((b) => !/qty/.test(b)), "サーバーへ届いた要求に数量の一覧（qty）が含まれていない").toBe(true);
   await expected(async () => {
     送られた(応答, "規格F0505-CB037-Aの欄から外したとき");
     expect.soft(再読込後.行[A.商品コード], "規格F0505-CB037-Aの数量（2のまま）と商品ごとの合計金額").toEqual(行(2, "1,200"));
@@ -525,3 +540,31 @@ caseTest("IT-F05-05-038", async ({ page, step, expected }) => {
     expect.soft(文, "商品が入っていない案内").toContain(空の文1);
   });
 });
+
+
+// ---- 2026-11-16 追加: 022・029 まとめて買取商品IDを書き換えて、モーダルが出ないことを見る（≪共有の設定≫。1本だけで流す） ----
+function モーダルなし(n: "022" | "029", キー: string[]) {
+  return async ({ page, step, expected }: CaseCtx): Promise<void> => {
+    const { c } = await 準備する(page, `CUS-${n}`, `CART-${n}`, キー);
+    const 商品 = キー.map((k) => f0505商品(`S-F05-05-CART-${n}`, k));
+    const 知らせ: string[] = [];
+    let 開いた = true;
+    let i = 0;
+    for (const p of 商品) {
+      await step(++i, async () => {
+        const d = await c.詳細を開く(p.商品ID, p.規格ID, "JP");
+        await d.数量を入れる("1");
+        知らせ.push((await c.追加を押す(d)).知らせ);
+      });
+    }
+    await step(++i, async () => { await c.知らせからカートへ進む(); });
+    await step(++i, async () => { 開いた = await c.お知らせモーダル.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false); });
+    note(`追加のあとの知らせ「${知らせ.join("」「")}」。まとめて買取商品IDは、共有の追加システム設定をケースのあいだだけ作った商品へ書き換えた。買取価格はボタンの出る600円で作ってある`);
+    await expected(async () => {
+      expect.soft(開いた, "ネット買取カート画面にモーダルが表示されない").toBe(false);
+      for (const p of 商品) await expect.soft(c.行(p.規格ID), `規格 ${p.商品コード} の明細がカートにある`).toHaveCount(1);
+    });
+  };
+}
+caseTest("IT-F05-05-022", モーダルなし("022", ["A", "B"]));
+caseTest("IT-F05-05-029", モーダルなし("029", ["B"]));

@@ -29,7 +29,9 @@ const num = (t: string) => t.replace(/[,\s]/g, "");
 
 /** 画面の日時（YYYY/MM/DD hh:mm:ss）を、日時入力欄の値（YYYY-MM-DDThh:mm:ss）にする。年は指定の年に読み替える */
 export function 入力欄の日時(日時: string, 年: number): string {
-  return 日時.replace(/^\d{4}/, String(年)).replace(/\//g, "-").replace(" ", "T");
+  // 日時入力欄（datetime-local）は、秒が0の値を「hh:mm」に正規化して持つ。「hh:mm:00」のまま fill すると
+  // 入れた値と欄の値が違うため Playwright が「Malformed value」で止める（2026-11-27〜29 の M12-04 の流し）。秒が0なら省いて入れる
+  return 日時.replace(/^\d{4}/, String(年)).replace(/\//g, "-").replace(" ", "T").replace(/(T\d{2}:\d{2}):00$/, "$1");
 }
 /** 日時入力欄の値は、秒が0だと省かれることがある。比べるために秒を揃える */
 export function 日時を揃える(v: string): string {
@@ -106,7 +108,10 @@ export class SalesAnalysisPage {
   async 店舗の名前一覧(): Promise<string[]> {
     return (await this.店舗一覧.locator("label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
   }
-  店舗(名前: string): Locator { return this.店舗一覧.getByLabel(名前, { exact: true }); }
+  /** 「TC東京」は略称。開発環境の本店の表示名は「トーナメントセンター東京」なので、どちらでも引けるようにする */
+  店舗(名前: string): Locator {
+    return this.店舗一覧.getByLabel(名前 === "TC東京" ? /^(TC東京|トーナメントセンター ?東京)$/ : 名前, 名前 === "TC東京" ? {} : { exact: true });
+  }
   async 全店舗のチェック状態(): Promise<Record<string, boolean>> {
     const boxes = await this.店舗一覧.locator('input[type="checkbox"]').all();
     const out: Record<string, boolean> = {};
@@ -126,8 +131,10 @@ export class SalesAnalysisPage {
   /** 指定の店舗だけをチェックONにする（ほかの店舗はチェックOFFにする） */
   async 店舗だけを選ぶ(名前: string[]): Promise<void> {
     const states = await this.全店舗のチェック状態();
+    const 本店 = /^トーナメントセンター ?東京$/;
+    const 望む = 名前.map((n) => (n === "TC東京" && !(n in states) ? (Object.keys(states).find((k) => 本店.test(k)) ?? n) : n));
     for (const name of Object.keys(states)) {
-      if (!名前.includes(name) && states[name]) await this.店舗(name).setChecked(false, { timeout: 20_000 });
+      if (!望む.includes(name) && states[name]) await this.店舗(name).setChecked(false, { timeout: 20_000 });
     }
     for (const name of 名前) await this.店舗(name).setChecked(true, { timeout: 20_000 });
   }
@@ -182,6 +189,13 @@ export class SalesAnalysisPage {
     const v = await this.店舗(名前).getAttribute("value");
     if (!v) throw new Error(`集計対象の店舗の選択肢「${名前}」が無い（ある選択肢: ${(await this.店舗の名前一覧()).join("、")}）`);
     return v;
+  }
+  /** 集計対象のチェック欄（値＝店舗ID）の表示名。店舗IDで選ぶために使う。無ければ止める */
+  async 店舗の表示名(店舗ID: string): Promise<string> {
+    const box = this.店舗一覧.locator(`input[type="checkbox"][value="${店舗ID}"]`);
+    if ((await box.count()) !== 1) throw new Error(`集計対象の店舗の選択肢に店舗ID ${店舗ID} が無い（売上集計の対象でない・非公開など）`);
+    const id = await box.getAttribute("id");
+    return ((await this.店舗一覧.locator(`label[for="${id}"]`).first().innerText()) ?? "").replace(/\s+/g, " ").trim();
   }
   /** 結果の表の見出し */
   async 結果の見出し(): Promise<string[]> {

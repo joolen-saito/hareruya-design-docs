@@ -24,6 +24,20 @@ export class AutoMailPage {
   get 件名(): Locator { return this.page.locator(F("mail_subject")); }
   get 本文上部(): Locator { return this.page.locator(F("header")); }
   get 本文下部(): Locator { return this.page.locator(F("footer")); }
+  /** 本文の固定部分（雛形のファイルから読んだ本文。読み取り専用の欄） */
+  get 固定本文(): Locator { return this.page.locator(F("tpl_data")); }
+  /** 固定本文が編集できないか（読み取り専用・無効）と、本文上部・本文下部の入力欄が固定本文の前・後ろにあるか（画面の並び） */
+  async 本文の構成を読む(): Promise<{ 固定本文がある: boolean; 編集できない: boolean; 上部が前: boolean; 下部が後ろ: boolean; 上部の入力欄: boolean; 下部の入力欄: boolean }> {
+    const 固定本文がある = (await this.固定本文.count()) > 0 && (await this.固定本文.first().isVisible());
+    const 編集できない = 固定本文がある ? await this.固定本文.first().evaluate((el) => (el as HTMLTextAreaElement).readOnly || (el as HTMLTextAreaElement).disabled) : false;
+    const 前後 = 固定本文がある ? await this.page.evaluate(([b, h, f]) => {
+      const body = document.querySelector(b), head = document.querySelector(h), foot = document.querySelector(f);
+      if (!body || !head || !foot) return { 上: false, 下: false };
+      return { 上: !!(head.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING), 下: !!(body.compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING) };
+    }, [F("tpl_data"), F("header"), F("footer")]) : { 上: false, 下: false };
+    const 入力欄 = async (l: Locator) => (await l.count()) > 0 && (await l.first().isVisible()) && (await l.first().isEditable());
+    return { 固定本文がある, 編集できない, 上部が前: 前後.上, 下部が後ろ: 前後.下, 上部の入力欄: await 入力欄(this.本文上部), 下部の入力欄: await 入力欄(this.本文下部) };
+  }
   get 登録ボタン(): Locator { return this.page.locator('#ex-conversion-action button[type="submit"]'); }
   private 行(ラベル: string): Locator {
     return this.page.locator("#form1 .row.mb-2, #form1 .row.mb-3").filter({ has: this.page.locator("div.col-2 span", { hasText: new RegExp(`^\\s*${ラベル}\\s*$`) }) });

@@ -1,6 +1,10 @@
 /** 在庫検索一覧・在庫編集（承認依頼の登録）・在庫編集承認一覧の画面操作。 */
 import { expect, Locator, Page } from "@playwright/test";
+import { メンバーの部署名 } from "../../db/member";
+import { available as dbAvailable } from "../../lib/db";
+import { selectAllStoresIfEmpty } from "../../lib/required_stores";
 import { adminUrl } from "../../lib/session";
+import { ensureApprovalSearchFormValid, showAllRows } from "./approval_list_guard";
 import { chooseByLabel, expectSaved } from "./common";
 
 /** 画面上部の「○○ 様」から、ログイン中の管理者の名前を読む */
@@ -25,6 +29,8 @@ export class StockListPage {
     await this.page.goto(adminUrl("/product/stock"));
     await expect(this.form, "在庫検索一覧の検索欄").toBeVisible();
     await this.form.locator("#admin_search_stock_list_product_code").fill(code);
+    // 2026-11-17 の ECCUBE_HARERUYA-4094 で検索欄の店舗が必須になった。空のときだけ全店舗を選ぶ（店舗で絞らないのと同じ結果）
+    await selectAllStoresIfEmpty(this.form, ["admin_search_stock_list_base_info"], "在庫検索一覧");
     await Promise.all([
       this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }),
       this.form.locator('button[type="submit"]').click({ noWaitAfter: true }),
@@ -86,7 +92,9 @@ export async function fillStockEdit(page: Page, v: StockEditInput): Promise<void
   await changeType.selectOption(match[0].value);
   await form.locator("#admin_stock_approval_new_stock_change_reason").fill(v.reason);
   await form.locator("#admin_stock_approval_new_stock_change_quantity").fill(v.quantity);
-  await form.locator("#admin_stock_approval_new_purchase_price").fill(v.purchasePrice);
+  // 廃棄の区分を選ぶと、画面は仕入単価の欄を無効にして入力できなくする。入力できないときは値を入れない（入れようとして時間切れになっていた。2026-11-14 F03-07 の 035）
+  const 仕入単価 = form.locator("#admin_stock_approval_new_purchase_price");
+  if (await 仕入単価.isEnabled()) await 仕入単価.fill(v.purchasePrice);
 
   // 承認通知先: 部署を選ぶと、その部署のメンバーだけが選べる。承認する管理者のいる部署を探して選ぶ
   const department = form.locator("#admin_stock_approval_new_approval_department");
@@ -95,10 +103,16 @@ export async function fillStockEdit(page: Page, v: StockEditInput): Promise<void
     .map((n) => ({ value: (n as HTMLOptionElement).value, label: n.textContent?.trim() ?? "" })).filter((o) => o.value));
   let found = false;
   const seen = new Set<string>();
-  for (const d of departments) {
+  // 承認者のいる部署を DB の参照で調べ、先に選ぶ。その部署では選択肢が出るまで長めに待つ（最大60秒）。
+  // 開発環境では E2E の試験管理者が部署1に1,600人を超え、部署1のメンバーの選択肢の読み込みが5秒を超える（2026-11-11 夜の F04-01 で「いる部署が無い」）
+  // 部署の選択肢の値は部署の名前。選択肢は「その店舗に所属するメンバーの部署」だけ（新アプリの StockApprovalType）
+  const 先の部署 = dbAvailable ? メンバーの部署名(v.approverName) : "";
+  const 並び = 先の部署 ? [...departments.filter((d) => d.value === 先の部署 || d.label === 先の部署), ...departments.filter((d) => d.value !== 先の部署 && d.label !== 先の部署)] : departments;
+  for (const d of 並び) {
     await department.selectOption(d.value);
-    // メンバーの選択肢は、部署を選ぶと画面のスクリプトが取り直す。開発環境では遅いので、選択肢が出るまで少し待って読む（最大5秒）
-    for (let i = 0; i < 10; i++) {
+    // メンバーの選択肢は、部署を選ぶと画面のスクリプトが取り直す。開発環境では遅いので、選択肢が出るまで少し待って読む（最大5秒。承認者の部署は最大60秒）
+    const 回数 = 先の部署 && (d.value === 先の部署 || d.label === 先の部署) ? 120 : 10;
+    for (let i = 0; i < 回数; i++) {
       const names = (await members.locator("option").allTextContents()).map((t) => t.trim()).filter(Boolean);
       names.forEach((n) => seen.add(n));
       if (names.includes(v.approverName)) { found = true; break; }
@@ -152,11 +166,40 @@ export class StockApprovalListPage {
     await Promise.all([this.page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), form.locator('button[type="submit"]').click({ noWaitAfter: true })]);
     await expect(this.page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果").toBeVisible();
     await this.page.waitForLoadState("load");
-    // 共有の開発環境には前の実行の未承認の行が溜まっていて、1ページ（100件）に収まらない。並びは登録日の古い順なので、
-    // いま登録した行が2ページ目に回り「未承認の行が無い」で落ちていた（2026-11-11 M07-03）。1ページの件数を 500 に広げて開き直す（検索の条件はセッションに残る）
-    await this.page.goto(adminUrl("/product/stock/approval_list/page/1/count/500"));
-    await expect(this.page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果（1ページ500件）").toBeVisible();
-    await this.page.waitForLoadState("load");
+    // 共有の開発環境には前の実行の未承認の行が千件を超えて溜まり、並びは登録日の古い順なので、いま登録した行は最後に回る。
+    // 件数を決め打ち（500・1000）で開くと、アプリのマスタに無い値は無視されたり千件で足りなかったりして「増えた行が0件」で落ちていた（2026-11-25）。
+    // 該当件数以上で最小の1ページの件数を選んで開き直す（検索の条件はセッションに残る）
+    await showAllRows(this.page);
+  }
+
+  /**
+   * open と同じ絞り込みで、1ページの表示件数を1000件にして開く（シードの承認で使う。2026-11-11）。
+   * 一覧は「未承認が上・登録日の古い順」で、開発環境の本店には8月からの未承認の行が163件残っており、今回の行が1ページ目に出ない。
+   * 表示件数は一覧の「/page/1/count/{件数}」で、検索の条件（店舗の絞り込み）はそのまま残る。この一覧そのものを試すケースは open を使う。
+   */
+  /**
+   * 「?id=」で開いた一覧で、検索欄の店舗（必須）が空なら、店舗を選ぶだけにする（検索はしない＝id の絞り込みを保つ）。
+   * 店舗が空のままだと「一括承認」でブラウザの入力チェックが検索欄の店舗に掛かり、確認のモーダルが開かない
+   * （2026-11-18 A05-02 の 006 ほか7件。「Please select an item in the list」）。
+   */
+  async ensureShopChosen(shopName: string): Promise<boolean> {
+    const form = this.page.locator("form#form_search_stock_approval_list");
+    const sel = form.locator("#admin_search_stock_approval_list_base_info");
+    if (await sel.count() === 0) return false;
+    const chosen = await sel.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).length);
+    if (chosen > 0) return false;
+    const box = form.locator("#admin_search_stock_approval_list_base_info + span.select2");
+    await box.locator(".select2-selection").click();
+    const option = this.page.locator(".select2-container--open .select2-results__option").filter({ hasText: new RegExp(`^\\s*${shopName}\\s*$`) });
+    await expect(option, `店舗の候補「${shopName}」`).toHaveCount(1);
+    await option.click();
+    await this.page.keyboard.press("Escape");
+    return true;
+  }
+
+  async openAll(shopName: string): Promise<void> {
+    // open が全件を1ページに出す（件数の選び方は showAllRows）
+    await this.open(shopName);
   }
 
   /** 行の表示（承認状態・店舗/在庫区分・増減数・在庫変動区分・登録者） */
@@ -174,6 +217,8 @@ export class StockApprovalListPage {
     for (const id of ids) await this.page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
     const bulk = this.page.locator("#btn_bulk_approve");
     await expect(bulk, "「一括承認」").toBeVisible();
+    const note = await ensureApprovalSearchFormValid(this.page);
+    if (note) onWarning(`${what}: ${note}`);
     await bulk.click();
     const modal = this.page.locator("#stockApprovalListConfirmModal");
     await expect(modal, "承認の確認").toBeVisible();
@@ -183,6 +228,43 @@ export class StockApprovalListPage {
     await ok.click();
     for (const warning of await expectSaved(this.page, what)) onWarning(warning);
   }
+}
+
+/**
+ * 在庫編集承認一覧の一括承認（シードの前準備用）。approve と同じ押し方のあと、保存の結果の表示を最大30秒待つ。
+ * 共有の開発環境では、承認は通っているのに転送先の一覧に成功メッセージが出ないことがある（2026-11-14 F02-02。承認した行が一覧から消えていた）。
+ * そのときは一覧を1000件の表示で開き直し、承認した行が承認可能な一覧から無くなったことで承認の完了を確かめる。
+ * 失敗のメッセージが出たとき、行が残っているときは失敗にする。
+ */
+export async function approveAndSettle(list: StockApprovalListPage, ids: string[], what: string, onWarning: (w: string) => void): Promise<void> {
+  const page = list.page;
+  for (const id of ids) await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
+  const bulk = page.locator("#btn_bulk_approve");
+  await expect(bulk, "「一括承認」").toBeVisible();
+  const note = await ensureApprovalSearchFormValid(page);
+  if (note) onWarning(`${what}: ${note}`);
+  await bulk.click();
+  const modal = page.locator("#stockApprovalListConfirmModal");
+  await expect(modal, "承認の確認").toBeVisible();
+  await modal.locator("#btn_bulk_approve_submit").click();
+  const ok = modal.locator('.modal-footer-confirm button[type="submit"]');
+  await expect(ok, "最終確認の「OK」").toBeVisible();
+  await ok.click();
+  const success = page.locator(".alert-success");
+  let ng = page.locator(".alert-danger, .invalid-feedback, .form-error-message");
+  ng = ng.filter({ hasNotText: "デバッグモードが有効になっています。" });
+  const sys = page.getByText("システムエラーが発生しました");
+  const shown = await success.or(ng).or(sys).first().waitFor({ state: "visible", timeout: 30_000 }).then(() => true, () => false);
+  if (shown) {
+    for (const warning of await expectSaved(page, what)) onWarning(warning);
+    return;
+  }
+  await page.goto(adminUrl("/product/stock/approval_list"), { timeout: 120_000 });
+  await showAllRows(page);
+  for (const id of ids) {
+    await expect(page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`), `${what}: 承認した行（${id}）が承認可能な一覧に残っている`).toHaveCount(0);
+  }
+  onWarning(`${what}: 承認後の一覧に成功メッセージが出なかったため、承認した行が一覧から無くなったことで承認の完了を確かめた`);
 }
 
 /** 商品規格一覧の「新規作成」から、日本語・指定の状態の規格を1件登録する（057） */

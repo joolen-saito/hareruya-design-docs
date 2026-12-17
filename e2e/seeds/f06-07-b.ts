@@ -9,7 +9,7 @@
  *   実装するケースは、注文の店舗名・商品名・商品の値を確かめないもの（注文の店舗は本店、商品は手元の販売中の商品1点に代える。各ケースに注記）。
  * - 注文日・出荷日をDBへ直接設定する作り方は行わない（実装するケースは、注文日・出荷日の値を確かめないもの）。
  */
-import { Browser } from "@playwright/test";
+import { Browser, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
@@ -36,8 +36,15 @@ async function 会員を作る(browser: Browser, メール: string, パスワー
   } finally { await context.close(); }
   const id = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    await searchCustomer(page, メール);
-    return resultCustomerId(page, メール);
+    // 共有の開発環境では、フロントで登録した直後の会員が会員一覧の検索にすぐ出ないことがある。見つからないときは間をおいて検索し直す（最大で約1分）
+    let found: string | null = null;
+    for (let i = 0; ; i++) {
+      await searchCustomer(page, メール);
+      found = await resultCustomerId(page, メール);
+      if (found || i >= 5) break;
+      await page.waitForTimeout(10_000);
+    }
+    return found;
   });
   if (!id) throw new Error(`登録した会員 ${メール} を会員一覧で探せない`);
   return id;
@@ -103,7 +110,7 @@ function 注文のシード(seedId: string, 番号: string, 整え: 注文の整
 注文のシード("S-F06-07-CASE-002", "002", {});
 注文のシード("S-F06-07-CASE-016", "016", {});
 注文のシード("S-F06-07-CASE-017", "017", { 住所3: ["送主ビル3F", "届け先タワー8F"] });
-注文のシード("S-F06-07-CASE-018", "018", {});
+注文のシード("S-F06-07-CASE-018", "018", { 支払方法: クレジット });
 注文のシード("S-F06-07-CASE-019", "019", { 単価を変える: true });
 注文のシード("S-F06-07-CASE-021", "021", { 支払方法: クレジット, 状態: "出荷完了(未払い)" });
 注文のシード("S-F06-07-CASE-022", "022", { 支払方法: クレジット, 状態: "出荷指示" });
@@ -119,6 +126,9 @@ defineSeed("S-F06-07-CASE-005", async ({ browser, notes }) => {
 
 // 023: 郵便振替・銀行振込・代金引換の注文3件
 defineSeed("S-F06-07-CASE-023", async ({ browser, notes }) => {
+  // 会員1人と、フロントでの注文3件（支払方法を変えて出荷完了まで）を作る。開発環境のフロントの購入画面は1操作に2分以上かかることがあり
+  // （2026-11-28 の画面の記録: 支払方法の欄を読むのに約140秒）、2026-11-18〜28 に共通の上限（10分）で6回切れた。このシードだけ30分にする
+  test.info().setTimeout(Math.max(test.info().timeout, 1_800_000));
   const メール = mailOf("f0607-a-023");
   const pw = passwordOf("023");
   控える(notes, "S-F06-07-CASE-023", "〔会員ID-F0607-023〕", await 会員を作る(browser, メール, pw));

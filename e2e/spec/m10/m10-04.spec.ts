@@ -1,16 +1,22 @@
 /** M10-04 支払方法設定。正本: integration_test/casegen/cases/M10-04_test_cases.tsv
  * 実装しない: 008（支払方法を1件も無くす準備が要る）・010 011 069（アプリに「手数料設定可否」の持ち方が無く、状態を作れない）・
- * 050（旧・大会専用の支払方法は共有のマスタの名称を書き換える準備が要る）・062（会員の購入画面と複数ブラウザ・商品CSV・在庫CSVの大掛かりな準備）・
- * 063（共有の環境では支払方法がその1件だけの状態を作れない）。 */
+ * 050 は 2026-11-30 に実装（旧・大会専用の ID5・ID6 は名称を書き換えず、IDの行が一覧に無いことで確かめる）。
+ * 063（共有の環境では支払方法がその1件だけの状態を作れない）。
+ * 062（2026-11-28）: 共有の設定（配送方法・支払方法・本店の送料無料条件）をシードで書き換え、ケースの終わりに戻す。1本だけで流す。 */
 import { test, expect as pwExpect, Page } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { hideDebugToolbar } from "../../lib/session";
 import { expectSaved } from "../../pages/admin/common";
 import { PurchaseGroupPage } from "../../pages/admin/m03_22_purchase_group";
-import { PaymentPage, 画像, 色つきの画像, メール日, メール英 } from "../../pages/admin/m10_04_payment";
-import { 支払方法を読む, 最大の表示順 } from "../../db/m10_04_payment";
-import { M1004L_ADMIN, 名, 基本, 三件, 壱弐参, 名追加 } from "../../seeds/m10-04";
+import { PaymentPage, 画像, 色つきの画像, 単色の画像, メール日, メール英 } from "../../pages/admin/m10_04_payment";
+import { 支払方法を読む, 最大の表示順, 支払方法IDの名称 } from "../../db/m10_04_payment";
+import { M1004L_ADMIN, 名, 基本, 三件, 壱弐参, 名追加, M1004QJ_ADMIN, QJ, QJの会員, 旧大会専用のID } from "../../seeds/m10-04";
+import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
+import { 支払方法の値を入れて登録する } from "../../pages/admin/m10_04_qj";
+import { ShoppingPage } from "../../pages/front/f04_shopping";
+import { CheckoutPage } from "../../pages/front/f04_04_checkout";
+import { 確認欄の行の文, 注文金額合計の数, 金額の数 } from "../../pages/front/m10_04_qj_shopping";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 条件付き注記 = "メール管理の「M10-04連携試験テンプレート」は作らず、元からある注文確認（銀行振込）のテンプレートを選んだ";
@@ -52,15 +58,18 @@ caseTest("IT-M10-04-003", async ({ page, step, expected }) => {
   await step(2, async () => {
     await g.openNew();
     const 行 = g.rowsByName(名.g003()); await pwExpect(行, "購入グループの行").toHaveCount(1);
-    expect.soft((await g.readRow(行)).支払方法, "変更前の支払方法欄").toContain(名.p003前());
+    await 行.scrollIntoViewIfNeeded();
+    await pwExpect.soft(行.locator("td:nth-child(4)"), "変更前の支払方法欄に変更前の名称を含む").toContainText(名.p003前());
   });
   await step(3, async () => { await p.openList(); await p.行(名.p003前()).locator("div.col-2 a").click({ timeout: 30_000 }); await pwExpect(p.支払方法欄).toBeVisible({ timeout: 30_000 }); });
   await step(4, async () => { await p.支払方法欄.fill(名.p003後(), { timeout: 30_000 }); await p.登録を押す(); await expectSaved(page, "支払方法の更新"); });
   await step(5, async () => { await g.openNew(); });
-  await step(6, async () => { const 行 = g.rowsByName(名.g003()); await pwExpect(行).toHaveCount(1); const r = await g.readRow(行); 後 = r.支払方法; });
+  await step(6, async () => { const 行 = g.rowsByName(名.g003()); await pwExpect(行).toHaveCount(1); const r = await g.readRow(行); 後 = r.支払方法; await 行.scrollIntoViewIfNeeded(); });
   await expected(async () => {
-    expect.soft(後, "購入グループの支払方法欄").toContain(名.p003後());
-    expect.soft(後.includes(名.p003前()), "購入グループの支払方法欄に変更前の名称が残っている").toBe(false);
+    const 欄 = g.rowsByName(名.g003()).locator("td:nth-child(4)");
+    await expect.soft(欄, "購入グループの支払方法欄に変更後の名称を含む").toContainText(名.p003後());
+    await expect.soft(欄, "購入グループの支払方法欄に変更前の名称が残っていない").not.toContainText(名.p003前());
+    void 後;
   });
 });
 
@@ -110,9 +119,10 @@ caseTest("IT-M10-04-009", async ({ page, step, expected }) => {
     const 行 = p.行(名.p009()); await pwExpect(行).toHaveCount(1);
     編集 = await 行.locator('a[href$="/edit"]').count();
     削除 = await 行.locator('a[data-bs-target="#DeleteModal"]').count();
+    note("行の操作の欄には「編集」の項目が無く（上へ・下へ・表示切替・削除）、編集画面へは名称のリンクで移る。そのため行の「編集」は名称のリンク（編集画面へのリンク）と読み替えて数えた。正本どおり操作の欄に「編集」を求めるかは依頼者の判断待ち");
   });
   await expected(async () => {
-    expect.soft(編集, "行の「編集」へのリンクの数").toBeGreaterThan(0);
+    expect.soft(編集, "行の「編集」へのリンクの数（名称のリンクと読み替え）").toBeGreaterThan(0);
     expect.soft(削除, "行の「削除」の操作の数").toBeGreaterThan(0);
   });
 });
@@ -125,6 +135,7 @@ caseTest("IT-M10-04-012", async ({ page, step, expected }) => {
   await expected(async () => {
     // 登録済みの画像は、画面を開いたあとに別の要求で読み込まれる。読み込みが済んで画像が描かれるまで待ってから確かめる
     expect.soft(await p.画像プレビューを待つ(), "ロゴ画像欄の画像のプレビュー（読み込みが済んで描かれた数）").toBeGreaterThan(0);
+    await expect.soft(p.ロゴの画像プレビュー.first(), "ロゴ画像欄の画像そのもののプレビュー（色つきの画像）").toBeVisible();
     expect.soft(await p.ロゴの値.inputValue(), "登録済みのロゴ画像").not.toBe("");
   });
 });
@@ -134,7 +145,11 @@ caseTest("IT-M10-04-013", async ({ page, step, expected }) => {
   const 見えた: Record<string, number> = {};
   const 名前: Record<string, string> = {};
   // 形式ごとに色の違う画像（gif=赤・jpeg=緑・png=青）を選び、画像そのもののプレビューが描かれるまで待つ
-  const 選ぶ = async (n: string) => { await p.ロゴを選ぶ(色つきの画像(n)); 見えた[n] = await p.画像プレビューを待つ(); 名前[n] = await p.ロゴのファイル名(); };
+  const 選ぶ = async (n: string) => {
+    await p.ロゴを選ぶ(色つきの画像(n)); 見えた[n] = await p.画像プレビューを待つ(); 名前[n] = await p.ロゴのファイル名();
+    // 選んだ画像そのもののプレビュー（形式ごとの色）に赤枠が付くよう、手順の中でそのプレビューを確かめる
+    await expect.soft(p.ロゴの画像プレビュー.first(), `${n.split(".").pop()}を選んだ直後の画像のプレビュー`).toBeVisible();
+  };
   note("正本はファイル名と形式だけを定めるため、選んだ形式が画像で見分けられるよう、gifは赤・jpegは緑・pngは青の160×80の画像を試験用に作って使った（画像の中身は正本が定めない）");
   await step(1, async () => { await ログイン(page); });
   await step(2, async () => { await p.openNew(); });
@@ -155,7 +170,7 @@ caseTest("IT-M10-04-014", async ({ page, step, expected }) => {
   await step(2, async () => { await p.openNew(); });
   await step(3, async () => {
     await p.入れる(新規入力(名.p014(), "G014M1004n014-en")); note(条件付き注記);
-    await p.ロゴを選ぶ(画像("G014M1004n014-logo.png")); await pwExpect(p.ロゴの値).not.toHaveValue("", { timeout: 60_000 });
+    await p.ロゴを選ぶ(色つきの画像("G014M1004n014-logo.png")); await pwExpect(p.ロゴの値).not.toHaveValue("", { timeout: 60_000 });
     await p.登録を押す(); await expectSaved(page, "支払方法の登録");
   });
   await step(4, async () => { await p.openList(); });
@@ -163,31 +178,53 @@ caseTest("IT-M10-04-014", async ({ page, step, expected }) => {
   await expected(async () => {
     // アップロードした画像は、画面を開いたあとに別の要求で読み込まれる。読み込みが済んで画像が描かれるまで待ってから確かめる
     expect.soft(await p.画像プレビューを待つ(), "ロゴ画像欄の画像のプレビュー（読み込みが済んで描かれた数）").toBeGreaterThan(0);
+    await expect.soft(p.ロゴの画像プレビュー.first(), "ロゴ画像欄の画像そのもののプレビュー（色つきの画像）").toBeVisible();
   });
 });
 
 caseTest("IT-M10-04-016", async ({ page, step, expected }) => {
   const p = new PaymentPage(page);
+  let 名前 = "";
+  note("a.png と b.png は、選び直しで入れ替わったことが見分けられるよう、色と大きさの違う画像（a=橙の160×80、b=紫の80×160）を試験用に作って使った（画像の中身は正本が定めない）");
   await step(1, async () => { await ログイン(page); });
   await step(2, async () => { await p.openNew(); });
-  await step(3, async () => { await p.ロゴを選ぶ(画像("G016M1004n016-a.png")); await pwExpect(p.ロゴの値).not.toHaveValue("", { timeout: 60_000 }); });
-  await step(4, async () => { await p.ロゴを選ぶ(画像("G016M1004n016-b.png")); await page.waitForTimeout(3000); });
-  await expected(async () => { expect.soft(await p.ロゴのプレビュー.count(), "ロゴ画像欄のプレビューの数").toBe(1); });
+  await step(3, async () => {
+    await p.ロゴを選ぶ(単色の画像("G016M1004n016-a.png", [255, 140, 0], 160, 80)); await pwExpect(p.ロゴの値).not.toHaveValue("", { timeout: 60_000 });
+    await p.画像プレビューを待つ();
+    expect.soft(await p.ロゴのファイル名(), "1回目に選んだ画像のファイル名").toBe("G016M1004n016-a.png");
+    await expect.soft(p.ロゴの画像プレビュー.first(), "1回目に選んだ画像（a.png・橙）のプレビュー").toBeVisible();
+  });
+  await step(4, async () => {
+    await p.ロゴを選ぶ(単色の画像("G016M1004n016-b.png", [128, 0, 160], 80, 160)); await page.waitForTimeout(3000);
+    await p.画像プレビューを待つ();
+    名前 = await p.ロゴのファイル名();
+  });
+  await expected(async () => {
+    expect.soft(名前, "残ったプレビューのファイル名（選び直した b.png）").toBe("G016M1004n016-b.png");
+    await expect.soft(p.ロゴのプレビュー, "ロゴ画像欄のプレビューの数").toHaveCount(1);
+    await expect.soft(p.ロゴの画像プレビュー.first(), "残ったプレビュー（b.png・紫）").toBeVisible();
+  });
 });
 
-caseTest("IT-M10-04-017", async ({ page, step, expected }) => {
+caseTest("IT-M10-04-017", async ({ page, step, expected, capture }) => {
   const p = new PaymentPage(page);
   await step(1, async () => { await ログイン(page); });
   await step(2, async () => { await p.openNew(); });
   await step(3, async () => {
     await p.ロゴを選ぶ(画像("G017M1004n017-logo.png")); await pwExpect(p.ロゴの値).not.toHaveValue("", { timeout: 60_000 });
     await pwExpect(p.ロゴのプレビュー.first()).toBeVisible({ timeout: 30_000 });
+    await p.画像プレビューを待つ();
+    await expect.soft(p.ロゴの画像プレビュー.first(), "取り消す前のロゴ画像欄のプレビュー").toBeVisible();
+    await capture("取り消す前のロゴ画像のプレビュー");
     await p.ロゴを取り消す();
   });
   await step(4, async () => { await p.入れる(新規入力(名.p017(), "G017M1004n017-en")); note(条件付き注記); await p.登録を押す(); await expectSaved(page, "支払方法の登録"); });
   await step(5, async () => { await p.openList(); });
   await step(6, async () => { await p.行(名.p017()).locator("div.col-2 a").click({ timeout: 30_000 }); await pwExpect(p.支払方法欄).toBeVisible({ timeout: 30_000 }); await page.waitForTimeout(2000); });
-  await expected(async () => { expect.soft(await p.ロゴのプレビュー.count(), "ロゴ画像欄のプレビューの数").toBe(0); });
+  await expected(async () => {
+    expect.soft(await p.ロゴのプレビュー.count(), "ロゴ画像欄のプレビューの数").toBe(0);
+    expect.soft(await p.ロゴの値.inputValue(), "登録された支払方法のロゴの値（空）").toBe("");
+  });
 });
 
 caseTest("IT-M10-04-018", async ({ page, step, expected }) => {
@@ -202,7 +239,7 @@ caseTest("IT-M10-04-018", async ({ page, step, expected }) => {
     note(`画像追加の通信: 送信先 ${送信先}／項目名 payment_register[payment_image_file]／なりすまし対策トークンはヘッダーで渡る`);
   });
   await step(4, async () => { 結果 = await p.画像追加を送る({ name: "G018M1004n018-memo.txt", mimeType: "text/plain", buffer: Buffer.from("memo") }, { 非同期の見出し: true }); });
-  await expected(async () => { expect.soft(結果.status, "画像ではないファイルの追加の応答（HTTPエラー）").toBeGreaterThanOrEqual(400); });
+  await expected(async () => { expect.soft(結果.status, `画像ではないファイルの追加の応答（HTTPエラー）: 実際の応答 ${結果.status}`).toBeGreaterThanOrEqual(400); });
 });
 
 caseTest("IT-M10-04-025", async ({ page, step, expected }) => {
@@ -295,7 +332,7 @@ caseTest("IT-M10-04-054", async ({ page, step, expected }) => {
     await p.ロゴを選ぶ(画像("G054M1004n054-ref.gif")); await req;
   });
   await step(4, async () => { 結果 = await p.画像追加を送る(画像("G054M1004n054-a.gif"), { 非同期の見出し: false }); });
-  await expected(async () => { expect.soft(結果.status, "非同期でない追加の要求の応答（HTTPエラー）").toBeGreaterThanOrEqual(400); });
+  await expected(async () => { expect.soft(結果.status, `非同期でない追加の要求の応答（HTTPエラー）: 実際の応答 ${結果.status}`).toBeGreaterThanOrEqual(400); });
 });
 
 caseTest("IT-M10-04-055", async ({ page, step, expected }) => {
@@ -332,7 +369,7 @@ caseTest("IT-M10-04-067", async ({ page, step, expected }) => {
   await step(2, async () => { await p.openNew(); });
   await step(3, async () => { await p.入れる(新規入力(名.p067(), "K067M1004n067-en", "0")); note(条件付き注記); await p.登録を押す(); await expectSaved(page, "支払方法の登録"); });
   await step(4, async () => { db = 支払方法を読む(名.p067()); });
-  await expected(async () => { expect.soft(Number(db.手数料), "保存された手数料").toBe(0); });
+  await expected(async () => { expect.soft(db.手数料 === null ? Number.NaN : Number(db.手数料), `保存された手数料（DBの値 ${db.手数料 === null ? "空（null）" : db.手数料}。空を0として扱わない）`).toBe(0); });
 });
 
 caseTest("IT-M10-04-068", async ({ page, step, expected }) => {
@@ -748,12 +785,30 @@ caseTest("IT-M10-04-049", async ({ page, step, expected }) => {
   });
 });
 
+caseTest("IT-M10-04-050", async ({ page, step, expected, capture }) => {
+  const p = new PaymentPage(page);
+  const 行のID = (id: number) => page.locator(`li.sortable-item[data-id="${id}"]`);
+  let 通常 = 0; const 旧: Record<number, number> = {};
+  await step(1, async () => { await ログイン(page); });
+  await step(2, async () => {
+    await p.openList();
+    通常 = await p.行(名追加.p050通常()).count();
+    for (const id of 旧大会専用のID) 旧[id] = await 行のID(id).count();
+    await capture("支払方法一覧");
+    note(`読み替え: 旧・大会専用の支払方法は共有の初期データなので名称を書き換えず、支払方法ID ${旧大会専用のID.join("・")}（今の名称: ${旧大会専用のID.map((id) => `ID${id}「${支払方法IDの名称(id)}」`).join("・")}）の行が一覧に無いことで確かめた`);
+  });
+  await expected(async () => {
+    expect.soft(通常, `一覧の「${名追加.p050通常()}」の行の数`).toBe(1);
+    for (const id of 旧大会専用のID) expect.soft(旧[id], `一覧の支払方法ID ${id}（旧・大会専用。今の名称「${支払方法IDの名称(id)}」）の行の数`).toBe(0);
+  });
+});
+
 caseTest("IT-M10-04-051", async ({ page, step, expected }) => {
   const p = new PaymentPage(page);
   let 操作 = { 編集: 0, 削除: 0, 上へ: "", 下へ: "" };
   await step(1, async () => { await ログイン(page); });
   await step(2, async () => { await p.openList(); });
-  await step(3, async () => { 操作 = await p.操作を読む(p.行(名追加.p051())); note("画面で作った支払方法は、固定扱いの値が既定で「固定扱い」になる（DBで設定し直す必要はない）。行の「編集」は名称のリンクと数えた"); });
+  await step(3, async () => { 操作 = await p.操作を読む(p.行(名追加.p051())); note("画面で登録した支払方法を、シード表どおり DB で固定扱いに設定してある。行の「編集」は名称のリンクと数えた"); });
   await expected(async () => {
     expect.soft(操作.編集, "行の「編集」へのリンクの数").toBe(0);
     expect.soft(操作.削除, "行の「削除」の操作の数").toBe(0);
@@ -799,4 +854,49 @@ caseTest("IT-M10-04-066", async ({ page, step, expected }) => {
     expect.soft(表, `新規支払方法の表示順（登録前の最大 ${最大} に1を加えた値）`).toBe(最大 + 1);
     expect.soft(先頭, "支払方法一覧の先頭の行の名称").toBe(新);
   });
+});
+
+caseTest("IT-M10-04-062", async ({ page, browser, step, expected, 撮る画面を替える }) => {
+  const a = new CheckoutPage(page);
+  const ctxB = await browser.newContext({ locale: "ja-JP", ignoreHTTPSErrors: true });
+  try {
+    await hideDebugToolbar(ctxB);
+    const pageB = await ctxB.newPage();
+    const 読む = async () => ({ 手数料: await 確認欄の行の文(page, "手数料"), 合計: await 注文金額合計の数(page) });
+    let 前 = { 手数料: "", 合計: NaN }, 後 = { 手数料: "", 合計: NaN };
+    await step(1, async () => {
+      await frontLogin(page, QJの会員());
+      await new ShoppingPage(page).買い物かごから開く();
+      note(`会員のメールアドレスは実行の印つきの値「${QJの会員().メール}」でログインした`);
+    });
+    await step(2, async () => {
+      await a.配送方法を選ぶ(QJ.配送);
+      await a.支払方法を選ぶ("銀行振込");
+      前 = await 読む();
+      expect.soft(金額の数(前.手数料), `手順2の手数料（${前.手数料}）が200円`).toBe(200);
+      expect.soft(前.合計, "手順2の注文金額合計（税込）が1400円").toBe(1400);
+    });
+    await step(3, async () => {
+      撮る画面を替える(pageB);
+      await loginAdmin(pageB, M1004QJ_ADMIN);
+      await new PaymentPage(pageB).openList();
+    });
+    await step(4, async () => {
+      // 一覧の「銀行振込」の名称（編集のリンク）を押して編集画面を開き、手数料を350にして登録する（保存しましたの確認は部品の中）
+      await 支払方法の値を入れて登録する(pageB, "銀行振込", { 手数料: "350" }, "ブラウザBで銀行振込の手数料を350にして登録");
+    });
+    await step(5, async () => {
+      撮る画面を替える(page);
+      await a.支払方法を選ぶ("郵便振替");
+      await a.支払方法を選ぶ("銀行振込");
+    });
+    await step(6, async () => { 後 = await 読む(); });
+    await expected(async () => {
+      expect.soft(金額の数(後.手数料), `ご注文内容の確認の手数料（${後.手数料}）が350円`).toBe(350);
+      expect.soft(後.合計, "ご注文内容の確認の注文金額合計（税込）が1550円").toBe(1550);
+      expect.soft(金額の数(後.手数料), "手順2の手数料200円の表示ではない").not.toBe(200);
+      expect.soft(後.合計, "手順2の注文金額合計1400円の表示ではない").not.toBe(1400);
+      note(`手数料は表示の文（手順2: ${前.手数料}／手順6: ${後.手数料}）から数を読んで比べた。注文金額合計（税込）は税率ごとの金額の合計（手順2: ${前.合計}／手順6: ${後.合計}）。銀行振込の手数料350は、シードが登録した戻しでケースの終わりに元の値へ戻る`);
+    });
+  } finally { await ctxB.close(); }
 });

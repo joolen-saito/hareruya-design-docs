@@ -17,6 +17,7 @@
 import { test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { 見えている範囲で撮る } from "../../lib/shot_scope";
 import { カードの指定, フォーマットの記録, フォーマットの指定, 禁止制限の指定 } from "../../db/m14_09_format";
 import {
   FormatDetailPage, FormatListPage, カードセット詳細のパスの形, フォーマット一覧のパス, フォーマット登録のパス, フォーマット詳細のパス, 削除の結果, 画面上部のメッセージ, pathOf,
@@ -79,7 +80,11 @@ caseTest("IT-M14-09-003", async ({ page, notes, step, expected }) => {
     expect.soft(names.length, "一覧の行が読み込まれている（行の数）").toBeGreaterThan(0);
     expect.soft(ids.includes(notes.get("〔フォーマットID-M1409-共有A〕")), "削除されていないスタンダードの行は出ている").toBe(true);
     expect.soft(names, "一覧のフォーマット名に、削除済みの「レガシー / Legacy」が無い").not.toContain(`${名("レガシー")} / ${名("Legacy")}`);
-    expect(ids, `一覧に、削除済みのID ${D} の行が無い`).not.toContain(D);
+    expect.soft(ids, `一覧に、削除済みのID ${D} の行が無い`).not.toContain(D);
+    // 画像: 印つきの行（スタンダード・モダン・パイオニア）が並ぶ位置を写し、その間に削除済みの行が無いことを見せる（見えている範囲で、A〜C の行まで画面を動かして撮る）
+    見えている範囲で撮る(page);
+    for (const x of ["A", "B", "C"]) await expect.soft(list.フォーマット名リンク(notes.get(`〔フォーマットID-M1409-共有${x}〕`)), `印つきの共有${x}の行のフォーマット名（削除済みの行はこの並びに無い）`).toBeVisible();
+    await expect(list.行のフォーマット(D), `削除済みのID ${D} の行`).toHaveCount(0);
   });
 });
 
@@ -99,6 +104,12 @@ function 行の値(呼び名: string, 期待: { 名: string; 略称: string; 認
       expect.soft(row?.フォーマット名, "フォーマット名").toBe(期待.名);
       expect.soft(row?.略称, "略称").toBe(期待.略称);
       expect.soft(row?.認定, "認定").toBe(期待.認定);
+      // 画像: 対象の行（ID で特定）だけに印を付け、その行の位置を撮る
+      見えている範囲で撮る(page);
+      const tds = list.行のフォーマット(id).locator(":scope > td");
+      await expect.soft(tds.nth(0), `ID ${id} の行のフォーマット名`).toHaveText(new RegExp(`^\\s*${期待.名.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`));
+      await expect.soft(tds.nth(1), `ID ${id} の行の略称`).toHaveText(new RegExp(`^\\s*${期待.略称}\\s*$`));
+      await expect.soft(tds.nth(2), `ID ${id} の行の認定${期待.認定 === "" ? "（空）" : ""}`).toHaveText(期待.認定 === "" ? /^\s*$/ : new RegExp(`^\\s*${期待.認定.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`));
     });
   };
 }

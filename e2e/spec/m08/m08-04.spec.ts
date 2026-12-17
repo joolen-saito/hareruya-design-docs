@@ -5,6 +5,7 @@
  * 本人確認ステータス変更の確認は、ブラウザの確認ダイアログ。「続行」は OK、「取り消し」はキャンセルで答える。
  */
 import { Browser, Page, test } from "@playwright/test";
+import { 別のブラウザの画面を撮る, 別のブラウザの画面を印つきで撮る, scene } from "../../lib/evidence_other";
 import { BASE_URL } from "../../config/env";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin, adminUrl, hideDebugToolbar } from "../../lib/session";
@@ -16,7 +17,9 @@ import { 配送先編集の値, 住所リンクを押す } from "../../pages/adm
 import { ChangePage, 会員としてログインする } from "../../pages/front/f06_18_change";
 import { MypagePage } from "../../pages/front/f06_05_mypage";
 import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
-import { M0804_ADMIN, M0804_QH_ADMIN, M0804_RH_ADMIN, 振られた買取IDを引く, QH会員のパスワード, QH会員のメール, 更新後メール004, 重複先メール018, 重複前メール018, 長いメール010, 長いメール062 } from "../../seeds/m08-04";
+import { EntryEditPage } from "../../pages/admin/m13_10_entry_edit";
+import { M1310_ADMIN_A } from "../../seeds/m13-10";
+import { 会員の氏名092, M0804_ADMIN, M0804_QH_ADMIN, M0804_RH_ADMIN, 振られた買取IDを引く, QH会員のパスワード, QH会員のメール, 更新後メール004, 重複先メール018, 重複前メール018, 長いメール010, 長いメール062 } from "../../seeds/m08-04";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -44,6 +47,7 @@ const 保存後メッセージを注記 = async (e: M08CustomerEditPage) => {
 // ---- 基本の更新 ----
 caseTest("IT-M08-04-004", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-004〕");
+  supplement(`メールアドレスは、正本の「updated8004@example.test」を実行の印つき「${更新後メール004()}」に読み替えて入力・確認した（共有の開発環境で、ほかの実行や既存の会員と重ならないようにするため）。事前準備③「同じアドレスの会員を削除する」も、既存の会員を消さずに、印つきのアドレスでまだ誰も使っていない状態を使うことで代えている`);
   let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => { await e.set("name][name01", "更新"); await e.set("address][addr03", "海外住所更新"); await e.set("email", 更新後メール004()); });
@@ -131,9 +135,10 @@ caseTest("IT-M08-04-010", async ({ page, browser, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-010〕");
   const v = {
     姓: "あ".repeat(16), 名: "い".repeat(16), セイ: "ア".repeat(25), メイ: "イ".repeat(25), 会社名: "社".repeat(100), 郵便1: "100", 郵便2: "0001", 海外郵便: "1".repeat(100),
-    住所1: "住".repeat(90), 住所2: "所".repeat(90), メール: 長いメール010, 電話: "12345", FAX: "54321", パスワード: "Aa1!" + "x".repeat(28), MTG姓: "S".repeat(128), MTG名: "M".repeat(128), 退会区分: "R".repeat(255),
+    住所1: "住".repeat(90), 住所2: "所".repeat(90), メール: 長いメール010(), 電話: "12345", FAX: "54321", パスワード: "Aa1!" + "x".repeat(28), MTG姓: "S".repeat(128), MTG名: "M".repeat(128), 退会区分: "R".repeat(255),
   };
   let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
+  note(`メールアドレスは、正本の「a」73文字＋「@example.com」の前半の先頭に実行の印を置き、残りを「a」で埋めた85文字（${v.メール}）にした（会員のメールアドレスは重複できず、前の実行が保存した同じ値の会員を共有の開発環境では消さないため）`);
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => {
     await e.set("name][name01", v.姓); await e.set("name][name02", v.名); await e.set("kana][kana01", v.セイ); await e.set("kana][kana02", v.メイ); await e.set("company_name", v.会社名);
@@ -200,6 +205,7 @@ caseTest("IT-M08-04-016", async ({ page, notes, step, expected }) => {
 
 caseTest("IT-M08-04-018", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-018A〕");
+  supplement(`メールアドレスは、正本の「before8004-018@example.test」「duplicate@example.test」を実行の印つきの「${重複前メール018()}」「${重複先メール018()}」に読み替えて入力・確認した（共有の開発環境で、ほかの実行や既存の会員と重ならないようにするため）。重複先の会員（018B）も、「duplicate@example.test」でなく印つきのアドレスで作ってあり、アドレスの重複が起きる条件は同じ（同じアドレスの会員がすでにいる）`);
   let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
   await step(1, async () => { e = await 開く(page, id); });
   await step(2, async () => { await e.set("email", 重複先メール018()); });
@@ -241,27 +247,36 @@ caseTest("IT-M08-04-024", async ({ page, notes, step, expected }) => {
 
 caseTest("IT-M08-04-025", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-025〕");
+  const 先頭 = (v: string) => `${v.slice(0, 10)}…（${v.length}文字）`;
   let e!: M08CustomerEditPage; let before = "", after = "";
-  await step(1, async () => { before = String(保存内容(id).パスワード); });
+  await step(1, async () => { before = String(保存内容(id).パスワード); note(`保存前のパスワードの値（先頭）: ${先頭(before)}`); });
   await step(2, async () => { e = await 開く(page, id); });
   await step(3, async () => { await e.set("plain_password][first", "NewPass8004!"); await e.set("plain_password][second", "NewPass8004!"); });
   await step(4, async () => { await e.登録する(); await 保存後メッセージを注記(e); });
-  await step(5, async () => { after = String(保存内容(id).パスワード); });
+  await step(5, async () => { after = String(保存内容(id).パスワード); note(`保存後のパスワードの値（先頭）: ${先頭(after)}`); });
   await expected(async () => {
+    expect.soft(先頭(after), `保存後のパスワードの値（先頭）が保存前（${先頭(before)}）から更新されている`).not.toBe(先頭(before));
     expect.soft(after !== before, "暗号化されたパスワード値が保存前から更新されている").toBe(true);
     expect.soft(after !== "NewPass8004!" && after !== "", "保存された値が入力値そのままでなく、暗号化された値").toBe(true);
+    // アプリのパスワードの暗号化は、Symfony のパスワードハッシュ（設定 algorithm: auto → bcrypt）。bcrypt は「$2y$ + コスト2桁 + $ + 53文字」の計60文字
+    expect.soft(/^\$2y\$\d{2}\$.{53}$/.test(after), `保存後の値（先頭 ${先頭(after)}）が暗号化された値（bcrypt の形式 $2y$…、60文字）である`).toBe(true);
   });
 });
 
 // ---- 本人確認ステータス ----
 caseTest("IT-M08-04-026", async ({ page, notes, step, expected }) => {
   const id = notes.get("〔会員ID-M0804-026〕");
-  let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>;
-  await step(1, async () => { e = await 開く(page, id); });
+  let e!: M08CustomerEditPage; let r!: ReturnType<typeof 保存内容>; let 前 = "";
+  await step(1, async () => {
+    前 = String(保存内容(id).身分証有効期限 ?? "空");
+    // 前提（身分証有効期限 2027年12月31日）が入っていたことを、操作の前に確かめる
+    expect.soft(保存内容(id).身分証有効期限, "操作の前の身分証有効期限（前提）").toBe("2027-12-31");
+    e = await 開く(page, id);
+  });
   await step(2, async () => { await e.ラジオを選ぶ("Player][IdentityConfirmStatus", "未確認"); });
   await step(3, async () => { await e.登録する(); await 保存後メッセージを注記(e); });
   await step(4, async () => { r = 保存内容(id); });
-  await expected(async () => { expect.soft(空(r.身分証有効期限), `身分証有効期限が空欄に更新されている（実際: ${r.身分証有効期限 ?? "空"}）`).toBe(true); });
+  await expected(async () => { expect.soft(空(r.身分証有効期限), `身分証有効期限が空欄に更新されている（前 ${前} → 後 ${r.身分証有効期限 ?? "空"}）`).toBe(true); });
 });
 
 caseTest("IT-M08-04-028", async ({ page, notes, step, expected }) => {
@@ -548,6 +563,8 @@ caseTest("IT-M08-04-008", async ({ page, notes, step, expected }) => {
   await step(3, async () => { await e.登録する(); await 保存後メッセージを注記(e); });
   await step(4, async () => { r = 保存内容(id); });
   await expected(async () => {
+    // 帯の「DB で確認」が国の行にも付くよう、確かめの直前に保存内容を読み直す（5項目とも同じ照会の値）
+    r = 保存内容(id);
     expect.soft(r.国, "国").toBe(国); expect.soft(r.都道府県, "都道府県").toBe(都道府県); expect.soft(r.性別, "性別").toBe(性別);
     expect.soft(r.職業, "職業").toBe(職業); expect.soft(r.顧客グループ, "顧客グループ").toBe(グループ);
   });
@@ -613,13 +630,14 @@ caseTest("IT-M08-04-088", async ({ page, notes, step, expected }) => {
   await step(2, async () => {
     太郎 = await e.お届け先の文("配送 太郎"); 花子 = await e.お届け先の文("配送 花子");
     // お届け先住所欄の行の数と、行のリンクが指すお届け先のID（余分なお届け先が出ていないこと）
-    const rows = page.locator("#delivery tbody tr");
+    // 会員の住所の固定行（名称「会員情報住所」。アプリが全会員に出し、リンク・削除ボタンが無い）は、登録したお届け先ではないので数えない
+    const rows = page.locator("#delivery tbody tr").filter({ hasNotText: /会員情報住所/ });
     行数 = await rows.count();
     表示のID = (await rows.locator('a[href*="/delivery/"]').evaluateAll((as) => as.map((a) => /\/delivery\/(\d+)\//.exec((a as HTMLAnchorElement).getAttribute("href") ?? "")?.[1] ?? "")))
       .filter((v, i, a) => v && a.indexOf(v) === i).sort();
   });
   await expected(async () => {
-    expect.soft(行数, "お届け先住所欄の行の数（2件だけ）").toBe(2);
+    expect.soft(行数, "お届け先住所欄の行の数（登録した2件だけ。会員情報住所の固定行を除く）").toBe(2);
     expect.soft(表示のID, "お届け先住所欄に出ているお届け先（控えた2件だけ）").toEqual(控えたID);
     expect.soft(太郎, "お届け先住所欄の1件目: 氏名").toContain("配送 太郎");
     お届け先文を確かめる(太郎, "配送 太郎", "東京都千代田区1-1", "03-0884-1111", "お届け先住所欄の1件目");
@@ -765,7 +783,10 @@ caseTest("IT-M08-04-046", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     expect.soft(行.length, "買取履歴の行数").toBe(1);
     expect.soft(行[0]?.買取番号, "買取番号（7桁）").toBe(買取番号の表示(買取ID));
-    expect.soft(行[0]?.買取番号, "買取番号は7桁").toMatch(/^\d{7}$/);
+    // 正本の買取ID 321 は7桁に満たないので「0000321」になる。開発環境が振る買取IDは9桁（例 100008749）で、0埋めの7桁表記は番号そのもの。
+    // 「7桁ちょうど」は7桁以下の番号のときだけ確かめ、それより長い番号は先頭に0を足さず切り詰めもしないこと（上の一致）で確かめる（2026-11-18 の流しは9桁の番号で落ちた）
+    if (String(Number(買取ID)).length <= 7) expect.soft(行[0]?.買取番号, "買取番号は7桁").toMatch(/^\d{7}$/);
+    else note(`買取ID ${買取ID} は7桁を超えるので、7桁表記は番号そのもの（0埋めも切り詰めもしない）として上の一致で確かめた`);
   });
 });
 caseTest("IT-M08-04-049", async ({ page, notes, step, expected }) => {
@@ -821,10 +842,11 @@ caseTest("IT-M08-04-080", async ({ page, browser, notes, step, expected }) => {
     await step(1, async () => { await 会員としてログインする(A, QH会員のメール("001"), QH会員のパスワード("001")); });
     await step(2, async () => {
       変更 = new ChangePage(A); await 変更.開いて待つ();
-      expect(await 変更.値("name][name01"), "更新前のお名前(姓)").toBe("旧姓001");
-      expect(await 変更.値("company_name"), "更新前の会社名").toBe("旧会社M0804QH001");
-      expect(await 変更.値("address][addr01"), "更新前の住所1").toBe("千代田区旧町001");
-      expect(await 変更.値("address][addr02"), "更新前の住所2").toBe("旧ビル001");
+      await expect(変更.f("name][name01"), "更新前のお名前(姓)").toHaveValue("旧姓001");
+      await expect(変更.f("company_name"), "更新前の会社名").toHaveValue("旧会社M0804QH001");
+      await expect(変更.f("address][addr01"), "更新前の住所1").toHaveValue("千代田区旧町001");
+      await expect(変更.f("address][addr02"), "更新前の住所2").toHaveValue("旧ビル001");
+      await 別のブラウザの画面を印つきで撮る(A, scene.stepLabel(2, "ブラウザA（会員）の更新前の会員情報変更画面"));
     });
     await step(3, async () => { await loginAdmin(page, M0804_QH_ADMIN); });
     await step(4, async () => { e = new M08CustomerEditPage(page); if ((await e.open(id)) !== 200) throw new Error(`会員ID ${id} の会員登録/編集画面を開けない`); });
@@ -836,10 +858,17 @@ caseTest("IT-M08-04-080", async ({ page, browser, notes, step, expected }) => {
     await step(7, async () => {
       await 変更.開いて待つ();
       後 = { 姓: await 変更.値("name][name01"), 会社: await 変更.値("company_name"), 住所1: await 変更.値("address][addr01"), 住所2: await 変更.値("address][addr02") };
+      await 別のブラウザの画面を撮る(A, scene.stepLabel(7, "ブラウザA（会員）の会員情報変更画面を開き直したところ"));
     });
     await expected(async () => {
       expect.soft(後.姓, "お名前(姓)").toBe("新姓001"); expect.soft(後.会社, "会社名").toBe("新会社M0804QH001");
       expect.soft(後.住所1, "住所(住所1)").toBe("港区新町001"); expect.soft(後.住所2, "住所(住所2)").toBe("新ビル001");
+      // 確かめた欄は、ブラウザAの会員情報変更画面（開き直したまま）の欄で確かめ直して枠にする
+      await expect.soft(変更.f("name][name01"), "ブラウザAの画面のお名前(姓)").toHaveValue("新姓001");
+      await expect.soft(変更.f("company_name"), "ブラウザAの画面の会社名").toHaveValue("新会社M0804QH001");
+      await expect.soft(変更.f("address][addr01"), "ブラウザAの画面の住所(住所1)").toHaveValue("港区新町001");
+      await expect.soft(変更.f("address][addr02"), "ブラウザAの画面の住所(住所2)").toHaveValue("新ビル001");
+      await 別のブラウザの画面を印つきで撮る(A, scene.expectedLabel("ブラウザA（会員）の会員情報変更画面"));
       for (const old of ["旧姓001", "旧会社M0804QH001", "千代田区旧町001", "旧ビル001"]) expect.soft(Object.values(後), `更新前の「${old}」は表示されない`).not.toContain(old);
     });
   } finally { await ctx.close(); }
@@ -853,6 +882,8 @@ caseTest("IT-M08-04-081", async ({ page, browser, notes, step, expected }) => {
     await step(2, async () => {
       マイページ = new MypagePage(A); await マイページ.開く();
       expect(await マイページ.名前の表示(), "更新前のマイページの名前(姓)").toContain("旧姓002");
+      await expect.soft(マイページ.名前の要素, "更新前のマイページの名前に「旧姓002」を含む").toContainText("旧姓002");
+      await 別のブラウザの画面を印つきで撮る(A, scene.stepLabel(2, "ブラウザA（会員）の更新前のマイページ"));
     });
     await step(3, async () => { await loginAdmin(page, M0804_QH_ADMIN); });
     await step(4, async () => { e = new M08CustomerEditPage(page); if ((await e.open(id)) !== 200) throw new Error(`会員ID ${id} の会員登録/編集画面を開けない`); });
@@ -861,10 +892,16 @@ caseTest("IT-M08-04-081", async ({ page, browser, notes, step, expected }) => {
       await e.登録する();
       expect(await e.成功メッセージ(), `「保存しました」が表示される（エラー: ${(await e.エラー文()).join(" / ")}）`).toContain("保存しました");
     });
-    await step(7, async () => { await マイページ.開く(); 名前 = await マイページ.名前の表示(); });
+    await step(7, async () => {
+      await マイページ.開く(); 名前 = await マイページ.名前の表示();
+      await 別のブラウザの画面を撮る(A, scene.stepLabel(7, "ブラウザA（会員）のマイページを開き直したところ"));
+    });
     await expected(async () => {
       expect.soft(名前, "マイページの名前(姓)").toContain("新姓002");
       expect.soft(名前, "更新前の「旧姓002」は表示されない").not.toContain("旧姓002");
+      await expect.soft(マイページ.名前の要素, "マイページの名前に「新姓002」を含む").toContainText("新姓002");
+      await expect.soft(マイページ.名前の要素, "マイページの名前に「旧姓002」を含まない").not.toContainText("旧姓002");
+      await 別のブラウザの画面を印つきで撮る(A, scene.expectedLabel("ブラウザA（会員）のマイページ"));
     });
   } finally { await ctx.close(); }
 });
@@ -919,7 +956,10 @@ caseTest("IT-M08-04-091", async ({ page, notes, step, expected }) => {
   };
   await step(1, async () => { await loginAdmin(page, M0804_RH_ADMIN); });
   await step(2, async () => { await 買取を検索する(page, 番号); });
-  await step(3, async () => { 前 = await 本人確認を読む(); });
+  await step(3, async () => {
+    前 = await 本人確認を読む();
+    await expect.soft(new BuyListPage(page).本人確認の欄(番号), "更新前の本人確認に「オンライン本人確認済み」を含む").toContainText("オンライン本人確認済み");
+  });
   await step(4, async () => {
     e = new M08CustomerEditPage(page); if ((await e.open(id)) !== 200) throw new Error(`会員ID ${id} の会員登録/編集画面を開けない`);
     await e.set("address][addr02", "結合ビル804更新"); p = await e.登録を押す();
@@ -928,9 +968,9 @@ caseTest("IT-M08-04-091", async ({ page, notes, step, expected }) => {
   await step(6, async () => { expect(await e.成功メッセージ(), `「保存しました」が表示される（エラー: ${(await e.エラー文()).join(" / ")}）`).toContain("保存しました"); });
   await step(7, async () => { 後 = await 本人確認を読む(); });
   await expected(async () => {
-    expect.soft(前, "更新前の本人確認").toContain("オンライン本人確認済み");
-    expect.soft(後, "買取検索一覧の本人確認に「未確認」が表示される").toContain("未確認");
-    expect.soft(後, "更新前の「オンライン本人確認済み」は表示されない").not.toContain("オンライン本人確認済み");
+    const 欄 = new BuyListPage(page).本人確認の欄(番号);
+    await expect.soft(欄, "買取検索一覧の本人確認に「未確認」が表示される").toContainText("未確認");
+    await expect.soft(欄, "更新前の「オンライン本人確認済み」は表示されない").not.toContainText("オンライン本人確認済み");
   });
 });
 
@@ -1001,3 +1041,36 @@ function 買取101(k: "047" | "048") {
 }
 caseTest("IT-M08-04-047", 買取101("047"));
 caseTest("IT-M08-04-048", 買取101("048"));
+
+// 092: イベント申込のプレイヤー検索に、会員の姓・名の更新が反映される
+caseTest("IT-M08-04-092", async ({ page, notes, step, expected }) => {
+  const 申込ID = notes.get("〔イベント申込ID-M0804-003〕"), 会員ID = notes.get("〔会員ID-M0804-003〕");
+  const 氏 = 会員の氏名092;
+  const 検索結果 = async (e: EntryEditPage, 語: string) => { await e.プレイヤーを検索する(語); return (await e.結果の行の中身()).map((r) => r.名前); };
+  let e!: EntryEditPage; let m!: M08CustomerEditPage;
+  let 前の結果: string[] = []; let 後の結果: string[] = []; let 保存 = "";
+  const 申込を開いて検索を押す = async () => {
+    e = new EntryEditPage(page);
+    await e.申込を開く(申込ID);
+    await e.編集画面の読み込みを待つ();
+    await e.削除ボタン.click();
+    await expect(e.検索ボタン, "1行目の削除ボタンを押したあと、検索ボタンに切り替わった").toBeVisible();
+    await e.検索ボタン.click();
+    await expect(e.ポップアップ, "プレイヤー検索ポップアップ画面").toBeVisible();
+  };
+  await step(1, async () => { await loginAdmin(page, M1310_ADMIN_A); note("管理者は正本の m0804rh3admin の代わりに、M13-10 のイベント管理者（試験店舗Aのイベントを編集できる）でログインした"); });
+  await step(2, async () => { e = new EntryEditPage(page); await e.申込を開く(申込ID); await e.編集画面の読み込みを待つ(); await e.削除ボタン.click(); await expect(e.検索ボタン, "検索ボタンに切り替わった").toBeVisible(); });
+  await step(3, async () => { await e.検索ボタン.click(); await expect(e.ポップアップ, "プレイヤー検索ポップアップ画面").toBeVisible(); 前の結果 = await 検索結果(e, 氏.前姓()); });
+  await step(4, async () => { await e.ポップアップを閉じる(); });
+  await step(5, async () => { m = new M08CustomerEditPage(page); if ((await m.open(会員ID)) !== 200) throw new Error(`会員ID ${会員ID} の会員登録/編集画面を開けない`); });
+  await step(6, async () => { await m.set("name][name01", 氏.後姓()); await m.set("name][name02", 氏.後名); await m.登録する(); });
+  await step(7, async () => { 保存 = (await m.成功メッセージ()) ?? ""; });
+  await step(8, async () => { await 申込を開いて検索を押す(); });
+  await step(9, async () => { 後の結果 = await 検索結果(e, 氏.後姓()); });
+  await expected(async () => {
+    expect.soft(前の結果.some((n) => n.startsWith(`${氏.前姓()} ${氏.前名}`)), `手順3の一覧に、更新前の姓名「${氏.前姓()} ${氏.前名}」が表示される`).toBe(true);
+    expect.soft(保存, "手順7の「保存しました」").toContain("保存しました");
+    expect.soft(後の結果.some((n) => n.startsWith(`${氏.後姓()} ${氏.後名}`)), `手順9の一覧に、更新後の姓名「${氏.後姓()} ${氏.後名}」が会員姓・会員名として表示される`).toBe(true);
+    expect.soft(後の結果.some((n) => n.startsWith(`${氏.前姓()} ${氏.前名}`)), "手順9の一覧に、更新前の姓名が表示されない").toBe(false);
+  });
+});

@@ -1,9 +1,8 @@
 /**
  * M12-03 受注売上分析 集計一覧表示。正本: integration_test/casegen/cases/M12-03_test_cases.tsv
  *
- * 実装していないケース（理由）:
- * - 016: 商品名(英)「Alpha Cards」・備考・カード名「Blue Dragon」をそれぞれ持つカード商品が要る。商品の英語名・備考は商品そのものの値で、
- *   共有の既存の商品は書き換えられず、グッズ商品CSV登録で作る商品にはカード（カード名）を結びつけられない（カードの登録とカード商品の作成が要る）。
+ * 2026-11-30 追加で実装したケース: 016（カードをカード詳細(登録)画面で、商品をグッズ商品CSV登録で決まった名前で作って使い回し、
+ *   商品登録編集の画面で備考（ショップ用メモ）・商品名(英)・カードを入れる。受注明細の商品をその商品にする）。
  * 2026-11-12 追加で実装したケース: 008・009・037・039（試験店舗「大阪店-M1203-E2E」「名古屋店-M1203-E2E」を1度だけ作って使い回す）、
  *   015・023・028・031・040・041・045・047・049（試験のカテゴリ・グッズ商品を決まった名前で作って使い回し、受注明細の商品をその商品にする）、
  *   017・019（受注明細の商品・規格を、状態NM/SP・カードセットの違う既存のカード商品に当てる）、034・035（配送方法なし・スムーズ店頭受取の受注）、
@@ -19,6 +18,7 @@
 import { test } from "@playwright/test";
 import { expect, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
+import { 選択肢を広げたままにする } from "../../lib/evidence_select";
 import { loginAdmin } from "../../lib/session";
 import { データ情報, データ情報を読む } from "../../db/m12_03";
 import { SalesAnalysisPage, 入力欄の日時, 検索条件, 結果の行, 日時を揃える } from "../../pages/admin/m12_03_sales_analysis";
@@ -50,7 +50,7 @@ type 期待 = {
 type 検索の定め = {
   seed: string;
   通販: boolean;
-  店舗: string[];
+  店舗: string[] | (() => string[]);
   /** 手順2で店舗全選択/全解除を一度ONにしてからOFFにする */
   全選択して全解除: boolean;
   条件: (info: データ情報) => 検索条件;
@@ -67,7 +67,7 @@ function 検索の確かめ(v: 検索の定め) {
     await step(2, async () => {
       await p.通販を選ぶ(v.通販);
       if (v.全選択して全解除) await p.全選択して全解除する();
-      await p.店舗だけを選ぶ(v.店舗);
+      await p.店舗だけを選ぶ(typeof v.店舗 === "function" ? v.店舗() : v.店舗);
     });
     await step(3, async () => {
       note(年の注記(info.年));
@@ -137,10 +137,15 @@ caseTest("IT-M12-03-002", async ({ page, step, expected }) => {
     件数 = (await p.件数.locator("option").allInnerTexts()).map((t) => t.trim());
     状態 = (await p.状態.locator("label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   });
+  // 閉じたままでは選択肢が読めないので、件数の選択肢（全11件）を一覧の形に広げたまま期待結果の画像（帯・赤枠つき）を撮らせ、撮ったあと元に戻す
+  const 戻す = await 選択肢を広げたままにする(p.件数, 11, true);
   await expected(async () => {
     expect.soft(件数, "件数の選択肢").toEqual(["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000", "15000", "20000"]);
     expect.soft(状態, "状態の選択肢").toEqual(["NM", "SP", "MP", "HP"]);
+    await expect.soft(p.件数.locator("option"), "画面に並ぶ件数の選択肢（11件）").toHaveText(["10", "50", "100", "300", "500", "1000", "2000", "10000", "12000", "15000", "20000"]);
+    await expect.soft(p.状態.locator("label"), "画面に並ぶ状態の選択肢（NM・SP・MP・HP）").toHaveText(["NM", "SP", "MP", "HP"]);
   });
+  await 戻す();
 });
 
 caseTest("IT-M12-03-004", async ({ page, step, expected }) => {
@@ -177,7 +182,7 @@ caseTest("IT-M12-03-005", async ({ page, step, expected }) => {
     note("表示されている店舗は、画面に出ている店舗をそのまま使った（店舗は作らない）");
     expect.soft(Object.keys(オン).length, "表示されている店舗がある").toBeGreaterThan(0);
     expect.soft(Object.values(オン).every(Boolean), `チェックON後は表示されている全店舗がチェックON（${JSON.stringify(オン)}）`).toBe(true);
-    expect.soft(Object.values(オフ).some(Boolean), `チェックOFF後は表示されている全店舗がチェックOFF（${JSON.stringify(オフ)}）`).toBe(false);
+    expect.soft(!Object.values(オフ).some(Boolean), `チェックOFF後は表示されている全店舗がチェックOFF（${JSON.stringify(オフ)}）`).toBe(true);
   });
 });
 
@@ -526,7 +531,7 @@ caseTest("IT-M12-03-058", 検索の確かめ({
 }));
 
 // ================================================================ 2026-11-12 追加
-const 店の注記 = `正本の「大阪店」は試験店舗「${大阪店}」、「名古屋店」は「${名古屋店}」（決まった名前で1度だけ作り使い回す。売上集計の選択肢の表示名）`;
+const 店の注記 = () => `読み替え: 正本の「大阪店」はE2Eの店舗「${大阪店}」（店舗ID 221）、「名古屋店」はE2Eでない元からある店舗「${名古屋店}」（店舗ID 5。売上集計の対象）で表した（店舗は作らない。依頼者 2026-11-15。売上集計の選択肢の表示名）`;
 const カテゴリの名 = (info: データ情報, 正本: string): string => {
   const c = info.カテゴリ?.[正本];
   if (!c) throw new Error(`シードがカテゴリ「${正本}」を作っていない`);
@@ -551,7 +556,7 @@ caseTest("IT-M12-03-009", async ({ page, step, expected }) => {
   await step(2, async () => { await p.通販を選ぶ(false); });
   await step(3, async () => { await p.全選択して全解除する(); await p.店舗だけを選ぶ([大阪店]); });
   await step(4, async () => {
-    note(年の注記(info.年)); note(店の注記);
+    note(年の注記(info.年)); note(店の注記());
     await p.条件を入れる({ キーワード: "集計対象確認", ...日付範囲("04/01", "05/01"), 集計単位: "商品" }, info.年);
     await p.検索する();
     ({ 行 } = await p.結果を読む());
@@ -577,10 +582,10 @@ caseTest("IT-M12-03-035", 検索の確かめ({
 }));
 
 caseTest("IT-M12-03-037", 検索の確かめ({
-  seed: "S-M12-03-MULTISTORE-037", 通販: false, 店舗: [TC東京, 大阪店], 全選択して全解除: true,
-  条件: () => ({ キーワード: "M1203-037-合算", ...日付範囲("11/01", "12/01"), 集計単位: "商品" }),
+  seed: "S-M12-03-MULTISTORE-037", 通販: false, 店舗: () => [TC東京, 大阪店], 全選択して全解除: true,
+  条件: () => { note(店の注記()); return ({ キーワード: "M1203-037-合算", ...日付範囲("11/01", "12/01"), 集計単位: "商品" }); },
   期待: {
-    説明: `M1203-037-Aの1行だけが表示される（名古屋店の数量40・合計6000を含まない）。${店の注記}`,
+    説明: "M1203-037-Aの1行だけが表示される（名古屋店の数量40・合計6000を含まない）",
     行: [{ c: "M1203-037-A", 数量: 30, 合計: 5000 }], 合計の一部: { 数量: 30, 合計: 5000 },
   },
 }));
@@ -590,7 +595,7 @@ caseTest("IT-M12-03-039", async ({ page, step, expected }) => {
   let 状態: Record<string, boolean> = {};
   await step(1, async () => { await loginAdmin(page, M1203_039_ADMIN); });
   await step(2, async () => { await p.open(); 状態 = await p.全店舗のチェック状態(); });
-  note(店の注記);
+  note(店の注記());
   await expected(async () => {
     expect.soft(状態[TC東京], "「TC東京」にチェックが入っている").toBe(true);
     expect.soft(Object.entries(状態).filter(([, v]) => v).map(([k]) => k), "チェックが入っているのは「TC東京」だけ").toEqual([TC東京]);
@@ -611,6 +616,13 @@ caseTest("IT-M12-03-019", 検索の確かめ({
   seed: "S-M12-03-FILTER", 通販: false, 店舗: [TC東京], 全選択して全解除: false,
   条件: (info) => ({ キーワード: "絞込確認", ...日付範囲("08/01", "09/01"), カードセット: [(info.カードセット名 ?? [])[0] ?? "（シードが選んでいない）"], 集計単位: "商品" }),
   期待: (info) => ({ 説明: `正本の「セットA」（既存のカードセット「${(info.カードセット名 ?? [])[0]}」）が設定されたFILTER-Aだけが表示される`, 行: [{ c: "FILTER-A" }], 含まない: ["FILTER-B"] }),
+}));
+
+// 2026-11-30 追加: キーワードの部分一致（商品名(日)・商品名(英)・カード名・商品コード・備考）。seeds/m12-03.ts の S-M12-03-KEYWORD
+caseTest("IT-M12-03-016", 検索の確かめ({
+  seed: "S-M12-03-KEYWORD", 通販: false, 店舗: [TC東京], 全選択して全解除: false,
+  条件: () => ({ キーワード: "商品片 Alpha\u3000Dragon,777 特選", ...日付範囲("07/01", "08/01"), 集計単位: "商品" }),
+  期待: { 説明: "全5語（商品片・Alpha・Dragon・777・特選）を満たすKW-777だけが表示され、備考に「特選」を含まないKW-778は表示されない", 行: [{ c: "KW-777" }], 含まない: ["KW-778"] },
 }));
 
 caseTest("IT-M12-03-015", 検索の確かめ({

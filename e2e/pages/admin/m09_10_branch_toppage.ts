@@ -10,7 +10,6 @@ import { join } from "node:path";
 import { REPO_ROOT } from "../../config/env";
 import { adminUrl } from "../../lib/session";
 import { chooseByLabel, expectSaved, topErrorAlerts } from "./common";
-import { ensureTenant } from "./tenant";
 
 /** 画像の入力ファイル（fixtures/m09-10。中身の作りは同じ場所の README.md） */
 const FIXTURES = join(REPO_ROOT, "e2e", "fixtures", "m09-10");
@@ -20,6 +19,8 @@ export const 新バナー画像 = (): Buffer => readFileSync(join(FIXTURES, "m09
 export const 画像ファイル = (名前: string, 中身: Buffer) => ({ name: 名前, mimeType: "image/png", buffer: 中身 });
 
 export type タイル入力 = { 位置: 1 | 2 | 3 | 4; 属性: string; タグ: string | null };
+/** タイルの行の3つの選択欄の値（選択肢の値そのもの。タグ未選択は空） */
+export type タイルの選択値 = { 位置: string; 属性: string; タグ: string };
 /** タグは、未選択（---）なら空 */
 export type タイル表示 = { 位置: string; 位置の番号: number; 属性: string; タグ: string; 位置を選べる: boolean; 属性を選べる: boolean; タグを選べる: boolean };
 
@@ -118,6 +119,25 @@ export class 支店トップページ管理 {
     return out;
   }
 
+  /** 4行のタイルの、位置・属性・タグの選択欄の値（選択肢の値。タグ未選択は空）。元に戻すために控える */
+  async タイルの選択値(): Promise<タイルの選択値[]> {
+    const out: タイルの選択値[] = [];
+    for (let i = 1; i <= await this.タイルの行.count(); i++) {
+      out.push({ 位置: await this.タイル位置(i).inputValue(), 属性: await this.タイル属性(i).inputValue(), タグ: await this.タイルタグ(i).inputValue() });
+    }
+    return out;
+  }
+
+  /** 行（1〜4）の位置・属性・タグを、選択肢の値で入れる（控えた値に戻すとき）。属性を先に選ぶ（属性でタグの欄の使える・使えないが変わる） */
+  async タイルを選択値で入れる(行: number, v: タイルの選択値): Promise<void> {
+    await this.タイル位置(行).selectOption(v.位置, { timeout: 20_000 });
+    await this.タイル属性(行).selectOption(v.属性, { timeout: 20_000 });
+    if (await this.タイルタグ(行).isEnabled()) await this.タイルタグ(行).selectOption(v.タグ, { timeout: 20_000 });
+  }
+
+  /** バナーリンクタグの選択欄の値（未選択は空） */
+  async バナーリンクタグの選択値(): Promise<string> { return this.バナーリンクタグ.inputValue(); }
+
   /** バナー画像選択でファイルを選ぶ（選ぶと画面のスクリプトがバナー画像欄に表示する） */
   async バナー画像を選ぶ(file: { name: string; mimeType: string; buffer: Buffer }): Promise<void> {
     await this.バナー画像選択.setInputFiles(file, { timeout: 20_000 });
@@ -167,30 +187,6 @@ export async function 支店トップページを設定する(page: Page, v: ト
   await p.バナーリンクタグを選ぶ(v.バナーリンクタグ);
   for (let i = 0; i < v.タイル.length; i++) await p.タイルを入れる(i + 1, v.タイル[i]);
   await p.登録して保存を確かめる(`${what}: 支店トップページ管理の登録（${v.支店名}）`, onIssue);
-}
-
-// ---- 支店（店舗登録） ----
-
-const 略称 = (s: string): string => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; const L = "ABCDEFGHJKLMNPQRSTUVWXYZ"; return [h % 24, (h >>> 5) % 24, (h >>> 10) % 24].map((i) => L[i]).join(""); };
-
-/**
- * 店舗登録で支店（公開・開店）を登録して店舗IDを返す（あれば使う）。店名略称（3文字）はほかの店舗と重ならない値を選び直す。
- * 店名(英語表記)は半角英字とスペースだけの規則があるので、試験用の固定の英字にする。
- */
-export async function 支店を用意する(page: Page, 店名: string, 支店URL: string, onIssue: (m: string) => void): Promise<string> {
-  let last = "";
-  for (let salt = 0; salt < 6; salt++) {
-    try {
-      return await ensureTenant(page, {
-        店名, 店名カナ: "シケンシテン", 店名英語: "Branch Top Shop", 支店URL, 店名略称3文字: 略称(`${支店URL}${salt || ""}`), ショップ名略称: 店名,
-      }, onIssue);
-    } catch (e) {
-      last = (e as Error).message;
-      if (!/略称/.test(last)) throw e;
-      onIssue(`店名略称が重なって登録できなかったので、略称を変えて登録し直した（${last.split("\n")[0]}）`);
-    }
-  }
-  throw new Error(`店名略称を変えても支店「${店名}」を登録できない: ${last}`);
 }
 
 // ---- メンバーの編集可能店舗 ----

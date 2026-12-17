@@ -19,6 +19,7 @@ import { Browser, expect } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
+import { Notes } from "../lib/notes";
 import { rc, RUN_MARK } from "../lib/run_marker";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { resultCustomerId, searchCustomer } from "../pages/admin/f06_customer";
@@ -48,8 +49,9 @@ export const 買取の会員 = new Map<string, { メール: string; 会員ID: st
 
 // ---- 共有のシード ----
 
-defineSeed("S-M07-03-ADM", async ({ browser }) => {
+defineSeed("S-M07-03-ADM", async ({ browser, seed }) => {
   await 試験管理者を用意する(browser, M0703B_ADMIN, M0703B_ADMIN_NAME);
+  reportSeedIssue(seed.シードID, "シード作成時の問題: シード表は「ネット買取管理を操作可能／入庫専用権限なし」。アプリには入庫専用の権限が無く（設計書 M07-03 L0053「入庫の特別な権限は不要」）、権限の選択肢はシステム管理者・モール・店舗の各オーナー／オペレーターだけで、ネット買取管理を操作できる権限としてシステム管理者を付けた。特別な入庫権限は付けていない");
 });
 
 /** 買取検索一覧の「買取状況」の選択肢に、名前が揃っていることを確かめる（既存のマスタを使う） */
@@ -120,6 +122,8 @@ export async function 商品IDを画面で引く(page: import("@playwright/test"
 export type 明細の入力 = { コード: string; 査定価格?: string; 数量?: string; 売却?: "する" | "しない" | "未定" };
 export type 保存の内容 = {
   査定?: 明細の入力[]; 送料?: string; メモ?: string; 身分証明書?: string; 振込依頼可能?: boolean; 状況?: string;
+  /** 依頼者情報の都道府県・職業・身分証明書・口座種別を、ここに書いた値「以外」の選択肢にしておく（ケースが選ぶ値と別の値から始め、保存された値を読み直すだけで合格にならないようにする） */
+  別の値から?: { 都道府県?: string; 職業?: string; 身分証明書?: string; 口座種別?: string };
 };
 export type 買取の作り方 = {
   /** シード表の番号（買取NNN の NNN） */
@@ -143,6 +147,8 @@ export type 買取の作り方 = {
   別の商品?: string[];
   /** 同じ会員で先に行う申込み（前回の買取）。その買取番号は呼び名で控える */
   前の買取?: { 品: { コード: string; 数量: string; カード?: boolean }[]; 呼び名: string };
+  /** 複数件のシードで、この買取について控える〔買取番号-…〕の呼び名（省略すると、シード表の呼び名をすべて控える） */
+  呼び名?: string[];
   /** 買取を作ったあとにシード表が定める、ほかの準備（DBで整える部分など） */
   後で?: (browser: Browser, issue: (m: string) => void, 作った: 作った買取) => Promise<void>;
 };
@@ -150,6 +156,16 @@ export type 買取の作り方 = {
 export type 作った買取 = { 番号: string; メール: string; 会員ID: string; 前の番号?: string };
 /** シードIDごとの、作った買取（呼び名を控えないシード＝正本が買取IDを決め打ちにしているもの が使う） */
 export const 作った買取一覧 = new Map<string, 作った買取>();
+/**
+ * 正本が買取IDを決め打ちにし、シード表が呼び名〔…〕で「控える」と定めていないシード（S-M07-03-CASE-003・005 など）の、
+ * 画面が振った買取番号。控えた番号（notes）に入れると基盤（lib/seeds.ts）が「シード表に無い呼び名を控えた」で止めるので、
+ * 同じ実行の中だけの表（作った買取一覧）から引く（seeds/m08-04.ts の「振られた買取ID」と同じやり方）
+ */
+export function 作った買取番号を引く(seedId: string): string {
+  const v = 作った買取一覧.get(seedId);
+  if (!v) throw new Error(`${seedId} の買取はまだ作っていない（そのシードを作っていないか、シードIDの誤り）`);
+  return v.番号;
+}
 
 let 本店: string | null = null;
 
@@ -245,6 +261,22 @@ export async function 保存まで行う(browser: Browser, 番号: string, 内�
       await e.依頼者の選択欄を選ぶ("Identification", 内容.身分証明書);
       await e.依頼者情報の編集を押す();
     }
+    if (内容.別の値から) {
+      await e.依頼者情報の編集を押す();
+      const 別の値 = async (sel: ReturnType<typeof e.f>, 除く: string): Promise<string> => {
+        const have = (await sel.locator("option").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+        const 選ぶ = have.find((t) => t !== 除く && !/選択|^-+$/.test(t));
+        if (!選ぶ) throw new Error(`「${除く}」以外の選択肢が無い（${have.join("、")}）`);
+        await sel.selectOption({ label: 選ぶ });
+        return 選ぶ;
+      };
+      const w = 内容.別の値から;
+      if (w.都道府県) await 別の値(e.f("Pref"), w.都道府県);
+      if (w.職業) await 別の値(e.f("Job"), w.職業);
+      if (w.身分証明書) await 別の値(e.f("Identification"), w.身分証明書);
+      if (w.口座種別) await 別の値(e.口座("accountTypeId"), w.口座種別);
+      await e.依頼者情報の編集を押す();
+    }
     if (内容.振込依頼可能 !== undefined) await e.振込状況を設定する({ 振込依頼可能: 内容.振込依頼可能 });
     if (内容.状況) await e.買取状況を選ぶ(内容.状況);
     await e.保存する(`買取番号 ${番号} の保存（${JSON.stringify(内容)}）`);
@@ -252,9 +284,15 @@ export async function 保存まで行う(browser: Browser, 番号: string, 内�
 }
 
 /** 買取を1件作るシード（会員 → 商品 → 申込 → 番号を控える → 管理画面の保存）。〔会員番号-…〕〔買取番号-…〕をシード表の呼び名で控える */
-export function defineBuySeed(seedId: string, v: 買取の作り方, needs: string[] = []): void {
-  defineSeed(seedId, { needs: ["S-M07-03-ADM", ...needs] }, async ({ browser, notes, seed }) => {
-    const issue = (m: string) => reportSeedIssue(seedId, m);
+export function defineBuySeed(seedId: string, vs: 買取の作り方 | 買取の作り方[], needs: string[] = []): void {
+  defineSeed(seedId, { needs: ["S-M07-03-ADM", ...needs] }, async ({ browser, notes, seed }) => { await 買取を作る(browser, notes, seed, seedId, vs); });
+}
+
+/** 買取を作る（会員 → 商品 → 申込 → 番号を控える → 管理画面の保存）。買取を複数件作るシード（143 など）は、書いた順に1件ずつ作る */
+export async function 買取を作る(browser: Browser, notes: Notes, seed: { "状態・属性": string; 投入方法: string }, seedId: string, vs: 買取の作り方 | 買取の作り方[]): Promise<void> {
+  {
+   const issue = (m: string) => reportSeedIssue(seedId, m);
+   for (const v of Array.isArray(vs) ? vs : [vs]) {
     const 姓 = "晴屋", 名 = v.名 ?? `買取${v.n}`, セイ = "ハレヤ", メイ = v.メイ ?? "カイトリ";
     const メール = `${rc(v.メール ?? `buyer-m0703-${v.n}`)}@example.test`.toLowerCase();
     const items = v.品 ?? [{ コード: `M0703-${v.n}-FB`, 数量: "1" }];
@@ -314,13 +352,16 @@ export function defineBuySeed(seedId: string, v: 買取の作り方, needs: stri
     if (v.後で) await v.後で(browser, issue, 作った);
     for (const m of v.読み替え ?? []) issue(`シード作成時の問題: ${m}`);
     const text = seed["状態・属性"] + seed.投入方法;
-    for (const l of new Set(text.match(/〔買取番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
-    // シード表が呼び名を書かず「買取ID=7004003」のように決め打ちの ID で書いたケース専用のシード（003・005 など）でも、
-    // ケースの手順は〔買取番号-M0703-NNN〕で開くので、ケース専用のシードはその呼び名で控える（2026-11-11 開発環境で 003・005 が「まだ控えていない」で未判定）
-    const 既定の呼び名 = `〔買取番号-M0703-${v.n}〕`;
-    if (seedId === `S-M07-03-CASE-${v.n}` && !notes.has(既定の呼び名)) notes.set(既定の呼び名, 番号);
-    for (const l of new Set(text.match(/〔会員番号-M0703-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
-  });
+    for (const l of new Set(text.match(/〔買取番号-M07\d\d-[^〕]+〕/g) ?? [])) {
+      if (v.呼び名 && !v.呼び名.includes(l)) continue; // 複数件のシード: この買取の呼び名だけ控える
+      notes.set(l, l === v.前の買取?.呼び名 && 前の番号 ? 前の番号 : 番号);
+    }
+    // シード表が呼び名を書かず「買取ID=7004003」のように決め打ちの ID で書いたシード（003・005）は、呼び名で控えない。
+    // 控えると基盤が「シード表に無い呼び名を控えた」で止める（2026-11-13 開発環境の IT-M07-03-003。022 も〔…022〕を余計に控えて止まるところだった）。
+    // ケースは 作った買取一覧（作った買取番号を引く）から番号を引く
+    for (const l of new Set(text.match(/〔会員番号-M07\d\d-[^〕]+〕/g) ?? [])) notes.set(l, 会員ID);
+   }
+  }
 }
 
 // ---- ケース専用のシード ----
@@ -339,7 +380,8 @@ defineBuySeed("S-M07-03-CASE-009", { n: "009", 保存: [承諾] });
 defineBuySeed("S-M07-03-CASE-010", { n: "010", メール: "buyer-010" });
 defineBuySeed("S-M07-03-CASE-011", {
   n: "011",
-  // シード表: 買取検索一覧で買取番号999999を検索し、行があれば「削除」する（データを消す作り方。共有の環境では基盤がこのケースを流さない）
+  // シード表: 買取検索一覧で買取番号999999を検索し、行があれば「削除」する。共有の環境では、買取番号999999の買取はほかの方のものかもしれないので
+  // 消さない。無いことを確かめるだけにし、あれば止める（前提「買取番号999999のデータは0件」が成り立たない）
   後で: async (browser, issue) => {
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
@@ -348,9 +390,9 @@ defineBuySeed("S-M07-03-CASE-011", {
       await l.買取番号を入れる("999999");
       await l.検索する();
       if ((await l.行()).some((r) => r.番号 === "999999")) {
-        await l.削除する("999999", "OK");
-        issue("買取番号999999の買取があったので、買取検索一覧の「削除」で削除した");
+        throw new Error("S-M07-03-CASE-011: 買取番号999999の買取がある。共有の環境なので消さずに止める（前提「買取番号999999のデータは0件」が成り立たない）");
       }
+      issue("買取検索一覧で買取番号999999を検索し、買取が無いことを確かめた（シード表の「あれば削除」は、共有の環境なので行わない。消すものは無かった）");
     });
   },
 });
@@ -366,6 +408,7 @@ defineBuySeed("S-M07-03-CASE-014", {
   読み替え: ["3区分の明細は、選んで買取（申込みの明細）を画面で、まとめて買取 M0703-014-BLK（100×1・売却未定）と個別入力商品 M0703-014-IND（200×1・売却未定）をDBで作った（値はシード表に無いので決めた）"],
 });
 defineBuySeed("S-M07-03-CASE-016", { n: "016", 保存: [{ ...承諾, 送料: "300", メモ: "編集前メモ" }], 読み替え: ["まとめて買取の明細と個別入力商品はDBで登録する定めで、画面で作れないので作っていない（選んで買取だけの買取）"] });
+defineBuySeed("S-M07-03-CASE-018", { n: "018" });
 defineBuySeed("S-M07-03-CASE-019", { n: "019" });
 defineBuySeed("S-M07-03-CASE-020", { n: "020" });
 defineBuySeed("S-M07-03-CASE-021", { n: "021" });
@@ -377,7 +420,10 @@ defineBuySeed("S-M07-03-CASE-025", { n: "025", 保存: [{ 状況: "商品到着"
 defineBuySeed("S-M07-03-CASE-026", { n: "026", 保存: [承諾] });
 defineBuySeed("S-M07-03-CASE-029", { n: "029", 住所3: "1-1-1", 登録番号: "T0000000000029", 保存: [{ 身分証明書: 身分証 }] });
 defineBuySeed("S-M07-03-CASE-031", { n: "031", メール: "buyer7010-031", 電話: ["03", "1123", "4567"], 口座番号: "7654321" });
-defineBuySeed("S-M07-03-CASE-033", { n: "033", 保存: [{ 身分証明書: 身分証 }] });
+defineBuySeed("S-M07-03-CASE-033", {
+  n: "033", 保存: [{ 別の値から: { 都道府県: "東京都", 職業: "会社員", 身分証明書: 身分証, 口座種別: "普通" } }],
+  読み替え: ["正本は「有効な初期値」だが、ケースが選ぶ4つの値と同じ値のままでは、選んだ値が保存されたことを示せない。そこで依頼者情報の都道府県・職業・身分証明書・口座種別を、ケースが選ぶ値以外の選択肢で保存しておいた"],
+});
 defineBuySeed("S-M07-03-CASE-034", { n: "034" });
 defineBuySeed("S-M07-03-CASE-036", { n: "036", 登録番号: "T0000000000036" });
 defineBuySeed("S-M07-03-CASE-039", { n: "039", 登録番号: "T0000000000039" });

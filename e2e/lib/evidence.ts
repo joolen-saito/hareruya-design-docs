@@ -23,7 +23,8 @@
  *   E2E_ANNOTATE=0              確かめた所の赤い枠・文字を書かず、撮る前に画面を整えもしない（lib/annotate.ts。既定は書く）
  */
 import { Page, TestInfo } from "@playwright/test";
-import { finishShot, installDialogHook, prepareShot, Prepared, resetForCase, takeMarks } from "./annotate";
+import { 見えている範囲で撮るか } from "./shot_scope";
+import { finishShot, installDialogHook, prepareShot, Prepared, resetForCase, retargetMain, takeMarks } from "./annotate";
 
 const MODE = (process.env.E2E_EVIDENCE || "full").toLowerCase();
 if (!["full", "viewport", "off"].includes(MODE)) throw new Error(`E2E_EVIDENCE=${MODE} は未定義。使えるのは full / viewport / off`);
@@ -43,8 +44,14 @@ export const scene = {
 
 export class EvidenceCamera {
   private seq = 0;
-  constructor(private readonly page: Page, private readonly info: TestInfo) {
+  constructor(private page: Page, private readonly info: TestInfo) {
     resetForCase(page); // 前のケースの印を持ち越さない（lib/annotate.ts）
+  }
+
+  /** 以降の手順・期待結果で撮る画面を、別のブラウザセッションの画面に替える（足した部品） */
+  retarget(p: Page): void {
+    this.page = p;
+    retargetMain(p);
   }
 
   get enabled(): boolean {
@@ -63,7 +70,11 @@ export class EvidenceCamera {
       pages = [];
     }
     // ケースの画面を先に。about:blank（まだ何も開いていない）は撮らない
-    pages = [this.page, ...pages.filter((p) => p !== this.page)].filter((p) => !p.isClosed() && p.url() !== "about:blank");
+    // 何も開いていない about:blank は撮らない。ただし、別ウィンドウに本文を書き込んだ画面（戻しリストPDFのポップアップなど。URL は about:blank のまま）は、中身があれば撮る
+    const 中身がある = async (p: Page) => !p.isClosed() && (p.url() !== "about:blank" || (await p.evaluate(() => (document.body?.innerText ?? "").trim().length > 0).catch(() => false)));
+    const keep: Page[] = [];
+    for (const p of [this.page, ...pages.filter((p) => p !== this.page)]) if (await 中身がある(p)) keep.push(p);
+    pages = keep;
     if (pages.length === 0) {
       // 撮る画面が無いときも、理由を残す（黙って飛ばすと、エビデンスの検査が「画面が無い（理由も無い）」と誤りにする。M04-09 の124）
       const why = this.page.isClosed() ? "ケースの画面が閉じている（手順の中でブラウザのセッションを閉じた など）" : "撮る画面が無い（どのタブもまだ何も開いていない）";
@@ -81,7 +92,7 @@ export class EvidenceCamera {
           await this.info.attach(`${name}:撮れなかった`, { body: "画面が応答しない（ブラウザの確認ダイアログが開いている など）", contentType: "text/plain" }).catch(() => {});
           continue;
         }
-        let full = MODE === "full" && height <= MAX_HEIGHT;
+        let full = MODE === "full" && height <= MAX_HEIGHT && !見えている範囲で撮るか(p);
         // 撮る直前に画面を整え（デバッグの表示・開いたままの検索パネルを隠す、固定の表示を外す）、撮ったら必ず戻して印を書く
         let pr: Prepared | undefined;
         let shot = false;
@@ -93,7 +104,12 @@ export class EvidenceCamera {
           if (pr) full = pr.full;
           if (tall && !full) annotateNote = "画面を覆う表示（ダイアログ・モーダル）が開いているので、見えている範囲を撮った";
           // 確かめた所が縦に散らばっていて見えている範囲に入らないときは、全部が入る範囲を撮る（lib/annotate.ts の fit）
-          const clip = pr?.clip;
+          let clip = pr?.clip;
+          // 横に極端に広がった画面（画面の幅の3倍超。例: 下の並びが横に伸びた画面で幅が2万px超になり、画像で文字が読めなくなる）は、画面の幅で切って撮る
+          if (full && !clip) {
+            const wide = await p.evaluate(() => ({ sw: Math.max(document.documentElement?.scrollWidth ?? 0, document.body?.scrollWidth ?? 0), vw: window.innerWidth, sh: Math.max(document.documentElement?.scrollHeight ?? 0, document.body?.scrollHeight ?? 0) })).catch(() => undefined);
+            if (wide && wide.vw > 0 && wide.sw > wide.vw * 3) clip = { x: 0, y: 0, width: wide.vw, height: Math.max(1, wide.sh) };
+          }
           await p.screenshot({ path: file, fullPage: full || !!clip, clip, type: FORMAT, quality: FORMAT === "jpeg" ? 80 : undefined, timeout: 15_000, caret: "initial" });
           shot = true;
         } finally {

@@ -15,8 +15,12 @@
  *   画面の最終更新者の表示も「試験 太郎-E2E」と読み替える（エビデンスの「控えた番号」に正本の値との対応が残る）。退任 花子も同じ。
  *   管理者ID 10880001・10880002 は画面が振るので固定にしない。
  * - 退任 花子（削除済みの管理者）は、削除済みにできないため、通常の管理者として作る（031 は更新者が自分以外であることだけを使う）。
- * 作らないシード: HIST-DELETED（009）・BODY（013・014）。本文が雛形のファイルで決まる・削除済みの管理者を作れないため、そのケースは実装しない。
+ * - HIST-DELETED（009）: 退任 花子を最終更新者にしたテンプレートを足し、そのあと退任 花子をメンバー管理で削除する（DP-031 と同じ手順。2026-11-30）。
+ *   アプリは保存のたびに最終更新者の氏名をテンプレートへ写す（メンバーの削除後も表示するため）ので、足す行にもその氏名の控えを入れる（画面で保存したのと同じ状態）。
+ * - BODY（013。2026-11-30）: ほかのシードと同じく、既存の自動送信メールの本文の雛形（固定本文と本文上部・本文下部の差込位置）を使うテンプレート（識別子10808）を足す。
+ *   014（固定本文に差込み項目「{{ Order.name }}」が書かれていること）は、固定本文が雛形のファイル（サーバのテンプレートファイル）で決まり、DB でも画面でも書けないため実装しない。
  */
+import { Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { テンプレートがあるか, テンプレートを消す, テンプレートを足す, 管理者の番号, 自動送信の既存, 使われている番号, 足すテンプレート } from "../db/m10_08_mail";
 import { registerRestore } from "../lib/shared_restore";
@@ -24,6 +28,8 @@ import { rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { ensureMember } from "../pages/admin/member";
+import { 管理者ID as 管理者IDを引く } from "../db/member";
+import { メンバーの編集可能店舗を外す, メンバーを削除する } from "../pages/admin/m05_20_standby";
 import { 本店の店名 } from "../pages/admin/f04_setup";
 import { ensureAnalysisAdmin } from "./m12-common";
 
@@ -31,6 +37,8 @@ import { ensureAnalysisAdmin } from "./m12-common";
 export const M1008_ADMIN: Account = { loginId: rcFixed("m1008_admin").toLowerCase(), password: "Passw0rd!M1008" };
 /** 画面に出る最終更新者の名前（正本の「試験 太郎」の読み替え） */
 export const M1008_太郎 = rcFixed("試験 太郎");
+/** 画面に出る削除済みの最終更新者の名前（正本の「退任 花子」の読み替え） */
+export const M1008_花子 = (): string => FORMER.名前;
 const 通常日時 = "2026-08-01 09:10:11+09";
 const 旧日時 = "2018-12-31 23:59:59+09";
 
@@ -70,14 +78,54 @@ defineSeed("S-M10-08-NOHIST", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
 defineSeed("S-M10-08-OLD-DATE", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
   用意する(seed.シードID, [{ id: 10807, 名称: "G旧更新日テンプレート", 件名: "G更新前件名", 本文上部: "G保存済み上部", 本文下部: "G保存済み下部", 自動送信: true, 更新者ID: 管理者の番号(M1008_ADMIN.loginId), 更新日時: 旧日時 }]);
 });
+const 管理者IDが残っているか = (loginId: string) => !!管理者IDを引く(loginId);
 const FORMER = { 名前: rcFixed("退任 花子"), loginId: rcFixed("m1008_former").toLowerCase(), password: "Passw0rd!M1008F" };
+
+/**
+ * 「退任 花子」（決まった印のメンバー）を、あれば使い、無ければ作る。
+ * このメンバーは、最終更新者にしたテンプレートを足したあと「編集可能店舗を外す → 削除する」で削除済みにする。前の実行がその途中で止まると、
+ * 編集可能店舗を外したまま残り、作るときの値（編集可能店舗・デフォルト検索表示店舗）と違うので登録済みの確かめで止まっていた（2026-12-02 IT-M10-08-009）。
+ * 残っていれば、編集可能店舗を外した状態のまま使う（このあと削除するので、店舗の設定はケースの確かめに関わらない）。
+ */
+async function 花子を用意する(page: Page, 店名: string, issue: (m: string) => void): Promise<void> {
+  if (管理者IDが残っているか(FORMER.loginId)) {
+    issue(`管理者「${FORMER.名前}」は前の実行の残り（管理者ID ${管理者の番号(FORMER.loginId)}）を使った（削除の前に編集可能店舗を外したまま残っていることがある。このあと削除済みにするので、店舗の設定はそのまま）`);
+    return;
+  }
+  await ensureMember(page, { 名前: FORMER.名前, 所属店舗: 店名, ログインID: FORMER.loginId, メールアドレス: `${FORMER.loginId}@example.test`, パスワード: FORMER.password, 権限: "システム管理者", デフォルト検索表示店舗: 店名, 編集可能店舗: [店名] });
+}
 defineSeed("S-M10-08-FORMER-ADM", async ({ browser, seed }) => {
   const 店名 = await 本店の店名(browser);
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    await ensureMember(page, { 名前: FORMER.名前, 所属店舗: 店名, ログインID: FORMER.loginId, メールアドレス: `${FORMER.loginId}@example.test`, パスワード: FORMER.password, 権限: "システム管理者", デフォルト検索表示店舗: 店名, 編集可能店舗: [店名] });
+    await 花子を用意する(page, 店名, (m) => reportSeedIssue(seed.シードID, m));
   });
-  reportSeedIssue(seed.シードID, `管理者を削除済みにする操作は行わず、通常の管理者として作った（最終更新者が自分以外であることだけに使う）。名前「${FORMER.名前}」・ログインID「${FORMER.loginId}」で作り、ログインIDで選ぶ`);
+  reportSeedIssue(seed.シードID, `管理者「${FORMER.名前}」（ログインID「${FORMER.loginId}」）を印つきで作った。削除済みにするのは、この管理者を最終更新者にしたテンプレートを作った後（S-M10-08-DP-031。最終更新者の行があるうちに削除する）`);
+});
+
+defineSeed("S-M10-08-HIST-DELETED", { needs: ["S-M10-08-ADM", "S-M10-08-FORMER-ADM"] }, async ({ browser, seed }) => {
+  // FORMER-ADM は共有のシード。同じ回で DP-031 が先に削除していることがあるので、ここでも「あれば使い、無ければ作る」
+  const 店名 = await 本店の店名(browser);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await 花子を用意する(page, 店名, (m) => reportSeedIssue(seed.シードID, m));
+  });
+  const 花子ID = 管理者の番号(FORMER.loginId);
+  用意する(seed.シードID, [{ id: 10805, 名称: "E削除担当者テンプレート", 件名: "E更新前件名", 本文上部: "E保存済み上部", 本文下部: "E保存済み下部", 自動送信: true, 更新者ID: 花子ID, 更新者名: FORMER.名前, 更新日時: "2026-07-15 14:30:25+09" }]);
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await メンバーの編集可能店舗を外す(page, 花子ID);
+    await メンバーを削除する(page, 花子ID);
+  });
+  if (管理者IDが残っているか(FORMER.loginId)) throw new Error(`${seed.シードID}: 管理者「${FORMER.名前}」をメンバー管理で削除したが、まだいる`);
+  reportSeedIssue(seed.シードID, `店舗ID 10890009・店舗コードは作らない（共有の自動送信メールの側に足した）。テンプレート（識別子10805）を DB で足し、最終更新者を管理者「${FORMER.名前}」（正本の「退任 花子」。管理者ID ${花子ID}。正本の 10880002 の読み替え）、` +
+    `最終更新者の氏名の控えを「${FORMER.名前}」（アプリが保存のときに写す値）、最終更新日を 2026-07-15 14:30:25 にした。そのあと、この管理者をメンバー管理で削除済みにした（削除の前に編集可能店舗を外した）。対象店舗のテンプレートを「この1件だけ」にはできない（共有の一覧）`);
+});
+
+defineSeed("S-M10-08-BODY", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
+  用意する(seed.シードID, [{ id: 10808, 名称: "H本文構成テンプレート", 件名: "H更新前件名", 本文上部: "保存済み上部", 本文下部: "保存済み下部", 自動送信: true, 更新者ID: 管理者の番号(M1008_ADMIN.loginId), 更新日時: 通常日時 }]);
+  reportSeedIssue(seed.シードID, "店舗ID 10890013・店舗コードは作らない（共有の自動送信メールの側に足した）。固定本文・本文上部と本文下部の差込位置は、既存の自動送信メールの本文の雛形（サーバのテンプレートファイル）を使った。" +
+    "差込み項目「{{ Order.name }}」を固定本文に書いた雛形は用意できない（雛形のファイルは書き換えない）。対象店舗のテンプレートを「この1件だけ」にはできない（共有の一覧）");
 });
 
 // ケース専用: B自動テンプレート-nnn（番号 108010nn）
@@ -90,9 +138,17 @@ for (const n of ["015", "016", "017", "018", "021"]) {
 defineSeed("S-M10-08-DP-030", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
   用意する(seed.シードID, [{ id: 10801130, 名称: "D通常テンプレート-030", 件名: "D更新前件名-030", 自動送信: false }]);
 });
-defineSeed("S-M10-08-DP-031", { needs: ["S-M10-08-ADM", "S-M10-08-FORMER-ADM"] }, async ({ seed }) => {
+defineSeed("S-M10-08-DP-031", { needs: ["S-M10-08-ADM", "S-M10-08-FORMER-ADM"] }, async ({ browser, seed }) => {
   const 花子ID = 管理者の番号(FORMER.loginId);
   用意する(seed.シードID, [{ id: 10801131, 名称: "B自動テンプレート-031", 件名: "B更新前件名-031", 本文上部: "B保存済み上部-031", 本文下部: "B保存済み下部-031", 自動送信: true, 更新者ID: 花子ID, 更新日時: "2026-07-15 14:30:25+09" }]);
+  // 正本どおり、最終更新者を「削除済み」にする。編集可能店舗のあるメンバーはアプリが削除できないので、先に外す（M10-09 と同じ手順。E2E の印つきの管理者だけ）
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await メンバーの編集可能店舗を外す(page, 花子ID);
+    await メンバーを削除する(page, 花子ID);
+  });
+  if (管理者IDが残っているか(FORMER.loginId)) throw new Error(`${seed.シードID}: 管理者「${FORMER.名前}」をメンバー管理で削除したが、まだいる`);
+  reportSeedIssue(seed.シードID, `最終更新者の管理者「${FORMER.名前}」（管理者ID ${花子ID}）は、テンプレートを作ったあとにメンバー管理で削除済みにした（削除の前に編集可能店舗を外した）`);
 });
 defineSeed("S-M10-08-DP-032", { needs: ["S-M10-08-ADM"] }, async ({ seed }) => {
   用意する(seed.シードID, [{ id: 10801132, 名称: "B自動テンプレート-032", 件名: "B更新前件名-032", 本文上部: "B保存済み上部-032", 本文下部: "B保存済み下部-032", 自動送信: true, 更新者ID: null, 更新日時: 旧日時 }]);

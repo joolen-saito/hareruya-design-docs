@@ -9,8 +9,9 @@ import { 印店名 } from "../../pages/admin/m13_marked_shop";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import { adminUrl, loginAdmin } from "../../lib/session";
+import { 支払方法の表示順 } from "../../db/m13_06_payment";
 import { EntryListPage, 結果の行, プレイヤーを決定する, プレイヤーを検索する } from "../../pages/admin/m13_06_entry_list";
-import { M1306_ADMIN, イベント057, イベント名064, デッキだけの会員, 新規参加者, 支払方法の並び, 申込状況の並び, 読み替えた開催日 } from "../../seeds/m13-06";
+import { M1306_ADMIN, イベント057, イベント名064, デッキだけの会員, 新規参加者, 支払方法の並び, 申込状況の並び, 読み替えた開催日, 大量のイベント名, 大量の行を消す } from "../../seeds/m13-06";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -40,7 +41,7 @@ async function 初期表示であることを確かめる(list: EntryListPage): 
   expect.soft((await list.該当件数()) ?? 0, "検索結果の件数").toBe(0);
   const p = await list.いまのページ();
   expect.soft(p ?? "1", "ページ番号（ページ送りが出ていなければ1）").toBe("1");
-  expect.soft(new URL(list.page.url()).pathname, "アドレスのページ番号").not.toMatch(/\/page\/([2-9]|\d{2,})$/);
+  expect.soft(!/\/page\/([2-9]|\d{2,})$/.test(new URL(list.page.url()).pathname), "アドレスが2ページ目以降（/page/2 など）を指していない").toBe(true);
   note(`ページ番号は、ページ送りの表示（${p === null ? "出ていない" : `いまのページ ${p}`}）とアドレス（${new URL(list.page.url()).pathname}）で確かめた。初期表示の画面はページ番号を表示しない`);
 }
 const 申込IDの行 = (rows: 結果の行[], id: string) => rows.filter((r) => r.申込ID === id);
@@ -69,6 +70,8 @@ caseTest("IT-M13-06-002", async ({ page, step, expected }) => {
   await step(2, async () => { 店舗 = await list.選ばれている店舗(); from = await list.開始時間From.inputValue(); });
   await expected(async () => {
     expect.soft(店舗, "店舗の初期値").toEqual([印店名.新宿]);
+    // 店舗の欄（検索条件の「店舗」の選択欄）に赤枠を付ける
+    await expect.soft(page.locator("#admin_search_event_base_info + .select2"), "店舗の欄に表示された初期値").toContainText(印店名.新宿);
     // 開始時間は日時の入力欄（例「2026-11-09T00:00」）。日付の部分を画面を開いた日と比べる
     note(`開始時間(From)の欄は日時の入力欄で、「${from}」が入っていた。日付の部分を画面を開いた日と比べた`);
     expect.soft(from.slice(0, 10), "開始時間(From)の日付（画面を開いた日）").toBe(今日());
@@ -110,18 +113,28 @@ caseTest("IT-M13-06-020", async ({ page, step, expected }) => {
 
 caseTest("IT-M13-06-022", async ({ page, step, expected }) => {
   const list = await ログインして開く(page);
-  await step(1, async () => { await list.開く(); });
+  // 前提②（支払方法の表示順がコンビニ決済=1・クレジットカード決済=2・管理者追加=3）は共有の設定なので書き換えず、DBで読んで確かめる。
+  // 画面の選択肢の並びは表示順で決まるので、画面の並びだけを見ても前提の確かめにならない
+  let 表示順: { 支払方法: string; 表示順: number }[] = [];
+  await step(1, async () => { 表示順 = 支払方法の表示順(); await list.開く(); });
   let 選択肢: string[] = [];
   await step(2, async () => { 選択肢 = await list.選択肢の一覧を開く(list.支払方法); });
+  const 前提 = (rows: { 支払方法: string; 表示順: number }[]) => rows.map((r) => `${r.支払方法}=${r.表示順}`);
+  if (JSON.stringify(前提(表示順)) !== JSON.stringify(支払方法の並び.map((m, i) => `${m}=${i + 1}`))) {
+    note(`前提の不成立: 正本の事前準備は支払方法の表示順を コンビニ決済=1・クレジットカード決済=2・管理者追加=3 にすることだが、共有の設定なので書き換えず、今の値は ${前提(表示順).join("・")} だった。前提が成り立たないので未判定にした`);
+    throw new Error(`前提が成り立たない: 支払方法の表示順が ${前提(表示順).join("・")}（正本の前提は コンビニ決済=1・クレジットカード決済=2・管理者追加=3）`);
+  }
   await expected(async () => {
+    expect.soft(前提(表示順), "前提: 支払方法の表示順（DBの設定）").toEqual(支払方法の並び.map((m, i) => `${m}=${i + 1}`));
     expect.soft(選択肢, "支払方法の選択肢の並び（上から）").toEqual(支払方法の並び);
   });
+  note("前提の支払方法の表示順は共有の設定なので書き換えず、DBで読んで確かめた（コンビニ決済=1・クレジットカード決済=2・管理者追加=3）");
 });
 
 caseTest("IT-M13-06-029", async ({ page, step, expected }) => {
   const list = await ログインして開く(page);
   const 開く出力項目設定 = async () => {
-    await list.CSVダウンロードボタン.click({ timeout: 30_000 });
+    await list.CSV出力メニューのボタン.click({ timeout: 30_000 });
     await Promise.all([page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), list.出力項目設定リンク.click({ noWaitAfter: true })]);
     return new URL(page.url()).pathname;
   };
@@ -234,7 +247,9 @@ caseTest("IT-M13-06-048", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(選択肢, "店舗の選択肢に編集権限のある新宿店").toContain(印店名.新宿);
     expect.soft(選択肢, "店舗の選択肢に編集権限のない池袋店").toContain(印店名.池袋);
-    expect.soft(選択肢.length, "店舗の選択肢の数").toBe(2);
+    // 選択肢は「全店舗」（画面項目定義 1-2）。共有の開発環境には新宿店・池袋店のほかの店舗もあるので、2店舗だけにはならない。
+    // 数は確かめず、編集権限のある店とない店の両方が出ることを確かめる（2026-11-24 は44件で落ちた。2026-12-02 直す）
+    note(`店舗の選択肢の数: ${選択肢.length}（共有の環境のほかの店舗を含む）`);
   });
 });
 
@@ -251,7 +266,8 @@ caseTest("IT-M13-06-049", async ({ page, step, expected }) => {
   await expected(async () => {
     expect.soft(選択肢, "モーダルの店舗の選択肢に編集権限のある新宿店").toContain(印店名.新宿);
     expect.soft(選択肢, "モーダルの店舗の選択肢に編集権限のない池袋店").toContain(印店名.池袋);
-    expect.soft(選択肢.length, "モーダルの店舗の選択肢の数").toBe(2);
+    // 選択肢は「全店舗」。共有の開発環境のほかの店舗も出るので、数は確かめない（2026-12-02 直す）
+    note(`モーダルの店舗の選択肢の数: ${選択肢.length}（共有の環境のほかの店舗を含む）`);
   });
 });
 
@@ -478,3 +494,36 @@ caseTest("IT-M13-06-071", async ({ page, notes, step, expected }) => {
     expect.soft(ids, "デッキ未登録の申込は表示されない").not.toContain(notes.get("〔申込ID-M1306-071B〕"));
   });
 });
+
+// ---- 032（2026-11-28 に足した）: 表示件数10〜12000件
+const 件数たち = [10, 50, 100, 300, 500, 1000, 2000, 10000, 12000];
+caseTest("IT-M13-06-032", async ({ page, step, expected }) => {
+  page.setDefaultTimeout(300_000);
+  page.setDefaultNavigationTimeout(600_000);
+  await loginAdmin(page, M1306_ADMIN);
+  const list = new EntryListPage(page);
+  const 申込の行数 = new Map<number, number>(), デッキの行数 = new Map<number, number>();
+  const 選んで数える = async (記録: Map<number, number>) => {
+    for (const n of 件数たち) {
+      try { await list.表示件数を選ぶ(n); 記録.set(n, await list.結果の行.count()); }
+      catch (e) { note(`表示件数「${n}件」を選べなかった: ${String(e).slice(0, 200)}`); 記録.set(n, -1); }
+    }
+  };
+  const 検索 = async (種別: "イベント申込を検索" | "デッキ登録を検索", 名: string) => {
+    await list.開く(); await list.検索種別(種別).check(); await list.イベント名.fill(名); await list.店舗を選ぶ([]); await list.開始時間を空にする(); await list.検索する();
+  };
+  try {
+    await step(1, async () => { note(`イベント名は実行の印つき（${大量のイベント名.申込}・${大量のイベント名.デッキ}）。店舗と開始時間の条件は空にして検索した`); await 検索("イベント申込を検索", 大量のイベント名.申込); });
+    await step(2, async () => { await 選んで数える(申込の行数); note(`イベント申込の表示行数: ${[...申込の行数].map(([k, v]) => `${k}件→${v}行`).join("・")}`); });
+    await step(3, async () => { await 検索("デッキ登録を検索", 大量のイベント名.デッキ); await 選んで数える(デッキの行数); note(`デッキ登録の表示行数: ${[...デッキの行数].map(([k, v]) => `${k}件→${v}行`).join("・")}`); });
+    await expected(async () => {
+      for (const n of 件数たち) {
+        expect.soft(申込の行数.get(n), `イベント申込の検索で「${n}件」を選んだときの1ページの行数`).toBe(n);
+        expect.soft(デッキの行数.get(n), `デッキ登録の検索で「${n}件」を選んだときの1ページの行数`).toBe(n);
+      }
+    });
+  } finally {
+    note(大量の行を消す());
+  }
+});
+

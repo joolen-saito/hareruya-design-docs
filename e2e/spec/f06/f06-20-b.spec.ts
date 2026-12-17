@@ -6,7 +6,7 @@
  */
 import { Browser, Page, test } from "@playwright/test";
 import { BASE_URL } from "../../config/env";
-import { 配送先の件数, 配送先の記録, 配送先IDの件数 } from "../../db/f06_20";
+import { 配送先の件数, 配送先の記録, 配送先の登録内容, 配送先IDの件数 } from "../../db/f06_20";
 import { caseTest, CaseCtx, expect } from "../../lib/case";
 import { available } from "../../lib/db";
 import { hideDebugToolbar, loginAdmin } from "../../lib/session";
@@ -15,6 +15,7 @@ import { 住所リンクを押す, 配送先編集の値 } from "../../pages/adm
 import { LoginPage } from "../../pages/front/f06_03_login";
 import { DeliveryPage } from "../../pages/front/f06_20_delivery";
 import { mailOf, PC_ADMIN, PC_PW, PW } from "../../seeds/f06-20-b";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -78,7 +79,7 @@ caseTest("IT-F06-20-003", async ({ page, step, expected }) => {
   const d = await ログイン(page, "f06-20-003");
   await step(1, async () => { await d.一覧を開く(); });
   await step(2, async () => { await d.押して遷移する(d.パンくずのホーム); });
-  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(d.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 caseTest("IT-F06-20-004", async ({ page, step, expected }) => {
@@ -141,7 +142,7 @@ caseTest("IT-F06-20-011", async ({ page, notes, step, expected }) => {
   const d = await ログイン(page, "f06-20-011");
   await step(1, async () => { await d.編集を開く(notes.get("〔配送先ID-F0620-011〕")); });
   await step(2, async () => { await d.押して遷移する(d.パンくずのホーム); });
-  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+  await expected(async () => { expect.soft(d.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(d.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
 });
 
 // ---------------------------------------------------------------- 新規入力画面の項目
@@ -298,19 +299,33 @@ caseTest("IT-F06-20-028", async ({ page, notes, step, expected }) => {
 caseTest("IT-F06-20-030", async ({ page, notes, step, expected }) => {
   const d = await ログイン(page, "f06-20-030");
   const id = notes.get("〔配送先ID-F0620-030〕");
-  await step(1, async () => { await d.一覧を開く(); });
+  let 操作前 = null as ReturnType<typeof 配送先の登録内容>;
+  await step(1, async () => { await d.一覧を開く(); 操作前 = 配送先の登録内容(id); });
   let 保留: Awaited<ReturnType<DeliveryPage["削除を押して確認を保留する"]>> | undefined;
   await step(2, async () => { 保留 = await d.削除を押して確認を保留する("勤務先-030"); });
   await step(3, async () => { await 保留!.答える(false); });
   let 記録 = null as ReturnType<typeof 配送先の記録>;
-  await step(4, async () => { 記録 = 配送先の記録(id); });
+  let 登録内容 = null as ReturnType<typeof 配送先の登録内容>;
+  await step(4, async () => { 記録 = 配送先の記録(id); 登録内容 = 配送先の登録内容(id); });
   await expected(async () => {
     expect.soft(保留?.文() ?? "", "削除の確認の文").not.toBe("");
     expect.soft(記録?.削除済み, "配送先が削除済みに変更されない").toBe(false);
-    expect.soft(記録?.配送先名称, "登録内容（配送先名称）が保持される").toBe("勤務先-030");
-    expect.soft(`${記録?.姓}${記録?.名}`, "登録内容（氏名）が保持される").toBe("山田花子");
+    // 登録内容は、登録したときの全項目（配送先名称・氏名・フリガナ・国・郵便番号・都道府県・住所1・2・電話番号・会社名）を確かめ、操作前と同じことも確かめる
+    expect.soft(登録内容?.配送先名称, "登録内容（配送先名称）が保持される").toBe("勤務先-030");
+    expect.soft(`${登録内容?.姓}${登録内容?.名}`, "登録内容（氏名）が保持される").toBe("山田花子");
+    expect.soft(`${登録内容?.セイ}${登録内容?.メイ}`, "登録内容（フリガナ）が保持される").toBe("ヤマダハナコ");
+    // シード表の国は「Japan」（S-F06-20-BASE-030）。国のマスタの名前で読むので、シード表の値で比べる（2026-12-02 IT-F06-20-030: 「日本」で比べて落ちていた）
+    expect.soft(登録内容?.国, "登録内容（国）が保持される（シード表の Japan）").toBe("Japan");
+    expect.soft(登録内容?.郵便番号, "登録内容（郵便番号）が保持される").toBe("1010021");
+    expect.soft(登録内容?.都道府県, "登録内容（都道府県）が保持される").toBe("東京都");
+    expect.soft(登録内容?.住所1, "登録内容（住所1）が保持される").toBe("千代田区外神田");
+    expect.soft(登録内容?.住所2, "登録内容（住所2）が保持される").toBe("1-1");
+    expect.soft(登録内容?.電話番号, "登録内容（電話番号）が保持される").toBe("0312345678");
+    expect.soft(登録内容?.会社名, "登録内容（会社名）が保持される").toBe("晴屋商事");
+    expect.soft(登録内容, "登録内容の全項目が操作前と同じ").toEqual(操作前);
     expect.soft(await d.枠("勤務先-030").count(), "一覧に配送先の枠が残る").toBe(1);
   });
+  note("登録内容の全項目は、配送先の登録時の入力（既定の入力＋会社名「晴屋商事」）と、一覧を開いた時点の記録との両方に照らして確かめた。郵便番号・電話番号は区切りなしの数字で比べた");
 });
 
 caseTest("IT-F06-20-031", async ({ page, notes, step, expected }) => {
@@ -423,7 +438,10 @@ caseTest("IT-F06-20-055", async ({ page, notes, step, expected }) => {
   let A = null as ReturnType<typeof 配送先の記録>, B = null as ReturnType<typeof 配送先の記録>;
   await step(4, async () => { A = 配送先の記録(a); B = 配送先の記録(b); });
   await expected(async () => {
+    // 確かめの直前に、それぞれの配送先IDで読み直す（帯の照会の条件が、確かめた配送先のIDになるように）
+    A = 配送先の記録(a);
     expect.soft(A?.削除済み, "配送先ID 〔配送先ID-F0620-055-A〕 の記録が削除済み").toBe(true);
+    B = 配送先の記録(b);
     expect.soft(B !== null && B.削除済み === false, "配送先ID 〔配送先ID-F0620-055-B〕 の記録が削除済みではない状態で残る").toBe(true);
   });
 });
@@ -522,6 +540,8 @@ async function 連携(ctx: CaseCtx, v: 登録の指定, 検索語: string, 受�
     await d.登録するを押す();
     expect(d.path, "配送先の一覧画面が表示された").toBe("/ja/mypage/delivery");
   });
+  // 手順5以降は管理画面（ブラウザB）の操作。自動のキャプチャ（手順・期待結果の画像）もブラウザBの画面を撮る
+  ctx.撮る画面を替える(b.page);
   await step(5, async () => { await loginAdmin(b.page, PC_ADMIN); });
   await step(6, async () => { await searchCustomer(b.page, 検索語); });
   await step(7, async () => { await openEditFromResult(b.page, 検索語); });

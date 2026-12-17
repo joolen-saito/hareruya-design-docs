@@ -187,6 +187,11 @@ export class OrderSearchPage {
     await item.locator("button.get_count_pattern").click();
   }
 
+  /** 検索パターンの該当件数欄（要素） */
+  countCell(name: string): Locator {
+    return this.patternItem(name).locator("a span[id^='pattern_id_']");
+  }
+
   /** 検索パターンの該当件数欄の文字（「*」など） */
   async countText(name: string): Promise<string> {
     const item = this.patternItem(name);
@@ -288,6 +293,11 @@ export class OrderSearchPage {
     await a.evaluate((el, t) => { if (t === null) el.removeAttribute("token-for-anchor"); else el.setAttribute("token-for-anchor", t); }, token);
   }
 
+  /** 手動メール通知画面の注文の欄の、注文番号の値（「注文番号」の見出しの隣の文字だけ。完全一致で確かめるため） */
+  manualMailOrderNumber(): Locator {
+    return this.page.locator("#order_info > span").nth(1);
+  }
+
   /** 手動メール通知画面の注文の欄（受注IDの値と、表示された文字） */
   async manualMailOrderInfo(): Promise<{ 受注ID: string; 文字: string }> {
     const info = this.page.locator("#order_info");
@@ -336,9 +346,10 @@ export class OrderSearchPage {
     return this.page.locator(`#${id}`);
   }
 
-  /** 詳細検索条件のチェック項目（対応状況・支払方法）の表示名（並びの順） */
-  async checkLabels(欄: "対応状況" | "支払方法"): Promise<string[]> {
-    const box = this.page.locator(欄 === "対応状況" ? "#admin_search_order_status" : "#admin_search_order_payment");
+  /** 詳細検索条件のチェック項目（対応状況・支払方法・配送方法・顧客グループ）の表示名（並びの順） */
+  async checkLabels(欄: "対応状況" | "支払方法" | "配送方法" | "顧客グループ"): Promise<string[]> {
+    const id = { 対応状況: "status", 支払方法: "payment", 配送方法: "delivery", 顧客グループ: "customer_group" }[欄];
+    const box = this.page.locator(`#admin_search_order_${id}`);
     await expect(box, `詳細検索条件の${欄}の欄`).toBeVisible();
     return (await box.locator("label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   }

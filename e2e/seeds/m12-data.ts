@@ -10,6 +10,7 @@ import { Notes } from "../lib/notes";
 import { rc } from "../lib/run_marker";
 import { カード定義, アーキタイプを登録する, カードと商品を作る, デッキを一括削除する, デッキを登録する } from "../pages/admin/m12_deck_seed";
 import { デッキ内カード明細ID } from "../db/m12_deck";
+import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
 
 export type CardSpec = { keys: string[]; subKeys?: string[]; def: カード定義 };
 export type DeckSpec = {
@@ -66,6 +67,9 @@ export function defineDataSeed(seedId: string, spec: DataSpec, needs: string[]):
         for (const l of d.lines) if (l.key) labels.set(`〔デッキ内カード明細ID-${spec.prefix}-${l.key}〕`, デッキ内カード明細ID(id, built[l.card].カードID));
       }
     });
+    // 本店EC在庫の指定がある商品は、入庫して承認する（在庫を入れる管理者が登録し、別の管理者が承認）
+    const 入庫 = spec.cards.flatMap((c) => (c.def.商品?.本店EC在庫 ? [{ 商品コード: rc(c.def.商品.商品コード), 数: c.def.商品.本店EC在庫, 区分: "入庫/その他" as const, 承認後の在庫: c.def.商品.本店EC在庫 }] : []));
+    await 在庫を増減して承認する(browser, seedId, 入庫, issue);
     const promised = Notes.labelsIn(seed["状態・属性"] + seed.投入方法).filter((l) => !l.includes("…") && !l.includes("共有") && l.replace(/[〔〕\s]/g, "") !== "");
     for (const l of promised) {
       const v = labels.get(l);

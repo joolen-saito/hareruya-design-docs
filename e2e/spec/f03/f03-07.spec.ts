@@ -1,18 +1,20 @@
 /** F03-07 入荷時通知。正本: cases/F03-07_test_cases.tsv */
+import { test as 準備の時間 } from "@playwright/test";
 import { test } from "@playwright/test";
 import { expect, CaseBody, caseTest } from "../../lib/case";
 import { rc } from "../../lib/run_marker";
 import {
-  商品に属する有効な依頼件数, 規格の依頼件数, 商品単位の依頼件数, 有効な依頼件数,
+  商品に属する有効な依頼件数, 規格の依頼件数, 商品単位の依頼件数, 有効な依頼件数, 言語つきの商品単位の依頼件数,
 } from "../../db/f03_07";
-import { loginAdmin, withAdminSession } from "../../lib/session";
+import { hideDebugToolbar, loginAdmin, withAdminSession } from "../../lib/session";
 import { SETUP_ADMIN, BASE_URL } from "../../config/env";
 import { 規格への依頼件数, 本登録の鍵 } from "../../db/f03_07";
 import { deleteClassOnEdit, openClassEdit, openClassList } from "../../pages/admin/m03_30_products";
+import { 規格を足す } from "../../pages/admin/f03_02_seed_ops";
 import { EntryPage } from "../../pages/front/f06_01_entry";
 import { openRequestSearch, searchProductRequests, 依頼一覧の行 } from "../../pages/admin/f03_07_restock";
 import { FRONT, FrontRestock, 押した結果 } from "../../pages/front/f03_07_restock_notify";
-import { classOf, mailOf, memberOf, PF_ADMIN, restoreArrivalMax } from "../../seeds/f03-07";
+import { classOf, mailOf, memberOf, PF_ADMIN, restoreArrivalMax, 商品名Of } from "../../seeds/f03-07";
 import { Browser, Page } from "@playwright/test";
 import { mailIds, mailsTo, mailText } from "../../lib/mail";
 import { 商品規格の在庫の欄 } from "../../pages/admin/f03_07_restock";
@@ -39,6 +41,27 @@ const pathOf = (page: Page) => new URL(page.url()).pathname;
 /** 押した結果を注記に残す */
 const noteResult = (what: string, r: 押した結果) => note(`${what}: 完了の通知=${r.通知が出た ? `出た「${r.通知の文}」` : "出ない"}／ログインモーダル=${r.ログインモーダルが開いた ? "開いた" : "開かない"}／確認のモーダル=${r.確認のモーダルが開いた ? "開いた" : "開かない"}`);
 
+/**
+ * 事前準備「本店の商品一覧に表示」の前提を、手順の前に確かめる（新しいブラウザで、商品名で絞り込んだ一覧を開き、読み込み中の印・仮のカードが
+ * 消えるまで待って数える）。一覧は検索サービスの索引から描かれ、シード（F0307一覧のまとめ）が送ったフィードの反映で出る。
+ * 出ていなければ、通知ボタンの有無を見られない（「表示されない」が偽の合格になる・押せない）ので、手順の前で止める（未判定）。
+ */
+async function 一覧に出ていることを前提として確かめる(browser: Browser, 商品名: string, 支店URL = ""): Promise<void> {
+  const 店 = 支店URL ? `支店（${支店URL}）` : "本店";
+  const ctx = await browser.newContext({ baseURL: BASE_URL, locale: "ja-JP", ignoreHTTPSErrors: true });
+  let k = 0;
+  try {
+    await hideDebugToolbar(ctx);
+    const s = new ShopRestockScreens(await ctx.newPage(), 支店URL);
+    await s.一覧を開く(商品名);
+    k = await s.一覧のカード(商品名).count();
+  } finally {
+    await ctx.close();
+  }
+  if (k === 0) throw new Error(`事前準備を満たさない: ${店}の商品一覧（商品名「${商品名}」で絞り込み）に商品のカードが無い（検索サービスの索引に載っていない）。通知ボタンの有無を確かめられないので手順の前で止める`);
+  note(`事前準備: ${店}の商品一覧（商品名「${商品名}」で絞り込み）に商品のカードが ${k} 件出ていることを、手順の前に新しいブラウザで確かめた`);
+}
+
 /** 通知の閉じるボタン、無ければ OK ボタン。正本が「OK」を押すと書く手順で、アプリに OK ボタンが無いときの補い */
 async function closeByCloseButton(front: FrontRestock, what: string): Promise<void> {
   const ok = front.通知.getByRole("button", { name: "OK", exact: true });
@@ -49,12 +72,13 @@ async function closeByCloseButton(front: FrontRestock, what: string): Promise<vo
 
 // ---- 001〜003 表示 ----
 
-caseTest("IT-F03-07-001", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-001", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
-  const name = rc("通知単位確認商品-001");
+  const name = 商品名Of("通知単位確認商品-001");
   const { productId } = classOf("UNIT-NM-001");
   const detail = { 規格単位のボタン: 0, 商品言語単位のボタン: 0 };
   const list = { 商品カード: 0, 通知ボタン: 0 };
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "f0307-a-001"); });
   await step(2, async () => {
     await front.openDetail(productId);
@@ -63,8 +87,13 @@ caseTest("IT-F03-07-001", async ({ page, step, expected }) => {
   });
   await step(3, async () => {
     await front.openList(name);
+    // 前提: 同じ一覧に通知単位確認商品-001のカードが出ていること（出ていなければ「通知ボタンが0」は確かめにならない）
+    await expect(front.listCard(name), "商品一覧に通知単位確認商品-001のカードが表示されている（通知ボタンが無いことを見る前提）").toHaveCount(1, { timeout: 60_000 });
     list.商品カード = await front.listCard(name).count();
-    list.通知ボタン = await front.listNotify(name).count();
+    // 正本は「商品一覧画面には商品言語単位の通知ボタンが表示されない」。一覧の通知ボタン（.js-product-list-notify）は商品規格単位なので数えず、
+    // 商品言語単位のボタン（まとめて入荷通知）を数える（2026-11-13 の流しは商品規格単位のボタンを数えて不合格にしていた）
+    list.通知ボタン = await front.listBulkNotify(name).count();
+    note(`商品一覧のカードの商品規格単位の通知ボタンの数: ${await front.listNotify(name).count()}（期待結果の対象外。参考）`);
   });
   await expected(async () => {
     expect.soft(detail.規格単位のボタン, "商品詳細の商品規格単位の通知ボタンの数（NM・SPの2規格）").toBe(2);
@@ -87,12 +116,13 @@ caseTest("IT-F03-07-002", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F03-07-003", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-003", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
-  const name = rc("高額商品確認商品-003");
+  const name = 商品名Of("高額商品確認商品-003");
   const { productId } = classOf("HIGH-NM-003");
   const list = { 商品カード: 0, 通知ボタン: 0 };
   const detail = { 商品名の表示: 0, 通知ボタン: 0 };
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "f0307-a-003"); });
   await step(2, async () => {
     await front.openList(name);
@@ -152,11 +182,20 @@ caseTest("IT-F03-07-007", async ({ page, step, expected }) => {
   let r!: 押した結果;
   await step(1, async () => { await loginAs(front, "f0307-a-007"); });
   await step(2, async () => { await front.openDetail(productId); });
-  await step(3, async () => { r = await front.press(front.classButton(classId)); noteResult("通知ボタンを押した", r); });
+  await step(3, async () => {
+    r = await front.press(front.classButton(classId));
+    // 完了の通知は出てから5秒で自動で消えるので、出たらすぐ自動で消える時計を止め、期待結果の画像に写す
+    if (r.通知が出た) {
+      await front.通知が自動で消えるのを止める();
+      test.info().annotations.push({ type: "手順の注記", description: "入荷通知完了の通知は出てから5秒で自動で消えるので、期待結果の画像に写すため、出た直後に自動で消える時計を止めた（通知の文・表示は画面のまま）" });
+    }
+    noteResult("通知ボタンを押した", r);
+  });
   await expected(async () => {
     expect.soft(r.確認のモーダルが開いた, "入荷通知依頼確認モーダルを経由した").toBe(false);
     expect.soft(r.通知が出た, "入荷通知完了モーダルが表示された").toBe(true);
     expect.soft(r.通知の文, "完了の表示の文").toMatch(/入荷通知.*(設定|完了)/);
+    if (r.通知が出た) await expect.soft(front.通知, "画面に出た入荷通知完了の通知").toBeVisible();
   });
 });
 
@@ -208,19 +247,20 @@ caseTest("IT-F03-07-011", async ({ page, step, expected }) => {
   await step(1, async () => { await loginAs(front, "f0307-a-011"); });
   await step(2, async () => { await front.openDetail(productId); });
   await step(3, async () => { noteResult("まとめて入荷通知を押した", await front.press(front.bulkButton)); });
-  await step(4, async () => { n = 商品単位の依頼件数(m.id, productId); });
+  await step(4, async () => { n = 言語つきの商品単位の依頼件数(m.id, productId, "JP"); });
   await expected(async () => {
     expect.soft(n.有効, "会員Aとまとめて通知確認商品-011の日本語を対応付けた商品単位の入荷通知依頼の件数").toBe(1);
   });
 });
 
-caseTest("IT-F03-07-012", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-012", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
   const m = memberOf("f0307-a-012");
-  const name = rc("一覧SOLDOUT商品-012");
+  const name = 商品名Of("一覧SOLDOUT商品-012");
   const { productId } = classOf("LISTSO-NM-012");
   let n = { 有効: -1, 削除済み: -1 };
   let all = -1;
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "f0307-a-012"); });
   await step(2, async () => {
     await front.openList(name);
@@ -329,7 +369,7 @@ caseTest("IT-F03-07-021", async ({ page, step, expected }) => {
 
 /** 022・023: ログインモーダルでログインし、戻り先の画面を確かめる */
 function returnTargetCase(n: "022" | "023"): CaseBody {
-  return async ({ page, step, expected }) => {
+  return async ({ page, step, expected, capture }) => {
     const front = new FrontRestock(page);
     const local = `f0307-a-${n}`;
     const { productId, classId } = classOf(`UNIT-NM-${n}`);
@@ -346,14 +386,20 @@ function returnTargetCase(n: "022" | "023"): CaseBody {
     });
     await step(4, async () => {
       await page.locator("#notify-login-form button[type=submit]").click();
+      // ログイン後の画面の読み込みが終わり、ヘッダーがログイン済みの表示になるまで待つ（待たずに撮ると、ヘッダーが「ログイン」のままの画像になっていた。2026-11-14 の 022）
+      await page.waitForURL((u) => u.pathname === detailPath, { timeout: 30_000 }).catch(() => undefined);
       await page.waitForLoadState("load");
-      await page.waitForTimeout(1500);
+      await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => undefined);
+      await page.locator("header").getByText("ログイン", { exact: true }).first().waitFor({ state: "hidden", timeout: 10_000 }).catch(() => undefined);
+      await page.waitForTimeout(1000);
       note(`ログインを押した後の画面: ${pathOf(page)}`);
     });
     await step(5, async () => {
       await front.openMypage();
       landed.push(pathOf(page));
       if (n === "023") {
+        // 1回目にマイページを開いた後の画面（商品詳細へ戻った画面）を残す
+        await capture("1回目にマイページを開いた後の画面");
         await front.openMypage();
         landed.push(pathOf(page));
       }
@@ -384,7 +430,9 @@ function blockedCase(n: "025" | "026"): CaseBody {
     await step(1, async () => { await loginAs(front, `f0307-a-${n}`); });
     await step(2, async () => { await front.openDetail(productId); before.依頼済み = await front.依頼済み表示か(front.classButton(classId)); });
     await step(3, async () => {
-      await page.route(/\/cart\/push_receive/, (route) => { 遮断した++; return route.abort(); });
+      // 入荷通知の依頼・取消の通信の行き先は /cart/pushReceive（Controller/Front/CartController.php の cart_push_receive）。
+      // 以前は /cart/push_receive で遮断していて、実際の通信と一致せず遮断できていなかった（2026-11-13 の 025・026）
+      await page.route(/\/cart\/(pushReceive|push_receive)(\?|$)/, (route) => { 遮断した++; return route.abort(); });
       note("開発者ツールのネットワーク遮断の代わりに、ブラウザの通信の中継で入荷通知の通信を遮断した");
     });
     await step(4, async () => { noteResult("通知ボタンを押した", await front.press(front.classButton(classId))); });
@@ -407,20 +455,38 @@ caseTest("IT-F03-07-026", blockedCase("026"));
 // ---- 036〜041 一覧からの通知 ----
 
 function listPressCase(a: { local?: string; name: string; expect: "login" | "noConfirm" | "noCancelConfirm" | "done" | "cancelDone" }): CaseBody {
-  return async ({ page, step, expected }) => {
+  return async ({ page, browser, step, expected }) => {
     const front = new FrontRestock(page);
-    const name = rc(a.name);
+    const name = 商品名Of(a.name);
     let r!: 押した結果;
     let s = 1;
+    await 一覧に出ていることを前提として確かめる(browser, name);
     if (a.local) await step(s++, async () => { await loginAs(front, a.local!); });
-    await step(s++, async () => { await front.openList(name); });
     await step(s++, async () => {
-      expect(await front.listCard(name).count(), "商品一覧に商品が表示されている").toBeGreaterThan(0);
+      await front.openList(name);
+      // 押す前の一覧の通知ボタンの状態を画像に残す（押す前にボタンが画面に見える位置へ寄せ、文言を注記に残す。取消のケースは「通知待ち」のはず）
+      const ボタン = front.listNotify(name).first();
+      if (await ボタン.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false)) {
+        await ボタン.scrollIntoViewIfNeeded().catch(() => undefined);
+        note(`押す前の一覧の通知ボタン: 文言「${(await ボタン.innerText().catch(() => "")).replace(/\s+/g, " ").trim()}」（商品「${name}」）`);
+      }
+    });
+    // 押す前提（事前準備②「本店の商品一覧に表示」）: 一覧に商品のカードが出ていること。出ていなければ手順の外で止め、未判定にする
+    // （手順の中の確かめにすると、前提が満たせなかったのに不合格になっていた。2026-11-13 の 039〜041）
+    const カード = await expect(front.listCard(name)).toHaveCount(1, { timeout: 60_000 }).then(() => 1, async () => front.listCard(name).count());
+    if (カード !== 1) throw new Error(`事前準備を満たさない: 本店の商品一覧（商品名「${name}」で絞り込み）に商品のカードが ${カード} 件（1件のはず。検索サービスの索引に載っていない）。通知ボタンを押せないので止める`);
+    // 取消のケースは、押す前の一覧のボタンが「通知待ち」であることが前提（そうでなければ取消の操作にならない。2026-11-14 の 041 は「入荷時に通知」を押していた）
+    if (a.expect === "cancelDone" || a.expect === "noCancelConfirm") {
+      const 文言 = await front.見えている文言(front.listNotify(name).first());
+      if (!文言.includes("通知待ち")) throw new Error(`事前準備を満たさない: 商品一覧の「${name}」の通知ボタンが「通知待ち」でない（見えている文言「${文言}」）。取消の操作にならないので止める`);
+    }
+    await step(s++, async () => {
       r = await front.press(front.listNotify(name).first());
       noteResult("一覧の通知ボタンを押した", r);
     });
     await expected(async () => {
-      if (a.expect === "login") expect.soft(r.ログインモーダルが開いた, "ログインモーダルが表示された").toBe(true);
+      // 開いたログインモーダルそのものを確かめる（押したボタンを読んだ値で確かめると、赤枠が後ろの商品のカードに付いていた。2026-11-14 の 036）
+      if (a.expect === "login") await expect.soft(front.ログインモーダル, "ログインモーダルが表示された").toBeVisible();
       if (a.expect === "noConfirm") expect.soft(r.確認のモーダルが開いた, "入荷通知依頼確認モーダルが表示された").toBe(false);
       if (a.expect === "done") expect.soft(r.通知が出た && /設定|完了/.test(r.通知の文), "入荷通知完了モーダルが表示された").toBe(true);
       if (a.expect === "cancelDone") expect.soft(r.通知が出た && /解除|キャンセル/.test(r.通知の文), "入荷通知キャンセル完了モーダルが表示された").toBe(true);
@@ -581,6 +647,7 @@ caseTest("IT-F03-07-055", async ({ page, step, expected }) => {
     const card = page.locator(".p-hareruya-product-card--notifylist").filter({ hasText: name });
     got.行 = await card.count();
     if (got.行 > 0) got.文言 = await front.見えている文言(card.locator(`button[data-productclass="${classId}"]`).first());
+    note(`入荷待ち商品一覧の行のボタンの文言「${got.文言}」。文言の食い違い（依頼者の判断待ち）: 正本の期待結果は「通知待ち」、設計書（入荷待ち商品一覧 10「解除/入荷通知」）は入荷通知が設定されている規格には解除ボタンを表示するとしている`);
   });
   await expected(async () => {
     expect.soft(got.行, "入荷待ち商品一覧にF0307-CB055-GOODSの行がある").toBe(1);
@@ -588,13 +655,16 @@ caseTest("IT-F03-07-055", async ({ page, step, expected }) => {
   });
 });
 
-caseTest("IT-F03-07-056", async ({ page, step, expected }) => {
+caseTest("IT-F03-07-056", async ({ page, browser, step, expected }) => {
   const front = new FrontRestock(page);
-  const name = rc("F0307-CB056-LIST");
+  const name = 商品名Of("F0307-CB056-LIST");
   const got = { カード: 0, 文言: "", ボタン数: 0 };
+  await 一覧に出ていることを前提として確かめる(browser, name);
   await step(1, async () => { await loginAs(front, "cbf0307-056", "Passw0rd-CBF0307056"); });
   await step(2, async () => { await front.openList(name); });
   await step(3, async () => {
+    // 前提: 同じ一覧に F0307-CB056-LIST のカードが出ていること（出ていなければボタンの表示を確かめられない）
+    await expect(front.listCard(name), "商品一覧にF0307-CB056-LISTのカードが表示されている（ボタンの表示を見る前提）").toHaveCount(1, { timeout: 60_000 });
     got.カード = await front.listCard(name).count();
     got.ボタン数 = await front.listNotify(name).count();
     if (got.ボタン数 > 0) got.文言 = await front.見えている文言(front.listNotify(name).first());
@@ -640,6 +710,10 @@ caseTest("IT-F03-07-018", async ({ page, browser, step, expected }) => {
   await step(1, async () => { await front.openDetail(productId); });
   await step(2, async () => {
     await withAdminSession(browser, SETUP_ADMIN, async (admin) => {
+      // アプリは、商品に有効な商品規格が1つだけのとき「商品規格を削除」を出さない（2つ以上で出る）。シード表の商品は規格が1つなので、
+      // 削除の前に同じ商品へ別の状態の規格を1つ足す（削除する規格・商品の公開側の表示は変えない。2026-11-27 の 018 は削除のリンクが出ず止まった）
+      await 規格を足す(admin, productId, { 言語: "JP", 状態: "SP", 商品コード: rc("DELETE-AFTER-OPEN-018-SUB"), 基準価格: "100", 買取価格: "0" }, "DELETE-AFTER-OPEN-018 の補助の規格", (m) => note(m));
+      note("商品に有効な商品規格が1つだけだと管理画面に「商品規格を削除」が出ないため、削除の前に同じ商品へ別の状態（スライトリープレイド）の規格を1つ足した");
       await openClassList(admin, productId);
       await openClassEdit(admin, productId, classId);
       await deleteClassOnEdit(admin, "DELETE-AFTER-OPEN-018", (m) => note(m));
@@ -725,8 +799,13 @@ async function 在庫を0から1にする(page: Page, browser: Browser, 正本�
   const { productId, classId } = classOf(正本の商品コード);
   const 欄 = await 商品規格の在庫の欄(page, productId, classId);
   if (欄.入力欄 > 0) throw new Error(`商品規格登録編集画面に在庫の入力欄がある（${欄.入力欄}個）。この画面で在庫を変える作りを実装していない`);
-  supplement(`商品規格 ${rc(正本の商品コード)} の商品規格登録編集画面の在庫数は表示だけ（「${欄.表示}」）で入力欄が無い。在庫の変更は、在庫編集（入庫/その他・在庫増減数1・仕入単価0）を登録し、別の管理者が承認して本店のEC-CUBE在庫を0から1にした`);
-  await 在庫を増減して承認する(browser, caseId, [{ 商品コード: rc(正本の商品コード), 数: 1, 区分: "入庫/その他", 承認後の在庫: 1 }], (m) => note(m));
+  supplement(`商品規格 ${classOf(正本の商品コード).商品コード} の商品規格登録編集画面の在庫数は表示だけ（「${欄.表示}」）で入力欄が無い。在庫の変更は、在庫編集（入庫/その他・在庫増減数1・仕入単価0）を登録し、別の管理者が承認して本店のEC-CUBE在庫を0から1にした`);
+  await 在庫を増減して承認する(browser, caseId, [{ 商品コード: classOf(正本の商品コード).商品コード, 数: 1, 区分: "入庫/その他", 承認後の在庫: 1 }], (m) => note(m));
+  // 在庫が1になったことを、この画面（試験管理者）の在庫検索一覧で確かめ、手順の画像に残す（画像が在庫0の商品規格登録画面のままだった。2026-11-14 の 029・032・033）
+  const 店 = await 本店の店名(page);
+  const 商品コード = classOf(正本の商品コード).商品コード;
+  const s = await searchStockByCode(page, { 商品コード, 店舗: 店, 在庫区分: "EC-CUBE" });
+  expect(await stockInRow(s.row(商品コード, 店, "EC-CUBE")), `在庫検索一覧の商品規格 ${商品コード} の本店のEC-CUBE在庫（0から1になった）`).toBe(1);
 }
 
 type 一通の形 = { n: string; local: string; code: string; 設定: "送信する" | "送信しない"; 期待: number; 商品名: string };
@@ -838,8 +917,8 @@ caseTest("IT-F03-07-035", async ({ page, browser, step, expected }) => {
     expect(一通目.length, "1回目の入荷で会員Aへ入荷通知メールが1通届いている").toBe(1);
   });
   await step(3, async () => {
-    await 在庫を増減して承認する(browser, "IT-F03-07-035", [{ 商品コード: rc(code), 数: 1, 区分: "廃棄/廃棄(その他)", 承認後の在庫: 0 }], (m) => note(m));
-    note("在庫を0へ戻すのは、在庫編集（廃棄/廃棄(その他)・1）とその承認で行った（承認後の在庫0を在庫検索一覧で確かめた）");
+    await 在庫を増減して承認する(browser, "IT-F03-07-035", [{ 商品コード: rc(code), 数: -1, 区分: "廃棄/廃棄(その他)", 承認後の在庫: 0 }], (m) => note(m));
+    note("在庫を0へ戻すのは、在庫編集（廃棄/廃棄(その他)・-1。廃棄は負の数で入れる）とその承認で行った（承認後の在庫0を在庫検索一覧で確かめた）");
   });
   await step(4, async () => { await 在庫を0から1にする(page, browser, code, "IT-F03-07-035"); });
   await step(5, async () => { 二通目まで = await 届いたメール(宛先, before, 2); note(`2回目の入荷のあと ${宛先} あてに届いたメール: ${メールの様子(二通目まで)}`); });
@@ -854,16 +933,17 @@ function 一覧から依頼するケース(a: { n: "042" | "043"; 入荷: "NM" |
   return async ({ page, browser, step, expected }) => {
     note(await 入荷通知メールの許可をケースの間だけ設定する(browser, "送信する"));
     const front = new FrontRestock(page);
-    const name = rc(a.n === "042" ? "一覧NM入荷確認商品-042" : "一覧非NM入荷確認商品-043");
+    const name = 商品名Of(a.n === "042" ? "一覧NM入荷確認商品-042" : "一覧非NM入荷確認商品-043");
     const 宛先 = memberOf(`f0307-a-${a.n}`).mail;
     const before = await mailIds();
     let 押した!: 押した結果;
     let 在庫を変えた = false;
     let ms: Awaited<ReturnType<typeof 届いたメール>> = [];
+    await 一覧に出ていることを前提として確かめる(browser, name);
     await step(1, async () => { await loginAs(front, `f0307-a-${a.n}`); });
     await step(2, async () => {
       await front.openList(name);
-      await expect(front.listCard(name), "商品一覧に商品が表示されている").toHaveCount(1);
+      await expect(front.listCard(name), "商品一覧に商品が表示されている").toHaveCount(1, { timeout: 60_000 });
     });
     await step(3, async () => {
       押した = await front.press(front.listNotify(name).first());
@@ -979,7 +1059,7 @@ caseTest("IT-F03-07-052", async ({ page, step, expected }) => {
     expect.soft(押した.map((r) => r.通知が出た), "NM・SP の2つの依頼の完了の通知が出た").toEqual([true, true]);
     expect.soft(rows.length, "検索結果の行数").toBe(1);
     expect.soft(rows[0]?.商品ID, "商品ID").toBe(productId);
-    expect.soft(rows[0]?.言語, "言語").toBe("日本語");
+    expect.soft(rows[0]?.言語, "言語（管理画面の一覧は日本語を「JP」と表示する）").toBe("JP");
     expect.soft(rows[0]?.商品名, "商品名").toBe(name);
     expect.soft(rows[0]?.通知待ち, "通知待ち（同じ商品の2規格への依頼が1件として集計される）").toBe("1");
   });
@@ -987,7 +1067,7 @@ caseTest("IT-F03-07-052", async ({ page, step, expected }) => {
 
 // ---- 004 本店と支店での表示 ----
 
-caseTest("IT-F03-07-004", async ({ page, notes, step, expected }) => {
+caseTest("IT-F03-07-004", async ({ page, browser, notes, step, expected, capture }) => {
   const a = memberOf("f0307-a-004");
   const 商品ID = notes.get("〔商品ID-F0307-004〕");
   const 規格ID = notes.get("〔商品規格ID-F0307-004〕");
@@ -1004,11 +1084,17 @@ caseTest("IT-F03-07-004", async ({ page, notes, step, expected }) => {
     await s.一覧を開く(name);
     await s.一覧のカード(name).first().waitFor({ state: "visible", timeout: 60_000 }).catch(() => note(`${店}の商品一覧に「${name}」のカードが60秒たっても出なかった`));
     r.一覧 = await s.一覧を読む(name);
+    await capture(`${店}の商品一覧（店舗表示確認商品の通知ボタン ${r.一覧.通知ボタン}）`);
     r.詳細 = await s.詳細を開いて読む(商品ID, name);
     r.規格の通知ボタン = await s.規格の通知ボタン(規格ID).count();
+    await capture(`${店}の商品詳細（通知ボタン ${r.詳細.通知ボタン}）`);
     r.入荷待ち = await s.入荷待ち商品を開いて読む();
+    await capture(`${店}のマイページ＞入荷待ち商品（商品 ${r.入荷待ち.商品名.length} 件・通知ボタン ${r.入荷待ち.通知ボタン}）`);
     note(`${店}: 商品一覧のカード ${r.一覧.商品カード}・通知ボタン ${r.一覧.通知ボタン}／商品詳細の応答 ${r.詳細.応答}・通知ボタン ${r.詳細.通知ボタン}／入荷待ち商品（${r.入荷待ち.メニューから開いた ? "マイページのメニューから" : "メニューが無くアドレスで"}開いた。応答 ${r.入荷待ち.応答}・${r.入荷待ち.アドレス}）の商品 ${r.入荷待ち.商品名.length} 件・通知ボタン ${r.入荷待ち.通知ボタン}`);
   };
+  // 前提: 店舗表示確認商品が本店と支店の両方の商品一覧に出ていること（支店で「通知ボタンが表示されない」を見る前提）
+  await 一覧に出ていることを前提として確かめる(browser, name);
+  await 一覧に出ていることを前提として確かめる(browser, name, 支店URL004);
   await step(1, async () => {
     expect(await 本店.ログイン画面を開く(), "本店のログイン画面にログインの入力欄がある（開始時はログアウト状態）").toBe(true);
     await 本店.ログインする(a.mail, a.password);
@@ -1024,7 +1110,10 @@ caseTest("IT-F03-07-004", async ({ page, notes, step, expected }) => {
     await 支店.ログインする(a.mail, a.password);
     note(`支店でログインしたあとの画面のアドレス: ${new URL(page.url()).pathname}`);
   });
-  await step(4, async () => { await 三画面を読む(支店, 結果.支店, "支店"); });
+  await step(4, async () => {
+    await 三画面を読む(支店, 結果.支店, "支店");
+    note("支店のマイページ＞入荷待ち商品は、アプリが本店以外には 404（ページが見つからない）を返す仕様（NotifylistController の本店判定）。404 の画面が写るのは「支店の3画面には表示されない」の表れで、商品一覧・商品詳細の画像は上の別画像に撮っている");
+  });
   await expected(async () => {
     // 本店の3画面には入荷時通知機能が表示される
     expect.soft(結果.本店.一覧.商品カード, "本店の商品一覧に店舗表示確認商品が表示されている（カードの数）").toBe(1);
@@ -1043,4 +1132,11 @@ caseTest("IT-F03-07-004", async ({ page, notes, step, expected }) => {
     expect.soft(結果.支店.入荷待ち.通知ボタン, "支店のマイページ＞入荷待ち商品の通知待ちのボタンの数（表示されない）").toBe(0);
   });
   note("会員B相当の依頼は、2人目の会員を画面で登録し、その会員が画面で依頼して代えた（シード）");
+});
+
+// 入荷通知の上限のシード（埋め草の商品19件と依頼）が10分の制限を超えていた（2026-11-30 の 014・017・019）。
+// これらのケースだけ、制限を30分にする（beforeEach はケースの事前準備より先に動く。spec/m07/m07-11.spec.ts と同じやり方。2026-12-01）
+const 準備が長いケース = ["IT-F03-07-014", "IT-F03-07-015", "IT-F03-07-017", "IT-F03-07-019"];
+準備の時間.beforeEach(async ({}, testInfo) => {
+  if (準備が長いケース.some((id) => testInfo.title.startsWith(`${id} `))) testInfo.setTimeout(Math.max(testInfo.timeout, 1_800_000));
 });

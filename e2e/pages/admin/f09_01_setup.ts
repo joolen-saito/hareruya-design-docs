@@ -276,12 +276,10 @@ export async function 直近の大会を設定し直す(page: Page, rows: 直近
 
 /** デッキタグ一覧で、日本語名が一致する行の番号 */
 export async function デッキタグの番号(page: Page, 日本語名: string): Promise<string> {
-  await page.goto(adminUrl("/data/mtg_master_data"));
+  // デッキタグはメニュー「デッキ管理 > デッキタグ一覧」の専用画面（/deck/tag）
+  await page.goto(adminUrl("/deck/tag"));
   await page.waitForLoadState("load");
-  await page.locator('select[name="entity"]').selectOption({ label: "デッキタグ" });
-  await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 120_000 }), page.locator('form[method="get"] button[type="submit"]').click({ noWaitAfter: true })]);
-  await page.waitForLoadState("load");
-  const id = await page.locator("form#edit_form table.mtg-master-table tbody tr").evaluateAll((trs, name) => {
+  const id = await page.locator("form#edit_form table.deck-tag-table tbody tr, form#edit_form table.mtg-master-table tbody tr").evaluateAll((trs, name) => {
     for (const tr of trs) {
       const first = tr.querySelector("input[name], select[name]") as HTMLInputElement | null;
       const m = /^rows\[(.+?)\]\[/.exec(first?.getAttribute("name") ?? "");

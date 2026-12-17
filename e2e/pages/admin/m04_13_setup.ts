@@ -12,23 +12,29 @@ import { registerGoodsCsv } from "./m03_01_goods_register";
 import { goodsRootCategoryLink } from "./product_masters";
 import { ProductSearchPage } from "./product_search";
 import { StockApprovalListPage, StockEditInput, StockListPage, fillStockEdit } from "./stock_edit";
-import { ensureTenant } from "./tenant";
+import { 試験支店, 試験支店の店舗ID } from "./reuse_store";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
-/** 正本の呼び名と、画面に出す名前（店名・所属名は裁定 E09 で機能IDを付けた名前。M04-09・M04-08 の「試験店舗A」「試験所属A」と重ならない） */
-export const 試験店舗A = "試験店舗A（M04-13）";
+/**
+ * 正本の呼び名と、画面に出す名前（所属名は裁定 E09 で機能IDを付けた名前。M04-09・M04-08 の「試験所属A」と重ならない）。
+ * 店舗「試験店舗A（M04-13）」は、試験店舗の使い回し（2026-11-13 依頼者決定。pages/admin/reuse_store.ts）で作らず、「試験支店」で読み替える。
+ */
+export const 正本の試験店舗A = "試験店舗A（M04-13）";
+export const 試験店舗A: string = 試験支店.店名;
 export const 試験所属A = "試験所属A（M04-13）";
-export const 作業者名 = "M04-13作業者";
-export const 承認者名 = "M04-13承認者";
-export const 権限なし名 = "M04-13権限なしユーザー";
-export const 連携作業者名 = "M04-13連携作業者";
+/** 管理者は、試験支店の所属で作り直した（前の管理者は消す予定の試験店舗A（M04-13）に結びついている。2026-11-13） */
+export const 作業者名 = "M04-13作業者（試験支店）";
+export const 承認者名 = "M04-13承認者（試験支店）";
+export const 権限なし名 = "M04-13権限なしユーザー（試験支店）";
+export const 連携作業者名 = "M04-13連携作業者（試験支店）";
 
 export type 在庫区分 = "EC-CUBE" | "スマレジ";
 
-/** 店舗登録で試験店舗A（M04-13）（開店）を、あれば使い、無ければ登録する */
-export async function ensureStoreA(page: Page, onIssue: (m: string) => void): Promise<string> {
-  return ensureTenant(page, {
-    店名: 試験店舗A, 店名カナ: "シケンテンポエー", 店名英語: "Test Store A", 支店URL: "m0413a", 店名略称3文字: "試験A", ショップ名略称: 試験店舗A,
-  }, onIssue);
+/** 試験店舗A（M04-13）の代わりの試験支店の店舗IDを返す。店舗は作らない（試験店舗の使い回し・2026-11-13 依頼者決定） */
+export async function ensureStoreA(_page: Page, onIssue: (m: string) => void): Promise<string> {
+  const id = 試験支店の店舗ID();
+  onIssue(`店舗「${正本の試験店舗A}」は作らず、「${試験店舗A}」（店舗ID ${id}）で読み替えた（試験店舗の使い回し・2026-11-13 依頼者決定）`);
+  return id;
 }
 
 /** マスタデータ管理で所属のマスタを開く。行は「ID」「名称」の2つの入力欄 */
@@ -306,6 +312,8 @@ export async function approveStockIns(page: Page, ins: StockIn[], registrantName
     await page.goto(adminUrl(`/product/stock/approval_list?id=${found[0].src}`));
     await expect(page.locator("#form_search_stock_approval_list_update"), "在庫編集承認一覧の結果").toBeVisible();
     await page.waitForLoadState("load");
+    // 「?id=」で開いた一覧は検索欄の店舗が空のまま（2026-11-18 ECCUBE_HARERUYA-4094 で一覧の検索欄の店舗が必須になった。空のままだと「一括承認」で入力チェックが掛かり確認のモーダルが開かない）。店舗だけを選ぶ（検索はしない）
+    if (await list.ensureShopChosen(試験店舗A)) onIssue(`在庫編集承認一覧（?id=${found[0].src}）の検索欄の店舗が空だったので「${試験店舗A}」を選んでから承認した`);
     const rows = (await list.rowValues()).filter((r) => r.status === "未承認" && r.registrant === registrantName
       && r.shop.startsWith(試験店舗A) && r.shop.endsWith(s.zone) && r.changeType.endsWith("入庫/その他")
       && r.quantity.replace(/,/g, "") === String(s.quantity));
@@ -325,6 +333,8 @@ async function approveRowsAndWait(page: Page, ids: string[], what: string, onWar
   for (const id of ids) await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  const 直した = await ensureApprovalSearchFormValid(page);
+  if (直した) onWarning(`${what}: ${直した}`);
   // 確認のモーダルは開くときに明細の読み込みの要求を送る。読み込みが終わる前に「OK」で承認を送ると、明細の読み込みの要求が
   // 終わるときにログイン中のセッションを書き戻し、承認の要求が置いた成功メッセージが消える（016・017 のシードで、承認は済んだのに
   // 一覧に成功メッセージが出なかった。どちらも明細の読み込みが承認の要求より後に終わっていた）。人の操作と同じく、明細が読み込まれてから押す

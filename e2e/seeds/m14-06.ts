@@ -15,6 +15,7 @@ import { Notes } from "../lib/notes";
 import { buildCardCsv, downloadCardCsvTemplate, uploadCardCsv } from "../pages/admin/card_csv";
 import { CardsetEditPage } from "../pages/admin/m14_06_cardset_list";
 import { カードセット総数, セットの詳細IDs } from "../db/m14_06_cardset";
+import { 大量のカードセットを足す } from "../db/m14_06_large";
 import { プロモの英語名, レアリティの英語名, レイアウトの英語名 } from "../db/m14_04_card";
 import { プロモ, レアリティ, レイアウト } from "./m14-04";
 
@@ -128,6 +129,14 @@ for (const n of ["015", "016", "017", "018", "020"]) {
   defineSeed(`S-M14-06-LARGE-${n}`, async ({ browser, seed }) => {
     await 総数を満たす(browser, seed.シードID, 11);
     reportSeedIssue(seed.シードID, "12001件の登録は読み替えた。10件表示で2ページ目ができる11件以上があればよいケースなので、カードセットの総数を11件以上にした");
+  });
+}
+
+// 12001件を、実行の印つきで DB に足す（画面から1件ずつ登録できない件数）。ケースの最後に、同じ印の行を消す（ケース側の後片付け）
+for (const n of ["011", "019", "021", "022"]) {
+  defineSeed(`S-M14-06-LARGE-${n}`, async ({ seed }) => {
+    大量のカードセットを足す(`${seed.シードID} の12001件`, n);
+    reportSeedIssue(seed.シードID, `12001件のカードセットは、名称・略称・セット名(英)を「実行の印つきの連番」にし、リリース日は全件異なる古い日付（1900年台）にして、DB で足した（画面から1件ずつ登録できない件数）。ケースの最後に同じ印の行を消す。` + 印の注記);
   });
 }
 

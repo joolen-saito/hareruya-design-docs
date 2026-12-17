@@ -34,6 +34,7 @@
  * （CASE-001・009・015・018・026・027・030・032・034・035・037・050・051、CBEX*-065〜068・071）、試験環境のメール受信サービスの停止（MAIL）、
  * レイアウトのブロック配置（ARENABLOCK-054）、連携試験（PE-REF・PE-CASE-063）。
  */
+import { 店名を読む } from "../lib/store_pick";
 import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { プレイヤーID } from "../db/f03_07";
@@ -41,7 +42,7 @@ import { 番号の日程の件数 } from "../db/f06_16_k";
 import { 旧カード, 旧カード情報を足す, 選手情報を会員から外す, マイデッキの日時を設定する } from "../db/f06_16_write";
 import { available } from "../lib/db";
 import { Notes } from "../lib/notes";
-import { rc, RUN_MARK } from "../lib/run_marker";
+import { rc, rcFixed, RUN_MARK } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, hideDebugToolbar, withAdminSession } from "../lib/session";
@@ -62,7 +63,8 @@ import { registerFrontMember } from "../pages/front/member_entry";
 // 共有の値
 // ---------------------------------------------------------------------------
 
-export const 店名 = "晴れる屋2";
+/** 店舗は作らない（依頼者 2026-11-15）。「晴れる屋2」は使い回す E2E の店舗 4973 で表す */
+export const 店名 = 店名を読む("4973");
 export const F0616_ADMIN: Account = { loginId: "f0616_admin", password: "Passw0rd!F0616" };
 const 会員のパスワード = "Passw0rd!F0616";
 
@@ -100,8 +102,27 @@ export function 大会(key: string): 作った大会 {
   return e;
 }
 
-const 管理画面 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, account: Account = SETUP_ADMIN) =>
-  withAdminSession(browser, account, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
+/**
+ * 試験管理者（f0616_admin）を、初めて使う前にメンバー管理で1度だけ用意する（決まった名前で使い回す。2026-11-23）。
+ * 手元の環境では手で作られていて、開発環境には無かった（ログインできずに全ケースが止まった）。所属店舗・編集可能店舗は E2E の店舗（店名）。
+ */
+let 試験管理者を用意した = false;
+async function 試験管理者を用意する(browser: Browser): Promise<void> {
+  if (試験管理者を用意した) return;
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await ensureMember(page, {
+      名前: rcFixed("F06-16試験管理者"), 所属店舗: 店名, ログインID: F0616_ADMIN.loginId, メールアドレス: `${F0616_ADMIN.loginId}@example.test`,
+      パスワード: F0616_ADMIN.password, 権限: "システム管理者", デフォルト検索表示店舗: 店名, 編集可能店舗: [店名],
+    });
+  });
+  試験管理者を用意した = true;
+}
+
+const 管理画面 = async <T>(browser: Browser, fn: (page: Page) => Promise<T>, account: Account = SETUP_ADMIN): Promise<T> => {
+  if (account === F0616_ADMIN) await 試験管理者を用意する(browser);
+  return withAdminSession(browser, account, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
+};
 
 // ---------------------------------------------------------------------------
 // 参照マスタ（共有）
@@ -131,6 +152,42 @@ async function カードを用意する(page: Page, seedId: string, c: カード
   const found = await カードを名前で探す(page, 探す名);
   if (!found.includes(id)) throw new Error(`${seedId}: 登録したカード「${探す名}」（ID ${id}）がカード一覧の検索に出ない（${found.join("、") || "0件"}）`);
   return id;
+}
+
+/**
+ * この実行で使う、印つきのフォーマット・アーキタイプ・カードを、実行ごとに1度だけ作る（同じ実行の中では使い回す）。
+ * 共有の S-F06-16-REF は seeds/f06-16.ts（main 側）が定める印なしのフォーマット・アーキタイプ・カードで、こちらの「Standard-印」などは作らない。
+ * このファイルの名前（形式()・札()・アーキタイプ名()）は印つきなので、会員・大会・マイデッキより前に、ここで作る。
+ * 共有のマスタ（実在の Standard・Island など）は書き換えない。
+ */
+let 印つきの参照: Promise<void> | undefined;
+/**
+ * 印つきのフォーマット・カードの番号（呼び名→番号）。呼び出しごとに、そのシードの控えへ入れ直す。
+ * REF（seeds/f06-16.ts）が印なしの番号を〔…-共有A〕などの呼び名で控えるので、印つきの番号は別の呼び名（印つきの呼び名: 〔…-印共有A〕）で
+ * setExtra で控える（同じ呼び名に違う番号を控えると「控え済みを上書き」で止まり、set で控えるとシード表に無い呼び名を控えたとして止まるため）。
+ */
+export const 印つきの呼び名 = (呼び名: string): string => 呼び名.replace("-共有", "-印共有");
+const 印つきの番号 = new Map<string, string>();
+async function 印つきの参照を用意する(browser: Browser, seedId: string, notes: Notes): Promise<void> {
+  await 印つきの参照を作る(browser, seedId);
+  for (const [呼び名, id] of 印つきの番号) notes.setExtra(印つきの呼び名(呼び名), id);
+}
+function 印つきの参照を作る(browser: Browser, seedId: string): Promise<void> {
+  印つきの参照 ??= 管理画面(browser, async (page) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    for (const k of Object.keys(形式の設定) as 形式キー[]) {
+      const f = 形式の設定[k];
+      印つきの番号.set(f.呼び名, await フォーマットを用意する(page, {
+        名: 形式(k), コード: f.コード, 並び順: f.並び順, ランキング表示: f.ランキング表示, メタ分布簡易化: f.メタ分布簡易化, 統率を使う: f.統率を使う,
+        イベントに表示: true, デッキビルダー: true,
+      }, issue));
+      await アーキタイプを登録する(page, { 名: アーキタイプ名(k), フォーマット: 形式(k) }, issue);
+    }
+    for (const c of 共有カード) 印つきの番号.set(c.呼び名, await カードを用意する(page, seedId, { 英: 札(c.名), 日: 札(c.名), 使用可: c.使用可 }));
+    const msg = await カード名リストを作成する(page);
+    if (!/成功|完了|作成/.test(msg)) issue(`カード名リスト作成の結果の表示: ${msg}`);
+  });
+  return 印つきの参照;
 }
 
 // ---------------------------------------------------------------------------
@@ -248,7 +305,8 @@ type ケース = {
 /** 会員1人・大会1つのケース専用のシード（n はケース番号。呼び名の末尾） */
 function defineCaseSeed(seedId: string, n: string, c: ケース = {}): void {
   defineSeed(seedId, { needs: 共通 }, async ({ browser, notes }) => {
-    const m = c.会員 === null ? undefined : await 会員を作る(browser, notes, seedId, n, c.会員 ?? 標準会員(n), { 会員ID: `〔会員ID-F0616-${n}〕`, 選手ID: `〔選手ID-F0616-${n}〕` });
+    await 印つきの参照を用意する(browser, seedId, notes);
+    const m = c.会員 === null ? undefined : await 会員を作る(browser, notes, seedId, n, c.会員 ?? 標準会員(n), n === "037" ? { 会員ID: `〔会員ID-F0616-${n}〕` } : { 会員ID: `〔会員ID-F0616-${n}〕`, 選手ID: `〔選手ID-F0616-${n}〕` }); // 037 のシード表は選手IDを控えると定めない（選手情報の紐づけを外す）
     const e = c.大会 === null ? undefined : await 大会を作る(browser, notes, seedId, n, n, c.大会 ?? { 名: `F06-16結合大会-${n}`, 形式: 三つ });
     if (c.あと) await c.あと({ browser, notes, seedId, 会員: m, 大会: e });
   });
@@ -376,6 +434,7 @@ defineCaseSeed("S-F06-16-CASE-049", "049", { 大会: 二つの大会("049") });
 // ---- マイデッキの一覧（作成日・更新日をDBで設定） ----
 defineSeed("S-F06-16-CASE-015", { needs: 共通 }, async ({ browser, notes }) => {
   const seedId = "S-F06-16-CASE-015";
+  await 印つきの参照を用意する(browser, seedId, notes);
   const a = await 会員を作る(browser, notes, seedId, "015A", { ...標準会員("015"), 識別: "015A" }, { 会員ID: "〔会員ID-F0616-015A〕", 選手ID: "〔選手ID-F0616-015A〕" });
   await 大会を作る(browser, notes, seedId, "015", "015", { 名: "F06-16結合大会-015", 形式: 二つ });
   const b = await 会員を作る(browser, notes, seedId, "015B", { 前半: "f0616-015-other", 姓: "他", 名: "次郎", セイ: "ホカ", メイ: "ジロウ", 英姓: "OTHER", 英名: "JIRO", 識別: "015B" }, { 会員ID: "〔会員ID-F0616-015B〕", 選手ID: "〔選手ID-F0616-015B〕" });

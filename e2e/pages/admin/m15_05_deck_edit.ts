@@ -142,6 +142,8 @@ export class デッキ編集画面 {
    */
   async アーキタイプを選ぶ(名: string): Promise<void> {
     const res = this.page.waitForResponse((r) => r.url().includes("/deck/archetype_card_image/"), { timeout: 5_000 }).catch(() => null);
+    // フォーマットを選んだあと、アーキタイプの選択肢は画面が読み込み直す。共有の開発環境は遅いので、選択肢が出るまで最長30秒待つ（出なければ選べないと落とす）
+    await expect.poll(async () => (await this.アーキタイプ.locator("option").allInnerTexts()).map((t) => t.trim()).includes(名), { timeout: 30_000, message: `アーキタイプの選択肢「${名}」` }).toBe(true).catch(() => undefined);
     await chooseByLabel(this.アーキタイプ, 名);
     await res;
   }

@@ -19,6 +19,7 @@
 import { expect, Page } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
 import { Notes } from "../lib/notes";
+import { rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, adminUrl, withAdminSession } from "../lib/session";
 import { CategoryCsvRow, uploadCategoryRows } from "../pages/admin/category";
@@ -32,7 +33,12 @@ import {
 } from "../pages/admin/m03_45_category_list";
 import { ensureMember } from "../pages/admin/member";
 
-export const M0345_ADMIN: Account = { loginId: "m0345_admin", password: "Passw0rd!M0345" };
+/**
+ * シード表のログインID・名前は、開発環境にほかの方が手動テストの準備で登録した同じ値のメンバーがあり得る（同名・同じログインIDは登録できず、
+ * ほかの方のメンバーは使えない）。決め打ちの識別の値として実行をまたいで使い回す決まった印（lib/run_marker.ts の rcFixed。依頼者決定 2026-11-11）を
+ * 付けたログインID・名前・メールアドレスで作る。ケースはこれらの値そのものを確かめない。
+ */
+export const M0345_ADMIN: Account = { loginId: rcFixed("m0345_admin").toLowerCase(), password: "Passw0rd!M0345" };
 
 /** CSVを確かめるケースが開始時に出力対象にする、カテゴリCSVの出力項目（正本 S-M03-45-CSV-CONFIG） */
 export const CATEGORY_CSV_ITEMS = ["カテゴリID", "カテゴリ名(日)", "カテゴリ名(英)"];
@@ -53,7 +59,7 @@ async function createAdmin(page: Page): Promise<void> {
   if (stores.length === 0) throw new Error("S-M03-45-ADM: メンバーに割り当てられる店舗が画面に無い");
   const store = stores[0];
   await ensureMember(page, {
-    名前: "M03-45試験管理者", 所属店舗: store, ログインID: M0345_ADMIN.loginId, メールアドレス: "m0345_admin@example.test",
+    名前: rcFixed("M03-45試験管理者"), 所属店舗: store, ログインID: M0345_ADMIN.loginId, メールアドレス: `${M0345_ADMIN.loginId}@example.test`,
     パスワード: M0345_ADMIN.password, 権限: "システム管理者", デフォルト検索表示店舗: store, 編集可能店舗: [store],
   });
 }
@@ -493,14 +499,17 @@ defineCategorySeed("S-M03-45-DELETE-025", async (o) => {
 /**
  * 026: 「削除試験親-026」＞「商品関連カテゴリ-026」と、そのカテゴリだけに関連する商品（商品コード REL-345-026）。
  * 商品はグッズ商品CSV登録で作り（商品カテゴリはサプライ・グッズ）、商品登録編集画面でカテゴリを「商品関連カテゴリ-026」だけにする。
- * 正本に商品の片付けの手順が無いので、前の実行の商品が残っていれば作らずに止める（作り直してよいかは依頼者が決める）。
+ * 正本に商品の片付けの手順が無く、前の実行の商品（商品コード REL-345-026）が残ると作り直せない（2026-11-28 まで毎回止まっていた）。
+ * 2026-11-29: 商品コードに実行の印を付けて毎回新しい商品を作る（前の実行の商品は消さない・使わない）。ケースはカテゴリの削除操作が選べないことだけを確かめ、商品コードの値には依らない。
+ * 同じ印の商品が残っていれば作らずに止める。
  */
-const CODE_026 = "REL-345-026";
+const CODE_026 = rc("REL-345-026");
 defineCategorySeed("S-M03-45-DELETE-026", async (o) => {
   const left = await productIdsByCode(o.page, CODE_026);
   if (left.length) {
-    throw new Error(`S-M03-45-DELETE-026: 商品コード ${CODE_026} の商品（商品ID ${left.join("、")}）が前の実行で残っている。正本に片付けの手順が無いので、作り直してよいかの判断が要る`);
+    throw new Error(`S-M03-45-DELETE-026: 商品コード ${CODE_026} の商品（商品ID ${left.join("、")}）が同じ実行の中で残っている`);
   }
+  o.warn(`正本の商品コード REL-345-026 は、前の実行の商品と重ならないよう実行の印を付けた「${CODE_026}」で作った（前の実行の商品は消していない）`);
   const [a, b] = await rootAndChildren(o, "削除試験親-026", ["商品関連カテゴリ-026"]);
   o.note("026A", a); o.note("026B", b);
   await o.ranks([
@@ -586,10 +595,11 @@ defineCategorySeed("S-M03-45-CREATE-035", async (o) => {
     await o.clearEn(null, d);
   };
   await setRanks();
-  await o.csvOutputs(["カテゴリ名(日)", "カテゴリ名(英)"]);
-  const removed = await o.purge((r) => r["カテゴリ名(日)"] === "新規子カテゴリ" || r["カテゴリ名(英)"] === "NewChildCategory");
-  await keepSorts(o, removed, [[null, a, "40"], [a, b, "39"], [null, c, "50"], [null, d, "30"]], setRanks);
+  // 正本は「新規子カテゴリ」「NewChildCategory」のカテゴリを全件から探して消すが、共有の開発環境ではほかの方のカテゴリを消さない
+  // （依頼者方針 2026-11-30）。ケースが実行の印を付けた名前（M03_45_035の名前）で登録するので、消さなくても取り違えない
 });
+/** 035 で登録するカテゴリ名（正本の「新規子カテゴリ」「NewChildCategory」に実行の印を付けたもの） */
+export const M03_45_035の名前 = { 日: () => rc("新規子カテゴリ"), 英: () => rc("NewChildCategory") };
 
 defineCategorySeed("S-M03-45-DP-REPEAT-041", async (o) => {
   const [a, b] = await rootAndChildren(o, "重ね親-M0345-041", ["重ね既存子-M0345-041"]);

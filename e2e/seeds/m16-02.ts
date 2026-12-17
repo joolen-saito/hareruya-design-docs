@@ -10,7 +10,9 @@
  *   それ以外のケースは「アップロードの前後の一覧の差」で見る。
  * - 保管先へ名前を決めたファイルを置く準備（PREP-002 など）は、画面のアップロード（ファイル名は画面が採番する）に読み替える。
  *   ケースの中の事前の準備として、試験店舗へ画面から画像をアップロードし、増えた画像のURLを使う（spec の注記に残す）。
- *   2000件・2001件の準備（PREP-006・007）は大量のデータなので作らない（ケースは実装しない）。
+ *   2000件・2001件の準備（PREP-006・007。2026-11-28）は、画像をアップロードしない試験店舗C（店舗ID 4974）へ、画像設定画面のアップロードと同じ要求を
+ *   並べて送って作り（pages/admin/m16_02_bulk.ts）、ケースの終わりに試験店舗Cの画像をすべて消す（registerRestore。消えたかを一覧で確かめる）。
+ *   正本の「トーナメントセンター東京（tc）」は、ほかのケースの画像が残る試験店舗Aでは「その件数だけが存在する」を作れないので、試験店舗Cに読み替える。
  *
  * 作るシード:
  * - S-M16-02-ADM: メンバー登録画面で管理者（ログインID m1602_admin）を登録する（あれば内容を確かめて使う）。管理者IDは画面が振るので、シード表の 160200 にはならない。
@@ -23,8 +25,7 @@
  * - S-M16-02-PREP-008・009・010・011・012・015・016・022: 何も消さない。試験店舗を確かめるだけ（上の読み替え）。
  * - S-M16-02-PREP-002〜005・017〜020・025、PREPDP-026〜028、CBPREP-029〜036: 画像は作らない。ケースが事前の準備として画面からアップロードする（上の読み替え）。
  *
- * 作らないシード（それを使うケースは実装しない）:
- * - S-M16-02-PREP-006・007: 2000件・2001件の画像（大量のデータ）。
+ * - S-M16-02-PREP-006・007: 上の読み替え（試験店舗Cへ2000件・2001件。ケースの終わりに消す）。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -32,17 +33,25 @@ import { REPO_ROOT, SETUP_ADMIN } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
-import { ensureMember } from "../pages/admin/member";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { 本店の店名 } from "../pages/admin/m05_admin_member";
 import { 店舗の店名と略称, 画像の種別, 画像の種別を見る } from "../pages/admin/m16_02_top_banner";
-import { ensureTenant } from "../pages/admin/tenant";
+import { 店舗IDで選ぶ, 表の店舗 } from "../pages/admin/store_pick";
+import { registerRestore } from "../lib/shared_restore";
+import { TopBannerPage, 準備のアップロード } from "../pages/admin/m16_02_top_banner";
+import { 画像を大量にアップロードする, 店舗の画像の数, 店舗の画像をすべて消す } from "../pages/admin/m16_02_bulk";
 
 export const M1602_ADMIN: Account = { loginId: "m1602_admin", password: "Passw0rd!M1602" };
 
 /** 試験店舗A（シード表の「トーナメントセンター東京」「tc」の読み替え）・B（「結合試験店舗」「zz」）・C（画像を上げない店舗） */
-export const 店舗A = { 店名: "画像設定試験店舗A-M1602", 略称: "zy1" };
-export const 店舗B = { 店名: "画像設定試験店舗B-M1602", 略称: "zy2" };
-export const 店舗C = { 店名: "画像設定試験店舗C-M1602", 略称: "zy0" };
+/**
+ * 依頼者決定 2026-11-15「店舗は作るのもう禁止」により、E2E の店舗 221・4973 を A・B に、4974 を C に当てる（店舗は作らない）。
+ * 一覧は保管先のキー（banner/top/略称/）の降順で、005 は「B の画像が A の画像より前」と確かめるので、A・B は店名略称（保管先のフォルダ名）の小さい方を A にする。
+ * 店名・略称は S-M16-02-STORES が店舗編集画面から読んで入れる（ケースは実行時に読む）。C は画像をアップロードしない（4974 には誰もトップバナーを上げない）。
+ */
+export const 店舗A = { 店名: "", 略称: "" };
+export const 店舗B = { 店名: "", 略称: "" };
+export const 店舗C = { 店名: 表の店舗("4974").店名, 略称: "" };
 
 /** 入力ファイルの置き場 */
 export const M1602_FILES = path.join(REPO_ROOT, "e2e", "fixtures", "m16-02");
@@ -63,26 +72,26 @@ defineSeed("S-M16-02-ADM", async ({ browser }) => {
 
 // ---- 店舗 ----
 
-const 試験店舗の入力 = [
-  { 店: 店舗A, 英語: "Top Banner Test Store Alpha", url: "m1602a" },
-  { 店: 店舗B, 英語: "Top Banner Test Store Bravo", url: "m1602b" },
-  { 店: 店舗C, 英語: "Top Banner Test Store Charlie", url: "m1602c" },
-];
-
 defineSeed("S-M16-02-STORES", async ({ browser, notes, seed }) => {
   const id = seed.シードID;
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
-    for (const { 店, 英語, url } of 試験店舗の入力) {
-      const sid = await ensureTenant(page, {
-        店名: 店.店名, 店名カナ: "ガゾウセッテイシケンテンポ", 店名英語: 英語, 支店URL: url, 店名略称3文字: 店.略称, ショップ名略称: 店.店名,
-      }, (m) => reportSeedIssue(id, m));
-      const v = await 店舗の店名と略称(page, sid);
-      if (v.略称 !== 店.略称) throw new Error(`${id}: 店名「${店.店名}」の店舗（店舗ID ${sid}）の店名略称が「${v.略称}」で、決めた「${店.略称}」と違う（共有の店舗は書き換えない）`);
-      if (店 === 店舗B) notes.set("〔店舗ID-M1602-共有〕", sid);
+    const issue = (m: string) => reportSeedIssue(id, m);
+    const 候補 = [] as { 店舗ID: string; 店名: string; 略称: string }[];
+    for (const 店舗ID of ["221", "4973"]) {
+      const s1 = await 店舗IDで選ぶ(page, 店舗ID, "トップバナー試験店舗", () => undefined);
+      const v = await 店舗の店名と略称(page, s1.id);
+      候補.push({ 店舗ID: s1.id, 店名: s1.店名, 略称: v.略称 });
     }
-    reportSeedIssue(id, `店舗ID 1 の店名・店名略称の書き換えは行わず、E2E の試験店舗（${試験店舗の入力.map((x) => `「${x.店.店名}」（略称 ${x.店.略称}）`).join("・")}）に読み替えた。`
-      + "「トーナメントセンター東京（tc）」は試験店舗A、「結合試験店舗（zz）」は試験店舗B。試験店舗Cは画像をアップロードしない店舗（0件のケース用）");
+    const c = await 店舗IDで選ぶ(page, "4974", "画像のない店舗", issue);
+    const vc = await 店舗の店名と略称(page, c.id);
+    店舗C.店名 = c.店名; 店舗C.略称 = vc.略称;
+    const [a, b] = [...候補].sort((x, y) => (x.略称 < y.略称 ? -1 : 1));
+    if (!a.略称 || !b.略称 || a.略称 === b.略称 || !vc.略称) throw new Error(`${id}: 当てた店舗の店名略称（保管先のフォルダ名）が空か重なっている（${候補.map((x) => `${x.店舗ID}=${x.略称}`).join("・")}・4974=${vc.略称}）`);
+    店舗A.店名 = a.店名; 店舗A.略称 = a.略称; 店舗B.店名 = b.店名; 店舗B.略称 = b.略称;
+    notes.set("〔店舗ID-M1602-共有〕", b.店舗ID);
+    reportSeedIssue(id, `店舗ID 1 の店名・店名略称の書き換えは行わず、E2E の店舗に読み替えた（店舗は作らない。依頼者 2026-11-15）: 試験店舗A「${a.店名}」（店舗ID ${a.店舗ID}・略称 ${a.略称}）・試験店舗B「${b.店名}」（店舗ID ${b.店舗ID}・略称 ${b.略称}）・試験店舗C「${c.店名}」（店舗ID ${c.id}・略称 ${vc.略称}）。`
+      + "「トーナメントセンター東京（tc）」は試験店舗A、「結合試験店舗（zz）」は試験店舗B。試験店舗Cは画像をアップロードしない店舗（0件のケース用）。AとBは、一覧の並び（保管先のキーの降順）で B が A より前になるよう、略称の小さい方を A にした");
   });
 });
 
@@ -154,3 +163,43 @@ definePutSeed("S-M16-02-CBPREP-033");
 definePutSeed("S-M16-02-CBPREP-034");
 definePutSeed("S-M16-02-CBPREP-035");
 definePutSeed("S-M16-02-CBPREP-036");
+
+// ---- 2000件・2001件（PREP-006・007）: 試験店舗Cへ大量にアップロードし、ケースの終わりにすべて消す ----
+
+/** 007 で最初に（1件だけ先に）アップロードした画像のURL（正本の「0001-007.png」に当たる。ファイル名が最も小さい） */
+export const 最初の画像 = { url: "" };
+
+function defineManySeed(seedId: string, 件数: number, 最初を控える: boolean): void {
+  defineSeed(seedId, { needs: ["S-M16-02-ADM", "S-M16-02-STORES", "S-M16-02-UPLOAD"] }, async ({ browser }) => {
+    const issue = (m: string) => reportSeedIssue(seedId, m);
+    const 店名 = 店舗C.店名;
+    const 数える = () => withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(180_000); return 店舗の画像の数(page, 店名); });
+    const 前 = await 数える();
+    if (前 !== 0) throw new Error(`${seedId}: 試験店舗C「${店名}」に画像が ${前} 件ある（画像を上げない店舗のはず）。前の回の後始末の残りなら、確かめてから消す。ここでは消さない`);
+    registerRestore(`試験店舗C「${店名}」のトップバナー画像（${seedId} が ${件数} 件アップロード）`, { 店名, 前: 0 },
+      async () => {
+        const 残り = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(180_000); return 店舗の画像をすべて消す(page, 店名); });
+        if (残り !== 0) throw new Error(`試験店舗C「${店名}」の画像が ${残り} 件残った`);
+      },
+      async () => (await 数える()) === 0);
+    let 先 = 0;
+    if (最初を控える) {
+      最初の画像.url = await withAdminSession(browser, SETUP_ADMIN, async (page) => { page.setDefaultTimeout(180_000); return 準備のアップロード(new TopBannerPage(page), 店名, 入力ファイル("m1602-valid.png")); });
+      先 = 1;
+    }
+    const r = await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+      page.setDefaultTimeout(180_000);
+      return 画像を大量にアップロードする(page, 店名, 入力ファイル("m1602-valid.png"), 件数 - 先);
+    });
+    if (r.失敗 > 0) throw new Error(`${seedId}: 試験店舗Cへのアップロードが ${r.失敗} 件失敗した（${r.失敗の例.join(" / ")}）`);
+    const 後 = await 数える();
+    // 一覧は最大2000件なので、2001件のときは2000件と出る（それをケースが確かめる）。ここでは送った数と一覧の数が食い違わないことだけを見る
+    if (後 !== Math.min(件数, 2000)) throw new Error(`${seedId}: 試験店舗C「${店名}」の一覧が ${後} 件（${件数} 件アップロードしたはず）`);
+    issue(`シード表の「トップバナー用フォルダ全体を空にし、/banner/top/tc/0001〜${String(件数).padStart(4, "0")} の${件数}件を置く」は、フォルダ全体は消さず（既存の画像は消さない）、画像を上げない試験店舗C「${店名}」`
+      + `（略称 ${店舗C.略称}）へ、画像設定画面のアップロードと同じ要求を${件数}回送って作った（m1602-valid.png。ファイル名は画面が月日時分秒＋一意の値で採番するので、名前の順＝アップロードの順）。`
+      + (最初を控える ? `正本の「0001-007.png」（ファイル名が最も小さい画像）には、先に1件だけ画面からアップロードした ${最初の画像.url} を当てる。` : "")
+      + "ケースの終わりに試験店舗Cの画像をすべて消し、一覧が0件に戻ったことを確かめる");
+  });
+}
+defineManySeed("S-M16-02-PREP-006", 2000, false);
+defineManySeed("S-M16-02-PREP-007", 2001, true);

@@ -25,6 +25,8 @@ export class DeckResultPage {
   constructor(readonly page: Page) {}
 
   get 一覧の項目(): Locator { return this.page.locator(".deckSearch-searchResult__item:not(.deckSearch-searchResult__item--empty)"); }
+  /** 一覧の各行のプレイヤー名の欄（赤枠を付けて撮る用） */
+  get プレイヤー名の欄(): Locator { return this.page.locator(".deckSearch-searchResult__item:not(.deckSearch-searchResult__item--empty) .deckSearch-searchResult__item__playerName__td"); }
   get 該当なしの案内(): Locator { return this.page.locator(".deckSearch-searchResult__item--empty"); }
   get 表示件数の選択欄(): Locator { return this.page.locator("select#selectPageSize"); }
   get 総件数の表示(): Locator { return this.page.locator(".eventSearchResult__count__text span").first(); }
@@ -59,6 +61,15 @@ export class DeckResultPage {
     }));
   }
 
+  /**
+   * 一覧の各行のアーキタイプ名を、省略せずに全文が画面に出るようにする（画面は長い名前を「…」で省く。文字は変えず、折り返して見せるだけ）。
+   * 読んだ全文（上から順）を返す
+   */
+  async アーキタイプの全文を出す(): Promise<string[]> {
+    await this.page.addStyleTag({ content: ".deckSearch-searchResult__item__deckName{white-space:normal !important;overflow:visible !important;text-overflow:clip !important;max-width:none !important;display:block !important;-webkit-line-clamp:unset !important;height:auto !important;max-height:none !important;word-break:break-all !important}.deckSearch-searchResult__item__deckName *{white-space:normal !important;overflow:visible !important;text-overflow:clip !important;max-width:none !important;-webkit-line-clamp:unset !important;height:auto !important;max-height:none !important;word-break:break-all !important}" });
+    return this.一覧の項目.locator(".deckSearch-searchResult__item__deckName").evaluateAll((es) => es.map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim()));
+  }
+
   /** いま表示しているページのプレイヤー名（上から順） */
   async プレイヤー名(): Promise<string[]> { return (await this.行()).map((r) => r.プレイヤー); }
 
@@ -77,6 +88,16 @@ export class DeckResultPage {
   async 表示件数の選択欄を開く(): Promise<void> {
     await this.表示件数の選択欄.scrollIntoViewIfNeeded();
     await this.表示件数の選択欄.focus();
+  }
+
+  /**
+   * 表示件数の選択欄の選択肢を、画面の中に並べて見えるようにする（ブラウザの選択の一覧は画面の外に開き、画像に写らないため）。
+   * 欄の表示の行数（size）を選択肢の数にして、一覧の形で画面に出す。選択肢の中身・選択は変えない
+   */
+  async 選択肢の一覧を画面に出す(): Promise<void> {
+    await this.表示件数の選択欄.scrollIntoViewIfNeeded();
+    await this.表示件数の選択欄.evaluate((el) => { const s = el as HTMLSelectElement; s.size = s.options.length; s.style.setProperty("height", "auto", "important"); s.style.setProperty("min-height", `${s.options.length * 28}px`, "important"); s.style.setProperty("overflow", "visible", "important"); });
+    await expect(this.表示件数の選択欄.locator("option").first(), "表示件数の選択肢が画面に並ぶ").toBeVisible();
   }
 
   /** 表示件数の選択欄で件数を選ぶ（画面は選んだ時点で検索し直す）。移った先の応答を返す */

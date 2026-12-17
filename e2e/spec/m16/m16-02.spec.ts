@@ -4,21 +4,24 @@
  * 店舗ID 1 の書き換え・保管先の画像の削除・保管先への直接の配置は行わない（依頼者の方針 2026-11-10）。読み替えは seeds/m16-02.ts の冒頭に書いた:
  * 「トーナメントセンター東京」（tc）は試験店舗A、「結合試験店舗」（zz）は試験店舗B、画像のない店舗は試験店舗C。
  * 名前を決めたファイルを置く準備は、ケースの冒頭（手順の前）で試験店舗へ画面からアップロードして用意する（ファイル名は画面が採番する）。
- * 実装しないケース: 006・007（2000件・2001件の画像。大量のデータ）。
+ * 006・007（2026-11-28）: 2000件・2001件の画像は、画像を上げない試験店舗Cへシードが大量にアップロードし、ケースの終わりにすべて消す（seeds/m16-02.ts）。
+ *   「トーナメントセンター東京」の絞り込みは試験店舗Cの絞り込みに読み替える。シードの作成と後始末に時間が掛かるので、このファイルのケースの制限時間を30分にする。
  */
 import fs from "node:fs";
 import { Page, test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { TopBannerPage, URLのパス, ファイル名, 全て, 画像のURLを開く, 画像の種別, 画像の種別を見る, 準備のアップロード, 店舗の店名と略称 } from "../../pages/admin/m16_02_top_banner";
-import { M1602_ADMIN, 入力ファイル, 店舗A, 店舗B, 店舗C } from "../../seeds/m16-02";
+import { M1602_ADMIN, 入力ファイル, 店舗A, 店舗B, 店舗C, 最初の画像 } from "../../seeds/m16-02";
 
-const トーナメントセンター東京 = 店舗A.店名;
-const 結合試験店舗 = 店舗B.店名;
+// 006・007 は2000件・2001件の画像のアップロード（シード）とケースの終わりの削除で数分〜十数分掛かる。流す側の既定の600秒では足りないので30分にする（ケースの中身は変えない）
+test.describe.configure({ timeout: 1_800_000 });
+
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 追加分 = (前: string[], 後: string[]) => 後.filter((u) => !前.includes(u));
-const 配下 = (略称: string) => new RegExp(`/banner/top/${略称}/[^/]+$`);
+// 保管先のフォルダは店舗の略称を小文字にした名前（略称「RDV」の店舗は /banner/top/rdv/）。大文字と小文字を区別せずに比べる（2026-11-30 の 006 はこれで落ちた。2026-12-02）
+const 配下 = (略称: string) => new RegExp(`/banner/top/${略称}/[^/]+$`, "i");
 
 async function 開く(page: Page): Promise<TopBannerPage> {
   await loginAdmin(page, M1602_ADMIN);
@@ -106,8 +109,9 @@ caseTest("IT-M16-02-008", async ({ page, step, expected }) => {
 
 // ---- 009・022 アップロードした画像のURL ----
 
-function アップロードして開く(店名: string, 略称: string) {
+function アップロードして開く(店: () => { 店名: string; 略称: string }) {
   return async ({ page, step, expected }: CaseCtx) => {
+    const { 店名, 略称 } = 店();
     const p = await 開く(page);
     let 前: string[] = [];
     let 追加: string[] = [];
@@ -140,8 +144,8 @@ function アップロードして開く(店名: string, 略称: string) {
   };
 }
 
-caseTest("IT-M16-02-009", アップロードして開く(トーナメントセンター東京, 店舗A.略称));
-caseTest("IT-M16-02-022", アップロードして開く(結合試験店舗, 店舗B.略称));
+caseTest("IT-M16-02-009", アップロードして開く(() => 店舗A));
+caseTest("IT-M16-02-022", アップロードして開く(() => 店舗B));
 
 // ---- 010 GIF・JPEG・PNG ----
 
@@ -160,7 +164,7 @@ caseTest("IT-M16-02-010", async ({ page, step, expected }) => {
     結果の注記(`「${name}」のアップロード`, r);
   };
   await step(1, async () => { await p.開く(); 前 = await p.画像のURL(); });
-  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(店舗A.店名); });
   await step(3, async () => { await 送る("m1602-valid.gif"); });
   await step(4, async () => { await 送る("m1602-valid.jpeg"); });
   await step(5, async () => { await 送る("m1602-valid.png"); });
@@ -187,7 +191,7 @@ caseTest("IT-M16-02-011", async ({ page, step, expected }) => {
   let 前: string[] = [];
   let 追加: string[] = [];
   await step(1, async () => { await p.開く(); 前 = await p.画像のURL(); });
-  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(店舗A.店名); });
   let r1: 結果 | undefined, r2: 結果 | undefined;
   await step(3, async () => {
     await p.ファイルを選ぶ(入力ファイル("OriginalBanner.PNG"));
@@ -223,7 +227,7 @@ caseTest("IT-M16-02-012", async ({ page, step, expected }) => {
   let 前: string[] = [];
   let 後: string[] = [];
   await step(1, async () => { await p.開く(); 前 = await p.画像のURL(); });
-  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(店舗A.店名); });
   await step(3, async () => { await p.ファイルを選ぶ(入力ファイル("m1602-520000.png")); });
   let r結果: 結果 | undefined;
   let 追加: string[] = [];
@@ -250,8 +254,8 @@ caseTest("IT-M16-02-015", async ({ page, step, expected }) => {
   let 見えている = false;
   let 画像設定画面 = false;
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(トーナメントセンター東京); });
-  await step(3, async () => { await p.アップロード欄の店舗を選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗A.店名); });
+  await step(3, async () => { await p.アップロード欄の店舗を選ぶ(店舗A.店名); });
   await step(4, async () => { await p.ファイルを選ぶ(入力ファイル("m1602-valid.png")); });
   await step(5, async () => { 結果の注記("アップロード", await p.アップロードを押す()); });
   await step(6, async () => {
@@ -262,7 +266,7 @@ caseTest("IT-M16-02-015", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(画像設定画面, "戻った画面が画像設定画面").toBe(true);
-    expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(トーナメントセンター東京);
+    expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(店舗A.店名);
     expect.soft(印, "戻った画面のアドレスの位置の印（アップロード欄）").toBe("#upload_wrap");
     expect.soft(見えている, "アップロード欄が画面の見えている範囲にある").toBe(true);
   });
@@ -274,7 +278,7 @@ caseTest("IT-M16-02-016", async ({ page, step, expected }) => {
   const p = await 開く(page);
   let 応答: number | null = null;
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.アップロード欄の店舗を選ぶ(店舗A.店名); });
   await step(3, async () => { await p.ファイルを選ぶ(入力ファイル("m1602-valid.png")); });
   await step(4, async () => {
     await p.アップロードのトークンを変える("invalid-token");
@@ -323,11 +327,11 @@ caseTest("IT-M16-02-003", async ({ page, step, expected }) => {
   const b = await 用意する(p, 店舗B, "/banner/top/zz/filter-other.png-003");
   let 一覧: string[] = [];
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗A.店名); });
   await step(3, async () => { 一覧 = await p.画像のURL(); });
   await expected(async () => {
-    expect.soft(一覧, `「${トーナメントセンター東京}」の絞り込みの一覧に、${店舗A.店名}の画像`).toContain(a);
-    expect.soft(一覧, `「${トーナメントセンター東京}」の絞り込みの一覧に、${店舗B.店名}の画像は無い`).not.toContain(b);
+    expect.soft(一覧, `「${店舗A.店名}」の絞り込みの一覧に、${店舗A.店名}の画像`).toContain(a);
+    expect.soft(一覧, `「${店舗A.店名}」の絞り込みの一覧に、${店舗B.店名}の画像は無い`).not.toContain(b);
     expect.soft(一覧.filter((u) => !配下(店舗A.略称).test(URLのパス(u))), `絞り込みの一覧の、「/banner/top/${店舗A.略称}/」配下でない画像`).toEqual([]);
   });
 });
@@ -341,7 +345,7 @@ caseTest("IT-M16-02-004", async ({ page, step, expected }) => {
   let 表示URL = "";
   let 開いた: { 応答: number | null; 種類: string; 種別: 画像の種別 } | null = null;
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗A.店名); });
   await step(3, async () => {
     const 行 = p.行(a);
     await expect(行, "追加した画像の行").toHaveCount(1);
@@ -395,7 +399,7 @@ caseTest("IT-M16-02-017", async ({ page, step, expected }) => {
   let 一覧: string[] = [];
   let ダイアログ: string | null = null;
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗A.店名); });
   await step(3, async () => { await expect(p.削除リンク(p.行(del)), "削除する画像の「削除」").toBeVisible(); note(確認の注記); });
   await step(4, async () => { ダイアログ = await p.削除してOKを押す(p.行(del)); });
   await step(5, async () => { 一覧 = await p.画像のURL(); });
@@ -416,7 +420,7 @@ caseTest("IT-M16-02-018", async ({ page, step, expected }) => {
   let 見えている = false;
   let 画像設定画面 = false;
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗A.店名); });
   await step(3, async () => { await expect(p.削除リンク(p.行(del)), "削除する画像の「削除」").toBeVisible(); note(確認の注記); });
   await step(4, async () => { await p.削除してOKを押す(p.行(del)); });
   await step(5, async () => {
@@ -427,7 +431,7 @@ caseTest("IT-M16-02-018", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(画像設定画面, "戻った画面が画像設定画面").toBe(true);
-    expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(トーナメントセンター東京);
+    expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(店舗A.店名);
     expect.soft(印, "戻った画面のアドレスの位置の印（アップロード欄）").toBe("#upload_wrap");
     expect.soft(見えている, "アップロード欄が画面の見えている範囲にある").toBe(true);
   });
@@ -447,7 +451,7 @@ function 存在しない削除(全てから: boolean, 消えた名前: string, �
     await step(1, async () => { await p.開く(); });
     await step(2, async () => {
       if (全てから) 絞り込み = await p.絞り込みの値();
-      else await p.絞り込みを選ぶ(トーナメントセンター東京);
+      else await p.絞り込みを選ぶ(店舗A.店名);
     });
     await step(3, async () => {
       const 前 = await p.削除の対象を変える(p.行(keep), `banner/top/${店舗A.略称}/${消えた名前}`);
@@ -468,7 +472,7 @@ function 存在しない削除(全てから: boolean, 消えた名前: string, �
     });
     await expected(async () => {
       expect.soft(画像設定画面, "戻った画面が画像設定画面（エラー画面でない）").toBe(true);
-      expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(全てから ? 全て : トーナメントセンター東京);
+      expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(全てから ? 全て : 店舗A.店名);
       expect.soft(一覧, "もとの画像が一覧に残っている").toContain(keep);
       expect.soft(印, "戻った画面のアドレスの位置の印（アップロード欄）").toBe("#upload_wrap");
       expect.soft(見えている, "アップロード欄が画面の見えている範囲にある").toBe(true);
@@ -503,7 +507,7 @@ caseTest("IT-M16-02-025", async ({ page, step, expected }) => {
   const a = await 用意する(p, 店舗A, "/banner/top/tc/m1602-025-banner.png");
   let 日時 = "";
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(トーナメントセンター東京); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗A.店名); });
   await step(3, async () => { 日時 = await p.更新日時(p.行(a)); note(`追加した画像の「更新日時」: 「${日時}」`); });
   await expected(async () => {
     expect.soft(日時, "「更新日時」が空欄でない").not.toBe("");
@@ -594,8 +598,8 @@ caseTest("IT-M16-02-028", async ({ page, step, expected }) => {
   let 絞り込み = "";
   let 画像設定画面 = false;
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(トーナメントセンター東京); 前 = await p.画像のURL(); });
-  await step(3, async () => { await p.アップロード欄の店舗を選ぶ(結合試験店舗); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗A.店名); 前 = await p.画像のURL(); });
+  await step(3, async () => { await p.アップロード欄の店舗を選ぶ(店舗B.店名); });
   await step(4, async () => { await p.ファイルを選ぶ(入力ファイル("m1602-valid.png")); });
   await step(5, async () => { note(戻りの注記(await p.アップロードを押す())); });
   await step(6, async () => {
@@ -606,8 +610,8 @@ caseTest("IT-M16-02-028", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(画像設定画面, "戻った画面が画像設定画面").toBe(true);
-    expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(トーナメントセンター東京);
-    expect.soft(後, "画像一覧が、アップロードの前と同じ（結合試験店舗にアップロードした画像は表示されない）").toEqual(前);
+    expect.soft(絞り込み, "戻った画面の「アップロードした店舗」").toBe(店舗A.店名);
+    expect.soft(後, "画像一覧が、アップロードの前と同じ（店舗B.店名にアップロードした画像は表示されない）").toEqual(前);
     expect.soft(後.filter((u) => !配下(店舗A.略称).test(URLのパス(u))), "画像一覧の、試験店舗A以外の画像").toEqual([]);
   });
 });
@@ -671,10 +675,52 @@ caseTest("IT-M16-02-034", async ({ page, step, expected }) => {
   const b = await 用意する(p, 店舗B, "/banner/top/zz/m1602-cb034-zz.png");
   let 一覧: string[] = [];
   await step(1, async () => { await p.開く(); });
-  await step(2, async () => { await p.絞り込みを選ぶ(結合試験店舗); });
+  await step(2, async () => { await p.絞り込みを選ぶ(店舗B.店名); });
   await step(3, async () => { 一覧 = await p.画像のURL(); });
   await expected(async () => {
     expect.soft(一覧, `一覧に、${店舗B.店名}の画像`).toContain(b);
     expect.soft(一覧, `一覧に、${店舗A.店名}の画像は無い`).not.toContain(a);
+  });
+});
+
+// ---- 006・007 一覧の上限（2000件） ----
+
+caseTest("IT-M16-02-006", async ({ page, step, expected }) => {
+  const p = await 開く(page);
+  let 行数 = -1;
+  let urls: string[] = [];
+  await step(1, async () => { await p.開く(); });
+  await step(2, async () => {
+    note(`「トーナメントセンター東京」は、シードが2000件をアップロードした試験店舗C「${店舗C.店名}」（略称 ${店舗C.略称}）に読み替えて選んだ（ほかの店舗はほかのケースの画像が残るため）`);
+    await p.絞り込みを選ぶ(店舗C.店名);
+  });
+  await step(3, async () => { 行数 = await p.画像の行.count(); urls = await p.画像のURL(); });
+  await expected(async () => {
+    expect.soft(行数, "画像一覧のデータ行の数").toBe(2000);
+    expect.soft(urls.filter((u) => !配下(店舗C.略称).test(URLのパス(u))).length, `一覧の画像がすべて試験店舗Cのフォルダ（/banner/top/${店舗C.略称}/）のもの`).toBe(0);
+  });
+});
+
+caseTest("IT-M16-02-007", async ({ page, step, expected }) => {
+  const p = await 開く(page);
+  let 行数 = -1;
+  let urls: string[] = [];
+  await step(1, async () => { await p.開く(); });
+  await step(2, async () => {
+    note(`「トーナメントセンター東京」は、シードが2001件をアップロードした試験店舗C「${店舗C.店名}」（略称 ${店舗C.略称}）に読み替えて選んだ。正本の「0001-007.png」は、シードが最初に1件だけアップロードした画像 ${最初の画像.url}（ファイル名が最も小さい）に当てた`);
+    await p.絞り込みを選ぶ(店舗C.店名);
+  });
+  await step(3, async () => {
+    行数 = await p.画像の行.count();
+    urls = await p.画像のURL();
+    note(`先頭のURL: ${urls[0] ?? "なし"}／末尾のURL: ${urls[urls.length - 1] ?? "なし"}`);
+  });
+  await expected(async () => {
+    expect.soft(行数, "画像一覧のデータ行の数（2001件のうち2000件だけ）").toBe(2000);
+    const keys = urls.map((u) => URLのパス(u));
+    const 降順 = keys.every((k, i) => i === 0 || keys[i - 1] > k);
+    expect.soft(降順, "一覧がファイル名（保管先のキー）の降順").toBe(true);
+    expect.soft(最初の画像.url, "シードが最初にアップロードした画像のURLを控えている").not.toBe("");
+    expect.soft(urls.includes(最初の画像.url) || keys.includes(URLのパス(最初の画像.url || "/")), `ファイル名が最も小さい画像（正本の「0001-007.png」に当たる ${最初の画像.url}）が表示されない`).toBe(false);
   });
 });

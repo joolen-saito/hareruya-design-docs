@@ -1,22 +1,25 @@
 /**
  * M07-06 買取商品一覧CSV出力。正本: cases/M07-06_test_cases.tsv
  *
- * 実装したケース: 001・003・004・007・008・009・012・013・014・015・016・017・018・019。
+ * 実装したケース: 001・002・003・004・005・006・007・008・009・011・012・013・014・015・016・017・018・019。
+ * 002・005・006・011 は、画面で作れない値（明細の状態SP・未設定、個別入力商品、更新日時、在庫数）を、E2E が作った印つきの買取・商品にだけ DB で書いて作る（seeds/m07-06.ts）。
  * 実装していないケース:
- * - 002: 買取明細の状態SP。フロントの買取カートは状態NMの規格だけを入れられる（アプリの作り）ので、画面から状態SPの買取明細を作れない。
- * - 005・010: 個別入力商品を買取に登録する画面が無い（買取情報編集は表示だけ）。買取番号・商品IDを決め打ちで登録するにはDBへの書き込みが要る。
- * - 006: 買取明細の状態を「未設定」にする画面が無い。
- * - 011: 更新日時を2026/09/01 10:00:00にする・商品規格の在庫数を20にする画面操作が無い（DBへの書き込みが要る）。
+ * - 010: 商品IDの昇順・商品コードあり／なし・状態の昇順の並びを見るには、1つの商品に状態SPの規格・商品コードなしの規格を足し、買取明細にも足す必要がある
+ *   （申込みで入れられるのは状態NMの規格で、買取明細を DB で足す部品が無い）。
  * 決め打ちの商品コード・商品名・注文者名は実行ごとの印つきの値で作ってあり、ケースの文の同じ値も印つきの値として確かめる（lib/run_marker.ts）。
  * 略称タグ「TAGA」は、略称タグの一覧の先頭にある既存の略称タグ、言語ID・「M」などは共有のマスタを読んだ値（seeds/m07-06.ts）。
  */
-import { test } from "@playwright/test";
+import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
+import { CSVの内容を画面の枠に出す, CSVの枠のセル, CSVの枠のデータ行, CSVの枠の列, CSVの枠の見出し, CSVの枠の題 } from "../../lib/evidence_other";
 import { BuyListPage, CSVを読む, 買取番号の表示 } from "../../pages/admin/m07_buy";
 import { 一覧の買取詳細, 編集画面からCSVを出す, 詳細の行 } from "../../pages/admin/m07_06";
 import { 基準価格 } from "../../db/m07_06";
-import { M0706_ADMIN, 品コード, 品名, 注文者名, 読んだ前提 } from "../../seeds/m07-06";
+import { M0706_ADMIN, 品コード, 品名, 注文者名, 読んだ前提, 作った買取の, 個別カード名 } from "../../seeds/m07-06";
+import { 買取の記録 } from "../../db/m07_06";
+import { 在庫 } from "../../db/m04_09_move";
+import { 本店の店名 } from "../../pages/admin/f04_setup";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 
@@ -29,6 +32,26 @@ async function 読む(file: import("@playwright/test").Download | null): Promise
   expect(file, "CSVのダウンロード").not.toBeNull();
   const csv = await CSVを読む(file!);
   return { ...csv, ファイル名: file!.suggestedFilename() };
+}
+
+/**
+ * 読んだCSV（ファイル名・見出し・データ行）を画面の枠に書き出して残す。ダウンロードの選択肢は先に閉じる（一覧の列を隠さない）。
+ * 続く期待結果の確かめは、この枠の要素（題・見出し・セル・行）で行い、赤枠がCSVの値に付く。
+ */
+async function CSVを枠に出す(page: Page, csv: CSV, l?: BuyListPage): Promise<void> {
+  if (l) await l.ダウンロードの選択肢を閉じる();
+  await CSVの内容を画面の枠に出す(page, [{ 題: `ファイル名：${csv.ファイル名}`, 行: [csv.見出し, ...csv.行.map((r) => csv.見出し.map((k) => r[k] ?? ""))] }], 40, "14px 12px");
+}
+
+/** CSVの枠の中の、商品コードの行の列のセル（行が無ければ、無い行を指して確かめが落ちる） */
+function セル(page: Page, csv: CSV, コード: string, 列: string) {
+  return CSVの枠のセル(page, 0, csv.行.findIndex((r) => r["商品コード"] === コード), 列);
+}
+
+/** 015〜019: ファイル名の接頭辞・見出しの第2項目（CSVの枠の題・見出し） */
+async function 題と見出しを確かめる(page: Page, 接頭辞: string, 第2項目: string): Promise<void> {
+  await expect.soft(CSVの枠の題(page, 0), `CSVのファイル名が${接頭辞}で始まる`).toContainText(`ファイル名：${接頭辞}`);
+  await expect.soft(CSVの枠の見出し(page, 0, 1), "CSVの見出し行の第2項目").toHaveText(第2項目);
 }
 
 type 検索 = { 買取番号: string } | { 注文者名: string };
@@ -59,7 +82,7 @@ async function 標準手順(ctx: CaseCtx, 検索: 検索, 対象: string[], 項�
   });
   if (数量を見る) await step(n++, async () => { await 数量を見る(l); });
   await step(n++, async () => { file = (await l.ダウンロードを押す(項目)).file; });
-  await step(n++, async () => { csv = await 読む(file); if (読んだ後) await 読んだ後(); });
+  await step(n++, async () => { csv = await 読む(file); await CSVを枠に出す(page, csv, l); if (読んだ後) await 読んだ後(); });
   return csv!;
 }
 
@@ -84,14 +107,37 @@ caseTest("IT-M07-06-001", async (ctx) => {
   note(`略称タグ「TAGA」は略称タグの一覧の先頭の既存の略称タグ「${p.略称タグ}」で代えた。販売価格は金額として比べた（CSVは「1500」でも「1500.00」でも同じ）。言語「日本語」の言語IDはマスタを読んだ値（${p.言語ID.JP}）`);
 });
 
+// IT-M07-06-002 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
+
+/** 買取番号が固定のケース（シード表が呼び名で控えると定めない）の、手順1〜5（開く・検索・チェック・ダウンロード・CSVを開く） */
+async function 番号指定の手順(ctx: CaseCtx, 番号: string): Promise<CSV> {
+  const { page, step } = ctx;
+  await loginAdmin(page, M0706_ADMIN);
+  const l = new BuyListPage(page);
+  let file: import("@playwright/test").Download | null = null;
+  let csv: CSV | null = null;
+  await step(1, async () => { await l.open(); });
+  await step(2, async () => { await l.買取番号を入れる(String(Number(番号))); await l.検索する(); });
+  await step(3, async () => { await l.対象にする(番号); });
+  await step(4, async () => { file = (await l.ダウンロードを押す("買取商品一覧CSV")).file; });
+  await step(5, async () => { csv = await 読む(file); await CSVを枠に出す(page, csv, l); });
+  return csv!;
+}
+
+// IT-M07-06-005 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
+
+// IT-M07-06-006 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
+
+// IT-M07-06-011 は spec/m07/m07-06-e.spec.ts にある（2026-11 の取り込みで、こちらの同じものは外した。齋藤さん側を優先）
+
 caseTest("IT-M07-06-003", async (ctx) => {
   let 表示: 詳細の行[] = [];
   const csv = await 標準手順(ctx, { 買取番号: "〔買取番号-M0706-003〕" }, ["〔買取番号-M0706-003〕"], "買取商品一覧CSV",
     async () => { 表示 = await 一覧の買取詳細(ctx.page, ctx.notes.get("〔買取番号-M0706-003〕")); });
   await ctx.expected(async () => {
     const a = 行(csv, 品コード("003", "A")), b = 行(csv, 品コード("003", "B"));
-    expect.soft(Number(a[0]?.["在庫増減数"]), "M0706-003-Aの在庫増減数").toBe(3);
-    expect.soft(Number(b[0]?.["在庫増減数"]), "M0706-003-Bの在庫増減数").toBe(5);
+    await expect.soft(セル(ctx.page, csv, 品コード("003", "A"), "在庫増減数"), "CSVのM0706-003-Aの在庫増減数が3").toHaveText(/^3(\.0+)?$/);
+    await expect.soft(セル(ctx.page, csv, 品コード("003", "B"), "在庫増減数"), "CSVのM0706-003-Bの在庫増減数が5").toHaveText(/^5(\.0+)?$/);
     const 数量 = (名: string) => 表示.find((x) => x.商品名 === 名)?.数量;
     expect.soft(数量(品名("003", "A")), "一覧の買取詳細 数量（M0706-003-カードA）がCSVの在庫増減数と一致").toBe(String(Number(a[0]?.["在庫増減数"])));
     expect.soft(数量(品名("003", "B")), "一覧の買取詳細 数量（M0706-003-カードB）がCSVの在庫増減数と一致").toBe(String(Number(b[0]?.["在庫増減数"])));
@@ -188,11 +234,11 @@ caseTest("IT-M07-06-014", async (ctx) => {
   await step(2, async () => { await l.買取番号を入れる(A()); await l.検索する(); });
   await step(3, async () => { await l.編集画面を開く(A()); });
   await step(4, async () => { file = await 編集画面からCSVを出す(page); });
-  await step(5, async () => { csv = await 読む(file); });
+  await step(5, async () => { csv = await 読む(file); await CSVを枠に出す(page, csv); });
   await expected(async () => {
-    expect.soft(csv!.ファイル名, "ファイル名（当該買取の買取番号を含む）").toContain(買取番号の表示(A()));
-    expect.soft(行(csv!, 品コード("014", "A")).length, "商品コードM0706-014-Aの行の数").toBe(1);
-    expect.soft(行(csv!, 品コード("014", "B")).length, "商品コードM0706-014-Bの行の数").toBe(0);
+    await expect.soft(CSVの枠の題(page, 0), "CSVのファイル名（当該買取の買取番号を含む）").toContainText(買取番号の表示(A()));
+    await expect.soft(CSVの枠の列(page, 0, "商品コード").filter({ hasText: 品コード("014", "A") }), "CSVの商品コードM0706-014-Aの行の数が1").toHaveCount(1);
+    await expect.soft(CSVの枠の列(page, 0, "商品コード").filter({ hasText: 品コード("014", "B") }), "CSVの商品コードM0706-014-Bの行が無い").toHaveCount(0);
   });
 });
 
@@ -203,49 +249,44 @@ async function 組合せの手順(ctx: CaseCtx, n: string, 項目: "買取商品
 caseTest("IT-M07-06-015", async (ctx) => {
   const csv = await 組合せの手順(ctx, "CB015", "買取商品一覧CSV");
   await ctx.expected(async () => {
-    expect.soft(csv.ファイル名.startsWith("purchase_product_list_"), `CSVのファイル名（${csv.ファイル名}）がpurchase_product_list_で始まる`).toBe(true);
-    expect.soft(csv.見出し[1], "見出し行の第2項目").toBe("在庫増減数");
-    expect.soft(csv.行.length, "データ行の数（見出し行だけ）").toBe(0);
+    await 題と見出しを確かめる(ctx.page, "purchase_product_list_", "在庫増減数");
+    await expect.soft(CSVの枠のデータ行(ctx.page, 0), "CSVのデータ行の数（見出し行だけ）が0").toHaveCount(0);
     expect.soft(行(csv, 品コード("CB015", "A")).length, "商品コードM0706-CB015-Aの行の数").toBe(0);
   });
 });
 caseTest("IT-M07-06-016", async (ctx) => {
   const csv = await 組合せの手順(ctx, "CB016", "買取商品一覧CSV");
   await ctx.expected(async () => {
-    expect.soft(csv.ファイル名.startsWith("purchase_product_list_"), `CSVのファイル名（${csv.ファイル名}）がpurchase_product_list_で始まる`).toBe(true);
-    expect.soft(csv.見出し[1], "見出し行の第2項目").toBe("在庫増減数");
-    expect.soft(csv.行.length, "データ行の数").toBe(1);
-    expect.soft(csv.行[0]?.["商品コード"], "データ行の商品コード").toBe(品コード("CB016", "A"));
-    expect.soft(Number(csv.行[0]?.["在庫増減数"]), "データ行の第2項目").toBe(2);
-    expect.soft(csv.行[0]?.["商品名"], "データ行の第3項目 商品名").toBe(品名("CB016", "A"));
+    await 題と見出しを確かめる(ctx.page, "purchase_product_list_", "在庫増減数");
+    await expect.soft(CSVの枠のデータ行(ctx.page, 0), "CSVのデータ行の数が1").toHaveCount(1);
+    await expect.soft(CSVの枠のセル(ctx.page, 0, 0, "商品コード"), "CSVのデータ行の商品コード").toHaveText(品コード("CB016", "A"));
+    await expect.soft(CSVの枠のセル(ctx.page, 0, 0, "在庫増減数"), "CSVのデータ行の第2項目（在庫増減数）が2").toHaveText(/^2(\.0+)?$/);
+    await expect.soft(CSVの枠のセル(ctx.page, 0, 0, "商品名"), "CSVのデータ行の第3項目（商品名）").toHaveText(品名("CB016", "A"));
   });
 });
 caseTest("IT-M07-06-017", async (ctx) => {
   const csv = await 組合せの手順(ctx, "CB017", "買取商品一覧CSV");
   await ctx.expected(async () => {
-    expect.soft(csv.ファイル名.startsWith("purchase_product_list_"), `CSVのファイル名（${csv.ファイル名}）がpurchase_product_list_で始まる`).toBe(true);
-    expect.soft(csv.見出し[1], "見出し行の第2項目").toBe("在庫増減数");
-    expect.soft(csv.行.length, "データ行の数").toBe(1);
-    expect.soft(csv.行[0]?.["商品コード"], "データ行の商品コード").toBe(品コード("CB017", "A"));
-    expect.soft(Number(csv.行[0]?.["在庫増減数"]), "データ行の第2項目").toBe(3);
-    expect.soft(csv.行[0]?.["商品名"], "データ行の第3項目 商品名").toBe(品名("CB017", "A"));
+    await 題と見出しを確かめる(ctx.page, "purchase_product_list_", "在庫増減数");
+    await expect.soft(CSVの枠のデータ行(ctx.page, 0), "CSVのデータ行の数が1").toHaveCount(1);
+    await expect.soft(CSVの枠のセル(ctx.page, 0, 0, "商品コード"), "CSVのデータ行の商品コード").toHaveText(品コード("CB017", "A"));
+    await expect.soft(CSVの枠のセル(ctx.page, 0, 0, "在庫増減数"), "CSVのデータ行の第2項目（在庫増減数）が3").toHaveText(/^3(\.0+)?$/);
+    await expect.soft(CSVの枠のセル(ctx.page, 0, 0, "商品名"), "CSVのデータ行の第3項目（商品名）").toHaveText(品名("CB017", "A"));
   });
 });
 caseTest("IT-M07-06-018", async (ctx) => {
   const csv = await 組合せの手順(ctx, "CB018", "買取商品（キャンセル）CSV");
   await ctx.expected(async () => {
-    expect.soft(csv.ファイル名.startsWith("purchase_product_cancel_list_"), `CSVのファイル名（${csv.ファイル名}）がpurchase_product_cancel_list_で始まる`).toBe(true);
-    expect.soft(csv.見出し[1], "見出し行の第2項目").toBe("キャンセル数");
-    expect.soft(csv.行.length, "データ行の数（見出し行だけ）").toBe(0);
+    await 題と見出しを確かめる(ctx.page, "purchase_product_cancel_list_", "キャンセル数");
+    await expect.soft(CSVの枠のデータ行(ctx.page, 0), "CSVのデータ行の数（見出し行だけ）が0").toHaveCount(0);
     expect.soft(行(csv, 品コード("CB018", "A")).length, "商品コードM0706-CB018-Aの行の数").toBe(0);
   });
 });
 caseTest("IT-M07-06-019", async (ctx) => {
   const csv = await 組合せの手順(ctx, "CB019", "買取商品（キャンセル）CSV");
   await ctx.expected(async () => {
-    expect.soft(csv.ファイル名.startsWith("purchase_product_cancel_list_"), `CSVのファイル名（${csv.ファイル名}）がpurchase_product_cancel_list_で始まる`).toBe(true);
-    expect.soft(csv.見出し[1], "見出し行の第2項目").toBe("キャンセル数");
-    expect.soft(csv.行.length, "データ行の数（見出し行だけ）").toBe(0);
+    await 題と見出しを確かめる(ctx.page, "purchase_product_cancel_list_", "キャンセル数");
+    await expect.soft(CSVの枠のデータ行(ctx.page, 0), "CSVのデータ行の数（見出し行だけ）が0").toHaveCount(0);
     expect.soft(行(csv, 品コード("CB019", "A")).length, "商品コードM0706-CB019-Aの行の数").toBe(0);
   });
 });

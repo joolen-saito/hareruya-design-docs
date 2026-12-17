@@ -11,10 +11,10 @@
  *
  * 作らないシード（使うケースも実装しない。PMへの報告に書く）:
  * - 外部の検索索引（ユニサーチ）から出る「他のバージョン」の欄が要る: OTHER-VERSIONS・FAVVER-096・097・BULKVER-098・NOTIFYVER-099。
- * - 共有のマスタ（旧商品コード対応表）への書き込みが要る: OLD-CODE・OLD-BROKEN。
- * - 画面の外の集計（週間販売数の集計表）・画像ファイルの配置・選手情報なしの会員が要る: WEEKLY-043・IMAGE-084・IMAGE-085・MEMBER-NOPLAYER-027。
+ * - （2026-11-26 に作るようにした）旧商品コード対応表への実行の印つきの行の追加（OLD-CODE・OLD-BROKEN）と、商品画像の行の追加（IMAGE-084・085。画像ファイルは置かない）。
+ * - 画面の外の集計（週間販売数の集計表）・選手情報なしの会員が要る: WEEKLY-043・MEMBER-NOPLAYER-027。
  * - 外部サービスのログイン（SNS の試験アカウント）が要るケースは実装しない。SNS のシードは、共有の宛先のアドレスを読むだけのケース用に作る（作るものは無い）。
- * - 外部連携（スマレジ）: PRICE-NOJP・PRICE-JPZERO は、代表価格・総在庫が画面のどこにも出ないので作らない。
+ * - （2026-11-26 に作るようにした）PRICE-NOJP・PRICE-JPZERO: 代表価格・総在庫の専用の表示は画面に無い。価格・在庫の表から読む（ケースは不合格になる見込み）。
  *
  * 2026-11-10 の方針（読み替え）で作るようにしたもの:
  * - 状態EXは手元の環境に無い（状態はNM・SP・MP・HP・OT）。「EX」は2番目の状態「SP」に読み替える。NM以外の状態の基準価格が300円以上だとスマレジ連携の対象になるので、
@@ -40,7 +40,7 @@
  * - MEMBER-109・110 の「商品ID 3208109／3208110」は、ケースの文が指す〔商品ID-F0302-109〕／〔商品ID-F0302-110〕のこととして読んだ。
  *   110 の入荷通知依頼は、会員でログインして商品詳細の先頭のNMの規格の通知ボタンを押して登録する。109 は登録したばかりの会員で依頼は0件（消すものが無い）。
  */
-import { Browser, expect, Page } from "@playwright/test";
+import { Browser, expect, Page, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
 import { getSeed } from "../lib/catalog";
 import { Notes } from "../lib/notes";
@@ -51,12 +51,14 @@ import { adminUrl, hideDebugToolbar, withAdminSession } from "../lib/session";
 import { customerStateByEmail } from "../pages/admin/customer";
 import {
   アーキタイプを用意する, カードを登録する, カード商品CSVを登録する, 割引率の先頭, 規格, 規格の一覧, 規格の値, 規格を削除する, 規格を足す, 規格を登録する,
-  言語IDの一覧, 子カテゴリを登録する, 最上位のカテゴリを登録する, 商品名で商品IDを読む, 商品を登録する, 入庫して承認する, 行が当たる, 新しい規格,
+  言語IDの一覧, 子カテゴリを登録する, 商品名で商品IDを読む, 商品を登録する, 入庫して承認する, 行が当たる, 新しい規格,
 } from "../pages/admin/f03_02_seed_ops";
 import { customerIdByEmail, savePublishedClass } from "../pages/admin/f03_07_restock";
+import { readLanguageChoicesFromClassForm } from "../pages/admin/m03_01_product_class";
 import { readExistingGoodsChildCategoryId, readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
-import { classRowsFromProductEdit, readGoodsRootCategoryId } from "../pages/admin/m03_23_seed_products";
+import { createTopByCsv } from "../pages/admin/category";
+import { classRowsFromProductEdit, readGoodsRootCategoryId, readLanguageIds } from "../pages/admin/m03_23_seed_products";
 import { デッキを登録する, 公開用 } from "../pages/admin/m15_deck";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
 import { FrontRestock } from "../pages/front/f03_07_restock_notify";
@@ -64,6 +66,8 @@ import { お気に入り件数 } from "../db/f03_08";
 import { イラストレーターを用意する, カードセットを登録する, 作った索引の商品, 索引の商品, 店舗に入庫する, 属性つきカードを登録する } from "../pages/admin/f03_index_seed";
 import { 索引のまとめ, 索引の組 } from "./f03_index_common";
 import { registerFrontMember } from "../pages/front/member_entry";
+import { 商品画像を足す, 旧商品コードの対応を足す } from "../db/f03_02_prep";
+import { 取り込んだ規格, 商品にカードを付ける, 規格を公開にする, 本店の在庫を書く } from "../db/f03_02_bulk";
 
 const ENV_SEED = "S-F03-02-ENV";
 
@@ -195,8 +199,13 @@ type 共通の値 = { 言語: Map<string, string>; 割引率: { value: string; l
 let shared: 共通の値 | null = null;
 async function 共通の値を読む(page: Page, issue: (m: string) => void): Promise<共通の値> {
   if (!shared) {
+    // 商品マスターの検索欄の言語は「日本語・英語・その他言語」だけで、フランス語の番号は無い。商品規格の登録画面の言語欄（全言語）から足す
+    const 言語 = await 言語IDの一覧(page);
+    if (!言語.has("フランス語")) {
+      for (const c of await readLanguageChoicesFromClassForm(page)) if (!言語.has(c.label)) 言語.set(c.label, c.id);
+    }
     shared = {
-      言語: await 言語IDの一覧(page), 割引率: await 割引率の先頭(page),
+      言語, 割引率: await 割引率の先頭(page),
       購入グループ: await readExistingSellGroupName(page), カードのカテゴリ: await readExistingGoodsChildCategoryId(page),
     };
   }
@@ -211,7 +220,7 @@ const コレクターNo = () => `${RUN_MARK}${String(++cardSeq).padStart(2, "0")
 
 // ---- カード商品 ----
 
-type カード商品の定義 = {
+export type カード商品の定義 = {
   /** 正本の商品名（カード名も同じ） */
   name: string;
   /** 商品名に実行の印を付けず、この値のままにするとき（文字数を確かめるケース用。値は実行ごとに重ならないようにしておく） */
@@ -239,7 +248,7 @@ type カード商品の定義 = {
   デッキ?: string[];
 };
 
-async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定義, before?: (page: Page) => Promise<{ カテゴリID?: string }>): Promise<作った商品> {
+export async function カード商品を作る(browser: Browser, seedId: string, d: カード商品の定義, before?: (page: Page) => Promise<{ カテゴリID?: string }>): Promise<作った商品> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   const name = d.nameExact ?? rc(d.name);
   const cardName = d.cardName ? rc(d.cardName) : name;
@@ -319,10 +328,21 @@ defineCardSeed("S-F03-02-HIGH", { name: "高額商品コード付きカード", 
 defineCardSeed("S-F03-02-OPTIONAL-EMPTY", { name: "任意カード情報なしカード", csv: { 言語: "JP", 価格: "200", 買取: "0" } });
 defineCardSeed("S-F03-02-DECK-ZERO", { name: "デッキなしカード", card: { フォーマット: ["スタンダード"] }, csv: { 言語: "JP", 価格: "200", 買取: "0" } });
 
+/**
+ * 最上位のカテゴリを、カテゴリ登録CSV（画面）で1件登録してカテゴリIDを返す。
+ * カテゴリ管理の最上位の画面には入力欄が無い（アプリのテンプレートは、親を選んだときか編集のときだけ入力欄を出す）。
+ * 画面の入力欄で登録する部品（最上位のカテゴリを登録する）は入力欄を待って止まった（2026-11-14 の BASE-CARD）。F01-02・F05-04 と同じ作り方。
+ */
+async function 最上位のカテゴリをCSVで登録する(page: Page, 名: string, seedId: string, issue: (m: string) => void): Promise<string> {
+  const id = await createTopByCsv(page, { nameJp: 名, nameEn: 名, frontHide: "0", branchHide: "0" }, `${seedId.toLowerCase()}-top-${Date.now()}.csv`, issue);
+  issue(`最上位のカテゴリ「${名}」は、カテゴリ管理の最上位の画面に入力欄が無いので、カテゴリ登録CSVで登録した（カテゴリID ${id}）`);
+  return id;
+}
+
 // パンくず（カード）: カテゴリ3階層を作り、商品カテゴリを階層3だけにする
 async function 三階層(page: Page, seedId: string, n: string): Promise<{ カテゴリID: string }> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
-  const c1 = await 最上位のカテゴリを登録する(page, rc(`階層1 F0302-${n}-B`), seedId, issue);
+  const c1 = await 最上位のカテゴリをCSVで登録する(page, rc(`階層1 F0302-${n}-B`), seedId, issue);
   const c2 = await 子カテゴリを登録する(page, c1, rc(`階層2 F0302-${n}-C`), seedId, issue);
   const c3 = await 子カテゴリを登録する(page, c2, rc(`階層3 F0302-${n}-D`), seedId, issue);
   issue(`カテゴリ ${c1} > ${c2} > ${c3} を登録した`);
@@ -391,7 +411,10 @@ async function グッズを作る(browser: Browser, seedId: string, defs: グッ
     if (extra.カテゴリID) for (const p of out) await 商品を登録する(page, p.productId, { カテゴリID: extra.カテゴリID }, `${seedId}: 商品登録編集`, issue);
     return out;
   });
-  if (a.在庫) await 入庫して承認する(browser, made.map((p) => ({ 商品コード: p.classes[0].商品コード, 数: a.在庫! })), seedId, issue);
+  if (a.在庫) {
+    await 入庫して承認する(browser, made.map((p) => ({ 商品コード: p.classes[0].商品コード, 数: a.在庫! })), seedId, issue);
+    issue(`シード作成時の問題: 商品 ${made.length} 件の本店EC在庫を ${a.在庫} にした（入庫の承認。在庫が必要なケースの前提。最近チェックした商品の欄はアプリが在庫のある商品だけを出す）`);
+  }
   return made;
 }
 
@@ -407,7 +430,8 @@ defineGoodsSeed("S-F03-02-SUPPLY", [{ code: "F0302-SUPPLY", name: "結合試験�
 defineGoodsSeed("S-F03-02-HISTORY", Array.from({ length: 19 }, (_, i) => {
   const nn = String(i + 1).padStart(2, "0");
   return { code: `F0302-HISTORY-${nn}`, name: `履歴商品${nn}` };
-}));
+}), { 在庫: 1 });
+// 最近チェックした商品の欄は、アプリが本店EC在庫のある商品だけを描く（在庫0の履歴商品は欄に出ない）ので、履歴商品に本店EC在庫1を入れる（正本は在庫を指定していない）
 defineGoodsSeed("S-F03-02-CRUMB-SUPPLY-079", [{ code: "F0302-079-C", name: "パンくずサプライ F0302-079-A" }], { 在庫: 5, before: (page) => 三階層(page, "S-F03-02-CRUMB-SUPPLY-079", "079") });
 defineGoodsSeed("S-F03-02-LANGSUPPLY-111", [{ code: "F0302-111-C", name: "言語非表示サプライ F0302-111-A" }], { 在庫: 5 });
 defineGoodsSeed("S-F03-02-CBSUPHIGH-124", [{ code: "F0302-CB124-C", name: "高額サプライ F0302-CB124-A", 支店: "公開" }], { 在庫: 5, 高額商品コード: "F0302-CB124-HC" });
@@ -448,8 +472,9 @@ function defineMemberSeed(seedId: string, local: string, password: string, a: { 
   });
 }
 
-defineMemberSeed("S-F03-02-MEMBER-022", "f0302-member-022", "Passw0rd-F0302-022!");
-defineMemberSeed("S-F03-02-CBMEMBER-126", "cbf0302-126", "Passw0rd-CBF0302126");
+// 会員の表が指す共有の商品（〔商品ID-F0302-共有-ZERO-STOCK〕）の呼び名は、その商品のシードが控える。先に作らせる（会員のシードが先だと「当たる商品を作っていない」で止まった）
+defineMemberSeed("S-F03-02-MEMBER-022", "f0302-member-022", "Passw0rd-F0302-022!", { needs: ["S-F03-02-ZERO-STOCK"] });
+defineMemberSeed("S-F03-02-CBMEMBER-126", "cbf0302-126", "Passw0rd-CBF0302126", { needs: ["S-F03-02-ZERO-STOCK"] });
 defineMemberSeed("S-F03-02-MEMBER-109", "f0302-member-109", "Passw0rd-F0302-109!", {
   needs: ["S-F03-02-NOTIFYWAIT-109"],
   after: async () => { reportSeedIssue("S-F03-02-MEMBER-109", "登録したばかりの会員で、入荷通知依頼は0件（消すものが無い）"); },
@@ -482,17 +507,20 @@ const EX読み替え = "状態EXは手元の環境に無いので、2番目の�
 /** 商品カテゴリ「テストセット」: 最上位のカテゴリを新しく作る（正本はカードセットのカテゴリ。共有のマスタは書き換えない） */
 async function テストセット(page: Page): Promise<{ カテゴリID: string }> {
   const issue = (m: string) => reportSeedIssue("S-F03-02-BASE-CARD", m);
-  const id = await 最上位のカテゴリを登録する(page, rc("テストセット"), "S-F03-02-BASE-CARD", issue);
+  const id = await 最上位のカテゴリをCSVで登録する(page, rc("テストセット"), "S-F03-02-BASE-CARD", issue);
   issue(`商品カテゴリ「テストセット」は、最上位のカテゴリ（カテゴリID ${id}）を新しく作って選んだ`);
   return { カテゴリID: id };
 }
 
 // BASE-CARD: 正本は JP の NM 1,500（在庫2・買取100）・EX 900（在庫3）、EN の NM 1,200（在庫4）・EX 800（在庫1）。
-// EX→SP、SP の価格 900・800 → 200（NM以外は300円未満）。在庫0の MP（200円）を日本語・英語に1つずつ足す（入荷通知・まとめて入荷通知のボタンが出る条件）。
+// EX→SP、SP の価格 900・800 → 200（NM以外は300円未満）。在庫0の MP（日本語100円・英語200円）を日本語・英語に1つずつ足す（入荷通知・まとめて入荷通知のボタンが出る条件）。
 defineCardSeed("S-F03-02-BASE-CARD", {
   name: "結合試験カード", card: { フォーマット: ["スタンダード", "モダン"] },
   csv: { 言語: "JP", 支店: "公開", 価格: "200", 正本の価格: "1,500", 買取: "100" },
-  規格: { NM: { 基準価格: "1500", 販売価格: "1500", 買取価格: "100" } }, 残す: ["NM", "SP", "MP"],
+  // JP の SP・MP も価格を入れる。取込では、CSV の割引率で NM 以外の状態の価格が下がる（開発環境では 200 → SP 190・MP 180。2026-11-24 の 011）。
+  // MP は SP より安い 100 にする（同じ 200 だと並び順が決まらず、MP が SP の上に出た。2026-11-25 の 011）
+  規格: { NM: { 基準価格: "1500", 販売価格: "1500", 買取価格: "100" }, SP: { 基準価格: "200", 販売価格: "200" }, MP: { 基準価格: "100", 販売価格: "100" } },
+  残す: ["NM", "SP", "MP"],
   足す: [
     { 言語: "EN", 状態: "NM", 商品コード: rc("F0302-BASE-EN-NM"), 基準価格: "1200", 買取価格: "100" },
     { 言語: "EN", 状態: "SP", 商品コード: rc("F0302-BASE-EN-SP"), 基準価格: "200", 買取価格: "100" },
@@ -502,8 +530,8 @@ defineCardSeed("S-F03-02-BASE-CARD", {
   デッキ: ["デッキ F0302-BASE-1"],
   読み替え: [
     EX読み替え,
-    "SP の価格は、日本語・英語とも 200（正本は日本語900・英語800）",
-    "日本語・英語に在庫0の状態「MP」（価格200）を足した（正本に無い補い。入荷通知・まとめて入荷通知のボタンは在庫0の状態があるときだけ出るため）",
+    "SP の価格は、日本語・英語とも 200（正本は日本語900・英語800）。日本語の SP は 200、在庫0の MP は 100 を、取込のあと商品規格の画面で入れ直した（取込では割引率で価格が下がる。MP を SP より安くして並び順を決めた）",
+    "日本語・英語に在庫0の状態「MP」（価格は日本語100・英語200）を足した（正本に無い補い。入荷通知・まとめて入荷通知のボタンは在庫0の状態があるときだけ出るため）",
     "カードセット「テストセット」・イラストレーター・色・コスト・裏面カードなどカード詳細の細かい項目と掲載記事の紐付けは入れていない（使うケースを実装しない）",
     "スタンダードのデッキ1件は、デッキ編集の新規登録で作った",
   ],
@@ -596,10 +624,26 @@ async function JPをまとめて入荷通知にする(browser: Browser, seedId: 
   reportSeedIssue(seedId, `会員でログインし、商品ID ${productId} のJP商品詳細の「まとめて入荷通知」を押して、日本語の入荷通知依頼を1件作った（正本は、JPのNM規格の依頼1件をDBで準備。NMは在庫があり規格ごとの通知ボタンが出ないので、まとめての依頼に読み替えた）`);
 }
 
+import { 旧お気に入りを足す } from "../db/f03_02_x";
+import { 会員からプレイヤーを外す } from "../db/f09_08_x";
 const BASE = ["S-F03-02-BASE-CARD"];
+// 027: 選手情報が紐づいていない会員。会員に直接結ぶ旧お気に入りの関係あり（画面は選手のお気に入りだけを使う）。会員はフロントで登録し、選手の結び付きと旧お気に入りは E2E の会員の行だけ DB で書く
+defineMemberSeed("S-F03-02-MEMBER-NOPLAYER-027", "f0302-noplayer-027", "Passw0rd-F0302-027!", {
+  needs: BASE,
+  after: async (_b, m) => {
+    会員からプレイヤーを外す("S-F03-02-MEMBER-NOPLAYER-027: 会員の選手情報の結び付きを外す", m.mail);
+    旧お気に入りを足す("S-F03-02-MEMBER-NOPLAYER-027: 旧お気に入り", m.mail, productsOf("S-F03-02-BASE-CARD")[0].productId);
+    reportSeedIssue("S-F03-02-MEMBER-NOPLAYER-027", "会員はフロントの会員登録で作り、会員登録と同時にできる選手情報の結び付きを DB で外し（E2E の会員の行だけ）、会員に直接結ぶ旧お気に入りを商品について1件足した（旧お気に入りの表は言語の区別が無いので、JP・ENの2件ではなく商品1件で表した）");
+  },
+});
 defineMemberSeed("S-F03-02-MEMBER-007", "f0302-member-007", "Passw0rd-F0302-007!", { needs: BASE });
 defineMemberSeed("S-F03-02-MEMBER-008", "f0302-member-008", "Passw0rd-F0302-008!", { needs: BASE });
 defineMemberSeed("S-F03-02-MEMBER-020", "f0302-member-020", "Passw0rd-F0302-020!", { needs: BASE, after: (b, m) => JPをまとめて入荷通知にする(b, "S-F03-02-MEMBER-020", m) });
+// NOTIFY-020: 入荷通知依頼は、MEMBER-020 の作りの中で会員でログインして「まとめて入荷通知」を押して作る（JPをまとめて入荷通知にする）。ここで作るものは無い
+// （2026-11-24 このシードの登録が無く、020 が手順1の前で止まった）
+defineSeed("S-F03-02-NOTIFY-020", { needs: ["S-F03-02-MEMBER-020"] }, async () => {
+  reportSeedIssue("S-F03-02-NOTIFY-020", "入荷通知依頼は、S-F03-02-MEMBER-020 の作りの中で、会員でログインして商品詳細（JP）の「まとめて入荷通知」を押して作った（正本はDBで準備）");
+});
 defineMemberSeed("S-F03-02-MEMBER-024", "f0302-member-024", "Passw0rd-F0302-024!", { needs: BASE, after: (b, m) => JPをお気に入りにする(b, "S-F03-02-MEMBER-024", m) });
 defineMemberSeed("S-F03-02-MEMBER-025", "f0302-member-025", "Passw0rd-F0302-025!", { needs: BASE });
 defineMemberSeed("S-F03-02-MEMBER-026", "f0302-member-026", "Passw0rd-F0302-026!", { needs: BASE, after: (b, m) => JPをお気に入りにする(b, "S-F03-02-MEMBER-026", m) });
@@ -618,13 +662,14 @@ defineMemberSeed("S-F03-02-MEMBER-120", "dpf0302-120", "Passw0rd-F0302120", { ne
 // 正本の外で補ったこと: EX は手元の環境に無いので SP、NM以外の状態の価格は200円以下（スマレジ連携の対象にしない。既存の F03-02 と同じ）。
 //   正本の「試験用の価格」は 200。カード名は「他版カード F0302-096」のように、組ごとに印つきの試験用の名前にした。
 
-type 他版の版 = { 商品名: string; NM価格: string; NM在庫: number; SP?: { 価格: string; 在庫: number } };
+/** 買取: 商品詳細の「カートに追加」は買取価格が下限（既定1円）以上の規格にしか出ない。カートに入れるケース（098）の版は、NM・SP の買取価格を入れる（2026-11-27 098 は買取価格0で「カートに追加」が出なかった） */
+type 他版の版 = { 商品名: string; NM価格: string; NM在庫: number; SP?: { 価格: string; 在庫: number }; 買取?: string };
 type 他版の定義 = { seedId: string; 番号: string; 支店: "公開" | "非公開"; A: 他版の版; B: 他版の版 };
 
 const 他版の一覧: 他版の定義[] = [
   { seedId: "S-F03-02-FAVVER-096", 番号: "096", 支店: "非公開", A: { 商品名: "他版基準カード F0302-096-A", NM価格: "500", NM在庫: 2 }, B: { 商品名: "他版お気に入りカード F0302-096-B", NM価格: "500", NM在庫: 2 } },
   { seedId: "S-F03-02-FAVVER-097", 番号: "097", 支店: "公開", A: { 商品名: "他版基準カード F0302-097-A", NM価格: "500", NM在庫: 2 }, B: { 商品名: "他版お気に入りカード F0302-097-B", NM価格: "500", NM在庫: 2 } },
-  { seedId: "S-F03-02-BULKVER-098", 番号: "098", 支店: "非公開", A: { 商品名: "一括基準カード F0302-098-A", NM価格: "200", NM在庫: 0 }, B: { 商品名: "一括他版カード F0302-098-B", NM価格: "700", NM在庫: 3, SP: { 価格: "200", 在庫: 4 } } },
+  { seedId: "S-F03-02-BULKVER-098", 番号: "098", 支店: "非公開", A: { 商品名: "一括基準カード F0302-098-A", NM価格: "200", NM在庫: 0 }, B: { 商品名: "一括他版カード F0302-098-B", NM価格: "700", NM在庫: 3, SP: { 価格: "200", 在庫: 4 }, 買取: "100" } },
   { seedId: "S-F03-02-NOTIFYVER-099", 番号: "099", 支店: "非公開", A: { 商品名: "通知基準カード F0302-099-A", NM価格: "200", NM在庫: 0 }, B: { 商品名: "通知他版カード F0302-099-B", NM価格: "200", NM在庫: 0 } },
 ];
 
@@ -652,9 +697,10 @@ async function 他版の組を作る(browser: Browser, d: 他版の定義, issue
         const 当たる = (s: string) => 行が当たる({ ...c, 公開状態: "" }, "JP", s);
         if (当たる("NM")) {
           nm = c.商品規格ID;
-          if (v.NM価格 !== "200") await 規格を登録する(page, productId, c.商品規格ID, { 基準価格: v.NM価格, 販売価格: v.NM価格 }, `${d.seedId}: ${v.商品名} の NM`, issue);
+          if (v.NM価格 !== "200" || v.買取) await 規格を登録する(page, productId, c.商品規格ID, { 基準価格: v.NM価格, 販売価格: v.NM価格, ...(v.買取 ? { 買取価格: v.買取 } : {}) }, `${d.seedId}: ${v.商品名} の NM`, issue);
           if (v.NM在庫) 入庫.push({ 商品コード: c.商品コード, 店舗: "本店", 数: v.NM在庫 });
         } else if (v.SP && 当たる("SP")) {
+          if (v.買取) await 規格を登録する(page, productId, c.商品規格ID, { 買取価格: v.買取 }, `${d.seedId}: ${v.商品名} の SP`, issue);
           if (v.SP.在庫) 入庫.push({ 商品コード: c.商品コード, 店舗: "本店", 数: v.SP.在庫 });
         } else {
           await 規格を削除する(page, productId, c.商品規格ID, `${d.seedId}: ${v.商品名} の ${c.言語}・${c.状態}`, issue);
@@ -772,14 +818,65 @@ const 他版102 = new 索引のまとめ("F03-02 他のバージョン102件", [
     const illustrator = await イラストレーターを用意する(page, "試験太郎", "S-F03-02-OTHER-VERSIONS", issue);
     const card = await 属性つきカードを登録する(page, { カード名: rc("他版102カード F0302"), 詳細数: 3, 詳細のFoil: ["なし", "通常", "特殊"], カードセットID: cardset, イラストレーター: "試験太郎" }, "S-F03-02-OTHER-VERSIONS: カード", issue);
     issue(`カードセット「テストセット」は印つきの名前「${rc("テストセット")}」で登録した（カードセットID ${cardset}）。イラストレーター「試験太郎」（ID ${illustrator}）は共通のマスタにあれば使い、無ければ1行足す`);
-    return { カードID: card.カードID, なし: card.カード詳細IDs[0], 通常: card.カード詳細IDs[1], 特殊: card.カード詳細IDs[2], カードセットID: cardset, イラストレーターID: illustrator };
+    他版102の準備 = { カードID: card.カードID, なし: card.カード詳細IDs[0], 通常: card.カード詳細IDs[1], 特殊: card.カード詳細IDs[2], カードセットID: cardset, イラストレーターID: illustrator };
+    return 他版102の準備;
   },
-  商品: (前) => 他版102の商品(前),
+  // 2026-12-01: 102件を画面で1件ずつカード指定・入庫と承認すると1時間を超えた（062・101・105 などが時間切れ）。CSV取込は画面で行い、
+  // カード指定・規格の公開・本店の在庫は、E2E が取り込んだ印つきの商品にだけ DB で書く（db/f03_02_bulk.ts。依頼者の方針 2026-12-01）
+  作る: (browser, issue) => 他版102をCSVとDBで作る(browser, 他版102の商品(他版102の準備), issue),
   確かめ: () => [
     { 店: "/ja", 検索語: rc(他版102の名前.基準), 商品コード: [rc("F0302-OV-000")] },
     { 店: "/ja", 検索語: rc(他版102の名前.特殊), 商品コード: [rc("F0302-OV-001")] },
   ],
 }]);
+
+let 他版102の準備: Record<string, string> = {};
+
+/**
+ * 102件の商品を、グッズ商品CSV登録（画面）で取り込み、カード指定（商品のカード詳細・カードセット）・規格の公開・本店の在庫を DB で書く。
+ * 商品コード → 作った商品 を返す（索引への送信と反映の待ちは、まとめ（索引のまとめ）が行う）
+ */
+async function 他版102をCSVとDBで作る(browser: Browser, items: 索引の商品[], issue: (m: string) => void): Promise<Map<string, 作った索引の商品>> {
+  const what = "S-F03-02-OTHER-VERSIONS";
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    const goodsRoot = await readGoodsRootCategoryId(page);
+    const langs = await readLanguageIds(page);
+    await registerGoodsCsv(page, {
+      what: `${what}: グッズ商品CSV登録（${items.length}件）`, fileName: `f0302-ov-${RUN_MARK}-${Date.now()}.csv`.toLowerCase(),
+      categoryId: goodsRoot,
+      common: { "基準価格": "1000", "販売価格": "1000", "買取価格": "10", "原価単価": "10", "地域別販売制限": "0", "スマレジ連携フラグ": "0" },
+      lines: items.map((it) => ({
+        code: it.商品コード, nameJp: it.商品名, nameEn: it.商品名,
+        productStatus: it.本店 ?? "公開", branchStatus: it.支店 ?? "公開",
+        values: {
+          ...(it.価格 ? { "基準価格": it.価格, "販売価格": it.価格 } : {}),
+          ...(it.言語 === "英語" ? { "言語(ID)": langs.英語 } : {}),
+        },
+      })),
+      onWarning: (w) => issue(`${what}: グッズ商品CSV登録の警告「${w}」`), uploadWaitMs: 180_000,
+    });
+  });
+  issue(`${what}: グッズ商品CSVの購入グループ名称は既存の購入グループ、そのほか正本が定めない列（買取価格10・原価単価10・サイズ1・重量1）は試験用の値を入れた`);
+  const 規格 = 取り込んだ規格(items.map((i) => i.商品コード));
+  const made = new Map<string, 作った索引の商品>();
+  const カード別 = new Map<string, string[]>();
+  for (const it of items) {
+    const r = 規格.get(it.商品コード)!;
+    const c = it.既存のカード;
+    if (c) カード別.set(c.カード詳細ID, [...(カード別.get(c.カード詳細ID) ?? []), r.商品ID]);
+    made.set(it.商品コード, { 商品ID: r.商品ID, 商品規格ID: r.商品規格ID, ...(c ? { カードID: c.カードID, カード詳細ID: c.カード詳細ID } : {}) });
+  }
+  for (const [詳細, ids] of カード別) 商品にカードを付ける(`${what}: カード詳細 ${詳細} を ${ids.length} 件の商品に指定`, ids, 詳細);
+  const 非公開の規格 = [...規格.values()].filter((r) => !r.公開).map((r) => r.商品規格ID);
+  規格を公開にする(`${what}: 取込で作られた規格を公開に`, 非公開の規格);
+  const 在庫あり = items.filter((i) => (i.在庫?.本店 ?? 0) > 0);
+  本店の在庫を書く(`${what}: 本店の在庫1`, 在庫あり.map((i) => 規格.get(i.商品コード)!.商品規格ID), 1);
+  issue(`${what}: 商品のカード指定（商品登録編集の「カード指定 >」で入るカード詳細とカードセット）は、取り込んだ印つきの ${made.size} 件の商品に DB で入れた（カード詳細ごとに `
+    + `${[...カード別.entries()].map(([k, v]) => `${k}: ${v.length}件`).join("・")}）。取込で公開でなかった規格 ${非公開の規格.length} 件は DB で公開にした。`
+    + `本店の在庫は、在庫編集の入庫と承認の代わりに、在庫ありの ${在庫あり.length} 件の本店・EC-CUBE の在庫数を DB で 1 にした（画面で1件ずつ行うと1時間を超えるため）`);
+  return made;
+}
 
 /** 102件の商品の定め（0 が基準、1 が特殊Foil版、2〜101 が追加） */
 function 他版102の商品(前: Record<string, string>): 索引の商品[] {
@@ -812,9 +909,12 @@ export function 他版102の値(): 他版102の結果 {
 let 他版102の前: Record<string, string> = {};
 
 defineSeed("S-F03-02-OTHER-VERSIONS", { needs: [ENV_SEED] }, async ({ browser }) => {
+  // 102件の商品を1件ずつ商品登録編集でカード指定し、51件を入庫・承認すると1時間を超えた（2026-11-27〜28 の 062・101・105 は時間切れ）。
+  // 2026-12-01 からカード指定・在庫は DB で入れる（他版102をCSVとDBで作る）。フィードの反映待ちが長い環境に備え、上限は3時間のままにする
+  test.info().setTimeout(Math.max(test.info().timeout, 3 * 60 * 60_000));
   const r = await 他版102.用意する(browser, "S-F03-02-OTHER-VERSIONS");
   他版102の前 = r.前;
-  reportSeedIssue("S-F03-02-OTHER-VERSIONS", "シード作成時の問題（読み替え）: 「DBシードで同一カードIDを持つ101商品…を登録し、ユニサーチ試験環境へ登録する」は、画面で、この束専用の印つきのカード（詳細情報3件）と、そのカードを指定したグッズ商品102件（基準の商品「結合試験カード 他版確認用」を含む）を作り、商品管理「ユニサーチフィード作成」で検索サービスへ送って反映を待つことに読み替えた。正本の「BASE-CARDと合わせて102件」は、基準の商品と追加の101件で102件。カードID CARD-F0302-A はこのカードのカードID");
+  reportSeedIssue("S-F03-02-OTHER-VERSIONS", "シード作成時の問題（読み替え）: 「DBシードで同一カードIDを持つ101商品…を登録し、ユニサーチ試験環境へ登録する」は、画面で、この束専用の印つきのカード（詳細情報3件）とグッズ商品102件（基準の商品「結合試験カード 他版確認用」を含む。グッズ商品CSV登録）を作り、商品へのカードの指定・本店の在庫はDBで入れ（2026-12-01）、商品管理「ユニサーチフィード作成」で検索サービスへ送って反映を待つことに読み替えた。正本の「BASE-CARDと合わせて102件」は、基準の商品と追加の101件で102件。カードID CARD-F0302-A はこのカードのカードID");
 });
 
 defineBrowserSeed("S-F03-02-BROWSER-054");
@@ -833,3 +933,123 @@ defineBrowserSeed("S-F03-02-BROWSER-103");
 defineBrowserSeed("S-F03-02-BROWSER-104");
 defineBrowserSeed("S-F03-02-BROWSER-105");
 defineBrowserSeed("S-F03-02-BROWSER-112");
+// 専用ブラウザだけの残りのシード（作るものは無い。新しいブラウザは閲覧履歴・カートが空で、EC会員はログアウト）
+defineBrowserSeed("S-F03-02-BROWSER-002");
+defineBrowserSeed("S-F03-02-BROWSER-004");
+defineBrowserSeed("S-F03-02-BROWSER-005");
+defineBrowserSeed("S-F03-02-BROWSER-006");
+defineBrowserSeed("S-F03-02-BROWSER-007");
+defineBrowserSeed("S-F03-02-BROWSER-008");
+defineBrowserSeed("S-F03-02-BROWSER-009");
+defineBrowserSeed("S-F03-02-BROWSER-011");
+defineBrowserSeed("S-F03-02-BROWSER-017");
+defineBrowserSeed("S-F03-02-BROWSER-018");
+defineBrowserSeed("S-F03-02-BROWSER-020");
+defineBrowserSeed("S-F03-02-BROWSER-024");
+defineBrowserSeed("S-F03-02-BROWSER-025");
+defineBrowserSeed("S-F03-02-BROWSER-026");
+defineBrowserSeed("S-F03-02-BROWSER-027");
+defineBrowserSeed("S-F03-02-BROWSER-029");
+defineBrowserSeed("S-F03-02-BROWSER-033");
+defineBrowserSeed("S-F03-02-BROWSER-034");
+defineBrowserSeed("S-F03-02-BROWSER-035");
+defineBrowserSeed("S-F03-02-BROWSER-036");
+defineBrowserSeed("S-F03-02-BROWSER-038");
+defineBrowserSeed("S-F03-02-BROWSER-039");
+defineBrowserSeed("S-F03-02-BROWSER-040");
+defineBrowserSeed("S-F03-02-BROWSER-041");
+defineBrowserSeed("S-F03-02-BROWSER-042");
+defineBrowserSeed("S-F03-02-BROWSER-043");
+defineBrowserSeed("S-F03-02-BROWSER-044");
+defineBrowserSeed("S-F03-02-BROWSER-045");
+defineBrowserSeed("S-F03-02-BROWSER-046");
+defineBrowserSeed("S-F03-02-BROWSER-047");
+defineBrowserSeed("S-F03-02-BROWSER-048");
+defineBrowserSeed("S-F03-02-BROWSER-049");
+defineBrowserSeed("S-F03-02-BROWSER-050");
+defineBrowserSeed("S-F03-02-BROWSER-051");
+defineBrowserSeed("S-F03-02-BROWSER-052");
+defineBrowserSeed("S-F03-02-BROWSER-056");
+defineBrowserSeed("S-F03-02-BROWSER-065");
+defineBrowserSeed("S-F03-02-BROWSER-066");
+defineBrowserSeed("S-F03-02-BROWSER-068");
+defineBrowserSeed("S-F03-02-BROWSER-070");
+defineBrowserSeed("S-F03-02-BROWSER-071");
+defineBrowserSeed("S-F03-02-BROWSER-072");
+defineBrowserSeed("S-F03-02-BROWSER-074");
+defineBrowserSeed("S-F03-02-BROWSER-080");
+defineBrowserSeed("S-F03-02-BROWSER-083");
+defineBrowserSeed("S-F03-02-BROWSER-084");
+defineBrowserSeed("S-F03-02-BROWSER-085");
+defineBrowserSeed("S-F03-02-BROWSER-088");
+defineBrowserSeed("S-F03-02-BROWSER-089");
+defineBrowserSeed("S-F03-02-BROWSER-091");
+defineBrowserSeed("S-F03-02-BROWSER-093");
+defineBrowserSeed("S-F03-02-BROWSER-094");
+defineBrowserSeed("S-F03-02-BROWSER-095");
+defineBrowserSeed("S-F03-02-BROWSER-012");
+defineBrowserSeed("S-F03-02-BROWSER-013");
+defineBrowserSeed("S-F03-02-BROWSER-015");
+defineBrowserSeed("S-F03-02-BROWSER-113");
+defineBrowserSeed("S-F03-02-BROWSER-114");
+defineBrowserSeed("S-F03-02-BROWSER-119");
+defineBrowserSeed("S-F03-02-BROWSER-120");
+defineBrowserSeed("S-F03-02-CBBROWSER-128");
+defineBrowserSeed("S-F03-02-CBBROWSER-137");
+defineBrowserSeed("S-F03-02-CBBROWSER-138");
+defineBrowserSeed("S-F03-02-CBBROWSER-139");
+defineBrowserSeed("S-F03-02-CBBROWSER-140");
+defineBrowserSeed("S-F03-02-CBBROWSER-141");
+defineBrowserSeed("S-F03-02-CBBROWSER-142");
+
+// ---- 代表価格・総在庫（日本語の良品が無い／価格0円）。EX→SP、SP の価格は200円（NM以外は300円未満） ----
+
+defineCardSeed("S-F03-02-PRICE-NOJP", {
+  name: "英語価格採用カード", csv: { 言語: "EN", 価格: "200", 買取: "0" },
+  規格: { NM: { 基準価格: "1200", 販売価格: "1200" }, SP: { 基準価格: "200", 販売価格: "200" } }, 残す: ["NM", "SP"],
+  入庫: [{ 状態: "NM", 数: 4 }, { 状態: "SP", 数: 1 }],
+  読み替え: [EX読み替え, "日本語の良品規格は作らない。英語の NM は 1,200円・在庫4、SP は 200円（正本はEX 800円）・在庫1"],
+});
+defineCardSeed("S-F03-02-PRICE-JPZERO", {
+  name: "日本語価格ゼロカード", csv: { 言語: "JP", 価格: "200", 買取: "0" },
+  規格: { NM: { 基準価格: "0", 販売価格: "0" } }, 残す: ["NM"],
+  足す: [
+    { 言語: "EN", 状態: "NM", 商品コード: rc("F0302-PRICEZERO-EN-NM"), 基準価格: "1200", 買取価格: "0" },
+    { 言語: "EN", 状態: "SP", 商品コード: rc("F0302-PRICEZERO-EN-SP"), 基準価格: "200", 買取価格: "0" },
+  ],
+  入庫: [{ 言語: "EN", 状態: "NM", 数: 4 }, { 言語: "EN", 状態: "SP", 数: 1 }],
+  読み替え: [EX読み替え, "日本語の良品（NM）の価格は0円。英語の NM は 1,200円・在庫4、SP は 200円（正本はEX 800円）・在庫1（英語の規格は規格の新規登録で足した）"],
+});
+
+// ---- 旧商品コードの転送先（旧商品コードの対応は、管理画面に登録の手段が無いので DB へ実行の印つきで足す） ----
+
+export const 旧コード = { 転送あり: () => rc("OLD-F0302-001"), 対応なし: () => rc("OLD-F0302-999"), 転送先なし: () => rc("OLD-F0302-DEL") };
+
+defineSeed("S-F03-02-OLD-CODE", { needs: [ENV_SEED] }, async ({ browser, notes }) => {
+  const seedId = "S-F03-02-OLD-CODE";
+  const p = await カード商品を作る(browser, seedId, { name: "旧コード転送先カード", csv: { 言語: "JP", 価格: "200", 買取: "0" } });
+  products.set(seedId, [p]);
+  noteLabels(seedId, notes, { products: [p] });
+  const jp = p.classes.filter((c) => 行が当たる({ ...c, 公開状態: "" }, "JP", "NM"))[0] ?? p.classes[0];
+  旧商品コードの対応を足す(`${seedId}: 旧商品コードと転送先の商品の対応`, 旧コード.転送あり(), jp.商品コード);
+  reportSeedIssue(seedId, `旧商品コード ${旧コード.転送あり()}（実行の印つき）を、転送先の商品の商品コード ${jp.商品コード} に対応付けた（DBへ直接足した）。${旧コード.対応なし()} の対応は足さない`);
+});
+defineSeed("S-F03-02-OLD-BROKEN", { needs: [ENV_SEED] }, async () => {
+  const seedId = "S-F03-02-OLD-BROKEN";
+  旧商品コードの対応を足す(`${seedId}: 旧商品コードと存在しない新商品コードの対応`, 旧コード.転送先なし(), rc("NEW-F0302-DEL"));
+  reportSeedIssue(seedId, `旧商品コード ${旧コード.転送先なし()}（実行の印つき）を、どの商品にも無い新商品コード ${rc("NEW-F0302-DEL")} に対応付けた（対応先の商品は作らない＝削除済みと同じ）`);
+});
+
+// ---- 商品画像の拡大（商品画像の登録は DB へ直接足す。画像の実体は置かない） ----
+
+function defineImageSeed(seedId: string, name: string, file: string): void {
+  defineSeed(seedId, { needs: [ENV_SEED] }, async ({ browser, notes }) => {
+    const p = await カード商品を作る(browser, seedId, { name, csv: { 言語: "JP", 価格: "200", 正本の価格: "500", 買取: "0" }, ...NMだけ("500") });
+    products.set(seedId, [p]);
+    noteLabels(seedId, notes, { products: [p] });
+    商品画像を足す(`${seedId}: 商品画像 ${file}`, p.productId, file);
+    reportSeedIssue(seedId, `商品画像 ${file} は、商品画像の行を DB へ直接足した。画像ファイルそのものは置いていない（アプリのコンテナ・画像の置き場に触れない）ので、画面の画像は読み込めない。確かめるのは拡大画像の宛先のファイル名`);
+  });
+}
+defineImageSeed("S-F03-02-IMAGE-084", "画像カード F0302-084-A", "F0302-084-IMG.png");
+defineImageSeed("S-F03-02-IMAGE-085", "拡大ボタンカード F0302-085-A", "F0302-085-IMG.png");

@@ -11,16 +11,20 @@ import { Page, test } from "@playwright/test";
 import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import {
-  在庫の, 在庫の承認待ちの明細, 在庫の承認情報, 在庫の変動履歴, 承認一覧の行の番号,
+  在庫の, 在庫の承認待ちの明細, 在庫の承認情報, 在庫の変動履歴, 承認一覧の行の番号, 承認一覧の列の説明,
 } from "../../db/m04_02_x";
 import { fillStockEdit } from "../../pages/admin/m04_02_rc_stock";
 import {
   在庫の表示, 在庫一覧に戻る, 在庫変動区分を選ぶ, 在庫編集画面である, 在庫編集画面を開く, 検索欄の店舗と在庫区分, 仕入単価の欄, 店舗と在庫区分で検索する, 登録を押す,
+  画面の在庫変動履歴,
 } from "../../pages/admin/m04_02_stock_x";
 import { StockApprovalListPage, StockListPage } from "../../pages/admin/stock_edit";
-import { TC東京2F, 共通の商品, 商品コードの, 承認者の, 担当者, 権限外担当者, 青木承認者, TC東京2FのID } from "../../seeds/m04-02-x";
+import { filterBox } from "../../pages/admin/m04_32_approval_list";
+import { TC東京2F, 店の読み替え, 共通の商品, 商品コードの, 承認者の, 担当者, 権限外担当者, 青木承認者, TC東京2FのID } from "../../seeds/m04-02-x";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
+// 試験店舗の使い回し（2026-11-13 依頼者決定）: どのケースも、正本の店舗「TC東京2F」を試験支店で読み替える
+test.beforeEach(() => { test.info().annotations.push({ type: "正本の外の補い", description: 店の読み替え() }); });
 const 今日 = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date());
 const 在庫IDの = (ctx: CaseCtx, n: string) => ctx.notes.get(`〔在庫ID-M0402-${n}〕`);
 
@@ -86,7 +90,9 @@ caseTest("IT-M04-02-009", async (ctx) => {
     expect.soft(x?.登録者, "登録者").toBe(担当者.名前);
     expect.soft(x?.承認日 ?? null, "承認日（空）").toBeNull();
     expect.soft(x?.承認者 ?? null, "承認者（承認待ち＝承認者なし）").toBeNull();
-    expect.soft(d[0]?.変更前仕入単価 ?? null, "変更前の原価単価は登録されない（空）").toBeNull();
+    // 設計書 3-6 の注記は承認一覧への登録の話。承認一覧の登録先に、変更前後の原価単価・総原価の列が無いことで確かめる（明細の申請時点の変更前仕入単価は別の表の項目で、保存する決まり）
+    const 列 = 承認一覧の列の説明();
+    expect.soft(列.filter((c) => /(変更前|変更後).*(原価単価|総原価)/.test(c)), "変更前後の原価単価・総原価の列は登録先に無い").toEqual([]);
   });
 });
 
@@ -141,8 +147,15 @@ caseTest("IT-M04-02-013", async (ctx) => {
     expect(a.length, "登録した在庫編集承認情報がある").toBe(1);
     const list = new StockApprovalListPage(ctx.page);
     await list.open(TC東京2F.店名);
-    const row = list.rows.filter({ has: ctx.page.locator(`input[name="approval_list_ids[]"][value="${承認一覧の行の番号(a[0].承認ID)}"]`) });
+    // 「承認可能な在庫のみ表示」は、自分が登録した行（承認できない行）を隠すので、外して探す
+    await filterBox(ctx.page).setChecked(false);
+    await Promise.all([ctx.page.waitForNavigation({ waitUntil: "domcontentloaded" }), ctx.page.locator('form#form_search_stock_approval_list button[type="submit"]').click()]);
+    // 登録者本人の行は選択欄（承認操作の対象）が出ないことがあるので、選択欄に頼らず、この実行の担当者（実行の印つきで1人だけ）が登録した行で探す
+    const row = ctx.page.locator("#form_search_stock_approval_list_update tbody tr").filter({ has: ctx.page.locator("td") }).filter({ hasText: 担当者.名前 });
+    const 全行 = await ctx.page.locator("#form_search_stock_approval_list_update tbody tr").allInnerTexts();
+    note(`承認一覧の行数 ${全行.length}・探す登録者 ${担当者.名前}・末尾3行: ${JSON.stringify(全行.slice(-3).map((t) => t.replace(/\s+/g, " ")))}`);
     await expect(row, "在庫編集承認一覧に、登録した承認情報の行がある").toHaveCount(1);
+    note(`承認一覧の行の番号（${承認一覧の行の番号(a[0].承認ID)}）の行を、登録者（この実行の担当者）で探した。「承認可能な在庫のみ表示」は外した（自分が登録した行は承認できないので、付いていると出ない）`);
     行の文 = (await row.innerText()).replace(/\s+/g, " ").trim();
     note(`在庫編集承認一覧の行: ${行の文}`);
   });
@@ -379,3 +392,30 @@ caseTest("IT-M04-02-072", async (ctx) => {
   });
 });
 
+
+// ---- 2026-11-20 追加: 在庫変動履歴の表示（005・036）。履歴は画面で指定できないので、E2E の規格の在庫へ DB で足した（seeds/m04-02-x.ts）。試験識別子は在庫変動理由の欄に入れた ----
+caseTest("IT-M04-02-005", async (ctx) => {
+  await loginAdmin(ctx.page, 担当者.account);
+  let 行: string[][] = [];
+  await ctx.step(1, async () => { expect(await 在庫編集画面を開く(ctx.page, 在庫IDの(ctx, "005")), "在庫編集画面の応答").toBe(200); });
+  await ctx.step(2, async () => { 行 = await 画面の在庫変動履歴(ctx.page); note(`表示された在庫変動履歴: ${行.length}件・理由の欄 ${行.map((r) => r[4]).join("、")}`); });
+  await ctx.expected(async () => {
+    const 識別子 = 行.map((r) => r[4]);
+    const want = Array.from({ length: 30 }, (_, i) => `H-LIMIT-${String(31 - i).padStart(2, "0")}`);
+    expect.soft(識別子, "基準日時が新しい H-LIMIT-31 から H-LIMIT-02 までの30件が新しい順に表示される").toEqual(want);
+    expect.soft(識別子, "H-LIMIT-01 は表示されない").not.toContain("H-LIMIT-01");
+  });
+});
+
+caseTest("IT-M04-02-036", async (ctx) => {
+  await loginAdmin(ctx.page, 担当者.account);
+  let 行: string[][] = [];
+  await ctx.step(1, async () => { expect(await 在庫編集画面を開く(ctx.page, 在庫IDの(ctx, "036")), "在庫編集画面の応答").toBe(200); });
+  await ctx.step(2, async () => { 行 = (await 画面の在庫変動履歴(ctx.page)).filter((r) => r[4] === "H-SYSTEM-01"); note(`H-SYSTEM-01 の行: ${JSON.stringify(行)}`); });
+  await ctx.expected(async () => {
+    expect.soft(行.length, "在庫変動履歴 H-SYSTEM-01 が表示される").toBe(1);
+    expect.soft(行[0]?.[6], "登録者に「システム」が表示される").toBe("システム");
+    expect.soft(行[0]?.[7], "承認日に「-」が表示される").toBe("-");
+    expect.soft(行[0]?.[8], "承認者に「-」が表示される").toBe("-");
+  });
+});

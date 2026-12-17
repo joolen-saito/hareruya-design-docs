@@ -1,10 +1,11 @@
 /** M06-07 買取商品履歴CSV出力。正本: cases/M06-07_test_cases.tsv */
 import { Page, test } from "@playwright/test";
 import { caseTest, expect } from "../../lib/case";
+import { CSVの枠のセル, CSVの枠の見出し, CSVの内容を画面の枠に出す, scene, ダウンロードしたCSVの内容を撮る } from "../../lib/evidence_other";
 import { loginAdmin } from "../../lib/session";
 import { HistoryPage } from "../../pages/admin/m06_05_history";
 import { 生のCSV, 選択した履歴のCSVを取る, 選択した履歴のCSVを押して応答も見る, 商品コードの行にチェックを付ける } from "../../pages/admin/m06_07_history_csv";
-import { M0607_ADMIN, コード, 二十番の商品コード, 会員IDの, 査定IDの } from "../../seeds/m06-07";
+import { M0607_ADMIN, コード, 二十番の商品コード, 会員IDの, 店016の店名, 査定IDの } from "../../seeds/m06-07";
 
 // 買取・商品・実在庫履歴は、シード（seeds/m06-07.ts）が画面で申込んだ実行の印つきの買取に、DBで足したもの。
 // 正本の査定ID（70607013 など）は、画面が振った査定番号に読み替える。商品コードは正本の値の末尾に実行の印を付けた値。
@@ -36,7 +37,11 @@ caseTest("IT-M06-07-013", async ({ page, step, expected }) => {
     await 商品コードの行にチェックを付ける(page, C);
   });
   await step(4, async () => { csv = await 選択した履歴のCSVを取る(page); });
-  await step(5, async () => { expect(csv, "ダウンロードしたCSV").not.toBeNull(); });
+  await step(5, async () => {
+    expect(csv, "ダウンロードしたCSV").not.toBeNull();
+    // 期待結果（CSVの中身）が画像で読めるよう、読み取ったCSVの内容を画面の上の枠にして撮る（アプリの画面ではないと枠に明記される）
+    if (csv) await ダウンロードしたCSVの内容を撮る(page, [csv.見出し, ...csv.行], scene.stepLabel(5, "ダウンロードしたCSVの内容"));
+  });
   note(査定IDの注記("70607013", id));
   await expected(async () => {
     expect.soft(csv?.見出し[3] ?? "", "CSVの左から4番目の列の見出し").toBe("商品コード");
@@ -113,12 +118,16 @@ caseTest("IT-M06-07-016", async ({ page, step, expected }) => {
     const rows = 商品コードの行(csv, P);
     expect(rows.length, `CSVの商品コード「${P}」の行の数`).toBe(1);
     row = rows[0];
+    // 期待結果（CSVの8・9番目の列）が画像で読めるよう、読み取ったCSVの内容を画面の上の枠にして、確かめる列に枠が付くようにする（アプリの画面ではないと枠に明記される）
+    if (csv) await CSVの内容を画面の枠に出す(page, [{ 題: "ダウンロードしたCSV", 行: [csv.見出し, ...csv.行] }]);
   });
   note(査定IDの注記("70607016", id));
   await expected(async () => {
-    expect.soft(csv?.見出し.slice(7, 9) ?? [], "CSVの左から8番目・9番目の列の見出し").toEqual(["買取店舗", "作業者"]);
-    expect.soft(row[7] ?? "", "左から8番目（買取店舗）").toBe("M0607-016-店舗");
-    expect.soft(row[8] ?? "", "左から9番目（作業者）").toBe("M0607-016-作業者");
+    const i = (csv?.行 ?? []).findIndex((r) => r[3] === P);
+    await expect.soft(CSVの枠の見出し(page, 0, 7), "CSVの左から8番目の列の見出し").toHaveText("買取店舗");
+    await expect.soft(CSVの枠の見出し(page, 0, 8), "CSVの左から9番目の列の見出し").toHaveText("作業者");
+    await expect.soft(CSVの枠のセル(page, 0, i, "買取店舗"), "左から8番目（買取店舗）").toHaveText(店016の店名());
+    await expect.soft(CSVの枠のセル(page, 0, i, "作業者"), "左から9番目（作業者）").toHaveText("M0607-016-作業者");
   });
 });
 
@@ -155,12 +164,16 @@ caseTest("IT-M06-07-018", async ({ page, step, expected }) => {
     const rows = 商品コードの行(csv, P);
     expect(rows.length, `CSVの商品コード「${P}」の行の数`).toBe(1);
     row = rows[0];
+    // 期待結果（CSVの13番目の列が空）が画像で読めるよう、読み取ったCSVの内容を画面の上の枠にして、確かめる列に枠が付くようにする（アプリの画面ではないと枠に明記される）
+    if (csv) await CSVの内容を画面の枠に出す(page, [{ 題: "ダウンロードしたCSV", 行: [csv.見出し, ...csv.行] }]);
   });
   note(査定IDの注記("70607018", id));
   note("キャンセル日「2026-08-04」を表す値は、2026-08-04・2026/08/04・2026年08月04日 のどの書き方でも含まれないことで確かめた（CSVの日時は「2026年08月02日 11時30分」の形）");
   await expected(async () => {
-    expect.soft(csv?.見出し[12] ?? "", "CSVの左から13番目の列の見出し").toBe("買取日時");
+    const i = (csv?.行 ?? []).findIndex((r) => r[3] === P);
+    await expect.soft(CSVの枠の見出し(page, 0, 12), "CSVの左から13番目の列の見出し").toHaveText("買取日時");
     expect.soft(row[12] ?? "(列なし)", "左から13番目（買取日時）が空文字").toBe("");
+    await expect.soft(CSVの枠のセル(page, 0, i, "買取日時"), "左から13番目（買取日時）が空").toHaveText("");
     for (const v of ["2026-08-04", "2026/08/04", "2026年08月04日"]) {
       expect.soft(row[12] ?? "", `左から13番目（買取日時）にキャンセル日「${v}」が含まれない`).not.toContain(v);
     }

@@ -23,6 +23,7 @@ import { 参照フォーマット, フォーマットを用意する } from "../
 import { 日時をずらす, 大会を登録する, 日程を直す, 日程の修正, 申込状況を変える } from "../pages/admin/f06_14_b_setup";
 import { 会員IDをメールから, 申込登録で選手を読む } from "../pages/admin/f07_04_setup";
 import { 実行日から } from "../pages/admin/f07_01_setup";
+import { 申込状態を足して申込に付ける } from "../db/f06_14_x";
 import { frontLogin } from "../pages/admin/m04_19_order_shortage";
 import { DeckEditPage } from "../pages/front/f06_16_deck_entry";
 
@@ -70,6 +71,8 @@ type 作り方 = {
   /** 申込の参加者になる他会員の符号（001のB） */
   他会員?: boolean;
   大会: 大会案[];
+  /** 大会・申込を作ったあとの整え（画面で作れない前提を、E2E が作った行だけ DB で書く）。先頭の大会について呼ぶ */
+  あと?: (v: { seedId: string; 大会: 作った大会 }) => void;
 };
 
 const label = (項目: string, 符号: string): string => `〔${項目}-F0614-${符号}〕`;
@@ -160,6 +163,7 @@ async function 作る(ctx: SeedCtx, p: 作り方): Promise<void> {
     }
     大会たち.set(d.符号, 作った);
   }
+  if (p.あと) p.あと({ seedId: ctx.seed.シードID, 大会: [...大会たち.values()][0] });
   // シード表が控えると定めた呼び名を控える
   const { seed, notes } = ctx;
   const 値 = (l: string): string | undefined => {
@@ -244,6 +248,15 @@ seedOf("COUNT-032", {
 });
 seedOf("PAST-APPLIED-033", { n: "033", ...D("033"), 大会: [通常("033", "前日申込完了大会-033", { 申込: 申込済み, あとで: { 開始: 前日("10:00") } })] });
 seedOf("ENGLISH-034", { n: "034", ...D("034"), 大会: [通常("034", "英語決済中大会-034", { 英名: "English Paying Event-F0614-034", 申込: 決済中 })] });
+// 027: 申込状態のマスタの行（日本語名「試験完了-027」・英語名「Test Complete-027」。実行の印つき）を DB で足し、申込をその状態にする
+seedOf("ENGLISH-027", {
+  n: "027", ...F("027"),
+  大会: [通常("027", "英語状態確認大会-027", { 英名: "English Status Event-027", 申込: 申込済み })],
+  あと: ({ seedId, 大会 }) => {
+    const id = 申込状態を足して申込に付ける(`${seedId}`, { 複製元の名称: "申込完了", 日本語名: rc("試験完了-027"), 英語名: rc("Test Complete-027"), 申込ID: 大会.申込ID!, イベント名: 大会.名 });
+    reportSeedIssue(seedId, `申込状態「${rc("試験完了-027")}」（英語名「${rc("Test Complete-027")}」・番号 ${id}）は、画面で作れないので、申込状態のマスタに申込完了の行を写して DB で足した（実行の印つきの行だけ。シード表の番号 136001027 は使わず、最大の番号の次）。申込はその状態にした`);
+  },
+});
 seedOf("ENGLISH-035", { n: "035", ...D("035"), 大会: [通常("035", "英語決済中大会-035", { 英名: "English Paying Event-F0614-035", 申込: 決済中 })] });
 seedOf("ENGLISH-036", { n: "036", ...D("036"), 大会: [通常("036", "英語終了済み大会-036", { 英名: "English Finished Event-F0614-036", 申込: 申込済み, あとで: { 開始: 前日("10:00") } })] });
 seedOf("CBAPPDECK-037", { n: "037", ...C("037"), 大会: [通常("037", "申込デッキ大会F0614-CB037", { 申込: 申込済み, デッキ提出: true })] });

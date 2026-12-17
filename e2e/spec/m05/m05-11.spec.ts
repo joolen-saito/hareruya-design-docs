@@ -92,9 +92,18 @@ caseTest("IT-M05-11-018", ステータス変更DB("018", "出荷完了", "出荷
 caseTest("IT-M05-11-020", ステータス変更遷移("020", "入金済み"));
 caseTest("IT-M05-11-025", ステータス変更遷移("025", "キャンセル"));
 caseTest("IT-M05-11-028", メモ登録("028", "通常保存遷移"));
-caseTest("IT-M05-11-029", メモ登録("029", "履歴登録確認", (no) => 手動変更履歴の件数(受注(no).受注ID!), (v) => {
-  expect.soft(v, "この受注に対する手動変更履歴の件数").toBe(1);
-}));
+caseTest("IT-M05-11-029", async ({ page, browser, notes, step, expected }) => {
+  await loginAdmin(page, M0511_ADMIN_A);
+  let p!: OrderEditPage;
+  let 履歴の件数 = -1;
+  await step(1, async () => { p = await 開く(browser, page, notes.get(key("029"))); });
+  await step(2, async () => { await p.note.fill("履歴登録確認"); });
+  await step(3, async () => { await p.受注情報を登録する(onDialog); });
+  await step(4, async () => { 履歴の件数 = 手動変更履歴の件数(受注(notes.get(key("029"))).受注ID!); });
+  await expected(async () => {
+    expect.soft(履歴の件数, "この受注に対する手動変更履歴の件数").toBe(1);
+  });
+});
 caseTest("IT-M05-11-045", メモ登録("045", "担当者更新確認", (no) => 受注(no).担当者, (v) => {
   expect.soft(v, `受注の担当者（操作したメンバー ${ADMIN_A_NAME}）`).toBe(ADMIN_A_NAME);
 }));

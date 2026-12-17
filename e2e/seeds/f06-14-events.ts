@@ -15,7 +15,8 @@
  * - 前日の開催日・締切・「デッキ登録を終了する」は、いったん翌日で登録してから日程編集画面で直す（シード表の手順どおり）。画面が受け付けない日時のときは、
  *   DBで日程の日時を直す。支払い会員は画面で指定できない（参加者の会員になる）ので、001 は DBで申込の支払い会員を設定する。
  *
- * 作らないシード（ケースを実装しない）: S-F06-14-PAGING-018（イベント130件を残す。大量データ）、S-F06-14-ENGLISH-027（申込状況のマスタに試験の行を足す。共有のマスタ）。
+ * 2026-11-26: S-F06-14-PAGING-018（イベント130件・申込130件。画面で1件ずつ登録する。会員・イベント・申込の番号は正本が固定で定めるので、呼び名は控えない）を足した。
+ * 作らないシード（ケースを実装しない）: S-F06-14-ENGLISH-027（申込状況のマスタに試験の行を足す。共有のマスタ）。
  */
 import { Browser, Page } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../config/env";
@@ -30,10 +31,11 @@ import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
 import { 申込を登録する, 申込状況を画面で直す, 日程を画面で直す, 大会と日程を登録する } from "../pages/admin/f06_14_setup";
 import { 実行日から } from "../pages/admin/f07_01_setup";
-import { F0703_ADMIN, 開催フォーマット } from "../pages/admin/f07_03_setup";
+import { F0703_ADMIN, 開催フォーマット, 開催店舗を読む } from "../pages/admin/f07_03_setup";
 import { 会員IDをメールから, 会員を作る as 試験会員を作る } from "../pages/admin/f07_04_setup";
 import { DeckEntryEditPage } from "../pages/front/f06_16_deck_entry_k";
 import "./f07-03";
+import "./f06-14-b";
 
 const REF = "S-F06-14-REF";
 
@@ -70,7 +72,7 @@ type 日程直し = {
   DB?: { 開始を日の始まりにする?: boolean; 開始を日ずらす?: number; 締切を日ずらす?: number };
   文: string;
 };
-type プラン = { 会員: 会員指定[]; 大会: 大会指定[]; 申込: 申込指定[]; デッキ: { 大会: string; 会員: string }[]; 日程直し?: 日程直し[] };
+type プラン = { 会員: 会員指定[]; 大会: 大会指定[]; 申込: 申込指定[]; デッキ: { 大会: string; 会員: string }[]; 日程直し?: 日程直し[]; /** シード表が控えると定めた呼び名が無いとき（番号を固定で定めるシード）は、呼び名を控えない */ 控えない?: boolean };
 
 const 管理 = <T>(browser: Browser, fn: (page: Page) => Promise<T>, account = F0703_ADMIN) =>
   withAdminSession(browser, account, async (page) => { page.setDefaultTimeout(60_000); page.setDefaultNavigationTimeout(120_000); return fn(page); });
@@ -95,7 +97,8 @@ async function 大会デッキを提出する(browser: Browser, seedId: string, 
 }
 
 async function 作る(ctx: { browser: Browser; notes: Notes; seed: { シードID: string } }, p: プラン): Promise<void> {
-  const { browser, notes } = ctx;
+  const { browser } = ctx;
+  const notes = { set: (k: string, v: string): void => { if (!p.控えない) ctx.notes.set(k, v); } };
   const seedId = ctx.seed.シードID;
   // 会員（フロントの新規会員登録）
   for (const m of p.会員) {
@@ -115,7 +118,8 @@ async function 作る(ctx: { browser: Browser; notes: Notes; seed: { シードID
       notes.set(`〔プレイヤーID-F0614-${m.符号}〕`, x.選手ID);
     }
   }, SETUP_ADMIN);
-  // 大会と日程（開催店舗を編集できる試験管理者）
+  // 大会と日程（開催店舗を編集できる試験管理者）。開催店舗は店舗ID 1 の画面の店名（環境で違う）
+  await 開催店舗を読む(browser);
   await 管理(browser, async (page) => {
     for (const e of p.大会) {
       const 名 = rc(e.名), 英名 = rc(e.英);
@@ -291,4 +295,18 @@ defineCaseSeed("S-F06-14-CBSHOWDECK-041", () => ({
 defineCaseSeed("S-F06-14-CBENDDECK-042", () => ({
   会員: [会員cb("042")], 大会: [{ 符号: "042", 名: "デッキ項目非表示終了大会F0614-CB042", 英: "Hide Deck Event F0614-CB042", 開始: 明日() }], 申込: [{ 大会: "042", 会員: "042" }], デッキ: [{ 大会: "042", 会員: "042" }],
   日程直し: [前日にする("042")],
+}));
+
+// 018: 130大会（試験開始日の翌日 00:01 から1分刻み）と、その全部への申込完了の申込（会員 f0614_member-018）。デッキ0件
+defineCaseSeed("S-F06-14-PAGING-018", () => ({
+  控えない: true,
+  会員: [会員f("018")],
+  大会: Array.from({ length: 130 }, (_, i) => {
+    const n = String(i + 1).padStart(3, "0");
+    const m = i + 1; // 00:01 から1分刻み（00:01〜02:10）
+    const 時刻 = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+    return { 符号: `018-${n}`, 名: `ページ大会${n}-018`, 英: `Page Event ${n}-018`, 開始: 明日(時刻) };
+  }),
+  申込: Array.from({ length: 130 }, (_, i) => ({ 大会: `018-${String(i + 1).padStart(3, "0")}`, 会員: "018" })),
+  デッキ: [],
 }));

@@ -76,13 +76,18 @@ export function 今日(offsetDays = 0): string {
 export async function findFormatId(page: Page, nameJp: string): Promise<string | null> {
   const res = await page.goto(adminUrl("/format"));
   if (!res || !res.ok()) throw new Error(`フォーマット一覧を開けない（応答 ${res?.status() ?? "なし"}）`);
-  const ids: string[] = [];
-  for (const l of await page.locator('a[href*="/format/"][href$="/edit"]').all()) {
-    const text = ((await l.innerText()) ?? "").replace(/\s+/g, " ").trim();
-    if (text.split(" / ")[0] !== nameJp) continue;
-    const m = /\/format\/(\d+)\/edit/.exec((await l.getAttribute("href")) ?? "");
-    if (m && !ids.includes(m[1])) ids.push(m[1]);
-  }
+  // 1本ずつ画面に問い合わせると、フォーマットが1400件を超えた開発環境では1回の検索に3分近くかかる
+  // （F09-07・M15 のシードが10分の制限に当たった原因）ので、1回でまとめて読む
+  const ids = await page.locator('a[href*="/format/"][href$="/edit"]').evaluateAll((links, name) => {
+    const out: string[] = [];
+    for (const l of links as HTMLAnchorElement[]) {
+      const text = (l.innerText ?? "").replace(/\s+/g, " ").trim();
+      if (text.split(" / ")[0] !== name) continue;
+      const m = /\/format\/(\d+)\/edit/.exec(l.getAttribute("href") ?? "");
+      if (m && !out.includes(m[1])) out.push(m[1]);
+    }
+    return out;
+  }, nameJp);
   if (ids.length > 1) throw new Error(`フォーマット「${nameJp}」が複数ある（ID ${ids.join("、")}）`);
   return ids[0] ?? null;
 }

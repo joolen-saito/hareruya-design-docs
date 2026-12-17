@@ -17,7 +17,11 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { rc } from "../lib/run_marker";
 import { available } from "../lib/db";
 import { withAdminSession } from "../lib/session";
-import { ensureBlacklist, ensureJob, ensureMemberAdmin, readTempMember, removeBlacklist, setTempMember } from "../pages/admin/f06_masters";
+import { mailIds } from "../lib/mail";
+import { 会員の選手 } from "../db/f06_01";
+import { デッキ登録用ユーザーIDを書く } from "../db/f06_01_x";
+import { 本会員を作る } from "./f06-member";
+import { blacklistRows, ensureBlacklist, ensureJob, ensureMemberAdmin, readTempMember, setTempMember } from "../pages/admin/f06_masters";
 
 /** メールアドレス（前半に実行の印を付ける） */
 export const mailOf = (前半: string): string => `${rc(前半)}@example.test`;
@@ -105,14 +109,57 @@ for (const [k, 前半s] of Object.entries({
 対象("S-F06-01-CBTARGET-068", ["it-f0601-cb-068"]);
 for (const [k, 前半] of Object.entries({ "059": "f0601-059-reg", "061": "f0601-061-reg", "062": "f0601-062-reg", "063": "f0601-063-reg", "064": "f0601-064-reg" })) 対象(`S-F06-01-REG-${k}`, [前半]);
 
-// 連携（管理画面で会員を探す）の登録入力: ブラックリストの行（氏名・住所・電話番号）が無いことを管理画面で確かめ、あれば消す（正本のとおり）
+// 連携（管理画面で会員を探す）の登録入力: ブラックリストの行（氏名・住所・電話番号）が無いことを管理画面で確かめる。
+// 正本は「あれば消す」と定めるが、固定のキーワードの行はほかの方の登録かもしれず、共有の開発環境では消せない（config/shared_env_delete_ok.tsv）。
+// 2026-11-29: 消さずに確かめるだけにした。行があれば消さずに止める（未判定）。
 for (const [k, 前半] of Object.entries({ "053": "it-f0601-l-001", "054": "it-f0601-l-002", "055": "it-f0601-l-003", "056": "it-f0601-l-004" })) {
-  対象(`S-F06-01-L-REG-${k}`, [前半], async (browser) => {
+  対象(`S-F06-01-L-REG-${k}`, [前半], async (browser, seedId) => {
     await withAdminSession(browser, SETUP_ADMIN, async (page) => {
       page.setDefaultTimeout(60_000);
-      await removeBlacklist(page, "氏名", "晴太郎");
-      await removeBlacklist(page, "住所", "東京都千代田区千代田1-1");
-      await removeBlacklist(page, "電話番号", "0312345678");
+      const rows = await blacklistRows(page);
+      const 残り = ([["氏名", "晴太郎"], ["住所", "東京都千代田区千代田1-1"], ["電話番号", "0312345678"]] as const)
+        .filter(([種別, キーワード]) => rows.some((r) => r.種別 === 種別 && r.キーワード === キーワード));
+      if (残り.length) throw new Error(`${seedId}: ブラックリストに ${残り.map(([a, b]) => `${a}「${b}」`).join("・")} の行がある。ほかの方の登録かもしれないので消さずに止めた`);
+      reportSeedIssue(seedId, "正本の「ブラックリストの行があれば削除する」は、行が無いことを管理画面で確かめるだけにした（共有の開発環境ではほかの方の行を消さない）");
     });
   });
 }
+
+
+// ---- 2026-11-16 追加（043 以外の 044・045・050・051・069） ----
+async function 仮会員機能を無効にする(browser: Browser): Promise<void> {
+  await withAdminSession(browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(60_000);
+    if (前の仮会員機能 === null) 前の仮会員機能 = await readTempMember(page);
+    await setTempMember(page, false);
+  });
+}
+defineSeed("S-F06-01-TEMP-OFF", async ({ browser }) => { await 仮会員機能を無効にする(browser); });
+for (const id of ["S-F06-01-JP-INPUT-044", "S-F06-01-JP-INPUT-045", "S-F06-01-JP-INPUT-050", "S-F06-01-JP-INPUT-051", "S-F06-01-CBINPUT-069"]) {
+  defineSeed(id, async () => { /* 入力値はテストが各入力欄へ入力する */ });
+}
+for (const k of ["044", "045", "050", "051"]) 対象(`S-F06-01-TARGET-${k}`, [`it-f0601-jp-${k}`]);
+対象("S-F06-01-CBTARGET-069", ["it-f0601-cb-069"]);
+defineSeed("S-F06-01-MAILBOX", async ({ seed }) => {
+  await mailIds(); // メールの受け口を読めること（読めなければここで止まる）
+  reportSeedIssue(seed.シードID, "メールの送信先は書き換えず、環境に設定済みの試験用のメールの受け口を読めることを確かめた。「対象宛先の受信メールを消去する」は、ケースの前に控えたメールの番号より後に届いたものだけを数えることで代えた");
+});
+defineSeed("S-F06-01-SMAREGI-SUCCESS", async ({ seed }) => {
+  reportSeedIssue(seed.シードID, "スマレジの接続を組み込みのモックへ切り替えることはしない（共有の開発環境の設定）。環境に設定済みのスマレジの接続のまま流した（条件付き）");
+});
+
+// ---- 2026-11-16 追加（043） ----
+// 043: 同じ入力で2人の新規会員を登録し、デッキ登録用ユーザーIDが互いに異なり既存の「ABCDEFGH」とも異なること。開始時に新しい2つのメールアドレスの会員・住所・選手が0件であることをDBの参照で確かめる
+対象("S-F06-01-TARGET-043", ["it-f0601-jp-043", "it-f0601-jp2-043"]);
+defineSeed("S-F06-01-JP-INPUT-043", async () => { /* 入力値はテストが各入力欄へ入力する */ });
+/** 既存の会員・選手（デッキ登録用ユーザーID=ABCDEFGH）。会員はフロントの会員登録で作り、選手のデッキ登録用ユーザーIDは E2E が作った会員の選手の行に DB で書く */
+defineSeed("S-F06-01-EXISTING-DECK-ID", async ({ browser, notes, seed }) => {
+  const 前半 = "f0601-deck-existing-043";
+  const id = await 本会員を作る(browser, { 姓: "既存", 名: "ユーザー", セイ: "キゾン", メイ: "ユーザー", 前半, パスワード: "Passw0rd!0123" });
+  const 選手 = 会員の選手(id);
+  if (選手.length !== 1) throw new Error(`${seed.シードID}: 会員 ${前半} の選手が ${選手.length} 人（1人のはず）`);
+  デッキ登録用ユーザーIDを書く(`${seed.シードID}: デッキ登録用ユーザーID ABCDEFGH`, mailOf(前半), "ABCDEFGH");
+  notes.set("〔会員ID-F0601-共有〕", id);
+  notes.set("〔選手ID-F0601-共有〕", 選手[0].id);
+  reportSeedIssue(seed.シードID, "会員はフロントの会員登録で作り（本会員）、デッキ登録用ユーザーID ABCDEFGH は、画面で指定できないので E2E が作った会員の選手の行に DB で書いた");
+});

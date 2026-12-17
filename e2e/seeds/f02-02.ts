@@ -17,9 +17,10 @@ import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, hideDebugToolbar, loginAdmin } from "../lib/session";
 import { ensureCardset } from "../pages/admin/product_masters";
 import { FrontFavorite } from "../pages/front/f03_08_favorite";
+import { フロントにログインする } from "../pages/front/login_without_top";
 import { SpNavPage } from "../pages/front/f02_02_sp_nav";
 import { markedMail, 本会員を作る } from "./f06-member";
-import { 在庫を増減して承認する } from "../pages/admin/f02_01_setup";
+import { 在庫を増減して承認する } from "../pages/admin/f02_02_stock_local";
 import { フィードを送って反映を待つ } from "../pages/admin/unisearch_feed";
 import { 索引の商品を作る } from "../pages/admin/unisearch_products";
 import { CategoryPage, createTopByCsv } from "../pages/admin/category";
@@ -96,7 +97,8 @@ defineSeed("S-F02-02-CBMEMBER-070", async ({ browser }) => {
   try {
     await hideDebugToolbar(ctx);
     const fav = new FrontFavorite(await ctx.newPage());
-    await fav.login(markedMail(m.前半), m.パスワード);
+    // ログイン後のトップ（/ja/）の表示は待たない（開発環境のトップは重く、ときに 504。pages/front/login_without_top.ts）
+    await フロントにログインする(fav.page, { メール: markedMail(m.前半), パスワード: m.パスワード });
     await fav.openFavoriteList();
     const n = await fav.一覧のカード.count();
     if (n !== 0) throw new Error(`会員 ${markedMail(m.前半)} のお気に入り商品一覧に ${n} 件ある（0件のはず）`);
@@ -126,7 +128,10 @@ async function 試験商品を作る(browser: Browser, seedId: string, defs: 商
     page.setDefaultTimeout(60_000);
     return 索引の商品を作る(page, defs.map((d) => ({
       記号: d.記号, 商品コード: rc(d.商品コード), 商品名: rc(d.商品名), 基準価格: "100", 販売価格: "100", 買取価格: "10", カードセットID: d.カードセットID,
-    })), seedId, `${seedId.toLowerCase()}-${Date.now()}.csv`, issue);
+    })), seedId, `${seedId.toLowerCase()}-${Date.now()}.csv`, issue,
+    // シード表は商品カテゴリ(ID)をサプライ・グッズのカテゴリIDと定める。既定の「単体カード配下」（開発環境ではセットの下の「シングルカード」）は
+    // グッズ商品CSV登録が受け付ける範囲の外で、取込が「商品カテゴリ(ID)の値が異常です」で止まった（2026-11-14 の 004〜008・062。F05-01 と同じ原因）
+    { カードのカテゴリ: "サプライ・グッズ" });
   });
   await 在庫を増減して承認する(browser, seedId, made.map((m) => ({ 商品コード: m.商品コード, 数: 10, 区分: "入庫/その他" as const, 承認後の在庫: 10 })), issue);
   issue(`商品 ${made.map((m) => `${m.商品名}（${m.商品コード}・商品ID ${m.商品ID}）`).join("、")} を、カードセットの詳細情報を持つカードを指定して作り、在庫10を入れた（在庫編集とその承認）`);
@@ -138,12 +143,21 @@ async function 試験商品を作る(browser: Browser, seedId: string, defs: 商
       for (const m of made) {
         await page.goto(`${BASE_URL}/ja/products/search?product=${encodeURIComponent(m.商品名)}`, { timeout: 60_000 });
         await page.waitForLoadState("load");
-        const k = await page.locator(".p-hareruya-product-card").filter({ hasText: m.商品名 }).count();
+        // 商品のカードは、読み込みのあとに検索サービスへ問い合わせてから描かれる。読み込み直後に数えると、索引に載っていても0件になる
+        // （2026-11-28 の 004・008: 検索サービスは送ってから5〜9分で商品を返していたが、描かれる前に数えて30分の時間切れになった）。
+        // ほかのシード（f01-02-shared・m09-10）と同じく、カードが出るまで最大20秒待ってから数える
+        const card = page.locator(".p-hareruya-product-card").filter({ hasText: m.商品名 });
+        await card.first().waitFor({ state: "visible", timeout: 20_000 }).catch(() => undefined);
+        const k = await card.count();
         if (k === 0) ok = false;
         様子.push(`${m.商品名}: ${k}件`);
       }
       return { ok, 様子: 様子.join("／") };
-    }, `${seedId} の商品の本店の商品検索への反映`);
+    }, `${seedId} の商品の本店の商品検索への反映`,
+    // 待ちの上限は20分。既定の30分はケースの制限時間（30分）と同じで、反映されないときに理由の無い時間切れになっていた
+    // （2026-11-28 の 004・008。ただし原因は反映の遅れではなく、上のカードを描かれる前に数えていたこと。2026-11-30 に操作の記録で確かめた）。
+    // 20分で止め、最後に確かめた件数つきの理由を残す（期待結果・確かめ方は変えない）
+    20 * 60_000);
     issue("商品管理「ユニサーチフィード作成」でフィードを送り、本店の商品検索に全部の商品が出るまで待った");
   }
   return new Map(made.map((m) => [m.記号, m.商品ID]));

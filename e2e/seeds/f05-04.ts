@@ -33,12 +33,15 @@ import { rc } from "../lib/run_marker";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { hideDebugToolbar, withAdminSession } from "../lib/session";
-import { CategoryPage } from "../pages/admin/category";
+import { CategoryPage, createTopByCsv } from "../pages/admin/category";
+import { サプライ・グッズのカテゴリID } from "../pages/admin/f09_04_setup";
+import { 商品のカテゴリを選ぶ } from "../pages/admin/f01_02_layout";
 import { imageFile, saveProductWithImages } from "../pages/admin/f03_06_products";
 import "./f05-01"; // CATEGORY が使う共有シード S-F05-01-CATEGORY-ROOTS（最新セットの第一階層）を登録する
 import {
   F0504カードの入力, F0504カードを登録する, カード商品CSVの公開の値, カード商品CSVの見出し, カード商品CSVを登録する, 商品IDで公開状態すべてを検索した件数, 商品名で商品IDを読む,
   商品規格一覧を読む, 商品規格を削除する, 商品規格を登録する, 単体カード配下のカテゴリID, シングルカードのカテゴリ, 登録済みの割引率ID, 査定例ページの行数, 規格IDを選ぶ,
+  EXの名前でも引けるようにする, 画面の状態, 状態EXの読み替えの注記,
 } from "../pages/admin/f05_04_products";
 import { readExistingSellGroupName } from "../pages/admin/m03_01_goods_csv";
 import { registerGoodsCsv } from "../pages/admin/m03_01_goods_register";
@@ -51,7 +54,7 @@ import { NetBuyCartPage, NetBuyDetailPage } from "../pages/front/f05_04_net_deta
  * シードで作るブラウザにも引き継がれ、管理画面がスマホの幅で開いて、カテゴリの「子カテゴリ作成」のボタンが
  * ほかの要素に隠れて押せなかった（2026-11-13 の IT-F05-04-002。F02-02 の seeds/f02-02.ts と同じ事情）。
  */
-async function PC幅の管理画面で<T>(browser: Browser, fn: (page: Page) => Promise<T>): Promise<T> {
+export async function PC幅の管理画面で<T>(browser: Browser, fn: (page: Page) => Promise<T>): Promise<T> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     return fn(page);
@@ -68,6 +71,10 @@ export type F0504の商品 = {
   規格: Record<string, string>;
   /** 規格に選んだ代表画像のファイル名（画面が付け直したもの） */
   画像: Record<string, string>;
+  /** 登録したカードのカードID（呼び名を控える側が使う） */
+  カードID?: string;
+  /** 比較商品（B。同じカードの2件目のカード詳細に付けた商品）の商品ID */
+  比較商品ID?: string;
 };
 const built = new Map<string, F0504の商品>();
 
@@ -119,6 +126,8 @@ export type カード商品の定義 = {
   規格: Partial<Record<規格キー, 規格の指定>>;
   /** 残す状態（指定したときは、ほかの状態の規格を削除する） */
   残す状態?: string[];
+  /** 基準価格・販売価格（省くと買取価格と同じ）。規格の買取価格のほうが高いとき（F05-06 の英語 NM 900 など）は、販売価格は買取価格以上でないと保存できないので、そのいちばん高い買取価格以上を渡す */
+  販売価格?: number;
   /** 画像が無いとケースが成り立たない（画像を追加できなければ止める） */
   画像が要る?: boolean;
   /** 商品カテゴリ(ID)。省略すると、管理画面の最上位カテゴリ「シングルカード」配下の先頭のカテゴリ */
@@ -127,38 +136,49 @@ export type カード商品の定義 = {
 
 export async function カード商品を作る(
   browser: Browser, seedId: string, notes: Notes,
-  card: { 名英: string; 任意の説明?: boolean; 基本土地?: F0504カードの入力["基本土地"] }, def: カード商品の定義,
+  card: { 名英: string; 任意の説明?: boolean; 基本土地?: F0504カードの入力["基本土地"]; /** 比較商品（B）を同じカードの2件目の詳細に付けて作る（カード詳細を2件にする）。商品名（正本の値） */ 比較商品?: string; /** すでに画面で登録したカード（カードを登録しない。019 のカード詳細の全項目を入れたカード） */ 登録済み?: { カードID: string; カード詳細ID: string } }, def: カード商品の定義,
   /** 他の機能（F05-06 など）が使うときは false（シード表の呼び名の形が F0504 のものだけを控えるため） */
   呼び名を控える = true,
 ): Promise<F0504の商品> {
   const issue = (m: string) => reportSeedIssue(seedId, m);
   let out: F0504の商品 | null = null;
   let cardId = "";
+  let 比較商品ID: string | undefined;
   await PC幅の管理画面で(browser, async (page) => {
     page.setDefaultTimeout(60_000);
     const c = await readCommon(page, seedId);
     // 1. カード
     const cardName = rc(card.名英);
-    const reg = await F0504カードを登録する(page, {
+    const reg = card.登録済み ? { カードID: card.登録済み.カードID, カード詳細IDs: [card.登録済み.カード詳細ID] } : await F0504カードを登録する(page, {
       カード名英: cardName,
       任意の説明: card.任意の説明 ? { カード名日: cardName, ルールテキスト日: "F0504試験用のカード説明" } : undefined,
-      詳細: [{ カードセットID: c.カードセット, カード番号: nextCardNo() }],
+      詳細: card.比較商品
+        ? [{ カードセットID: c.カードセット, カード番号: nextCardNo() }, { カードセットID: c.カードセット, カード番号: nextCardNo() }]
+        : [{ カードセットID: c.カードセット, カード番号: nextCardNo() }],
       基本土地: card.基本土地,
     }, `${seedId}: カード ${card.名英}`, issue);
     cardId = reg.カードID;
     // 2. カード商品CSV
     const name = rc(def.名);
     const price = String(def.買取);
+    const 販売 = String(def.販売価格 ?? def.買取);
     const row = (言語ID: string, 商品ID: string): Record<string, string> => ({
       "商品ID": 商品ID, "言語(ID)": 言語ID, "商品公開ステータス": c.公開.商品公開ステータス, "支店の商品公開ステータス": c.公開.支店の商品公開ステータス,
       "商品名(日)": name, "商品名(英)": name, "サイズ": "1", "重量": "1", "商品カテゴリ(ID)": def.カテゴリID ?? c.カテゴリ,
-      "購入グループ名称": c.購入グループ, "割引率(ID)": c.割引率, "基準価格": price, "販売価格": price, "買取価格": price,
+      "購入グループ名称": c.購入グループ, "割引率(ID)": c.割引率, "基準価格": 販売, "販売価格": 販売, "買取価格": price,
       "カード詳細(ID)": reg.カード詳細IDs[0],
     });
     await カード商品CSVを登録する(page, c.見出し, [row(c.日本語, "")], `${seedId}-JP.csv`, `${seedId}: カード商品CSV登録（JP）`, issue);
     const productId = await 商品名で商品IDを読む(page, name);
     if (def.言語.includes("EN")) {
       await カード商品CSVを登録する(page, c.見出し, [row(c.英語, productId)], `${seedId}-EN.csv`, `${seedId}: カード商品CSV登録（EN）`, issue);
+    }
+    // 比較商品（B）: 同じカードの2件目のカード詳細に付けた商品を、JP で作る
+    if (card.比較商品) {
+      const bName = rc(card.比較商品);
+      const bRow = { ...row(c.日本語, ""), "商品名(日)": bName, "商品名(英)": bName, "カード詳細(ID)": reg.カード詳細IDs[1] };
+      await カード商品CSVを登録する(page, c.見出し, [bRow], `${seedId}-B.csv`, `${seedId}: カード商品CSV登録（比較商品 B）`, issue);
+      比較商品ID = await 商品名で商品IDを読む(page, bName);
     }
     // 4（前半）. 画像（代表画像を選ぶ前に、商品へ追加する）
     const imageNames = Object.entries(def.規格).filter(([, v]) => v?.画像).map(([k, v]) => [k, v!.画像!] as const);
@@ -168,7 +188,7 @@ export async function カード商品を作る(
       const sources = await saveProductWithImages(page, productId, files, `${seedId}: 商品の画像`, issue);
       if (sources.length < files.length) {
         const m = `${seedId}: 商品画像を ${files.length} 件追加するはずが ${sources.length} 件しか追加できなかった`;
-        if (def.画像が要る) throw new Error(`${m}。画像の表示を確かめるケースなので、画像なしでは成り立たない`);
+        if (def.画像が要る) throw new Error(`${m}。画像の表示を確かめるケースなので、画像なしでは成り立たない（シードの画面操作が終わらなかった。画像のアップロードの記録を見る）`);
         issue(`${m}。代表画像は選ばずに続けた`);
       } else {
         imageNames.forEach(([k], i) => imageFileOf.set(k, sources[i]));
@@ -187,18 +207,21 @@ export async function カード商品を作る(
         代表画像: imageFileOf.has(key) ? [imageFileOf.get(key)!] : undefined,
       }, `${seedId}: ${key}`, issue);
     }
+    if (def.残す状態?.includes("EX") || Object.keys(def.規格).some((k) => k.endsWith("-EX"))) issue(`${seedId}: ${状態EXの読み替えの注記}`);
     if (def.残す状態) {
-      for (const r of rows.filter((x) => !def.残す状態!.includes(x.状態))) {
+      const 残す = def.残す状態.map(画面の状態);
+      for (const r of rows.filter((x) => !残す.includes(x.状態))) {
         await 商品規格を削除する(page, productId, r.商品規格ID, `${seedId}: ${r.言語}-${r.状態}`, issue);
       }
       rows = await 商品規格一覧を読む(page, productId);
     }
     const 規格: Record<string, string> = {};
     for (const r of rows) 規格[`${r.言語 === "日本語" ? "JP" : r.言語 === "英語" ? "EN" : r.言語}-${r.状態}`] = r.商品規格ID;
-    out = { 商品ID: productId, 規格, 画像: Object.fromEntries(imageFileOf) };
+    EXの名前でも引けるようにする(規格);
+    out = { 商品ID: productId, 規格, 画像: Object.fromEntries(imageFileOf), カードID: cardId, 比較商品ID };
   });
   built.set(def.名, out!);
-  if (呼び名を控える) noteLabels(seedId, notes, { 商品: [out!.商品ID], カード: [cardId] });
+  if (呼び名を控える) noteLabels(seedId, notes, { 商品: out!.比較商品ID ? [out!.商品ID, out!.比較商品ID] : [out!.商品ID], カード: [cardId] });
   return out!;
 }
 
@@ -447,7 +470,8 @@ defineSeed("S-F05-04-MIXPRICE-059", async ({ browser, notes }) => {
 //   このシードを使うケースのうち、検索サービスから出る一覧を確かめる手順は実装していない。ここでは何も設定しない。
 // - SUPPLY-003: サプライ・グッズ＞スリーブ＞KMC の階層を、実行の印つきの名前で作る（スリーブ・KMC は印つき）。
 // - CBLAND*（060・061・063）: 基本土地は「同名カードの一覧」を出さない作りなので、比較商品（B）と検索サービスへの反映は使わない。
-//   商品Aだけを作る（カード詳細は1件）。
+//   比較商品（B。〔商品ID-F0504-NNNB〕を控えるため）は、同じカードの2件目のカード詳細に付けた商品として JP だけで作る（カード詳細は2件）。
+//   検索サービスへの反映は行わない。
 
 /** CATEGORY が作ったカテゴリ（正本の値）。画面の名前は rc() を付けた値 */
 export const F0504カテゴリ = { 単体: "タルキール：龍嵐録-F0504", 最新セットの親: "セットF0504-A", 最新セットの子: "タルキール：龍嵐録-F0504-B" } as const;
@@ -483,10 +507,23 @@ defineSeed("S-F05-04-CATEGORY", { needs: ["S-F05-01-CATEGORY-ROOTS"] }, async ({
   issue(`シード表の共有カテゴリ「タルキール：龍嵐録」（DBでの販促バナーの設定を含む）は、共有のカテゴリを書き換えないため、実行の印つきのカテゴリを画面で作って代えた: 「${singleCat.名称}」（ID ${singleCat.id}）の配下に「${rc(F0504カテゴリ.単体)}」、最新セットの下に「${rc(F0504カテゴリ.最新セットの親)}」とその子「${rc(F0504カテゴリ.最新セットの子)}」。販促バナーはDBで設定していない`);
 });
 
-defineSeed("S-F05-04-CARD-002", { needs: ["S-F05-04-CATEGORY"] }, async ({ browser, notes }) => {
-  await カード商品を作る(browser, "S-F05-04-CARD-002", notes, { 名英: "F0504-CARD-A-002" }, {
+/** 002 のパンくずの確かめに使う、最上位の実行の印つきのカテゴリ（正本の値。画面の名前は rc() を付けた値） */
+export const F0504最上位カテゴリ002 = "タルキール：龍嵐録-F0504-002";
+
+defineSeed("S-F05-04-CARD-002", async ({ browser, notes }) => {
+  const seedId = "S-F05-04-CARD-002";
+  // 設計書の例（0305 ネット買取商品詳細 機能仕様「🏠 > タルキール：龍嵐録」）と同じパンくずになるよう、カテゴリは最上位に作る。
+  // 以前は S-F05-04-CATEGORY の「シングルカード」の下のカテゴリを使い、開発環境では「コマンダー＞…＞シングルカード＞タルキール…」の
+  // 階層の下になって、正本の前提（ホームアイコンとカテゴリ「タルキール：龍嵐録」からなる）が作れていなかった（2026-11-13）
+  const cat = await PC幅の管理画面で(browser, async (page) => {
+    page.setDefaultTimeout(60_000);
+    return createTopByCsv(page, { nameJp: rc(F0504最上位カテゴリ002), nameEn: "Tarkir Dragonstorm F0504 002", frontHide: "0", branchHide: "0" },
+      `${seedId.toLowerCase()}-${Date.now()}.csv`, (m) => reportSeedIssue(seedId, m));
+  });
+  reportSeedIssue(seedId, `カテゴリ「タルキール：龍嵐録」は、共有のカテゴリを書き換えないため、実行の印つきのカテゴリ「${rc(F0504最上位カテゴリ002)}」（ID ${cat}）を最上位にカテゴリ登録CSVで作って代えた（表示対象）`);
+  await カード商品を作る(browser, seedId, notes, { 名英: "F0504-CARD-A-002" }, {
     名: "F0504-CARD-001-002", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CARD-001-002" } },
-    カテゴリID: f0504カテゴリID(F0504カテゴリ.単体),
+    カテゴリID: cat,
   });
 });
 
@@ -496,23 +533,40 @@ defineSeed("S-F05-04-SUPPLY-003", { needs: ["S-F05-04-CATEGORY"] }, async ({ bro
   let kmc = "";
   await PC幅の管理画面で(browser, async (page) => {
     page.setDefaultTimeout(60_000);
-    const root = await readGoodsRootCategoryId(page);
+    // 「サプライ・グッズ」は最上位の一覧で名前で探す。決め打ちの ID 2 は開発環境では「スタンダード」で（カテゴリIDは本番と同じ。
+    // Entity/Category.php の NAV_STANDARD_ID=2・NAV_SUPPLY_GOODS_ID=61）、「スタンダード＞スリーブ＞KMC」になっていた（2026-11-13）
+    const root = await サプライ・グッズのカテゴリID(page);
     const category = new CategoryPage(page);
     const sleeve = await category.createChild(root, { nameJp: rc(F0504サプライの階層.スリーブ), nameEn: "Sleeve F0504 003", frontHide: false }, issue);
     kmc = await category.createChild(sleeve, { nameJp: rc(F0504サプライの階層.KMC), nameEn: "KMC F0504 003", frontHide: false }, issue);
+    issue(`最上位の「サプライ・グッズ」（ID ${root}）を名前で探して使った`);
   });
   issue(`カテゴリ階層「サプライ・グッズ＞スリーブ＞KMC」は、共有のカテゴリを書き換えないため、サプライ・グッズの下に実行の印つきの「${rc(F0504サプライの階層.スリーブ)}」とその子「${rc(F0504サプライの階層.KMC)}」を画面で作って代えた`);
-  notes.set("〔商品ID-F0504-003〕", await サプライ商品を作る(browser, seedId, "F0504-SUPPLY-003", 800, kmc));
+  // グッズ商品CSV登録は、商品カテゴリ(ID)にアプリの決め打ちの ID 2・4・5 の系統しか受け付けない（ProductGoodsImportHandler.php）ので、
+  // 取り込みは受け付ける既定のカテゴリで行い、そのあと商品登録編集で商品カテゴリを KMC だけにする
+  const id = await サプライ商品を作る(browser, seedId, "F0504-SUPPLY-003", 800);
+  await PC幅の管理画面で(browser, async (page) => {
+    page.setDefaultTimeout(60_000);
+    await 商品のカテゴリを選ぶ(page, id, [kmc], `${seedId}: 商品カテゴリを「${rc(F0504サプライの階層.KMC)}」に`, issue);
+  });
+  issue(`商品カテゴリは、グッズ商品CSV登録で取り込んだあと、商品登録編集で「${rc(F0504サプライの階層.KMC)}」（ID ${kmc}）だけにした`);
+  notes.set("〔商品ID-F0504-003〕", id);
 });
 
 defineSimpleCardSeed("S-F05-04-CARD-005", "F0504-CARD-A-005", "F0504-CARD-001-005", 100, false);
 defineSimpleCardSeed("S-F05-04-CARD-006", "F0504-CARD-A-006", "F0504-CARD-001-006", 100, false);
 defineSeed("S-F05-04-CATLINK-055", { needs: ["S-F05-04-CATEGORY"] }, async ({ browser, notes }) => {
+  const カテゴリID = f0504カテゴリID(F0504カテゴリ.最新セットの子);
   await カード商品を作る(browser, "S-F05-04-CATLINK-055", notes, { 名英: "F0504-CATLINK-CARD-055" }, {
-    名: "F0504-CATLINK-055-A", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CATLINK-055-A" } },
-    カテゴリID: f0504カテゴリID(F0504カテゴリ.最新セットの子),
+    名: "F0504-CATLINK-055-A", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CATLINK-055-A" } }, カテゴリID,
   });
-  reportSeedIssue("S-F05-04-CATLINK-055", "商品Bは作らない（ケースは遷移先のアドレスだけを確かめ、検索サービスから出る一覧は確かめない）");
+  // 同カテゴリ商品（B）。カードもAとは別の1枚（シード表: カードIDは2件）。呼び名はここで控える
+  const b = await カード商品を作る(browser, "S-F05-04-CATLINK-055", notes, { 名英: "F0504-CATLINK-CARD-055-B" }, {
+    名: "F0504-CATLINK-055-B", 言語: ["JP"], 買取: 100, 規格: { "JP-NM": { 商品コード: "F0504-CATLINK-055-B" } }, カテゴリID,
+  }, false);
+  notes.set("〔商品ID-F0504-055B〕", b.商品ID);
+  if (b.カードID) notes.set("〔カードID-F0504-055B〕", b.カードID);
+  reportSeedIssue("S-F05-04-CATLINK-055", "商品Bは作ったが、検索サービスへの反映は行わない（ケースは遷移先のアドレスだけを確かめ、検索サービスから出る一覧は確かめない）");
 });
 
 // ---- 060・061・063（基本土地の組合せ） ----
@@ -527,6 +581,7 @@ function define基本土地シード(seedId: string, d: 基本土地の定義): 
   defineSeed(seedId, async ({ browser, notes }) => {
     const p = await カード商品を作る(browser, seedId, notes, {
       名英: `F0504-CB${d.番号}-CARD`,
+      比較商品: `F0504-CB${d.番号}-B`,
       基本土地: { カード名日: rc(`結合試験カード-${d.番号}`), ルールテキスト日: "結合試験", カードタイプ: d.種別, パワー: d.パワー, タフネス: d.タフネス, 忠誠度: d.忠誠度 },
     }, { 名: `F0504-CB${d.番号}-A`, 言語: ["JP", "EN"], 買取: d.買取, 残す状態: ["NM", "EX"], 規格: {} });
     reportSeedIssue(seedId, `シード表の「商品種別=基本土地」は、カードの詳細情報のレアリティ「基本土地」で作った。各クラスの買取価格は、カード商品CSVの買取価格 ${d.買取} 円から画面が決める（基準価格が300円以上のとき、NM以外の規格はスマレジ連携の対象になり、保存すると外部へ送られるので、規格は編集していない）`);

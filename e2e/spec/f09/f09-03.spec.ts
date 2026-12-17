@@ -15,7 +15,7 @@ import { DeckSearchModal } from "../../pages/front/f09_01_deck_top";
 import { DeckResultPage } from "../../pages/front/f09_02_deck_result";
 import { MetagamePage, 採用枚数ランキングの見出し, 見出しの文, 選ばれている選択肢 } from "../../pages/front/f09_03_metagame";
 import { フォーマットのデッキの更新日時 } from "../../db/f09_03";
-import { N, アーキタイプの番号 } from "../../seeds/f09-03";
+import { N, アーキタイプの番号, 大量の識別子, 大量の行を消す } from "../../seeds/f09-03";
 import "../../seeds/f09-03";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -151,6 +151,32 @@ caseTest("IT-F09-03-038", async ({ page, notes, step, expected }) => {
 // 一覧の各件・見出し
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// 一覧の上限（017・018。2026-11-28 に足した。アーキタイプ・デッキの大半は DB でひな形を写して足し、ケースの終わりに消す）
+// ---------------------------------------------------------------------------
+function 上限(ケース: string, 最後: string, 載る: boolean): CaseBody {
+  return async ({ page, step, expected }) => {
+    let mg!: MetagamePage;
+    try {
+      await step(1, async () => {
+        note(`正本の識別子 ${ケース === "017" ? "903017" : "903018"} は、シードで画面が振ったフォーマットの番号に読み替えた。アーキタイプ名は実行の印つき（${前印(ケース, "A0001")} → ${N(ケース, "A0001")}）`);
+        mg = await 開く(page, 大量の識別子(ケース));
+      });
+      await expected(async () => {
+        const rows = await mg.行();
+        expect.soft(rows.length, "一覧の行の数（1000行）").toBe(1000);
+        const r = rows.filter((x) => x.名前 === N(ケース, 最後));
+        if (載る) expect.soft(r.length, `一覧の ${前印(ケース, 最後)} の行の数（表示される）`).toBe(1);
+        else expect.soft(r.length, `一覧の ${前印(ケース, 最後)} の行の数（表示されない）`).toBe(0);
+      });
+    } finally {
+      note(大量の行を消す(ケース));
+    }
+  };
+}
+caseTest("IT-F09-03-017", 上限("017", "A1000", true));
+caseTest("IT-F09-03-018", 上限("018", "A1001", false));
+
 caseTest("IT-F09-03-020", async ({ page, notes, step, expected }) => {
   let mg!: MetagamePage;
   await step(1, async () => { mg = await 開く(page, notes.get("〔フォーマット識別子-F0903-020〕")); });
@@ -223,6 +249,9 @@ caseTest("IT-F09-03-024", async ({ page, notes, step, expected, capture }) => {
     note("デッキ検索結果の検索条件は、画面上部の「詳細検索」で開くモーダル（デッキ詳細検索）にある。モーダルを開いて見た");
     const modal = new DeckSearchModal(page);
     await modal.開く();
+    // モーダルの先頭はフォーマットの選択肢が長く並ぶので、確かめるアーキタイプの欄と開催日時（開始）の欄が画像に写る位置まで送る
+    await modal.欄("dateFrom").scrollIntoViewIfNeeded().catch(() => undefined);
+    await modal.フォーム.locator(".js-archetype-text").scrollIntoViewIfNeeded().catch(() => undefined);
     await capture("デッキ検索結果の検索条件（詳細検索）");
     expect.soft(new URL(page.url()).pathname, "開いた画面（デッキ検索結果）").toBe("/ja/deck/result/");
     await expect.soft(modal.選んだアーキタイプ, `検索条件のアーキタイプ（${前印("024", "A")} の番号）`).toHaveValue(アーキタイプの番号("024", "A"));

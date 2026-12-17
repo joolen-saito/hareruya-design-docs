@@ -15,6 +15,7 @@ import { approveRows } from "./m04_17_seed_ops";
 import { openClassListFromProductEdit } from "./m03_01_product_class";
 import { ProductSearchPage } from "./product_search";
 import { StockListPage } from "./stock_edit";
+import { ensureApprovalSearchFormValid } from "./approval_list_guard";
 
 type Issue = (message: string) => void;
 export const exact = (text: string) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`);
@@ -36,6 +37,15 @@ async function chooseSelect2(page: Page, select: Locator, labels: string[], what
   }
   const chosen = await select.evaluate((n) => Array.from((n as HTMLSelectElement).selectedOptions).map((o) => o.textContent?.trim() ?? ""));
   expect(chosen, `${what}に選んだもの`).toEqual(labels);
+  // 複数選択の select2 は選んだあとも候補の一覧が開いたままになり、下の欄（在庫区分のチェックなど）の操作を覆う
+  // （2026-11-14 F02-02 のシードで在庫区分のチェックが60秒押せなかった）。m04_32 と同じく閉じたことを確かめる
+  const open = page.locator(".select2-container--open");
+  for (let i = 0; i < 3 && await open.count() > 0; i++) {
+    await page.keyboard.press("Escape");
+    const title = page.locator("h2.c-pageTitle__title").first();
+    if (await open.count() > 0 && await title.count() > 0) await title.click();
+  }
+  await expect(open, `${what}の候補の一覧が閉じた`).toHaveCount(0, { timeout: 5_000 });
 }
 
 // ---- 在庫検索一覧 ----
@@ -205,6 +215,7 @@ export async function checkAndOpenBulkApprove(page: Page, target: string, what: 
   await page.locator(`#form_search_stock_approval_list_update input[name="approval_list_ids[]"][value="${rows[0].id}"]`).check();
   const bulk = page.locator("#btn_bulk_approve");
   await expect(bulk, "「一括承認」").toBeVisible();
+  await ensureApprovalSearchFormValid(page);
   await bulk.click();
   const modal = page.locator("#stockApprovalListConfirmModal");
   await expect(modal, "承認の確認").toBeVisible();
@@ -250,6 +261,8 @@ export async function openClassListByName(page: Page, 商品名: string): Promis
 /** 商品規格一覧の、商品コードの行の在庫数（見出し「在庫」の列） */
 export async function classStock(page: Page, 商品コード: string): Promise<number> {
   const table = page.locator("#ex-product_class").first();
+  // 画面の読み込みを待つ（遅い開発環境では、移動の直後は見出しがまだ無く、空の見出しを読んで「在庫の列が無い」と誤っていた）
+  await expect(table.locator("thead th").first(), "商品規格一覧の見出し").toBeVisible({ timeout: 60_000 });
   const heads = (await table.locator("thead th").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
   const col = heads.findIndex((h) => /^在庫(数)?$/.test(h));
   if (col < 0) throw new Error(`商品規格一覧の見出しに在庫の列が無い: ${heads.join("、")}`);

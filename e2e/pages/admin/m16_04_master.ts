@@ -29,7 +29,14 @@ export class MtgMasterEditPage {
 
   /** マスターデータの種別を表示名で選び、「選択」を押して一覧を出す */
   async 種別を選んで表示する(表示名: string): Promise<void> {
-    await this.選択欄.selectOption({ label: 表示名 });
+    // 選択欄の選択肢が揃っていない（画面の描画が途中・エラー画面）と、180秒待って止まった（2026-11-27 M16-04-020）。
+    // 30秒で選べなければ画面を開き直して1度だけ選び直す
+    try {
+      await this.選択欄.selectOption({ label: 表示名 }, { timeout: 30_000 });
+    } catch {
+      await this.open();
+      await this.選択欄.selectOption({ label: 表示名 }, { timeout: 60_000 });
+    }
     await this.選択を押す();
     await expect(this.一覧の領域, `「${表示名}」の一覧`).toBeVisible();
     expect(await this.選ばれている表示名(), "選ばれている種別").toBe(表示名);

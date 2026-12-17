@@ -5,13 +5,15 @@
  * 010〜015・035・036（2026-11-10。101件を持つ会員を1人にまとめる PM の読み替え）。
  * 依頼日・金額・状態の定義順・まとめて買取・個別入力・売却対象外・数量0・論理削除は、前提を画面で作ったあと DB で整えて実装した
  * （005・008・009・016・017・023・026・027・039〜041・043〜047・050・054。依頼者の承認 2026-11-10「印つきデータは何でも」。seeds/f06-11.ts 末尾）。
- * 実装しないのは 006（処理状態の画像と買取ステータスの対応表が別添で、期待値の元が無い）。シードの読み替え（店舗・商品・状況）は seeds/f06-11.ts の冒頭とシードの報告にある。
+ * 006（2026-11-28）: 期待値の元の別添（0305 別添_買取ステータスと処理状態の紐付け）は、セルごとの画像（受付完了・査定中・査定完了・振込待ち・買取完了・キャンセル）で
+ *   対応を表している。画像の文字を読んで、下の「別添の対応」に写した。画面の処理状態は画像ではなくラベル（設計書 0305 の画面項目10 の注記「書式を画像からラベルに修正」）なので、ラベルの文で照合する。シードの読み替え（店舗・商品・状況）は seeds/f06-11.ts の冒頭とシードの報告にある。
  */
 import { test } from "@playwright/test";
 import { CaseCtx, caseTest, expect } from "../../lib/case";
+import { scene, ページから読み取った値を撮る, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { PurchaseHistoryListPage, PurchaseHistoryPage, ページ送り, ページ送りの位置, 一覧の行 } from "../../pages/front/f06_11_purchase_history";
 import { 買取の保存値 } from "../../db/f06_prep";
-import { mailOf, ページング会員, ページング会員の番号, 並び順005, 品, 読み替えた店舗名 } from "../../seeds/f06-11";
+import { mailOf, 作った番号を引く, ページング会員, ページング会員の番号, 並び順005, 品, 読み替えた店舗名, 状況006ネット, 状況006店頭, 番号006 } from "../../seeds/f06-11";
 import "../../seeds/f06-11-b"; // 取り込みで抜けた登録を戻す: main 側が作り方を登録している seeds を読み込む（二重定義ではない）
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -43,6 +45,9 @@ caseTest("IT-F06-11-004", async ({ page, step, expected }) => {
   await step(3, async () => { await expect(page.locator("main, body").first(), "英語版マイページが表示されている").toBeVisible({ timeout: 30_000 }); });
   await expected(async () => {
     expect.soft(h.path, "英語版のマイページが表示されている").toMatch(/^\/en\/mypage\/?$/);
+    // 枠を付ける対象は、リンクが無いことを確かめるメニューの区画全体（関係の無い欄に付かないようにする）
+    await expect.soft(page.locator(".p-hareruya-mypage__menu"), "英語版マイページのメニューの区画（買取履歴一覧画面へのリンクが表示されない）").toBeVisible();
+    await expect.soft(page.locator(".p-hareruya-mypage__menu").locator('a[href$="/mypage/purchase_history"]'), "英語版マイページのメニューの買取履歴一覧画面へのリンク").toHaveCount(0);
     expect.soft(await h.買取履歴へのリンク.count(), "買取履歴一覧画面へのリンクの数").toBe(0);
   });
 });
@@ -140,9 +145,15 @@ caseTest("IT-F06-11-038", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, CB("038"));
   let r: 一覧の行 | null = null;
-  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-038〕")); });
+  let 保存: ReturnType<typeof 買取の保存値> | null = null;
+  await step(3, async () => {
+    r = await h.行を読む(notes.get("〔買取番号-F0611-038〕"));
+    // 行の詳細の宛先の番号（買取ID）で、シードが入れた明細をDBから読んで帯に示す（読むだけ）
+    保存 = 買取の保存値((await h.リンクの宛先(notes.get("〔買取番号-F0611-038〕"))).番号);
+  });
   await expected(async () => {
     note(`買取金額合計の表示は「${r?.買取金額合計 ?? ""}」。金額は桁区切り・通貨記号を除いた数字で比べた`);
+    note(`シードがDBに入れた明細（商品コード/買取区分/数量/査定価格/売却）: ${保存?.明細.join("、") ?? ""}（査定承諾金額合計は売却する明細の査定価格×数量の合計）`);
     expect.soft(r?.店舗 ?? "", "買取店舗").toBe("オンラインショップ");
     expect.soft(数字(r?.買取金額合計 ?? ""), "買取金額合計（円）").toBe("51038");
   });
@@ -216,6 +227,13 @@ caseTest("IT-F06-11-013", async ({ page, step, expected }) => {
     読み替えの注記();
     expect.soft((await h.ページ送りを読む("上部")).現在, "いまのページ（先頭ページ）").toBe("1");
     expect.soft(行数, "先頭ページの買取履歴の行の数").toBe(50);
+    // 縦に長い画面で50件目まで画像に写るよう、先頭の行と50件目の行を確かめて枠を付け、買取番号の一覧も出す
+    await expect.soft(h.履歴の行.first(), "先頭ページの買取履歴の1件目の行").toBeVisible();
+    await expect.soft(h.履歴の行.nth(49), "先頭ページの買取履歴の50件目の行").toBeVisible();
+    const 並び = await h.番号の並び();
+    await ページから読み取った値を撮る(page, "先頭ページの買取履歴の買取番号（表示件数50）",
+      [["件目", "買取番号"], ...Array.from({ length: Math.ceil(並び.length / 10) }, (_, i) => [`${i * 10 + 1}〜${Math.min(i * 10 + 10, 並び.length)}`, 並び.slice(i * 10, i * 10 + 10).join(" / ")])],
+      scene.expectedLabel("先頭ページの50件の買取番号"));
   });
 });
 
@@ -250,11 +268,15 @@ caseTest("IT-F06-11-015", async ({ page, step, expected }) => {
   await ページング会員で開く(h, step);
   const 記録: string[] = [];
   const 開いたページ: string[] = [];
+  const ページごと: string[][] = [];
   await step(3, async () => {
     for (let i = 0; i < 20; i++) {
       const p = await h.ページ送りを読む("上部");
       開いたページ.push(p.現在);
-      記録.push(...(await h.番号の並び()));
+      const 並び = await h.番号の並び();
+      記録.push(...並び);
+      ページごと.push([`${p.現在}ページ目`, String(並び.length), 並び.join(" / ")]);
+      await 別のブラウザの画面を撮る(page, scene.stepLabel(3, `${p.現在}ページ目の買取履歴一覧`));
       const 次 = Number(p.現在) + 1;
       if (!p.番号リンク.includes(String(次))) break;
       await h.ページ番号を押す("上部", 次);
@@ -268,6 +290,7 @@ caseTest("IT-F06-11-015", async ({ page, step, expected }) => {
     expect.soft(new Set(記録).size, "重複を除いた買取番号の数").toBe(101);
     expect.soft([...記録].sort(), "記録した買取番号（ページング会員の101件と過不足なく一致）").toEqual([...ページング会員の番号].sort());
     expect.soft(件数, "画面の総件数（101件）").toMatch(/(^|[^\d])101\s*件/);
+    await ページから読み取った値を撮る(page, "各ページの買取番号（全ページを順に開いて記録した）", [["ページ", "行の数", "買取番号"], ...ページごと], scene.expectedLabel("全ページの買取番号"));
   });
 });
 
@@ -362,7 +385,7 @@ caseTest("IT-F06-11-016", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, { 前半: "content-f0611", パスワード: "F0611PwdContent" });
   let r: 一覧の行 | null = null;
-  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-CONTENT〕")); });
+  await step(3, async () => { r = await h.行を読む(作った番号を引く("〔買取番号-F0611-CONTENT〕")); });
   await expected(async () => {
     note(`依頼内容: 「${r?.依頼内容の文 ?? ""}」（区分の表示: ${r?.依頼内容.map((l) => l.区分).join("、")}）。区分の表示は後ろの「：」の有無を問わずに区分として読んだ`);
     const sel = r?.依頼内容.filter((l) => /^えらんで買取：?$/.test(l.区分)) ?? [];
@@ -381,7 +404,7 @@ caseTest("IT-F06-11-017", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, { 前半: "deleted-f0611-017", パスワード: "F0611PwdCase017" });
   let r: 一覧の行 | null = null;
-  await step(3, async () => { r = await h.行を読む(notes.get("〔買取番号-F0611-017〕")); });
+  await step(3, async () => { r = await h.行を読む(作った番号を引く("〔買取番号-F0611-017〕")); });
   await expected(async () => {
     note(`依頼内容: 「${r?.依頼内容の文 ?? ""}」`);
     expect.soft(r?.依頼内容の文 ?? "", "論理削除済みの商品の商品名が依頼内容に表示される").toContain(品("論理削除済み商品-017"));
@@ -391,7 +414,7 @@ caseTest("IT-F06-11-017", async ({ page, notes, step, expected }) => {
 caseTest("IT-F06-11-023", async ({ page, notes, step, expected }) => {
   一覧の範囲の注記();
   const h = new PurchaseHistoryListPage(page);
-  const 番号 = notes.get("〔買取ID-F0611-CONTENT〕");
+  const 番号 = 作った番号を引く("〔買取ID-F0611-CONTENT〕");
   let 前: ReturnType<typeof 買取の保存値> | null = null, 後: ReturnType<typeof 買取の保存値> | null = null;
   await step(1, async () => { 前 = 買取の保存値(番号); });
   await step(2, async () => { await h.ログインする(mailOf("content-f0611"), "F0611PwdContent"); });
@@ -422,6 +445,11 @@ caseTest("IT-F06-11-026", async ({ page, notes, step, expected }) => {
 
 // ---- 027・039〜041（買取店舗と買取金額合計）
 
+/** 数字の桁区切り（71111 → 71,111） */
+const 桁区切り = (n: string): string => n.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+/** 行の文に、金額が表記（71111・71,111・¥71,111・71,111円）で出ているか。数字だけに潰さず、前後が数字でない所の一致で探す（桁の連結の偶然の一致を避ける） */
+const 金額の表記で出ているか = (文: string, 金額: string): boolean => new RegExp(`(?<![\\d,])(?:${金額}|${桁区切り(金額)})(?![\\d,]*\\d)`).test(文);
+
 caseTest("IT-F06-11-027", async ({ page, notes, step, expected }) => {
   const h = new PurchaseHistoryListPage(page);
   await ログインして開く(h, step, { 前半: "f0611-027", パスワード: "F0611PwdCase027" });
@@ -434,7 +462,7 @@ caseTest("IT-F06-11-027", async ({ page, notes, step, expected }) => {
     const 金額 = { A: "71111", B: "72222", C: "73333" };
     for (const x of ["A", "B", "C"] as const) {
       expect.soft(行[x]?.買取金額合計, `買取番号${x}の買取金額合計欄（表示されない＝空）`).toBe("");
-      expect.soft(数字(文[x] ?? ""), `買取番号${x}の行に${金額[x]}円が表示されない`).not.toContain(金額[x]);
+      expect.soft(金額の表記で出ているか(文[x] ?? "", 金額[x]), `買取番号${x}の行に金額表記（${金額[x]}円・${桁区切り(金額[x])}円）が表示されない`).toBe(false);
     }
   });
 });
@@ -453,7 +481,7 @@ function 店舗と金額(n: string, 店舗: string, 金額: string | null, 表�
       expect.soft(r?.店舗 ?? "", "買取店舗").toBe(店舗);
       if (金額 !== null) expect.soft(数字(r?.買取金額合計 ?? ""), "買取金額合計（円）").toBe(金額);
       else expect.soft(r?.買取金額合計, "買取金額合計欄（表示されない＝空）").toBe("");
-      if (表示しない金額) expect.soft(数字(文), `行に${表示しない金額}円が表示されない`).not.toContain(表示しない金額);
+      if (表示しない金額) expect.soft(金額の表記で出ているか(文, 表示しない金額), `行に金額表記（${表示しない金額}円・${桁区切り(表示しない金額)}円）が表示されない`).toBe(false);
     });
   };
 }
@@ -491,3 +519,46 @@ caseTest("IT-F06-11-047", 代表商品("047", [{ 区分: "えらんで買取", �
 
 caseTest("IT-F06-11-050", 並び順(CB("050"), ["〔買取番号-F0611-050A〕", "〔買取番号-F0611-050B〕"]));
 caseTest("IT-F06-11-054", 並び順(CB("054"), ["〔買取番号-F0611-054A〕", "〔買取番号-F0611-054B〕"]));
+
+// ---- 006 処理状態の表示（別添の対応表） ----
+
+/**
+ * 別添_買取ステータスと処理状態の紐付け（0305）の対応。シートの C列（ネット買取）・G列（店頭買取）の各セルの画像の文字を読んで写した
+ * （C2・C3 受付完了／C4〜C7 査定中／C8 査定完了／C9〜C11 振込待ち／C12 買取完了／C13 振込待ち／C14〜C16 買取完了／C17 キャンセル、
+ *  G2 受付完了／G3〜G5 査定中／G6 キャンセル／G7 振込待ち／G8〜G11 買取完了）。
+ */
+const 別添の対応ネット: Record<(typeof 状況006ネット)[number], string> = {
+  注文: "受付完了", 商品到着: "受付完了", 査定中: "査定中", 査定中断: "査定中", 査定再開: "査定中", MTGBuyer査定完了: "査定中",
+  査定内容連絡済み: "査定完了", 査定内容承諾: "振込待ち", 簡易書留送付済み: "振込待ち", 振込依頼済み: "振込待ち", 振込完了: "買取完了",
+  振込失敗: "振込待ち", 未登録在庫あり: "買取完了", 入庫待ち: "買取完了", "入庫済み（仕入れ完了）": "買取完了", キャンセル済み: "キャンセル",
+};
+const 別添の対応店頭: Record<(typeof 状況006店頭)[number], string> = {
+  査定前: "受付完了", 査定中: "査定中", 査定中断: "査定中", 査定再開: "査定中", 買取キャンセル: "キャンセル",
+  経理払い出し待ち: "振込待ち", 買取成立: "買取完了", 入庫済み: "買取完了", 未登録在庫あり: "買取完了", 入庫待ち: "買取完了",
+};
+
+caseTest("IT-F06-11-006", async ({ page, step, expected }) => {
+  一覧の範囲の注記();
+  const h = new PurchaseHistoryListPage(page);
+  const 読んだ: { 呼称: string; 状況: string; 番号: string; 処理状態: string; 期待: string }[] = [];
+  let 件数 = -1;
+  await step(1, async () => { await h.ログインする(mailOf("status-f0611-006"), "F0611PwdCase006"); });
+  await step(2, async () => { await h.指定して開く({ pageSize: 50 }); 件数 = (await h.番号の並び()).length; });
+  await step(3, async () => {
+    for (const [i, s] of 状況006ネット.entries()) {
+      const 番号 = 番号006.ネット[i];
+      読んだ.push({ 呼称: `STATUS-N${String(i + 1).padStart(2, "0")}-006`, 状況: s, 番号, 処理状態: (await h.行を読む(番号)).処理状態, 期待: 別添の対応ネット[s] });
+    }
+    for (const [i, s] of 状況006店頭.entries()) {
+      const 番号 = 番号006.店頭[i];
+      読んだ.push({ 呼称: `STATUS-S${String(i + 1).padStart(2, "0")}-006`, 状況: s, 番号, 処理状態: (await h.行を読む(番号)).処理状態, 期待: 別添の対応店頭[s] });
+    }
+    note(`照合（試験呼称・買取ステータス・買取番号・表示された処理状態／別添の処理状態）: ${読んだ.map((r) => `${r.呼称} ${r.状況} ${r.番号}=${r.処理状態}／${r.期待}`).join("、")}`);
+  });
+  await expected(async () => {
+    expect.soft(件数, "この会員の買取履歴の件数（26件だけ）").toBe(26);
+    expect.soft(読んだ.length, "照合した行の数（ネット16・店頭10）").toBe(26);
+    for (const r of 読んだ) expect.soft(r.処理状態, `${r.呼称}（${r.状況}・買取番号 ${r.番号}）の処理状態が別添の「${r.期待}」`).toBe(r.期待);
+    note("店頭買取の入庫済み・未登録在庫あり・入庫待ちはステータス変更画面で変え、そのほかの状況はDBで整えた（シードの報告に出る）。店舗はM06-01の買取店舗Aに読み替えた");
+  });
+});

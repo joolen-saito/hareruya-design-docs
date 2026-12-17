@@ -7,7 +7,6 @@
  * - 002: 表示された QR コードをスマートフォンで読み取る操作は試験のブラウザでは行えない
  *   （QR 画像は画面のリンクと同じ宛先を指すが、読み取りを別の操作に代えない）。
  * - 023・026: 保存先のオブジェクトストレージを確認する手段が E2E に無い。
- * - 025: メールの Reply-To・Bcc を読む手段が無い（開発環境のメールの受け口は宛先と本文しか読めない）うえ、共有の設定（買取専用メールアドレス）を書き換える必要がある。
  */
 import { Browser, BrowserContext, Page, test } from "@playwright/test";
 import { BASE_URL, SETUP_ADMIN } from "../../config/env";
@@ -17,6 +16,7 @@ import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { openEditFromResult, searchCustomer } from "../../pages/admin/f06_customer";
 import { M08CustomerEditPage } from "../../pages/admin/m08_customer_edit";
 import { メニュー } from "../../pages/front/f06_05_mypage";
+import { scene, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { IdentificationPage, スマホ端末, テスト用カメラを用意する, 全撮影枠 } from "../../pages/front/f06_13_identification";
 import { 会員 } from "../../seeds/f06-13";
 import "../../seeds/f06-13";
@@ -60,6 +60,31 @@ caseTest("IT-F06-13-001", async ({ page, step, expected }) => {
   });
 });
 
+// ---- 002: PC版のQRコードをスマートフォンで読み取って開く ----
+caseTest("IT-F06-13-002", async ({ page, browser, step, expected, 撮る画面を替える }) => {
+  const pc = await PCでログインする(page, "002");
+  const sp = await スマホでログインする(browser, "002");
+  let 読んだ: string[] = [];
+  await step(1, async () => { await pc.開く(); await expect(pc.QRコード.first()).toBeVisible(); });
+  await step(2, async () => {
+    // スマートフォンのカメラで読む代わりに、画面のQRコードの画像をブラウザの読取機能で読む
+    読んだ = await pc.QRコードを読む();
+    note(`QRコードから読んだ内容: ${読んだ.join(" / ") || "なし"}。スマートフォンで読み取る代わりに、PC版の画面のQRコードの画像をブラウザの読取機能（BarcodeDetector）で読んだ`);
+  });
+  await step(3, async () => {
+    expect(読んだ.length, "QRコードから読めたURLの数").toBeGreaterThan(0);
+    // QRコードは画像に焼き込んだ本番のアドレス（https://www.hareruyamtg.com/ja/mypage/identification）で、試験の環境のアドレスにならない
+    // （アプリは assets/img/share/mypage_identification.webp を出すだけ）。読んだアドレスのパスを、試験の環境で開く（2026-11-25 の流しは本番へ移って落ちた）
+    const 読んだURL = new URL(読んだ[0]);
+    note(`QRコードのアドレスは ${読んだURL.origin}（画像に焼き込んだ本番のアドレス）。スマートフォン版では、そのパス ${読んだURL.pathname} を試験の環境で開いた`);
+    await sp.goto(`${BASE_URL}${読んだURL.pathname}${読んだURL.search}`);
+    撮る画面を替える(sp.page); // 遷移先を確かめるのはスマートフォン版（別のブラウザ）の画面
+  });
+  await expected(async () => {
+    expect.soft(await sp.スタート画面の画面か(), `スマートフォン版の遷移先（オンライン本人確認画面）。実際: ${sp.path}`).toBe(true);
+  });
+});
+
 // ---- 009〜012: 本人確認状況の表示（PC版とスマートフォン版） ----
 type Ctx = Parameters<Parameters<typeof caseTest>[1]>[0];
 async function 状況を両方で読む({ page, browser, step }: Ctx, n: string): Promise<{ pc状況: string; sp状況: string }> {
@@ -71,6 +96,8 @@ async function 状況を両方で読む({ page, browser, step }: Ctx, n: string)
     await sp.開く();
     await expect(sp.本人確認状況).toBeVisible();
     sp状況 = await 状況(sp);
+    // スマートフォン版の画面（別のブラウザ）は自動の撮影に写らないので、ここで撮る
+    await 別のブラウザの画面を撮る(sp.page, scene.stepLabel(2, "スマートフォン版の画面"));
   });
   return { pc状況, sp状況 };
 }
@@ -127,14 +154,14 @@ caseTest("IT-F06-13-031", async ({ page, step, expected }) => {
   const p = await PCでログインする(page, "031");
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.押して移動する(p.ホームアイコン); });
-  await expected(async () => { expect.soft(p.本店ECTOPか, `遷移先（本店ECTOP）。実際: ${p.path}`).toBe(true); });
+  await expected(async () => { expect.soft(await p.本店ECTOPの画面か(), `遷移先（本店ECTOP）。実際: ${p.path}`).toBe(true); });
 });
 
 caseTest("IT-F06-13-032", async ({ page, step, expected }) => {
   const p = await PCでログインする(page, "032");
   await step(1, async () => { await p.開く(); });
   await step(2, async () => { await p.押して移動する(p.マイページボタン); });
-  await expected(async () => { expect.soft(p.マイページか, `遷移先（マイページ）。実際: ${p.path}`).toBe(true); });
+  await expected(async () => { expect.soft(await p.マイページの画面か(), `遷移先（マイページ）。実際: ${p.path}`).toBe(true); });
 });
 
 // ---- 040: パンくずリスト（PC・スマホ・撮影画面・申請完了画面） ----
@@ -169,7 +196,10 @@ caseTest("IT-F06-13-041", async ({ page, step, expected }) => {
   const p = await PCでログインする(page, "041");
   await step(1, async () => { await page.goto(`${BASE_URL}/ja/mypage`, { timeout: 60_000 }); await page.waitForLoadState("load"); });
   await step(2, async () => { await p.押して移動する(page.locator(`${メニュー.オンライン本人確認}:visible`).first()); });
-  await expected(async () => { expect.soft(p.スタート画面か, `遷移先（オンライン本人確認画面）。実際: ${p.path}`).toBe(true); });
+  await expected(async () => {
+    expect.soft(await p.スタート画面の画面か(), `遷移先（オンライン本人確認画面）。実際: ${p.path}`).toBe(true);
+    await expect.soft(page.locator(".p-hareruya-identification h1.c-hareruya-heading--lev1").first(), "遷移先の見出し（オンライン本人確認）").toHaveText("オンライン本人確認");
+  });
 });
 
 // ---- 046・047: スマホで申請 → 管理画面で確認（PC版の会員。管理者は全権限の管理者で代える） ----
@@ -184,9 +214,9 @@ async function 管理画面のブラウザを開く(browser: Browser): Promise<P
   return page;
 }
 
-async function スマホで申請する(browser: Browser, n: string, step: (i: number, f: () => Promise<void>) => Promise<void>): Promise<void> {
+async function スマホで申請する(browser: Browser, n: string, step: (i: number, f: () => Promise<void>) => Promise<void>, 撮る画面を替える: (p: Page) => void): Promise<void> {
   let sp!: IdentificationPage;
-  await step(1, async () => { sp = await スマホでログインする(browser, n); });
+  await step(1, async () => { sp = await スマホでログインする(browser, n); 撮る画面を替える(sp.page); }); // 手順1〜4はスマートフォン版（別のブラウザ）の画面
   await step(2, async () => { await sp.開く(); await sp.種類を選ぶ("自動車運転免許証"); await sp.撮影画面へ(); });
   await step(3, async () => { for (const 枠 of 全撮影枠) await sp.撮影する(枠); });
   await step(4, async () => {
@@ -196,12 +226,13 @@ async function スマホで申請する(browser: Browser, n: string, step: (i: n
   });
 }
 
-caseTest("IT-F06-13-046", async ({ browser, step, expected }) => {
+caseTest("IT-F06-13-046", async ({ browser, step, expected, 撮る画面を替える }) => {
   test.setTimeout(900_000);
-  await スマホで申請する(browser, "PC001", step);
+  await スマホで申請する(browser, "PC001", step, 撮る画面を替える);
   const result = { 枠の数: 0, 表示された画像: 0, 登録データなし: 0, 閲覧不可: 0 };
   {
     const page = await 管理画面のブラウザを開く(browser);
+    撮る画面を替える(page); // 手順5以降は管理画面（ブラウザB）の操作と確かめ
     await step(5, async () => { await loginAdmin(page, SETUP_ADMIN); });
     await step(6, async () => { await searchCustomer(page, 会員("PC001").メール); });
     await step(7, async () => { await openEditFromResult(page, 会員("PC001").メール); });
@@ -226,12 +257,13 @@ caseTest("IT-F06-13-046", async ({ browser, step, expected }) => {
   }
 });
 
-caseTest("IT-F06-13-047", async ({ browser, step, expected }) => {
+caseTest("IT-F06-13-047", async ({ browser, step, expected, 撮る画面を替える }) => {
   test.setTimeout(900_000);
-  await スマホで申請する(browser, "PC002", step);
+  await スマホで申請する(browser, "PC002", step, 撮る画面を替える);
   let 選択中 = "";
   {
     const page = await 管理画面のブラウザを開く(browser);
+    撮る画面を替える(page); // 手順5以降は管理画面（ブラウザB）の操作と確かめ
     await step(5, async () => { await loginAdmin(page, SETUP_ADMIN); });
     await step(6, async () => { await searchCustomer(page, 会員("PC002").メール); });
     await step(7, async () => { await openEditFromResult(page, 会員("PC002").メール); });

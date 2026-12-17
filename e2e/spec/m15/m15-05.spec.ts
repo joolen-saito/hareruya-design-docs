@@ -38,9 +38,9 @@ caseTest("IT-M15-05-002", async ({ page, step, expected }) => {
   await 新規登録画面を開く(page, step);
   await step(3, async () => { await expect(f(page, "textMain"), "カード情報の入力欄").toBeVisible(); });
   await expected(async () => {
-    const labels = (await page.locator("form#admin_deck label").allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim());
     for (const [名, 欄] of [["統率", "textCommand"], ["メインボード", "textMain"], ["サイドボード", "textSide"]] as const) {
-      expect.soft(labels.some((t) => t.startsWith(名)), `「${名}」の見出しがある`).toBe(true);
+      // 見出しだけに赤枠を付けるため、フォーム全体のラベルを読まず、この見出しだけを指して確かめる
+      await expect.soft(page.locator("form#admin_deck label").filter({ hasText: new RegExp(`^\\s*${名}`) }).first(), `「${名}」の見出しがある`).toBeVisible();
       expect.soft(await f(page, 欄).evaluate((e) => e.tagName), `「${名}」の入力欄の種類`).toBe("TEXTAREA");
     }
     expect.soft(await page.locator("form#admin_deck textarea").count(), "カード情報のテキスト入力欄の数").toBe(3);
@@ -70,7 +70,8 @@ caseTest("IT-M15-05-004", async ({ page, step, expected }) => {
   await expected(async () => {
     for (const [名, 欄] of [["デッキ名", "deckName"], ["プレイヤー名", "playerName"], ["イベント名(日)", "eventNameJp"], ["イベント名(英)", "eventNameEn"], ["イベント開催日", "eventDate"],
       ["順位", "ranking"], ["成績", "result"], ["引用元URL", "sourceUrl"], ["イベント参加人数", "participants"], ["統率", "textCommand"], ["メインボード", "textMain"], ["サイドボード", "textSide"]]) {
-      expect.soft(await f(page, 欄).inputValue(), `${名}の値（空のはず）`).toBe("");
+      // 欄ごとに赤枠と番号付きの帯を1対1で付けるため、欄そのものを指して確かめる
+      await expect.soft(f(page, 欄), `${名}の欄の値が空`).toHaveValue("");
     }
   });
 });

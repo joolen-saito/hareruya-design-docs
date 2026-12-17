@@ -1,9 +1,9 @@
 /**
  * M13-01 イベント一覧 のシード（画面操作）。正本: cases/M13-01_seed_data.tsv
  * - 管理者: 東京店だけに編集権限を持つ。権限は M13-02 と同じ「店舗オーナー」で代える。
- * - 店舗: 東京店は、開発環境に同名の店舗が複数あり画面の選択肢で決められないので、機能専用の試験店舗「M1301東京店」（決まった名前。
- *   無ければ1度だけ登録し、以後は使い回す。依頼者決定 2026-11-11）に読み替える。管理者も決まった印つきのログインID・名前で1度だけ作る。
- *   大阪店・名古屋店は seeds/m13-01-b.ts の「M1301大阪店」「M1301名古屋店」。権限外の「店舗B」は M13 共通の決まった印の店舗B（店舗B-E2E）。
+ * - 店舗: 依頼者決定 2026-11-15「店舗は作るのもう禁止」により、店舗は作らず、使い回す店舗の表から店舗IDで選ぶ。
+ *   東京店 = 店舗ID 221（E2E の店舗）。大阪店・名古屋店は seeds/m13-01-b.ts（大阪店 = 店舗ID 4973、名古屋店 = 店舗ID 3）。権限外の「店舗B」は M13 共通の店舗B（店舗ID 4973。pages/admin/m13_marked_shop.ts）。
+ *   管理者は決まった印つきのログインID・名前で1度だけ作り、前の実行で作った管理者の店舗の権限が違えば直して使う。
  * - イベント名・検索語には実行の印を付ける（rc。検索語とイベント名の同じ語は同じ印の値になる）。
  *   シード表の「あれば削除」は、今回の実行の印つきの値なので前の実行の分は無く、行わない。
  */
@@ -13,8 +13,8 @@ import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { Account, withAdminSession } from "../lib/session";
 import { EventInput, openEventCreate, registerEvent } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
-import { ensureFixedTenant } from "../pages/admin/tenant";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
+import { 店舗IDで選ぶ } from "../pages/admin/store_pick";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
 import { M1301_東京店, 余りを削除する, 日程を足す, 月次イベント } from "../pages/admin/m13_01_event_list";
 
@@ -26,13 +26,12 @@ defineSeed("S-M13-01-ADM", async ({ browser, notes, seed }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const issue = (m: string) => reportSeedIssue(seed.シードID, m);
     void notes;
-    // 店名略称「M1T」はほかの店舗（東京店）と重なって登録できなかった（2026-11-12・M13-01-032）。重なれば略称を変えて登録し直す（略称は正本の指定が無い任意の値）
-    await ensureFixedTenant(page, { 店名: M1301_東京店, 店名カナ: "エムトウキョウテン", 店名英語: "M Tokyo", 支店URL: "m1301tokyoe2e", 店名略称3文字: "M1T", ショップ名略称: "M1301東京" }, issue, (i) => `Q${i}T`);
+    await 店舗IDで選ぶ(page, "221", "東京店", issue);
     await ensureMember(page, {
       名前: rcFixed("M13-01試験管理者"), 所属店舗: M1301_東京店, ログインID: M1301_ADMIN.loginId, メールアドレス: `${M1301_ADMIN.loginId}@example.test`,
       パスワード: M1301_ADMIN.password, 権限: "店舗オーナー", デフォルト検索表示店舗: M1301_東京店, 編集可能店舗: [M1301_東京店],
     });
-    issue(`「東京店」は、開発環境に同名の店舗が複数あって決められないので、機能専用の試験店舗「${M1301_東京店}」（あれば使い、無ければ1度だけ登録）に読み替えた。手順・期待結果の「東京店」はこの店名として読む`);
+    issue(`手順・期待結果の「東京店」は、店舗「${M1301_東京店}」（店舗ID 221）の店名として読む`);
   });
 });
 

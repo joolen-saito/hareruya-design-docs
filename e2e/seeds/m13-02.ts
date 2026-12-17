@@ -8,12 +8,13 @@ import { entryMemberNames } from "./members";
 import { defineSeed, reportSeedIssue } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { Page } from "@playwright/test";
-import { EventInput, FreeArea, ensureNoEvent, openEventCreate, openEventSearchPage, registerEvent } from "../pages/admin/event";
-import { ensureMember } from "../pages/admin/member";
+import { EventInput, FreeArea, deleteEvent, ensureNoEvent, openEventCreate, openEventEdit, openEventSearchPage, registerEvent, searchEventIds } from "../pages/admin/event";
+import { ensureMemberFixed as ensureMember } from "../pages/admin/member";
 import { registerDeck } from "../pages/admin/deck";
 import { registerEntries } from "../pages/admin/entry";
 import { registerSchedule, ScheduleInput, turnOffOnlineEntry } from "../pages/admin/schedule";
 import { ensureMarkedTenant, 印店名 } from "../pages/admin/m13_marked_shop";
+import { 開催日の年のずれ, 開催日の読み替えを残す } from "./m13-06";
 
 /** S-M13-02-ADM の試験管理者（店舗Aだけに編集権限を持つ） */
 // 店舗を決まった名前の試験店舗（m13_marked_shop.ts）にしたので、管理者も決まった印の名前・ログインIDで1度だけ作って使い回す（同名の別の店舗に所属した前の管理者とぶつけない）
@@ -97,11 +98,30 @@ const 規模 = { イベント規模: "おすすめイベント" };
 
 defineEventSeed("S-M13-02-BASE-002", "〔イベントID-M1302-002〕", baseEvent("002", { ...規模, ...バナー, チーム戦: false, ...クレカ, ...賞品, ...フリー("002", ["項目名", "内容"], false) }));
 defineEventSeed("S-M13-02-BASE-005", "〔イベントID-M1302-005〕", baseEvent("005", { ...規模, チーム戦: false, ...クレカ }));
-defineNoEventSeed("S-M13-02-NEW-008", "結合試験イベント");
+/**
+ * 印・番号の無い一般的なイベント名（008「結合試験イベント」・012「登録者確認イベント」）を0件にする。
+ * 試験管理者は店舗Aに当てた E2E の店舗（使い回す店舗。lib/store_create_ban.ts）だけに権限を持ち、イベント一覧の店舗の初期値もその店舗なので、
+ * 出てくるのは E2E の店舗のイベント（前の実行のこのケースが登録したもの）だけ。念のため、消す前にイベント編集画面の店舗が E2E の店舗であることを確かめ、
+ * ほかの店舗のイベントなら消さずに止める（依頼者の方針 2026-11-30: E2E が足したものは消してよい・もともとあるものは消さない）。
+ */
+async function E2Eの店舗の同名イベントを消す(page: Page, イベント名日: string): Promise<void> {
+  for (const id of await searchEventIds(page, イベント名日)) {
+    const form = await openEventEdit(page, id);
+    const 店舗 = (await form.店舗.locator("option:checked").allInnerTexts()).map((t) => t.trim()).join("、");
+    if (店舗 !== 印店名.A) throw new Error(`イベントID ${id}（${イベント名日}）の店舗が「${店舗}」で、E2E の店舗（${印店名.A}）でない。もともとあるイベントかもしれないので消さない`);
+    await deleteEvent(page, id);
+  }
+  const left = await searchEventIds(page, イベント名日);
+  if (left.length) throw new Error(`イベント名「${イベント名日}」のイベントを0件にできない（残り: イベントID ${left.join("、")}）`);
+}
+
+defineSeed("S-M13-02-NEW-008", { needs: ["S-M13-02-ADM"] }, async ({ browser }) => {
+  await withAdminSession(browser, M1302_ADMIN, (page) => E2Eの店舗の同名イベントを消す(page, "結合試験イベント"));
+});
 defineNoEventSeed("S-M13-02-NEW-009", "正常登録イベント-009");
 defineEventSeed("S-M13-02-BASE-010", "〔イベントID-M1302-010〕", baseEvent("010", { ...規模, チーム戦: false, ...クレカ }));
 defineEventSeed("S-M13-02-BASE-011", "〔イベントID-M1302-011〕", baseEvent("011", クレカ));
-defineEventSeed("S-M13-02-BASE-012", "〔イベントID-M1302-012〕", baseEvent("012", クレカ), (page) => ensureNoEvent(page, "登録者確認イベント"));
+defineEventSeed("S-M13-02-BASE-012", "〔イベントID-M1302-012〕", baseEvent("012", クレカ), (page) => E2Eの店舗の同名イベントを消す(page, "登録者確認イベント"));
 defineEventSeed("S-M13-02-BASE-013", "〔イベントID-M1302-013〕", baseEvent("013", { ...バナー, チーム戦: true, ...クレカ, ...賞品, ...フリー("013", ["項目名", "内容"]) }));
 defineEventSeed("S-M13-02-BASE-015", "〔イベントID-M1302-015〕", baseEvent("015", クレカ));
 defineEventSeed("S-M13-02-BASE-016", "〔イベントID-M1302-016〕", baseEvent("016", { ...バナー, ...フリー("016", ["項目名"]) }));
@@ -267,6 +287,9 @@ defineNoAuthSeed("S-M13-02-NOAUTH-083", "083", evt("083", { 店舗: 印店名.B 
 
 const オンライン日程 = (開始時間: string, 開始: string, 終了: string): ScheduleInput => ({ 開始時間, 受付あり: false, デッキ登録あり: false, オンライン受付: { 開始, 終了 } });
 const 十一月オンライン = オンライン日程("2026-11-01 10:00", "2026-10-25 12:00", "2026-10-31 23:00");
+/** 開始時間が実行日より前だと、申込一覧の開始時間の初期値（画面を開いた日）で絞られて出ないため、実行日以後になるよう年だけずらした日程（M13-06 と同じ読み替え）。ずらした年数はオンライン受付の期間にも足す */
+const 年ずらし = (日時: string, n: number) => `${Number(日時.slice(0, 4)) + n}${日時.slice(4)}`;
+const 十一月オンライン実行日以後 = (() => { const n = 開催日の年のずれ("2026-11-01 10:00"); return オンライン日程(年ずらし("2026-11-01 10:00", n), 年ずらし("2026-10-25 12:00", n), 年ずらし("2026-10-31 23:00", n)); })();
 const 十二月オンライン = オンライン日程("2026-12-01 10:00", "2026-11-24 12:00", "2026-11-30 23:00");
 
 
@@ -295,7 +318,7 @@ defineEntrySeed("S-M13-02-DATES-004", "004", dateEvent("004", 無料), [["A", �
 // 申込を登録したあと、日程編集画面で「オンライン受付あり」を外して保存する（オンライン受付なしにする）
 defineEntrySeed("S-M13-02-APPLIED-033", "033", dateEvent("033", { イベント名日: "申込済みイベント-033", イベント名英: "Applied Event-033", ...無料, ...クレカ }), [["", 十一月オンライン]], { suffix: "", labels: [""] }, turnOffOnlineEntry);
 defineDatesSeed("S-M13-02-PAID-ONLINE-034", "034", dateEvent("034", { イベント名日: "有料オンライン受付イベント-034", イベント名英: "Paid Online Event-034", ...クレカ }), [["", 十一月オンライン]]);
-defineEntrySeed("S-M13-02-DATES-039", "039", dateEvent("039", 無料), [["", 十一月オンライン]], { suffix: "", labels: ["A", "B"] });
+defineEntrySeed("S-M13-02-DATES-039", "039", dateEvent("039", 無料), [["", 十一月オンライン実行日以後]], { suffix: "", labels: ["A", "B"] }, async () => { 開催日の読み替えを残す("S-M13-02-DATES-039", "2026-11-01 10:00"); });
 defineEntrySeed("S-M13-02-DATES-047", "047", dateEvent("047", 無料), [["", 十一月オンライン]], { suffix: "", labels: [""] });
 defineEntrySeed("S-M13-02-DATES-049", "049", dateEvent("049", 無料), [["", 十一月オンライン]], { suffix: "", labels: [""] });
 defineEntrySeed("S-M13-02-DATES-051", "051", dateEvent("051", 無料), [["A", 日程("2026-11-01 10:00")], ["B", 十二月オンライン]], { suffix: "B", labels: [""] });

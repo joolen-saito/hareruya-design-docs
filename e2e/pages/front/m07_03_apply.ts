@@ -21,9 +21,17 @@ export type 登録する会員 = {
 
 /** 会員情報登録画面で登録する（メールは読まない）。登録後に仮会員か本会員かを返す（完了画面の URL で見分ける） */
 export async function 会員登録する(page: Page, v: 登録する会員): Promise<"仮会員" | "本会員"> {
-  await page.goto(front("/entry"), { timeout: 60_000 });
-  await page.waitForLoadState("load");
+  // 2026-11-13 14:02 に、開発環境の GET /ja/entry が応答 502（本文 524 バイト）を返し、フォームを30秒待って止まった（IT-M07-03-001）。
+  // フォームが出なければ開き直し（最大3回、間に15秒）、それでも出なければ応答を書いて環境の問題として止める。
   const form = page.locator("form#entry_form");
+  let 最後 = "";
+  for (let k = 0; k < 4; k++) {
+    if (k > 0) await page.waitForTimeout(15_000);
+    const res = await page.goto(front("/entry"), { timeout: 60_000 }).catch((e: Error) => { 最後 = e.message.split("\n")[0]; return null; });
+    if (res) 最後 = `応答 ${res.status()}`;
+    if (res && res.status() < 500 && await form.waitFor({ state: "visible", timeout: OPEN }).then(() => true, () => false)) break;
+    if (k === 3) throw new Error(`会員情報登録画面（/ja/entry）にフォームが出ない（4回開いた。最後は ${最後}）。開発環境の応答の問題で、手順の前で止めた`);
+  }
   await expect(form, "会員情報登録画面").toBeVisible({ timeout: OPEN });
   const f = (name: string) => form.locator(`[name="entry[${name}]"]`);
   await f("name][name01").fill(v.姓);

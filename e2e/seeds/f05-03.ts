@@ -36,7 +36,7 @@ async function ログインなしで一覧が開ける(browser: Browser, seedId:
   try {
     await hideDebugToolbar(context);
     const list = new PurchaseSearchPage(await context.newPage());
-    const status = await list.開く();
+    const status = await list.開く(undefined, { 選択欄を待つ: false }); // 見るのは応答コードと一覧の印だけ。選択欄を30秒待たない（ENV が1回35秒かかっていた）
     expect(status, `${seedId}: ログインなしでネット買取商品一覧が開けない`).toBeLessThan(400);
     await expect(list.一覧の印, `${seedId}: ネット買取商品一覧の画面`).toHaveCount(1);
   } finally {

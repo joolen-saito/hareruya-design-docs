@@ -197,7 +197,8 @@ caseTest("IT-M13-03-010", async ({ page, notes, step, expected }) => {
   await step(2, async () => { await expect(s.登録ボタン, "操作ボタンの並ぶ帯").toBeVisible(); });
   await expected(async () => {
     await expect.soft(s.登録ボタン, "登録ボタン").toBeVisible();
-    await expect.soft(s.更新ボタン, "更新ボタン（表示されない）").toHaveCount(0);
+    // 日程の画面の更新の操作は、ボタン名が「保存」（編集画面の送信ボタン。「更新」という名前のボタンは画面に無い）なので、保存ボタンで確かめる
+    await expect.soft(s.保存ボタン, "更新ボタン（編集画面の「保存」ボタン。表示されない）").toHaveCount(0);
     await expect.soft(s.削除ボタン, "削除ボタン（表示されない）").toHaveCount(0);
   });
 });
@@ -337,7 +338,7 @@ caseTest("IT-M13-03-052", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1303_ADMIN);
   const s = new ScheduleFormPage(page);
   await step(1, async () => { await s.日程追加画面を開く(notes.get("〔イベントID-M1303-052〕")); });
-  await step(2, async () => { await expect(s.賞品日, "賞品（日）の欄").toBeVisible(); });
+  await step(2, async () => { await expect(s.賞品日, "賞品（日）の欄").toBeVisible(); await s.賞品英.scrollIntoViewIfNeeded(); await s.賞品英.evaluate((e) => e.scrollIntoView({ block: "center" })); });
   await expected(async () => {
     await expect.soft(s.賞品日, "賞品（日）の初期表示").toHaveValue("M1303-052賞品日");
     await expect.soft(s.賞品英, "賞品（英）の初期表示").toHaveValue("M1303-052-PRIZE-EN");

@@ -65,6 +65,8 @@ export type 受注の整え = {
   /** 購入金額（購入金額と合計の両方） */
   購入金額?: number;
   注文備考?: string | null; ショップ用メモ?: string | null; 注文者会社名?: string | null; 注文者セイ?: string;
+  /** 注文者の姓だけを変える（null で空） */
+  注文者姓?: string | null;
   氏名?: [string, string]; 性別ID?: 1 | 2; 送り状No?: string | null;
   /** 対応状況の名前（候補。先頭から探す） */
   対応状況?: string[];
@@ -126,6 +128,7 @@ export function 受注を整える(受注ID: string, v: 受注の整え): string
   if (v.ショップ用メモ !== undefined) { o.set("note", v.ショップ用メモ, "::text"); done.push(`ショップ用メモを ${v.ショップ用メモ ?? "未入力"} に`); }
   if (v.注文者会社名 !== undefined) { o.set("company_name", v.注文者会社名, "::text"); done.push(`注文者会社名を ${v.注文者会社名 ?? "未入力"} に`); }
   if (v.注文者セイ !== undefined) { o.set("kana01", v.注文者セイ, "::text"); done.push(`注文者のセイを ${v.注文者セイ} に`); }
+  if (v.注文者姓 !== undefined) { o.set("name01", v.注文者姓, "::text"); done.push(`注文者の姓を ${v.注文者姓 ?? "未入力"} に`); }
   if (v.氏名) { o.set("name01", v.氏名[0], "::text"); o.set("name02", v.氏名[1], "::text"); done.push(`注文者の姓名を ${v.氏名.join(" ")} に`); }
   if (v.性別ID !== undefined) { o.set("sex_id", v.性別ID, "::smallint"); done.push(`注文者の性別を ${v.性別ID === 1 ? "男性" : "女性"} に`); }
   if (v.送り状No !== undefined) { o.set("invoice_number", v.送り状No, "::text"); done.push(`送り状No.を ${v.送り状No ?? "未入力"} に`); }
@@ -243,18 +246,20 @@ export function 受注を複製する(基の受注ID: string, 注文番号: stri
 /** 印つきの会員（基の会員が印つきの受注を持つ）を写して、印つきのメールアドレスの会員を足す。会員IDを返す */
 export function 会員を複製する(基の会員ID: string, 新メール: string, 顧客グループID?: string): string {
   if (!新メール.includes(印)) throw new Error("写した会員のメールアドレスには実行の印を含める");
-  const base = {
-    対象の確かめ: `select c.id as 会員ID, i.product_code as 商品コード from dtb_customer c
-                    join dtb_order o on o.customer_id = c.id join dtb_order_item i on i.order_id = o.id
-                    where c.id = $1::int and i.product_code like $2 limit 1`,
-    確かめのparams: [基の会員ID, `%${印}%`], 印,
-  };
-  const cc = 列("dtb_customer", ["id", "email", "secret_key"]);
+  // 姓の列を先頭に置き、確かめの行にも姓を出す（書き込みの窓口は、足す行の列を前から見て、確かめの行の値に当たる最初の列を親の列とする）。
+  // 以前は確かめの行が基の会員ID・商品コードだけで、足す行（IDもメールも新しい）のどの列も当たらず「足す行の親の列が…見つからない」で
+  // 止まっていた（2026-11-13・M05-01-043/045。66aae32b1 で受注の写しだけ直し、会員の写しが残っていた。m08_01_write.ts の会員を写す と同じ直し方）
+  const cc = ["name01", ...列("dtb_customer", ["id", "email", "secret_key", "name01"])];
   writeTestData({
     理由: "基の会員を写して会員を足す",
     sql: `insert into dtb_customer (${cc.join(", ")}, email, secret_key) select ${cc.map((c) => `s.${c}`).join(", ")}, $2::text,
             substr(md5(random()::text || clock_timestamp()::text), 1, 32) from dtb_customer s where s.id = $1::int`,
-    params: [基の会員ID, 新メール], ...base, 最大行数: 1,
+    params: [基の会員ID, 新メール],
+    // 写す元の確かめ: 基の会員が印つきの商品の明細の受注を持つこと（足す行は、その会員の姓を写したもの）
+    対象の確かめ: `select c.name01 as 姓, c.id as 会員ID, i.product_code as 商品コード from dtb_customer c
+                    join dtb_order o on o.customer_id = c.id join dtb_order_item i on i.order_id = o.id
+                    where c.id = $1::int and c.name01 is not null and i.product_code like $2 limit 1`,
+    確かめのparams: [基の会員ID, `%${印}%`], 印, 最大行数: 1,
   });
   const found = query(`select id from dtb_customer where email = $1 order by id desc limit 1`, [新メール]);
   if (found.length === 0) throw new Error(`写した会員（${新メール}）が見つからない`);
@@ -264,7 +269,13 @@ export function 会員を複製する(基の会員ID: string, 新メール: stri
     理由: "基の会員のプレイヤー情報を写す",
     sql: `insert into dtb_player (${pc.join(", ")}, customer_id, email, customer_group_id) select ${pc.map((c) => `s.${c}`).join(", ")}, $2::int, $3::text,
             coalesce(nullif($4::text, '')::int, s.customer_group_id) from dtb_player s where s.customer_id = $1::int`,
-    params: [基の会員ID, 新, 新メール, 顧客グループID ?? ""], ...base, 最大行数: 1,
+    params: [基の会員ID, 新, 新メール, 顧客グループID ?? ""],
+    // 足すプレイヤー情報の持ち主の確かめ: いま写して足した印つきのメールの会員（足す行の会員の列が当たる）で、
+    // 写す元が印つきの商品の明細の受注を持つ会員であること（以前は基の会員の確かめで、足す行のどの列も当たらなかった）
+    対象の確かめ: `select n.id as 会員ID, n.email as メール, i.product_code as 商品コード from dtb_customer n
+                    join dtb_order o on o.customer_id = $2::int join dtb_order_item i on i.order_id = o.id
+                    where n.id = $1::int and n.email = $3 and i.product_code like $4 limit 1`,
+    確かめのparams: [新, 基の会員ID, 新メール, `%${印}%`], 印, 最大行数: 1,
   });
   return 新;
 }
@@ -292,11 +303,24 @@ export function 会員の購入実績(会員ID: string): { 購入回数: string 
   return { 購入回数: r.a, 購入金額: r.b, 初回購入日時: r.c, 最終購入日時: r.d };
 }
 
+/** 会員の受注の一覧（注文番号・対応状況・購入金額・削除済みか。削除済みも含める。読むだけ） */
+export function 会員の受注の状況(会員ID: string): string[] {
+  return query(
+    `select o.order_number, coalesce(s.name, o.order_status_id::text) as st, o.payment_total::text as pt, (o.deleted_at is not null)::text as del
+     from dtb_order o left join mtb_order_status s on s.id = o.order_status_id where o.customer_id = $1::int order by o.id`, [会員ID],
+  ).map((r) => `${r.order_number}（対応状況 ${r.st}・購入金額 ${r.pt}・${r.del === "true" ? "削除済み" : "削除されていない"}）`);
+}
+
 /** 受注の削除済み区分（削除日時。読むだけ） */
 export function 受注の削除日時(受注ID: string): string | null {
   const r = query(`select deleted_at::text as d from dtb_order where id = $1::int`, [受注ID])[0];
   if (!r) throw new Error(`受注ID ${受注ID} の受注が無い`);
   return r.d;
+}
+
+/** 注文番号に文字を含む、削除済みでない受注の数（検索パターンの注文番号の条件に合う受注の数。読むだけ） */
+export function 注文番号を含む受注の数(部分: string): number {
+  return Number(query(`select count(*) as n from dtb_order where order_number like $1 and deleted_at is null`, [`%${部分}%`])[0].n);
 }
 
 /** 店名の店舗ID（読むだけ。同じ店名が複数あれば最新） */

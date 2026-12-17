@@ -9,6 +9,7 @@ import { 会員, 会員の住所, 会員の選手 } from "../../db/f06_01";
 import { EntryPage, 入力値 } from "../../pages/front/f06_01_entry";
 import { scene, 要素を撮る } from "../../lib/evidence_other";
 import { mailOf, 仮会員機能を戻す } from "../../seeds/f06-01";
+import { 本店ECTOPの画面か } from "../../pages/front/f01_01_top";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const supplement = (m: string) => { test.info().annotations.push({ type: "正本の外の補い", description: m }); };
@@ -158,7 +159,7 @@ caseTest("IT-F06-01-029", async ({ page, step, expected }) => {
   await step(3, async () => { await e.同意する(); });
   await step(4, async () => { await e.押して遷移する(e.パンくずホーム); });
   await expected(async () => {
-    expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/);
+    expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true);
   });
 });
 
@@ -462,7 +463,7 @@ caseTest("IT-F06-01-047", async ({ page, browser, step, expected }) => {
     const e = new EntryPage(page);
     await step(1, async () => { await 完了まで(e, "it-f0601-jp-047"); });
     await step(2, async () => { await e.押して遷移する(e.パンくずホーム); });
-    await expected(async () => { expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+    await expected(async () => { expect.soft(e.path, "遷移した画面（本店ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
   } finally { await 戻す(browser); }
 });
 
@@ -472,7 +473,7 @@ caseTest("IT-F06-01-048", async ({ page, browser, step, expected }) => {
     const e = new EntryPage(page);
     await step(1, async () => { await 完了まで(e, "it-f0601-jp-048"); });
     await step(2, async () => { await e.押して遷移する(page.getByRole("link", { name: /ホームへ戻る/ })); });
-    await expected(async () => { expect.soft(e.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); });
+    await expected(async () => { expect.soft(e.path, "遷移した画面（ECTOP）").toMatch(/^\/(ja\/?)?$/); expect.soft(await 本店ECTOPの画面か(e.page), "本店ECTOPの画面（トップの印とヘッダのロゴ）が表示されている").toBe(true); });
   } finally { await 戻す(browser); }
 });
 
@@ -573,6 +574,35 @@ caseTest("IT-F06-01-068", async ({ page, browser, step, expected }) => {
       expect.soft(c.length, "会員情報の数").toBe(1);
       expect.soft(a.length, "会員住所（お届け先の住所）の数").toBe(1);
       expect.soft(c[0]?.状態, "会員の状態").toBe("仮会員");
+    });
+  } finally { await 戻す(browser); }
+});
+
+// ---- 043: 新規会員のデッキ登録用ユーザーIDが、互いに異なり、既存の ABCDEFGH とも異なる ----
+caseTest("IT-F06-01-043", async ({ page, browser, notes, step, expected }) => {
+  reset();
+  try {
+    const e = new EntryPage(page);
+    const v1 = jp("it-f0601-jp-043", { パスワード確認: mailOf("it-f0601-jp-043") });
+    const v2 = jp("it-f0601-jp2-043", { パスワード確認: mailOf("it-f0601-jp2-043") });
+    let id1 = "", id2 = "", 既存 = "";
+    await step(1, async () => { await 登録まで(e, v1); });
+    await step(2, async () => { await e.open(); });
+    await step(3, async () => { await e.fill(v2); });
+    await step(4, async () => { const r = await e.同意する(); if (!r.sent) note(`「同意する」を押しても送信されなかった（ブラウザの入力チェック）: ${(await e.エラー文()).join(" / ")}`); });
+    await step(5, async () => { await e.登録する(); });
+    await step(6, async () => {
+      const c1 = 会員(v1.メール), c2 = 会員(v2.メール);
+      id1 = c1[0] ? (会員の選手(c1[0].id)[0]?.デッキ登録用ユーザーID ?? "") : "";
+      id2 = c2[0] ? (会員の選手(c2[0].id)[0]?.デッキ登録用ユーザーID ?? "") : "";
+      既存 = 会員の選手(notes.get("〔会員ID-F0601-共有〕"))[0]?.デッキ登録用ユーザーID ?? "";
+    });
+    note(`2件の新規のデッキ登録用ユーザーID: ${id1}・${id2}／既存の会員のデッキ登録用ユーザーID: ${既存}。シード表の「パスワード(確認)=メールアドレス」は、画面がそのまま受け付けた値として入力した`);
+    await expected(async () => {
+      expect.soft(既存, "既存の選手のデッキ登録用ユーザーID").toBe("ABCDEFGH");
+      expect.soft(id1 !== "" && id2 !== "", "2件の新規選手情報にデッキ登録用ユーザーIDがある").toBe(true);
+      expect.soft(id1 !== id2, "2件の新規デッキ登録用ユーザーIDが互いに異なる").toBe(true);
+      expect.soft(id1 !== 既存 && id2 !== 既存, "2件の新規デッキ登録用ユーザーIDが既存の「ABCDEFGH」とも異なる").toBe(true);
     });
   } finally { await 戻す(browser); }
 });

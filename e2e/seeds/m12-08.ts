@@ -15,6 +15,8 @@
  */
 import { Browser } from "@playwright/test";
 import { SETUP_ADMIN } from "../config/env";
+import { 店頭受取の配送方法 } from "../db/m12_07";
+import { 受注を整える } from "../db/m05_01_order_write";
 import {
   カード商品ID, ケースを控える, 月の日数, 受注の定め, 受注群を作る, 使う売上分析タグ, 作った受注, 明細の商品ID, 空いている年を探す,
 } from "../db/m12_08";
@@ -66,6 +68,8 @@ type データの定め = {
   タグ控え?: string[];
   商品控え?: string;
   注記?: string[];
+  /** 受注の配送方法を店頭受取にする（店舗として集計される受注。M12-07 と同じく、支店の受注にはしない） */
+  店頭受取?: boolean;
 };
 
 let basePromise: Promise<{ 受注ID: string }> | null = null;
@@ -100,6 +104,11 @@ function defineSalesDataSeed(seedId: string, d: データの定め): void {
     const base = await 基の受注(browser, issue);
     const cardProduct = カード商品ID(notes.get("〔カード詳細ID-M1208-共有〕"));
     const 受注 = 受注群を作る(base.受注ID, caseNo, d.受注(y), { タグID: tags.map((t) => t.id), カード商品ID: cardProduct });
+    if (d.店頭受取) {
+      const otc = 店頭受取の配送方法();
+      for (const o of 受注) 受注を整える(o.受注ID, { 配送先: { 配送方法ID: otc.id, 配送方法名: otc.名前 } });
+      issue("DBで設定した: 受注の配送方法を店頭受取にした（店舗として集計される受注。支店の受注にはしていない。支店は共有の店舗で、店舗は作らないため）");
+    }
     ケースを控える(caseNo, { 集計月: `${y}-${pad(d.月)}`, 日数: 月の日数(y, d.月), タグ名: tags.map((t) => t.名称), タグID: tags.map((t) => t.id), 受注 });
     控える(notes, d, tags.map((t) => t.id), 受注);
     issue(注.置き換え);
@@ -161,7 +170,8 @@ defineSalesDataSeed("S-M12-08-HANDOVER-019", {
 });
 defineSalesDataSeed("S-M12-08-CBTAGSHOP-020", {
   月: 1, 受注: (y) => [{ 日: day(y, 1, 10), 状態: "入金済み", 明細: [{ 単価: 1000, 数量: 1, タグ: 1 }] }], ...ひとつ("020"),
-  注記: ["読み替え: 受注は支店サイトの店頭受取でなく、本店の宅配便の受注の写し（通販・店舗の両方を集計に含めるので結果に影響しない）"],
+  店頭受取: true,
+  注記: ["読み替え: 受注は支店サイトの店頭受取でなく、配送方法を店頭受取にした受注（店舗として集計される）。支店の受注にはしていない（店舗は作らない）"],
 });
 defineSalesDataSeed("S-M12-08-CBHANDCARD-021", {
   月: 2, 閏年のみ: true,
@@ -181,7 +191,7 @@ defineSalesDataSeed("S-M12-08-CBHANDOTHER-022", {
   ...ふたつ("022"),
   注記: ["DBで設定した: 引き渡し済みの元EC受注の移行先受注にスマレジ由来の受注を設定した"],
 });
-defineSalesDataSeed("S-M12-08-CBCARDSHOP-023", { 月: 4, 受注: (y) => [{ 日: day(y, 4, 10), 状態: "入金済み", 明細: [{ 単価: 700, 数量: 1, カード: true }] }], ...ひとつ("023") });
+defineSalesDataSeed("S-M12-08-CBCARDSHOP-023", { 月: 4, 受注: (y) => [{ 日: day(y, 4, 10), 状態: "入金済み", 明細: [{ 単価: 700, 数量: 1, カード: true }] }], 店頭受取: true, ...ひとつ("023") });
 defineSalesDataSeed("S-M12-08-CBHANDTAG-024", {
   月: 5,
   受注: (y) => [

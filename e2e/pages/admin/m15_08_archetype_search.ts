@@ -104,8 +104,9 @@ export class ArchetypeSearchPage {
   async カラーを選ぶ(名: string[]): Promise<void> {
     for (const n of 名) {
       const item = this.カラーの欄.filter({ has: this.page.locator("label").filter({ hasText: exact(n) }) });
-      await expect(item, `カラー「${n}」の欄`).toHaveCount(1);
-      await item.locator('input[type="checkbox"]').check();
+      // 同じ名前のカラーが環境に2行あることがある（「青」。シードも先頭の行を使う）。先頭の欄を選ぶ
+      await expect(item.first(), `カラー「${n}」の欄`).toBeVisible();
+      await item.first().locator('input[type="checkbox"]').check();
     }
   }
 
@@ -115,6 +116,27 @@ export class ArchetypeSearchPage {
       名: (it.querySelector("label")?.textContent ?? "").trim(),
       値: (it.querySelector("input") as HTMLInputElement | null)?.value ?? "",
     })));
+  }
+  /** フォーマットの選択欄（select2）を押して候補の一覧を開き、開いた一覧の候補の表示名を上から返す（一覧は開いたまま。M15-08 の 012 で足した） */
+  async フォーマットの一覧を開く(): Promise<string[]> {
+    const box = this.フォーマット.locator("xpath=following-sibling::span[contains(@class,'select2-container')][1]");
+    await box.locator(".select2-selection").click();
+    const list = this.page.locator(".select2-container--open .select2-results__option");
+    await expect(list.first(), "フォーマットの候補の一覧").toBeVisible();
+    return (await list.allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+  }
+  /** フォーマットの選択欄の選択肢の表示名（並び順のまま） */
+  async フォーマットの選択肢(): Promise<string[]> {
+    return (await this.フォーマット.locator("option").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+  }
+  /** 検索条件の欄（フォーマット・カラー・デッキタグ）が画面に見えているか（M15-08 の 013 で足した） */
+  async 詳細条件の欄が見えているか(): Promise<{ フォーマット: boolean; カラー: boolean; デッキタグ: boolean }> {
+    const box = (sel: Locator) => sel.locator("xpath=following-sibling::span[contains(@class,'select2-container')][1]");
+    return {
+      フォーマット: await box(this.フォーマット).isVisible(),
+      カラー: await this.カラーの欄.first().isVisible(),
+      デッキタグ: await box(this.デッキタグ).isVisible(),
+    };
   }
   /** デッキタグの選択肢の表示名と値 */
   async デッキタグの選択肢(): Promise<{ 名: string; 値: string }[]> {
@@ -366,8 +388,9 @@ export async function アーキタイプを新規登録する(page: Page, v: ア
   await chooseByLabel(f("Disp"), "公開");
   for (const c of v.カラー ?? []) {
     const item = page.locator(".archetype-colors .form-check").filter({ has: page.locator("label").filter({ hasText: exact(c) }) });
-    await expect(item, `${what}: アーキタイプ編集画面のカラー「${c}」`).toHaveCount(1);
-    await item.locator('input[type="checkbox"]').check();
+    // 同じ名前のカラーが環境に2行あることがある（「青」）。先頭の欄を選ぶ（検索画面・シードと同じ）
+    await expect(item.first(), `${what}: アーキタイプ編集画面のカラー「${c}」`).toBeVisible();
+    await item.first().locator('input[type="checkbox"]').check();
   }
   await chooseByLabel(f("Format"), v.フォーマット);
   if (v.タグ?.length) await f("DeckTags").selectOption(v.タグ.map((label) => ({ label })));

@@ -28,7 +28,7 @@ export type 大会の指定 = {
 /** 大会（イベント）と日程を1つ登録する（店舗は Hareruya、公開、受付なし、デッキ登録を終了しない） */
 export async function 大会を登録する(page: Page, v: 大会の指定): Promise<大会> {
   const イベントID = await registerEvent(page, {
-    イベント名日: v.名, イベント名英: v.英名, 店舗: "Hareruya", フォーマット: v.フォーマット,
+    イベント名日: v.名, イベント名英: v.英名, 店舗: "id:1", フォーマット: v.フォーマット,
     ルール適用度: "初心者歓迎", 公開状態: "公開", 定員: "10", 参加費: "0",
   });
   const 日程ID = await registerSchedule(page, イベントID, {

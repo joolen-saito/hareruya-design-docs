@@ -37,6 +37,11 @@ export function ケースを控える(ケース番号: string, v: ケース情�
 export function ケース情報を読む(ケース番号: string): ケース情報 {
   const v = infos.get(ケース番号);
   if (!v) throw new Error(`ケース ${ケース番号} のデータ情報が無い（そのシードを作っていない）`);
+  // 共有の売上分析タグは、シードのあとに並び・名称が変わることがある。使うタグの名称は、確かめる時点でDBから読み直す（IDは変わらない）
+  if (v.タグID.length) {
+    const 今 = new Map(売上分析タグの全件().map((t) => [t.id, t.名称]));
+    return { ...v, タグ名: v.タグID.map((id, i) => 今.get(id) ?? v.タグ名[i]) };
+  }
   return v;
 }
 
@@ -88,6 +93,18 @@ export function 使う売上分析タグ(n: number): { id: string; 名称: strin
 }
 
 /** カード詳細を持つ商品（シードが画面で作ったカード商品）の商品ID（読むだけ） */
+/**
+ * カード商品以外（カード詳細を持たない商品）の商品ID（読むだけ）。基の受注の商品がカード詳細を持たなければそれを使い、持っていればカード詳細を持たない既存の商品を使う
+ * （基の受注はフロントの購入で作るので、商品がカード商品のことがある。カード商品の明細は「その他(カード)」に入り、「その他」に入らない。2026-12-02 IT-M12-08-008）
+ */
+export function 非カード商品ID(基の受注ID: string): string {
+  const base = query(`select p.id as id from dtb_order_item oi join dtb_product p on p.id = oi.product_id where oi.order_id = $1::int and p.card_detail_id is null order by oi.id limit 1`, [基の受注ID]);
+  if (base.length) return String(base[0].id);
+  const r = query(`select p.id as id from dtb_product p where p.card_detail_id is null order by p.id desc limit 1`, []);
+  if (r.length === 0) throw new Error("カード詳細を持たない商品が無い");
+  return String(r[0].id);
+}
+
 export function カード商品ID(カード詳細ID: string): string {
   const r = query(`select p.id as id from dtb_product p where p.card_detail_id = $1::int order by p.id desc limit 1`, [カード詳細ID]);
   if (r.length === 0) throw new Error(`カード詳細ID ${カード詳細ID} を指す商品が無い（S-M12-08-REF が作る）`);
@@ -180,6 +197,7 @@ export function 明細を追加する(受注ID: string, v: { 単価: number; 数
  */
 export function 受注群を作る(基の受注ID: string, ケース番号: string, 定め: 受注の定め[], ctx: { タグID: string[]; カード商品ID: string }): 作った受注[] {
   const out: 作った受注[] = [];
+  const 非カード = 非カード商品ID(基の受注ID);
   for (const [i, d] of 定め.entries()) {
     const 注文番号 = `H${TOKEN}${ケース番号}${pad(i + 1)}`;
     const id = 受注を複製する(基の受注ID, 注文番号);
@@ -192,7 +210,7 @@ export function 受注群を作る(基の受注ID: string, ケース番号: stri
     const 明細: 作った明細[] = [];
     for (const [j, m] of d.明細.entries()) {
       const mid = j < ids.length ? ids[j] : 明細を足す(id);
-      明細を整える(mid, { 単価: m.単価, 数量: m.数量, ...(m.カード ? { 商品ID: ctx.カード商品ID } : {}) });
+      明細を整える(mid, { 単価: m.単価, 数量: m.数量, 商品ID: m.カード ? ctx.カード商品ID : 非カード });
       if (m.タグ) タグを紐づける(mid, ctx.タグID[m.タグ - 1]);
       明細.push({ 明細ID: mid, 単価: m.単価, 数量: m.数量 });
     }
@@ -233,4 +251,9 @@ export function 明細の商品ID(明細ID: string): string {
   const r = query(`select product_id as id from dtb_order_item where id = $1::int`, [明細ID]);
   if (r.length === 0 || !r[0].id) throw new Error(`明細ID ${明細ID} の商品が無い`);
   return String(r[0].id);
+}
+
+/** 売上分析タグの全件（表示順・ID の順。読むだけ。2026-11-16 追加） */
+export function 売上分析タグの全件(): { id: string; 名称: string; 表示順: string }[] {
+  return query(`select id, name, "rank" as r from mtb_tag_sales_analysis order by "rank", id`).map((x) => ({ id: String(x.id), 名称: String(x.name), 表示順: String(x.r) }));
 }
