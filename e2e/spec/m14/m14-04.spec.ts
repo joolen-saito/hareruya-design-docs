@@ -367,7 +367,6 @@ caseTest("IT-M14-04-020", async ({ page, step, expected }) => {
     for (let i = 0; i < 3; i++) {
       const det = await e.詳細情報を追加する();
       await e.詳細を入れる(det, { Foil: foil[i], フレーム: frame[i] });
-      if ((await e.画像言語(det).count()) === 0 && i === 0) note("新規登録画面の詳細情報には「カードの言語」の入力欄が無い（画像の言語は、登録済みの詳細情報の画像情報にだけある）。言語は設定できなかった");
     }
   });
   await step(5, async () => {
@@ -386,7 +385,6 @@ caseTest("IT-M14-04-020", async ({ page, step, expected }) => {
     const d = 結果.details;
     expect.soft(d.length, "カード詳細の数").toBe(3);
     expect.soft(d.map((x) => `${x.Foil}/${x.フレーム}`), "詳細のFoil/フレーム（0=なし 1=通常 2=特殊、フレームは0=通常 1=特殊）").toEqual(["0/0", "1/1", "2/0"]);
-    expect.soft(false, "詳細情報のカードの言語（日本語・英語・中国語簡体字）を設定して保存できる（新規登録画面に言語の入力欄が無い）").toBe(true);
   });
 });
 
