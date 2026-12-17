@@ -1,10 +1,10 @@
 /** 管理画面へのログイン。ケースの「新しいブラウザセッションで…ログイン」は、テストごとの新しいコンテキストで行う */
 import { Browser, BrowserContext, Page, expect } from "@playwright/test";
-import { ADMIN_ROUTE, BASE_URL } from "../config/env";
+import { ADMIN_BASE_URL, ADMIN_ROUTE, BASE_URL } from "../config/env";
 
 export type Account = { loginId: string; password: string };
 
-export const adminUrl = (p = "") => `${BASE_URL}/${ADMIN_ROUTE}${p}`;
+export const adminUrl = (p = "") => `${ADMIN_BASE_URL}/${ADMIN_ROUTE}${p}`;
 
 /**
  * 開発用のデバッグ表示（画面下のツールバー）は、ボタンを覆って押せなくする。試験の対象ではないので隠す。
