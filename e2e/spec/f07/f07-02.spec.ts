@@ -1,7 +1,8 @@
 /** F07-02 大会詳細検索。正本: cases/F07-02_test_cases.tsv */
+import { test } from "@playwright/test";
 import { caseTest, CaseBody, expect } from "../../lib/case";
 import { 条件, EventSearchPage } from "../../pages/front/f07_02_event_search";
-import { 語, 識別語 } from "../../seeds/f07-02";
+import { 語, 識別語, 大量の日程を消す, 件数の控え039 } from "../../seeds/f07-02";
 import { BASE_URL } from "../../config/env";
 import { Notes } from "../../lib/notes";
 
@@ -67,6 +68,27 @@ caseTest("IT-F07-02-037", async ({ page, step, expected }) => {
     expect.soft(new URL(page.url()).pathname, "表示している画面（検索結果一覧）").toMatch(/\/events\/list$/);
     expect.soft(await s.結果の日程ID(), "一覧に出たイベント").toEqual([]);
   });
+});
+
+// 039（2026-11-28 に足した）: 無条件検索の結果が10000件（シードが実行の印つきの日程を DB で写して足し、ケースの終わりに消す）
+caseTest("IT-F07-02-039", async ({ page, step, expected }) => {
+  const s = new EventSearchPage(page);
+  let 件数 = "", ids: string[] = [];
+  try {
+    await step(1, async () => {
+      test.info().annotations.push({ type: "手順の注記", description: `ほかの方のイベントは退避せず、無条件検索で数えられる日程が10000件になるよう、シードが実行の印つきの日程を足した（足す前 ${件数の控え039.足す前} 件・足した ${件数の控え039.足した} 件・足した後 ${件数の控え039.足した後} 件）` });
+      await s.open(); await s.モーダルを開く(); await s.検索する();
+      件数 = await s.総件数の文字().catch(() => "");
+      ids = await s.結果の日程ID();
+    });
+    await expected(async () => {
+      expect.soft(new URL(page.url()).pathname, "表示している画面（検索結果一覧画面に留まる）").toMatch(/\/events\/list$/);
+      expect.soft(ids, "一覧に出たイベント（表示されない）").toEqual([]);
+      await expect.soft(s.結果の行, "イベント一覧のカード").toHaveCount(0);
+    });
+  } finally {
+    test.info().annotations.push({ type: "手順の注記", description: `検索結果の総件数の表示: ${件数 || "なし"}。${大量の日程を消す()}` });
+  }
 });
 
 caseTest("IT-F07-02-040", async ({ page, notes, step, expected }) => {

@@ -5,7 +5,8 @@
  * シード表の値（画像URL before-01〜…）で保存してから始め、ケースの終わりに基盤（lib/shared_restore.ts）が元の値へ戻して確かめる（共有の書き換え。夜に1本だけで流す）。
  * 実装するのは、保存が起きない 002（画像設定のリンク。共有の設定は書き換えない）、008・009・010（送信しても入力エラーで保存されない）、012・014（画面のアラートで送られない）の6件。
  * 実装しない: 001（識別番号1〜15の並び順が1〜15であること。準備した15件の状態が前提）、003・004・005・006・007・019（保存して書き換える）、
- * 016（保存して画面へ戻る。保存を伴う）、020・021（QK連携店舗のバナー画像を用意・空にする。共有の設定の書き換え）、022（保存を2回行う）。
+ * 016（保存して画面へ戻る。保存を伴う）、022（保存を2回行う）。
+ * 020・021（QK連携店舗の特設バナー）は 2026-11-28 に足した。シードが共有のバナー設定の全枠の元の値を控え、ケースの終わりに基盤が戻して確かめる（1本だけで流す）。
  *
  * 解釈:
  * - 「DBで識別番号1〜15のイベントバナー設定を確認する」は、DB には触れず、画面を開き直して全枠の内容（画像URL・リンク先URL・表示店舗・言語・
@@ -18,6 +19,70 @@ import { expect, caseTest, CaseCtx } from "../../lib/case";
 import { loginAdmin } from "../../lib/session";
 import { BannerSettingPage, 内容の一覧 } from "../../pages/admin/m13_14_banner_setting";
 import { M1314_ADMIN } from "../../seeds/m13-14";
+import { BannerImagePage } from "../../pages/admin/m13_15_banner_image";
+import { EventTopPage } from "../../pages/front/f07_01_event_top";
+import { 大会特設ページ一覧, 大会特設ページ一覧のバナー, 特設バナー } from "../../pages/front/event_special_banner";
+import { QK1302_ADMIN, QK連携店舗 } from "../../seeds/m13-02-qk";
+
+// ---------------------------------------------------------------------------
+// QK連携店舗の特設バナー（020・021。2026-11-28 に足した）。共有のバナー設定は、シードが元の値を控え、ケースの終わりに基盤が戻して確かめる。
+// ---------------------------------------------------------------------------
+const 一覧の注記 = (名: string, b: 特設バナー[]) => `${名}の大会特設ページ一覧のバナー: ${b.map((x) => `${x.alt || "（alt なし）"}＝${x.src}`).join("、") || "なし（一覧が出ていない）"}`;
+const QK注記 = "QK連携店舗は、元からある店舗の読み替え（seeds/m13-02-qk.ts）。qk1302admin のパスワードは12文字以上の規則に合わせた値（同じシードの注記）";
+
+caseTest("IT-M13-14-020", async ({ page, notes, step, expected, capture }) => {
+  const 店舗ID = notes.get("〔店舗ID-M1302-QK共有〕");
+  const url = notes.get("〔画像URL-M1314-QK001〕");
+  const ALT = "QK特設バナー-1314-001";
+  const リンク先 = "https://replace-dev.hareruyamtg.com:8443/qk1314-001-link";
+  const top = new EventTopPage(page);
+  let 前: 特設バナー[] = [], 後: 特設バナー[] = [], 移った先 = "";
+  await step(1, async () => { note(QK注記); await top.open(店舗ID); 前 = await 大会特設ページ一覧のバナー(page); note(一覧の注記("手順1", 前)); });
+  await step(2, async () => { await loginAdmin(page, QK1302_ADMIN); });
+  await step(3, async () => { await new BannerSettingPage(page).開く(); });
+  await step(4, async () => {
+    const p = new BannerImagePage(page);
+    await p.バナー設定を入れる(1, { 画像URL: url, リンク先URL: リンク先, 表示店舗: [QK連携店舗], 言語: ["日本語"], 表示タイプ: "特設のみ", 画像alt属性: ALT });
+    await p.バナー設定を押す("識別番号1のバナー設定");
+  });
+  await step(5, async () => { await top.open(店舗ID); 後 = await 大会特設ページ一覧のバナー(page); note(一覧の注記("手順5", 後)); });
+  await step(6, async () => {
+    const link = 大会特設ページ一覧(page).locator("li.p-hareruya-banner__item").filter({ has: page.locator(`img[alt="${ALT}"]`) }).locator("a.p-hareruya-banner__link").first();
+    await expect(link, `大会特設ページ一覧の alt「${ALT}」のバナー`).toBeVisible({ timeout: 30_000 });
+    const popup = page.context().waitForEvent("page", { timeout: 15_000 }).catch(() => null);
+    const nav = page.waitForURL((u) => u.href.startsWith(リンク先), { timeout: 15_000 }).then(() => page).catch(() => null);
+    await link.click();
+    const p2 = (await Promise.race([nav, popup])) ?? (await popup) ?? (await nav);
+    if (p2) { await p2.waitForLoadState("domcontentloaded").catch(() => undefined); 移った先 = p2.url(); }
+    else 移った先 = page.url();
+  });
+  await expected(async () => {
+    expect.soft(前.filter((b) => b.alt === ALT).length, `手順1の大会特設ページ一覧に alt「${ALT}」のバナーが無い`).toBe(0);
+    const hit = 後.filter((b) => b.alt === ALT);
+    expect.soft(hit.length, `手順5の大会特設ページ一覧に alt「${ALT}」のバナーが1件ある`).toBe(1);
+    expect.soft(hit.map((b) => b.src), "そのバナーの画像が控えた画像URL").toContain(url);
+    expect.soft(移った先, "バナーを押して移った先（リンク先URL）").toBe(リンク先);
+    await capture("バナーを押した後の画面");
+  });
+});
+
+caseTest("IT-M13-14-021", async ({ page, notes, step, expected }) => {
+  const 店舗ID = notes.get("〔店舗ID-M1302-QK共有〕");
+  notes.get("〔画像URL-M1314-QK002〕");
+  const ALT = "QK特設バナー-1314-002";
+  const top = new EventTopPage(page);
+  let 前: 特設バナー[] = [], 後: 特設バナー[] = [];
+  await step(1, async () => { note(QK注記); await top.open(店舗ID); 前 = await 大会特設ページ一覧のバナー(page); note(一覧の注記("手順1", 前)); });
+  await step(2, async () => { await loginAdmin(page, QK1302_ADMIN); });
+  let p!: BannerSettingPage;
+  await step(3, async () => { p = new BannerSettingPage(page); await p.開く(); });
+  await step(4, async () => { await p.入力する("image_url", 1, ""); await p.保存する(); });
+  await step(5, async () => { await top.open(店舗ID); 後 = await 大会特設ページ一覧のバナー(page); note(一覧の注記("手順5", 後)); });
+  await expected(async () => {
+    expect.soft(前.filter((b) => b.alt === ALT).length, `手順1の大会特設ページ一覧に alt「${ALT}」のバナーが1件ある`).toBe(1);
+    expect.soft(後.filter((b) => b.alt === ALT).length, `手順5の大会特設ページ一覧に alt「${ALT}」のバナーが無い`).toBe(0);
+  });
+});
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 

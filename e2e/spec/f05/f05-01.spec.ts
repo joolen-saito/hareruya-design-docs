@@ -10,8 +10,9 @@
  * 009・010・011・012・022〜024・028・029・030・038・039・042・048・049・052・053・058〜061・063〜068。作り方と戻し方は seeds/f05-01-index.ts。
  * - 除外を確かめるケースは、同じケースの表示対象の商品がその枠に出ていること（除外の確かめが空振りでないこと）も確かめる。
  * - 028・053 の「DBで対象商品の商品名を更新する」は、この実行で作った印つきの商品の行だけを DB で書き換える（db/unisearch_marked_rows.ts）。
- * ほかのケースは実装しない（理由は報告）: 強化買取商品のコーナー（タグID 1000）が画面に無い（005・006・008・047・050・051・054〜056）、
- * 目玉買取商品の枠にページ送りが無い（026）、目玉の0件は共有のタグから既存の商品を外す必要がある（027）。
+ * 008・026 は 2026-11-28 に足した（61件の印つきの商品を作り、画面に無いコーナー・ページ送りは手順・期待結果で落ちる）。
+ * ほかのケースは実装しない（理由は報告）: 強化買取商品のコーナー（タグID 1000）が画面に無い（005・006・047・050・051・054〜056）、
+ * 目玉の0件は共有のタグから既存の商品を外す必要がある（027）。
  */
 import { Locator, test } from "@playwright/test";
 import { SETUP_ADMIN } from "../../config/env";
@@ -551,6 +552,56 @@ function 出る出ない(caseNo: string, 枠: string, v: { 出る?: string[]; �
 }
 
 caseTest("IT-F05-01-010", 出る出ない("010", 特集モダン, { 前提: ["A"], 出ない: ["B", "C", "D", "E"] }));
+
+// ---- 008・026（2026-11-28 に足した）。61件の印つきの商品をシードが作る（seeds/f05-01-index.ts）。画面に無いもの（強化買取のコーナー・目玉のページ送り）は、手順・期待結果で落ちる ----
+const 六十一 = (caseNo: string) => Array.from({ length: 61 }, (_, i) => f0501索引の商品(caseNo, String(i + 1).padStart(3, "0")));
+
+caseTest("IT-F05-01-008", async ({ page, step, expected }) => {
+  const purchase = new PurchaseTopPage(page);
+  const 品 = 六十一("008");
+  let 見出し: string[] = [], ids: string[] = [];
+  await step(1, async () => { await トップを開く(purchase); });
+  await step(2, async () => {
+    見出し = (await purchase.見出しの文()).filter((t) => t.includes("強化買取"));
+    if (見出し.length === 0) note("ネット買取トップページに、強化買取商品のコーナー（見出し）が無い");
+    const 区画 = page.locator("section").filter({ has: page.locator("h2", { hasText: "強化買取" }) });
+    if (await purchase.区画の描画を待つ(区画).catch(() => false)) ids = (await purchase.カードを読む(purchase.カード(区画))).map((c) => c.商品ID);
+    note(`強化買取商品のコーナーの商品ID（上から）: ${ids.join("、") || "なし"}`);
+  });
+  await expected(async () => {
+    expect.soft(見出し.length, "強化買取商品のコーナー（見出し）の数").toBeGreaterThan(0);
+    expect.soft(ids.filter((x) => 品.slice(0, 60).some((p) => p.商品ID === x)).length, "コーナーに表示された STR-L001-008〜STR-L060-008 の数（60件）").toBe(60);
+    expect.soft(ids.includes(品[60].商品ID), "STR-L061-008 が表示されない").toBe(false);
+  });
+  note("商品61件は、印つきの商品（商品名・商品コードに実行の印）をグッズ商品CSV登録で作り、タグID 1000 を付け、カードセットの発売日をコード順に1日ずつ古くした。商品ID・規格ID・カードIDは画面が振った番号（正本の決め打ちの番号の読み替え）。強化買取のコーナーが画面に無いので、シードはコーナーへの反映を待っていない");
+});
+
+caseTest("IT-F05-01-026", async ({ page, step, expected }) => {
+  const purchase = new PurchaseTopPage(page);
+  const 品 = 六十一("026");
+  let p1: string[] = [], p2: string[] = [];
+  await step(1, async () => { await トップを開く(purchase); });
+  await step(2, async () => {
+    expect(await purchase.区画の描画を待つ(purchase.目玉の区画), "目玉買取商品の枠が画面にある").toBe(true);
+    p1 = (await purchase.カードを読む(purchase.カード(purchase.目玉の区画))).map((c) => c.商品ID);
+    note(`目玉買取商品の1ページ目の商品ID（上から）: ${p1.join("、") || "なし"}`);
+  });
+  await step(3, async () => {
+    const link = purchase.目玉の区画.locator(".pagination a, [class*=pager] a, [class*=pagination] a").filter({ hasText: /^\s*2\s*$/ });
+    if ((await link.count()) === 0) throw new Error("目玉買取商品の枠に、2ページ目を選ぶページングが無い");
+    await link.first().click();
+    await page.waitForLoadState("load");
+    await purchase.区画の描画を待つ(purchase.目玉の区画);
+    p2 = (await purchase.カードを読む(purchase.カード(purchase.目玉の区画))).map((c) => c.商品ID);
+  });
+  await expected(async () => {
+    const 前60 = 品.slice(0, 60).map((p) => p.商品ID);
+    expect.soft(p1.filter((x) => 前60.includes(x)).length, "1ページ目の FTR-P001-026〜FTR-P060-026 の数（60件）").toBe(60);
+    expect.soft(p2.filter((x) => x === 品[60].商品ID).length, "2ページ目の FTR-P061-026 の数（1件）").toBe(1);
+    expect.soft(new Set([...p1, ...p2].filter((x) => 品.some((p) => p.商品ID === x))).size, "全61件に重複・欠落が無い（両ページの FTR-P の商品の数）").toBe(61);
+  });
+  note("商品61件は、印つきの商品をグッズ商品CSV登録で作り、目玉買取タグ（ID 5）を付け、カードセットの発売日をコード順に1日ずつ古くした。シード表の買取価格100円・販売価格100円のまま作った（目玉買取商品は買取価格500円以上を出す作り。030 の境界）ので、シードは枠への反映を待たず、目玉の30秒の保持が終わるよう31秒待った");
+});
 caseTest("IT-F05-01-022", 出る出ない("022", 目玉, { 出る: ["A", "B", "C"] }));
 caseTest("IT-F05-01-023", 出る出ない("023", 目玉, { 前提: ["A", "B", "C"], 出ない: ["D", "E", "F", "G"] }));
 caseTest("IT-F05-01-024", 出る出ない("024", 目玉, { 前提: ["A"], 出ない: ["B", "C", "D"] }));

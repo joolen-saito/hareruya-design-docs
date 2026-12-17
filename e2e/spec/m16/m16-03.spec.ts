@@ -1,12 +1,104 @@
 /** M16-03 祝日追加・削除。正本: cases/M16-03_test_cases.tsv */
 import { test } from "@playwright/test";
-import { caseTest, expect } from "../../lib/case";
+import { caseTest, CaseBody, expect } from "../../lib/case";
+import type { Dialog } from "@playwright/test";
 import { loginAdmin } from "../../lib/session";
 import { HolidayPage } from "../../pages/admin/m16_03_holiday";
 import { D, M1603_ADMIN, イベント名 } from "../../seeds/m16-03";
 import { Browser } from "@playwright/test";
 import type { Row } from "../../lib/db";
-import { 後片付け, 斜線 } from "../../pages/admin/m16_03_setup";
+import { 後片付け, 斜線, 印つきの祝日を消す } from "../../pages/admin/m16_03_setup";
+import { QN, QNの店舗名 } from "../../seeds/m16-03";
+import { withAdminSession } from "../../lib/session";
+import { ensureNoEvent } from "../../pages/admin/event";
+import { EventTopPage } from "../../pages/front/f07_01_event_top";
+
+// ---------------------------------------------------------------------------
+// 祝日の公開側への連携（046・047。2026-11-28 に足した）。店舗は本店の読み替え。祝日は名前に実行の印を付けたものだけを足す・消す。
+// ケースの終わりに、印つきの祝日とイベントを消す。
+// ---------------------------------------------------------------------------
+type 色 = Awaited<ReturnType<EventTopPage["日の文字色"]>>;
+const 色の文 = (d: string, c: 色) => `${d}: ${c.色}（${c.赤 ? "赤色" : "赤色でない"}・印 ${c.印}）`;
+type 二日 = { 開催: 色; 対照: 色 };
+
+async function QNの片付け(browser: Browser, n: "001" | "002"): Promise<void> {
+  const q = QN(n);
+  try { await withAdminSession(browser, q.account, async (page) => { note(`後片付け: 印つきの祝日を ${await 印つきの祝日を消す(page, q.祝日名)} 件消した`); }); }
+  catch (e) { note(`祝日の後片付けができなかった: ${String(e).slice(0, 200)}`); }
+  try { await withAdminSession(browser, q.account, async (page) => { await ensureNoEvent(page, q.イベント名); }); }
+  catch (e) { note(`イベントの後片付けができなかった: ${String(e).slice(0, 200)}`); }
+}
+
+/** 046・047 の型。変える = 手順5〜7（祝日の追加・削除） */
+function 祝日の連携(n: "001" | "002", 変える: (h: HolidayPage, step: (k: number, fn: () => Promise<void>) => Promise<void>, 開催日: string) => Promise<void>,
+  確かめ: (前: 二日 | null, 後: 二日 | null, 開催日: string, 対照日: string) => [unknown, string, unknown][]): CaseBody {
+  return async ({ page, browser, notes, step, expected }) => {
+    const q = QN(n);
+    notes.get(q.店舗); notes.get(q.管理者);
+    const 開催日 = notes.get(q.開催日), 対照日 = notes.get(q.対照日);
+    const 店名 = QNの店舗名(n);
+    const top = new EventTopPage(page);
+    let 前: 二日 | null = null, 後: 二日 | null = null;
+    let 見た時刻 = 0;
+    const 読む = async (): Promise<二日> => ({ 開催: await top.日の文字色(開催日), 対照: await top.日の文字色(対照日) });
+    try {
+      await step(1, async () => { note(`「東京試験店-M1603QN${n}」は本店（${店名}）の読み替え。祝日の名称は実行の印つき（${q.祝日名}）`); await top.open(); await top.一覧の表示を待つ(); });
+      await step(2, async () => { await top.店舗を選ぶ(店名); await top.一覧の表示を待つ(); });
+      await step(3, async () => { await top.タブを開く("monthly"); await top.後月を押す(); });
+      await step(4, async () => { 前 = await 読む(); 見た時刻 = Date.now(); note(`手順4: ${色の文(開催日, 前.開催)} / ${色の文(対照日, 前.対照)}`); });
+      const h = new HolidayPage(page);
+      await step(5, async () => { await loginAdmin(page, q.account); await h.open(); });
+      await 変える(h, step, 開催日);
+      await step(8, async () => {
+        const 待ち = 61_000 - (Date.now() - 見た時刻);
+        if (待ち > 0) await page.waitForTimeout(待ち);
+        note("手順4の確認から61秒以上たってから開き直した");
+        await top.open(); await top.一覧の表示を待つ();
+      });
+      await step(9, async () => { await top.店舗を選ぶ(店名); await top.一覧の表示を待つ(); await top.タブを開く("monthly"); await top.後月を押す(); });
+      await step(10, async () => { 後 = await 読む(); note(`手順10: ${色の文(開催日, 後.開催)} / ${色の文(対照日, 後.対照)}`); });
+      await expected(async () => { for (const [実際, 何, 期待] of 確かめ(前, 後, 開催日, 対照日)) expect.soft(実際, 何).toBe(期待); });
+    } finally { await QNの片付け(browser, n); }
+  };
+}
+
+caseTest("IT-M16-03-046", 祝日の連携("001", async (h, step, 開催日) => {
+  const q = QN("001");
+  await step(6, async () => { await h.新規登録を押す(); });
+  await step(7, async () => {
+    await h.名称欄.fill(q.祝日名); await h.日付欄.fill(開催日);
+    await Promise.all([h.page.waitForLoadState("load"), h.追加ボタン.click({ timeout: 30_000 })]);
+  });
+}, (前, 後, 開催日, 対照日) => [
+  [前?.開催.赤, `手順4の ${開催日} の文字色（赤色でない）`, false],
+  [前?.対照.赤, `手順4の ${対照日} の文字色（赤色でない）`, false],
+  [後?.開催.赤, `手順10の ${開催日}（祝日を登録した平日）の文字色（赤色）`, true],
+  [後?.対照.赤, `手順10の ${対照日}（登録していない平日）の文字色（赤色でない）`, false],
+]));
+
+caseTest("IT-M16-03-047", 祝日の連携("002", async (h, step) => {
+  const q = QN("002");
+  const row = h.一覧の行.filter({ hasText: q.祝日名 });
+  let dialog: Dialog | null = null;
+  let click: Promise<unknown> = Promise.resolve();
+  await step(6, async () => {
+    await expect(row, `祝日一覧の名称「${q.祝日名}」の行`).toHaveCount(1);
+    // 確認ダイアログが開いている間はクリックが終わらないので、クリックは待たずにダイアログが出るのを待つ
+    const wait = h.page.waitForEvent("dialog", { timeout: 20_000 });
+    click = row.first().locator("a", { hasText: "削除" }).first().click({ timeout: 30_000, noWaitAfter: true }).catch(() => undefined);
+    dialog = await wait;
+    note(`削除確認のダイアログ: ${dialog.message()}`);
+  });
+  await step(7, async () => {
+    if (!dialog) throw new Error("削除確認のダイアログが出なかった");
+    await (dialog as Dialog).accept(); await click; await h.page.waitForLoadState("load");
+  });
+}, (前, 後, 開催日, 対照日) => [
+  [前?.開催.赤, `手順4の ${開催日}（祝日）の文字色（赤色）`, true],
+  [前?.対照.赤, `手順4の ${対照日} の文字色（赤色でない）`, false],
+  [後?.開催.赤, `手順10の ${開催日}（祝日を削除した日）の文字色（赤色でない）`, false],
+  [後?.開催.色, `手順10の ${開催日} の文字色（祝日でない平日 ${対照日} と同じ）`, 後?.対照.色 ?? ""],
+]));
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const ここ = /\/data\/holiday\/?$/;

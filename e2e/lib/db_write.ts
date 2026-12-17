@@ -131,6 +131,85 @@ export function deleteOwnRows(what: string, a: { table: string; key: string; ids
 }
 
 /**
+ * 大量の行（1万件を超えるものなど）を、DB の中の1つの SELECT で一度に足す（依頼者の指示 2026-11-28「大量データは DB の連番登録で作れるなら作る。
+ * 印つきの行だけ・ケースの終わりに印つきで消す」）。値を1行ずつ渡すと命令の引数が大きくなりすぎるため、行は DB の中で作る（generate_series など）。
+ * select は足す行を返す SELECT 1文（$1… は params）。足した行の markColumn がすべてこの実行の印（RUN_MARK）を含み、件数が expected と同じときだけ確定する。
+ * 足した件数を返す。
+ */
+export function insertMarkedRowsBySelect(what: string, a: {
+  table: string; columns: string[]; select: string; params?: (string | number)[]; markColumn: string; expected: number;
+}): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!(a.expected >= 1 && a.expected <= 100_000)) throw new Error(`${what}: 足す件数は1〜100000`);
+  const t = ident(a.table), mc = ident(a.markColumn);
+  const cols = a.columns.map(ident);
+  const s = a.select.trim().replace(/;\s*$/, "");
+  if (!/^(select|with)\b/i.test(s) || /;/.test(s)) throw new Error(`${what}: 足す行は SELECT 1文`);
+  if (/\b(insert|update|delete|truncate|alter|drop|create|grant|revoke|copy)\b/i.test(s)) throw new Error(`${what}: 足す行の SELECT に書き込みの命令は書けない`);
+  const sql = s.replace(/\$(\d+)/g, (_, n) => `:'p${Number(n)}'`);
+  const vars: string[] = ["-v", `mark=${RUN_MARK}`, ...(a.params ?? []).flatMap((p, i) => ["-v", `p${i + 1}=${String(p)}`])];
+  const body = `with ins as (insert into ${t} (${cols.join(", ")}) ${sql} returning ${mc}::text as m)\n` +
+    `select count(*) as n, (count(*) = ${a.expected} and coalesce(bool_and(position(:'mark' in m) > 0), false)) as ok from ins \\gset`;
+  return Number(runTx(what, body, vars, JSON.stringify({ table: t, columns: cols, select: s, params: a.params ?? [], markColumn: mc, expected: a.expected })));
+}
+
+/**
+ * 大量の子の行（印の列を持たない表。申込のプレイヤーなど）を、DB の中の1つの SELECT で一度に足す。
+ * 足した行の parentColumn が指す親の行（parent.table の parent.key）が、すべて parent.markColumn にこの実行の印を含み、件数が expected と同じときだけ確定する。
+ */
+export function insertChildRowsBySelect(what: string, a: {
+  table: string; columns: string[]; select: string; params?: (string | number)[]; parentColumn: string;
+  parent: { table: string; key: string; markColumn: string }; expected: number;
+}): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!(a.expected >= 1 && a.expected <= 100_000)) throw new Error(`${what}: 足す件数は1〜100000`);
+  const t = ident(a.table), pc = ident(a.parentColumn), pt = ident(a.parent.table), pk = ident(a.parent.key), pm = ident(a.parent.markColumn);
+  const cols = a.columns.map(ident);
+  if (!cols.includes(pc)) throw new Error(`${what}: 足す列に親の列 ${pc} が無い`);
+  const s = a.select.trim().replace(/;\s*$/, "");
+  if (!/^(select|with)\b/i.test(s) || /;/.test(s)) throw new Error(`${what}: 足す行は SELECT 1文`);
+  if (/\b(insert|update|delete|truncate|alter|drop|create|grant|revoke|copy)\b/i.test(s)) throw new Error(`${what}: 足す行の SELECT に書き込みの命令は書けない`);
+  const sql = s.replace(/\$(\d+)/g, (_, n) => `:'p${Number(n)}'`);
+  const vars: string[] = ["-v", `mark=${RUN_MARK}`, ...(a.params ?? []).flatMap((p, i) => ["-v", `p${i + 1}=${String(p)}`])];
+  const body = `with ins as (insert into ${t} (${cols.join(", ")}) ${sql} returning ${pc} as k)\n` +
+    `select count(*) as n, (count(*) = ${a.expected} and coalesce(bool_and(exists(select 1 from ${pt} p where p.${pk} = ins.k and position(:'mark' in p.${pm}::text) > 0)), false)) as ok from ins \\gset`;
+  return Number(runTx(what, body, vars, JSON.stringify({ table: t, columns: cols, select: s, params: a.params ?? [], parentColumn: pc, parent: a.parent, expected: a.expected })));
+}
+
+/** 親の行の印の列が value（この実行の印を含む）を含む、子の行を消す（insertChildRowsBySelect の後片付け）。消した件数を返す（max を超えれば取り消す） */
+export function deleteChildRowsOfMarked(what: string, a: { table: string; parentColumn: string; parent: { table: string; key: string; markColumn: string }; value: string; max: number }): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!a.value.includes(RUN_MARK)) throw new Error(`${what}: 親の行の値「${a.value}」に実行の印 ${RUN_MARK} が無い（E2E の行と分からないので消さない）`);
+  if (!(a.max >= 1 && a.max <= 100_000)) throw new Error(`${what}: 消す件数の上限は1〜100000`);
+  const t = ident(a.table), pc = ident(a.parentColumn), pt = ident(a.parent.table), pk = ident(a.parent.key), pm = ident(a.parent.markColumn);
+  const body = `with d as (delete from ${t} where ${pc} in (select p.${pk} from ${pt} p where position(:'v' in p.${pm}::text) > 0) returning 1)\n` +
+    `select count(*) as n, count(*) <= ${a.max} as ok from d \\gset`;
+  return Number(runTx(what, body, ["-v", `v=${a.value}`], JSON.stringify({ table: t, parentColumn: pc, parent: a.parent, value: a.value, max: a.max })));
+}
+
+/**
+ * この実行の印を含む値を持つ行を消す（insertMarkedRowsBySelect で足した大量の行の後片付け）。
+ * markColumn の値が value を含む行だけを消す。value はこの実行の印（RUN_MARK）を含むこと（ほかの回・ほかの方の行には当たらない）。消した件数を返す（max を超えれば取り消す）。
+ */
+export function deleteMarkedRows(what: string, a: { table: string; markColumn: string; value: string; max: number }): number {
+  assertEnabled(what);
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { RUN_MARK } = require("./run_marker") as { RUN_MARK: string };
+  if (!a.value.includes(RUN_MARK)) throw new Error(`${what}: 消す行の値「${a.value}」に実行の印 ${RUN_MARK} が無い（E2E の行と分からないので消さない）`);
+  if (!(a.max >= 1 && a.max <= 100_000)) throw new Error(`${what}: 消す件数の上限は1〜100000`);
+  const t = ident(a.table), mc = ident(a.markColumn);
+  const body = `with d as (delete from ${t} where position(:'v' in ${mc}::text) > 0 returning 1)\n` +
+    `select count(*) as n, count(*) <= ${a.max} as ok from d \\gset`;
+  return Number(runTx(what, body, ["-v", `v=${a.value}`], JSON.stringify({ table: t, markColumn: mc, value: a.value, max: a.max })));
+}
+
+/**
  * 親になる行（受注・マスタなど）を新しく足す（依頼者決定 2026-11-10「足してよい。できれば、画面から登録してもらったほうが良い」）。
  * 画面から登録できるものは画面で作る。画面に登録の手段が無いものだけ、ここで足す。
  * 足す行の markColumn の値には、必ずこの実行の印（lib/run_marker.ts の RUN_MARK）を含める。含まない行が1つでもあれば書かない。
