@@ -28,7 +28,7 @@ caseTest("IT-M03-02-066", async ({ page, notes, step, expected }) => {
     await r.描画を待つ();
     const 並び = await r.商品名の並び();
     手順3 = 並び.includes(名);
-    note(`手順3: 最近チェックした商品の欄 ${await r.見出しは表示されている() ? "あり" : "なし"}・${並び.length}件 ${JSON.stringify(並び)}・「${名}」は${手順3 ? "表示された" : "表示されなかった（在庫0の商品は、実装の最近チェックした商品が出さない）"}`);
+    note(`手順3: 最近チェックした商品の欄 ${await r.見出しは表示されている() ? "あり" : "なし"}・${並び.length}件 ${JSON.stringify(並び)}・「${名}」は${手順3 ? "表示された" : "表示されなかった"}`);
   });
   await step(4, async () => { 保存 = await 非公開にして登録を試みる(page, id); 結果の注記(保存); });
   await step(5, async () => {

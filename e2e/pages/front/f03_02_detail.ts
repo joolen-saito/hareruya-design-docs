@@ -269,7 +269,7 @@ export class FrontDetail {
     await this.page.waitForTimeout(1500);
     const heading = this.page.locator("h2").filter({ hasText: /^\s*(最近チェックした商品|Recently Viewed)\s*$/ });
     if ((await heading.count()) === 0) return [];
-    const block = heading.first().locator("xpath=ancestor::*[contains(@class,'__history') or contains(@class,'p-hareruya-section')][1]");
+    const block = heading.first().locator("xpath=ancestor::*[contains(@class,'__history') or contains(concat(' ',normalize-space(@class),' '),' p-hareruya-section ')][1]");
     return block.locator(".p-hareruya-product-card .p-hareruya-product-card__name-text").evaluateAll((ns) => ns.map((n) => (n.textContent ?? "").replace(/\s+/g, " ").trim()));
   }
   /** 最近チェックした商品の欄の見出しがあるか */

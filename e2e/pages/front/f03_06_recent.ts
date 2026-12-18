@@ -51,9 +51,10 @@ export class FrontRecent {
   get 見出し(): Locator {
     return this.page.locator("h2").filter({ hasText: /^\s*(最近チェックした商品|Recently Viewed)\s*$/ });
   }
-  /** 見出しを含むブロック（見出し・サムネイル一覧・履歴無しの表示を含む） */
+  /** 見出しを含むブロック（見出し・サムネイル一覧・履歴無しの表示を含む）。本店TOPでは見出しを囲む枠の名前（p-hareruya-section__heading）も
+   * p-hareruya-section を含むので、名前を語として比べる（部分一致だと見出しの枠だけを取り、商品を0件と読む。2026-12-18 IT-M03-02-066） */
   get ブロック(): Locator {
-    return this.見出し.first().locator("xpath=ancestor::*[contains(@class,'__history') or contains(@class,'p-hareruya-section')][1]");
+    return this.見出し.first().locator("xpath=ancestor::*[contains(@class,'__history') or contains(concat(' ',normalize-space(@class),' '),' p-hareruya-section ')][1]");
   }
   get 商品カード(): Locator { return this.ブロック.locator(".p-hareruya-product-card"); }
 
