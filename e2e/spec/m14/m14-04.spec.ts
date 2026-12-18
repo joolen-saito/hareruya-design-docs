@@ -493,7 +493,6 @@ caseTest("IT-M14-04-026", async ({ page, notes, step, expected }) => {
     const det = e.詳細一覧.last();
     await e.詳細を入れる(det, { コレクターNo: "ADDED-DETAIL" });
     await e.必須を入れる(det, 必須);
-    if ((await e.画像言語(det).count()) === 0) note("追加した詳細情報には「カードの言語」「表示面」の入力欄が無い（登録済みの詳細情報の画像情報にだけある）。それ以外の項目に値を設定した");
   });
   await step(4, async () => { const r = await e.登録を押す(); if (!r.sent) note("ブラウザの入力チェックが送信を止めた"); });
   await step(5, async () => { 結果 = 読む(id); });
