@@ -133,6 +133,7 @@ def main() -> int:
     g.add_argument("--show")
     g.add_argument("--apply", action="store_true")
     ap.add_argument("--id")
+    ap.add_argument("--assignee", type=int, help="担当者のユーザーID（指定がなければ担当者なし）")
     a = ap.parse_args()
 
     drafts = {p.stem: p for p in sorted(DRAFTS.glob("IT-*.md"))}
@@ -166,7 +167,7 @@ def main() -> int:
             time.sleep(SLEEP)
         issue = client.create_issue(project_id=r["project_id"], issue_type_id=r["issue_type_id"], priority_id=PRIORITY_ID,
                                     summary=m["課題名"], description=with_captures(m["本文"], [Path(x).name for x in m["添付"]]), category_ids=r["category_ids"],
-                                    attachment_ids=att, custom_fields=r["custom_fields"])
+                                    attachment_ids=att, custom_fields=r["custom_fields"], assignee_id=a.assignee)
         append_ledger(tid, issue["issueKey"])
         print(f"登録  {tid}  {issue['issueKey']}  {m['課題名']}")
         time.sleep(SLEEP)

@@ -34,22 +34,23 @@ import { loggedInMemberName, registerStockEdit, StockApprovalListPage, StockList
 // ---- 共有の設定 ----
 // 共有の開発環境では手で打つ人も使うので、レコメンド検索期間は書き換えない。いまの値を読み、30 なら使い、違えば止める。
 
-async function 検索期間を確かめる(browser: Browser): Promise<string> {
+/** 下限を渡したケースだけ、30 でなくても下限以上なら流す（注文がすべて下限より新しく、期間の境目を確かめないケース） */
+async function 検索期間を確かめる(browser: Browser, 下限 = 30): Promise<string> {
   return withAdminSession(browser, SETUP_ADMIN, async (page) => {
     const v = await readRecommendDays(page);
-    if (v !== "30") throw new Error(`レコメンド検索期間（日数）が ${v}（30のはず）。共有の設定なので書き換えない。30にしてから流す`);
+    if (v !== "30" && !(下限 < 30 && /^\d+$/.test(v) && Number(v) >= 下限)) throw new Error(`レコメンド検索期間（日数）が ${v}（30のはず）。共有の設定なので書き換えない。30にしてから流す`);
     return v;
   });
 }
 
 defineSeed("S-F03-05-CONFIG", async ({ browser }) => {
-  const v = await 検索期間を確かめる(browser);
-  reportSeedIssue("S-F03-05-CONFIG", `レコメンド検索期間（日数）は共有の設定なので書き換えず、いまの値が ${v} であることを確かめて使った（30でなければシードを止める）`);
+  const v = await withAdminSession(browser, SETUP_ADMIN, (page) => readRecommendDays(page));
+  reportSeedIssue("S-F03-05-CONFIG", `レコメンド検索期間（日数）は共有の設定なので書き換えず、いまの値 ${v} のまま使った（30でなければ、期間の境目に関わらないケースだけを流し、ほかはケースの開始時に止める）`);
 });
 
 /** ケースの開始時に、レコメンド検索期間が30であることを確かめる（書き換えない） */
-export async function 開始時に検索期間を30にする(browser: Browser): Promise<void> {
-  await 検索期間を確かめる(browser);
+export async function 開始時に検索期間を30にする(browser: Browser, 下限 = 30): Promise<void> {
+  await 検索期間を確かめる(browser, 下限);
 }
 
 /** 共有の設定は書き換えないので、戻すものは無い */

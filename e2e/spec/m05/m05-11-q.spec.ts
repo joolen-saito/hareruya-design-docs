@@ -39,7 +39,8 @@ caseTest("IT-M05-11-075", async ({ page, browser, notes, step, expected }) => {
   await step(4, async () => { await new OrderEditPage(page).受注情報を登録する(onDialog); });
   await step(5, async () => { 後 = 受注の支払方法(no); });
   await expected(async () => {
-    expect.soft(前, "変更前のお支払方法（シードで変更したクレジットカード）").toBe("クレジットカード");
+    // 開発環境の名称は「クレジットカード決済」。シードと同じく「クレジットカード」で始まるものを前提とする（期待結果ではない）
+    expect.soft(前, "変更前のお支払方法（シードで変更したクレジットカード）").toMatch(/^クレジットカード/);
     expect.soft(後, "受注の支払方法").toBe("銀行振込");
   });
 });

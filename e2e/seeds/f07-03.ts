@@ -133,7 +133,7 @@ type CBの設定 = {
 
 async function 会員を用意する(browser: Browser, n: string): Promise<Omit<試験会員, "会員ID">> {
   // お名前「試験 F0703-CBnnn」・メール cbf0703-nnn@example.test・パスワード Passw0rd-CBF0703nnn（メールと名に実行の印）
-  const m = await 会員を作る(browser, `cbf0703-${n}`, "", { 姓: "試験", 名: rc(`F0703-CB${n}`) }, `Passw0rd-CBF0703${n}`);
+  const m = await 会員を作る(browser, `cbf0703-${n}`, "", { 姓: "試験", 名: rc(`CB${n}`) }, `Passw0rd-CBF0703${n}`);
   会員一覧.set(n, m);
   return m;
 }

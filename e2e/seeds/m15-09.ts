@@ -342,7 +342,10 @@ defineSeed("S-M15-09-CREATE-020", async () => {
   const seedId = "S-M15-09-CREATE-020";
   DBで確かめる(seedId);
   const ids = 四項目の一致するアーキタイプのID(最大.名日, 最大.名英, 最大.解説日, 最大.解説英);
-  if (ids.length) throw new Error(`${seedId}: 4項目の組合せのアーキタイプが残っている（ID ${ids.join("、")}）。シード表は DB で削除すると定めるが、DB を書き換えないため止めた（判断待ち・再実行の制約）`);
+  if (ids.length) {
+    reportSeedIssue(seedId, `4項目の組合せのアーキタイプが前の回の残りとして${ids.length}件ある（ID ${ids.join("、")}）。削除はせず、テストで登録の前と後を比べて、増えた1件だけを確かめる`);
+    return;
+  }
   reportSeedIssue(seedId, "4項目（「あ」255文字・「A」255文字・「い」1024文字・「B」1024文字）の組合せのアーキタイプが0件であることを DB の参照で確かめた（削除はしていない）");
 });
 

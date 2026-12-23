@@ -16,6 +16,7 @@ import { SETUP_ADMIN } from "../config/env";
 import { reportSeedIssue } from "../lib/seeds";
 import { defineSeed } from "./current_seed";
 import { rc } from "../lib/run_marker";
+import { プロモ種別のID, プロモ種別を未設定にする } from "../db/m14_06_028";
 import { withAdminSession } from "../lib/session";
 import { buildCardCsv, downloadCardCsvTemplate, uploadCardCsv } from "../pages/admin/card_csv";
 import {
@@ -80,6 +81,12 @@ export async function カードを作る(browser: Browser, seedId: string, 行: 
     const d = カード名英の詳細IDs(カード名(x.番号));
     if (d.length !== 1) throw new Error(`${seedId}: カード「${x.番号}」の詳細が ${d.length} 件（1件のはず）`);
     const id = d[0];
+    // CSV の空欄は「プロモーションなし」（設定済み）になるので、未設定は実行の印つきのカード詳細だけ DB で空にする（M14-06 027・028 と同じ。2026-12-22）
+    if (x.プロモ === false) {
+      プロモ種別を未設定にする(id);
+      if (プロモ種別のID(id) !== null) throw new Error(`${seedId}: カード詳細 ${id} のプロモ種別が未設定になっていない`);
+      reportSeedIssue(seedId, `カード「${x.番号}」のプロモーション未設定は、画面とCSVでは作れない（空欄は「プロモーションなし」になる）ので、印つきのカード詳細だけ DB で空にした`);
+    }
     if ((x.英語 ?? "なし") === "なし") 画像を消す(id, 英語, `${seedId}: 英語画像を持たないカード詳細にするため`);
     if (x.日本語デッドリンク真) デッドリンクを設定する(id, 日本語, true, `${seedId}: 日本語画像のデッドリンクを真にするため`);
     if (x.英語デッドリンク真) デッドリンクを設定する(id, 英語, true, `${seedId}: 英語画像のデッドリンクを真にするため`);

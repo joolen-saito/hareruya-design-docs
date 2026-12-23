@@ -16,9 +16,9 @@ import { 同時購入の実績を置き換える, memberOf, productOf } from "..
 import { restoreRecommendDays, 開始時に検索期間を30にする } from "../../seeds/f03-05";
 
 /** 検索期間を30にして始め、終わったら控えた値へ戻す */
-async function 案(ctx: CaseCtx, body: (ctx: CaseCtx) => Promise<void>): Promise<void> {
+async function 案(ctx: CaseCtx, body: (ctx: CaseCtx) => Promise<void>, 下限 = 30): Promise<void> {
   try {
-    await 開始時に検索期間を30にする(ctx.browser);
+    await 開始時に検索期間を30にする(ctx.browser, 下限);
     await body(ctx);
   } finally {
     await restoreRecommendDays(ctx.browser);
@@ -265,7 +265,7 @@ caseTest("IT-F03-05-015", (ctx) => 案(ctx, async ({ page, step, expected }) => 
     expect.soft(外の間の商品数, "おすすめ商品枠が画面外にある間は商品が描画されない（商品カードの数）").toBe(0);
     expect.soft(ids(rows), "画面内に入った後にREC-DETAIL-015が枠内へ描画される").toEqual([idOf("REC-DETAIL-015")]);
   });
-}));
+}, 2)); // 注文は1日前だけ。検索期間の長さに関わらない
 
 caseTest("IT-F03-05-016", (ctx) => 案(ctx, async ({ page, step, expected }) => {
   const front = new FrontRecommend(page);
@@ -291,7 +291,7 @@ caseTest("IT-F03-05-016", (ctx) => 案(ctx, async ({ page, step, expected }) => 
     expect.soft(ids(最後), "再度画面内に入れてもASYNC-A-016が表示されたまま").toContain(idOf("ASYNC-A-016"));
     expect.soft(ids(最後), "ASYNC-B-016は表示されない").not.toContain(idOf("ASYNC-B-016"));
   });
-}));
+}, 2)); // 注文は1日前だけ。検索期間の長さに関わらない
 
 caseTest("IT-F03-05-018", (ctx) => 案(ctx, async ({ page, step, expected }) => {
   const front = new FrontRecommend(page);

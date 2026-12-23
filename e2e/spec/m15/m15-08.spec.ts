@@ -49,7 +49,7 @@ caseTest("IT-M15-08-027", async ({ page, step, expected }) => {
     const 上部 = (await topErrorAlerts(page).allInnerTexts()).map((t) => t.trim()).filter(Boolean);
     note(`画面上部の誤りの帯: ${上部.join(" / ") || "なし"}／欄の誤り: ${欄の誤り.join(" / ") || "なし"}／表示中の画面: ${new URL(page.url()).pathname}`);
     expect.soft(上部.length, `画面上部の誤りの帯の数（${上部.join(" / ") || "なし"}）`).toBeGreaterThan(0);
-    expect.soft(上部.some((t) => /並び順|並べ替え|ソート|sort/i.test(t)), `画面上部の誤りの帯が並び順についての誤りである（${上部.join(" / ") || "なし"}）`).toBe(true);
+    expect.soft(上部.some((t) => /並び順|並べ替え|並べかえ|ソート|sort/i.test(t)), `画面上部の誤りの帯が並び順についての誤りである（${上部.join(" / ") || "なし"}）`).toBe(true);
     expect.soft(new URL(page.url()).pathname, "表示中の画面（アーキタイプ管理(検索入力)画面）").toMatch(/\/archetype(\/search(\/\d+)?)?$/);
     expect.soft(await 入力欄(page).inputValue(), "アーキタイプ名の検索条件（空）").toBe("");
     expect.soft(await 結果表(page).count(), "アーキタイプ一覧の表の数").toBe(0);

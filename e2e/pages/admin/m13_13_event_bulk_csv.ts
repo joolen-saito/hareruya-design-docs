@@ -94,8 +94,8 @@ export class EventBulkCsvPage {
 
 /** メンバー登録画面（メンバー管理の「新規登録」）の「所属店舗」の選択肢。登録済みの店舗の名前を、画面に出る数だけ返す（同名があれば重ねて返す） */
 export async function 所属店舗の選択肢(page: Page): Promise<string[]> {
-  await page.goto(adminUrl("/setting/system/member"));
-  await page.getByRole("link", { name: "新規登録" }).click();
+  // メンバー一覧は開発環境でメンバーが1万人近くになり 504 になることがある。選択肢を読むだけなので登録画面を開く（2026-12-22）
+  await page.goto(adminUrl("/setting/system/member/new"), { timeout: 120_000 });
   await page.waitForLoadState("load");
   const sel = page.locator('[name="admin_member[baseInfo]"]');
   await expect(sel, "メンバー登録画面の所属店舗の欄").toBeVisible();

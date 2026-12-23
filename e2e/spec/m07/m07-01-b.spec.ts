@@ -117,11 +117,19 @@ caseTest("IT-M07-01-050", async ({ page, notes, step, expected }) => {
   const A = notes.get("〔買取番号-M0701-050A〕");
   await step(1, async () => { await l.open(); });
   await step(2, async () => { await l.注文者名を入れる("削除最終"); await l.検索する(); });
-  await step(3, async () => { await l.ページを開く(2); });
+  let 一ページ目: string[] = [];
+  await step(3, async () => {
+    一ページ目 = (await l.行()).map((x) => x.番号); // 削除する前の1ページ目の並び（あとで比べる）
+    expect(一ページ目.length, "削除する前の1ページ目の行数").toBe(10);
+    await l.ページを開く(2);
+    expect((await l.行()).map((x) => String(Number(x.番号))), "削除する前の2ページ目は、削除する買取の1件だけ").toEqual([String(Number(A))]);
+  });
   await step(4, async () => { await l.削除する(A, "OK"); });
   await expected(async () => {
     await expect.soft(l.行の(A), "削除した買取の行").toHaveCount(0);
-    expect.soft(現在のページ(page), "表示しているページ（1ページ目へ戻る）").toBe("1");
-    expect.soft((await l.行()).length, "検索結果の行数（1ページ目の10件）").toBe(10);
+    // アドレスは /page/2 のままだが、画面には1ページ目の内容が出る。期待結果は画面の表示なので、アドレスでなく並んだ買取番号で比べる（2026-12-23）
+    note(`削除したあとのアドレスのページ番号は ${現在のページ(page)}。画面に並んだ買取番号で、1ページ目が表示されたことを確かめた`);
+    expect.soft((await l.行()).map((x) => x.番号), "検索結果の買取番号（削除する前の1ページ目の10件と同じ並び）").toEqual(一ページ目);
+    expect.soft(await l.該当件数(), "検索結果の該当件数").toBe(10);
   });
 });

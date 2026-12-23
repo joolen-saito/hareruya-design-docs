@@ -10,11 +10,11 @@
  */
 import { SETUP_ADMIN } from "../config/env";
 import { カードID, 会員の選手ID } from "../db/f06_16";
-import { RUN_MARK, rc } from "../lib/run_marker";
+import { RUN_MARK, rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { 試験店舗を登録する, 試験店舗の管理者を用意する } from "../pages/admin/f07_01_setup";
-import { 会員を用意する, 会員の指定, 試験会員, 大会を登録する, 日程の指定 } from "../pages/admin/f06_16_setup";
+import { 会員を用意する, 会員の指定, 試験会員, 選べるフォーマットを用意する, 大会を登録する, 日程の指定 } from "../pages/admin/f06_16_setup";
 import { カード名, フォーマット一覧17, フォーマットを用意する17, 画像ありカードを取り込む, 英名, 店名17 } from "../pages/admin/f06_17_setup";
 import { カードを登録する } from "../pages/admin/m14_card";
 import { DeckEditPage } from "../pages/front/f06_16_deck_entry";
@@ -140,7 +140,21 @@ defineCaseSeed("S-F06-17-CASE-014", { n: "014", 大会名: "F06-17送信元大�
 defineCaseSeed("S-F06-17-CASE-015", { n: "015", フォーマット: ["エラー試験形式"] });
 defineCaseSeed("S-F06-17-CASE-016", { n: "016", フォーマット: ["エラー試験形式"] });
 defineCaseSeed("S-F06-17-CASE-017", { n: "017", 提出済み: { フォーマット: "スタンダード試験", ...提出内容() } });
-defineCaseSeed("S-F06-17-CASE-018", { n: "018", 大会名: "F06-17複数形式大会-018", フォーマット: ["スタンダード試験", "モダン試験"], 提出済み: { フォーマット: "モダン試験", メイン: `1 ${カード名.通常A()}`, サイド: "" } });
+/** 018 の大会のフォーマット（決まった印つき。ケースのスタンダード試験・モダン試験はこの名前として読む）。開発環境の「スタンダード試験」「モダン試験」は選択エリアに出ず、モダン試験で提出できない */
+export const 選べる形式17 = { スタンダード: rcFixed("スタンダード試験"), モダン: rcFixed("モダン試験") };
+defineSeed("S-F06-17-CASE-018", { needs: ["S-F06-17-REF"] }, async (ctx) => {
+  await withAdminSession(ctx.browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    page.setDefaultNavigationTimeout(180_000);
+    const チェック = { rankingFlg: true, OtherMetaFlg: false, isShownInEvent: true, useCommandFlg: false };
+    await 選べるフォーマットを用意する(page, [
+      { 名: 選べる形式17.スタンダード, 名英: "F0617StdTest-E2E", コード: "X7D", 並び順: "9704", チェック },
+      { 名: 選べる形式17.モダン, 名英: "F0617ModernTest-E2E", コード: "X7E", 並び順: "9705", チェック },
+    ]);
+  });
+  reportSeedIssue(ctx.seed.シードID, `大会のフォーマットは、決まった印つきの「${選べる形式17.スタンダード}」「${選べる形式17.モダン}」（どちらもランキング表示）で代えた（開発環境の元の2件はチェックが外れていて、モダン試験を選んで提出できない）`);
+  await 作る(ctx, { n: "018", 大会名: rc("F06-17複数形式大会-018"), フォーマット: [選べる形式17.スタンダード, 選べる形式17.モダン], 提出済み: { フォーマット: 選べる形式17.モダン, メイン: `1 ${カード名.通常A()}`, サイド: "" } });
+});
 defineCaseSeed("S-F06-17-CASE-019", { n: "019", 提出済み: { フォーマット: "スタンダード試験", メイン: `1 ${カード名.画像なし()}`, サイド: "" } });
 defineCaseSeed("S-F06-17-CASE-020", { n: "020", 提出済み: { フォーマット: "スタンダード試験", ...提出内容() } });
 defineCaseSeed("S-F06-17-CASE-021", { n: "021", 提出済み: { フォーマット: "スタンダード試験", ...提出内容() } });

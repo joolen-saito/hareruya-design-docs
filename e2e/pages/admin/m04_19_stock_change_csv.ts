@@ -80,8 +80,12 @@ export async function registerStockChangeCsv(page: Page, v: 在庫変更CSVの�
 
   // 店舗（選ぶと承認通知先の選択肢が入れ替わる）
   const members = form.locator("#admin_stock_change_csv_list_approval_notification_target_members");
+  // 承認通知先の候補が届く前に所属を選ぶと、画面は前の候補に届いた候補を足して同じ人を2つずつ並べる（2026-12-16 の作り替えから）。届くのを待つ
+  const 候補が届く = page.waitForResponse((r) => /\/product\/stock\/change\/members/.test(r.url()), { timeout: 120_000 }).then((r) => r.finished(), () => undefined);
   if (v.店舗ID) await form.locator("#admin_stock_change_csv_list_change_base_info").selectOption(v.店舗ID);
   else await chooseByLabel(form.locator("#admin_stock_change_csv_list_change_base_info"), v.店舗);
+  await 候補が届く;
+  await expect(members.locator("option").nth(1), "承認通知先の候補が並ぶ").toBeAttached({ timeout: 60_000 }).catch(() => undefined);
   // 承認通知先の所属は、承認者のいる所属を DB の参照で調べて先に選ぶ（開発環境は所属1に1,600人を超えるメンバーがいて、
   // 選択肢の先頭の所属では承認者が出ない・出るまで遅い）。選択肢が出るまで長めに待つ（最大90秒）
   const department0 = form.locator("#admin_stock_change_csv_list_approval_department");

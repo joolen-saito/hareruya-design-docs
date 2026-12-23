@@ -10,12 +10,12 @@
 import { SETUP_ADMIN } from "../config/env";
 import { カードID, カードの件数, 会員の選手ID } from "../db/f06_16";
 import { カードを登録する } from "../pages/admin/m14_card";
-import { RUN_MARK, rc } from "../lib/run_marker";
+import { RUN_MARK, rc, rcFixed } from "../lib/run_marker";
 import { defineSeed, reportSeedIssue, SeedCtx } from "../lib/seeds";
 import { Account, withAdminSession } from "../lib/session";
 import { 試験店舗を登録する, 試験店舗の管理者を用意する } from "../pages/admin/f07_01_setup";
 import {
-  アーキタイプを用意する, カード名リストを作る, マイデッキを登録する, 会員を用意する, 会員の指定, 試験会員, 参照フォーマット, 大会を登録する, 日程の指定, 店名, フォーマットを用意する,
+  アーキタイプを用意する, カード名リストを作る, マイデッキを登録する, 会員を用意する, 会員の指定, 試験会員, 参照フォーマット, 選べるフォーマットを用意する, 大会を登録する, 日程の指定, 店名, フォーマットを用意する,
 } from "../pages/admin/f06_16_setup";
 import { DeckEditPage } from "../pages/front/f06_16_deck_entry";
 import { frontLogin } from "../pages/admin/m04_19_order_shortage";
@@ -47,6 +47,21 @@ defineSeed("S-F06-16-REF", async ({ browser, notes, seed }) => {
     notes.set("〔カードID-F0616-共有D〕", カードID("Alpha Strike"));
   });
 });
+
+/** 062・069・070・075 の大会のフォーマット（決まった印つき。ケースの Standard・Modern はこの名前として読む）。開発環境の Standard・Modern は選択エリアに出ない */
+export const 選べる形式 = { Standard: rcFixed("Standard-F0616"), Modern: rcFixed("Modern-F0616") };
+export async function 選べる形式を用意する(ctx: SeedCtx): Promise<string[]> {
+  await withAdminSession(ctx.browser, SETUP_ADMIN, async (page) => {
+    page.setDefaultTimeout(120_000);
+    page.setDefaultNavigationTimeout(180_000);
+    await 選べるフォーマットを用意する(page, [
+      { ...参照フォーマット[0], 名: 選べる形式.Standard, コード: "X6T", 並び順: "9605" },
+      { ...参照フォーマット[1], 名: 選べる形式.Modern, コード: "X6N", 並び順: "9606" },
+    ]);
+  });
+  reportSeedIssue(ctx.seed.シードID, `大会のフォーマットは、決まった印つきの「${選べる形式.Standard}」（ランキング表示）・「${選べる形式.Modern}」（メタ分布簡易化）で代えた（開発環境の Standard・Modern はどちらのチェックも外れていて選べない。共有のマスタは書き換えない）`);
+  return [選べる形式.Standard, 選べる形式.Modern];
+}
 
 const SML = ["Standard", "Modern", "Legacy"];
 const SM = ["Standard", "Modern"];
@@ -102,7 +117,7 @@ async function 作る(ctx: SeedCtx, p: 作り方): Promise<void> {
       await frontLogin(page, 会員);
       const e = new DeckEditPage(page);
       await e.開く(大.日程ID);
-      if ((await e.フォーマット選択肢()).length > 1) await e.フォーマットを選ぶ("Standard");
+      if ((await e.フォーマット選択肢()).length > 1) await e.フォーマットを選ぶ(p.フォーマット?.includes(選べる形式.Standard) ? 選べる形式.Standard : "Standard");
       await e.入力する("メイン", p.提出済み.メイン);
       await e.入力する("サイド", p.提出済み.サイド);
       const r = await e.提出する();
@@ -162,10 +177,11 @@ defineCaseSeed("S-F06-16-MYDECKCOUNT-061", "061", undefined, {
   フォーマット: SM, 会員: 英YT, 他人のデッキ: rc("F0616-061-Other"),
   マイデッキ: ["A", "B", "C"].map((x) => ({ 符号: x, 名: rc(`F0616-061-${x}`), フォーマット: "Standard", メイン: "1 Island" })),
 });
-defineCaseSeed("S-F06-16-MYDECKFMT-062", "062", undefined, {
-  フォーマット: SM, 会員: 英YT, 提出済み: { メイン: "1 Old Standard Main", サイド: "1 Old Standard Side", 呼び名: "062" },
+defineSeed("S-F06-16-MYDECKFMT-062", { needs: ["S-F06-16-REF"] }, async (ctx) => 作る(ctx, {
+  n: "062", 大会名: "F06-16結合大会-062",
+  フォーマット: await 選べる形式を用意する(ctx), 会員: 英YT, 提出済み: { メイン: "1 Old Standard Main", サイド: "1 Old Standard Side", 呼び名: "062" },
   マイデッキ: [{ 名: rc("F0616-062-Legacy"), フォーマット: "Legacy", メイン: "3 Island", サイド: "2 Negate" }],
-});
+}));
 defineCaseSeed("S-F06-16-CBDECKMOD-073", "073", "F06-16組合せ大会-073", {
   フォーマット: SM, 会員: 英YT, マイデッキ: [{ 名: rc("F0616-CB073-Modern"), フォーマット: "Modern", メイン: "3 Alpha Strike", サイド: "2 Negate" }],
 });

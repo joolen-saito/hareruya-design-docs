@@ -426,6 +426,8 @@ caseTest("IT-M04-13-023", async ({ page, notes, step, expected }) => {
   await step(3, async () => { errors = await edit.csvErrors(); details = 明細(id); });
   await expected(async () => {
     note(`画面のエラー: ${errors.join(" / ")}`);
+    // 一覧の上の案内「エラーを最大20件まで表示しています。」（設計 3-5-2 の件数の案内）はエラーそのものではないので数えない
+    errors = errors.filter((e) => !/^エラーを最大\d+件まで表示しています。$/.test(e));
     expect.soft(errors, "エラーが20件").toHaveLength(20);
     errors.forEach((e, i) => {
       expect.soft(e, `エラー ${i + 1} 件目に行番号`).toMatch(/\d+行目/);

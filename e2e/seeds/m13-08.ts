@@ -126,7 +126,7 @@ async function 会員を登録する(browser: Browser, 姓: string, メール: s
 
 /** 会員を登録し、イベント・日程・申込・大会デッキを作って、呼び名を控える */
 async function 側を作る(browser: Browser, notes: Notes, v: 側, issue: (m: string) => void): Promise<void> {
-  const 姓 = rc(`M1308検証${v.記号}`);
+  const 姓 = rc(`検証${v.記号}`);
   const メール = `${v.メールの前半}-${RUN_MARK}@example.test`.toLowerCase();
   await 会員を登録する(browser, 姓, メール);
   notes.set(`〔会員ID-M1308-${v.記号}〕`, await withAdminSession(browser, SETUP_ADMIN, (page) => 会員IDをメールから(page, メール)));

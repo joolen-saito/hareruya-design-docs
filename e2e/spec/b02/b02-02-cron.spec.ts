@@ -18,7 +18,7 @@ import { cronの回 } from "../../lib/batch_server";
 import { 準備のあとのcronの回, 準備の回で止める, 日本時間の文 } from "../../lib/cron_wait";
 import { 依頼の行 } from "../../db/b02_02_cron";
 import { 読み取った内容を出す } from "../../pages/admin/b02_07_batch";
-import { B0202_COMMAND, B0202の準備, B0202の観測を残す } from "../../seeds/b02-02-cron";
+import { B0202_COMMAND, B0202の準備, B0202の観測を残す, B0202の前の観測 } from "../../seeds/b02-02-cron";
 import "../../seeds/b02-02-cron";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -107,6 +107,8 @@ caseTest("IT-B02-02-004", async (ctx) => {
   let 手順2: { 削除日時: string; 削除日時ms: number | null; 読んだ: string; 読んだms: number; 記録から: boolean } | null = null;
   let 手順4: { 削除日時: string; 削除日時ms: number | null } | null = null;
   const 依頼ID = () => s().記録.依頼[0].依頼ID;
+  // いまの記録がまだ1回しか cron を通っていないとき: 1回目の削除日時はいまの記録で、「再実行で変わらない」は前に作って1回目のあとの値を控えてある依頼で確かめる
+  let 前: ReturnType<typeof B0202の前の観測> = null;
   await ctx.step(1, async () => { 一回目 = await cronの回を確かめる(ctx, id, 1, "1回目の実行"); });
   await ctx.step(2, async () => {
     const 観測 = s().記録.観測?.[依頼ID()];
@@ -127,14 +129,40 @@ caseTest("IT-B02-02-004", async (ctx) => {
     await 依頼を読む(ctx, id, ["004"]);
   });
   await ctx.step(3, async () => {
+    if (準備のあとのcronの回(B0202_COMMAND, "入荷通知キャンセル", s().記録.作成完了ms, 1).length === 1) 前 = B0202の前の観測(id);
+    if (前) {
+      const 回 = 準備のあとのcronの回(B0202_COMMAND, "入荷通知キャンセル", 前.観測.読んだms, 1);
+      二回目 = 回[回.length - 1];
+      await 読み取った内容を出す(ctx.page, "cron の入荷通知キャンセルの再実行", `前に作った依頼（ID ${前.依頼.依頼ID}・${前.作成完了} に準備）の削除日時を ${前.観測.読んだ} に控えたあと、cron が流した回（/var/log/cron に残る分。読むだけ）`, [
+        { 見出し: ["回", "開始（CMD）", "終了（CMDEND）"], 行: 回.map((r, i) => [i + 1, r.開始, r.終了 ?? ""]) },
+      ]);
+      note(`手順3: いまの依頼はまだ2回目の cron を迎えていないので、再実行は、前に作った依頼（ID ${前.依頼.依頼ID}）で確かめる。1回目のあと（${前.観測.読んだ}）に控えた削除日時は ${前.観測.削除日時}。`
+        + `そのあと cron の記録に残るだけで ${回.length} 回流れている（最後は ${二回目.開始}〜${二回目.終了}）`);
+      return;
+    }
     二回目 = await cronの回を確かめる(ctx, id, 2, "手順3の2回目の実行");
     if (手順2?.記録から === false) throw new Error("手順2で読んだ直後に2回目の実行が終わっていることになる（読んだ時刻と cron の記録が合わない）");
   });
   await ctx.step(4, async () => {
+    if (前) {
+      const q = 前.依頼;
+      const r = 依頼の行([q.依頼ID])[0];
+      手順4 = { 削除日時: r?.削除日時 ?? "", 削除日時ms: r?.削除日時ms ?? null };
+      await 読み取った内容を出す(ctx.page, "DB の入荷通知依頼（再実行のあと）", `前に作った依頼（読むだけ）`, [
+        { 見出し: ["入荷通知リクエストID", "1回目のあとに控えた削除日時", "再実行のあとの削除日時"], 行: [[q.依頼ID, 前.観測.削除日時, 手順4.削除日時 || "（未設定）"]] },
+      ]);
+      return;
+    }
     const r = (await 依頼を読む(ctx, id, ["004"]))[0]?.r;
     手順4 = { 削除日時: r?.削除日時 ?? "", 削除日時ms: r?.削除日時ms ?? null };
   });
   await ctx.expected(async () => {
+    if (前) {
+      expect.soft(区間の中か(手順2?.削除日時ms, 一回目!), `いまの依頼の削除日時が、1回目の実行（${一回目!.開始}〜${一回目!.終了}）の日時で設定された`).toBe("区間内");
+      expect.soft(前.観測.読んだms < 二回目!.開始ms ? "再実行の前" : "再実行の開始より後", `前の依頼の削除日時は、再実行の開始 ${二回目!.開始} より前に読んだもの`).toBe("再実行の前");
+      expect.soft(手順4!.削除日時, `再実行（最後は ${二回目!.開始}〜${二回目!.終了}）の後も、削除日時が1回目のあと（${前.観測.読んだ}）に記録した日時から変わらない`).toBe(前.観測.削除日時);
+      return;
+    }
     if (手順2) {
       expect.soft(手順2.読んだms < 二回目!.開始ms ? "2回目の前" : `2回目の開始より後（${手順2.読んだ}）`, `手順2の削除日時は、2回目の実行の開始 ${二回目!.開始} より前に読んだもの`).toBe("2回目の前");
       expect.soft(手順4!.削除日時, `2回目の実行後の削除日時が、手順2（${手順2.読んだ}）で記録した日時から変わらない`).toBe(手順2.削除日時);

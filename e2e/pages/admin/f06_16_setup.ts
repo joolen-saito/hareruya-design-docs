@@ -80,6 +80,23 @@ export async function フォーマットを用意する(page: Page, f: フォー
   return フォーマットを登録する(page, { 名日: f.名, 名英: f.名, 並び順: f.並び順, コード: f.コード, チェック: { ...f.チェック, DeckbuilderFlg: true } }, `F06-16 参照フォーマット ${f.名}`);
 }
 
+/**
+ * 「ランキング表示」か「メタ分布簡易化」の付いた（＝大会デッキ登録編集で選べる）フォーマットを、決まった印つきの名前で1度だけ作って使い回す（2026-12-22）。
+ * 開発環境の「Standard」「Modern」「スタンダード試験」などは、どちらのチェックも外れていて選択エリアが出ない。共有のマスタは書き換えないので、別の名前で用意する。
+ */
+export async function 選べるフォーマットを用意する(page: Page, 一覧: (フォーマット指定 & { 名英?: string })[]): Promise<string[]> {
+  const ids: string[] = [];
+  for (const f of 一覧) {
+    const found = await findFormat(page, f.名);
+    if (!found) { ids.push(await フォーマットを登録する(page, { 名日: f.名, 名英: f.名英 ?? f.名, 並び順: f.並び順, コード: f.コード, チェック: { ...f.チェック, DeckbuilderFlg: true } }, `選べるフォーマット ${f.名}`)); continue; }
+    await 編集画面を開く(page, found);
+    const 選べる = (await page.locator('[name="admin_format[rankingFlg]"]').isChecked()) || (await page.locator('[name="admin_format[OtherMetaFlg]"]').isChecked());
+    if (!選べる) throw new Error(`フォーマット「${f.名}」の「ランキング表示」「メタ分布簡易化」がどちらも外れている（大会デッキ登録編集で選べない）`);
+    ids.push(found);
+  }
+  return ids;
+}
+
 export type 日程の指定 = { 開始: string; デッキ登録: boolean; 締切: string; 終了する?: boolean };
 
 /** 大会（イベント）と日程を1つ登録する（店舗は晴れる屋2、公開、受付なし）。日程のイベント詳細IDを返す */

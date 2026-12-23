@@ -16,7 +16,7 @@ import { withAdminSession } from "../lib/session";
 import { アーキタイプを用意する, マイデッキを登録する, 会員の指定, 会員を用意する, 試験会員, 大会を登録する, 日程の指定 } from "../pages/admin/f06_16_setup";
 import { 海外会員を用意する } from "../pages/admin/f06_16_b_setup";
 import { カードを登録する } from "../pages/admin/m14_card";
-import { 管理者 } from "./f06-16";
+import { 管理者, 選べる形式を用意する } from "./f06-16";
 import "./f06-16";
 
 export const 会員一覧B = new Map<string, 試験会員 & { 選手ID: string }>();
@@ -124,7 +124,7 @@ defineSeed("S-F06-16-CBDECKCMD-074", { needs: ["S-F06-16-REF"] }, async (ctx) =>
 });
 
 defineSeed("S-F06-16-CBDECKCMDNG-075", { needs: ["S-F06-16-REF"] }, async (ctx) => {
-  const { 会員 } = await 会員と大会を作る(ctx, "075", "F06-16組合せ大会-075", SM, { 国内: 英YT });
+  const { 会員 } = await 会員と大会を作る(ctx, "075", "F06-16組合せ大会-075", await 選べる形式を用意する(ctx), { 国内: 英YT });
   const N = 統率カード名["075"];
   await 統率デッキを作る(ctx, "075", 会員.選手ID, "F0616-CB075-Commander", `1 ${N.統率()}`, `4 ${N.島()}`, [
     { 日: N.統率(), 英: rc("F0616-075 Commander") }, { 日: N.島(), 英: rc("F0616-075 Island") },
@@ -136,12 +136,12 @@ defineSeed("S-F06-16-CASE-044", { needs: ["S-F06-16-REF"] }, async (ctx) => {
   await 会員と大会を作る(ctx, "044", "F06-16結合大会-044", SM, { 海外: { 姓: "John", 名: "Smith" } });
 });
 defineSeed("S-F06-16-CBNWGIVUNM-070", { needs: ["S-F06-16-REF"] }, async (ctx) => {
-  await 会員と大会を作る(ctx, "070", "F06-16組合せ大会-070", SM, { 海外: { 姓: "John", 名: "Smith", 英字名: { 姓: "YAMADA" } } });
+  await 会員と大会を作る(ctx, "070", "F06-16組合せ大会-070", await 選べる形式を用意する(ctx), { 海外: { 姓: "John", 名: "Smith", 英字名: { 姓: "YAMADA" } } });
 });
 
 // ---- 069: 国内会員で英字姓が空・英字名が TARO ----
 defineSeed("S-F06-16-CBNWFAMALL-069", { needs: ["S-F06-16-REF"] }, async (ctx) => {
-  await 会員と大会を作る(ctx, "069", "F06-16組合せ大会-069", SM, { 国内: { 英字名: { 姓: "", 名: "TARO" } } });
+  await 会員と大会を作る(ctx, "069", "F06-16組合せ大会-069", await 選べる形式を用意する(ctx), { 国内: { 英字名: { 姓: "", 名: "TARO" } } });
 });
 
 // ---- 052: Standard の禁止カードを登録しておく ----

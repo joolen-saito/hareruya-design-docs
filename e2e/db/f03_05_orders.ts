@@ -82,7 +82,7 @@ export function 注文を足す(基の受注ID: string, v: 注文の定義): str
   writeTestData({
     理由: "写した受注の受注日時・状態・注文者を設定する",
     sql: `update dtb_order set order_date = $2::timestamptz, order_status_id = $3::smallint,
-            customer_id = case when $4::text = '' then customer_id else $4::int end where id = $1::int`,
+            customer_id = coalesce(nullif($4::text, '')::int, customer_id) where id = $1::int`,
     params: [新, 日本時間(v.受注日時), 状態ID[v.状態], 会員],
     対象の確かめ: `select o.id as 受注ID, upper(o.email) || coalesce(upper(c.email), '') as 確認 from dtb_order o
                     left join dtb_customer c on c.id = nullif($3::text, '')::int

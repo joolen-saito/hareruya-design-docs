@@ -105,6 +105,20 @@ export function B0202の観測を残す(シードID: string, 依頼ID: string, v
   s.記録.観測 = r.観測;
 }
 
+/**
+ * いま使う記録より前に同じシードで作り、1回目の cron のあとに削除日時を読んで残してある依頼（いちばん新しい1件。無ければ null）。
+ * 004 の「再実行しても変わらない」を、2回目の cron を翌日まで待たずに確かめるために使う（依頼者 2026-12-23「今実行して」）
+ */
+export function B0202の前の観測(シードID: string): { ファイル: string; 依頼: 作った依頼; 観測: 観測; 作成完了: string } | null {
+  const 今 = B0202の準備(シードID);
+  const all = 記録のファイル一覧(置き場).filter((f) => path.basename(f).startsWith(`${シードID}_`) && path.basename(f) !== path.basename(今.ファイル))
+    .map((f) => ({ f, r: 記録を読む<B0202の記録>(f) }))
+    .filter((x) => x.r?.段階 === "作成済み" && (x.r.作成完了ms ?? Infinity) < 今.記録.作成完了ms && x.r.依頼.length === 1 && !!x.r.観測?.[x.r.依頼[0].依頼ID]?.削除日時)
+    .sort((a, b) => (b.r!.作成完了ms ?? 0) - (a.r!.作成完了ms ?? 0));
+  const x = all[0];
+  return x ? { ファイル: x.f, 依頼: x.r!.依頼[0], 観測: x.r!.観測![x.r!.依頼[0].依頼ID], 作成完了: x.r!.作成完了 ?? "" } : null;
+}
+
 /** そのシードの記録のうち、作り終えてから14日以内のいちばん新しいもの。同じ起動で作る途中の記録があれば投げる */
 function 使える記録(シードID: string, issue: (m: string) => void): { ファイル: string; 記録: B0202の記録 & { 作成完了ms: number } } | null {
   const all = 記録のファイル一覧(置き場).filter((f) => path.basename(f).startsWith(`${シードID}_`))

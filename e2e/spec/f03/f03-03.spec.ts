@@ -396,7 +396,8 @@ caseTest("IT-F03-03-025", async ({ page, notes, step, expected }) => {
   let 開始 = "";
   await step(1, async () => {
     // 並び順「価格(高い順)」のIDは、一覧の並び順のボタン（表示名「価格（高い順）」）から読む
-    await search.画面を開く("/ja/products/search");
+    // 条件なしの /ja/products/search は一覧でなく詳細検索の入口の画面になった（2026-12-22）ので、カードIDの条件を付けて一覧を開く
+    await search.画面を開く(`/ja/products/search?cardId=${カードID}`);
     const 並び順の欄 = await list.並び順の欄の名前();
     const 並び順ID = await list.並び順のID("価格（高い順）");
     expect(並び順ID, "並び順「価格(高い順)」の番号（一覧の並び順のボタンから読む。正本の表記は半角括弧、画面は全角括弧）").not.toBe("");

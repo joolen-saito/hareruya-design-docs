@@ -135,6 +135,8 @@ defineSeed("S-M05-11-BASE-READ", { needs: ["S-M05-11-ADM-A", "S-M05-11-MEMBER-RE
   })), issue);
   const m = 会員A();
   await 会員を用意する(browser, m);
+  // ポイント使用100を入れて保存する。保有ポイントが足りないと、アプリが「利用ポイントが所有ポイントを上回っています」で保存を止めるので、使う分を付けておく
+  await withAdminSession(browser, M0511_ADMIN_A, async (page) => ポイントを付与する(page, await 会員IDを一覧から読む(page, m.メール), Number(BASE.使用)));
   const r = await 会員が注文する(browser, m, [{ 商品ID: made[0].productId, 数量: 2 }, { 商品ID: made[1].productId, 数量: 1 }], seedId);
   const no = r.注文番号;
   note(seedId, `注文で選んだ配送方法: ${r.配送方法}`);
@@ -196,12 +198,14 @@ defineSeed("S-M05-11-BASE-READ", { needs: ["S-M05-11-ADM-A", "S-M05-11-MEMBER-RE
 });
 
 /** NULL-READ: 受注のポイント付帯情報（発生・使用・付与率）と送り状No.・ポイント連携エラーが未設定の受注 */
-export const NULLの会員 = (): FrontMember => 試験会員("m0511-共有NULL", "試験姓", "試験名", "example.com");
+export const NULLの会員 = (): FrontMember => 試験会員("m0511-shared-null", "試験姓", "試験名", "example.com");
 defineSeed("S-M05-11-NULL-READ", { needs: ["S-M05-11-ADM-A"] }, async ({ browser, notes, seed }) => {
   const seedId = seed.シードID;
   const m = NULLの会員();
   const no = await 商品を作って会員が注文する(browser, seedId, { 商品コード: rc("M0511-NULL-ITM"), 商品名: rc("付帯情報なし商品") }, m);
-  受注のポイント付帯情報を書き足す(seedId, no, m.メール, { 発生: null, 使用: null, 付与率: null });
+  // 発生ポイント・使用ポイントは、受注の表の作りが「空を持てない・既定0」に変わった（2026-12-22 に確認）ので、未設定にできるのはポイント付与率だけ
+  受注のポイント付帯情報を書き足す(seedId, no, m.メール, { 発生: 0, 使用: 0, 付与率: null });
+  reportSeedIssue(seedId, "発生ポイント・使用ポイントは空を持てない作りのため、既定の0にした（購入すると発生ポイントが計算されるため、DBで0に戻した）。ポイント付与率だけを DB で未設定にした");
   notes.set("〔受注番号-M0511-共有NULL〕", no);
 });
 

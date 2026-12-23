@@ -195,7 +195,15 @@ export class ArchetypeSearchPage {
     const a = this.ページ送り.locator(".page-item.active");
     return (await a.count()) ? (await a.first().innerText()).trim() : null;
   }
+  /** 並べかえのボタン（2026-12-21 に、2つの選択欄から「並べかえ：項目 | 順」のボタン → 項目 → 昇順・降順の作りに変わった） */
+  get 並べかえメニュー(): Locator { return this.page.locator("#result_list_main__sort_menu"); }
   async 選択中の並べかえ(): Promise<{ 項目: string; ソート順: string }> {
+    if (await this.並べかえメニュー.count()) {
+      const t = (await this.並べかえメニュー.locator(":scope > button.dropdown-toggle").innerText()).replace(/\s+/g, " ").trim();
+      const m = /^並べかえ：(.+?) \| (昇順|降順)$/.exec(t);
+      if (!m) throw new Error(`並べかえのボタンの文「${t}」から項目と順を読めない`);
+      return { 項目: m[1], ソート順: m[2] };
+    }
     return {
       項目: (await this.並べかえの項目.locator("option:checked").innerText()).trim(),
       ソート順: (await this.ソート順.locator("option:checked").innerText()).trim(),
@@ -208,6 +216,16 @@ export class ArchetypeSearchPage {
     if ((await this.選択中の件数()) === `${n}件`) return;
     await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), chooseByLabel(this.件数, `${n}件`)]);
     await this.page.waitForLoadState("load");
+  }
+
+  /** 並べかえの項目と順をまとめて選ぶ（ボタンの作りでは、順を押すと画面が検索し直す） */
+  async 並べかえを選ぶ(項目: string, 順: "昇順" | "降順"): Promise<void> {
+    if (!(await this.並べかえメニュー.count())) { await this.項目を選ぶ(項目); await this.ソート順を選ぶ(順); return; }
+    await this.並べかえメニュー.locator(":scope > button.dropdown-toggle").click({ timeout: 15_000 });
+    const 行 = this.並べかえメニュー.locator(":scope > ul > li.toggle-sort-key").filter({ has: this.page.locator(":scope > a.dropdown-item", { hasText: exact(項目) }) });
+    await expect(行, `並べかえの項目「${項目}」`).toHaveCount(1);
+    await 行.locator(":scope > a.dropdown-item").click({ timeout: 15_000 });
+    await Promise.all([this.page.waitForNavigation({ waitUntil: "load", timeout: 120_000 }), 行.locator("a.sort-order-link", { hasText: exact(順) }).click({ timeout: 15_000 })]);
   }
 
   /** 並べかえの項目を選ぶ（選ぶと画面が検索し直す）。いまの選択と同じなら何もしない。送ったら true */

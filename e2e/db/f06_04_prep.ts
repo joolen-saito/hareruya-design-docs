@@ -31,7 +31,8 @@ export function 有効期限を設定する(メール: string, 日時: string): 
 export function 退会済みにする(メール: string): void {
   一行(writeTestData({
     理由: `会員 ${メール} を退会済みにする`,
-    sql: "update dtb_customer set customer_status_id = 3, del_flg = 1 where email = $1",
+    // 退会しても会員ステータスは「本会員」のまま変えず、削除フラグだけで表す（会員ステータス「退会」はマスタから無くなった。課題 4386 の 12/09 の回答・課題 5128）
+    sql: "update dtb_customer set del_flg = 1 where email = $1",
     params: [メール], ...確かめ(メール), 最大行数: 1,
   }), "退会済みの設定");
 }

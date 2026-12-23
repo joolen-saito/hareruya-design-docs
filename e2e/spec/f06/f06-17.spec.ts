@@ -6,7 +6,7 @@ import { DeckEditPage, 前面 } from "../../pages/front/f06_16_deck_entry";
 import { DeckCheckPage } from "../../pages/front/f06_17_deck_check";
 import * as DB from "../../db/f06_16";
 import { カード名, 店名17 } from "../../pages/admin/f06_17_setup";
-import { 会員一覧, 大会一覧, 提出したデッキ } from "../../seeds/f06-17";
+import { 会員一覧, 大会一覧, 提出したデッキ, 選べる形式17 } from "../../seeds/f06-17";
 import "../../seeds/f06-17";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
@@ -218,8 +218,8 @@ caseTest("IT-F06-17-018", async ({ page, step, expected }) => {
   let 名 = "", 単独 = "";
   await step(2, async () => { 名 = (await c.大会名.innerText()).trim(); 単独 = await c.フォーマット単独項目の値.first().innerText().catch(() => ""); });
   await expected(async () => {
-    expect.soft(名, "大会名に大会の全フォーマットが括弧付きで添えられる").toMatch(new RegExp(`^${d.大会名}[（(]スタンダード試験.*モダン試験[）)]$`));
-    expect.soft(単独.trim(), "フォーマットの単独項目").toBe("モダン試験");
+    expect.soft(名, "大会名に大会の全フォーマットが括弧付きで添えられる").toMatch(new RegExp(`^${d.大会名}[（(]${選べる形式17.スタンダード}.*${選べる形式17.モダン}[）)]$`));
+    expect.soft(単独.trim(), "フォーマットの単独項目").toBe(選べる形式17.モダン);
   });
 });
 

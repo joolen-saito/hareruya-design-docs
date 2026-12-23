@@ -5,7 +5,7 @@ import { rc } from "../../lib/run_marker";
 import { frontLogin } from "../../pages/admin/m04_19_order_shortage";
 import { DeckEditPage, 前面 } from "../../pages/front/f06_16_deck_entry";
 import * as DB from "../../db/f06_16";
-import { 会員一覧, 大会一覧 } from "../../seeds/f06-16";
+import { 会員一覧, 大会一覧, 選べる形式 } from "../../seeds/f06-16";
 import { 店名 } from "../../pages/admin/f06_16_setup";
 import "../../seeds/f06-16";
 
@@ -540,7 +540,7 @@ caseTest("IT-F06-16-062", async ({ page, step, expected }) => {
   const e = await ログイン(page, "062");
   await e.開く(大会("062").日程ID);
   const 名 = rc("F0616-062-Legacy");
-  await step(1, async () => { await e.フォーマットを選ぶ("Standard"); });
+  await step(1, async () => { await e.フォーマットを選ぶ(選べる形式.Standard); });
   await step(2, async () => { await e.マイデッキを開く(); });
   await step(3, async () => {
     await e.マイデッキのフォーマット絞り込み.selectOption({ label: "Legacy" });
@@ -549,7 +549,7 @@ caseTest("IT-F06-16-062", async ({ page, step, expected }) => {
   let fmt = "", m = "", s = "";
   await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); s = await e.サイド.inputValue(); });
   await expected(async () => {
-    expect.soft(fmt, "選択フォーマット").toBe("Standard");
+    expect.soft(fmt, "選択フォーマット").toBe(選べる形式.Standard);
     expect.soft(行(m), "Standardのメインボード").toEqual(["3 Island"]);
     expect.soft(行(s), "Standardのサイドボード").toEqual(["2 Negate"]);
   });

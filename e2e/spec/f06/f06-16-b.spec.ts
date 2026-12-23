@@ -7,6 +7,7 @@ import { マイデッキのページを選ぶ, 表示中のマイデッキ, 表�
 import * as DB from "../../db/f06_16";
 import { 会員一覧B as 会員一覧, 大会一覧B as 大会一覧, 禁止カード名, 統率カード名 } from "../../seeds/f06-16-b";
 import "../../seeds/f06-16-b";
+import { 選べる形式 } from "../../seeds/f06-16";
 
 const note = (m: string) => { test.info().annotations.push({ type: "手順の注記", description: m }); };
 const 会員 = (n: string) => { const m = 会員一覧.get(n); if (!m) throw new Error(`会員 ${n} が作られていない`); return m; };
@@ -113,7 +114,7 @@ caseTest("IT-F06-16-069", async ({ page, step, expected }) => {
   const e = await ログイン(page, "069");
   const d = 大会("069");
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
-  await step(2, async () => { await e.フォーマットを選ぶ("Standard"); });
+  await step(2, async () => { await e.フォーマットを選ぶ(選べる形式.Standard); });
   await step(3, async () => { await e.入力する("メイン", "4 Island"); });
   await step(4, async () => { await e.入力する("サイド", "2 Negate"); });
   await step(5, async () => { await e.提出する(); });
@@ -131,7 +132,7 @@ caseTest("IT-F06-16-070", async ({ page, step, expected }) => {
   const d = 大会("070");
   note(`事前準備の「Unknown Card という現行カード情報が無い」ことは、DBの参照で確かめた（${DB.カードの件数("Unknown Card")}件）`);
   await step(1, async () => { await e.開く(d.日程ID); await expect(e.メイン).toBeVisible(); });
-  await step(2, async () => { await e.フォーマットを選ぶ("Standard"); });
+  await step(2, async () => { await e.フォーマットを選ぶ(選べる形式.Standard); });
   await step(3, async () => { await e.入力する("メイン", "4 Island\n2 Unknown Card"); });
   await step(4, async () => { await e.入力する("サイド", "2 Negate"); });
   await step(5, async () => { await e.提出する(); });
@@ -166,7 +167,7 @@ caseTest("IT-F06-16-074", async ({ page, step, expected }) => {
 caseTest("IT-F06-16-075", async ({ page, step, expected }) => {
   const e = await ログイン(page, "075");
   const N = 統率カード名["075"];
-  await step(1, async () => { await e.開く(大会("075").日程ID); await e.フォーマットを選ぶ("Standard"); });
+  await step(1, async () => { await e.開く(大会("075").日程ID); await e.フォーマットを選ぶ(選べる形式.Standard); });
   await step(2, async () => { await e.マイデッキを開く(); });
   await step(3, async () => {
     await e.マイデッキのフォーマット絞り込み.selectOption({ label: "Commander" });
@@ -175,7 +176,7 @@ caseTest("IT-F06-16-075", async ({ page, step, expected }) => {
   let fmt = "", m = "";
   await step(4, async () => { fmt = await e.選択中のフォーマット名(); m = await e.メイン.inputValue(); });
   await expected(async () => {
-    expect.soft(fmt, "選択フォーマット").toBe("Standard");
+    expect.soft(fmt, "選択フォーマット").toBe(選べる形式.Standard);
     expect.soft(行(m), "Standardのメインボード（統率領域→メイン）").toEqual([`1 ${N.統率()}`, `4 ${N.島()}`]);
   });
 });

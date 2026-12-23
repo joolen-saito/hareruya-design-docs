@@ -226,6 +226,21 @@ export class DeckSearchModal {
     await expect(l.locator("input"), `フォーマット「${名}」が選ばれる`).toBeChecked();
   }
 
+  /**
+   * 残す名前のほかの、選択済みのフォーマットのチェックを画面の操作（クリック）で外す。外した件数を返す。残す名前のチェックには触れない。
+   * 開発環境は試験で作ったフォーマットが数百件あり、全部を選んだまま検索するとアドレスが長すぎて 414 になるため（2026-12-23）
+   */
+  async ほかのフォーマットを外す(残す: string[]): Promise<number> {
+    return this.フォーム.locator(".deckSearch-top__table__td--formats label.deckSearch-top__checkbox").evaluateAll((ls, 残) => {
+      let n = 0;
+      for (const l of ls) {
+        const i = l.querySelector<HTMLInputElement>("input[type='checkbox']");
+        if (i?.checked && !(残 as string[]).includes((l.textContent ?? "").trim())) { i.click(); n++; }
+      }
+      return n;
+    }, 残す);
+  }
+
   タグのラベル(名: string): Locator {
     return this.フォーム.locator(`.deckSearch-top__table__td--Tags label.deckSearch-top__checkbox[data-name-jp="${名}"]`);
   }

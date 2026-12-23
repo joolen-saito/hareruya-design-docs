@@ -2,6 +2,7 @@
 import { Locator, Page, expect } from "@playwright/test";
 import { Account } from "../../lib/session";
 import { adminUrl } from "../../lib/session";
+import { 基本土地のカード詳細か } from "../../db/f01_02_card";
 import { chooseByLabel, expectSaved } from "./common";
 import { ensureMember } from "./member";
 import { TagPage } from "./m03_13_tag";
@@ -230,7 +231,9 @@ export async function 既存のカードを指定する(page: Page, 商品ID: st
   for (let p = 1; p <= 15 && !chosen; p++) {
     await expect(rows.first(), `${what}: カード検索の結果（${p}ページ目）`).toBeVisible({ timeout: 60_000 });
     const texts = await rows.evaluateAll((ns) => ns.map((n) => ({ id: (n.querySelector("td")?.textContent ?? "").trim(), card: (n.querySelectorAll("td")[2]?.textContent ?? "").replace(/\s+/g, " ").trim() })));
-    const hit = texts.findIndex((t) => t.card.startsWith("[Foil]") === v.Foil);
+    // 基本土地は売れ筋の対象から外れるので選ばない（2026-12-22 先頭のカードが基本土地で F01-02-010 が落ちた）
+    const 土地 = 基本土地のカード詳細か(texts.map((t) => t.id));
+    const hit = texts.findIndex((t) => t.card.startsWith("[Foil]") === v.Foil && !土地.has(t.id));
     if (hit >= 0) {
       chosen = `カード詳細ID ${texts[hit].id}「${texts[hit].card}」`;
       // 「決定」は、選んだカードの情報を読みに行く要求が返るとカード検索を閉じる。押したときに一覧の描き直しと重なると要求が出ず、

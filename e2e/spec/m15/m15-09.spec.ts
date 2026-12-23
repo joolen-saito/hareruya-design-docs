@@ -343,6 +343,7 @@ caseTest("IT-M15-09-017", async ({ page, notes, step, expected }) => {
 
 caseTest("IT-M15-09-020", async ({ page, step, expected }) => {
   await login(page);
+  const 前の残り = 四項目の一致するアーキタイプのID(最大.名日, 最大.名英, 最大.解説日, 最大.解説英);
   let e!: アーキタイプ編集画面;
   await step(1, async () => { e = await 新規を開く(page); });
   await step(2, async () => { await e.入力する(最大); });
@@ -352,9 +353,9 @@ caseTest("IT-M15-09-020", async ({ page, step, expected }) => {
     note(`登録後の表示: ${[...await e.成功の帯(), ...await e.エラーの帯(), ...await e.入力エラー()].join(" / ")}`);
   });
   let ids: string[] = [];
-  await step(4, async () => { ids = 四項目の一致するアーキタイプのID(最大.名日, 最大.名英, 最大.解説日, 最大.解説英); });
+  await step(4, async () => { ids = 四項目の一致するアーキタイプのID(最大.名日, 最大.名英, 最大.解説日, 最大.解説英).filter((i) => !前の残り.includes(i)); });
   await expected(async () => {
-    expect(ids.length, "名称255文字・解説1024文字の値のアーキタイプの件数").toBe(1);
+    expect(ids.length, "名称255文字・解説1024文字の値で追加されたアーキタイプの件数").toBe(1);
     const r = アーキタイプの保存内容(ids[0])!;
     expect.soft(r.名日.length, "アーキタイプ名(日)の文字数").toBe(255);
     expect.soft(r.名英.length, "アーキタイプ名(英)の文字数").toBe(255);

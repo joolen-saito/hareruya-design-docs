@@ -304,7 +304,7 @@ caseTest("IT-F09-05-019", async ({ page, step, expected }) => {
 });
 
 /** 入力欄の「検索」を押してデッキ検索結果を開く（020・021） */
-async function 入力欄から検索する(page: import("@playwright/test").Page, step: (n: number, b: () => Promise<void>) => Promise<void>): Promise<DeckSearchModal> {
+async function 入力欄から検索する(page: import("@playwright/test").Page, step: (n: number, b: () => Promise<void>) => Promise<void>, 残す?: string[]): Promise<DeckSearchModal> {
   const top = new DeckTopPage(page);
   const others = new OthersListPage(page);
   const modal = new DeckSearchModal(page);
@@ -312,13 +312,21 @@ async function 入力欄から検索する(page: import("@playwright/test").Page
   await step(3, async () => {
     await modal.開く();
     note(入力欄の注記);
+    if (残す) {
+      // 触る前から選択済みであることを確かめてから、ほかのフォーマットだけを外す（残すフォーマットのチェックには触れない）
+      for (const f of 残す) await expect(modal.フォーマットの選択肢のラベル(f).locator("input"), `検索を押す前の入力欄で「${f}」が選択済み`).toBeChecked();
+      const 外した = await modal.ほかのフォーマットを外す(残す);
+      for (const f of 残す) await expect(modal.フォーマットの選択肢のラベル(f).locator("input"), `ほかのフォーマットを外したあとも「${f}」が選択済み`).toBeChecked();
+      note(`検索を押す前に、このケースのほかのフォーマット ${外した} 件のチェックを外した（手順に無い操作）。開発環境には試験で作ったフォーマットが数百件あり、`
+        + "全部が選択済みのまま検索するとアドレスが約1万文字になり、414（アドレスが長すぎる）で開けないため。フォーマットA・Bのチェックは、画面を開いたときの選択済みのまま触れていない");
+    }
     await modal.検索する();
   });
   return modal;
 }
 
 caseTest("IT-F09-05-020", async ({ page, step, expected }) => {
-  const modal = await 入力欄から検索する(page, step);
+  const modal = await 入力欄から検索する(page, step, [N("020", "フォーマットA"), N("020", "フォーマットB")]);
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面のアドレス（デッキ検索結果）").toBe("/ja/deck/result/");
     await modal.開く();
