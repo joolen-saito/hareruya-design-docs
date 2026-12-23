@@ -43,6 +43,15 @@ async function 流す(ctx: CaseCtx): Promise<応答[]> {
 }
 const j = (r: 応答): Record<string, unknown> => r.json ?? {};
 
+/**
+ * 応答のカード名の値。正本は設計書の表の name_jp・name_en で書くが、項目名は nameJp・nameEn が正と決まっている
+ * （ECCUBE_HARERUYA-3223 依頼者 2026-09-08。設計書の表の側を直す）。項目名そのものを見る 001 は 4424 で扱う
+ */
+const 名前 = (r: Parameters<typeof j>[0]): { 日: unknown; 英: unknown } => {
+  test.info().annotations.push({ type: "手順の注記", description: "応答のカード名の項目は nameJp・nameEn を読んだ（正本の name_jp・name_en に当たる。ECCUBE_HARERUYA-3223 で nameJp・nameEn が正と決定済み）" });
+  return { 日: j(r).nameJp, 英: j(r).nameEn };
+};
+
 caseTest("IT-A14-03-001", async (ctx) => {
   const rs = await 流す(ctx);
   const r = rs[rs.length - 1];
@@ -60,7 +69,7 @@ caseTest("IT-A14-03-007", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(r.ステータス, "HTTP ステータス").toBe(200);
     expect.soft(j(r).id, "カードID（整数）").toBe(Number(ctx.notes.get("〔カードID-A1403-007〕")));
-    expect.soft(j(r).name_en, "name_en").toBe("Fire-007/Ice");
+    expect.soft(名前(r).英, "カード名(英)（nameEn）").toBe("Fire-007/Ice");
   });
 });
 caseTest("IT-A14-03-008", async (ctx) => {
@@ -69,7 +78,7 @@ caseTest("IT-A14-03-008", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(r.ステータス, "HTTP ステータス").toBe(200);
     expect.soft(j(r).id, "カードID（整数）").toBe(Number(ctx.notes.get("〔カードID-A1403-008〕")));
-    expect.soft(j(r).name_jp, "name_jp").toBe("火/氷");
+    expect.soft(名前(r).日, "カード名(日)（nameJp）").toBe("火/氷");
   });
 });
 caseTest("IT-A14-03-011", async (ctx) => {
@@ -240,8 +249,8 @@ caseTest("IT-A14-03-034", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(r.ステータス, "HTTP ステータス").toBe(200);
     expect.soft(j(r).id, "カードID（整数）").toBe(Number(ctx.notes.get("〔カードID-A1403-034〕")));
-    expect.soft(j(r).name_jp, "name_jp").toBe("日英完全一致カード-A1403-034");
-    expect.soft(j(r).name_en, "name_en").toBe("Both-A1403-034 Match Card");
+    expect.soft(名前(r).日, "カード名(日)（nameJp）").toBe("日英完全一致カード-A1403-034");
+    expect.soft(名前(r).英, "カード名(英)（nameEn）").toBe("Both-A1403-034 Match Card");
     expect.soft(j(r).image_url, "image_url").toBe("img/goods/a14-03-034/both-jp.jpg");
   });
 });

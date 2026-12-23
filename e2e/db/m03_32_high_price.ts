@@ -4,8 +4,8 @@
  */
 import { query } from "../lib/db";
 
-/** 取込履歴の種別（CSV取込種別のマスタの番号） */
-export const 取込種別 = { 高額商品価格変更: 8, セール用高額商品価格変更: 7 } as const;
+/** 取込履歴の種別（CSV取込種別のマスタの名称）。番号でなく名称で引く（ECCUBE_HARERUYA-4024 の修正で、番号と名称の組が 12/22 に入れ替わった） */
+export const 取込種別 = { 高額商品価格変更: "高額商品価格変更登録", セール用高額商品価格変更: "セール用高額商品価格変更登録" } as const;
 
 export type 商品規格の状態 = {
   商品規格ID: string;
@@ -41,9 +41,10 @@ export function 商品規格の状態(商品規格ID: string): 商品規格の�
 }
 
 /** 種別の取込履歴の件数（ファイル名を渡せば、そのファイル名のものだけ） */
-export function 取込履歴の件数(種別: number, ファイル名?: string): number {
+export function 取込履歴の件数(種別: string, ファイル名?: string): number {
   const rows = ファイル名 === undefined
-    ? query(`select count(*) as "件数" from dtb_csv_import_history where csv_import_type_id = $1`, [種別])
-    : query(`select count(*) as "件数" from dtb_csv_import_history where csv_import_type_id = $1 and file_name = $2`, [種別, ファイル名]);
+    ? query(`select count(h.id) as "件数", count(distinct t.id) as "種別数" from mtb_csv_import_type t left join dtb_csv_import_history h on h.csv_import_type_id = t.id where t.name = $1`, [種別])
+    : query(`select count(h.id) as "件数", count(distinct t.id) as "種別数" from mtb_csv_import_type t left join dtb_csv_import_history h on h.csv_import_type_id = t.id and h.file_name = $2 where t.name = $1`, [種別, ファイル名]);
+  if (Number(rows[0].種別数) !== 1) throw new Error(`取込種別「${種別}」がマスタに1件でない（${rows[0].種別数}件）`);
   return Number(rows[0].件数 ?? "0");
 }
