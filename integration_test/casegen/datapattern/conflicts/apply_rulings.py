@@ -20,7 +20,8 @@
 
 何度流しても同じ（置き換えは旧が無く新があれば済みとみなす）。
 最後に product_csv/apply.py（商品登録画面で商品を作るシードの書き直し）と runnable/apply.py（書かれたとおりに実行できるようにする直し）、
-dummy_url/apply.py（実在しない試験用URLの置き換え。2026-10-21）、shared_env/apply.py（共有の設定の後片付けの書き足し。2026-10-26）も呼ぶ。裁定の照合は dummy_url/urlmap.N を当てた文どうしで行う。
+dummy_url/apply.py（実在しない試験用URLの置き換え。2026-10-21）、shared_env/apply.py（共有の設定の後片付けの書き足し。2026-10-26）、
+goods_category/apply.py（グッズ商品CSVのカテゴリを番号2へ。2026-12-23）も呼ぶ。裁定の照合は dummy_url/urlmap.N を当てた文どうしで行う。
 流す順は merge（sheetmap・nosheet・ga・gapfill・datapattern/merge_dp.py）→ seed_screen/apply.py → これ → exclude_open.py
 → exclude_scope.py → build_all_test_cases.py → precond/gate_precond.py --all。seed_screen/apply.py が cases/ と oracle_changes/ を書き直すので、必ずその後に流す。
 """
@@ -243,7 +244,13 @@ def main():
     sa = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sa)
     rs = sa.main()
-    return 1 if err or rc or rr or rd or rs else 0
+    # グッズ商品CSVのカテゴリを名前で指定した事前準備・シードを番号2へ直す（2026-12-23 依頼者決定。ECCUBE_HARERUYA-3966。
+    # ../../goods_category/）。事前準備とシードだけを書き換え、前段の照合に効かないよう最後に当てる
+    spec = importlib.util.spec_from_file_location("goods_category_apply", CG / "goods_category/apply.py")
+    ga = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ga)
+    rg = ga.main()
+    return 1 if err or rc or rr or rd or rs or rg else 0
 
 
 if __name__ == "__main__":
