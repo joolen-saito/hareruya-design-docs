@@ -101,12 +101,13 @@ export class MetagamePage {
     await Promise.all([this.page.waitForURL(/\/deck\/\d+\/usage_ranking\//, { waitUntil: "load", timeout: 90_000 }), this.採用枚数ランキング.click({ noWaitAfter: true })]);
   }
 
-  /** 画面下部の「戻る」 */
+  /** 画面下部の「戻る」（デザインで表示しない。見えていないことの確かめに使う） */
   get 戻る(): Locator { return this.page.locator(".button__container-return a.eventSearch__button-return").filter({ hasText: /^\s*戻る\s*$/ }); }
-  async 戻るを押す(): Promise<void> {
-    await expect(this.戻る, "画面下部の「戻る」").toHaveCount(1);
-    await this.戻る.scrollIntoViewIfNeeded();
-    await Promise.all([this.page.waitForURL((u) => /\/deck\/$/.test(u.pathname), { waitUntil: "load", timeout: 90_000 }), this.戻る.click({ noWaitAfter: true })]);
+  /** パンくずリストの「デッキ検索」（デッキ検索TOPへ） */
+  get パンくずのデッキ検索(): Locator { return this.page.locator("nav.p-hareruya-breadcrumb a.p-hareruya-breadcrumb__link").filter({ hasText: /^\s*デッキ検索\s*$/ }); }
+  async パンくずのデッキ検索を押す(): Promise<void> {
+    await this.パンくずのデッキ検索.scrollIntoViewIfNeeded();
+    await Promise.all([this.page.waitForURL((u) => /\/deck\/$/.test(u.pathname), { waitUntil: "load", timeout: 90_000 }), this.パンくずのデッキ検索.click({ noWaitAfter: true })]);
   }
 }
 

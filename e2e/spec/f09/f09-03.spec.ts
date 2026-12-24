@@ -255,8 +255,20 @@ caseTest("IT-F09-03-027", async ({ page, notes, step, expected }) => {
 caseTest("IT-F09-03-028", async ({ page, notes, step, expected }) => {
   let mg!: MetagamePage;
   await step(1, async () => { mg = await 開く(page, notes.get("〔フォーマット識別子-F0903-028〕")); });
-  await step(2, async () => { await mg.戻るを押す(); });
+  let 戻るの表示 = -1;
+  await step(2, async () => {
+    // リニューアル後はデザインを正とし、この画面に「戻る」は出さない（依頼者 2026-12-24・ECCUBE_HARERUYA-4940）。HTML にはあるが表示されない
+    await mg.パンくずのデッキ検索.waitFor({ state: "visible", timeout: 30_000 });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    戻るの表示 = await mg.戻る.filter({ visible: true }).count();
+    // 下へ送ったまま押すと、画面上部に固定されたヘッダーとそのメニューがパンくずリストに重なる。利用者と同じく、画面のいちばん上へ戻してから押す
+    await page.mouse.move(640, 600);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(() => page.evaluate(() => window.scrollY), { message: "画面のいちばん上へ戻った" }).toBe(0);
+  });
+  await step(3, async () => { await mg.パンくずのデッキ検索を押す(); });
   await expected(async () => {
+    expect.soft(戻るの表示, "メタゲーム一覧の画面下部に見えている「戻る」の数").toBe(0);
     expect.soft(new URL(page.url()).pathname, "開いた画面（デッキ検索TOP）").toBe("/ja/deck/");
     await expect.soft(page.locator(".deckSearch-top__flexwrapper--rankingView"), "デッキ検索TOPの、メタゲームの区画の領域").toBeAttached();
     note("デッキ検索TOPには本文の見出しが無く、画面の見出し（h1）は画面上部のロゴの見出しで、その中に「デッキ検索」が出る。この見出しで確かめた");
@@ -273,10 +285,10 @@ caseTest("IT-F09-03-029", async ({ page, notes, step, expected, capture }) => {
     await modal.開く();
     await modal.入れる("player", "F0903-029-P");
     await capture("プレイヤー名を入れた検索条件");
-    note("「戻る」を押すため、入力したあとモーダルを閉じた（入力した値は送らない）");
+    note("パンくずリストを押すため、入力したあとモーダルを閉じた（入力した値は送らない）");
     await modal.閉じる();
   });
-  await step(3, async () => { await mg.戻るを押す(); });
+  await step(3, async () => { await mg.パンくずのデッキ検索を押す(); });
   await expected(async () => {
     expect.soft(new URL(page.url()).pathname, "開いた画面（デッキ検索TOP）").toBe("/ja/deck/");
     await modal.開く();
