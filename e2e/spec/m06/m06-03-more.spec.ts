@@ -577,7 +577,8 @@ caseTest("IT-M06-03-053", async ({ page, notes, step, expected }) => {
   await expected(async () => {
     送られた(送信, "経理払い出し済");
     expect.soft(買取の現状(id).ステータス, "ステータス（経理払い出し待ちのまま）").toBe("経理払い出し待ち");
-    expect.soft(page.url(), "買取詳細画面のアドレス").toMatch(d.詳細のURL(id));
+    expect.soft(送信?.状態, "経理払い出し済の送信の応答（権限エラー）").toBe(403);
+    await expect.soft(page.getByText("アクセスできません。").first(), "権限エラーの画面「アクセスできません。」").toBeVisible();
   });
   note("経理払い出し済のボタンは確認のダイアログを出すので、手順2でダイアログを「OK」で閉じた");
 });
