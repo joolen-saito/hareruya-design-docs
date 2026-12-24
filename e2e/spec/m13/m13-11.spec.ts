@@ -309,7 +309,7 @@ caseTest("IT-M13-11-026", async ({ page, notes, step, expected }) => {
   });
   await step(3, async () => { await s.検索イベント名.fill(rc("M1311-026大会")); await s.検索する(); });
   await expected(async () => {
-    expect.soft((await page.locator("body").innerText()).replace(/\s+/g, " "), "一覧領域のメッセージ").toContain("検索条件に該当するデータがありませんでした。");
+    expect.soft((await page.locator("body").innerText()).replace(/\s+/g, " "), "一覧領域のメッセージ").toContain("検索条件に合致するデータが見つかりませんでした");
     expect.soft(await s.表示されたイベントID(), "店舗CのイベントIDの日程は表示されない").not.toContain(notes.get("〔イベントID-M1311-026〕"));
   });
 });
