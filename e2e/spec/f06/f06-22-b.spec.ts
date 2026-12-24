@@ -495,7 +495,8 @@ caseTest("IT-F06-22-053", async ({ page, step, expected }) => {
   await step(4, async () => { r = await c.確認画面へ進む(); if (r.確認画面) 項目 = await c.確認画面の項目名(); });
   await expected(async () => {
     expect.soft(r.確認画面, "お問い合わせ確認画面へ遷移した").toBe(true);
-    expect.soft(項目, "確認画面にラベル「キャンセル期限」の項目が表示される").toContain("キャンセル期限");
+    expect.soft(項目, "確認画面の項目を読めている（イベント名・キャンセル理由がある）").toEqual(expect.arrayContaining(["イベント名", "キャンセル理由"]));
+    expect.soft(項目, "確認画面に「キャンセル期限」の項目が表示されない").not.toContain("キャンセル期限");
   });
 });
 caseTest("IT-F06-22-054", async ({ page, step, expected }) => {

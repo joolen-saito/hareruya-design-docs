@@ -92,7 +92,10 @@ defineSeed("S-F06-22-SUBJECTS", async ({ browser }) => {
     page.setDefaultTimeout(60_000);
     const いま = await 件名の表を読む(page);
     const ids = Object.keys(求める名称).sort();
-    if (Object.keys(いま).sort().join() !== ids.join()) throw new Error(`お問い合わせ件名が ID ${ids.join("・")} の8行でない（いまの行: ${Object.keys(いま).join("・")}）。行の追加・削除はしない`);
+    // E2E のほかのケースが作って残した件名（名称が「F0622-」で始まる行）は数えない。その行には触らず、残っていることを報告に出す
+    const 残り = Object.keys(いま).filter((id) => !ids.includes(id) && いま[id].subject.startsWith("F0622-"));
+    if (残り.length) reportSeedIssue("S-F06-22-SUBJECTS", `シード表は「登録済み件名はID 1〜8のみ」とするが、E2E が作って残した件名がある（${残り.map((id) => `ID ${id}「${いま[id].subject}」`).join("・")}）。消さずにそのまま実施した`);
+    if (Object.keys(いま).filter((id) => !残り.includes(id)).sort().join() !== ids.join()) throw new Error(`お問い合わせ件名が ID ${ids.join("・")} の8行でない（いまの行: ${Object.keys(いま).join("・")}）。行の追加・削除はしない`);
     for (const id of ids) if (いま[id].subject !== 求める名称[id]) throw new Error(`件名ID ${id} の日本語名称が「${いま[id].subject}」（シード表は「${求める名称[id]}」。名称の書き換えはしない）`);
     // 前の実行が途中で止まり、控えが残っているときは、その控え（本当の元の値）を使う。書き換える前の値を控える
     if (!fs.existsSync(控えの置き場)) {
@@ -174,10 +177,14 @@ defineSeed("S-F06-22-STORES", async ({ browser, notes }) => {
   await withAdminSession(browser, SETUP_ADMIN, async (page) => {
     page.setDefaultTimeout(60_000);
     for (const [呼び名, s] of [["共有A", A], ["共有B", B]] as const) {
-      const id = await findTenantId(page, s.店名);
+      // 本店（店舗ID 1）は、アプリが店舗一覧に出さない。店名・表示順はDBから読めているので、一覧では探さない
+      const id = s.店舗ID === "1" ? s.店舗ID : await findTenantId(page, s.店名);
       if (id !== s.店舗ID) throw new Error(`使い回す店舗「${s.店名}」（店舗ID ${s.店舗ID}）が店舗一覧に無い（${id ?? "なし"}）`);
       notes.set(`〔店舗ID-F0622-${呼び名}〕`, id);
     }
+    // 閉店店舗30・非公開店舗40 の役の店舗は番号だけ控える（性質を書き換えるのは 010・011 だけ）
+    notes.set("〔店舗ID-F0622-共有C〕", C店);
+    notes.set("〔店舗ID-F0622-共有D〕", D店);
   });
   店舗を選んだ("A", A); 店舗を選んだ("B", B); 店舗を選んだ("C", null); 店舗を選んだ("D", null);
   reportSeedIssue("S-F06-22-STORES", `読み替え: 正本の「公開営業店10」は店舗「${A.店名}」（店舗ID ${A.店舗ID}・表示順 ${A.表示順}）、「公開営業店20」は店舗「${B.店名}」（店舗ID ${B.店舗ID}・表示順 ${B.表示順}）で表した（店舗は作らない決まり）。閉店店舗30・非公開店舗40 は、010・011 がケースの間だけ E2E の店舗（5007 を閉店・4974 を開店）で表す。公開営業店20の受付アドレスを空にすること・登録済み店舗を4件だけにすることは行っていない`);
