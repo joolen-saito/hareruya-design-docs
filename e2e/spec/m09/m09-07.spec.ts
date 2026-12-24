@@ -289,8 +289,9 @@ caseTest("IT-M09-07-042", async ({ page, notes, step, expected }) => {
   const ba = await ログインして(page);
   await step(1, async () => { await ba.編集を開く(id); });
   await step(2, async () => { await ba.設定欄.scrollIntoViewIfNeeded(); });
+  // 出し分けは削除可かどうかだけで決まり、ファイル名が user_data の配下かは見ない（ECCUBE_HARERUYA-3210・4921。期待結果は 2026-12-24 に訂正）
   await expected(async () => {
-    expect.soft(await ba.ファイル名欄.isVisible(), "ファイル名欄のテキストボックスが表示されている（表示されない＝false）").toBe(false);
+    expect.soft(await ba.ファイル名欄.isVisible(), "ファイル名欄のテキストボックスが表示されている").toBe(true);
   });
 });
 caseTest("IT-M09-07-043", async ({ page, notes, step, expected }) => {
