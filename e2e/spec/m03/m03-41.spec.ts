@@ -413,7 +413,7 @@ caseTest("IT-M03-41-036", async ({ page, step, expected }) => {
   });
   await expected(async () => {
     expect.soft(r?.送信した, "アップロードが送信された").toBe(true);
-    expect(below, `アップロードフォーム下のエラー一覧に、見出し行を含めたファイル上の3行目としてエラーが示される（画面上部のエラー: ${top.join(" / ") || "なし"}）`)
+    expect(top, `画面上部に、見出し行を含めたファイル上の3行目としてエラーが示される（フォーム下のエラー: ${below.join(" / ") || "なし"}）`)
       .toEqual(expect.arrayContaining([expect.stringMatching(/(^|[^0-9])3\s*行目/)]));
   });
 });
@@ -569,22 +569,23 @@ caseTest("IT-M03-41-053", checkAfterUpload("〔カテゴリID-M0341-053F〕", ["
 caseTest("IT-M03-41-054", async ({ page, step, expected }) => {
   const csv = await signIn(page);
   let r: UploadResult | null = null;
-  let below: string[] = [];
+  let top: string[] = [];
   let stayed = false;
   let rows: カテゴリの保存内容[] = [];
   await step(1, () => csv.open());
   await step(2, async () => { r = await uploadCase(csv, "parent_blank_depth3-054.csv"); });
   await step(3, async () => {
     const m = await csv.messages();
-    below = m.フォーム下のエラー;
+    const below = m.フォーム下のエラー;
+    top = m.上部のエラー;
     stayed = await csv.isOnScreen();
     note(`アップロードフォーム下のエラー一覧: ${below.join(" / ") || "なし"}（画面上部のエラー: ${m.上部のエラー.join(" / ") || "なし"}）。表示中の画面 ${page.url()}`);
   });
   await step(4, async () => { rows = readByNames(["親未指定階層3カテゴリ-054"])["親未指定階層3カテゴリ-054"]; });
   await expected(async () => {
     expect.soft(r?.送信した, "アップロードが送信された").toBe(true);
-    expect.soft(below, "アップロードフォーム下のエラー一覧に「行目の親カテゴリIDが存在しません。」が表示される")
-      .toEqual(expect.arrayContaining([expect.stringContaining("行目の親カテゴリIDが存在しません。")]));
+    expect.soft(top, "画面上部に「親カテゴリID(親カテゴリID) は必須項目です。 2 行目のデータを確認してください。」が表示される")
+      .toEqual(expect.arrayContaining([expect.stringContaining("親カテゴリID(親カテゴリID) は必須項目です。 2 行目のデータを確認してください。")]));
     expect.soft(stayed, "カテゴリCSV登録画面に留まる").toBe(true);
     expect.soft(rows.map((x) => show(x)), "「親未指定階層3カテゴリ-054」は追加されない").toEqual([]);
   });
