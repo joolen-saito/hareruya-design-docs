@@ -300,7 +300,13 @@ caseTest("IT-M13-11-026", async ({ page, notes, step, expected }) => {
   await loginAdmin(page, M1311_ADMIN);
   const s = new EntrySearchPage(page);
   await step(1, async () => { await s.開く(); });
-  await step(2, async () => { await s.店舗を選ぶ([印店名.C]); await s.日付を入れる(s.開催日From, ""); await s.日付を入れる(s.開催日To, ""); });
+  await step(2, async () => {
+    // ECCUBE_HARERUYA-3590（2026-12-04 マージ）から、店舗の選択肢に編集権限のある店舗だけが出る。店舗Cを選べないときは全店舗のまま、店舗Cにしか無いイベント名で探す
+    const 選択肢 = (await s.店舗.locator("option").allTextContents()).map((v) => v.trim());
+    if (選択肢.includes(印店名.C)) await s.店舗を選ぶ([印店名.C]);
+    else { note("店舗の選択肢に、編集権限の無い店舗Cが出ない（選択肢: " + 選択肢.join("、") + "）。店舗を選ばず（全店舗）、店舗Cにしか無いイベント名で検索した"); await s.店舗を選ぶ(全店舗); }
+    await s.日付を入れる(s.開催日From, ""); await s.日付を入れる(s.開催日To, "");
+  });
   await step(3, async () => { await s.検索イベント名.fill(rc("M1311-026大会")); await s.検索する(); });
   await expected(async () => {
     expect.soft((await page.locator("body").innerText()).replace(/\s+/g, " "), "一覧領域のメッセージ").toContain("検索条件に該当するデータがありませんでした。");
