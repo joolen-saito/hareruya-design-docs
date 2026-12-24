@@ -8,7 +8,7 @@
  *   取込の前の番号の最大を控え、それより後の呼出だけを見る（ほかの方・ほかのケースの記録が混ざらない。記録は消さない）。
  * - 「要求先が https://api.smaregi.jp/{契約ID}/pos/products/bulk の呼出記録」は、設計（0204 別添資料 スマレジ連携 呼び出しAPIについて 8 高額商品価格変更CSV登録）の
  *   要求先（POST https://api.smaregi.jp/{契約ID}/pos/products・PATCH https://api.smaregi.jp/{契約ID}/pos/products/{id}）で読み、商品の登録・更新の呼出として数える。
- *   要求先そのものを確かめるケース（051・054）は、正本の要求先のまま確かめる。
+ *   要求先そのものを確かめるケース（051・054）は、正本の要求先のまま確かめる（054 は 2026-12-24 に正本を設計どおりの POST …/pos/products へ直した。ECCUBE_HARERUYA-5111）。
  * - 「非同期処理の待機中・実行中のジョブが0件になるまで待つ」は、自分の規格の連携の処理が終わるまで待つ（共有の開発環境ではほかの方の処理がある）。
  */
 import { test, Page } from "@playwright/test";
@@ -184,19 +184,19 @@ caseTest("IT-M03-32-053", 送信の件数("053", "S-M03-32-NEWREGC-053"));
 caseTest("IT-M03-32-062", 送信の件数("062", "S-M03-32-GOODSON-062"));
 
 // ---- 送り方と要求先（051・054）: 正本の要求先のまま確かめる ----
-function 送り方と要求先(no: string, seedId: string, method: "PATCH" | "POST") {
+function 送り方と要求先(no: string, seedId: string, method: "PATCH" | "POST", 要求先: string) {
   return async (ctx: CaseCtx): Promise<void> => {
     const r = await 取り込む(ctx, seedId, { 呼出を見る: true });
     note("要求先は正本の書き方のまま確かめる。設計（0204 呼び出しAPIについて 8）の要求先は POST https://api.smaregi.jp/{契約ID}/pos/products・PATCH https://api.smaregi.jp/{契約ID}/pos/products/{id}");
     await ctx.expected(async () => {
       取込エラーなし(r);
-      expect.soft(商品の書き込み(r.呼出).map((c) => `${c.送り方} ${c.要求先}`), `商品コード HIGH-M0332-${no}-A の規格に係る呼出のHTTPメソッドが${method}、要求先が「${正本の要求先}」`)
-        .toEqual([`${method} ${正本の要求先}`]);
+      expect.soft(商品の書き込み(r.呼出).map((c) => `${c.送り方} ${c.要求先}`), `商品コード HIGH-M0332-${no}-A の規格に係る呼出のHTTPメソッドが${method}、要求先が「${要求先}」`)
+        .toEqual([`${method} ${要求先}`]);
     });
   };
 }
-caseTest("IT-M03-32-051", 送り方と要求先("051", "S-M03-32-LINKOND-051", "PATCH"));
-caseTest("IT-M03-32-054", 送り方と要求先("054", "S-M03-32-NEWREGD-054", "POST"));
+caseTest("IT-M03-32-051", 送り方と要求先("051", "S-M03-32-LINKOND-051", "PATCH", 正本の要求先));
+caseTest("IT-M03-32-054", 送り方と要求先("054", "S-M03-32-NEWREGD-054", "POST", "https://api.smaregi.jp/{契約ID}/pos/products"));
 
 // ---- 連携フラグの自動判定（056・057・060・061）: DB確認だけ（3手順） ----
 function 自動判定(no: string, seedId: string, 基準: string, フラグ: boolean, 説明: string) {

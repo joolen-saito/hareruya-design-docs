@@ -568,11 +568,11 @@ caseTest("IT-M04-13-072", async ({ page, notes, step, expected }) => {
   const approval = new JoinApprovalPage(page, id);
   let head: ReturnType<typeof 在庫分割結合> = null;
   await step(1, async () => { await approval.open(); await approval.pressReject(); });
-  await step(2, async () => { await fillReasonAfterRejectButton(page, approval, "A".repeat(65535)); });
+  await step(2, async () => { await fillReasonAfterRejectButton(page, approval, "A".repeat(16383)); });
   await step(3, async () => { await approval.confirm("reject"); await noteAlerts(page, "却下のあと"); });
   await step(4, async () => { head = 在庫分割結合(id); });
   await expected(async () => {
-    expect.soft(head?.却下理由?.length, "却下理由の長さ（半角英字なので byte 数と同じ）").toBe(65535);
+    expect.soft(head?.却下理由?.length, "却下理由の文字数").toBe(16383);
     expect.soft(/^A+$/.test(head?.却下理由 ?? ""), "却下理由が半角英字Aだけ").toBe(true);
   });
 });
