@@ -45,7 +45,7 @@ const j = (r: 応答): Record<string, unknown> => r.json ?? {};
 
 /**
  * 応答のカード名の値。正本は設計書の表の name_jp・name_en で書くが、項目名は nameJp・nameEn が正と決まっている
- * （ECCUBE_HARERUYA-3223 依頼者 2026-09-08。設計書の表の側を直す）。項目名そのものを見る 001 は 4424 で扱う
+ * （ECCUBE_HARERUYA-3223 依頼者 2026-09-08。設計書の表の側を直す）。001 の期待結果は 4424 で nameJp・nameEn に直した（依頼者 2026-12-25）
  */
 const 名前 = (r: Parameters<typeof j>[0]): { 日: unknown; 英: unknown } => {
   test.info().annotations.push({ type: "手順の注記", description: "応答のカード名の項目は nameJp・nameEn を読んだ（正本の name_jp・name_en に当たる。ECCUBE_HARERUYA-3223 で nameJp・nameEn が正と決定済み）" });
@@ -58,8 +58,8 @@ caseTest("IT-A14-03-001", async (ctx) => {
   await ctx.expected(async () => {
     expect.soft(r.ステータス, "HTTP ステータス").toBe(200);
     expect.soft(j(r).id, "カードID（整数）").toBe(Number(ctx.notes.get("〔カードID-A1403-001〕")));
-    expect.soft(j(r).name_jp, "name_jp").toBe("基本検索カード-001");
-    expect.soft(j(r).name_en, "name_en").toBe("Basic-001 Search Card");
+    expect.soft(j(r).nameJp, "nameJp").toBe("基本検索カード-001");
+    expect.soft(j(r).nameEn, "nameEn").toBe("Basic-001 Search Card");
     expect.soft(j(r).image_url, "image_url").toBe("img/goods/a14-03-001/base-en.jpg");
   });
 });
