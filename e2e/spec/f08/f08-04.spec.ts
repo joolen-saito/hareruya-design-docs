@@ -426,14 +426,13 @@ caseTest("IT-F08-04-038", async (c) => {
   await 会員登録フォームを表示する(c, p, 氏名("038"));
   await 会員登録して進む(c, p, { メール: "f0804-038-mail@example.invalid", パスワード: pw });
   let エラー: string[] = [];
-  let 全体: string[] = [];
-  await c.step(7, async () => { エラー = await p.r.確認のエラーの文("パスワード"); 全体 = await p.r.確認画面のエラーの文(); });
+  await c.step(7, async () => { エラー = await p.r.欄の下の文("パスワード"); });
   await c.expected(async () => {
-    await expect.soft(p.a.確定ボタン(), "店頭買取査定申込確認画面の確定のボタン").toBeVisible();
-    await expect.soft(p.r.フォーム(), "会員登録フォームの数（再表示されない）").toHaveCount(0);
-    expect.soft(エラー.length + 全体.length, "確認画面に出たパスワードの形式エラーの表示の数").toBeGreaterThan(0);
+    expect.soft(await 確認画面か(p), "店頭買取査定申込確認画面の確定のボタンが見えない").toBe(false);
+    await expect.soft(p.r.フォーム(), "再表示された会員登録フォーム").toBeVisible();
+    expect.soft(エラー.length, "パスワード欄の下に出た形式エラーの数").toBeGreaterThan(0);
   });
-  注記(`パスワードの形式エラーは、確認画面のパスワードの枠と画面内の赤字・エラー表示を読んだ（出た文: ${[...エラー, ...全体].join(" / ") || "なし"}）`);
+  注記(`パスワードの形式エラーは、会員登録フォームのパスワード欄の下の文を読んだ（出た文: ${エラー.join(" / ") || "なし"}）`);
 });
 
 caseTest("IT-F08-04-043", async (c) => {
@@ -442,13 +441,13 @@ caseTest("IT-F08-04-043", async (c) => {
   await 会員登録フォームを表示する(c, p, 氏名("043"));
   await 会員登録して進む(c, p, { メール: "f0804-043-a..b@example.invalid", パスワード: "F0804-043-Pw12" });
   let エラー: string[] = [];
-  await c.step(7, async () => { エラー = [...(await p.r.確認のエラーの文("メールアドレス")), ...(await p.r.確認画面のエラーの文())]; });
+  await c.step(7, async () => { エラー = await p.r.欄の下の文("メールアドレス"); });
   await c.expected(async () => {
-    await expect.soft(p.a.確定ボタン(), "店頭買取査定申込確認画面の確定のボタン").toBeVisible();
-    await expect.soft(p.r.フォーム(), "会員登録フォームの数（再表示されない）").toHaveCount(0);
-    expect.soft(エラー.length, "確認画面に出たメールアドレスの形式エラーの表示の数").toBeGreaterThan(0);
+    expect.soft(await 確認画面か(p), "店頭買取査定申込確認画面の確定のボタンが見えない").toBe(false);
+    await expect.soft(p.r.フォーム(), "再表示された会員登録フォーム").toBeVisible();
+    expect.soft(エラー.length, "メールアドレス欄の下に出た形式エラーの数").toBeGreaterThan(0);
   });
-  注記(`メールアドレスの形式エラーは、確認画面のメールアドレスの枠と画面内の赤字・エラー表示を読んだ（出た文: ${エラー.join(" / ") || "なし"}）`);
+  注記(`メールアドレスの形式エラーは、会員登録フォームのメールアドレス欄の下の文を読んだ（出た文: ${エラー.join(" / ") || "なし"}）`);
 });
 
 caseTest("IT-F08-04-044", async (c) => {
@@ -457,13 +456,13 @@ caseTest("IT-F08-04-044", async (c) => {
   await 会員登録フォームを表示する(c, p, 氏名("044"));
   await 会員登録して進む(c, p, { メール: "f0804-044-a.@example.invalid", パスワード: "F0804-044-Pw12" });
   let エラー: string[] = [];
-  await c.step(7, async () => { エラー = [...(await p.r.確認のエラーの文("メールアドレス")), ...(await p.r.確認画面のエラーの文())]; });
+  await c.step(7, async () => { エラー = await p.r.欄の下の文("メールアドレス"); });
   await c.expected(async () => {
-    await expect.soft(p.a.確定ボタン(), "店頭買取査定申込確認画面の確定のボタン").toBeVisible();
-    await expect.soft(p.r.フォーム(), "会員登録フォームの数（再表示されない）").toHaveCount(0);
-    expect.soft(エラー.length, "確認画面に出たメールアドレスの形式エラーの表示の数").toBeGreaterThan(0);
+    expect.soft(await 確認画面か(p), "店頭買取査定申込確認画面の確定のボタンが見えない").toBe(false);
+    await expect.soft(p.r.フォーム(), "再表示された会員登録フォーム").toBeVisible();
+    expect.soft(エラー.length, "メールアドレス欄の下に出た形式エラーの数").toBeGreaterThan(0);
   });
-  注記(`メールアドレスの形式エラーは、確認画面のメールアドレスの枠と画面内の赤字・エラー表示を読んだ（出た文: ${エラー.join(" / ") || "なし"}）`);
+  注記(`メールアドレスの形式エラーは、会員登録フォームのメールアドレス欄の下の文を読んだ（出た文: ${エラー.join(" / ") || "なし"}）`);
 });
 
 caseTest("IT-F08-04-045", async (c) => {

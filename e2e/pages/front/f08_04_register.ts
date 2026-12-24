@@ -74,7 +74,7 @@ export class RegisterFormPage {
   /** 項目の入力欄の下に出ている赤字の文（無ければ空） */
   async 欄の下の文(項目: 確認の対象): Promise<string[]> {
     const 枠 = this.page.locator(`form#otc_buy_register_customer_form .p-hareruya-entry__${項目 === "メールアドレス" ? "email" : "password"}`).first();
-    return (await 枠.locator(".c-hareruya-text--error").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
+    return (await 枠.locator(".c-hareruya-text--error, .c-hareruya-form-input__field-error--server p").allInnerTexts()).map((t) => t.trim()).filter(Boolean);
   }
 
   /** 入力時間が尽きる（または再読み込み）のあとの、申込前ログイン画面か */
