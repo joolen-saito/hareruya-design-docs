@@ -132,7 +132,7 @@ caseTest("IT-M12-01-008", async ({ page, step, expected }) => {
     expect.soft(表示ID, `「大阪店」（店舗ID ${ID.大阪}）が表示されている`).toContain(ID.大阪);
     expect.soft(表示ID, `「休業店」（店舗ID ${ID.休業}）が表示されている`).toContain(ID.休業);
     expect.soft(表示ID, `売上集計対象外の「非集計店」（店舗ID ${ID.非集計}）が表示されない`).not.toContain(ID.非集計);
-    expect.soft(表示ID, `非公開の「非公開店」（店舗ID ${ID.非公開}）が表示されない`).not.toContain(ID.非公開);
+    expect.soft(表示ID, `非公開だが売上集計対象の「非公開店」（店舗ID ${ID.非公開}）が表示されている`).toContain(ID.非公開);
   });
 });
 
