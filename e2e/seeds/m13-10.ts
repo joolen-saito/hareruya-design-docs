@@ -257,8 +257,9 @@ defineDupSeed("S-M13-10-DATA-029", "029", false);
 
 // ---- 040（QK連携: マイイベント・デッキ登録の前後） ----
 
+// 名は16文字まで（ECCUBE_HARERUYA-4304 で上限が入った）。実行の印を付けて収まるように短くする。ケースは氏名を確かめない
 export const QK1310会員 = (x: "A" | "B") => ({
-  姓: "試験", 名: rc(`QK1310-001${x}`), メール: `${rc(`qk1310-001${x.toLowerCase()}`)}@example.test`.toLowerCase(), パスワード: `QkPw1310001${x}!`,
+  姓: "試験", 名: `QK1310${x}${RUN_MARK}`, メール: `${rc(`qk1310-001${x.toLowerCase()}`)}@example.test`.toLowerCase(), パスワード: `QkPw1310001${x}!`,
 });
 export const QK1310イベント名 = () => rc("QK申込編集大会-1310-001");
 

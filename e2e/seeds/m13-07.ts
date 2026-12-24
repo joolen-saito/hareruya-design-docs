@@ -176,7 +176,8 @@ defineAuthSeed("S-M13-07-AUTH-015", "015", 一件());
 
 // ---- 014（QK連携: マイイベント・デッキ登録の前後） ----
 
-export const QK会員 = () => ({ 姓: "試験", 名: rc("QK1307-001"), メール: `${rc("qk1307-001")}@example.test`.toLowerCase(), パスワード: "QkPw1307001!" });
+// 名は16文字まで（ECCUBE_HARERUYA-4304 で上限が入った）。実行の印を付けて収まるように短くする。ケースは氏名を確かめない
+export const QK会員 = () => ({ 姓: "試験", 名: `QK001${RUN_MARK}`, メール: `${rc("qk1307-001")}@example.test`.toLowerCase(), パスワード: "QkPw1307001!" });
 export const QKイベント名 = () => rc("QK一括編集大会-1307-001");
 
 defineSeed("S-M13-07-QK-ENTRY-014", { needs: ["S-M13-02-QK-ADM"] }, async ({ browser, notes }) => {
@@ -191,6 +192,7 @@ defineSeed("S-M13-07-QK-ENTRY-014", { needs: ["S-M13-02-QK-ADM"] }, async ({ bro
     // 受付あり・デッキ登録ありは外し、オンライン受付ありはチェックを入れない。定員・参加費・公開状態は初期表示のまま
     const 開始 = "2030-10-23 10:00";
     const d = await registerSchedule(page, id, { 開始時間: 開始, 受付あり: false, デッキ登録あり: false });
+    reportCurrentSeedIssue(`会員のお名前(名)は「${m.名}」で作った（16文字までのため「QK1307-001」を短くして実行の印を付けた。ケースは氏名を確かめない）`);
     // 申込状況は初期値のまま登録する
     const [e] = await registerEntries(page, QKイベント名(), d, 開始, [`${m.姓} ${m.名}`], true);
     reportCurrentSeedIssue("日程はシード表の手順どおり（オンライン受付なし）に作ったため、イベント申込登録（検索結果）に出ない（設計書: オンライン受付ありの日程のみ検索対象）。新規申込登録画面は、日程IDのアドレスを直接開いて代えた");

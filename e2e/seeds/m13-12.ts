@@ -297,7 +297,8 @@ defineSeed("S-M13-12-PAGING-012", { needs: ["S-M13-12-ADM"] }, async ({ browser,
 
 // ---- 035（QK連携） ----
 
-export const QK会員 = () => ({ 姓: "試験", 名: rc("QK1312-001"), メール: `${rc("qk1312-001")}@example.test`.toLowerCase(), パスワード: "QkPw1312001!" });
+// 名は16文字まで（ECCUBE_HARERUYA-4304 で上限が入った）。実行の印を付けて収まるように短くする。ケースは氏名を確かめない
+export const QK会員 = () => ({ 姓: "試験", 名: `QK1312${RUN_MARK}`, メール: `${rc("qk1312-001")}@example.test`.toLowerCase(), パスワード: "QkPw1312001!" });
 export const QKイベント名 = () => rc("QK申込登録大会-1312-001");
 
 defineSeed("S-M13-12-QK-ENTRY-035", { needs: ["S-M13-02-QK-ADM"] }, async ({ browser, notes }) => {
@@ -306,11 +307,11 @@ defineSeed("S-M13-12-QK-ENTRY-035", { needs: ["S-M13-02-QK-ADM"] }, async ({ bro
   await withAdminSession(browser, QK1302_ADMIN, async (page) => {
     const id = await registerEvent(page, {
       イベント名日: QKイベント名(), イベント名英: "QK Entry 1312-001", 店舗: QK連携店舗, フォーマット: ["スタンダード"], ルール適用度: "初心者歓迎",
-      公開状態: "公開", 定員: "16", 参加費: "500",
+      公開状態: "公開", 定員: "16", 参加費: "0",
     });
     notes.set("〔イベントID-M1312-QK001〕", id);
-    // 受付あり・デッキ登録ありは外し、オンライン受付ありはチェックを入れない。定員・参加費・公開状態は初期表示のまま
-    await registerSchedule(page, id, { 開始時間: "2030-10-21 10:00", 受付あり: false, デッキ登録あり: false });
+    // イベント申込登録の検索はオンライン受付ありの日程だけが対象（Excel 0214）。受付あり・デッキ登録ありは外す。定員・参加費・公開状態は初期表示のまま
+    await registerSchedule(page, id, { 開始時間: "2030-10-21 10:00", 受付あり: false, デッキ登録あり: false, オンライン受付: { 開始: "2026-10-01 00:00", 終了: "2030-10-20 23:59" } });
   });
 });
 

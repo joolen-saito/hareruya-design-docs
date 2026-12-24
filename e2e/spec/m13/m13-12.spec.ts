@@ -483,10 +483,8 @@ caseTest("IT-M13-12-035", async ({ page, browser, step, expected, capture }) => 
       const card = page.locator(".p-hareruya-deckentry-list__card").filter({ hasText: QKイベント名() });
       await expect.soft(card, `手順5の一覧にイベント名「${QKイベント名()}」が表示される`).toHaveCount(1);
       const 日時 = 整える(await card.first().locator(".p-hareruya-deckentry-list__card-row").filter({ hasText: "開催" }).locator("dd").innerText().catch(() => ""));
-      note(`手順5の一覧の開催日時の表示: 「${日時}」（日時の値で比べた）`);
-      const mm = /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})$/.exec(日時);
-      const 値 = mm ? `${mm[1]}年${Number(mm[2])}月${Number(mm[3])}日${mm[4].padStart(2, "0")}時${mm[5]}分` : 日時;
-      expect.soft(値, "開催日時が2030年10月21日10時00分").toBe("2030年10月21日10時00分");
+      // 表示の形のまま比べる（ECCUBE_HARERUYA-4928。期待結果は 2026-12-25 に訂正）
+      expect.soft(日時, "開催日時が2030/10/21 10:00").toBe("2030/10/21 10:00");
     });
   } finally {
     await B.close();

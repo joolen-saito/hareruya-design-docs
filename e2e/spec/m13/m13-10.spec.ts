@@ -16,7 +16,7 @@ import { tamperToken } from "../../pages/admin/devtools";
 import { EntryEditPage, 申込一覧の行から開く } from "../../pages/admin/m13_10_entry_edit";
 import { EntryListPage } from "../../pages/admin/m13_06_entry_list";
 import { EventHistoryPage } from "../../pages/front/f06_14_event_history_k";
-import { ゼロ件案内, 予約の一覧, 予約の一覧を読む, 大会のカード, 日時の文 } from "../../pages/front/m13_10_event_history";
+import { ゼロ件案内, 予約の一覧, 予約の一覧を読む, 大会のカード } from "../../pages/front/m13_10_event_history";
 import { DBで読み取った値を撮る, scene, 別のブラウザの画面を印つきで撮る, 別のブラウザの画面を撮る } from "../../lib/evidence_other";
 import { QK1302_ADMIN } from "../../seeds/m13-02-qk";
 import { M1310_ADMIN_A, M1310_ADMIN_B, M1310_ADMIN_DPA, QK1310イベント名, QK1310会員, 申込の会員 } from "../../seeds/m13-10";
@@ -537,14 +537,15 @@ caseTest("IT-M13-10-040", async ({ page, browser, notes, step, expected, capture
       await 別のブラウザの画面を撮る(B.page, scene.stepLabel(7, "ブラウザB（会員B）のマイイベント・デッキ登録"));
     });
     await expected(async () => {
-      note(`開催日時の表示: 手順1「${読む.手順1.開催日時}」・手順7「${読む.手順7.開催日時}」（日時の値で比べた）`);
+      note(`開催日時の表示: 手順1「${読む.手順1.開催日時}」・手順7「${読む.手順7.開催日時}」`);
+      // 表示の形のまま比べる（ECCUBE_HARERUYA-4928。期待結果は 2026-12-25 に訂正）
       expect.soft(読む.手順1.イベントの件数, `手順1の会員Aの一覧にイベント名「${名}」が表示される`).toBe(1);
-      expect.soft(日時の文(読む.手順1.開催日時), "手順1の開催日時が2030年10月22日10時00分").toBe("2030年10月22日10時00分");
+      expect.soft(読む.手順1.開催日時, "手順1の開催日時が2030/10/22 10:00").toBe("2030/10/22 10:00");
       expect.soft(読む.手順2.案内, "手順2の会員Bの一覧に「予約済みの大会はありません。」と表示される").toBe("予約済みの大会はありません。");
       // 手順6（ブラウザA）・手順7（ブラウザB）は、いまの画面の要点（案内の文・大会のカード）に赤枠を付けて確かめる
       await expect.soft(ゼロ件案内(page).first(), "手順6の会員Aの一覧に「予約済みの大会はありません。」と表示される").toHaveText("予約済みの大会はありません。");
       await expect.soft(大会のカード(B.page, 名), `手順7の会員Bの一覧にイベント名「${名}」が表示される`).toHaveCount(1);
-      expect.soft(日時の文(読む.手順7.開催日時), "手順7の開催日時が2030年10月22日10時00分").toBe("2030年10月22日10時00分");
+      expect.soft(読む.手順7.開催日時, "手順7の開催日時が2030/10/22 10:00").toBe("2030/10/22 10:00");
       await 別のブラウザの画面を印つきで撮る(B.page, scene.expectedLabel("手順7 ブラウザB（会員B）のマイイベント・デッキ登録"));
     });
   } finally {

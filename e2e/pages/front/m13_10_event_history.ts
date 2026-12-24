@@ -18,9 +18,3 @@ export async function 予約の一覧を読む(page: Page, イベント名: stri
   const 案内 = 整える(await ゼロ件案内(page).first().innerText().catch(() => ""));
   return { 本文: 整える(await page.locator("main, body").first().innerText()), イベントの件数: n, 開催日時, 案内 };
 }
-
-/** 「2030/10/22 10:00」の表示を「2030年10月22日10時00分」の形に直す（形が違えばそのまま） */
-export function 日時の文(表示: string): string {
-  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})$/.exec(表示);
-  return m ? `${m[1]}年${Number(m[2])}月${Number(m[3])}日${m[4].padStart(2, "0")}時${m[5]}分` : 表示;
-}
