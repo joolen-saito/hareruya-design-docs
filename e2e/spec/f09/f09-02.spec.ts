@@ -418,6 +418,40 @@ caseTest("IT-F09-02-028", async ({ page, step, expected }) => {
   });
 });
 
+/** ページ送りの並び（番号と省略の印「…」）を注記に残す */
+const 並びの注記 = (表示: { 並び: string[]; 現在: string }) => note(`ページ送りの並び（前へ・次へを除く）: ${表示.並び.join(" ") || "なし"}（現在のページ ${表示.現在 || "なし"}）`);
+
+// 2026-12-15 追加: ページ送りの範囲（029: 101件で6ページ・050: 121件で7ページ）
+caseTest("IT-F09-02-029", async ({ page, step, expected, capture }) => {
+  const modal = await 開いてクリアする(page, step, "029");
+  await step(3, async () => { await 検索する(page, modal); });
+  await expected(async () => {
+    const 表示 = await 結果(page).ページ送りの表示();
+    並びの注記(表示);
+    await 結果(page).ページ送り.scrollIntoViewIfNeeded();
+    await capture("ページ送り");
+    expect.soft(表示.現在, "現在のページ").toBe("1");
+    // デザインを正とし、現在ページの前後1ページと先頭・最後だけを番号で並べる（依頼者 2026-12-25・ECCUBE_HARERUYA-5015）
+    expect.soft(表示.並び, "ページ送りに、現在ページの1に続いて2、省略の印（3・4・5）、最後のページの6が並ぶ").toEqual(["1", "2", "…", "6"]);
+  });
+});
+
+caseTest("IT-F09-02-050", async ({ page, step, expected, capture }) => {
+  const modal = await 開いてクリアする(page, step, "050");
+  await step(3, async () => { await 検索する(page, modal); });
+  await step(4, async () => { 並びの注記(await 結果(page).ページ送りの表示()); await 結果(page).ページ番号を押す(7); });
+  await step(5, async () => { 並びの注記(await 結果(page).ページ送りの表示()); await 結果(page).ページ番号を押す(6); });
+  await expected(async () => {
+    const 表示 = await 結果(page).ページ送りの表示();
+    並びの注記(表示);
+    await 結果(page).ページ送り.scrollIntoViewIfNeeded();
+    await capture("ページ送り");
+    expect.soft(表示.現在, "現在のページ").toBe("6");
+    // デザインを正とし、現在ページの前後1ページと先頭・最後だけを番号で並べる（依頼者 2026-12-25・ECCUBE_HARERUYA-5015）
+    expect.soft(表示.並び, "ページ送りに、先頭の1、省略の印（2・3・4）、現在ページの6の前に5、後に7が並ぶ").toEqual(["1", "…", "5", "6", "7"]);
+  });
+});
+
 caseTest("IT-F09-02-032", async ({ page, step, expected }) => {
   const modal = await 開いてクリアする(page, step, "032");
   await step(3, async () => { await 検索する(page, modal); });
