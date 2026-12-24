@@ -376,30 +376,36 @@ caseTest("IT-F09-01-036", async ({ page, step, expected }) => {
 caseTest("IT-F09-01-037", async ({ page, step, expected }) => {
   const top = new DeckTopPage(page);
   const meta = new MetagameView(page);
-  // 見出しのメタゲーム一覧へのリンクは、スマートフォン幅だけの導線（ベース pf-eccube3 の CSS は 767px 以下でだけ見出し全体を覆うリンクを出し、
-  // PC幅では表示しない）。PC幅で流すと導線が無く確かめにならなかった（2026-11-12〜13）。スマートフォンの幅・利用者エージェントで開く
+  // 見出しから移れるのは現行（ベース pf-eccube3）のスマートフォン幅だけの導線だった。リニューアル後はデザインを正とし、見出しは押しても移らない
+  // （依頼者 2026-12-24・ECCUBE_HARERUYA-4265）。現行と違いが出るスマートフォンの幅・利用者エージェントで開く
   const { userAgent, viewport } = devices["iPhone 13"];
   await page.setViewportSize(viewport);
   await page.setExtraHTTPHeaders({ "User-Agent": userAgent });
-  note(`スマートフォン表示は、画面の幅 ${viewport.width}px と iPhone の利用者エージェント（要求の見出し）で代えた（見出しのリンクはスマートフォン幅の導線のため）`);
+  note(`スマートフォン表示は、画面の幅 ${viewport.width}px と iPhone の利用者エージェント（要求の見出し）で代えた（現行はスマートフォン幅だけ見出しから移れたため）`);
+  let 見出しを押した後のパス = "";
   await step(1, async () => { await top.開く(); });
   await step(2, async () => {
-    // 利用者と同じく、画面に見えている見出し（フォーマット名）を押す。見出しの中のリンク（a.deckSearch-top__metagame-title__link）は
-    // 画面の CSS で表示されない（display:none）ため、そのリンクを押そうとすると見えるまで待ち続け、30分の時間切れで止まっていた（2026-11-12）
+    // 利用者と同じく、画面に見えている見出し（フォーマット名）を押す
     const head = top.区画の見出し(N("037", "Fa"));
     await expect(head, "フォーマットF0901-037-Faの区画の見出し").toBeVisible();
-    if (!(await top.見出しのリンク(N("037", "Fa")).isVisible())) note("見出しの中のメタゲーム一覧へのリンクは画面に表示されていない（CSS で非表示）。見えている見出しの文字を押した");
     await head.scrollIntoViewIfNeeded({ timeout: 30_000 });
-    // 押しても画面が移らないことがある（期待結果のアドレスの確かめで判定する）ので、移るのを待つのは60秒までにし、移らなくても止めない
-    const moved = page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load", timeout: 60_000 }).then(() => true, () => false);
+    // 移らないことを確かめるため、押してから20秒待ってアドレスを控える（移ったときは、その先のアドレスが控えられて不合格になる）
+    const moved = page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load", timeout: 20_000 }).then(() => true, () => false);
     await head.click({ timeout: 30_000 });
-    if (!(await moved)) note("見出しを押してから60秒待っても、メタゲーム一覧へ移らなかった");
+    await moved;
+    見出しを押した後のパス = new URL(page.url()).pathname;
+    note(`見出しを押して20秒待った後のアドレス：${見出しを押した後のパス}`);
+  });
+  await step(3, async () => {
+    const more = top.もっと見る(N("037", "Fa"));
+    await more.scrollIntoViewIfNeeded({ timeout: 30_000 });
+    await more.click({ timeout: 30_000 });
+    await page.waitForURL(/\/deck\/\d+\/metagame\//, { waitUntil: "load", timeout: 60_000 });
   });
   await expected(async () => {
+    expect.soft(見出しを押した後のパス, "見出しを押した後の画面のアドレス（デッキ検索TOPのまま）").toBe("/ja/deck/");
     const パス = new URL(page.url()).pathname;
     expect.soft(パス, "開いた画面のアドレス").toBe(`/ja/deck/${フォーマットの番号("037", "Fa")}/metagame/`);
-    // 移れなかったときに、メタゲーム一覧の見出しを待ち続けない（2026-11-13 は見出しを待って30分の時間切れになった）
-    if (!/\/deck\/\d+\/metagame\//.test(パス)) return;
     expect.soft(await meta.見出し(), "メタゲーム一覧の見出し").toContain(`${N("037", "Fa")}メタゲーム`);
     const 名前 = await meta.アーキタイプ名();
     expect.soft(名前, "メタゲーム一覧に並ぶアーキタイプ（A1が並ぶ）").toContain(N("037", "A1"));
