@@ -57,8 +57,23 @@ function SALE(n: string, 出る: string[], 出ない: string[]): CaseBody {
     });
   };
 }
-caseTest("IT-F01-02-083", SALE("083", [], ["最小状態非セール商品F0102-083"]));
-caseTest("IT-F01-02-084", SALE("084", [], ["最小状態在庫なし商品F0102-084"]));
+/** SALE中の商品に、条件を満たす規格のうち最も良い状態の1規格だけが載る（条件を満たさない、より良い状態の規格とは比べない） */
+function SALEの代表規格(n: string, 商品名: string, 価格: string): CaseBody {
+  return async ({ page, step, expected }) => {
+    const top = new BranchTopPage(page);
+    const cards = () => top.SALE中の商品(rc(商品名));
+    let 出た価格: string[] = [];
+    await step(1, async () => { await top.open(支店URL(n)); await top.開いている(); });
+    await step(2, async () => {
+      await expect(cards().first(), `「${商品名}」のカード`).toBeVisible({ timeout: 30_000 }).catch(() => note(`SALE中の商品に「${商品名}」が見つからなかった`));
+      出た価格 = await yen(cards());
+      note("試験の商品はカード商品でないため、画面に状態が出ない。規格A（NM）を500円、規格B（SP）を400円にして、どちらの規格が載ったかを価格で見分けた");
+    });
+    await expected(async () => { expect.soft(出た価格, `「${商品名}」に表示された商品規格の販売価格（規格Bの400円の1件だけ）`).toEqual([価格]); });
+  };
+}
+caseTest("IT-F01-02-083", SALEの代表規格("083", "最小状態非セール商品F0102-083", "400"));
+caseTest("IT-F01-02-084", SALEの代表規格("084", "最小状態在庫なし商品F0102-084", "400"));
 caseTest("IT-F01-02-095", SALE("CB095", ["セール全条件F0102-CB095"], []));
 caseTest("IT-F01-02-096", SALE("CB096", ["セール公開F0102-CB096"], ["セール本店非公開F0102-CB096"]));
 
@@ -72,7 +87,8 @@ caseTest("IT-F01-02-086", async ({ page, step, expected }) => {
     価格 = await yen(cards());
   });
   await expected(async () => {
-    expect.soft(価格, "「最小状態言語違い商品F0102-086」に表示された商品規格の販売価格").toEqual(["500", "700"]);
+    expect.soft(価格, "「最小状態言語違い商品F0102-086」に表示された商品規格の販売価格").toEqual(["500"]);
+    expect.soft(価格.includes("700"), "販売価格700円の規格B（言語違い）は表示されない").toBe(false);
     expect.soft(価格.includes("300"), "販売価格300円の規格Cは表示されない").toBe(false);
   });
 });

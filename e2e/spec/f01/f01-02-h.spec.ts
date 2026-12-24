@@ -206,14 +206,16 @@ caseTest("IT-F01-02-077", async ({ page, step, expected }) => {
 
 caseTest("IT-F01-02-085", async ({ page, step, expected }) => {
   const top = new BranchTopPage(page);
-  let 数 = -1;
+  let 価格: string[] = [];
   await page.setViewportSize(画面幅.PC);
   await step(1, async () => { await top.open(支店URL("085")); await top.開いている(); });
   await step(2, async () => {
     await expect(top.注文方法欄.first(), "支店ECTOPの区画（注文方法欄）が描かれた").toBeAttached({ timeout: 30_000 });
-    数 = await top.SALE中の商品(rc("最小状態表示対象外商品F0102-085")).count();
+    const cards = top.SALE中の商品(rc("最小状態表示対象外商品F0102-085"));
+    await cards.first().waitFor({ state: "visible", timeout: 30_000 }).catch(() => undefined);
+    価格 = (await cards.locator(".p-hareruya-product-card__price").allInnerTexts()).map((t) => t.replace(/[¥,\s]/g, ""));
   });
-  await expected(async () => { expect.soft(数, "SALE中の商品の「最小状態表示対象外商品F0102-085」の表示数").toBe(0); });
+  await expected(async () => { expect.soft(価格, "「最小状態表示対象外商品F0102-085」に表示された商品規格の販売価格（規格Bの400円の1件だけ）").toEqual(["400"]); });
 });
 
 /** Foil の商品名（SALE中の商品・タイル） */
